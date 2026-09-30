@@ -19,6 +19,7 @@ module AdamasV2
     NegateChecked
     Compare
     CompareChain
+    FunctionCall
     If
     While
   end
@@ -29,11 +30,75 @@ module AdamasV2
     MaterializeOnce
   end
 
+  # A unique compiler-issued owner for one typed function table.
+  class FunctionProgramOwner
+    @@mutex = Sync::Mutex.new
+    @@next_nonce = 0_u64
+
+    @nonce : UInt64
+
+    def self.issue : FunctionProgramOwner
+      nonce = @@mutex.synchronize do
+        raise OverflowError.new("function program owner space exhausted") if @@next_nonce == UInt64::MAX
+
+        @@next_nonce += 1_u64
+      end
+      new(nonce)
+    end
+
+    private def initialize(@nonce : UInt64)
+    end
+
+    def ==(other : self) : Bool
+      @nonce == other.@nonce
+    end
+
+    def hash(hasher)
+      @nonce.hash(hasher)
+    end
+  end
+
+  # A candidate function-table handle. Programs validate both owner and slot
+  # before indexing; possession of a handle is never table authority by itself.
+  class FunctionRef
+    class OwnerMismatchError < ArgumentError
+    end
+
+    class InvalidIndexError < ArgumentError
+    end
+
+    getter owner : FunctionProgramOwner
+    getter slot : Int64
+
+    def initialize(@owner : FunctionProgramOwner, @slot : Int64)
+    end
+
+    def ==(other : self) : Bool
+      @owner == other.@owner && @slot == other.@slot
+    end
+
+    def hash(hasher)
+      @owner.hash(hasher)
+      @slot.hash(hasher)
+    end
+
+    def validate_for!(expected_owner : FunctionProgramOwner, function_count : Int64) : Nil
+      unless @owner == expected_owner
+        raise OwnerMismatchError.new("function reference belongs to a different program")
+      end
+
+      if @slot < 0 || @slot >= function_count
+        raise InvalidIndexError.new("function reference slot is out of range")
+      end
+    end
+  end
+
   enum NativeDiagnosticCode
     ParseFailure
     UnresolvedImplicitCall
     UnsupportedSyntax
     InvalidType
+    BudgetExceeded
     InvalidScalarTree
     ToolchainMismatch
     TargetMismatch
@@ -59,6 +124,10 @@ module AdamasV2
     getter local_slot : Int32?
     getter name : String?
     getter bool_value : Bool?
+    getter function_ref : FunctionRef?
+    getter call_result_type : ScalarValueType?
+    getter function_name_span : SourceSpan?
+    getter function_syntax_ref : NodeRef?
 
     @comparison_operators : Array(String)
     @comparison_middle_policies : Array(CompareMiddlePolicy)
@@ -76,6 +145,10 @@ module AdamasV2
       @bool_value : Bool? = nil,
       comparison_operators : Array(String)? = nil,
       comparison_middle_policies : Array(CompareMiddlePolicy)? = nil,
+      @function_ref : FunctionRef? = nil,
+      @call_result_type : ScalarValueType? = nil,
+      @function_name_span : SourceSpan? = nil,
+      @function_syntax_ref : NodeRef? = nil,
     )
       @children = children.dup
       @comparison_operators = (comparison_operators || [] of String).map(&.dup)
@@ -109,6 +182,7 @@ module AdamasV2
 
     @nodes : Array(ScalarNode)
     @local_types : Array(ScalarValueType)
+    @local_names : Array(String)
     @node_types : Array(ScalarValueType)
 
     def initialize(
@@ -118,9 +192,11 @@ module AdamasV2
       @local_count : Int32,
       nodes : Array(ScalarNode),
       local_types : Array(ScalarValueType)? = nil,
+      local_names : Array(String)? = nil,
     )
       @nodes = nodes.dup
       @local_types = local_types ? local_types.dup : Array(ScalarValueType).new(@local_count, ScalarValueType::Int32)
+      @local_names = local_names ? local_names.map(&.dup) : [] of String
       @node_types = [] of ScalarValueType
       validate!
     end
@@ -131,6 +207,10 @@ module AdamasV2
 
     def local_types : Array(ScalarValueType)
       @local_types.dup
+    end
+
+    def local_names : Array(String)
+      @local_names.map(&.dup)
     end
 
     def result_type : ScalarValueType
@@ -152,6 +232,12 @@ module AdamasV2
       raise ArgumentError.new("scalar tree requires valid UTF-8 source") unless @revision.valid_utf8?
       raise ArgumentError.new("scalar local count cannot be negative") if @local_count < 0
       raise ArgumentError.new("scalar local type count must match local count") unless @local_types.size == @local_count
+      unless @local_names.empty? || @local_names.size == @local_count
+        raise ArgumentError.new("scalar local name count must match local count")
+      end
+      unless @local_names.all? { |name| !name.empty? } && @local_names.uniq.size == @local_names.size
+        raise ArgumentError.new("scalar local names must be nonempty and unique")
+      end
       if @local_types.any? { |type| type.no_value? }
         raise ArgumentError.new("scalar locals must have a value type")
       end
@@ -167,6 +253,9 @@ module AdamasV2
         raise ArgumentError.new("scalar node ref index must match its arena slot") unless node.ref.index == index.to_i64
         unless node.kind.compare_chain? || node.comparison_metadata_empty?
           raise ArgumentError.new("comparison metadata is only valid on CompareChain nodes")
+        end
+        unless node.kind.function_call? || (node.function_ref.nil? && node.call_result_type.nil? && node.function_name_span.nil? && node.function_syntax_ref.nil?)
+          raise ArgumentError.new("function-call metadata is only valid on FunctionCall nodes")
         end
 
         children = [] of ScalarNode
@@ -261,6 +350,9 @@ module AdamasV2
         unless bytes_equal?(source, node.span.start_byte, node.span.end_byte, name)
           raise ArgumentError.new("local name does not match its source span")
         end
+        if !@local_names.empty? && @local_names[slot] != name
+          raise ArgumentError.new("local name does not match its slot")
+        end
       when .assign?
         slot = node.local_slot
         name = node.name
@@ -275,6 +367,9 @@ module AdamasV2
                contains_byte?(source, node.span.start_byte + name.bytesize, children.first.span.start_byte, '='.ord.to_u8) &&
                node.span.end_byte == children.first.span.end_byte
           raise ArgumentError.new("Assign payload or source span does not match its target/value")
+        end
+        if !@local_names.empty? && @local_names[slot] != name
+          raise ArgumentError.new("assignment name does not match its slot")
         end
       when .add_checked?, .subtract_checked?, .multiply_checked?
         unless no_payload?(node) && children.size == 2 && children.all? { |child| type_for(child).int32? } &&
@@ -359,6 +454,31 @@ module AdamasV2
                        end
           raise ArgumentError.new("CompareChain middle policy does not match its lowered operand kind") unless compatible
         end
+      when .function_call?
+        ref = node.function_ref
+        result_type = node.call_result_type
+        name = node.name
+        name_span = node.function_name_span
+        syntax_ref = node.function_syntax_ref
+        unless node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && ref && result_type && name && !name.empty? &&
+               name_span && syntax_ref && (result_type.int32? || result_type.bool?) &&
+               children.all? { |child| type_for(child).int32? || type_for(child).bool? } &&
+               node.span.start_byte < node.span.end_byte
+          raise ArgumentError.new("FunctionCall requires a name, owner reference, supported result hint, and value arguments")
+        end
+        name_span.validate_for!(@revision)
+        unless name_span.start_byte == node.span.start_byte && name_span.end_byte <= node.span.end_byte - 2 &&
+               bytes_equal?(source, name_span.start_byte, name_span.end_byte, name)
+          raise ArgumentError.new("FunctionCall name does not match its source span")
+        end
+        unless children.all? do |child|
+                 child.span.start_byte >= name_span.end_byte && child.span.end_byte < node.span.end_byte
+               end
+          raise ArgumentError.new("FunctionCall arguments must be inside its source span")
+        end
+        if children.empty? && node.span.end_byte <= name_span.end_byte + 1
+          raise ArgumentError.new("zero-argument FunctionCall span must include parentheses")
+        end
       when .if?
         unless no_payload?(node) && children.size == 3
           raise ArgumentError.new("If requires condition, then value, else value, and no payload")
@@ -407,6 +527,8 @@ module AdamasV2
         type_for_ref(node.children[1])
       when .while?
         ScalarValueType::NoValue
+      when .function_call?
+        node.call_result_type || raise ArgumentError.new("FunctionCall has no result type hint")
       else
         raise ArgumentError.new("unknown scalar node kind")
       end
@@ -422,7 +544,8 @@ module AdamasV2
 
     private def no_payload?(node : ScalarNode) : Bool
       node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && node.name.nil? &&
-        node.comparison_metadata_empty?
+        node.comparison_metadata_empty? && node.function_ref.nil? && node.call_result_type.nil? &&
+        node.function_name_span.nil? && node.function_syntax_ref.nil?
     end
 
     private def bytes_equal?(source : Bytes, start_byte : Int64, end_byte : Int64, expected : String) : Bool

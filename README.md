@@ -1,6 +1,6 @@
 # adamas_v2
 
-TODO: Write a description here
+Adamas v2 is an experimental compiler project targeting Crystal 1.21.1. Its current implementation includes bounded lexer, parser, and native-scalar slices, including primitive comparison chains and top-level typed `Int32`/`Bool` functions, admitted only at their recorded evidence scopes. Full Crystal language/standard-library compatibility and `S0 → S1 → S2 → S3` bootstrap remain open; see the [Frontier SDD](docs/FRONTIER_SDD.md).
 
 ## Installation
 

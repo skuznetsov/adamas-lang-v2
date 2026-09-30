@@ -22,6 +22,7 @@ import time
 PIN = "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
 TREE = "730a7bb495489de56f9d9681e2f6fbcf86d64794"
 MAX_FIXTURES = 100
+MAX_FUNCTION_FIXTURES = 100
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_CAPTURE_BYTES = 1024 * 1024
 TOOL_TIMEOUT_SECONDS = 15
@@ -212,23 +213,91 @@ def read_json(path: Path, label: str) -> dict:
     return value
 
 
-def validate_fixture(path: Path) -> tuple[dict, list[dict]]:
+FUNCTION_REQUIRED = {
+    "function-declaration-only",
+    "function-trailing-definition",
+    "function-zero-arity",
+    "function-same-line-definition-call",
+    "function-trailing-comma-call",
+    "function-multiple-typed-arguments",
+    "function-call-before-definition",
+    "function-mutual-recursion",
+    "function-recursive-frame-preserves-local",
+    "function-same-named-local-call",
+    "function-same-named-parameter-call",
+    "function-dead-branch-overflow-call",
+    "function-argument-local-effect-order",
+    "function-nested-overflow",
+    "function-unused-bool-mismatch-lazy",
+    "function-dead-branch-bool-mismatch-static-demand",
+    "function-unused-unknown-call-lazy",
+    "function-unused-unknown-type-lazy",
+    "function-top-level-capture-rejected",
+    "function-parameter-does-not-leak",
+    "function-reached-duplicate-name-unsupported",
+    "function-wrong-arity",
+    "function-empty-body-unused",
+    "function-empty-body-called",
+}
+
+
+def join_function_source_parts(row: dict, label: str) -> tuple[str, list[dict]]:
+    if "source" in row:
+        raise ComparisonError(f"{label}: function fixture must not include a conflicting source field")
+    parts = row.get("source_parts")
+    if not isinstance(parts, list) or not parts:
+        raise ComparisonError(f"{label}: source_parts must be a nonempty ordered list")
+    normalized: list[dict] = []
+    chunks: list[str] = []
+    for index, part in enumerate(parts):
+        if not isinstance(part, dict) or set(part) != {"role", "source"}:
+            raise ComparisonError(f"{label}: source_parts[{index}] must contain only role and source")
+        role = part.get("role")
+        source = part.get("source")
+        if not isinstance(role, str) or role not in {"definition", "main"} or not isinstance(source, str):
+            raise ComparisonError(f"{label}: source_parts[{index}] has an invalid role or source")
+        normalized.append({"role": role, "source": source})
+        chunks.append(source)
+    joined = "".join(chunks)
+    if len(joined.encode("utf-8")) > MAX_SOURCE_BYTES:
+        raise ComparisonError(f"{label}: joined source exceeds {MAX_SOURCE_BYTES} bytes")
+    return joined, normalized
+
+
+def validate_fixture(path: Path, profile: str = "core") -> tuple[dict, list[dict]]:
     fixture = read_json(path, "fixture")
     if fixture.get("schema") != 1:
         raise ComparisonError("fixture schema must be 1")
+    if profile == "functions":
+        if fixture.get("profile") != "functions":
+            raise ComparisonError("function fixture must declare profile functions")
+    elif profile == "core":
+        if "profile" in fixture:
+            raise ComparisonError("the core fixture must not declare a separate profile")
+    else:
+        raise ComparisonError(f"unknown fixture profile: {profile}")
     oracle = fixture.get("oracle")
     if oracle != {"version": "1.21.1", "commit": PIN}:
         raise ComparisonError("fixture must name the pinned Crystal 1.21.1 oracle")
     cases = fixture.get("cases")
-    if not isinstance(cases, list) or not cases or len(cases) > MAX_FIXTURES:
-        raise ComparisonError(f"fixture cases must contain 1..{MAX_FIXTURES} rows")
+    cap = MAX_FUNCTION_FIXTURES if profile == "functions" else MAX_FIXTURES
+    if not isinstance(cases, list) or not cases or len(cases) > cap:
+        raise ComparisonError(f"fixture cases must contain 1..{cap} rows")
 
     names: set[str] = set()
-    for row in cases:
+    normalized_cases: list[dict] = []
+    for original_row in cases:
+        row = original_row
         if not isinstance(row, dict):
             raise ComparisonError("each fixture case must be an object")
         name = row.get("name")
-        source = row.get("source")
+        if profile == "functions":
+            source, source_parts = join_function_source_parts(row, str(name))
+            row = dict(row)
+            row["source"] = source
+            row["source_parts"] = source_parts
+        else:
+            source = row.get("source")
         candidate = row.get("candidate")
         upstream = row.get("oracle")
         if (
@@ -283,8 +352,12 @@ def validate_fixture(path: Path) -> tuple[dict, list[dict]]:
                 raise ComparisonError(f"{name}: pinned stdout is only valid for observed-output rows")
         else:
             raise ComparisonError(f"{name}: unsupported candidate compile expectation {compile_expectation!r}")
+        normalized_cases.append(row)
 
-    required = {
+    if profile == "functions":
+        required = FUNCTION_REQUIRED
+    else:
+        required = {
         "empty-source",
         "trivia-and-empty-statement",
         "zero-is-a-value",
@@ -380,11 +453,11 @@ def validate_fixture(path: Path) -> tuple[dict, list[dict]]:
         "valid-same-line-if-is-outside-native-slice",
         "valid-same-line-while-is-outside-native-slice",
         "valid-puts-call-is-outside-native-slice",
-    }
+        }
     missing = required - names
     if missing:
         raise ComparisonError(f"fixture omits required native slice cases: {', '.join(sorted(missing))}")
-    return fixture, cases
+    return fixture, normalized_cases
 
 
 def valid_harness_tag(value: object) -> bool:
@@ -809,6 +882,14 @@ def oracle_wrapper(source: str) -> str:
     )
 
 
+def oracle_function_wrapper(source_parts: list[dict]) -> str:
+    # Only explicit fixture tags may place declarations outside the main-value
+    # wrapper. The source itself is never scanned or rewritten.
+    definitions = "".join(part["source"] for part in source_parts if part["role"] == "definition")
+    main = "".join(part["source"] for part in source_parts if part["role"] == "main")
+    return definitions + "\n" + oracle_wrapper(main)
+
+
 def crystal_build_command(crystal: Path, source_path: Path, executable_path: Path, mode: str) -> list[str]:
     command = [str(crystal), "build"]
     if mode == "release":
@@ -903,7 +984,12 @@ def check_oracle_case(
         return
     wrapper_path = wrapper_dir / f"{name}-{mode}.cr"
     wrapper_executable = wrapper_dir / f"{name}-{mode}-harness"
-    wrapper_path.write_text(oracle_wrapper(case["source"]), encoding="utf-8")
+    wrapper_source = (
+        oracle_function_wrapper(case["source_parts"])
+        if "source_parts" in case
+        else oracle_wrapper(case["source"])
+    )
+    wrapper_path.write_text(wrapper_source, encoding="utf-8")
     wrapper_build = run_bounded(
         crystal_build_command(crystal, wrapper_path, wrapper_executable, mode),
         cwd=cwd,
@@ -978,6 +1064,7 @@ def main() -> int:
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--crystal", type=Path, required=True)
     parser.add_argument("--fixtures", type=Path, required=True)
+    parser.add_argument("--profile", choices=("core", "functions"), default="core")
     parser.add_argument("--target", required=True)
     parser.add_argument("--llvm-tool-dir", type=Path, required=True)
     parser.add_argument("--modes", default="debug,release")
@@ -992,7 +1079,7 @@ def main() -> int:
     manifest_path = args.manifest.resolve()
     manifest = read_json(manifest_path, "native toolchain manifest")
     fixture_path = args.fixtures.resolve()
-    _fixture_doc, cases = validate_fixture(fixture_path)
+    _fixture_doc, cases = validate_fixture(fixture_path, args.profile)
     modes = [mode.strip() for mode in args.modes.split(",") if mode.strip()]
     if not modes or len(set(modes)) != len(modes) or any(mode not in {"debug", "release"} for mode in modes):
         raise ComparisonError("--modes must be a comma-separated, duplicate-free selection of debug,release")
@@ -1062,7 +1149,11 @@ def main() -> int:
         oracle_env["CRYSTAL_CACHE_DIR"] = str(cache)
 
         poison_marker = root / "crystal-invoked.marker"
-        source_reject = next(case for case in cases if case["name"] == "zero-is-a-value")
+        source_reject = (
+            next(case for case in cases if case["name"] == "zero-is-a-value")
+            if args.profile == "core"
+            else next(case for case in cases if case["candidate"]["compile"] == "success")
+        )
         check_existing_destination(
             candidate=candidate,
             source_path=sources[source_reject["name"]],
@@ -1103,8 +1194,9 @@ def main() -> int:
         oracle_product_checks = len(cases) * len(modes)
         oracle_harness_checks = sum("harness" in case["oracle"] for case in cases) * len(modes)
 
+        comparison_label = "native slice" if args.profile == "core" else "native functions"
         print(
-            f"native slice comparison passed: {len(cases)} fixtures, {','.join(modes)} modes; "
+            f"{comparison_label} comparison passed: {len(cases)} fixtures, {','.join(modes)} modes; "
             f"{candidate_case_checks} candidate case-mode checks / {candidate_case_builds} case builds; "
             f"{oracle_product_checks} pinned Crystal product outcome checks and "
             f"{oracle_harness_checks} harness outcome checks; "

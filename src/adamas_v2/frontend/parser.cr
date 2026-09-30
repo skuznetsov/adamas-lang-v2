@@ -95,7 +95,7 @@ module AdamasV2
       @depths = [] of Int32
     end
 
-    def append(kind : SyntaxNodeKind, span : SourceSpan, name : String? = nil, value : String? = nil, children : Array(NodeRef) = [] of NodeRef) : NodeRef
+    def append(kind : SyntaxNodeKind, span : SourceSpan, name : String? = nil, value : String? = nil, children : Array(NodeRef) = [] of NodeRef, call_form : CallForm? = nil, name_span : SourceSpan? = nil) : NodeRef
       span.validate_for!(@revision)
       if @nodes.size >= @budget.max_nodes
         fail_budget(ParseIssueCode::NodeLimit, "syntax node budget exceeded", span)
@@ -111,7 +111,7 @@ module AdamasV2
       end
 
       ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
-      @nodes << SyntaxNode.new(ref, kind, span, name, value, children)
+      @nodes << SyntaxNode.new(ref, kind, span, name, value, children, call_form, name_span)
       @depths << depth
       ref
     end
@@ -230,7 +230,7 @@ module AdamasV2
       skip_separators
 
       while current_item
-        statements << parse_statement
+        statements << parse_statement(top_level: true)
         skip_horizontal_and_comments
         case item = current_item
         when nil
@@ -270,7 +270,7 @@ module AdamasV2
       end
     end
 
-    private def parse_statement : NodeRef
+    private def parse_statement(top_level : Bool = false) : NodeRef
       skip_horizontal_and_comments
       item = current_item
       unless token = item.as?(LexToken)
@@ -286,6 +286,11 @@ module AdamasV2
 
       if token.kind.right_paren? || (token.kind.keyword? && token.value.in?("end", "then", "else", "elsif"))
         reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected token #{token.value}")
+      end
+
+      if token.kind.keyword? && token.value == "def"
+        return parse_function_def(token) if top_level
+        unsupported(token.span, "nested function definition is outside the parser slice")
       end
 
       if assignment_ahead?(token)
@@ -363,7 +368,8 @@ module AdamasV2
           SyntaxNodeKind::Call,
           source_span(left_span.start_byte, right_span.end_byte),
           name: operator.value,
-          children: [expression, right]
+          children: [expression, right],
+          call_form: CallForm::Operator
         )
       end
       expression
@@ -385,7 +391,8 @@ module AdamasV2
           SyntaxNodeKind::Call,
           source_span(left_span.start_byte, right_span.end_byte),
           name: operator.value,
-          children: [expression, right]
+          children: [expression, right],
+          call_form: CallForm::Operator
         )
       end
       expression
@@ -453,7 +460,8 @@ module AdamasV2
           SyntaxNodeKind::Call,
           source_span(left_span.start_byte, right_span.end_byte),
           name: "*",
-          children: [expression, right]
+          children: [expression, right],
+          call_form: CallForm::Operator
         )
       end
       expression
@@ -494,8 +502,12 @@ module AdamasV2
         consume_item
         parse_integer(token)
       when .identifier?
-        consume_item
-        parse_name(token)
+        if parenthesized_call_ahead?
+          parse_direct_call(token)
+        else
+          consume_item
+          parse_name(token)
+        end
       when .left_paren?
         parse_parenthesized(token)
       when .keyword?
@@ -548,7 +560,8 @@ module AdamasV2
           SyntaxNodeKind::Call,
           source_span(operator.span.start_byte, operand_span.end_byte),
           name: operator.value,
-          children: [operand]
+          children: [operand],
+          call_form: CallForm::Operator
         )
       ensure
         @nesting -= 1
@@ -572,7 +585,8 @@ module AdamasV2
         SyntaxNodeKind::Call,
         source_span(left_span.start_byte, right_span.end_byte),
         name: operator,
-        children: [left, right]
+        children: [left, right],
+        call_form: CallForm::Operator
       )
     end
 
@@ -583,7 +597,273 @@ module AdamasV2
       elsif state.try(&.bound?)
         arena.append(SyntaxNodeKind::Var, token.span, name: token.value)
       else
-        arena.append(SyntaxNodeKind::Call, token.span, name: token.value)
+        arena.append(SyntaxNodeKind::Call, token.span, name: token.value, call_form: CallForm::Implicit, name_span: token.span)
+      end
+    end
+
+    private def parenthesized_call_ahead? : Bool
+      item = peek_after_ignored(@cursor + 1)
+      item.is_a?(LexToken) && item.kind.left_paren?
+    end
+
+    private def parse_direct_call(name : LexToken) : NodeRef
+      if @nesting >= @budget.max_nesting
+        raise ParserAbort.new(
+          ParseStatus::BudgetExceeded,
+          ParseIssue.new(ParseIssueCode::NestingLimit, "call nesting budget exceeded", name.span)
+        )
+      end
+
+      consume_item
+      skip_horizontal_and_comments
+      opening = current_item.as?(LexToken) || reject(name.span, ParseIssueCode::UnexpectedToken, "expected '(' after method name")
+      reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '(' after method name") unless opening.kind.left_paren?
+      consume_item
+      @nesting += 1
+      begin
+        arguments = [] of NodeRef
+        skip_horizontal_and_comments
+        if item = current_item
+          unsupported(item.span, "multiline parenthesized calls are outside the parser slice") if item.is_a?(LexTrivia) && item.kind.newline?
+        end
+
+        unless current_item.as?(LexToken).try(&.kind.right_paren?)
+          if current_item.nil?
+            reject(eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
+          end
+          loop do
+            argument = parse_expression
+            arguments << argument
+            skip_horizontal_and_comments
+            item = current_item
+            case item
+            when LexToken
+              if item.kind.comma?
+                consume_item
+                skip_horizontal_and_comments
+                if newline = current_item.as?(LexTrivia)
+                  unsupported(newline.span, "multiline parenthesized calls are outside the parser slice") if newline.kind.newline?
+                end
+                break if current_item.as?(LexToken).try(&.kind.right_paren?)
+              elsif item.kind.right_paren?
+                break
+              else
+                unsupported(item.span, "direct-call argument syntax is outside the parser slice")
+              end
+            when LexTrivia
+              unsupported(item.span, "multiline parenthesized calls are outside the parser slice") if item.kind.newline?
+              unsupported(item.span, "direct-call argument syntax is outside the parser slice")
+            when nil
+              reject(eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
+            else
+              unsupported(item.span, "direct-call argument syntax is outside the parser slice")
+            end
+
+            break if current_item.as?(LexToken).try(&.kind.right_paren?)
+          end
+        end
+
+        closing = current_item.as?(LexToken)
+        reject(eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call") unless closing
+        reject(closing.span, ParseIssueCode::UnexpectedToken, "expected ')' to close call") unless closing.kind.right_paren?
+        consume_item
+        arena.append(
+          SyntaxNodeKind::Call,
+          source_span(name.span.start_byte, closing.span.end_byte),
+          name: name.value,
+          children: arguments,
+          call_form: CallForm::ParenthesizedDirect,
+          name_span: name.span
+        )
+      ensure
+        @nesting -= 1
+      end
+    end
+
+    private def parse_function_def(open : LexToken) : NodeRef
+      consume_item
+      name = current_item.as?(LexToken)
+      unless name
+        reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a function name after 'def'")
+      end
+      unless name.kind.identifier?
+        unsupported(name.span, "function name form is outside the parser slice")
+      end
+      if name.value.ends_with?('?') || name.value.ends_with?('!')
+        unsupported(name.span, "punctuated function names are outside the parser slice")
+      end
+      consume_item
+      skip_horizontal_and_comments
+
+      opening = current_item.as?(LexToken)
+      unless opening
+        if current_item.nil?
+          reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a parenthesized function signature")
+        end
+        unsupported(current_item.not_nil!.span, "function signature form is outside the parser slice")
+      end
+      unsupported(opening.span, "function signature form is outside the parser slice") unless opening.kind.left_paren?
+      consume_item
+
+      parameters = [] of NodeRef
+      parameter_names = Set(String).new
+      skip_signature_trivia
+      unless current_item.as?(LexToken).try(&.kind.right_paren?)
+        loop do
+          parameter_name = current_item.as?(LexToken)
+          unless parameter_name
+            if current_item.nil?
+              reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a function parameter or ')'")
+            end
+            unsupported(current_item.not_nil!.span, "function parameter form is outside the parser slice")
+          end
+          unless parameter_name.kind.identifier? && !parameter_name.value.ends_with?('?') && !parameter_name.value.ends_with?('!')
+            unsupported(parameter_name.span, "function parameter form is outside the parser slice")
+          end
+          if parameter_names.includes?(parameter_name.value)
+            reject(parameter_name.span, ParseIssueCode::UnexpectedToken, "duplicate function parameter name #{parameter_name.value}")
+          end
+          parameter_names << parameter_name.value
+          consume_item
+          skip_horizontal_and_comments
+          colon = current_item.as?(LexToken)
+          unless colon
+            if current_item.nil?
+              reject(eof_span, ParseIssueCode::UnexpectedToken, "expected ':' and a parameter type")
+            end
+            unsupported(current_item.not_nil!.span, "untyped function parameters are outside the parser slice")
+          end
+          unsupported(colon.span, "expected ':' before parameter type") unless colon.kind.colon?
+          consume_item
+          skip_signature_trivia
+          parameter_type = parse_type_name("parameter")
+          parameter_type_span = arena.span_for(parameter_type)
+          parameter_span = source_span(parameter_name.span.start_byte, parameter_type_span.end_byte)
+          parameters << arena.append(
+            SyntaxNodeKind::Parameter,
+            parameter_span,
+            name: parameter_name.value,
+            children: [parameter_type],
+            name_span: parameter_name.span
+          )
+          skip_signature_trivia
+          item = current_item
+          case item
+          when LexToken
+            if item.kind.comma?
+              consume_item
+              skip_signature_trivia
+              break if current_item.as?(LexToken).try(&.kind.right_paren?)
+            elsif item.kind.right_paren?
+              break
+            else
+              reject(item.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after parameter")
+            end
+          when LexTrivia
+            reject(item.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after parameter")
+          when nil
+            reject(eof_span, ParseIssueCode::UnexpectedToken, "expected ')' after function parameters")
+          else
+            unsupported(item.span, "function parameter list is outside the parser slice")
+          end
+        end
+      end
+
+      closing = current_item.as?(LexToken)
+      reject(eof_span, ParseIssueCode::UnexpectedToken, "expected ')' after function parameters") unless closing
+      reject(closing.span, ParseIssueCode::UnexpectedToken, "expected ')' after function parameters") unless closing.kind.right_paren?
+      consume_item
+      skip_horizontal_and_comments
+      return_colon = current_item.as?(LexToken)
+      unless return_colon
+        if current_item.nil?
+          reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a result type after function signature")
+        end
+        unsupported(current_item.not_nil!.span, "inferred function return types are outside the parser slice")
+      end
+      unsupported(return_colon.span, "expected ':' before function result type") unless return_colon.kind.colon?
+      consume_item
+      skip_signature_trivia
+      return_type = parse_type_name("result")
+      return_span = arena.span_for(return_type)
+      signature_span = source_span(opening.span.start_byte, return_span.end_byte)
+      signature_children = parameters + [return_type]
+      signature = arena.append(SyntaxNodeKind::FunctionSignature, signature_span, children: signature_children)
+
+      outer_bindings = @bindings
+      @bindings = {} of String => ParseBindingState
+      parameter_names.each { |parameter| @bindings[parameter] = ParseBindingState::Bound }
+      begin
+        consume_function_body_separator
+        body_statements = parse_control_body(["end"] of String)
+        terminator = consume_control_end!("def")
+        body_expression = body_node(body_statements)
+        body_span = if body_ref = body_expression
+                      arena.span_for(body_ref)
+                    else
+                      source_span(terminator.span.start_byte, terminator.span.start_byte)
+                    end
+        body_children = body_expression ? [body_expression.not_nil!] : [] of NodeRef
+        function_body = arena.append(SyntaxNodeKind::FunctionBody, body_span, children: body_children)
+        definition_span = source_span(open.span.start_byte, terminator.span.end_byte)
+        arena.append(
+          SyntaxNodeKind::FunctionDef,
+          definition_span,
+          name: name.value,
+          children: [signature, function_body],
+          name_span: name.span
+        )
+      ensure
+        @bindings = outer_bindings
+      end
+    end
+
+    private def parse_type_name(context : String) : NodeRef
+      token = current_item.as?(LexToken)
+      unless token
+        if current_item.nil?
+          reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} type name")
+        end
+        unsupported(current_item.not_nil!.span, "#{context} type syntax is outside the parser slice")
+      end
+      unless token.kind.constant?
+        unsupported(token.span, "#{context} type syntax is outside the parser slice")
+      end
+      consume_item
+      arena.append(SyntaxNodeKind::TypeName, token.span, value: token.value)
+    end
+
+    private def skip_signature_trivia : Nil
+      loop do
+        item = @items[@cursor]?
+        if item.is_a?(LexTrivia) && (item.kind.horizontal_space? || item.kind.comment? || item.kind.newline?)
+          @cursor += 1
+        else
+          break
+        end
+      end
+    end
+
+    private def consume_function_body_separator : Nil
+      loop do
+        item = current_item
+        case item
+        when LexTrivia
+          if item.kind.newline?
+            consume_item
+          else
+            break
+          end
+        when LexToken
+          if item.kind.semicolon?
+            consume_item
+          else
+            break
+          end
+        else
+          break
+        end
+        skip_horizontal_and_comments
       end
     end
 

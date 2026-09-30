@@ -1,6 +1,6 @@
 # Crystal Lexer and Parser SDD
 
-**Status:** PROPOSED. This contract defines compatibility and ownership requirements; it does not claim that a lexer or parser is implemented.
+**Status:** PROPOSED for the complete Crystal parser contract. Bounded lexer/parser slices, including top-level typed-function syntax, are admitted only at their recorded evidence scopes ([parser evidence](../.landmark/evidence/parser-slice.json), [function evidence](../.landmark/evidence/scalar-functions.json)); this does not claim a complete Crystal lexer or parser.
 **Pinned authority:** Crystal 1.21.1, commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). The pin is part of the contract. Re-pinning requires a reviewed source/spec diff and refreshed differential evidence.
 **Scope:** source bytes through context-sensitive lexing, strict full-file parsing, a lossless syntax representation, semantic AST projection, and editor-only recovery. Project snapshots, resolution, macro execution, code generation, and standard-library compatibility are downstream; this document cannot prove those properties.
 **Parent:** [Frontend and Project Snapshot SDD](FRONTEND_SDD.md), under [Compiler + LSP Frontier SDD](FRONTIER_SDD.md).

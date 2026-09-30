@@ -73,8 +73,18 @@ module AdamasV2
         else
           scan_comment
         end
-      when 0x2f_u8, 0x3a_u8
+      when 0x2f_u8
         scan_unsupported(LexUnsupportedKind::Context)
+      when 0x3a_u8
+        if colon_annotation_context?
+          add_token(LexTokenKind::Colon, ":", @position, @position + 1)
+          @position += 1
+        else
+          scan_unsupported(LexUnsupportedKind::Context)
+        end
+      when 0x2c_u8
+        add_token(LexTokenKind::Comma, ",", @position, @position + 1)
+        @position += 1
       when 0x2b_u8, 0x2d_u8
         if @position + 1 < @bytes.size && decimal_digit?(@bytes[@position + 1].to_i32)
           scan_integer_or_unsupported(signed: true)
@@ -109,6 +119,33 @@ module AdamasV2
         @position += 1
       end
       add_trivia(TriviaKind::HorizontalSpace, start, @position)
+    end
+
+    # Colon is admitted only in the narrow type-annotation shape used by this
+    # parser slice. A leading `:name` remains the unsupported symbol/context
+    # form recorded by the standalone lexer fixtures.
+    private def colon_annotation_context? : Bool
+      previous = @items.reverse_each.find { |item| item.is_a?(LexToken) }.as?(LexToken)
+      return false unless previous && previous.kind.in?(LexTokenKind::Identifier, LexTokenKind::RightParen)
+
+      cursor = @position + 1
+      while cursor < @bytes.size
+        byte = @bytes[cursor]
+        if byte.in?(0x20_u8, 0x09_u8, 0x0a_u8)
+          cursor += 1
+        elsif byte == 0x0d_u8 && cursor + 1 < @bytes.size && @bytes[cursor + 1] == 0x0a_u8
+          cursor += 2
+        elsif byte == 0x23_u8
+          cursor += 1
+          while cursor < @bytes.size && @bytes[cursor] != 0x0a_u8
+            cursor += 1
+          end
+        else
+          codepoint = codepoint_at(cursor)[0]
+          return constant_start?(codepoint)
+        end
+      end
+      false
     end
 
     private def scan_comment : Nil

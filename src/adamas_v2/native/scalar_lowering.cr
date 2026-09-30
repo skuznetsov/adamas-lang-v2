@@ -27,29 +27,28 @@ module AdamasV2
     @node_types : Array(ScalarValueType)
     @local_slots : Hash(String, Int32)
     @local_types : Array(ScalarValueType)
+    @local_names : Array(String)
     @arena_id : ArenaId
     @control_depth : Int32
+    @call_resolver : ScalarCallResolver?
+    @budget : ScalarCompileBudget?
 
     def initialize(@revision : SourceRevision)
       @nodes = [] of ScalarNode
       @node_types = [] of ScalarValueType
       @local_slots = {} of String => Int32
       @local_types = [] of ScalarValueType
+      @local_names = [] of String
       @arena_id = ArenaId.create(@revision, "scalar")
       @control_depth = 0
+      @call_resolver = nil
+      @budget = nil
     end
 
     def lower(syntax_tree : SyntaxTree) : ScalarLoweringResult
       unless syntax_tree.revision.id == @revision.id
         return failure(NativeDiagnosticCode::InvalidScalarTree, "syntax tree belongs to another source revision")
       end
-
-      @nodes.clear
-      @node_types.clear
-      @local_slots.clear
-      @local_types.clear
-      @control_depth = 0
-      @arena_id = ArenaId.create(@revision, "scalar")
 
       syntax_root = syntax_tree.resolve(syntax_tree.root)
       statement_refs = if syntax_root.kind.nop?
@@ -60,19 +59,52 @@ module AdamasV2
                          [syntax_tree.root]
                        end
 
-      lowered_statements = statement_refs.map { |ref| lower_node(syntax_tree, ref) }
-      root = append(
-        ScalarNodeKind::Sequence,
-        syntax_root.span,
-        nil,
-        nil,
-        nil,
-        lowered_statements
-      )
-      tree = ScalarTree.new(@revision, @arena_id, root, @local_slots.size.to_i32, @nodes, @local_types)
+      lower_roots(syntax_tree, statement_refs, syntax_root.span)
+    end
+
+    def lower_roots(
+      syntax_tree : SyntaxTree,
+      roots : Array(NodeRef),
+      sequence_span : SourceSpan,
+      parameters : Array(ScalarParameter) = [] of ScalarParameter,
+      call_resolver : ScalarCallResolver? = nil,
+      budget : ScalarCompileBudget? = nil,
+    ) : ScalarLoweringResult
+      unless syntax_tree.revision.id == @revision.id
+        return failure(NativeDiagnosticCode::InvalidScalarTree, "syntax tree belongs to another source revision")
+      end
+
+      @nodes.clear
+      @node_types.clear
+      @local_slots.clear
+      @local_types.clear
+      @local_names.clear
+      @control_depth = 0
+      @call_resolver = call_resolver
+      @budget = budget
+      @arena_id = ArenaId.create(@revision, "scalar")
+
+      parameters.each do |parameter|
+        parameter.name_span.validate_for!(@revision)
+        if @local_slots.has_key?(parameter.name)
+          return failure(NativeDiagnosticCode::InvalidScalarTree, "duplicate seeded scalar parameter")
+        end
+        slot = @local_names.size.to_i32
+        @local_slots[parameter.name] = slot
+        @local_names << parameter.name
+        @local_types << parameter.value_type
+      end
+
+      lowered_statements = roots.map { |ref| lower_node(syntax_tree, ref) }
+      root = append(ScalarNodeKind::Sequence, sequence_span, nil, nil, nil, lowered_statements)
+      tree = ScalarTree.new(@revision, @arena_id, root, @local_slots.size.to_i32, @nodes, @local_types, @local_names)
       ScalarLoweringResult.new(tree, nil)
     rescue abort : ScalarLoweringAbort
       ScalarLoweringResult.new(nil, abort.diagnostic)
+    rescue abort : ScalarCallResolutionError
+      ScalarLoweringResult.new(nil, abort.diagnostic)
+    rescue abort : ScalarBudgetExceeded
+      ScalarLoweringResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::BudgetExceeded, abort.message.not_nil!, abort.range))
     rescue error : ArgumentError
       failure(NativeDiagnosticCode::InvalidScalarTree, "scalar IR validation failed: #{error.message}")
     end
@@ -154,13 +186,15 @@ module AdamasV2
         slot = @local_slots.size.to_i32
         @local_slots[name] = slot
         @local_types << value_type
+        @local_names << name
       end
       append(ScalarNodeKind::Assign, syntax_node.span, nil, slot, name, [value])
     end
 
     private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
       name = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "call node has no name", syntax_node.span)
-      if name.in?("+", "-", "*")
+      form = syntax_node.call_form || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "call node has no call form", syntax_node.span)
+      if form.operator? && name.in?("+", "-", "*")
         syntax_children = syntax_node.children
         valid_arity = case name
                       when "+", "-"
@@ -190,7 +224,7 @@ module AdamasV2
         return append(kind, syntax_node.span, nil, nil, nil, children)
       end
 
-      if name.in?("<", "<=", ">", ">=", "==", "!=")
+      if form.operator? && name.in?("<", "<=", ">", ">=", "==", "!=")
         operand_syntax_refs = [] of NodeRef
         operators = [] of String
         flatten_comparison_receiver_spine(syntax_tree, syntax_node.ref, operand_syntax_refs, operators)
@@ -243,8 +277,36 @@ module AdamasV2
         )
       end
 
-      if syntax_node.children.empty?
-        fail_lowering(NativeDiagnosticCode::UnresolvedImplicitCall, "unresolved zero-argument call #{name}", syntax_node.span)
+      if form.parenthesized_direct?
+        resolver = @call_resolver || fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "direct function calls are outside the scalar slice", syntax_node.span)
+        resolution = resolver.resolve(name, syntax_node.children.size.to_i32, syntax_node.span)
+        syntax_name_span = syntax_node.name_span || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "direct call has no source name span", syntax_node.span)
+        parameter_types = resolution.parameter_types
+        arguments = syntax_node.children.map { |child| lower_node(syntax_tree, child) }
+        unless arguments.size == parameter_types.size
+          fail_lowering(NativeDiagnosticCode::InvalidType, "function call argument count differs from its signature", syntax_node.span)
+        end
+        arguments.each_with_index do |argument, index|
+          unless type_of(argument) == parameter_types[index]
+            fail_lowering(NativeDiagnosticCode::InvalidType, "function call argument type differs from its signature", syntax_node.span)
+          end
+        end
+        return append(
+          ScalarNodeKind::FunctionCall,
+          syntax_node.span,
+          nil,
+          nil,
+          name,
+          arguments,
+          function_ref: resolution.reference,
+          call_result_type: resolution.result_type,
+          function_name_span: syntax_name_span,
+          function_syntax_ref: syntax_node.ref
+        )
+      end
+
+      if form.implicit?
+        fail_lowering(NativeDiagnosticCode::UnresolvedImplicitCall, "unresolved implicit call #{name}", syntax_node.span)
       end
       fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "call form is outside the scalar slice", syntax_node.span)
     end
@@ -346,11 +408,19 @@ module AdamasV2
       bool_value : Bool? = nil,
       comparison_operators : Array(String)? = nil,
       comparison_middle_policies : Array(CompareMiddlePolicy)? = nil,
+      function_ref : FunctionRef? = nil,
+      call_result_type : ScalarValueType? = nil,
+      function_name_span : SourceSpan? = nil,
+      function_syntax_ref : NodeRef? = nil,
     ) : NodeRef
+      if budget = @budget
+        budget.consume!(span)
+      end
       span.validate_for!(@revision)
       ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
       @nodes << ScalarNode.new(ref, kind, span, value, local_slot, name, children, bool_value,
-        comparison_operators, comparison_middle_policies)
+        comparison_operators, comparison_middle_policies, function_ref, call_result_type,
+        function_name_span, function_syntax_ref)
       node_type = case kind
                   when .sequence?
                     children.empty? ? ScalarValueType::NoValue : type_of(children.last)
@@ -360,6 +430,8 @@ module AdamasV2
                     ScalarValueType::Int32
                   when .bool?, .compare?, .compare_chain?
                     ScalarValueType::Bool
+                  when .function_call?
+                    call_result_type || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type", span)
                   when .local_read?
                     @local_types[local_slot.not_nil!]
                   when .assign?

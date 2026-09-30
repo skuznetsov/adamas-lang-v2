@@ -1,0 +1,271 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "scalar-functions-bounded-admission",
+  "title": "Bounded typed first-order functions admission",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Admit the bounded top-level typed Int32/Bool function and direct-call increment (scalar control increment 4).",
+    "scope": "Only the frozen 64-input implementation snapshot, pinned Crystal 1.21.1 comparison, and manifested aarch64-apple-darwin25.6.0 native profile. Supports top-level explicitly typed Int32/Bool definitions, direct parenthesized positional calls, and the already admitted scalar/control grammar. Static analysis demands called bodies even from statically dead branches while uncalled bodies remain lazy; runtime calls preserve left-to-right evaluation, checked overflow propagation, and per-invocation frames. Candidate spans are UTF-8 byte spans. The function ABI is private to this target profile.",
+    "not_claimed": [
+      "Full Crystal language or standard-library compatibility, complete source closure, general method/overload resolution, closures/captures, exception unwinding, or arbitrary LLVM correctness.",
+      "A public, C-compatible, stable, or cross-target function ABI.",
+      "Full top-level Expressions value/type equivalence from the fixture-structured oracle harness.",
+      "Any S1/S2/S3, self-hosting, or bootstrap fixed-point result."
+    ]
+  },
+  "source_state": {
+    "observed_at": "2026-09-30",
+    "base_revision": "89d5b0978326d09cb6212ddcbc69097abe241d5a",
+    "implementation_inputs": {
+      "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/inputs-frozen.json",
+      "sha256": "af9b9844d53b046f1731109aa9a08cc18fb2d8e35464d9baf82be25e844a3d23",
+      "file_count": 64,
+      "note": "All implementation checks below bind to this frozen manifest; documentation edits are recorded separately and are not substituted into the tested source snapshot."
+    },
+    "candidate_cli": {
+      "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/native-cli",
+      "sha256": "5a97c75622fcedbf444a488dab6f56148da3c600f9e2fe5ddb989fa9161999cc"
+    },
+    "oracle": {
+      "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+      "version": "Crystal 1.21.1"
+    },
+    "native_profile": {
+      "manifest": "tools/native/toolchain-manifest.json",
+      "manifest_sha256": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a",
+      "target": "aarch64-apple-darwin25.6.0",
+      "sdkroot": "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk",
+      "developer_dir": "/Library/Developer/CommandLineTools",
+      "environment": "Ambient LDFLAGS/CPPFLAGS unset; canonical Crystal source lib/src paths and private caches."
+    }
+  },
+  "boundaries": {
+    "allowed_paths": [
+      ".landmark/evidence/scalar-functions.json",
+      "README.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/PARSER_SDD.md",
+      "docs/SCALAR_CONTROL_PLAN.md",
+      "docs/SCALAR_FUNCTIONS_SDD.md",
+      "docs/SCALAR_FUNCTIONS_PLAN.md"
+    ],
+    "changed_paths": [
+      ".landmark/evidence/scalar-functions.json",
+      "README.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/PARSER_SDD.md",
+      "docs/SCALAR_CONTROL_PLAN.md",
+      "docs/SCALAR_FUNCTIONS_SDD.md",
+      "docs/SCALAR_FUNCTIONS_PLAN.md"
+    ],
+    "ownership_note": "This admission changed documentation and the packet only. The frozen implementation and test inputs remain hash-bound by the 64-file manifest."
+  },
+  "documentation_delta": {
+    "base_manifest_sha256": "af9b9844d53b046f1731109aa9a08cc18fb2d8e35464d9baf82be25e844a3d23",
+    "changed_document_count": 7,
+    "packet_self_hash_included": false,
+    "files": [
+      {
+        "path": "README.md",
+        "before_sha256": "17a24448d1ad34b5e7a8195d5f0b3acf84028cb388635d26068c1412445f9dec",
+        "after_sha256": "09f60aba7f643137da1a2ebf5c4a0cc548901eee45375e2c5e1cc548a8a2726a"
+      },
+      {
+        "path": "LANDMARKS.md",
+        "before_sha256": "4b80dc88bb1ce51a735f4938e8c39dbcab5070ca00fc0916db684946535eff50",
+        "after_sha256": "f8334f6422d3db1e62a39d49aeda14606e4fd630625c648525b519a0373da733"
+      },
+      {
+        "path": "docs/FRONTIER_SDD.md",
+        "before_sha256": "878ab5b0a26966fceb89a24ce4fcd76ce5a713c6d2d299c1a0182bc29e4ffe32",
+        "after_sha256": "093da5ccfc07aac5619a592fa788a9d624978d67b182ef7898a5f9cee41b2ecd"
+      },
+      {
+        "path": "docs/PARSER_SDD.md",
+        "before_sha256": "7fd5d7b395dd2dbb4db7048c88a0b757a85bc1bb45137f84ebf2956f7324d6b1",
+        "after_sha256": "bf56b0e9432c2cc5d5b557e8fd997f6bebe022d2862ea5d9b21409f2dda9de66"
+      },
+      {
+        "path": "docs/SCALAR_CONTROL_PLAN.md",
+        "before_sha256": "bd7f6c1fcc2f52bf8c09605cee760e5842ede51c704fe30d2b8daa4a7d3f1528",
+        "after_sha256": "ff7320adbdca953c344eff89b87de7af1b7f7aace165a8b39d90fc8c448e12e0"
+      },
+      {
+        "path": "docs/SCALAR_FUNCTIONS_SDD.md",
+        "before_sha256": "f497b83f3a650a9074e501cff98164c576e54b067add737a2aa658845d96002b",
+        "after_sha256": "7e58afd41c1f4a81db72619a37a21f09c433ac29cfce66191a90b74ed2b5e75f"
+      },
+      {
+        "path": "docs/SCALAR_FUNCTIONS_PLAN.md",
+        "before_sha256": "4f1d75291d8d7f16c800eb68252bf12decf33ada7af18fd14611c1e1deaf3465",
+        "after_sha256": "5e0028c8a88061c03c6d84d92d5d7535934a9a1a5a0a1a0918d2ac5db53a52a5"
+      }
+    ],
+    "unchanged_frozen_inputs": 57,
+    "note": "Exactly seven documentation paths differ from the frozen manifest after admission edits; the remaining 57 manifest inputs are unchanged."
+  },
+  "evidence": [
+    {
+      "id": "full-spec-and-build",
+      "state": "PASS",
+      "exit_code": 0,
+      "result": {
+        "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/full-spec-result.json",
+        "sha256": "7f8d67d7cef33ca6c3cae82813554f4932b1ccf9e45b7b06c12613a4f933919e"
+      },
+      "log": {
+        "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/full-spec.log",
+        "sha256": "5f0169b59463dda61513f43afbfa3b3ad64ef44dcbc89c4d86294533a83a6d66"
+      },
+      "observed": "106 examples, zero failures/errors/pending; fresh CLI build succeeded."
+    },
+    {
+      "id": "parser-core-and-functions",
+      "state": "PASS",
+      "core_result": {
+        "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/parser-core-result.json",
+        "sha256": "ece35aaf42bce54fc9daaa67765cfdced126f1d620038b0b209769a2d9c1e5c4"
+      },
+      "core_log": {
+        "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/parser-core.log",
+        "sha256": "00b3aaefa63100b20d73d667fcd99f194b41b633f63081851fbb657ea674d71a"
+      },
+      "function_result": {
+        "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/parser-functions-result.json",
+        "sha256": "e8952a8121cc86155b2431f20f4db0c5867957add8dec9e4755ce375c9ccbeb8"
+      },
+      "function_log": {
+        "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/parser-functions.log",
+        "sha256": "87ccf37efca1748389e6ea07a91e28223158471061f633399b558b95ad081da6"
+      },
+      "observed": "Core: 158 rows, 158 pin checks, 117 AST comparisons. Functions: 17 rows, 17 pin checks, 13 AST comparisons."
+    },
+    {
+      "id": "native-core-and-functions",
+      "state": "PASS",
+      "core_result": {
+        "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/native-core-result.json",
+        "sha256": "88257e57d7c93032d4ba21bb4aad5e99297d3439555dd476d0a37c18dfdc9334"
+      },
+      "core_log": {
+        "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/native-core.log",
+        "sha256": "47a894d7fe37e799175de887c607c06d48a2abad395c45c9b8a535795760fb38"
+      },
+      "function_result": {
+        "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/native-functions-result.json",
+        "sha256": "c2cf157497f9a18ae7655bacdc621744562dff30e9a5a3b978961d667934b5e7"
+      },
+      "function_log": {
+        "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/native-functions.log",
+        "sha256": "ede8e8e73629e75505946633c51f101c6601146f1e2f16424aa356cf505e01e5"
+      },
+      "observed": "Core: 96 fixtures x debug/release, 192 candidate case-modes / 314 builds / 192 pinned products / 144 harness outcomes. Functions: 26 fixtures x debug/release, 52 candidate case-modes / 88 builds / 52 pinned products / 38 harness outcomes. Destination and candidate-Crystal-PATH poison guards passed."
+    },
+    {
+      "id": "fresh-cli-and-format",
+      "state": "PASS",
+      "exit_code": 0,
+      "build_result": {
+        "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/build-cli-result.json",
+        "sha256": "234307fffdde0e98648c97d70392502d9aa0a7b2b22391d64ad94a3211200060"
+      },
+      "build_log": {
+        "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/build-cli.log",
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "format_result": {
+        "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/format-result.json",
+        "sha256": "0b10b34065972e38b7b10d441a88298a8603e267783d39ab868b05707598f477"
+      },
+      "format_log": {
+        "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/format.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "observed": "Fresh CLI SHA-256 as in source_state; exact recorded formatter paths passed with no output."
+    }
+  ],
+  "pre_feature_red": {
+    "state": "OBSERVED_COMPILED_NATIVE_RED",
+    "source": {
+      "path": "/private/tmp/adamas-v2-functions-native-review/red/native_function_red_spec.cr",
+      "sha256": "da3f08c156f42fcf922239194f3bd7819e3533bb798b082abbaac588d8de9393"
+    },
+    "result": {
+      "path": "/private/tmp/adamas-v2-functions-native-review/red/red-result.json",
+      "sha256": "37586048ac82a243e61294869967cc941ce3bb6ac7216fcd87d6774800ee1b2f"
+    },
+    "log": {
+      "path": "/private/tmp/adamas-v2-functions-native-review/red/red.log",
+      "sha256": "a2c10f048252550ca04176da8cc1de6b61bb3a5276a9f8a9500d7a34247ec833"
+    },
+    "oracle": {
+      "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88"
+    },
+    "observed": "Against the frozen pre-function implementation, the compiled assertion reached NativeSliceCompiler.compile(SourceRevision) and failed behaviorally with UnsupportedSyntax: source suffix is outside the parser slice (1 example, 1 failure, 0 errors). This is an integrated native admission RED, not a harness compile failure."
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Root-reviewed adversarial evidence for the declared top-level typed Int32/Bool function profile on the manifested target; not a general LLVM or language-completeness verdict.",
+    "executor_and_review": "Root ran the frozen candidate and reviewed the emitted checker/results. This is direct execution evidence; same-lineage review is correlated rather than an independent model confirmation.",
+    "outer_result": {
+      "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/function-adversary-2-result.json",
+      "sha256": "2638764cbd0b67068e6416d4cc34d4b1a64c23d31f5a3f3390834581e10be0d4"
+    },
+    "log": {
+      "path": "/private/tmp/adamas-v2-root-function-checks.9i2fsq2b/function-adversary-2.log",
+      "sha256": "90c2280fb3b596edcf5786aa8a7481d93de4471a6268b03c470662c075b33c66"
+    },
+    "result": {
+      "path": "/private/tmp/adamas-v2-function-adversary/root-run-2/results.json",
+      "sha256": "3bd8c05e3c76976084cd7f500175c36ffce32f55ee12361dac755a013151dff2"
+    },
+    "driver": {
+      "path": "/private/tmp/adamas-v2-function-adversary/verify_function_adversary.py",
+      "sha256": "16c5c368a45eb4c85c06b77d7ee850a3ae8a5ad777d2927cd29d438fabe11e64"
+    },
+    "observed": "Root command exited 0 in 126.377 seconds; 10 source cases were checked in debug and release (20 modes), with outcomes matching the pinned compiler. Four repeated release products had identical SHA-256 5b0d755879acb04cafdc5a0479d441f0dc85dda2ce926d7735d455c8658ac561. Destination file/directory sentinels and the candidate PATH poison guard passed.",
+    "case_observations": [
+      "Recursive parameter/local retention: VALUE 15.",
+      "Repeated loop calls with invocation-local scratch: VALUE 20.",
+      "Function call as comparison-chain middle executes once: VALUE 2.",
+      "False chain prefix skips overflowing later call: VALUE 9.",
+      "Nested arguments preserve left-to-right mutation: VALUE 22.",
+      "Overflowing first argument yields OVERFLOW and skips later work.",
+      "Unused invalid/unknown definitions remain lazy; reached invalid function from a static-dead branch diagnoses and publishes no artifact.",
+      "Unicode comment prefix before function name/call preserves VALUE 73; wrong-arity call is diagnosed with no artifact. CLI diagnostics expose message text only; numeric diagnostic spans were not asserted."
+    ],
+    "cfg_check": "For the emitted adamas_eval fixture only, the checker maps helper targets by unique arity and verified main call order explode -> identity -> pair, overflow/success edges, entry-rooted dominance of the later call and grouped mutation, and the initial local store before explode. It accepted the actual IR and rejected swapped helper targets and a corrupted overflow edge. This is a fixture-specific CFG inspection, not a general LLVM validator.",
+    "aggregate_budget_api": {
+      "source": {
+        "path": "/private/tmp/adamas-v2-function-adversary/aggregate_budget_source.cr",
+        "sha256": "75b8c66b086446ca078ba1ba1c99c301a4706faa341421a1b77e04bc3dc740ee"
+      },
+      "helper": {
+        "path": "/private/tmp/adamas-v2-function-adversary/aggregate_budget_probe.cr",
+        "sha256": "30d9ac276a4dcb316aa14b8635c3c46b0a7fd617d5f0028706a726e51521e8b0"
+      },
+      "observed": "Direct SourceRevision -> Parser -> ScalarProgramLowerer API, not a CLI input: 200022-byte source with 50000 calls parsed Complete at 50006 syntax nodes; aggregate lowering returned BudgetExceeded at the real 100000-node/edge budget, published no program, and reported revision-owned range [200018,200021) for f()."
+    },
+    "excluded_harness_error": {
+      "result_sha256": "95c606382726393b23b6b56c959013d002ce4c5c1ab240eae0f92dd3a4c1fca2",
+      "log_sha256": "f6720d7c1c861e615458c19dd7bc6400a56877bb9b0c892fbe11e9250d12ce9f",
+      "observed": "The first scratch helper failed to compile before running any budget or product case. It is excluded as harness error, not product RED; the corrected helper and root-run-2 record above are the evidence used."
+    }
+  },
+  "verification": {
+    "status": "PASS",
+    "verdict": "ROBUST",
+    "evidence_basis": "Root-run result records and captured logs against the frozen manifest; model agreement is not counted as independent evidence.",
+    "decay_trigger": "Any change to a frozen implementation/test input, CLI bytes, compiler/oracle, native manifest, target/SDK/toolchain environment, or widening of the admitted grammar invalidates dependent evidence and requires refresh."
+  },
+  "residual_risk_and_decay": {
+    "residual": "The admitted slice is a deliberately small parser/native profile. It does not exercise full Crystal method semantics, stdlib closure, general overloads or ABI interoperability; oracle harness VALUE outcomes instrument explicitly tagged main fragments rather than the full top-level Expressions value/type.",
+    "refresh_operation": "Re-run the affected parser/native comparisons and target product/adversary checks against a new immutable input snapshot; refresh the documentation delta separately.",
+    "decay_trigger": "Any implementation/fixture/comparator or pinned compiler/toolchain/manifest/target change, or a broader language claim."
+  }
+}

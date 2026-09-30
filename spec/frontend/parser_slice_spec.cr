@@ -6,7 +6,159 @@ private def parser_slice_result(source : String, budget : AdamasV2::ParseBudget 
   AdamasV2::Parser.new(revision, budget).parse
 end
 
+private def parser_span_text(span : AdamasV2::SourceSpan, revision : AdamasV2::SourceRevision) : String
+  String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
 describe AdamasV2::Parser do
+  it "admits typed first-order definitions and explicit direct calls" do
+    result = parser_slice_result("def add(x : Int32) : Int32; x + 1; end; add(41)")
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    result.tree.should_not be_nil
+  end
+
+  it "retains typed definition, parameter, call-form, and exact name-span ownership" do
+    source = "def use(f : Int32) : Int32\n  f(2,)\nend\nuse(0)"
+    result = parser_slice_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+
+    definition = tree.resolve(root.children[0])
+    definition.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionDef)
+    definition.name.should eq("use")
+    parser_span_text(definition.name_span.not_nil!, result.revision).should eq("use")
+    parser_span_text(definition.span, result.revision).should eq("def use(f : Int32) : Int32\n  f(2,)\nend")
+
+    signature = tree.resolve(definition.children[0])
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionSignature)
+    signature.children.size.should eq(2)
+    parameter = tree.resolve(signature.children[0])
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::Parameter)
+    parameter.name.should eq("f")
+    parser_span_text(parameter.name_span.not_nil!, result.revision).should eq("f")
+    type_name = tree.resolve(parameter.children.first)
+    type_name.kind.should eq(AdamasV2::SyntaxNodeKind::TypeName)
+    type_name.value.should eq("Int32")
+    parser_span_text(type_name.span, result.revision).should eq("Int32")
+    tree.resolve(signature.children.last).value.should eq("Int32")
+
+    body = tree.resolve(definition.children[1])
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionBody)
+    body.children.size.should eq(1)
+    body_call = tree.resolve(body.children.first)
+    body_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    body_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    body_call.name.should eq("f")
+    parser_span_text(body_call.name_span.not_nil!, result.revision).should eq("f")
+    body_call.children.size.should eq(1)
+    parser_span_text(tree.resolve(body_call.children.first).span, result.revision).should eq("2")
+
+    main_call = tree.resolve(root.children[1])
+    main_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    parser_span_text(main_call.name_span.not_nil!, result.revision).should eq("use")
+    main_call.children.size.should eq(1)
+    tree.nodes.each { |node| node.span.validate_for!(result.revision) }
+  end
+
+  it "admits zero-arity and same-line definitions, and represents empty bodies without placeholders" do
+    source = "def empty() : Int32 end; def same() : Int32 7 end; empty()"
+    result = parser_slice_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.children.size.should eq(3)
+
+    empty_def = tree.resolve(root.children[0])
+    empty_body = tree.resolve(empty_def.children[1])
+    empty_body.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionBody)
+    empty_body.children.should be_empty
+
+    same_def = tree.resolve(root.children[1])
+    same_body = tree.resolve(same_def.children[1])
+    same_body.children.size.should eq(1)
+    tree.resolve(same_body.children.first).value.should eq("7")
+
+    direct_call = tree.resolve(root.children[2])
+    direct_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    direct_call.children.should be_empty
+  end
+
+  it "isolates parameter bindings while preserving direct-call syntax for bound names" do
+    source = "x = 1; def use(f : Int32) : Int32; f(2); end; x"
+    result = parser_slice_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.children.size.should eq(3)
+
+    definition = tree.resolve(root.children[1])
+    body = tree.resolve(definition.children[1])
+    call = tree.resolve(body.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("f")
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+
+    after_definition = tree.resolve(root.children[2])
+    after_definition.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    after_definition.name.should eq("x")
+  end
+
+  it "keeps function names and direct-call spans byte-based after a multibyte comment prefix" do
+    source = "# π\ndef f(x : Int32) : Int32\n  x\nend\nf(1)"
+    result = parser_slice_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    definition = tree.resolve(root.children[0])
+    signature = tree.resolve(definition.children[0])
+    parameter = tree.resolve(signature.children[0])
+    call = tree.resolve(root.children[1])
+
+    definition.name_span.not_nil!.start_byte.should eq(9_i64)
+    definition.name_span.not_nil!.end_byte.should eq(10_i64)
+    parameter.name_span.not_nil!.start_byte.should eq(11_i64)
+    parameter.name_span.not_nil!.end_byte.should eq(12_i64)
+    call.name_span.not_nil!.start_byte.should eq(38_i64)
+    call.name_span.not_nil!.end_byte.should eq(39_i64)
+    call.span.start_byte.should eq(38_i64)
+    call.span.end_byte.should eq(42_i64)
+    parser_span_text(definition.name_span.not_nil!, result.revision).should eq("f")
+    parser_span_text(parameter.name_span.not_nil!, result.revision).should eq("x")
+    parser_span_text(call.span, result.revision).should eq("f(1)")
+    tree.nodes.each { |node| node.span.validate_for!(result.revision) }
+  end
+
+  it "rejects duplicate parameters at the second name and missing function terminators" do
+    source = "def duplicate(value : Int32, value : Int32) : Int32\n value\nend"
+    result = parser_slice_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.tree.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+    second = source.index("value", source.index("value").not_nil! + 1).not_nil!.to_i64
+    case range = issue.range
+    when AdamasV2::SourceSpan
+      range.start_byte.should eq(second)
+      range.end_byte.should eq(second + 5)
+    else
+      fail "valid UTF-8 duplicate parameter diagnostics must use SourceSpan"
+    end
+
+    missing_end = parser_slice_result("def missing() : Int32\n 1\n")
+    missing_end.status.should eq(AdamasV2::ParseStatus::Rejected)
+    missing_end.tree.should be_nil
+
+    malformed_body_at_eof = parser_slice_result("def broken() : Int32\n 1 +")
+    malformed_body_at_eof.status.should eq(AdamasV2::ParseStatus::Rejected)
+    malformed_body_at_eof.tree.should be_nil
+
+    excluded_line_continuation = parser_slice_result("def broken() : Int32\n 1 +\n")
+    excluded_line_continuation.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    excluded_line_continuation.tree.should be_nil
+  end
+
   it "admits a bounded explicit if expression as a complete syntax tree" do
     result = parser_slice_result("if true\n1\nelse\n2\nend")
     result.status.should eq(AdamasV2::ParseStatus::Complete)
@@ -489,7 +641,7 @@ describe AdamasV2::Parser do
 
   it "returns Unsupported with no AST for valid syntax outside the slice" do
     {
-      "1_0", "1.0", "1e2", "foo(1)", "foo bar", "foo 1",
+      "1_0", "1.0", "1e2", "foo bar", "foo 1",
       "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2", "a =\n1", "a = #comment\n1",
       "(\n1\n)", "a = 1; a += 2", "a = 1; a *= 2",
       "2 ** 3", "1 === 1", "{1 => 2}", "if true\n1\nend", "return",
@@ -529,6 +681,16 @@ describe AdamasV2::Parser do
     unary_limit = parser_slice_result(("- " * 129) + "1")
     unary_limit.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
     unary_limit.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
+
+    {127, 128}.each do |depth|
+      nested_calls = parser_slice_result(("f(" * depth) + "1" + (")" * depth))
+      nested_calls.status.should eq(AdamasV2::ParseStatus::Complete)
+      nested_calls.tree.should_not be_nil
+    end
+    nested_call_limit = parser_slice_result(("f(" * 129) + "1" + (")" * 129))
+    nested_call_limit.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    nested_call_limit.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
+    nested_call_limit.tree.should be_nil
 
     combined_limit = parser_slice_result("(- - 1)", AdamasV2::ParseBudget.new(max_nesting: 2))
     combined_limit.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)

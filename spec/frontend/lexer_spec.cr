@@ -21,6 +21,47 @@ private def fixture_range(range : JSON::Any) : Tuple(Int64, Int64)
 end
 
 describe AdamasV2::Lexer do
+  it "lexes bounded type-annotation colons and argument commas without admitting symbols" do
+    {
+      "value : Int32" => [
+        {"Identifier", "value", 0_i64, 5_i64},
+        {"Colon", ":", 6_i64, 7_i64},
+        {"Constant", "Int32", 8_i64, 13_i64},
+      ],
+      "value:Int32" => [
+        {"Identifier", "value", 0_i64, 5_i64},
+        {"Colon", ":", 5_i64, 6_i64},
+        {"Constant", "Int32", 6_i64, 11_i64},
+      ],
+      "f(1,2)" => [
+        {"Identifier", "f", 0_i64, 1_i64},
+        {"LeftParen", "(", 1_i64, 2_i64},
+        {"IntegerLiteral", "1", 2_i64, 3_i64},
+        {"Comma", ",", 3_i64, 4_i64},
+        {"IntegerLiteral", "2", 4_i64, 5_i64},
+        {"RightParen", ")", 5_i64, 6_i64},
+      ],
+    }.each do |source, expected|
+      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://function-delimiters", "root")
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::Complete)
+      result.items.select(AdamasV2::LexToken).map do |token|
+        {token.kind.to_s, token.value, token.span.start_byte, token.span.end_byte}
+      end.should eq(expected)
+      result.reconstruct(revision).should eq(source.to_slice)
+    end
+
+    symbol_source = ":foo"
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://function-symbol-guard", "root")
+    symbol_revision = AdamasV2::SourceRevision.capture(unit, symbol_source.to_slice)
+    symbol_result = AdamasV2::Lexer.new(symbol_revision).lex
+    symbol_result.status.should eq(AdamasV2::LexStatus::UnsupportedContext)
+    symbol_result.items.first.as(AdamasV2::LexUnsupported).span.start_byte.should eq(0_i64)
+    symbol_result.reconstruct(symbol_revision).should eq(symbol_source.to_slice)
+  end
+
   it "classifies admitted comparison operators with exact byte spans" do
     source = "1 < 2 <= 3 > 4 >= 5 == 6 != 7"
     unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://comparison-tokens", "root")

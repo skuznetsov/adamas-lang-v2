@@ -1,6 +1,8 @@
 require "file_utils"
 require "./scalar_ir"
+require "./scalar_program"
 require "./scalar_lowering"
+require "./scalar_function_lowering"
 require "./llvm_scalar_backend"
 
 module AdamasV2
@@ -51,8 +53,8 @@ module AdamasV2
       end
 
       syntax_tree = parse_result.tree.not_nil!
-      lowering = ScalarLowerer.new(revision).lower(syntax_tree)
-      unless tree = lowering.tree
+      lowering = ScalarProgramLowerer.new(revision, syntax_tree).lower
+      unless program = lowering.program
         return NativeCompileResult.new(nil, lowering.diagnostic)
       end
 
@@ -60,7 +62,7 @@ module AdamasV2
       parent = File.dirname(destination)
       FileUtils.mkdir_p(parent)
       staging = create_staging_directory(parent, File.basename(destination))
-      executable_path = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile(tree, staging, harness, mode)
+      executable_path = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile(program, staging, harness, mode)
       File.rename(staging, destination)
       staging = nil
       NativeCompileResult.new(File.join(destination, File.basename(executable_path)), nil)

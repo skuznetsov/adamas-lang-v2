@@ -181,13 +181,14 @@ module AdamasV2
 
   private class ScalarLLVMEmitter
     @tree : ScalarTree
+    @program : ScalarProgram?
     @harness : Bool
     @local_types : Array(ScalarValueType)
     @lines : Array(String)
     @next_temporary : Int32
     @next_label : Int32
 
-    def initialize(@tree : ScalarTree, @harness : Bool)
+    def initialize(@tree : ScalarTree, @harness : Bool, @program : ScalarProgram? = nil)
       @local_types = @tree.local_types
       @lines = [] of String
       @next_temporary = 0
@@ -210,52 +211,85 @@ module AdamasV2
         add_format("bool_false", "false")
       end
       @lines << ""
+      if program = @program
+        program.functions.each { |function| emit_function(function) }
+        @lines << ""
+      end
       emit_evaluator
       @lines << ""
       @harness ? emit_harness_main : emit_product_main
       @lines.join("\n") + "\n"
     end
 
-    private def emit_evaluator : Nil
-      @lines << "define i1 @adamas_eval(ptr %out_int, ptr %out_bool, ptr %has_value, ptr %is_bool) {"
-      @lines << "entry:"
-      @local_types.each_with_index do |type, slot|
-        case type
-        when .int32?
-          @lines << "  %local#{slot} = alloca i32, align 4"
-        when .bool?
-          @lines << "  %local#{slot} = alloca i1, align 1"
-        else
-          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "local has no supported storage type")
-        end
+    private def emit_function(function : ScalarFunction) : Nil
+      @tree = function.body
+      @local_types = @tree.local_types
+      @next_temporary = 0
+      @next_label = 0
+
+      parameters = function.parameters
+      arguments = parameters.map_with_index do |parameter, index|
+        "#{llvm_type(parameter.value_type)} %arg#{index}"
       end
+      arguments << "ptr %result"
+      @lines << "define internal i1 @adamas_fn#{function.reference.slot}(#{arguments.join(", ")}) {"
+      @lines << "entry:"
+      emit_local_allocations
+      parameters.each_with_index do |parameter, index|
+        @lines << "  store #{llvm_type(parameter.value_type)} %arg#{index}, ptr %local#{index}, align #{llvm_alignment(parameter.value_type)}"
+      end
+      emit_tree_scratch_allocations
+
+      root = @tree.resolve(@tree.root)
+      last_value = nil.as(String?)
+      root.children.each { |child| last_value = emit_value(child) }
+      case function.result_type
+      when .int32?, .bool?
+        value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function result has no LLVM value")
+        @lines << "  store #{llvm_type(function.result_type)} #{value}, ptr %result, align #{llvm_alignment(function.result_type)}"
+      else
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function has no supported result storage")
+      end
+      @lines << "  ret i1 false"
+      @lines << "}"
+      @lines << ""
+    end
+
+    private def emit_local_allocations : Nil
+      @local_types.each_with_index do |type, slot|
+        @lines << "  %local#{slot} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
+      end
+    end
+
+    private def emit_tree_scratch_allocations : Nil
       @tree.nodes.each do |node|
         if node.kind.if?
-          case @tree.value_type(node.ref)
-          when .int32?
-            @lines << "  %ifout#{node.ref.index} = alloca i32, align 4"
-          when .bool?
-            @lines << "  %ifout#{node.ref.index} = alloca i1, align 1"
-          else
-            raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "If result has no supported storage type")
-          end
+          type = @tree.value_type(node.ref)
+          @lines << "  %ifout#{node.ref.index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
         elsif node.kind.compare_chain?
           @lines << "  %chainout#{node.ref.index} = alloca i1, align 1"
           node.comparison_middle_policies.each_with_index do |policy, middle_index|
             next unless policy.materialize_once?
 
-            ref = node.children[middle_index + 1]
-            case @tree.value_type(ref)
-            when .int32?
-              @lines << "  %chainmid#{node.ref.index}_#{middle_index} = alloca i32, align 4"
-            when .bool?
-              @lines << "  %chainmid#{node.ref.index}_#{middle_index} = alloca i1, align 1"
-            else
-              raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "comparison middle value has no supported storage type")
-            end
+            type = @tree.value_type(node.children[middle_index + 1])
+            @lines << "  %chainmid#{node.ref.index}_#{middle_index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
           end
+        elsif node.kind.function_call?
+          type = node.call_result_type || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type")
+          @lines << "  %callout#{node.ref.index} = alloca #{llvm_type(type)}, align #{llvm_alignment(type)}"
         end
       end
+    end
+
+    private def emit_evaluator : Nil
+      @tree = @program.try(&.main) || @tree
+      @local_types = @tree.local_types
+      @next_temporary = 0
+      @next_label = 0
+      @lines << "define i1 @adamas_eval(ptr %out_int, ptr %out_bool, ptr %has_value, ptr %is_bool) {"
+      @lines << "entry:"
+      emit_local_allocations
+      emit_tree_scratch_allocations
       @lines << "  store i1 false, ptr %has_value, align 1"
       @lines << "  store i1 false, ptr %is_bool, align 1"
       root = @tree.resolve(@tree.root)
@@ -340,9 +374,57 @@ module AdamasV2
         emit_if(node)
       when .while?
         emit_while(node)
+      when .function_call?
+        emit_function_call(node)
       else
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "unknown scalar node in LLVM emitter")
       end
+    end
+
+    private def emit_function_call(node : ScalarNode) : String
+      program = @program || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall requires a validated ScalarProgram")
+      reference = node.function_ref || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no target reference")
+      target = program.resolve(reference)
+      parameters = target.parameters
+      arguments = node.children
+      unless arguments.size == parameters.size
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall argument count differs from validated target")
+      end
+
+      values = [] of String
+      arguments.each_with_index do |argument, index|
+        value = emit_value(argument).not_nil!
+        values << "#{llvm_type(parameters[index].value_type)} #{value}"
+      end
+      values << "ptr %callout#{node.ref.index}"
+      status = temp
+      @lines << "  #{status} = call i1 @adamas_fn#{reference.slot}(#{values.join(", ")})"
+      label_id = @next_label
+      @next_label += 1
+      overflow_label = "call.overflow.#{label_id}"
+      continue_label = "call.continue.#{label_id}"
+      @lines << "  br i1 #{status}, label %#{overflow_label}, label %#{continue_label}"
+      @lines << "#{overflow_label}:"
+      @lines << "  ret i1 true"
+      emit_label(continue_label)
+
+      result_type = target.result_type
+      result = temp
+      @lines << "  #{result} = load #{llvm_type(result_type)}, ptr %callout#{node.ref.index}, align #{llvm_alignment(result_type)}"
+      result
+    end
+
+    private def llvm_type(type : ScalarValueType) : String
+      case type
+      when .int32? then "i32"
+      when .bool?  then "i1"
+      else
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "NoValue has no LLVM storage type")
+      end
+    end
+
+    private def llvm_alignment(type : ScalarValueType) : Int32
+      type.int32? ? 4 : 1
     end
 
     private def emit_comparison(node : ScalarNode) : String
@@ -659,12 +741,26 @@ module AdamasV2
     end
 
     def compile(tree : ScalarTree, staging : String, harness : Bool, mode : String) : String
+      if tree.nodes.any?(&.kind.function_call?)
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall requires a validated ScalarProgram")
+      end
+      compile_emitter(ScalarLLVMEmitter.new(tree, harness), staging, mode)
+    end
+
+    def compile(program : ScalarProgram, staging : String, harness : Bool, mode : String) : String
+      program.validate!
+      compile_emitter(ScalarLLVMEmitter.new(program.main, harness, program), staging, mode)
+    rescue error : ArgumentError
+      raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar program validation failed: #{error.message}")
+    end
+
+    private def compile_emitter(emitter : ScalarLLVMEmitter, staging : String, mode : String) : String
       ir_path = File.join(staging, "module.ll")
       bitcode_path = File.join(staging, "module.bc")
       optimized_path = File.join(staging, "module.opt.bc")
       object_path = File.join(staging, "module.o")
       executable_path = File.join(staging, "program")
-      File.write(ir_path, ScalarLLVMEmitter.new(tree, harness).emit)
+      File.write(ir_path, emitter.emit)
 
       run!("llvm_as", [ir_path, "-o", bitcode_path])
       passes = mode == "release" ? "default<O2>,verify" : "verify"

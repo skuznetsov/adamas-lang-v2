@@ -13,11 +13,42 @@ import tempfile
 
 
 PIN = "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+MAX_FUNCTION_SOURCE_BYTES = 64 * 1024
+MAX_FUNCTION_FIXTURES = 100
 
 ORACLE_ADAPTER = r'''require "json"
 require "compiler/crystal/syntax"
 
-def emit_node(json : JSON::Builder, node : Crystal::ASTNode) : Nil
+def emit_type_name(json : JSON::Builder, node : Crystal::ASTNode) : Nil
+  path = node.as?(Crystal::Path)
+  raise "oracle function type is outside the parser adapter" unless path
+  name = path.not_nil!.single_name?
+  raise "oracle function type is outside the parser adapter" unless name
+  json.object do
+    json.field "kind", "TypeName"
+    json.field "value", name.not_nil!
+  end
+end
+
+def emit_function_body(json : JSON::Builder, node : Crystal::ASTNode) : Nil
+  case node
+  when Crystal::Nop
+    emit_node(json, node, true)
+  when Crystal::Expressions
+    case node.expressions.size
+    when 0
+      json.object { json.field "kind", "Nop" }
+    when 1
+      emit_node(json, node.expressions.first, true)
+    else
+      emit_node(json, node, true)
+    end
+  else
+    emit_node(json, node, true)
+  end
+end
+
+def emit_node(json : JSON::Builder, node : Crystal::ASTNode, function_profile : Bool = false) : Nil
   json.object do
     case node
     when Crystal::Nop
@@ -29,7 +60,35 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode) : Nil
       json.field "kind", "Expressions"
       json.field "paren", node.keyword.paren?
       json.field "children" do
-        json.array { node.expressions.each { |child| emit_node(json, child) } }
+        json.array { node.expressions.each { |child| emit_node(json, child, function_profile) } }
+      end
+    when Crystal::Def
+      unless function_profile && node.receiver.nil? && node.block_arg.nil? && node.double_splat.nil? &&
+             !node.macro_def? && node.visibility == Crystal::Visibility::Public && !node.return_type.nil?
+        raise "oracle Def has syntax not represented by the function parser adapter"
+      end
+      json.field "kind", "FunctionDef"
+      json.field "name", node.name
+      json.field "args" do
+        json.array do
+          node.args.each do |argument|
+            unless argument.default_value.nil? && argument.parsed_annotations.nil? && !argument.restriction.nil?
+              raise "oracle Arg has syntax not represented by the function parser adapter"
+            end
+            json.object do
+              json.field "name", argument.name
+              json.field "restriction" do
+                emit_type_name(json, argument.restriction.not_nil!)
+              end
+            end
+          end
+        end
+      end
+      json.field "body" do
+        emit_function_body(json, node.body)
+      end
+      json.field "return_type" do
+        emit_type_name(json, node.return_type.not_nil!)
       end
     when Crystal::NumberLiteral
       json.field "kind", "NumberLiteral"
@@ -44,28 +103,38 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode) : Nil
     when Crystal::Call
       unless node.block.nil? && node.block_arg.nil? && node.named_args.nil? &&
              !node.global? && !node.expansion? && !node.args_in_brackets? &&
-             node.doc.nil? && node.visibility == Crystal::Visibility::Public && !node.has_parentheses?
+             node.doc.nil? && node.visibility == Crystal::Visibility::Public &&
+             (function_profile || !node.has_parentheses?)
         raise "oracle Call has syntax not represented by the parser adapter"
       end
       json.field "kind", "Call"
       json.field "name", node.name
+      if function_profile
+        json.field "form", if node.obj
+          "Operator"
+        elsif node.has_parentheses?
+          "ParenthesizedDirect"
+        else
+          "Implicit"
+        end
+      end
       json.field "receiver" do
         if receiver = node.obj
-          emit_node(json, receiver)
+          emit_node(json, receiver, function_profile)
         else
           json.null
         end
       end
       json.field "args" do
-        json.array { node.args.each { |argument| emit_node(json, argument) } }
+        json.array { node.args.each { |argument| emit_node(json, argument, function_profile) } }
       end
     when Crystal::Assign
       json.field "kind", "Assign"
       json.field "target" do
-        emit_node(json, node.target)
+        emit_node(json, node.target, function_profile)
       end
       json.field "value" do
-        emit_node(json, node.value)
+        emit_node(json, node.value, function_profile)
       end
     when Crystal::If
       unless !node.ternary?
@@ -73,21 +142,21 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode) : Nil
       end
       json.field "kind", "If"
       json.field "condition" do
-        emit_node(json, node.cond)
+        emit_node(json, node.cond, function_profile)
       end
       json.field "then" do
-        emit_node(json, node.then)
+        emit_node(json, node.then, function_profile)
       end
       json.field "else" do
-        emit_node(json, node.else)
+        emit_node(json, node.else, function_profile)
       end
     when Crystal::While
       json.field "kind", "While"
       json.field "condition" do
-        emit_node(json, node.cond)
+        emit_node(json, node.cond, function_profile)
       end
       json.field "body" do
-        emit_node(json, node.body)
+        emit_node(json, node.body, function_profile)
       end
     else
       raise "oracle adapter encountered an unhandled AST node: #{node.class}"
@@ -126,16 +195,21 @@ def diagnostic_byte_offset(source : String, line_number : Int32, column_number :
 end
 
 fixture = JSON.parse(File.read(ARGV[0]))
+function_profile = ARGV[1]? == "functions"
 output = JSON.build do |json|
   json.object do
     json.field "cases" do
       json.array do
         fixture["cases"].as_a.each do |row|
           expectation = row["expectation"].as_s
-          next unless expectation.in?("oracle", "rejected", "unsupported")
+          next unless expectation.in?("oracle", "rejected", "unsupported", "budget-exceeded")
 
           name = row["name"].as_s
-          source = row["source"].as_s
+          source = if function_profile
+                     row["source_parts"].as_a.map { |part| part["source"].as_s }.join
+                   else
+                     row["source"].as_s
+                   end
           begin
             node = Crystal::Parser.parse(source)
             json.object do
@@ -143,7 +217,7 @@ output = JSON.build do |json|
               json.field "status", "Complete"
               json.field "ast" do
                 if expectation == "oracle"
-                  emit_node(json, node)
+                  emit_node(json, node, function_profile)
                 else
                   json.null
                 end
@@ -196,11 +270,32 @@ def named_rows(value: object, label: str) -> tuple[list[dict], dict[str, dict]]:
     return rows, by_name
 
 
+def function_source_parts(row: dict, label: str) -> str:
+    if "source" in row:
+        raise RuntimeError(f"{label}: function fixtures must not include a conflicting source field")
+    parts = row.get("source_parts")
+    if not isinstance(parts, list) or not parts:
+        raise RuntimeError(f"{label}: source_parts must be a nonempty ordered list")
+    joined: list[str] = []
+    for index, part in enumerate(parts):
+        if not isinstance(part, dict) or set(part) != {"role", "source"}:
+            raise RuntimeError(f"{label}: source_parts[{index}] must contain only role and source")
+        role = part.get("role")
+        if not isinstance(role, str) or role not in {"definition", "main"} or not isinstance(part.get("source"), str):
+            raise RuntimeError(f"{label}: source_parts[{index}] has an invalid role or source")
+        joined.append(part["source"])
+    source = "".join(joined)
+    if len(source.encode("utf-8")) > MAX_FUNCTION_SOURCE_BYTES:
+        raise RuntimeError(f"{label}: joined source exceeds {MAX_FUNCTION_SOURCE_BYTES} bytes")
+    return source
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--fixture", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--crystal", type=Path, required=True)
+    parser.add_argument("--profile", choices=("core", "functions"))
     args = parser.parse_args()
 
     fixture_path = args.fixture.resolve()
@@ -228,15 +323,36 @@ def main() -> int:
     fixture = json.loads(fixture_path.read_text())
     if not isinstance(fixture, dict) or fixture.get("schema") != 1:
         raise RuntimeError("fixture schema must be 1")
+    profile = args.profile or ("functions" if fixture.get("profile") == "functions" else "core")
+    if profile == "functions":
+        if fixture.get("profile") != "functions":
+            raise RuntimeError("function parser fixture must declare profile functions")
+    elif "profile" in fixture:
+        raise RuntimeError("the core parser fixture must not declare a separate profile")
     fixture_rows, fixture_cases = named_rows(fixture.get("cases"), "fixture cases")
-    expected_status = {"oracle": "Complete", "rejected": "Rejected", "unsupported": "Unsupported"}
+    if profile == "functions" and not 1 <= len(fixture_rows) <= MAX_FUNCTION_FIXTURES:
+        raise RuntimeError(f"function parser fixtures must contain 1..{MAX_FUNCTION_FIXTURES} rows")
+    expected_status = {
+        "oracle": "Complete",
+        "rejected": "Rejected",
+        "unsupported": "Unsupported",
+        "budget-exceeded": "BudgetExceeded",
+    }
     for row in fixture_rows:
-        if not isinstance(row.get("source"), str) or row.get("expectation") not in expected_status:
+        valid_source = (
+            function_source_parts(row, row["name"])
+            if profile == "functions"
+            else isinstance(row.get("source"), str) and "source_parts" not in row
+        )
+        if not valid_source or row.get("expectation") not in expected_status:
             raise RuntimeError(f"invalid fixture row: {row['name']}")
-    oracle_names = {row["name"] for row in fixture_rows if row["expectation"] in {"oracle", "rejected", "unsupported"}}
+    oracle_names = {
+        row["name"] for row in fixture_rows
+        if row["expectation"] in {"oracle", "rejected", "unsupported", "budget-exceeded"}
+    }
 
     candidate_output = run(
-        [str(crystal), "run", str(candidate_path), "--", str(fixture_path)],
+        [str(crystal), "run", str(candidate_path), "--", str(fixture_path), profile],
         cwd=repository,
         env=env,
     )
@@ -251,7 +367,7 @@ def main() -> int:
         adapter = Path(temporary) / "parser_slice_oracle.cr"
         adapter.write_text(ORACLE_ADAPTER)
         oracle_output = run(
-            [str(crystal), "run", str(adapter), "--", str(fixture_path)],
+            [str(crystal), "run", str(adapter), "--", str(fixture_path), profile],
             cwd=repository,
             env=env,
         )
@@ -299,7 +415,7 @@ def main() -> int:
                     f"{name}: diagnostic width {issue_range[1] - issue_range[0]}, "
                     f"pinned parser reports size {oracle_case['diagnostic_size']}"
                 )
-        if expectation == "unsupported" and oracle_cases[name]["status"] != "Complete":
+        if expectation in {"unsupported", "budget-exceeded"} and oracle_cases[name]["status"] != "Complete":
             failures.append(f"{name}: candidate marks unsupported syntax, but pinned parser rejected it")
         if expectation != "oracle" and actual["ast"] is not None:
             failures.append(f"{name}: non-complete result exposed an AST")

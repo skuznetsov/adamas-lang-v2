@@ -22,3 +22,6 @@
 *.dwarf
 __pycache__/
 *.pyc
+!/docs/SCALAR_FUNCTIONS_SDD.md
+!/docs/SCALAR_FUNCTIONS_PLAN.md
+!/docs/SCALAR_FUNCTIONS_PROBES.md

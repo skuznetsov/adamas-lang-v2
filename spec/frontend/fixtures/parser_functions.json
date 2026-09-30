@@ -1,0 +1,252 @@
+{
+  "schema": 1,
+  "profile": "functions",
+  "oracle": {
+    "version": "1.21.1",
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+  },
+  "cases": [
+    {
+      "name": "function-zero-arity-direct-call",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def answer() : Int32\n  7\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "answer()\n"
+        }
+      ],
+      "expectation": "oracle"
+    },
+    {
+      "name": "function-same-line-definition-call",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def f() : Int32 7 end; "
+        },
+        {
+          "role": "main",
+          "source": "f()"
+        }
+      ],
+      "expectation": "oracle"
+    },
+    {
+      "name": "function-trailing-comma-call",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def identity(value : Int32) : Int32\n  value\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "identity(1,)\n"
+        }
+      ],
+      "expectation": "oracle"
+    },
+    {
+      "name": "function-multiple-typed-arguments",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def positive_when_enabled(value : Int32, enabled : Bool) : Bool\n  if enabled\n    value > 0\n  else\n    false\n  end\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "positive_when_enabled(4, true)\n"
+        }
+      ],
+      "expectation": "oracle"
+    },
+    {
+      "name": "function-forward-call-and-trailing-definition",
+      "source_parts": [
+        {
+          "role": "main",
+          "source": "increment(41)\n"
+        },
+        {
+          "role": "definition",
+          "source": "def increment(value : Int32) : Int32\n  value + 1\nend\n"
+        }
+      ],
+      "expectation": "oracle"
+    },
+    {
+      "name": "function-mutual-recursion-ast",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def even(n : Int32) : Bool\n  if n == 0\n    true\n  else\n    odd(n - 1)\n  end\nend\n"
+        },
+        {
+          "role": "definition",
+          "source": "def odd(n : Int32) : Bool\n  if n == 0\n    false\n  else\n    even(n - 1)\n  end\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "even(4)\n"
+        }
+      ],
+      "expectation": "oracle"
+    },
+    {
+      "name": "function-same-named-local-direct-call",
+      "source_parts": [
+        {
+          "role": "main",
+          "source": "f = 99\nf(2)\n"
+        },
+        {
+          "role": "definition",
+          "source": "def f(x : Int32) : Int32\n  x + 1\nend\n"
+        }
+      ],
+      "expectation": "oracle"
+    },
+    {
+      "name": "function-same-named-parameter-direct-call",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def use(f : Int32) : Int32\n  f(2)\nend\n"
+        },
+        {
+          "role": "definition",
+          "source": "def f(x : Int32) : Int32\n  x + 1\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "use(0)\n"
+        }
+      ],
+      "expectation": "oracle"
+    },
+    {
+      "name": "function-declaration-only-empty-body",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def empty() : Int32\nend\n"
+        }
+      ],
+      "expectation": "oracle"
+    },
+    {
+      "name": "function-main-followed-by-trailing-definition",
+      "source_parts": [
+        {
+          "role": "main",
+          "source": "7\n"
+        },
+        {
+          "role": "definition",
+          "source": "def later() : Int32\n  9\nend\n"
+        }
+      ],
+      "expectation": "oracle"
+    },
+    {
+      "name": "function-unknown-return-type-unresolved-lazily",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def unused() : UnknownType\n  7\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "7\n"
+        }
+      ],
+      "expectation": "oracle"
+    },
+    {
+      "name": "function-duplicate-name-overloads-are-syntax",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def pick(value : Int32) : Int32\n  value + 1\nend\n"
+        },
+        {
+          "role": "definition",
+          "source": "def pick(value : Bool) : Int32\n  7\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "pick(2)\n"
+        }
+      ],
+      "expectation": "oracle"
+    },
+    {
+      "name": "function-utf8-prefix-source-order",
+      "source_parts": [
+        {
+          "role": "main",
+          "source": "# π before the declaration\n"
+        },
+        {
+          "role": "definition",
+          "source": "def value() : Int32\n  3\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "value()\n"
+        }
+      ],
+      "expectation": "oracle"
+    },
+    {
+      "name": "function-duplicate-parameter-name-rejected",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def duplicate(value : Int32, value : Int32) : Int32\n  value\nend\n"
+        }
+      ],
+      "expectation": "rejected"
+    },
+    {
+      "name": "function-missing-end-rejected",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def incomplete() : Int32\n  0\n"
+        }
+      ],
+      "expectation": "rejected"
+    },
+    {
+      "name": "function-inferred-parameter-annotation-unsupported",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def inferred(value) : Int32\n  value\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "inferred(1)\n"
+        }
+      ],
+      "expectation": "unsupported"
+    },
+    {
+      "name": "function-nesting-budget-exceeded",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def nested() : Int32\n  (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((0)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "nested()\n"
+        }
+      ],
+      "expectation": "budget-exceeded"
+    }
+  ]
+}

@@ -10,6 +10,17 @@ module AdamasV2
     BoolLiteral
     If
     While
+    FunctionDef
+    FunctionSignature
+    Parameter
+    TypeName
+    FunctionBody
+  end
+
+  enum CallForm
+    Operator
+    Implicit
+    ParenthesizedDirect
   end
 
   # Immutable syntax payload. The tree validates the owner and all child slots
@@ -20,10 +31,12 @@ module AdamasV2
     getter span : SourceSpan
     getter name : String?
     getter value : String?
+    getter call_form : CallForm?
+    getter name_span : SourceSpan?
 
     @children : Array(NodeRef)
 
-    def initialize(@ref : NodeRef, @kind : SyntaxNodeKind, @span : SourceSpan, @name : String?, @value : String?, children : Array(NodeRef))
+    def initialize(@ref : NodeRef, @kind : SyntaxNodeKind, @span : SourceSpan, @name : String?, @value : String?, children : Array(NodeRef), @call_form : CallForm? = nil, @name_span : SourceSpan? = nil)
       @children = children.dup
     end
 
@@ -65,6 +78,7 @@ module AdamasV2
       @nodes.each_with_index do |node, index|
         node.ref.validate_for!(@arena_id, @nodes.size.to_i64)
         node.span.validate_for!(@revision)
+        node.name_span.try(&.validate_for!(@revision))
         raise ArgumentError.new("syntax node ref index must match its arena slot") unless node.ref.index == index.to_i64
 
         children = [] of SyntaxNode
@@ -113,18 +127,19 @@ module AdamasV2
 
     private def validate_shape!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
       no_payload = node.name.nil? && node.value.nil?
+      no_call_metadata = node.call_form.nil? && node.name_span.nil?
       case node.kind
       when .nop?
-        unless children.empty? && no_payload && node.span.start_byte == 0 && node.span.end_byte == 0
+        unless children.empty? && no_payload && no_call_metadata && node.span.start_byte == 0 && node.span.end_byte == 0
           raise ArgumentError.new("Nop nodes must be payload-free and have a zero-width origin span")
         end
       when .expressions?
-        unless children.size >= 2 && no_payload &&
+        unless children.size >= 2 && no_payload && no_call_metadata &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
           raise ArgumentError.new("Expressions nodes require multiple children and no payload")
         end
       when .expressions_paren?
-        unless children.size == 1 && no_payload &&
+        unless children.size == 1 && no_payload && no_call_metadata &&
                node.span.start_byte < children.first.span.start_byte &&
                node.span.end_byte > children.first.span.end_byte &&
                @revision.byte_at(node.span.start_byte) == '('.ord.to_u8 &&
@@ -132,57 +147,222 @@ module AdamasV2
           raise ArgumentError.new("parenthesized Expressions nodes require one child and no payload")
         end
       when .number_literal?
-        unless children.empty? && node.name.nil? && valid_int64_literal?(node.value) && span_matches?(node.span, node.value.not_nil!)
+        unless children.empty? && node.name.nil? && no_call_metadata && valid_int64_literal?(node.value) && span_matches?(node.span, node.value.not_nil!)
           raise ArgumentError.new("NumberLiteral nodes require one source-matching signed decimal value and no children/name")
         end
       when .bool_literal?
         value = node.value
-        unless children.empty? && node.name.nil? && value && value.in?("true", "false") && span_matches?(node.span, value)
+        unless children.empty? && node.name.nil? && no_call_metadata && value && value.in?("true", "false") && span_matches?(node.span, value)
           raise ArgumentError.new("BoolLiteral nodes require a source-matching true/false value and no children/name")
         end
       when .var?
         name = node.name
-        unless children.empty? && node.value.nil? && name && !name.empty?
+        unless children.empty? && node.value.nil? && no_call_metadata && name && !name.empty?
           raise ArgumentError.new("Var nodes require a nonempty name and no children/value")
         end
       when .call?
-        name = node.name
-        unless name && !name.empty? && node.value.nil?
-          raise ArgumentError.new("Call nodes require a nonempty name and no value")
-        end
-        binary_operator = name.in?("+", "-", "*", "<", "<=", ">", ">=", "==", "!=")
-        unary_operator = name.in?("+", "-") && children.size == 1
-        valid_binary = binary_operator && children.size == 2 &&
-                       node.span.start_byte == children.first.span.start_byte &&
-                       node.span.end_byte == children.last.span.end_byte
-        valid_unary = unary_operator &&
-                      node.span.start_byte < children.first.span.start_byte &&
-                      node.span.end_byte == children.first.span.end_byte &&
-                      span_matches_at?(node.span.start_byte, name)
-        valid_name_call = !binary_operator && children.empty?
-        unless valid_binary || valid_unary || valid_name_call
-          raise ArgumentError.new("Call node arity does not match the bounded grammar")
-        end
+        validate_call_shape!(node, children)
       when .assign?
-        unless children.size == 2 && no_payload && children.first.kind.var? &&
+        unless children.size == 2 && no_payload && no_call_metadata && children.first.kind.var? &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
           raise ArgumentError.new("Assign nodes require a Var target, value, and no payload")
         end
       when .if?
-        unless children.size == 3 && no_payload && span_matches_at?(node.span.start_byte, "if") &&
+        unless children.size == 3 && no_payload && no_call_metadata && span_matches_at?(node.span.start_byte, "if") &&
                span_matches_at?(node.span.end_byte - 3, "end") &&
                children.first.span.start_byte >= node.span.start_byte + 2 &&
                children.last.span.end_byte <= node.span.end_byte - 3
           raise ArgumentError.new("If nodes require condition/then/else children and complete keyword span")
         end
       when .while?
-        unless children.size == 2 && no_payload && span_matches_at?(node.span.start_byte, "while") &&
+        unless children.size == 2 && no_payload && no_call_metadata && span_matches_at?(node.span.start_byte, "while") &&
                span_matches_at?(node.span.end_byte - 3, "end") &&
                children.first.span.start_byte >= node.span.start_byte + 5 &&
                children.last.span.end_byte <= node.span.end_byte - 3
           raise ArgumentError.new("While nodes require condition/body children and complete keyword span")
         end
+      when .function_def?
+        name = node.name
+        name_span = node.name_span
+        unless children.size == 2 && node.value.nil? && node.call_form.nil? && name && !name.empty? && name_span &&
+               span_matches?(name_span, name) && span_matches_at?(node.span.start_byte, "def") &&
+               span_matches_at?(node.span.end_byte - 3, "end") &&
+               children[0].kind.function_signature? && children[1].kind.function_body? &&
+               name_span.start_byte >= node.span.start_byte + 3 && name_span.end_byte <= children[0].span.start_byte &&
+               children[0].span.end_byte <= children[1].span.start_byte &&
+               children[1].span.end_byte <= node.span.end_byte - 3
+          raise ArgumentError.new("FunctionDef requires its exact name, signature, body, and complete def/end span")
+        end
+      when .function_signature?
+        unless children.size >= 1 && no_payload && no_call_metadata && children.last.kind.type_name? &&
+               children[0...-1].all?(&.kind.parameter?) &&
+               @revision.byte_at(node.span.start_byte) == '('.ord.to_u8 &&
+               node.span.end_byte == children.last.span.end_byte && valid_function_signature_layout?(node.span, children)
+          raise ArgumentError.new("FunctionSignature requires ordered parameters followed by one result TypeName")
+        end
+        names = children[0...-1].map(&.name.not_nil!)
+        raise ArgumentError.new("function parameter names must be unique") unless names.uniq.size == names.size
+      when .parameter?
+        name = node.name
+        name_span = node.name_span
+        unless children.size == 1 && children.first.kind.type_name? && node.value.nil? && node.call_form.nil? &&
+               name && !name.empty? && name_span && span_matches?(name_span, name) &&
+               node.span.start_byte == name_span.start_byte && name_span.end_byte <= children.first.span.start_byte &&
+               node.span.end_byte == children.first.span.end_byte && valid_parameter_layout?(name_span, children.first.span)
+          raise ArgumentError.new("Parameter requires its exact name, type, and source span")
+        end
+      when .type_name?
+        value = node.value
+        unless children.empty? && node.name.nil? && no_call_metadata && value && !value.empty? && span_matches?(node.span, value)
+          raise ArgumentError.new("TypeName requires one source-matching spelling and no children/name")
+        end
+      when .function_body?
+        unless children.size <= 1 && no_payload && no_call_metadata && children.none?(&.kind.nop?)
+          raise ArgumentError.new("FunctionBody has zero children or one body expression/wrapper")
+        end
       end
+    end
+
+    private def validate_call_shape!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
+      name = node.name
+      form = node.call_form
+      name_span = node.name_span
+      unless name && !name.empty? && node.value.nil? && form
+        raise ArgumentError.new("Call nodes require a name, form, and exact name span")
+      end
+
+      operator = name.in?("+", "-", "*", "<", "<=", ">", ">=", "==", "!=")
+      unary = name.in?("+", "-") && children.size == 1
+      valid_binary = operator && children.size == 2 && form.operator? && name_span.nil? &&
+                     node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
+                     valid_binary_call_layout?(name, children.first.span, children.last.span)
+      valid_unary = unary && form.operator? && name_span.nil? && node.span.start_byte < children.first.span.start_byte &&
+                    node.span.end_byte == children.first.span.end_byte && span_matches_at?(node.span.start_byte, name) &&
+                    skip_syntax_trivia(node.span.start_byte + name.bytesize, children.first.span.start_byte) == children.first.span.start_byte
+      valid_named = if name_span
+                      name_span.validate_for!(@revision)
+                      span_matches?(name_span, name)
+                    else
+                      false
+                    end
+      valid_implicit = !operator && valid_named && form.implicit? && children.empty? &&
+                       node.span.start_byte == name_span.not_nil!.start_byte && node.span.end_byte == name_span.not_nil!.end_byte
+      valid_direct = !operator && valid_named && form.parenthesized_direct? && valid_direct_call_span?(node.span, name_span.not_nil!, children)
+      unless valid_binary || valid_unary || valid_implicit || valid_direct
+        raise ArgumentError.new("Call form or arity does not match the bounded grammar")
+      end
+    end
+
+    private def valid_direct_call_span?(span : SourceSpan, name_span : SourceSpan, children : Array(SyntaxNode)) : Bool
+      return false unless span.start_byte == name_span.start_byte && name_span.end_byte <= span.end_byte - 2
+      return false unless @revision.byte_at(span.end_byte - 1) == ')'.ord.to_u8
+
+      cursor = name_span.end_byte
+      opening = nil.as(Int64?)
+      while cursor < span.end_byte - 1
+        next_nontrivia = skip_syntax_trivia(cursor, span.end_byte - 1)
+        return false unless next_nontrivia
+        cursor = next_nontrivia
+        if cursor < span.end_byte - 1 && @revision.byte_at(cursor) == '('.ord.to_u8
+          opening = cursor
+          break
+        else
+          return false
+        end
+      end
+      open_byte = opening
+      return false unless open_byte
+      close_byte = span.end_byte - 1
+      cursor = open_byte + 1
+      if children.empty?
+        return skip_syntax_trivia(cursor, close_byte) == close_byte
+      end
+
+      children.each_with_index do |child, index|
+        next_cursor = skip_syntax_trivia(cursor, child.span.start_byte)
+        return false unless next_cursor == child.span.start_byte && child.span.start_byte < child.span.end_byte && child.span.end_byte <= close_byte
+        cursor = child.span.end_byte
+        if index < children.size - 1
+          comma = skip_syntax_trivia(cursor, close_byte)
+          return false unless comma && comma < close_byte && @revision.byte_at(comma) == ','.ord.to_u8
+          cursor = comma + 1
+        end
+      end
+      tail = skip_syntax_trivia(cursor, close_byte)
+      return true if tail == close_byte
+      return false unless tail && tail < close_byte && @revision.byte_at(tail) == ','.ord.to_u8
+
+      skip_syntax_trivia(tail + 1, close_byte) == close_byte
+    end
+
+    private def valid_function_signature_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool
+      cursor = span.start_byte + 1
+      parameters = children[0...-1]
+
+      parameters.each_with_index do |parameter, index|
+        start = skip_syntax_trivia(cursor, parameter.span.start_byte)
+        return false unless start == parameter.span.start_byte
+        cursor = parameter.span.end_byte
+        if index < parameters.size - 1
+          comma = skip_syntax_trivia(cursor, span.end_byte)
+          return false unless comma && comma < span.end_byte && @revision.byte_at(comma) == ','.ord.to_u8
+          cursor = comma + 1
+        end
+      end
+
+      punctuation = skip_syntax_trivia(cursor, children.last.span.start_byte)
+      return false unless punctuation
+      if punctuation < children.last.span.start_byte && @revision.byte_at(punctuation) == ','.ord.to_u8
+        return false if parameters.empty?
+        punctuation += 1
+        punctuation = skip_syntax_trivia(punctuation, children.last.span.start_byte)
+        return false unless punctuation
+      end
+      return false unless punctuation < children.last.span.start_byte && @revision.byte_at(punctuation) == ')'.ord.to_u8
+      colon = skip_syntax_trivia(punctuation + 1, children.last.span.start_byte)
+      return false unless colon && colon < children.last.span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
+      type_start = skip_syntax_trivia(colon + 1, children.last.span.start_byte)
+      type_start == children.last.span.start_byte
+    end
+
+    private def valid_parameter_layout?(name_span : SourceSpan, type_span : SourceSpan) : Bool
+      colon = skip_syntax_trivia(name_span.end_byte, type_span.start_byte)
+      return false unless colon && colon < type_span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
+
+      skip_syntax_trivia(colon + 1, type_span.start_byte) == type_span.start_byte
+    end
+
+    private def valid_binary_call_layout?(operator : String, left_span : SourceSpan, right_span : SourceSpan) : Bool
+      operator_start = skip_syntax_trivia(left_span.end_byte, right_span.start_byte)
+      return false unless operator_start && operator_start + operator.bytesize.to_i64 <= right_span.start_byte
+      return false unless span_matches_at?(operator_start, operator)
+
+      skip_syntax_trivia(operator_start + operator.bytesize.to_i64, right_span.start_byte) == right_span.start_byte
+    end
+
+    # Returns the first non-trivia offset in [start, finish), or nil if any byte
+    # in that interval is not horizontal/line whitespace or a line comment.
+    private def skip_syntax_trivia(start : Int64, finish : Int64) : Int64?
+      return nil if start > finish
+      cursor = start
+      while cursor < finish
+        byte = @revision.byte_at(cursor)
+        case byte
+        when 0x20_u8, 0x09_u8, 0x0a_u8
+          cursor += 1
+        when 0x0d_u8
+          return nil if cursor + 1 >= finish || @revision.byte_at(cursor + 1) != 0x0a_u8
+          cursor += 2
+        when 0x23_u8
+          cursor += 1
+          while cursor < finish && @revision.byte_at(cursor) != 0x0a_u8
+            cursor += 1
+          end
+        else
+          return cursor
+        end
+      end
+      cursor
     end
 
     private def span_matches?(span : SourceSpan, spelling : String) : Bool

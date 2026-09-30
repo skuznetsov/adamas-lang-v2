@@ -26,6 +26,8 @@ module AdamasV2
     LeftParen
     RightParen
     Semicolon
+    Colon
+    Comma
   end
 
   enum TriviaKind

@@ -1,0 +1,568 @@
+{
+  "schema": 1,
+  "profile": "functions",
+  "oracle": {
+    "version": "1.21.1",
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+  },
+  "cases": [
+    {
+      "name": "function-declaration-only",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def never_called() : Int32\n  9\nend\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "NO_VALUE",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "NO_VALUE"
+      }
+    },
+    {
+      "name": "function-trailing-definition",
+      "source_parts": [
+        {
+          "role": "main",
+          "source": "7\n"
+        },
+        {
+          "role": "definition",
+          "source": "def later() : Int32\n  9\nend\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE 7",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 7"
+      }
+    },
+    {
+      "name": "function-zero-arity",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def answer() : Int32\n  7\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "answer()\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE 7",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 7"
+      }
+    },
+    {
+      "name": "function-same-line-definition-call",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def f() : Int32 7 end; "
+        },
+        {
+          "role": "main",
+          "source": "f()"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE 7",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 7"
+      }
+    },
+    {
+      "name": "function-trailing-comma-call",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def identity(value : Int32) : Int32\n  value\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "identity(1,)\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE 1",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 1"
+      }
+    },
+    {
+      "name": "function-multiple-typed-arguments",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def positive_when_enabled(value : Int32, enabled : Bool) : Bool\n  if enabled\n    value > 0\n  else\n    false\n  end\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "positive_when_enabled(4, true)\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE_BOOL true",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE_BOOL true"
+      }
+    },
+    {
+      "name": "function-call-before-definition",
+      "source_parts": [
+        {
+          "role": "main",
+          "source": "increment(41)\n"
+        },
+        {
+          "role": "definition",
+          "source": "def increment(value : Int32) : Int32\n  value + 1\nend\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE 42",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 42"
+      }
+    },
+    {
+      "name": "function-mutual-recursion",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def even(n : Int32) : Bool\n  if n == 0\n    true\n  else\n    odd(n - 1)\n  end\nend\n"
+        },
+        {
+          "role": "definition",
+          "source": "def odd(n : Int32) : Bool\n  if n == 0\n    false\n  else\n    even(n - 1)\n  end\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "even(10)\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE_BOOL true",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE_BOOL true"
+      }
+    },
+    {
+      "name": "function-recursive-frame-preserves-local",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def sum(n : Int32) : Int32\n  partial = 0\n  if n == 0\n    0\n  else\n    partial = sum(n - 1)\n    n + partial\n  end\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "sum(5)\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE 15",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 15"
+      }
+    },
+    {
+      "name": "function-same-named-local-call",
+      "source_parts": [
+        {
+          "role": "main",
+          "source": "f = 99\nf(2)\n"
+        },
+        {
+          "role": "definition",
+          "source": "def f(x : Int32) : Int32\n  x + 1\nend\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE 3",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 3"
+      }
+    },
+    {
+      "name": "function-same-named-parameter-call",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def use(f : Int32) : Int32\n  f(2)\nend\n"
+        },
+        {
+          "role": "definition",
+          "source": "def f(x : Int32) : Int32\n  x + 1\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "use(0)\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE 3",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 3"
+      }
+    },
+    {
+      "name": "function-dead-branch-overflow-call",
+      "source_parts": [
+        {
+          "role": "main",
+          "source": "if false\n  overflow()\nelse\n  7\nend\n"
+        },
+        {
+          "role": "definition",
+          "source": "def overflow() : Int32\n  2147483647 + 1\nend\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE 7",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 7"
+      }
+    },
+    {
+      "name": "function-argument-local-effect-order",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def pair(a : Int32, b : Int32) : Int32\n  a * 10 + b\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "x = 1\npair((if true\n  x = x + 1\n  x\nelse\n  x\nend), x)\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE 22",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 22"
+      }
+    },
+    {
+      "name": "function-nested-overflow",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def inner() : Int32\n  2147483647 + 1\nend\n"
+        },
+        {
+          "role": "definition",
+          "source": "def outer() : Int32\n  inner() + 1\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "outer()\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "OVERFLOW",
+        "product": "silent-failure"
+      },
+      "oracle": {
+        "product": "silent-failure",
+        "harness": "OVERFLOW"
+      }
+    },
+    {
+      "name": "function-unused-bool-mismatch-lazy",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def never_called() : Int32\n  true\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "7\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE 7",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 7"
+      }
+    },
+    {
+      "name": "function-dead-branch-bool-mismatch-static-demand",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def bad() : Int32\n  true\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "if false\n  bad()\nelse\n  7\nend\n"
+        }
+      ],
+      "candidate": {
+        "compile": "diagnostic"
+      },
+      "oracle": {
+        "product": "diagnostic"
+      }
+    },
+    {
+      "name": "function-unused-unknown-call-lazy",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def never_called(x : Int32) : Int32\n  missing_function(x)\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "7\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE 7",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 7"
+      }
+    },
+    {
+      "name": "function-unused-unknown-type-lazy",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def never(x : MissingType) : MissingType\n  x\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "7\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE 7",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 7"
+      }
+    },
+    {
+      "name": "function-top-level-capture-rejected",
+      "source_parts": [
+        {
+          "role": "main",
+          "source": "captured = 7\nbad()\n"
+        },
+        {
+          "role": "definition",
+          "source": "def bad() : Int32\n  captured\nend\n"
+        }
+      ],
+      "candidate": {
+        "compile": "diagnostic"
+      },
+      "oracle": {
+        "product": "diagnostic"
+      }
+    },
+    {
+      "name": "function-parameter-does-not-leak",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def identity(value : Int32) : Int32\n  value\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "value\n"
+        }
+      ],
+      "candidate": {
+        "compile": "diagnostic"
+      },
+      "oracle": {
+        "product": "diagnostic"
+      }
+    },
+    {
+      "name": "function-reached-duplicate-name-unsupported",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def pick(value : Int32) : Int32\n  value + 1\nend\n"
+        },
+        {
+          "role": "definition",
+          "source": "def pick(value : Bool) : Int32\n  7\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "pick(2)\n"
+        }
+      ],
+      "candidate": {
+        "compile": "diagnostic"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 3"
+      }
+    },
+    {
+      "name": "function-wrong-arity",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def identity(value : Int32) : Int32\n  value\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "identity()\n"
+        }
+      ],
+      "candidate": {
+        "compile": "diagnostic"
+      },
+      "oracle": {
+        "product": "diagnostic"
+      }
+    },
+    {
+      "name": "function-empty-body-unused",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def empty() : Int32\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "7\n"
+        }
+      ],
+      "candidate": {
+        "compile": "success",
+        "harness": "VALUE 7",
+        "product": "silent-success"
+      },
+      "oracle": {
+        "product": "silent-success",
+        "harness": "VALUE 7"
+      }
+    },
+    {
+      "name": "function-empty-body-called",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def empty() : Int32\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "empty()\n"
+        }
+      ],
+      "candidate": {
+        "compile": "diagnostic"
+      },
+      "oracle": {
+        "product": "diagnostic"
+      }
+    },
+    {
+      "name": "function-wrong-argument-type",
+      "source_parts": [
+        {
+          "role": "definition",
+          "source": "def take(value : Int32) : Int32\n  value\nend\n"
+        },
+        {
+          "role": "main",
+          "source": "take(true)\n"
+        }
+      ],
+      "candidate": {
+        "compile": "diagnostic"
+      },
+      "oracle": {
+        "product": "diagnostic"
+      }
+    },
+    {
+      "name": "function-unresolved-external-call",
+      "source_parts": [
+        {
+          "role": "main",
+          "source": "puts(1)\n"
+        }
+      ],
+      "candidate": {
+        "compile": "diagnostic"
+      },
+      "oracle": {
+        "product": "observed-output",
+        "stdout": "1\n"
+      }
+    }
+  ]
+}

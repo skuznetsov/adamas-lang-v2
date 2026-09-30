@@ -1,0 +1,268 @@
+module AdamasV2
+  private enum ScalarFunctionState
+    Unseen
+    Checking
+    Checked
+  end
+
+  # Owns signature indexing, reachability, per-function arenas, and the final
+  # immutable ScalarProgram publication boundary.
+  class ScalarProgramLowerer < ScalarCallResolver
+    @revision : SourceRevision
+    @syntax_tree : SyntaxTree
+    @owner : FunctionProgramOwner
+    @budget : ScalarCompileBudget
+    @definitions_by_name : Hash(String, Array(NodeRef))
+    @definition_nodes : Hash(NodeRef, SyntaxNode)
+    @states : Array(ScalarFunctionState)
+    @records : Array(ScalarFunction?)
+    @queue : Array(Int32)
+    @queue_index : Int32
+    @slot_definitions : Array(NodeRef)
+    @slots_by_definition : Hash(NodeRef, Int32)
+    @next_function : Int32
+
+    def initialize(
+      @revision : SourceRevision,
+      @syntax_tree : SyntaxTree,
+      @budget : ScalarCompileBudget = ScalarCompileBudget.new,
+    )
+      @owner = FunctionProgramOwner.issue
+      @definitions_by_name = Hash(String, Array(NodeRef)).new do |hash, key|
+        hash[key] = [] of NodeRef
+      end
+      @definition_nodes = {} of NodeRef => SyntaxNode
+      @states = [] of ScalarFunctionState
+      @records = [] of ScalarFunction?
+      @queue = [] of Int32
+      @queue_index = 0
+      @slot_definitions = [] of NodeRef
+      @slots_by_definition = {} of NodeRef => Int32
+      @next_function = 0
+    end
+
+    def lower : ScalarProgramLoweringResult
+      unless @revision.valid_utf8? && @syntax_tree.revision.id == @revision.id
+        return failure(NativeDiagnosticCode::InvalidScalarTree, "syntax tree belongs to another or invalid source revision")
+      end
+
+      top_level_refs.each do |ref|
+        definition = @syntax_tree.resolve(ref)
+        next unless definition.kind.function_def?
+
+        name = definition.name || raise ArgumentError.new("FunctionDef has no name")
+        @definitions_by_name[name] << ref
+        @definition_nodes[ref] = definition
+      end
+
+      main_refs = top_level_refs.reject { |ref| @syntax_tree.resolve(ref).kind.function_def? }
+      main_span = sequence_span(main_refs)
+      main_result = ScalarLowerer.new(@revision).lower_roots(
+        @syntax_tree,
+        main_refs,
+        main_span,
+        call_resolver: self,
+        budget: @budget
+      )
+      unless main_tree = main_result.tree
+        return ScalarProgramLoweringResult.new(nil, main_result.diagnostic)
+      end
+
+      while @queue_index < @queue.size
+        slot = @queue[@queue_index]
+        @queue_index += 1
+        next if @states[slot].checked?
+        lower_function(slot)
+      end
+
+      functions = @records.map do |record|
+        record || raise ArgumentError.new("reachable function was not fully lowered")
+      end
+      program = ScalarProgram.new(@revision, @syntax_tree, main_tree, @owner, functions)
+      ScalarProgramLoweringResult.new(program, nil)
+    rescue abort : ScalarCallResolutionError
+      ScalarProgramLoweringResult.new(nil, abort.diagnostic)
+    rescue abort : ScalarBudgetExceeded
+      failure(NativeDiagnosticCode::BudgetExceeded, abort.message.not_nil!, abort.range)
+    rescue error : ArgumentError
+      failure(NativeDiagnosticCode::InvalidScalarTree, "scalar program validation failed: #{error.message}")
+    end
+
+    def resolve(name : String, argument_count : Int32, span : SourceSpan) : ScalarResolvedCall
+      matches = @definitions_by_name[name]?
+      unless matches
+        raise ScalarCallResolutionError.new(NativeDiagnostic.new(
+          NativeDiagnosticCode::UnresolvedImplicitCall,
+          "no source function named #{name}",
+          span
+        ))
+      end
+      unless matches.size == 1
+        raise ScalarCallResolutionError.new(NativeDiagnostic.new(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "reached function overloads are outside this slice",
+          span
+        ))
+      end
+
+      definition_ref = matches.first
+      definition = @definition_nodes[definition_ref]
+      signature = @syntax_tree.resolve(definition.children[0])
+      signature_children = signature.children
+      parameter_refs = signature_children[0...-1]
+      unless parameter_refs.size == argument_count
+        raise ScalarCallResolutionError.new(NativeDiagnostic.new(
+          NativeDiagnosticCode::InvalidType,
+          "function call argument count differs from its signature",
+          span
+        ))
+      end
+
+      parameter_types = parameter_refs.map do |parameter_ref|
+        parameter = @syntax_tree.resolve(parameter_ref)
+        type_name = @syntax_tree.resolve(parameter.children.first)
+        resolve_type(type_name)
+      end
+      result_syntax = @syntax_tree.resolve(signature_children.last)
+      result_type = resolve_type(result_syntax)
+      slot = issue_or_get_slot(definition_ref, span)
+      @budget.consume!(span) # one static call edge, including repeated call sites
+      ScalarResolvedCall.new(FunctionRef.new(@owner, slot.to_i64), parameter_types, result_type)
+    end
+
+    private def lower_function(slot : Int32) : Nil
+      return if @states[slot].checked? || @states[slot].checking?
+
+      @states[slot] = ScalarFunctionState::Checking
+      definition_ref = @slot_definitions[slot]
+      definition = @definition_nodes[definition_ref]
+      definition_children = definition.children
+      signature = @syntax_tree.resolve(definition_children[0])
+      body = @syntax_tree.resolve(definition_children[1])
+      signature_children = signature.children
+      parameter_refs = signature_children[0...-1]
+      result_syntax = @syntax_tree.resolve(signature_children.last)
+      result_type = resolve_type(result_syntax)
+
+      parameters = parameter_refs.map do |parameter_ref|
+        syntax_parameter = @syntax_tree.resolve(parameter_ref)
+        type_syntax = @syntax_tree.resolve(syntax_parameter.children.first)
+        ScalarParameter.new(
+          syntax_parameter.name.not_nil!,
+          resolve_type(type_syntax),
+          syntax_parameter.name_span.not_nil!,
+          parameter_ref
+        )
+      end
+      body_roots = body.children.flat_map do |ref|
+        child = @syntax_tree.resolve(ref)
+        child.kind.expressions? ? child.children : [ref]
+      end
+      body_span = sequence_span(body_roots)
+      body_result = ScalarLowerer.new(@revision).lower_roots(
+        @syntax_tree,
+        body_roots,
+        body_span,
+        parameters,
+        self,
+        @budget
+      )
+      unless body_tree = body_result.tree
+        diagnostic = body_result.diagnostic.not_nil!
+        raise ScalarCallResolutionError.new(diagnostic)
+      end
+      unless body_tree.result_type == result_type
+        raise ScalarCallResolutionError.new(NativeDiagnostic.new(
+          NativeDiagnosticCode::InvalidType,
+          "function body result type differs from its declared result type",
+          body.span
+        ))
+      end
+
+      @budget.consume!(definition.span) # one published, fully checked function record
+      @records[slot] = ScalarFunction.new(
+        FunctionRef.new(@owner, slot.to_i64),
+        definition.name.not_nil!,
+        definition.name_span.not_nil!,
+        definition.span,
+        parameters,
+        result_type,
+        body_tree,
+        definition_ref
+      )
+      @states[slot] = ScalarFunctionState::Checked
+    rescue error : Exception
+      @states[slot] = ScalarFunctionState::Unseen if slot < @states.size
+      raise error
+    end
+
+    private def issue_or_get_slot(definition_ref : NodeRef, call_span : SourceSpan) : Int32
+      if slot = @slots_by_definition[definition_ref]?
+        return slot
+      end
+
+      @budget.consume!(call_span) # one reachable function work item
+      slot = @next_function
+      raise ScalarBudgetExceeded.new(call_span) if slot == Int32::MAX
+
+      @next_function += 1
+      @slots_by_definition[definition_ref] = slot
+      @slot_definitions << definition_ref
+      @states << ScalarFunctionState::Unseen
+      @records << nil
+      @queue << slot
+      slot
+    end
+
+    private def resolve_type(type_syntax : SyntaxNode) : ScalarValueType
+      unless type_syntax.kind.type_name?
+        raise ScalarCallResolutionError.new(NativeDiagnostic.new(
+          NativeDiagnosticCode::InvalidScalarTree,
+          "function signature contains a non-TypeName node",
+          type_syntax.span
+        ))
+      end
+      case type_syntax.value
+      when "Int32"
+        ScalarValueType::Int32
+      when "Bool"
+        ScalarValueType::Bool
+      else
+        raise ScalarCallResolutionError.new(NativeDiagnostic.new(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "function type #{type_syntax.value} is outside the scalar slice",
+          type_syntax.span
+        ))
+      end
+    end
+
+    private def top_level_refs : Array(NodeRef)
+      root = @syntax_tree.resolve(@syntax_tree.root)
+      if root.kind.nop?
+        [] of NodeRef
+      elsif root.kind.expressions?
+        root.children
+      else
+        [@syntax_tree.root]
+      end
+    end
+
+    private def sequence_span(refs : Array(NodeRef)) : SourceSpan
+      if refs.empty?
+        SourceSpan.new(@revision, 0_i64, 0_i64)
+      else
+        first = @syntax_tree.resolve(refs.first).span
+        last = @syntax_tree.resolve(refs.last).span
+        SourceSpan.new(@revision, first.start_byte, last.end_byte)
+      end
+    end
+
+    private def failure(
+      code : NativeDiagnosticCode,
+      message : String,
+      range : SourceSpan | RawByteRange | Nil = nil,
+    ) : ScalarProgramLoweringResult
+      ScalarProgramLoweringResult.new(nil, NativeDiagnostic.new(code, message, range))
+    end
+  end
+end
