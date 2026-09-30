@@ -1,0 +1,410 @@
+{
+  "schema_version": 1,
+  "title": "Adamas v2 checked signed arithmetic increment 2",
+  "claim": {
+    "level": "VERIFIED",
+    "scope": "A bounded native increment for signed Int32 decimal literals, unary plus/minus, and binary subtraction, composed with the already admitted scalar and control-flow subset on the manifested arm64 macOS profile.",
+    "behavior": "Signed literal values must fit Int32, including -2147483648. Runtime negation and subtraction use checked overflow. The parser preserves pinned operator precedence and signed-argument context. Unparenthesized comparison chains are fail-closed as Unsupported until their pinned short-circuiting and evaluation rules are represented, including single evaluation of complex middle expressions and rereads of plain variables; explicit parentheses preserve grouped comparisons. Unsupported syntax and invalid types fail before publishing a native artifact.",
+    "not_claimed": [
+      "Full Crystal language or standard-library compatibility",
+      "Functions, implicit signed call arguments, or general method resolution",
+      "Crystal OverflowError objects, rescue, unwinding, or general runtime semantics",
+      "A public ABI, another target, or general LLVM/backend correctness",
+      "Any S1, S2, S3, or self-hosting bootstrap result"
+    ],
+    "source_state": {
+      "observed_at": "2026-09-30",
+      "base_head": "0c9e0a7",
+      "state_identity": "Increment 2 is verified only at the recorded bounded scope on the manifested profile. The comparison-chain guard has compiled RED/GREEN evidence; root full specs, exact format, parser differential, lexer projection, fresh CLI, corrected 28-source nesting/effect controls, and the 89-fixture debug/release native differential passed. The scoped adversary verdict is ROBUST. Comparison chains remain Unsupported; no full compiler stage or bootstrap result is admitted. A later comment-only clarification to scalar_lowering.cr is recorded below."
+    }
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "docs/SCALAR_CONTROL_PLAN.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/BOOTSTRAP_SDD.md",
+      "src/adamas_v2/frontend/lex_item.cr",
+      "src/adamas_v2/frontend/lexer.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/native/scalar_ir.cr",
+      "src/adamas_v2/native/scalar_lowering.cr",
+      "src/adamas_v2/native/llvm_scalar_backend.cr",
+      "spec/frontend/lexer_spec.cr",
+      "spec/frontend/parser_slice_spec.cr",
+      "spec/frontend/fixtures/lexer_slice.json",
+      "spec/frontend/fixtures/parser_slice.json",
+      "spec/native/native_slice_spec.cr",
+      "spec/native/fixtures/native_slice.json",
+      "tools/candidate/parser_slice_projection.cr",
+      "tools/candidate/compare_native_slice.py",
+      ".landmark/evidence/signed-arithmetic.json"
+    ],
+    "changed_paths": [
+      "docs/BOOTSTRAP_SDD.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/SCALAR_CONTROL_PLAN.md",
+      "spec/frontend/fixtures/lexer_slice.json",
+      "spec/frontend/fixtures/parser_slice.json",
+      "spec/frontend/lexer_spec.cr",
+      "spec/frontend/parser_slice_spec.cr",
+      "spec/native/fixtures/native_slice.json",
+      "spec/native/native_slice_spec.cr",
+      "src/adamas_v2/frontend/lex_item.cr",
+      "src/adamas_v2/frontend/lexer.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/native/llvm_scalar_backend.cr",
+      "src/adamas_v2/native/scalar_ir.cr",
+      "src/adamas_v2/native/scalar_lowering.cr",
+      "tools/candidate/compare_native_slice.py",
+      "tools/candidate/parser_slice_projection.cr",
+      ".landmark/evidence/signed-arithmetic.json"
+    ],
+    "ownership_note": "This packet indexes the signed-arithmetic increment and its parser prerequisites. Other changed paths were owned by the frontend and fixture/comparator workers; this packet does not attribute those edits to one author."
+  },
+  "inputs": {
+    "oracle": {
+      "project": "crystal-lang/crystal",
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "compiler": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+      "oracle_manifest_sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701"
+    },
+    "native_profile": {
+      "manifest": "tools/native/toolchain-manifest.json",
+      "manifest_sha256": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a",
+      "target": "aarch64-apple-darwin25.6.0",
+      "minimum_macos_version": "26.0",
+      "sdk_version": "26.5",
+      "llvm_version": "22.1.8",
+      "host": "macOS arm64",
+      "scope_limit": "The declared native tools and selected link inputs are hash-checked. The full operating-system and dynamic-library closure is not pinned."
+    }
+  },
+  "repository_hashes_sha256": {
+    ".gitignore": "a63b1bd41bd8b255236d4864af649182ac83135e8ee9051c0b4a047276c49c05",
+    "docs/BOOTSTRAP_SDD.md": "57a1974fa769fca38f658dc5babc5c431ef7f01d8081773d0c4c8068a07b830f",
+    "docs/FRONTIER_SDD.md": "ee5ed79cc4ceb84082c73a23beb61de943b26dbb9df7981c1f9a6c6dfb59b76a",
+    "docs/NATIVE_SLICE_PLAN.md": "6211ad160e1be21a2efd54b153fee47147f2fd844247fdb43b2bd2bec439bc16",
+    "docs/SCALAR_CONTROL_PLAN.md": "6e8934ec8125460467b9f95433e5d6d8a6bce57a1becbc111a8408cb85aef789",
+    "scripts/prepare_oracle.py": "47d440ad6cffb444d3c7b4a374f8fd0b556b1df14759101b79fe91aeab896810",
+    "spec/adamas_v2_spec.cr": "05f41ea8a18b51fecfc77a5f62a0f26b1d20a2e85a0115b46cdac00a93708c64",
+    "spec/frontend/fixtures/lexer_slice.json": "f0cbd3071428aceedb72eb43adbb813053dd2723548965a2074a57690a15bca0",
+    "spec/frontend/fixtures/parser_slice.json": "0cf3a02f24903001fa5ec15729dd3331e4e4e6df145a162fc17964a29373fa37",
+    "spec/frontend/lexer_spec.cr": "8d47b1d084ad025b7cfacff2410bdd91aeb3b1ccfdc8b085533f2c4fdb6a5d61",
+    "spec/frontend/parser_slice_spec.cr": "087d744de89751667b77e63b1371127df27db6b4ab78c547ac81d21d96f273bb",
+    "spec/native/fixtures/native_slice.json": "15f390f8da9ad191eb549f329fa6f690d39202853e2735aab72561090b04f5ff",
+    "spec/native/native_slice_spec.cr": "33f8421319d8249cf252abd8bb976361c5b34fbf4922cd0dfc661ef565c43127",
+    "spec/oracle/check_oracle.py": "2231a2b3ebd82b6d38fb1dde257c2d8047b406a3625db93b31f57b05fcc4cde3",
+    "spec/spec_helper.cr": "5ff38cdb3158b448b950e10585155660ec30c7bc65904f5070adf15e64f21f23",
+    "src/adamas_v2.cr": "bfc8f741e29ff5bd7cba8fb528b3e695d8ae85dae422cea9e02c97f471da7ce4",
+    "src/adamas_v2/frontend/lex_item.cr": "34913856848103343e18cd69059cbf0328b4cdedfaefdf07805ff8865b8d18fb",
+    "src/adamas_v2/frontend/lexer.cr": "1976cc304d2a9195b7eebe8be1759b19e9f557d95756e2ba73396e273bd75378",
+    "src/adamas_v2/frontend/node_ref.cr": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
+    "src/adamas_v2/frontend/parser.cr": "193397b0850770991190ec2ea5610e61211ce4ba0e08a2ac2a1f418276703290",
+    "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
+    "src/adamas_v2/frontend/source_revision.cr": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+    "src/adamas_v2/frontend/source_span.cr": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
+    "src/adamas_v2/frontend/syntax_node.cr": "b1eb09254af6940e2b6aaf234cb0700ef4a6c56b95be8bd4c7f7f5767a459e95",
+    "src/adamas_v2/native/llvm_scalar_backend.cr": "164fd49510cf18b47e0c5e3362d58d81809ff9e09a2e224366d3bf1615cf8f7e",
+    "src/adamas_v2/native/native_slice.cr": "b52ec12291227ea8c20b3bec8cbba5b6ad27bfdc982d4f4a055560eb75922a71",
+    "src/adamas_v2/native/scalar_ir.cr": "c7a1109630c9984d4543539f6e1db31718defbc889a3a76780b3222a0380ff74",
+    "src/adamas_v2/native/scalar_lowering.cr": "9678f28f855b81007366b0b279ead6ea2b2e1a3c7d86505aded3cfb744d806f5",
+    "tools/candidate/compare_native_slice.py": "7b86d591f39385832dfcd13f679c29cf3da4b02079bbef78286664f8c82bd188",
+    "tools/candidate/compare_parser_slice.py": "6714698e2c4ddf1b6ad502c5c5cf9c48d931cbe2f07d4f370b3087b1945daa3a",
+    "tools/candidate/lexer_slice_projection.cr": "359389e9858836d0a24f1aaaafb041f472e3826fd5ac282032a6ee1c00bdb9db",
+    "tools/candidate/native_slice_cli.cr": "a5ddaf637a6f648d6824c9164e1b8542b315781a0cbf6e695edef888dc617001",
+    "tools/candidate/parser_slice_projection.cr": "77a6d70d2769310a1938c20252b58a67d87c340ad12a4baccbe30ee398307b3e",
+    "tools/native/toolchain-manifest.json": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a",
+    "tools/oracle/oracle-manifest.json": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701"
+  },
+  "verification": {
+    "observed_at": "2026-09-30",
+    "environment": "Manifest-pinned Crystal 1.21.1 source build and stdlib; macOS arm64; explicit CLT SDK/DeveloperDir; LLVM 22.1.8; target aarch64-apple-darwin25.6.0. Native profile declares minimum macOS 26.0 and SDK 26.5.",
+    "compiled_red": [
+      {
+        "kind": "Behavioral failure using the existing compiled SourceRevision entry point; no missing API/type or compile error.",
+        "source": "/private/tmp/adamas-signed-arithmetic-red._1dwykm1/red_probe.cr",
+        "source_sha256": "88f58245838174beb7b3ec3eab7d0d0ff1a8951c5a279dc5a39679440f64c73a",
+        "log": "/private/tmp/adamas-signed-arithmetic-red._1dwykm1/red.log",
+        "log_sha256": "48241f5584677f215b23901b34bb263bd9894888e02f3d0443828bc2ef95c7cf",
+        "exit_code": 1,
+        "observed": "Expected VALUE 3 for a completed subtraction program; the compiled entry returned UnsupportedSyntax because the source suffix was outside the previous parser slice."
+      },
+      {
+        "kind": "Frontend compiled behavioral RED runs retained by the parser owner; failure counts are assertions, not compiler errors.",
+        "runs": [
+          {
+            "source": "/private/tmp/adamas-increment2-parser-slice-red.cr",
+            "source_sha256": "3feeaecdd624774b30533913464de3a323c82006f2a85f69f0b420f1fdc289a5",
+            "log": "/private/tmp/adamas-increment2-compiled-red.log",
+            "log_sha256": "45bd3348c72cf7723cc838d45743cdc78677f2afed051e265884300bcc532cac",
+            "observed": "21 examples, 2 behavioral failures, 0 errors."
+          },
+          {
+            "source": "/private/tmp/adamas-increment2-operator-signed-red.cr",
+            "source_sha256": "ab249721149c3ef4085733d21b47aebf29bd5a60036cf2c36dba1bc3aec996d8",
+            "log": "/private/tmp/adamas-increment2-operator-signed-red.log",
+            "log_sha256": "618d1ad9a75dbd310e68bf8ef7927414919b552471cb14c3331b6618af2d73d5",
+            "observed": "14 examples, 2 behavioral failures."
+          },
+          {
+            "source": "/private/tmp/adamas-increment2-postfix-red.cr",
+            "source_sha256": "49270f53dc03755c63701847cd60c2c650dd0372f0f37e77c2116a7c3e9a107e",
+            "log": "/private/tmp/adamas-increment2-postfix-red.log",
+            "log_sha256": "72d4a32051d2956101a895728cce35a404e8d474caf54e42742dd7615049ac75",
+            "observed": "22 examples, 1 behavioral failure."
+          }
+        ]
+      },
+      {
+        "kind": "Precedence falsifier for inherited parser behavior; repaired parser regression now checks the pinned grouping.",
+        "source": "/private/tmp/adamas-increment2-precedence-red.cr",
+        "source_sha256": "d73e729bbc3d705702ebef660c82bacd0806aeab194d101755dde06264739074",
+        "log": "/private/tmp/adamas-increment2-precedence-red.log",
+        "log_sha256": "671162e878b31111aa149a4675182bc1dc22a388ed1a98a28ae5e710ed80bc1d",
+        "observed": "21 examples, 1 behavioral failure; candidate grouped relational comparison outside equality, unlike pinned Crystal where equality binds more tightly."
+      },
+      {
+        "kind": "Compiled behavioral RED for comparison-chain fail-closed behavior; the test source was compiled before the lowerer guard, with no compile errors.",
+        "source": "spec/native/native_slice_spec.cr",
+        "source_sha256": "33f8421319d8249cf252abd8bb976361c5b34fbf4922cd0dfc661ef565c43127",
+        "log": "/private/tmp/adamas-v2-chain-guard-red-20260930/red.log",
+        "log_sha256": "734f940e172b6fe1c1aa782b71831330864c1c137da4af8f307b3107e900f7f1",
+        "exit_code": 1,
+        "observed": "20 examples, 2 behavioral failures, 0 errors: the new chain diagnostic expected UnsupportedSyntax but got InvalidType, and the bool equality chain compiled successfully when the test expected rejection."
+      }
+    ],
+    "refuted_prior_behavior": {
+      "artifact": "/private/tmp/adamas-v2-root-control-checks.3LfIlk/precedence-falsifier.json",
+      "sha256": "5f3a6e01283c97d177903964105382ee9200f2ef3f0b2d279a5c04d3ff93215d",
+      "observed": "The old candidate accepted `1<2==true` as Bool true while pinned Crystal rejected the resulting Int32#<(Bool) type mismatch. This exposed the parser precedence defect; it is not evidence about the repaired snapshot.",
+      "chain_mismatch": {
+        "old_candidate_sha256": "ad891b85b1bdfbd0cd8d1820e1afbd4150e01cbe02fb54489d9f3d346a66c6a7",
+        "source": "true == false == false",
+        "candidate_observed": "VALUE_BOOL true",
+        "pinned_observed": "false",
+        "candidate_log_sha256": "99ff991f5b222d26dd2041afdcde18651d52eb054dbd9145879fec07711be166",
+        "pinned_log_sha256": "5b431e106138ac8fee4eaa7f4a5e0e50faf1f80c99f621a6d14454d067557803",
+        "decision": "Reject unparenthesized comparison chains as Unsupported until the typed representation preserves pinned short-circuiting, evaluation order, complex-expression materialization, and plain-variable rereads."
+      }
+    },
+    "input_snapshot": {
+      "path": "/private/tmp/adamas-v2-root-signed-guard-checks.bpbOP4/inputs-frozen.json",
+      "sha256": "288ea9f10c825d6ff7e5f44d9ccb3d5ffa88c9eb538387f086b5df0e2fa6757b",
+      "file_count": 31,
+      "observed": "Root captured this 31-input manifest after the full-spec and fresh-CLI runs. The final native matrix and corrected control driver ran on that snapshot. Since those behavioral runs, only the comparison-chain explanatory comment in scalar_lowering.cr changed; the other 30 captured inputs remain byte-for-byte identical."
+    },
+    "invalid_falsifier": {
+      "kind": "Invalid nesting-budget control; not evidence of a compiler defect.",
+      "driver_source": "/private/tmp/adamas-v2-root-signed-checks.e5JgsU/verify_signed_slice.chain-guard.py",
+      "driver_source_sha256": "657af7b691c40e029b4ab48d08f39681c616b0abb9332bb23d46b25f0856ef72",
+      "log": "/private/tmp/adamas-v2-root-signed-guard-checks.bpbOP4/root-signed-probes.log",
+      "log_sha256": "4e986d421408470a80a431dd165072d852cd1fccf44b38717769bc93457aedc2",
+      "observed": "The initial depth-129 control completed because repeated unary prefixes plus a terminal +1 allowed the parser to fold the final sign into the integer literal. The fixture therefore did not create the intended nesting depth and is not a compiler-budget counterexample.",
+      "corrected_driver_source": "/private/tmp/adamas-comparison-draft/verify_signed_slice.nestingfix.py",
+      "corrected_driver_source_sha256": "c33b9f7a001a8ca480b107cb1cba5a27e5ddc302d4b601d3c8681b09738f06b8",
+      "corrected_log": "/private/tmp/adamas-v2-root-signed-guard-checks.bpbOP4/root-signed-probes-nesting-fixed.log",
+      "corrected_log_sha256": "d594ff26a0da6633fa04cffe91e9a03319b0de198ec8fa68f26178c143acacab",
+      "corrected_report": "/private/tmp/adamas-signed-probes-xax7g07i/signed-probe-results.json",
+      "corrected_report_sha256": "74f3be38772365703fca508df2d43842bc05714ac1ef00c4d1e0b5f0f166fc9c",
+      "corrected_observed": "Using a terminal spaced + 1, the separate 28-source debug/release control driver passed; nesting 127 and 128 completed, while 129 hit the candidate parser budget and produced no artifact. This is separate from, and not included in, the broader 89-fixture comparator matrix."
+    },
+    "post_verification_comment_only_change": {
+      "path": "src/adamas_v2/native/scalar_lowering.cr",
+      "pre_change_sha256": "be0ef5c28e782638f8c40e33f6ddad1e5603ab403646f6f67e37b9b7b80d11ff",
+      "change": "Clarified that Crystal materializes complex middle expressions once, while reading a plain variable again for the next comparison.",
+      "behavioral_change": false,
+      "status": "Comment-only wording clarification after behavioral verification; no executable change. Post-change exact 14-path formatter check passed with exit 0 and empty output; the focused native spec passed with 20 examples, 0 failures, 0 errors, and 0 pending.",
+      "post_change_sha256": "9678f28f855b81007366b0b279ead6ea2b2e1a3c7d86505aded3cfb744d806f5",
+      "before_hunk": [
+        "        # Crystal normalizes an unparenthesized comparison chain into a lazy",
+        "        # conjunction and evaluates the middle operand once. Until that",
+        "        # behavior has a typed representation here, reject the chain before",
+        "        # lowering either side; ExpressionsParen deliberately breaks the",
+        "        # direct Call-child shape and preserves ordinary grouped semantics."
+      ],
+      "after_hunk": [
+        "        # Crystal normalizes an unparenthesized comparison chain into a lazy",
+        "        # conjunction. Complex middle expressions are materialized once, while",
+        "        # a plain variable is read again for the next comparison. Until that",
+        "        # behavior has a typed representation here, reject the chain before",
+        "        # lowering either side; ExpressionsParen deliberately breaks the",
+        "        # direct Call-child shape and preserves ordinary grouped semantics."
+      ],
+      "frozen_input_comparison": {
+        "snapshot_path": "/private/tmp/adamas-v2-root-signed-guard-checks.bpbOP4/inputs-frozen.json",
+        "snapshot_sha256": "288ea9f10c825d6ff7e5f44d9ccb3d5ffa88c9eb538387f086b5df0e2fa6757b",
+        "changed_input": "src/adamas_v2/native/scalar_lowering.cr",
+        "unchanged_other_input_count": 30
+      },
+      "format_report": "/private/tmp/adamas-v2-root-signed-guard-checks.bpbOP4/post-comment-format.log",
+      "format_report_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "native_spec_report": "/private/tmp/adamas-v2-root-signed-guard-checks.bpbOP4/post-comment-native-spec.log",
+      "native_spec_report_sha256": "453c5e3aa5a83d2b1a48a7ad1bdf126e77471108db4bd364f8f4cd54000dae87"
+    },
+    "observed_runs": [
+      {
+        "executor": "foundation_implementation",
+        "command": "$CRYSTAL_BIN spec spec/native/native_slice_spec.cr --error-trace",
+        "exit_code": 0,
+        "observed": "20 examples, 0 failures, 0 errors, 0 pending, after adding the fail-closed comparison-chain guard and grouped-comparison regression.",
+        "snapshot_status": "Current focused guard snapshot; full differential not yet rerun.",
+        "report": "/private/tmp/adamas-v2-chain-guard-green-20260930/green.log",
+        "report_sha256": "d6b3fa7ef81596cfd569be1eea8e818a9a1d88924dddafc977328a95957287d4"
+      },
+      {
+        "executor": "foundation_implementation",
+        "command": "Pinned S0 `tool format --check` for all 14 paths listed by docs/SCALAR_CONTROL_PLAN.md, with explicit CLT SDK/DeveloperDir, CRYSTAL_PATH and private cache; LDFLAGS and CPPFLAGS unset.",
+        "exit_code": 0,
+        "observed": "Exact 14-path formatter check passed with exit 0 and empty stdout/stderr.",
+        "report": "/private/tmp/adamas-v2-chain-guard-format-x02r1q2w/format-check.json",
+        "report_sha256": "f3abbe43114959c7da16719b923e9be794f30121397e59eb692ecc37e1da8af5"
+      },
+      {
+        "executor": "foundation_implementation",
+        "artifact": "/private/tmp/adamas-v2-root-signed-checks.e5JgsU/native-cli",
+        "sha256": "ad891b85b1bdfbd0cd8d1820e1afbd4150e01cbe02fb54489d9f3d346a66c6a7",
+        "observed": "Fresh CLI build. Debug and optimized release produced VALUE 2 for spaced nested unary `- -2`, and OVERFLOW for Int32 minimum minus one. This pre-guard executable is retained only as a historical artifact.",
+        "snapshot_status": "Built before the comparison-chain guard; its behavior evidence is historical and does not identify the current candidate."
+      },
+      {
+        "executor": "root",
+        "command": "Pinned full repository specs, exact 14-path formatter, parser differential, lexer projection, and fresh CLI build on the frozen 31-input snapshot.",
+        "exit_code": 0,
+        "observed": "73 specs passed with 0 failures/errors/pending; formatter passed with empty output; parser differential passed 153 rows / 153 pinned parse checks / 112 AST comparisons; lexer projection passed 90 checks; fresh CLI built successfully.",
+        "snapshot_status": "Full specs, formatter, parser/lexer checks, and fresh CLI were observed before the final input manifest capture; the manifest was captured after those runs. The later 89-fixture matrix and corrected driver used the frozen 31-input snapshot. A subsequent comment-only clarification is separately recorded below.",
+        "report": "/private/tmp/adamas-v2-root-signed-guard-checks.bpbOP4/full-spec.log",
+        "report_sha256": "3d091a6fe5e1a69a8f167e7fc26605823ec68f085ff7d118986bfc167c32a99f",
+        "formatter_report": "/private/tmp/adamas-v2-root-signed-guard-checks.bpbOP4/format.log",
+        "formatter_report_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "parser_report": "/private/tmp/adamas-v2-root-signed-guard-checks.bpbOP4/parser-differential.log",
+        "parser_report_sha256": "e40797741ad747b6d977d4244c666f85a4187bc484ec09b6bb26785f1ec81bfe",
+        "cli_sha256": "5d21ffad36c8ec750069d06cd444e646ee7727514934b195ebcd20a500d3df6a"
+      },
+      {
+        "executor": "root",
+        "command": "Pinned debug/release native differential on the frozen input snapshot, followed by destination and PATH-poison guards.",
+        "exit_code": 0,
+        "candidate_cli_sha256": "5d21ffad36c8ec750069d06cd444e646ee7727514934b195ebcd20a500d3df6a",
+        "fixture_cases": 89,
+        "modes": [
+          "debug",
+          "release"
+        ],
+        "matched_case_mode_checks": 178,
+        "candidate_builds": 284,
+        "oracle_product_checks": 178,
+        "oracle_harness_checks": 134,
+        "target": "aarch64-apple-darwin25.6.0",
+        "guards": [
+          "existing-destination",
+          "Crystal-PATH poison"
+        ],
+        "snapshot_status": "Passed on the frozen 31-input snapshot. After these behavioral checks, scalar_lowering.cr received only the documented comment wording clarification; its pre-edit SHA remains in the driver source hashes.",
+        "report": "/private/tmp/adamas-v2-root-signed-guard-checks.bpbOP4/native-differential.log",
+        "report_sha256": "5b198231e1936bbb201f689ad3dee5c016931e77769d6f79d3dd7f2d942449f0",
+        "input_snapshot_sha256": "288ea9f10c825d6ff7e5f44d9ccb3d5ffa88c9eb538387f086b5df0e2fa6757b",
+        "observed": "All 89 fixtures matched Crystal 1.21.1 in debug and release: 178 candidate case-mode checks across 284 builds, 178 pinned product checks, and 134 harness checks. Existing-destination and Crystal-PATH poison guards passed."
+      },
+      {
+        "executor": "root",
+        "command": "Pinned debug/release native differential matrix and adversary review",
+        "status": "FAILED",
+        "observed": "This pre-guard comparator stopped at a fixture that incorrectly expected Crystal to reject valid `1 == 2 < 3`; the fixture baseline was corrected, along with the out-of-scope parenthesized-assignment candidate expectation. This historical failure is not evidence about the guarded snapshot.",
+        "report": "/private/tmp/adamas-v2-root-signed-checks.e5JgsU/native-differential.log",
+        "report_sha256": "fadef1f238f99293377ad169d6409cd64860ee763273ab3baeaa404cf53bf10b",
+        "snapshot_status": "Historical failed pre-guard run with an incorrect fixture expectation; superseded by the passing final differential recorded above."
+      },
+      {
+        "executor": "root observation",
+        "command": "Pinned candidate product vs S0 for `true == false == false` on the pre-guard CLI",
+        "status": "REFUTED",
+        "artifact": "/private/tmp/adamas-v2-root-signed-checks.e5JgsU/bool-chain-old-run.log",
+        "artifact_sha256": "99ff991f5b222d26dd2041afdcde18651d52eb054dbd9145879fec07711be166",
+        "pinned_log": "/private/tmp/adamas-v2-root-signed-checks.e5JgsU/bool-chain-pin.log",
+        "pinned_log_sha256": "5b431e106138ac8fee4eaa7f4a5e0e50faf1f80c99f621a6d14454d067557803",
+        "observed": "The pre-guard candidate returned VALUE_BOOL true while pinned Crystal returned false. The current lowerer rejects this chain as Unsupported; the guard and grouped behavior passed focused checks and the final differential."
+      },
+      {
+        "executor": "root",
+        "command": "python3 /private/tmp/adamas-comparison-draft/verify_signed_slice.nestingfix.py /private/tmp/adamas-v2-root-signed-guard-checks.bpbOP4/native-cli",
+        "exit_code": 0,
+        "candidate_cli_sha256": "5d21ffad36c8ec750069d06cd444e646ee7727514934b195ebcd20a500d3df6a",
+        "cases": 28,
+        "modes": [
+          "debug",
+          "release"
+        ],
+        "matched_case_mode_checks": 56,
+        "candidate_builds_including_repeat": 89,
+        "oracle_product_checks": 56,
+        "oracle_harness_checks": 42,
+        "repeat_artifact_hashes_match": true,
+        "repeat_artifact_hashes": {
+          "module.bc": "dcb5ad70f3fbebd872dc0f845c758d01d6def4207e3a87f5865f8c1f39cc49df",
+          "module.ll": "7428a65c8d8025af461555a0f1c675d5afb3d698502e1d7d89b376a44d5ffd13",
+          "module.o": "3600984742b23f416d36b2b7bca987d63d0de6a53d087011aaab3d4832a91cd2",
+          "module.opt.bc": "44b536b7d286305148fd0d2834f70a607c27e30c07177209601a403df3bfe81b",
+          "program": "227670e97b7fffdea8a8fb7e8134b98af68f590e64e8c123850d6e90828d0e2b"
+        },
+        "report": "/private/tmp/adamas-signed-probes-xax7g07i/signed-probe-results.json",
+        "report_sha256": "74f3be38772365703fca508df2d43842bc05714ac1ef00c4d1e0b5f0f166fc9c",
+        "driver_source": "/private/tmp/adamas-comparison-draft/verify_signed_slice.nestingfix.py",
+        "driver_source_sha256": "c33b9f7a001a8ca480b107cb1cba5a27e5ddc302d4b601d3c8681b09738f06b8",
+        "log": "/private/tmp/adamas-v2-root-signed-guard-checks.bpbOP4/root-signed-probes-nesting-fixed.log",
+        "log_sha256": "d594ff26a0da6633fa04cffe91e9a03319b0de198ec8fa68f26178c143acacab",
+        "source_hashes": {
+          "spec/frontend/fixtures/lexer_slice.json": "f0cbd3071428aceedb72eb43adbb813053dd2723548965a2074a57690a15bca0",
+          "spec/frontend/fixtures/parser_slice.json": "0cf3a02f24903001fa5ec15729dd3331e4e4e6df145a162fc17964a29373fa37",
+          "spec/native/fixtures/native_slice.json": "15f390f8da9ad191eb549f329fa6f690d39202853e2735aab72561090b04f5ff",
+          "src/adamas_v2/frontend/lex_item.cr": "34913856848103343e18cd69059cbf0328b4cdedfaefdf07805ff8865b8d18fb",
+          "src/adamas_v2/frontend/lexer.cr": "1976cc304d2a9195b7eebe8be1759b19e9f557d95756e2ba73396e273bd75378",
+          "src/adamas_v2/frontend/parser.cr": "193397b0850770991190ec2ea5610e61211ce4ba0e08a2ac2a1f418276703290",
+          "src/adamas_v2/frontend/syntax_node.cr": "b1eb09254af6940e2b6aaf234cb0700ef4a6c56b95be8bd4c7f7f5767a459e95",
+          "src/adamas_v2/native/llvm_scalar_backend.cr": "164fd49510cf18b47e0c5e3362d58d81809ff9e09a2e224366d3bf1615cf8f7e",
+          "src/adamas_v2/native/native_slice.cr": "b52ec12291227ea8c20b3bec8cbba5b6ad27bfdc982d4f4a055560eb75922a71",
+          "src/adamas_v2/native/scalar_ir.cr": "c7a1109630c9984d4543539f6e1db31718defbc889a3a76780b3222a0380ff74",
+          "src/adamas_v2/native/scalar_lowering.cr": "be0ef5c28e782638f8c40e33f6ddad1e5603ab403646f6f67e37b9b7b80d11ff",
+          "tools/candidate/native_slice_cli.cr": "a5ddaf637a6f648d6824c9164e1b8542b315781a0cbf6e695edef888dc617001"
+        },
+        "observed": "All 28 bounded sources matched in debug and release; 56 case-mode checks, 89 candidate builds including the repeat, 56 pinned product checks, and 42 harness checks. Nesting 127/128 completed and 129 was rejected by the parser budget; the five repeated release artifact hashes matched.",
+        "snapshot_status": "Passed on the frozen 31-input snapshot; this is the corrected nesting control, not the invalid earlier depth fixture."
+      }
+    ]
+  },
+  "adversary": {
+    "status": "ROBUST",
+    "scope": "Signed literal parsing and zero ranges, unary plus/minus, checked subtraction/negation overflow and skipped branches, precedence, fail-closed comparison-chain diagnostics, parenthesized grouping, no-publication failures, and parser depth controls on the one manifested macOS arm64 profile.",
+    "lineage_note": "Root execution and scoped boundary/effect probes are distinct from the 89-fixture matrix; the review remains within this task lineage and is not presented as cross-lineage confirmation.",
+    "open_falsifier": "Valid comparison chains remain intentionally Unsupported. A future chain implementation must represent pinned short-circuiting and ordering, materialize complex middle expressions once, reread plain variables as the pin does, and preserve grouping barriers. Any relevant source, fixture, oracle, profile, or toolchain change invalidates this scoped verdict and requires refresh."
+  },
+  "residual_risk_and_decay": {
+    "limitations": [
+      "Only signed Int32 literal values, unary plus/minus, and binary subtraction are proposed by this increment; positive 2147483648 and wider integer kinds remain outside the native slice.",
+      "Implicit signed call arguments remain Unsupported; this is not general Crystal call parsing or method resolution.",
+      "Checked failure is the private native slice's OVERFLOW path, not Crystal OverflowError, rescue, unwinding, or diagnostic equivalence for all failures.",
+      "The target is one manifested macOS arm64 profile; the complete OS and dynamic-library closure is not pinned.",
+      "No general ABI, self-hosting stage, or full language/stdlib compatibility claim follows.",
+      "Valid comparison chains are deliberately Unsupported; the guard preserves safety but does not implement Crystal chain normalization, including short-circuiting and the distinction between complex-expression materialization and plain-variable rereads."
+    ],
+    "decay_triggers": [
+      "Any listed repository hash changes.",
+      "The pinned compiler, oracle manifest, native toolchain manifest, LLVM/linker/SDK, or target profile changes.",
+      "Parser grammar, integer representation, overflow behavior, or artifact publication changes."
+    ],
+    "refresh_checks": [
+      "Recompute listed source/fixture/tool hashes and verify the pinned S0 and native manifest identities.",
+      "Run the full Crystal specs, exact formatter, parser/lexer differentials, and native debug/release matrix.",
+      "Repeat selected/untaken overflow, minimum literal/negation/subtraction, malformed-IR, and no-publication controls after relevant changes.",
+      "Check unparenthesized chain rejection/no publication and parenthesized grouped comparison behavior in both modes; run a fresh pinned differential after parser diagnostic-range changes."
+    ],
+    "failure_policy": "Keep the increment unadmitted if any hash or tool identity differs, a spec/differential fails, type or parse outcomes diverge, overflow is hidden or spuriously executed, or failed compilation publishes artifacts. Unsupported is not evidence that the pinned compiler rejects a valid form. Keep comparison chains excluded until a typed chain representation proves the pin's lazy right-side execution, evaluation order, complex-middle materialization, plain-variable rereads, and parenthesized grouping."
+  },
+  "packet_validation": {
+    "structural_check": "Parse this JSON and independently recompute the repository_hashes_sha256 values. Confirm linked plan and retained report paths exist before reusing their evidence.",
+    "limits": "This packet indexes scoped observations; it does not prove them by field presence. Temporary logs are outside Git and may disappear. Re-run the pinned commands when the snapshot or toolchain changes."
+  }
+}

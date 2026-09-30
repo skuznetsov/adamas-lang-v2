@@ -13,7 +13,10 @@ module AdamasV2
     LocalRead
     Assign
     AddChecked
+    SubtractChecked
     MultiplyChecked
+    Positive
+    NegateChecked
     Compare
     If
     While
@@ -209,7 +212,7 @@ module AdamasV2
         unless value && node.bool_value.nil? && node.local_slot.nil? && node.name.nil? && children.empty?
           raise ArgumentError.new("Int32 literal requires one value and no children or other payload")
         end
-        unless bytes_equal?(source, node.span.start_byte, node.span.end_byte, value.to_s)
+        unless int32_literal_matches?(source, node.span.start_byte, node.span.end_byte, value)
           raise ArgumentError.new("Int32 literal spelling does not match its source span")
         end
       when .bool?
@@ -244,14 +247,27 @@ module AdamasV2
                node.span.end_byte == children.first.span.end_byte
           raise ArgumentError.new("Assign payload or source span does not match its target/value")
         end
-      when .add_checked?, .multiply_checked?
+      when .add_checked?, .subtract_checked?, .multiply_checked?
         unless no_payload?(node) && children.size == 2 && children.all? { |child| type_for(child).int32? } &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
           raise ArgumentError.new("checked arithmetic node requires two ordered Int32 children and no payload")
         end
-        operator = node.kind.add_checked? ? '+'.ord.to_u8 : '*'.ord.to_u8
+        operator = case node.kind
+                   when .add_checked?      then '+'.ord.to_u8
+                   when .subtract_checked? then '-'.ord.to_u8
+                   else                         '*'.ord.to_u8
+                   end
         unless contains_byte?(source, children.first.span.end_byte, children.last.span.start_byte, operator)
           raise ArgumentError.new("checked arithmetic operator is absent from the operand source gap")
+        end
+      when .positive?, .negate_checked?
+        unless no_payload?(node) && children.size == 1 && type_for(children.first).int32? &&
+               node.span.start_byte < children.first.span.start_byte && node.span.end_byte == children.first.span.end_byte
+          raise ArgumentError.new("unary arithmetic node requires one ordered Int32 child and no payload")
+        end
+        operator = node.kind.positive? ? '+'.ord.to_u8 : '-'.ord.to_u8
+        unless source[node.span.start_byte.to_i32] == operator
+          raise ArgumentError.new("unary arithmetic operator does not match its source span")
         end
       when .compare?
         name = node.name
@@ -309,7 +325,7 @@ module AdamasV2
         node.children.empty? ? ScalarValueType::NoValue : type_for_ref(node.children.last)
       when .group?
         type_for_ref(node.children.first)
-      when .int32_literal?, .add_checked?, .multiply_checked?
+      when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .positive?, .negate_checked?
         ScalarValueType::Int32
       when .bool?, .compare?
         ScalarValueType::Bool
@@ -346,6 +362,27 @@ module AdamasV2
         return false unless source[(start_byte + index).to_i32] == byte
       end
       true
+    end
+
+    private def int32_literal_matches?(source : Bytes, start_byte : Int64, end_byte : Int64, expected : Int32) : Bool
+      return false if start_byte < 0 || end_byte <= start_byte || end_byte > source.size
+
+      digit_start = start_byte
+      first = source[digit_start.to_i32]
+      digit_start += 1_i64 if first == '+'.ord.to_u8 || first == '-'.ord.to_u8
+      return false if digit_start == end_byte
+      return false if source[digit_start.to_i32] == '0'.ord.to_u8 && end_byte - digit_start > 1_i64
+
+      index = digit_start
+      while index < end_byte
+        byte = source[index.to_i32]
+        return false unless byte >= '0'.ord.to_u8 && byte <= '9'.ord.to_u8
+
+        index += 1_i64
+      end
+
+      spelling = String.new(source[start_byte.to_i32...end_byte.to_i32])
+      spelling.to_i32? == expected
     end
 
     private def contains_byte?(source : Bytes, start_byte : Int64, end_byte : Int64, expected : UInt8) : Bool

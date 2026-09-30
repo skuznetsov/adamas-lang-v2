@@ -15,6 +15,7 @@ module AdamasV2
     IntegerLiteral
     Assign
     Plus
+    Minus
     Star
     Less
     LessEqual
@@ -226,11 +227,19 @@ module AdamasV2
               raise ArgumentError.new("bare-carriage-return diagnostic must cover one carriage return")
             end
           when .leading_zero_integer?
-            unless error.diagnostic.offending_range.start_byte == item.span.start_byte &&
-                   error.diagnostic.offending_range.end_byte == item.span.start_byte + 1
+            first_digit = item.span.start_byte
+            first = revision.byte_at(first_digit)
+            if first.in?(0x2b_u8, 0x2d_u8)
+              first_digit += 1
+            end
+            unless error.diagnostic.offending_range.start_byte == first_digit &&
+                   error.diagnostic.offending_range.end_byte == first_digit + 1
               raise ArgumentError.new("leading-zero diagnostic must point at the leading zero")
             end
-            unless bytes.size >= 2 && bytes[0] == 0x30_u8 && bytes[1..].all? { |byte| byte >= 0x30_u8 && byte <= 0x39_u8 }
+            digit_offset = (first_digit - item.span.start_byte).to_i32
+            unless digit_offset < bytes.size && bytes[digit_offset] == 0x30_u8 &&
+                   bytes.size - digit_offset > 1 &&
+                   bytes[digit_offset..].all? { |byte| byte >= 0x30_u8 && byte <= 0x39_u8 }
               raise ArgumentError.new("leading-zero error item must cover a multi-digit decimal spelling")
             end
           else

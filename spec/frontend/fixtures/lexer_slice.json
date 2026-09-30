@@ -579,8 +579,24 @@
             3
           ]
         },
-        {"kind": "token", "token": "NotEqual", "text": "!=", "range": [3, 5]},
-        {"kind": "token", "token": "Identifier", "text": "bar", "range": [5, 8]}
+        {
+          "kind": "token",
+          "token": "NotEqual",
+          "text": "!=",
+          "range": [
+            3,
+            5
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "bar",
+          "range": [
+            5,
+            8
+          ]
+        }
       ],
       "eof": [
         8,
@@ -630,8 +646,24 @@
             3
           ]
         },
-        {"kind": "token", "token": "NotEqual", "text": "!=", "range": [3, 5]},
-        {"kind": "token", "token": "Identifier", "text": "bar", "range": [5, 8]}
+        {
+          "kind": "token",
+          "token": "NotEqual",
+          "text": "!=",
+          "range": [
+            3,
+            5
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "bar",
+          "range": [
+            5,
+            8
+          ]
+        }
       ],
       "eof": [
         8,
@@ -1991,19 +2023,10 @@
         },
         {
           "kind": "token",
-          "token": "Plus",
-          "text": "+",
+          "token": "IntegerLiteral",
+          "text": "+2",
           "range": [
             3,
-            4
-          ]
-        },
-        {
-          "kind": "token",
-          "token": "IntegerLiteral",
-          "text": "2",
-          "range": [
-            4,
             5
           ]
         },
@@ -2211,19 +2234,10 @@
         },
         {
           "kind": "token",
-          "token": "Plus",
-          "text": "+",
+          "token": "IntegerLiteral",
+          "text": "+2",
           "range": [
             1,
-            2
-          ]
-        },
-        {
-          "kind": "token",
-          "token": "IntegerLiteral",
-          "text": "2",
-          "range": [
-            2,
             3
           ]
         }
@@ -2305,19 +2319,10 @@
         },
         {
           "kind": "token",
-          "token": "Plus",
-          "text": "+",
+          "token": "IntegerLiteral",
+          "text": "+2",
           "range": [
             2,
-            3
-          ]
-        },
-        {
-          "kind": "token",
-          "token": "IntegerLiteral",
-          "text": "2",
-          "range": [
-            3,
             4
           ]
         }
@@ -2390,36 +2395,27 @@
       "items": [
         {
           "kind": "token",
-          "token": "Plus",
-          "text": "+",
+          "token": "IntegerLiteral",
+          "text": "+1",
           "range": [
             0,
-            1
-          ]
-        },
-        {
-          "kind": "token",
-          "token": "IntegerLiteral",
-          "text": "1",
-          "range": [
-            1,
             2
           ]
         }
       ]
     },
     {
-      "name": "leading_minus_remains_opaque",
+      "name": "leading_minus_is_signed_literal",
       "source": "-1",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "eof": [
         2,
         2
       ],
       "items": [
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
+          "kind": "token",
+          "token": "IntegerLiteral",
           "text": "-1",
           "range": [
             0,
@@ -2940,7 +2936,17 @@
         2,
         2
       ],
-      "items": [{"kind": "token", "token": "EqualEqual", "text": "==", "range": [0, 2]}]
+      "items": [
+        {
+          "kind": "token",
+          "token": "EqualEqual",
+          "text": "==",
+          "range": [
+            0,
+            2
+          ]
+        }
+      ]
     },
     {
       "name": "unsupported_hash_arrow_operator",
@@ -3361,6 +3367,808 @@
           "kind": "unsupported",
           "unsupported": "Context",
           "text": "/=",
+          "range": [
+            0,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "minus_spacing_compact",
+      "source": "1-2",
+      "status": "Complete",
+      "eof": [
+        3,
+        3
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "-2",
+          "range": [
+            1,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "minus_spacing_after_lhs",
+      "source": "1 -2",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "-2",
+          "range": [
+            2,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "minus_spacing_before_rhs",
+      "source": "1- 2",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Minus",
+          "text": "-",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2",
+          "range": [
+            3,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "minus_spacing_both_sides",
+      "source": "1 - 2",
+      "status": "Complete",
+      "eof": [
+        5,
+        5
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Minus",
+          "text": "-",
+          "range": [
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            3,
+            4
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2",
+          "range": [
+            4,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "name": "spaced_unary_minus_is_operator",
+      "source": "- 1",
+      "status": "Complete",
+      "eof": [
+        3,
+        3
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "Minus",
+          "text": "-",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            2,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "alternating_plus_then_signed_minus",
+      "source": "1+-2",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Plus",
+          "text": "+",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "-2",
+          "range": [
+            2,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "alternating_minus_then_signed_plus",
+      "source": "1-+2",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Minus",
+          "text": "-",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "+2",
+          "range": [
+            2,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "signed-argument-lexical-boundary",
+      "source": "foo -2",
+      "status": "Complete",
+      "eof": [
+        6,
+        6
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "foo",
+          "range": [
+            0,
+            3
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            3,
+            4
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "-2",
+          "range": [
+            4,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "name": "multiply_negative_signed_rhs",
+      "source": "1*-2",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Star",
+          "text": "*",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "-2",
+          "range": [
+            2,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "multiply_positive_signed_rhs",
+      "source": "1*+2",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Star",
+          "text": "*",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "+2",
+          "range": [
+            2,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "less_negative_signed_rhs",
+      "source": "1<-2",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Less",
+          "text": "<",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "-2",
+          "range": [
+            2,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "less_equal_negative_signed_rhs",
+      "source": "1<=-2",
+      "status": "Complete",
+      "eof": [
+        5,
+        5
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "LessEqual",
+          "text": "<=",
+          "range": [
+            1,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "-2",
+          "range": [
+            3,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "name": "equal_negative_signed_rhs",
+      "source": "1==-2",
+      "status": "Complete",
+      "eof": [
+        5,
+        5
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "EqualEqual",
+          "text": "==",
+          "range": [
+            1,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "-2",
+          "range": [
+            3,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "name": "not_equal_positive_signed_rhs",
+      "source": "1!=+2",
+      "status": "Complete",
+      "eof": [
+        5,
+        5
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "NotEqual",
+          "text": "!=",
+          "range": [
+            1,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "+2",
+          "range": [
+            3,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "name": "greater_equal_positive_signed_rhs",
+      "source": "1>=+2",
+      "status": "Complete",
+      "eof": [
+        5,
+        5
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "GreaterEqual",
+          "text": ">=",
+          "range": [
+            1,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "+2",
+          "range": [
+            3,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "name": "signed_negative_assignment",
+      "source": "x=-1",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "x",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Assign",
+          "text": "=",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "-1",
+          "range": [
+            2,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "signed_positive_assignment",
+      "source": "x=+1",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "x",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Assign",
+          "text": "=",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "+1",
+          "range": [
+            2,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "signed_minimum_assignment",
+      "source": "x=-2147483648",
+      "status": "Complete",
+      "eof": [
+        13,
+        13
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "x",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Assign",
+          "text": "=",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "-2147483648",
+          "range": [
+            2,
+            13
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported__minus_assign",
+      "source": "-=",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "-=",
+          "range": [
+            0,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported__assign_gt",
+      "source": "=>",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "=>",
+          "range": [
+            0,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported__assign_assign_assign",
+      "source": "===",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        3,
+        3
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "===",
+          "range": [
+            0,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported__minus_minus",
+      "source": "--",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "--",
+          "range": [
+            0,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported__plus_plus",
+      "source": "++",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "++",
           "range": [
             0,
             2

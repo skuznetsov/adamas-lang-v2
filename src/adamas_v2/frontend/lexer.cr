@@ -75,7 +75,13 @@ module AdamasV2
         end
       when 0x2f_u8, 0x3a_u8
         scan_unsupported(LexUnsupportedKind::Context)
-      when 0x3d_u8, 0x2b_u8, 0x2a_u8, 0x3c_u8, 0x3e_u8, 0x21_u8
+      when 0x2b_u8, 0x2d_u8
+        if @position + 1 < @bytes.size && decimal_digit?(@bytes[@position + 1].to_i32)
+          scan_integer_or_unsupported(signed: true)
+        else
+          scan_operator_run
+        end
+      when 0x3d_u8, 0x2a_u8, 0x3c_u8, 0x3e_u8, 0x21_u8
         scan_operator_run
       when 0x28_u8
         add_token(LexTokenKind::LeftParen, "(", @position, @position + 1)
@@ -153,39 +159,58 @@ module AdamasV2
 
     private def scan_operator_run : Nil
       start = @position
-      while @position < @bytes.size && operator_byte?(@bytes[@position])
-        @position += 1
+      if unsupported_operator_at?(start)
+        scan_unsupported(LexUnsupportedKind::Syntax)
+        return
       end
 
-      spelling = source_text(start, @position)
-      kind = case spelling
-             when "="  then LexTokenKind::Assign
-             when "+"  then LexTokenKind::Plus
-             when "*"  then LexTokenKind::Star
-             when "<"  then LexTokenKind::Less
-             when "<=" then LexTokenKind::LessEqual
-             when ">"  then LexTokenKind::Greater
-             when ">=" then LexTokenKind::GreaterEqual
-             when "==" then LexTokenKind::EqualEqual
-             when "!=" then LexTokenKind::NotEqual
-             else
-               @position = start
-               scan_unsupported(LexUnsupportedKind::Syntax)
-               return
-             end
+      spelling, kind = if matches_ascii?(start, "<=")
+                         {"<=", LexTokenKind::LessEqual}
+                       elsif matches_ascii?(start, ">=")
+                         {">=", LexTokenKind::GreaterEqual}
+                       elsif matches_ascii?(start, "==")
+                         {"==", LexTokenKind::EqualEqual}
+                       elsif matches_ascii?(start, "!=")
+                         {"!=", LexTokenKind::NotEqual}
+                       else
+                         case @bytes[start]
+                         when 0x3d_u8 then {"=", LexTokenKind::Assign}
+                         when 0x2b_u8 then {"+", LexTokenKind::Plus}
+                         when 0x2d_u8 then {"-", LexTokenKind::Minus}
+                         when 0x2a_u8 then {"*", LexTokenKind::Star}
+                         when 0x3c_u8 then {"<", LexTokenKind::Less}
+                         when 0x3e_u8 then {">", LexTokenKind::Greater}
+                         else
+                           scan_unsupported(LexUnsupportedKind::Syntax)
+                           return
+                         end
+                       end
 
+      @position += spelling.bytesize
       add_token(kind, spelling, start, @position)
     end
 
-    private def scan_integer_or_unsupported : Nil
+    private def unsupported_operator_at?(position : Int32) : Bool
+      matches_ascii?(position, "===") || matches_ascii?(position, "!==") ||
+        matches_ascii?(position, "<=>") || matches_ascii?(position, "<<") ||
+        matches_ascii?(position, ">>") || matches_ascii?(position, "=>") ||
+        matches_ascii?(position, "=~") || matches_ascii?(position, "!~") ||
+        matches_ascii?(position, "+=") || matches_ascii?(position, "-=") ||
+        matches_ascii?(position, "*=") || matches_ascii?(position, "**") ||
+        matches_ascii?(position, "++") || matches_ascii?(position, "--")
+    end
+
+    private def scan_integer_or_unsupported(signed : Bool = false) : Nil
       start = @position
+      @position += 1 if signed
+      digit_start = @position
       while @position < @bytes.size && decimal_digit?(@bytes[@position].to_i32)
         @position += 1
       end
 
-      if @bytes[start] == 0x30_u8 && @position - start > 1
+      if @bytes[digit_start] == 0x30_u8 && @position - digit_start > 1
         span = SourceSpan.new(@revision, start.to_i64, @position.to_i64)
-        offending = RawByteRange.new(@revision, start.to_i64, start.to_i64 + 1)
+        offending = RawByteRange.new(@revision, digit_start.to_i64, digit_start.to_i64 + 1)
         diagnostic = LexDiagnostic.new(
           LexDiagnosticCode::LeadingZeroInteger,
           "octal constants should be prefixed with 0o",
@@ -210,14 +235,6 @@ module AdamasV2
 
       codepoint = codepoint_at(position)[0]
       identifier_start?(codepoint)
-    end
-
-    private def operator_byte?(byte : UInt8) : Bool
-      byte.in?(
-        0x2b_u8, 0x2d_u8, 0x2a_u8, 0x2f_u8, 0x25_u8, 0x3d_u8, 0x21_u8,
-        0x3c_u8, 0x3e_u8, 0x26_u8, 0x7c_u8, 0x5e_u8, 0x7e_u8, 0x3f_u8,
-        0x3a_u8, 0x2e_u8
-      )
     end
 
     private def decimal_digit?(codepoint : Int32) : Bool

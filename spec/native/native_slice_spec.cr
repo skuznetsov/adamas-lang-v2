@@ -91,6 +91,7 @@ describe AdamasV2::NativeSliceCompiler do
       {"int-zero-is-truthy", "if 0\n  11\nelse\n  22\nend", "VALUE 11\n"},
       {"false-branch", "if false\n  11\nelse\n  22\nend", "VALUE 22\n"},
       {"integer-comparison", "if 2 < 1\n  true\nelse\n  false\nend", "VALUE_BOOL false\n"},
+      {"full-range-comparison", "-2147483648 < 2147483647", "VALUE_BOOL true\n"},
       {"bool-equality", "true == false", "VALUE_BOOL false\n"},
       {"bool-inequality", "true != false", "VALUE_BOOL true\n"},
       {"integer-equality", "2 == 2", "VALUE_BOOL true\n"},
@@ -176,6 +177,74 @@ describe AdamasV2::NativeSliceCompiler do
       cases.each do |label, source, expected|
         assert_harness_outcome(source, "#{label}-#{mode}", mode, expected)
       end
+    end
+  end
+
+  it "lowers signed Int32 literals, unary operators, and binary subtraction" do
+    cases = {
+      {"binary-subtraction", "x = 5; x = x - 2; x", "VALUE 3\n"},
+      {"bound-local-signed-subtraction", "x = 5; x = x -2; x", "VALUE 3\n"},
+      {"subtraction", "1 - 2", "VALUE -1\n"},
+      {"negative-one-literal", "-1", "VALUE -1\n"},
+      {"positive-one-literal", "+1", "VALUE 1\n"},
+      {"negative-zero-literal", "-0", "VALUE 0\n"},
+      {"positive-zero-literal", "+0", "VALUE 0\n"},
+      {"signed-minimum", "-2147483648", "VALUE -2147483648\n"},
+      {"unary-positive", "x = 41; +(x)", "VALUE 41\n"},
+      {"runtime-negation", "x = 1; -x", "VALUE -1\n"},
+      {"nested-unary", "- -2", "VALUE 2\n"},
+    }
+    {"debug", "release"}.each do |mode|
+      cases.each do |label, source, expected|
+        assert_harness_outcome(source, "signed-#{label}-#{mode}", mode, expected)
+      end
+    end
+  end
+
+  it "checks subtraction and runtime negation overflow before later or enclosing work" do
+    cases = {
+      {"sub-minimum-overflow", "x = -2147483648; x - 1"},
+      {"negate-minimum-overflow", "x = -2147483648; -x"},
+      {"nested-negate-overflow", "-(-2147483648)"},
+      {"negate-overflow-then-zero", "-(-2147483648); 0"},
+      {"negate-overflow-in-multiply", "0 * (-(-2147483648))"},
+      {"untaken-negate-overflow", "if false\n  -(-2147483648)\nelse\n  7\nend"},
+      {"selected-negate-overflow", "if true\n  -(-2147483648)\nelse\n  7\nend"},
+    }
+    {"debug", "release"}.each do |mode|
+      cases.each do |label, source|
+        expected = label == "untaken-negate-overflow" ? "VALUE 7\n" : "OVERFLOW\n"
+        assert_harness_outcome(source, "signed-#{label}-#{mode}", mode, expected)
+      end
+    end
+  end
+
+  it "keeps signed arithmetic type failures and out-of-range literals fail-closed" do
+    assert_native_diagnostic("+true", "unary-positive-bool", AdamasV2::NativeDiagnosticCode::InvalidType)
+    assert_native_diagnostic("-false", "unary-negative-bool", AdamasV2::NativeDiagnosticCode::InvalidType)
+    assert_native_diagnostic("true - false", "bool-subtraction", AdamasV2::NativeDiagnosticCode::InvalidType)
+    assert_native_diagnostic("1 == 2 < 3", "comparison-chain-unsupported", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    assert_native_diagnostic(
+      "1 < 2 == true",
+      "relational-right-mixed-equality-unsupported",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+    )
+    assert_native_diagnostic("2147483648", "positive-int32-overflow-literal", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    assert_native_diagnostic("-2147483649", "negative-int32-overflow-literal", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  end
+
+  it "fails closed on unparenthesized comparison chains but preserves grouping" do
+    {
+      {"bool-equality-chain", "true == false == false"},
+      {"integer-relational-chain", "1 < 2 < 3"},
+      {"mixed-equality-relational-chain", "1 == 2 < 3"},
+      {"mixed-type-comparison-chain", "true == 1 < 2"},
+    }.each do |label, source|
+      assert_native_diagnostic(source, label, AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    end
+
+    {"debug", "release"}.each do |mode|
+      assert_harness_outcome("(true == false) == false", "grouped-comparison-#{mode}", mode, "VALUE_BOOL true\n")
     end
   end
 
@@ -433,6 +502,58 @@ describe AdamasV2::NativeSliceCompiler do
         [literal, root],
         [] of AdamasV2::ScalarValueType
       )
+    end
+  end
+
+  it "rejects missing operands on explicit unary scalar IR kinds" do
+    {
+      {"+", AdamasV2::ScalarNodeKind::Positive},
+      {"-", AdamasV2::ScalarNodeKind::NegateChecked},
+      {"1-2", AdamasV2::ScalarNodeKind::SubtractChecked},
+    }.each do |source, kind|
+      revision = native_revision(source, "malformed-#{kind}")
+      arena = AdamasV2::ArenaId.create(revision, "malformed-scalar")
+      bad_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+      root_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+      span = AdamasV2::SourceSpan.new(revision, 0_i64, source.bytesize.to_i64)
+      bad_node = AdamasV2::ScalarNode.new(bad_ref, kind, span, nil, nil, nil, [] of AdamasV2::NodeRef)
+      root_node = AdamasV2::ScalarNode.new(root_ref, AdamasV2::ScalarNodeKind::Sequence, span, nil, nil, nil, [bad_ref])
+
+      expect_raises(ArgumentError) do
+        AdamasV2::ScalarTree.new(revision, arena, root_ref, 0_i32, [bad_node, root_node])
+      end
+    end
+  end
+
+  it "rejects signed decimal spellings that the pinned parser will not produce" do
+    { {"+01", 1_i32}, {"-01", -1_i32} }.each do |source, value|
+      revision = native_revision(source, "noncanonical-signed-literal")
+      arena = AdamasV2::ArenaId.create(revision, "noncanonical-literal")
+      literal_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+      root_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+      span = AdamasV2::SourceSpan.new(revision, 0_i64, source.bytesize.to_i64)
+      literal = AdamasV2::ScalarNode.new(
+        literal_ref,
+        AdamasV2::ScalarNodeKind::Int32Literal,
+        span,
+        value,
+        nil,
+        nil,
+        [] of AdamasV2::NodeRef
+      )
+      root = AdamasV2::ScalarNode.new(
+        root_ref,
+        AdamasV2::ScalarNodeKind::Sequence,
+        span,
+        nil,
+        nil,
+        nil,
+        [literal_ref]
+      )
+
+      expect_raises(ArgumentError) do
+        AdamasV2::ScalarTree.new(revision, arena, root_ref, 0_i32, [literal, root])
+      end
     end
   end
 end

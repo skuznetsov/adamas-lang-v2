@@ -20,17 +20,20 @@ describe AdamasV2::Parser do
     tree = result.tree.not_nil!
     root = tree.resolve(tree.root)
     root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
-    root.name.should eq("==")
+    root.name.should eq("<")
     root.span.start_byte.should eq(0_i64)
     root.span.end_byte.should eq(source.bytesize.to_i64)
 
-    equality_left = tree.resolve(root.children[0])
-    equality_left.name.should eq("<")
-    relational_left = tree.resolve(equality_left.children[0])
+    relational_left = tree.resolve(root.children[0])
     relational_left.name.should eq("+")
     product = tree.resolve(relational_left.children[1])
     product.name.should eq("*")
-    boolean = tree.resolve(root.children[1])
+    equality_right = tree.resolve(root.children[1])
+    equality_right.name.should eq("==")
+    number = tree.resolve(equality_right.children[0])
+    number.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    number.value.should eq("8")
+    boolean = tree.resolve(equality_right.children[1])
     boolean.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
     boolean.value.should eq("true")
     boolean.span.start_byte.should eq(17_i64)
@@ -44,6 +47,17 @@ describe AdamasV2::Parser do
     false_node.span.start_byte.should eq(0_i64)
     false_node.span.end_byte.should eq(5_i64)
     tree.nodes.each { |node| node.span.validate_for!(result.revision) }
+
+    relational_outer = parser_slice_result("1 < 2 == true").tree.not_nil!
+    relational_root = relational_outer.resolve(relational_outer.root)
+    relational_root.name.should eq("<")
+    relational_root_rhs = relational_outer.resolve(relational_root.children[1])
+    relational_root_rhs.name.should eq("==")
+    equality_inner = parser_slice_result("1 == 2 < 3").tree.not_nil!
+    equality_inner_root = equality_inner.resolve(equality_inner.root)
+    equality_inner_root.name.should eq("<")
+    equality_inner_left = equality_inner.resolve(equality_inner_root.children[0])
+    equality_inner_left.name.should eq("==")
   end
 
   it "parses bounded if/while controls with direct single-body nodes" do
@@ -141,6 +155,157 @@ describe AdamasV2::Parser do
     right = tree.resolve(root.children[1])
     right.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
     right.name.should eq("*")
+  end
+
+  it "parses signed literals, unary signs, and context-sensitive subtraction" do
+    {"-1" => "-1", "+1" => "+1", "-2147483648" => "-2147483648", "+2147483648" => "+2147483648", "2147483648" => "2147483648"}.each do |source, value|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      tree = result.tree.not_nil!
+      number = tree.resolve(tree.root)
+      number.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      number.value.should eq(value)
+      number.span.start_byte.should eq(0_i64)
+      number.span.end_byte.should eq(source.bytesize.to_i64)
+    end
+
+    {"- 1" => "-", "+ 1" => "+", "- -2" => "-", "+ -2" => "+", "-+2" => "-", "+-2" => "+"}.each do |source, operator|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      tree = result.tree.not_nil!
+      node = tree.resolve(tree.root)
+      node.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      node.name.should eq(operator)
+      node.children.size.should eq(1)
+      node.span.start_byte.should eq(0_i64)
+      node.span.end_byte.should eq(source.bytesize.to_i64)
+    end
+
+    {"1-2", "1 -2", "1- 2", "1 - 2"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      tree = result.tree.not_nil!
+      root = tree.resolve(tree.root)
+      root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      root.name.should eq("-")
+      root.children.size.should eq(2)
+      right = tree.resolve(root.children[1])
+      right.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      right.value.should eq("2")
+      source.index('2').not_nil!.should eq(right.span.start_byte.to_i)
+      right.span.end_byte.should eq(right.span.start_byte + 1)
+      root.span.start_byte.should eq(0_i64)
+      root.span.end_byte.should eq(source.bytesize.to_i64)
+    end
+
+    {"1 + -2" => "+", "1+-2" => "+", "1-+2" => "-", "1 + - 2" => "+", "1 * - 2" => "*", "- 2 * 3" => "*", "-2 * 3" => "*", "1 * 2 - 3" => "-", "1 - 2 * 3" => "-"}.each do |source, root_name|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      tree = result.tree.not_nil!
+      root = tree.resolve(tree.root)
+      root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      root.name.should eq(root_name)
+      root.children.size.should eq(2)
+    end
+
+    nested_unary = parser_slice_result("- - 2")
+    nested_unary.status.should eq(AdamasV2::ParseStatus::Complete)
+    nested_tree = nested_unary.tree.not_nil!
+    unary_root = nested_tree.resolve(nested_tree.root)
+    unary_root.name.should eq("-")
+    unary_root.children.size.should eq(1)
+    inner_unary = nested_tree.resolve(unary_root.children.first)
+    inner_unary.name.should eq("-")
+    inner_unary.children.size.should eq(1)
+
+    {"-+-2" => ["-", "+"], "- + - 2" => ["-", "+", "-"]}.each do |source, operators|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      tree = result.tree.not_nil!
+      current = tree.resolve(tree.root)
+      operators.each do |operator|
+        current.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        current.name.should eq(operator)
+        current.children.size.should eq(1)
+        current = tree.resolve(current.children.first)
+      end
+      current.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      current.value.should eq(source == "-+-2" ? "-2" : "2")
+    end
+
+    {"1*-2" => "*", "1*+2" => "*", "1<-2" => "<", "1<=-2" => "<=", "1==-2" => "==", "1!=+2" => "!=", "1>=+2" => ">="}.each do |source, operator|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      tree = result.tree.not_nil!
+      root = tree.resolve(tree.root)
+      root.name.should eq(operator)
+      root.children.size.should eq(2)
+      right = tree.resolve(root.children[1])
+      right.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      right.value.should eq(source.ends_with?("+2") ? "+2" : "-2")
+    end
+
+    compact_assignment = parser_slice_result("x=-2147483648")
+    compact_assignment.status.should eq(AdamasV2::ParseStatus::Complete)
+    assignment_tree = compact_assignment.tree.not_nil!
+    assignment_root = assignment_tree.resolve(assignment_tree.root)
+    assignment_root.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    assigned_value = assignment_tree.resolve(assignment_root.children[1])
+    assigned_value.value.should eq("-2147483648")
+    assigned_value.span.start_byte.should eq(2_i64)
+    assigned_value.span.end_byte.should eq(13_i64)
+
+    {"foo -2", "foo +2", "foo -bar"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+    end
+    {"foo-2", "foo + 2", "a = 1; a -2", "a = 1; a +2"}.each do |source|
+      parser_slice_result(source).status.should eq(AdamasV2::ParseStatus::Complete)
+    end
+
+    {"x=1; x- -bar", "x=1; x - -bar"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      tree = result.tree.not_nil!
+      expressions = tree.resolve(tree.root)
+      expressions.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+      subtraction = tree.resolve(expressions.children[1])
+      subtraction.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      subtraction.name.should eq("-")
+      subtraction.children.size.should eq(2)
+      unary = tree.resolve(subtraction.children[1])
+      unary.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      unary.name.should eq("-")
+      unary.children.size.should eq(1)
+      unary_argument = tree.resolve(unary.children.first)
+      unary_argument.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      unary_argument.name.should eq("bar")
+    end
+  end
+
+  it "keeps signed operator-prefix and overflow spellings out of admitted tokens" do
+    {"1-=2", "1+=2", "1===2", "1!==2", "1**2"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+    end
+
+    parser_slice_result("-9223372036854775808").status.should eq(AdamasV2::ParseStatus::Complete)
+    parser_slice_result("9223372036854775808").status.should eq(AdamasV2::ParseStatus::Unsupported)
+  end
+
+  it "rejects Crystal's forbidden prefix and postfix increment/decrement spellings" do
+    {"1--2" => 2_i64, "--1" => 1_i64, "1++2" => 2_i64, "++1" => 1_i64}.each do |source, byte_offset|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected)
+      result.tree.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+      range = issue.range.as(AdamasV2::SourceSpan)
+      range.start_byte.should eq(byte_offset)
+      range.end_byte.should eq(byte_offset)
+    end
   end
 
   it "matches Crystal's name-sensitive signed and splat argument spacing" do
@@ -277,6 +442,24 @@ describe AdamasV2::Parser do
     offending.end_byte.should eq(1_i64)
   end
 
+  it "includes an adjacent signed-literal sign in a leading-zero parse diagnostic" do
+    {
+      "+01"    => {0_i64, 2_i64},
+      "1+-01"  => {2_i64, 4_i64},
+      "1==-01" => {3_i64, 5_i64},
+      "x=-01"  => {2_i64, 4_i64},
+    }.each do |source, expected_range|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected)
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::LeadingZeroInteger)
+      issue.range.should be_a(AdamasV2::RawByteRange)
+      range = issue.range.as(AdamasV2::RawByteRange)
+      range.start_byte.should eq(expected_range[0])
+      range.end_byte.should eq(expected_range[1])
+    end
+  end
+
   it "anchors rejected diagnostics at the pinned source token or EOF" do
     {
       {"foo? = 1", 5_i64, 6_i64},
@@ -306,9 +489,9 @@ describe AdamasV2::Parser do
 
   it "returns Unsupported with no AST for valid syntax outside the slice" do
     {
-      "2147483648", "1_0", "1.0", "1e2", "foo(1)", "foo bar", "foo 1",
+      "1_0", "1.0", "1e2", "foo(1)", "foo bar", "foo 1",
       "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2", "a =\n1", "a = #comment\n1",
-      "(\n1\n)", "+1", "-1", "1 + -1", "a = 1; a += 2", "a = 1; a *= 2",
+      "(\n1\n)", "a = 1; a += 2", "a = 1; a *= 2",
       "2 ** 3", "1 === 1", "{1 => 2}", "if true\n1\nend", "return",
     }.each do |source|
       result = parser_slice_result(source)
@@ -335,6 +518,21 @@ describe AdamasV2::Parser do
     grouped.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
     grouped.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
     grouped.tree.should be_nil
+
+    unary_chain = parser_slice_result("- - - -1", AdamasV2::ParseBudget.new(max_nesting: 2))
+    unary_chain.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    unary_chain.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
+    unary_chain.tree.should be_nil
+
+    parser_slice_result(("- " * 127) + "1").status.should eq(AdamasV2::ParseStatus::Complete)
+    parser_slice_result(("- " * 128) + "1").status.should eq(AdamasV2::ParseStatus::Complete)
+    unary_limit = parser_slice_result(("- " * 129) + "1")
+    unary_limit.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    unary_limit.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
+
+    combined_limit = parser_slice_result("(- - 1)", AdamasV2::ParseBudget.new(max_nesting: 2))
+    combined_limit.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    combined_limit.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
 
     many_nodes = parser_slice_result("1 + 2 + 3", AdamasV2::ParseBudget.new(max_nodes: 2))
     many_nodes.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)

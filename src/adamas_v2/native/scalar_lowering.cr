@@ -91,8 +91,8 @@ module AdamasV2
       when .number_literal?
         spelling = syntax_node.value || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "number literal has no spelling", syntax_node.span)
         value = spelling.to_i32?
-        unless value && value >= 0
-          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only nonnegative Int32 literals are admitted", syntax_node.span)
+        unless value
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only signed Int32 literals are admitted", syntax_node.span)
         end
         append(ScalarNodeKind::Int32Literal, syntax_node.span, value, nil, nil, [] of NodeRef)
       when .bool_literal?
@@ -160,23 +160,54 @@ module AdamasV2
 
     private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
       name = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "call node has no name", syntax_node.span)
-      if name.in?("+", "*")
-        children = syntax_node.children.map { |child| lower_node(syntax_tree, child) }
-        unless children.size == 2
-          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only binary Int32 arithmetic is admitted", syntax_node.span)
+      if name.in?("+", "-", "*")
+        syntax_children = syntax_node.children
+        valid_arity = case name
+                      when "+", "-"
+                        syntax_children.size == 1 || syntax_children.size == 2
+                      when "*"
+                        syntax_children.size == 2
+                      else
+                        false
+                      end
+        unless valid_arity
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "arithmetic operator arity is outside the scalar slice", syntax_node.span)
         end
+
+        children = syntax_children.map { |child| lower_node(syntax_tree, child) }
         unless children.all? { |child| type_of(child).int32? }
           fail_lowering(NativeDiagnosticCode::InvalidType, "checked arithmetic requires Int32 operands", syntax_node.span)
         end
-        kind = name == "+" ? ScalarNodeKind::AddChecked : ScalarNodeKind::MultiplyChecked
+        kind = if children.size == 1
+                 name == "+" ? ScalarNodeKind::Positive : ScalarNodeKind::NegateChecked
+               else
+                 case name
+                 when "+" then ScalarNodeKind::AddChecked
+                 when "-" then ScalarNodeKind::SubtractChecked
+                 else          ScalarNodeKind::MultiplyChecked
+                 end
+               end
         return append(kind, syntax_node.span, nil, nil, nil, children)
       end
 
       if name.in?("<", "<=", ">", ">=", "==", "!=")
-        children = syntax_node.children.map { |child| lower_node(syntax_tree, child) }
-        unless children.size == 2
+        syntax_children = syntax_node.children
+        unless syntax_children.size == 2
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "comparison operators require two operands", syntax_node.span)
         end
+
+        # Crystal normalizes an unparenthesized comparison chain into a lazy
+        # conjunction. Complex middle expressions are materialized once, while
+        # a plain variable is read again for the next comparison. Until that
+        # behavior has a typed representation here, reject the chain before
+        # lowering either side; ExpressionsParen deliberately breaks the
+        # direct Call-child shape and preserves ordinary grouped semantics.
+        left_syntax = syntax_tree.resolve(syntax_children.first)
+        if left_syntax.kind.call? && (left_name = left_syntax.name) && left_name.in?("<", "<=", ">", ">=", "==", "!=")
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "comparison chains are outside the scalar slice", syntax_node.span)
+        end
+
+        children = syntax_children.map { |child| lower_node(syntax_tree, child) }
         left_type = type_of(children.first)
         right_type = type_of(children.last)
         if name.in?("<", "<=", ">", ">=")
@@ -256,7 +287,7 @@ module AdamasV2
                     children.empty? ? ScalarValueType::NoValue : type_of(children.last)
                   when .group?
                     type_of(children.first)
-                  when .int32_literal?, .add_checked?, .multiply_checked?
+                  when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .positive?, .negate_checked?
                     ScalarValueType::Int32
                   when .bool?, .compare?
                     ScalarValueType::Bool

@@ -32,9 +32,11 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
         json.array { node.children.each { |child| emit_node(json, tree, child) } }
       end
     when .number_literal?
+      value = node.value.not_nil!
       json.field "kind", "NumberLiteral"
-      json.field "value", node.value.not_nil!
-      json.field "numeric_kind", "i32"
+      json.field "value", value
+      numeric_value = value.to_i64
+      json.field "numeric_kind", numeric_value.in?(Int32::MIN.to_i64..Int32::MAX.to_i64) ? "i32" : "i64"
     when .bool_literal?
       json.field "kind", "BoolLiteral"
       json.field "value", node.value == "true"
@@ -46,7 +48,9 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
       json.field "kind", "Call"
       json.field "name", node.name.not_nil!
       json.field "receiver" do
-        if children.size == 2
+        if children.size == 1
+          emit_node(json, tree, children.first)
+        elsif children.size == 2
           emit_node(json, tree, children.first)
         else
           json.null

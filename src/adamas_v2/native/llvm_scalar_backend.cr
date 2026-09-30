@@ -197,6 +197,7 @@ module AdamasV2
     def emit : String
       @lines << "source_filename = \"adamas-v2-scalar\""
       @lines << "declare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)"
+      @lines << "declare { i32, i1 } @llvm.ssub.with.overflow.i32(i32, i32)"
       @lines << "declare { i32, i1 } @llvm.smul.with.overflow.i32(i32, i32)"
       @lines << "declare void @llvm.trap()"
       if @harness
@@ -302,25 +303,20 @@ module AdamasV2
           raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Assign has no supported storage type")
         end
         value
-      when .add_checked?, .multiply_checked?
+      when .add_checked?, .subtract_checked?, .multiply_checked?
         left = emit_value(node.children.first).not_nil!
         right = emit_value(node.children.last).not_nil!
-        intrinsic = node.kind.add_checked? ? "sadd" : "smul"
-        pair = temp
-        result = temp
-        overflow = temp
-        label_id = @next_label
-        @next_label += 1
-        overflow_label = "overflow.#{label_id}"
-        continue_label = "continue.#{label_id}"
-        @lines << "  #{pair} = call { i32, i1 } @llvm.#{intrinsic}.with.overflow.i32(i32 #{left}, i32 #{right})"
-        @lines << "  #{result} = extractvalue { i32, i1 } #{pair}, 0"
-        @lines << "  #{overflow} = extractvalue { i32, i1 } #{pair}, 1"
-        @lines << "  br i1 #{overflow}, label %#{overflow_label}, label %#{continue_label}"
-        @lines << "#{overflow_label}:"
-        @lines << "  ret i1 true"
-        emit_label(continue_label)
-        result
+        intrinsic = case node.kind
+                    when .add_checked?      then "sadd"
+                    when .subtract_checked? then "ssub"
+                    else                         "smul"
+                    end
+        emit_checked_arithmetic(intrinsic, left, right)
+      when .positive?
+        emit_value(node.children.first)
+      when .negate_checked?
+        operand = emit_value(node.children.first).not_nil!
+        emit_checked_arithmetic("ssub", "0", operand)
       when .compare?
         emit_comparison(node)
       when .if?
@@ -350,6 +346,24 @@ module AdamasV2
       llvm_type = left_type.int32? ? "i32" : "i1"
       result = temp
       @lines << "  #{result} = icmp #{predicate} #{llvm_type} #{left}, #{right}"
+      result
+    end
+
+    private def emit_checked_arithmetic(intrinsic : String, left : String, right : String) : String
+      pair = temp
+      result = temp
+      overflow = temp
+      label_id = @next_label
+      @next_label += 1
+      overflow_label = "overflow.#{label_id}"
+      continue_label = "continue.#{label_id}"
+      @lines << "  #{pair} = call { i32, i1 } @llvm.#{intrinsic}.with.overflow.i32(i32 #{left}, i32 #{right})"
+      @lines << "  #{result} = extractvalue { i32, i1 } #{pair}, 0"
+      @lines << "  #{overflow} = extractvalue { i32, i1 } #{pair}, 1"
+      @lines << "  br i1 #{overflow}, label %#{overflow_label}, label %#{continue_label}"
+      @lines << "#{overflow_label}:"
+      @lines << "  ret i1 true"
+      emit_label(continue_label)
       result
     end
 

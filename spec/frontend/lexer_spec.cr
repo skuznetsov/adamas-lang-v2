@@ -47,7 +47,7 @@ describe AdamasV2::Lexer do
   end
 
   it "keeps longer and compound operator spellings opaque and unsupported" do
-    ["===", "<=>", "<<", "+=", "-=", "*=", "/=", "**", "=>"].each do |operator|
+    ["===", "<=>", "<<", "+=", "-=", "*=", "/=", "**", "=>", "++", "--"].each do |operator|
       source = "1#{operator}2"
       unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://unsupported-operator", "root")
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
@@ -74,8 +74,7 @@ describe AdamasV2::Lexer do
       {"Identifier", "a", 0_i64, 1_i64},
       {"Assign", "=", 1_i64, 2_i64},
       {"IntegerLiteral", "1", 2_i64, 3_i64},
-      {"Plus", "+", 3_i64, 4_i64},
-      {"IntegerLiteral", "2", 4_i64, 5_i64},
+      {"IntegerLiteral", "+2", 3_i64, 5_i64},
       {"Star", "*", 5_i64, 6_i64},
       {"IntegerLiteral", "3", 6_i64, 7_i64},
       {"Semicolon", ";", 7_i64, 8_i64},
@@ -87,6 +86,79 @@ describe AdamasV2::Lexer do
     tokens.map { |token| {token.kind.to_s, token.value, token.span.start_byte, token.span.end_byte} }.should eq(expected)
     result.items.size.should eq(expected.size)
     result.reconstruct(revision).should eq(source.to_slice)
+  end
+
+  it "preserves upstream signed-number lexemes and isolated minus operators" do
+    source = "-1 +2 - 3 x-4"
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://signed-arithmetic", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::Complete)
+    tokens = result.items.select(AdamasV2::LexToken)
+    tokens.map { |token| {token.kind.to_s, token.value, token.span.start_byte, token.span.end_byte} }.should eq([
+      {"IntegerLiteral", "-1", 0_i64, 2_i64},
+      {"IntegerLiteral", "+2", 3_i64, 5_i64},
+      {"Minus", "-", 6_i64, 7_i64},
+      {"IntegerLiteral", "3", 8_i64, 9_i64},
+      {"Identifier", "x", 10_i64, 11_i64},
+      {"IntegerLiteral", "-4", 11_i64, 13_i64},
+    ])
+    result.reconstruct(revision).should eq(source.to_slice)
+
+    leading_zero = AdamasV2::Lexer.new(AdamasV2::SourceRevision.capture(unit, "-01".to_slice)).lex
+    leading_zero.status.should eq(AdamasV2::LexStatus::LexicalError)
+    error = leading_zero.items.first.as(AdamasV2::LexError)
+    error.span.start_byte.should eq(0_i64)
+    error.span.end_byte.should eq(3_i64)
+    error.diagnostic.offending_range.start_byte.should eq(1_i64)
+    error.diagnostic.offending_range.end_byte.should eq(2_i64)
+
+    alternating = AdamasV2::Lexer.new(AdamasV2::SourceRevision.capture(unit, "1+-2".to_slice)).lex
+    alternating.status.should eq(AdamasV2::LexStatus::Complete)
+    alternating.items.select(AdamasV2::LexToken).map { |token| {token.kind.to_s, token.value} }.should eq([
+      {"IntegerLiteral", "1"},
+      {"Plus", "+"},
+      {"IntegerLiteral", "-2"},
+    ])
+  end
+
+  it "separates admitted operators from adjacent signed integer operands" do
+    signed_values = {
+      "x=-1"          => "-1",
+      "x=+1"          => "+1",
+      "x=-2147483648" => "-2147483648",
+      "1*-2"          => "-2",
+      "1*+2"          => "+2",
+      "1<-2"          => "-2",
+      "1<=-2"         => "-2",
+      "1==-2"         => "-2",
+      "1!=+2"         => "+2",
+      "1>=+2"         => "+2",
+    }
+    {
+      "x=-1"          => {"Identifier", "Assign", "IntegerLiteral"},
+      "x=+1"          => {"Identifier", "Assign", "IntegerLiteral"},
+      "x=-2147483648" => {"Identifier", "Assign", "IntegerLiteral"},
+      "1*-2"          => {"IntegerLiteral", "Star", "IntegerLiteral"},
+      "1*+2"          => {"IntegerLiteral", "Star", "IntegerLiteral"},
+      "1<-2"          => {"IntegerLiteral", "Less", "IntegerLiteral"},
+      "1<=-2"         => {"IntegerLiteral", "LessEqual", "IntegerLiteral"},
+      "1==-2"         => {"IntegerLiteral", "EqualEqual", "IntegerLiteral"},
+      "1!=+2"         => {"IntegerLiteral", "NotEqual", "IntegerLiteral"},
+      "1>=+2"         => {"IntegerLiteral", "GreaterEqual", "IntegerLiteral"},
+    }.each do |source, kinds|
+      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://operator-signed-operand", "root")
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::Complete)
+      tokens = result.items.select(AdamasV2::LexToken)
+      tokens.map(&.kind.to_s).should eq(kinds.to_a)
+      tokens.last.value.should eq(signed_values[source])
+      result.reconstruct(revision).should eq(source.to_slice)
+      tokens.each { |token| token.span.validate_for!(revision) }
+    end
   end
 
   it "keeps leading-zero coverage separate from Crystal's one-byte diagnostic" do

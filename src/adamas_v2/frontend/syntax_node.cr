@@ -132,8 +132,8 @@ module AdamasV2
           raise ArgumentError.new("parenthesized Expressions nodes require one child and no payload")
         end
       when .number_literal?
-        unless children.empty? && node.name.nil? && valid_int32_literal?(node.value)
-          raise ArgumentError.new("NumberLiteral nodes require one bounded decimal value and no children/name")
+        unless children.empty? && node.name.nil? && valid_int64_literal?(node.value) && span_matches?(node.span, node.value.not_nil!)
+          raise ArgumentError.new("NumberLiteral nodes require one source-matching signed decimal value and no children/name")
         end
       when .bool_literal?
         value = node.value
@@ -150,9 +150,17 @@ module AdamasV2
         unless name && !name.empty? && node.value.nil?
           raise ArgumentError.new("Call nodes require a nonempty name and no value")
         end
-        expected_children = name.in?("+", "*", "<", "<=", ">", ">=", "==", "!=") ? 2 : 0
-        unless children.size == expected_children &&
-               (children.empty? || (node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte))
+        binary_operator = name.in?("+", "-", "*", "<", "<=", ">", ">=", "==", "!=")
+        unary_operator = name.in?("+", "-") && children.size == 1
+        valid_binary = binary_operator && children.size == 2 &&
+                       node.span.start_byte == children.first.span.start_byte &&
+                       node.span.end_byte == children.last.span.end_byte
+        valid_unary = unary_operator &&
+                      node.span.start_byte < children.first.span.start_byte &&
+                      node.span.end_byte == children.first.span.end_byte &&
+                      span_matches_at?(node.span.start_byte, name)
+        valid_name_call = !binary_operator && children.empty?
+        unless valid_binary || valid_unary || valid_name_call
           raise ArgumentError.new("Call node arity does not match the bounded grammar")
         end
       when .assign?
@@ -188,13 +196,15 @@ module AdamasV2
       end
     end
 
-    private def valid_int32_literal?(value : String?) : Bool
+    private def valid_int64_literal?(value : String?) : Bool
       return false unless value
-      return false if value.empty? || value.bytesize > 10
-      return false if value.bytesize > 1 && value[0] == '0'
-      return false unless value.each_byte.all? { |byte| byte >= 0x30_u8 && byte <= 0x39_u8 }
+      return false if value.empty?
+      start = value.byte_at(0).in?(0x2b_u8, 0x2d_u8) ? 1 : 0
+      return false if start == value.bytesize
+      return false if value.byte_at(start) == 0x30_u8 && value.bytesize - start > 1
+      return false unless value.byte_slice(start, value.bytesize - start).each_byte.all? { |byte| byte >= 0x30_u8 && byte <= 0x39_u8 }
 
-      value.to_i64 <= Int32::MAX
+      !value.to_i64?.nil?
     end
   end
 end

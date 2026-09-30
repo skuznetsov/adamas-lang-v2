@@ -179,9 +179,15 @@ module AdamasV2
 
         if error = @items.find(&.is_a?(LexError)).as?(LexError)
           code = error.diagnostic.code.leading_zero_integer? ? ParseIssueCode::LeadingZeroInteger : ParseIssueCode::LexicalError
-          raise ParserAbort.new(ParseStatus::Rejected, ParseIssue.new(code, error.diagnostic.message, error.diagnostic.offending_range))
+          range = parse_diagnostic_range(error)
+          raise ParserAbort.new(ParseStatus::Rejected, ParseIssue.new(code, error.diagnostic.message, range))
         end
         if unsupported = @items.find(&.is_a?(LexUnsupported)).as?(LexUnsupported)
+          if operator = invalid_increment_decrement_prefix(unsupported.span)
+            byte_offset = unsupported.span.start_byte + 1
+            message = operator == "--" ? "postfix decrement is not supported, use `exp -= 1`" : "postfix increment is not supported, use `exp += 1`"
+            reject(source_span(byte_offset, byte_offset), ParseIssueCode::UnexpectedToken, message)
+          end
           raise ParserAbort.new(
             ParseStatus::Unsupported,
             ParseIssue.new(ParseIssueCode::UnsupportedSyntax, "source suffix is outside the parser slice", unsupported.span)
@@ -206,6 +212,17 @@ module AdamasV2
 
     private def arena : SyntaxArenaBuilder
       @arena || raise ArgumentError.new("syntax arena is unavailable")
+    end
+
+    private def parse_diagnostic_range(error : LexError) : RawByteRange
+      range = error.diagnostic.offending_range
+      return range unless error.diagnostic.code.leading_zero_integer?
+      return range unless range.start_byte == error.span.start_byte + 1 && range.end_byte == range.start_byte + 1
+
+      sign = @revision.byte_at(error.span.start_byte)
+      return range unless sign.in?(0x2b_u8, 0x2d_u8) && @revision.byte_at(range.start_byte) == 0x30_u8
+
+      RawByteRange.new(@revision, error.span.start_byte, range.end_byte)
     end
 
     private def parse_file : NodeRef
@@ -327,35 +344,13 @@ module AdamasV2
     end
 
     private def parse_expression : NodeRef
-      parse_equality
+      parse_relational
     end
 
     private def parse_equality : NodeRef
-      expression = parse_relational
-      while token = current_token
-        break unless token.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
-
-        operator = token
-        consume_item
-        skip_horizontal_and_comments
-        ensure_operand_after_operator(operator.value)
-        right = parse_relational
-        left_span = arena.span_for(expression)
-        right_span = arena.span_for(right)
-        expression = arena.append(
-          SyntaxNodeKind::Call,
-          source_span(left_span.start_byte, right_span.end_byte),
-          name: operator.value,
-          children: [expression, right]
-        )
-      end
-      expression
-    end
-
-    private def parse_relational : NodeRef
       expression = parse_sum
       while token = current_token
-        break unless token.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
+        break unless token.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
 
         operator = token
         consume_item
@@ -374,34 +369,70 @@ module AdamasV2
       expression
     end
 
-    private def parse_sum : NodeRef
-      expression = parse_product
+    private def parse_relational : NodeRef
+      expression = parse_equality
       while token = current_token
-        break unless token.kind.plus?
+        break unless token.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
 
         operator = token
-
         consume_item
         skip_horizontal_and_comments
-        ensure_operand_after_operator("+")
-        right = parse_product
+        ensure_operand_after_operator(operator.value)
+        right = parse_equality
         left_span = arena.span_for(expression)
         right_span = arena.span_for(right)
-        if arena.bare_call?(expression) && left_span.end_byte < operator.span.start_byte && operator.span.end_byte == right_span.start_byte
-          unsupported(operator.span, "signed argument call syntax is outside the parser slice")
-        end
         expression = arena.append(
           SyntaxNodeKind::Call,
           source_span(left_span.start_byte, right_span.end_byte),
-          name: "+",
+          name: operator.value,
           children: [expression, right]
         )
       end
       expression
     end
 
+    private def parse_sum : NodeRef
+      expression = parse_product
+      loop do
+        token = current_token
+        break unless token
+
+        if token.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus)
+          operator = token.value
+          consume_item
+          skip_horizontal_and_comments
+          ensure_operand_after_operator(operator)
+          right = parse_product
+          left_span = arena.span_for(expression)
+          right_span = arena.span_for(right)
+          if arena.bare_call?(expression) && left_span.end_byte < token.span.start_byte && token.span.end_byte == right_span.start_byte
+            unsupported(token.span, "signed argument call syntax is outside the parser slice")
+          end
+          expression = append_binary_call(operator, expression, right, left_span, right_span)
+        elsif signed_integer_token?(token)
+          sign = token.value.byte_slice(0, 1)
+          sign_span = source_span(token.span.start_byte, token.span.start_byte + 1)
+          left_span = arena.span_for(expression)
+          if arena.bare_call?(expression) && left_span.end_byte < token.span.start_byte
+            unsupported(sign_span, "signed argument call syntax is outside the parser slice")
+          end
+          consume_item
+          right = parse_product_tail(unsigned_signed_integer(token))
+          right_span = arena.span_for(right)
+          expression = append_binary_call(sign, expression, right, left_span, right_span)
+        else
+          break
+        end
+      end
+      expression
+    end
+
     private def parse_product : NodeRef
-      expression = parse_atom
+      parse_product_tail(parse_atom)
+    end
+
+    private def parse_product_tail(initial : NodeRef) : NodeRef
+      expression = initial
       while token = current_token
         break unless token.kind.star?
 
@@ -434,7 +465,7 @@ module AdamasV2
           unsupported(item.span, "valid line continuation after #{operator} is outside the parser slice")
         end
         if token = item.as?(LexToken)
-          if token.kind.in?(LexTokenKind::Plus, LexTokenKind::Star,
+          if token.kind.in?(LexTokenKind::Star,
                LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater,
                LexTokenKind::GreaterEqual, LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
             unsupported(token.span, "unary or repeated operator syntax is outside the parser slice")
@@ -482,7 +513,9 @@ module AdamasV2
           unsupported(token.span, "keyword expression is outside the parser slice")
         end
       when .plus?
-        unsupported(token.span, "unary plus is outside the parser slice")
+        parse_unary(token)
+      when .minus?
+        parse_unary(token)
       when .right_paren?
         reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression before ')'")
       else
@@ -492,14 +525,55 @@ module AdamasV2
 
     private def parse_integer(token : LexToken) : NodeRef
       spelling = token.value
-      if spelling.bytesize > 10
-        unsupported(token.span, "integer is outside the admitted Int32 range")
-      end
-      value = spelling.to_i64
-      if value > Int32::MAX
-        unsupported(token.span, "integer is outside the admitted Int32 range")
-      end
+      unsupported(token.span, "integer is outside the admitted Int64 range") unless spelling.to_i64?
       arena.append(SyntaxNodeKind::NumberLiteral, token.span, value: spelling)
+    end
+
+    private def parse_unary(operator : LexToken) : NodeRef
+      if @nesting >= @budget.max_nesting
+        raise ParserAbort.new(
+          ParseStatus::BudgetExceeded,
+          ParseIssue.new(ParseIssueCode::NestingLimit, "unary nesting budget exceeded", operator.span)
+        )
+      end
+
+      @nesting += 1
+      begin
+        consume_item
+        skip_horizontal_and_comments
+        ensure_operand_after_operator(operator.value)
+        operand = parse_atom
+        operand_span = arena.span_for(operand)
+        arena.append(
+          SyntaxNodeKind::Call,
+          source_span(operator.span.start_byte, operand_span.end_byte),
+          name: operator.value,
+          children: [operand]
+        )
+      ensure
+        @nesting -= 1
+      end
+    end
+
+    private def signed_integer_token?(token : LexToken) : Bool
+      token.kind.integer_literal? && token.value.bytesize > 1 &&
+        token.value.byte_at(0).in?(0x2b_u8, 0x2d_u8)
+    end
+
+    private def unsigned_signed_integer(token : LexToken) : NodeRef
+      digits = token.value.byte_slice(1, token.value.bytesize - 1)
+      span = source_span(token.span.start_byte + 1, token.span.end_byte)
+      unsupported(span, "integer is outside the admitted Int64 range") unless digits.to_i64?
+      arena.append(SyntaxNodeKind::NumberLiteral, span, value: digits)
+    end
+
+    private def append_binary_call(operator : String, left : NodeRef, right : NodeRef, left_span : SourceSpan, right_span : SourceSpan) : NodeRef
+      arena.append(
+        SyntaxNodeKind::Call,
+        source_span(left_span.start_byte, right_span.end_byte),
+        name: operator,
+        children: [left, right]
+      )
     end
 
     private def parse_name(token : LexToken) : NodeRef
@@ -825,6 +899,17 @@ module AdamasV2
 
     private def unsupported(range : SourceSpan | RawByteRange, message : String) : NoReturn
       raise ParserAbort.new(ParseStatus::Unsupported, ParseIssue.new(ParseIssueCode::UnsupportedSyntax, message, range))
+    end
+
+    private def invalid_increment_decrement_prefix(span : SourceSpan) : String?
+      return nil if span.end_byte - span.start_byte < 2
+
+      first = @revision.byte_at(span.start_byte)
+      second = @revision.byte_at(span.start_byte + 1)
+      return "--" if first == 0x2d_u8 && second == 0x2d_u8
+      return "++" if first == 0x2b_u8 && second == 0x2b_u8
+
+      nil
     end
   end
 end
