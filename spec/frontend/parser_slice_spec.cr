@@ -872,4 +872,69 @@ describe AdamasV2::Parser do
     invalid.tree.should be_nil
     invalid.root.should be_nil
   end
+
+  it "admits a plain UTF-8 string literal as one source-owned expression" do
+    source = "\"hello π#<loc:1:1>\""
+    result = parser_slice_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    if result.status.complete?
+      tree = result.tree.not_nil!
+      node = tree.resolve(tree.root)
+      node.kind.to_s.should eq("StringLiteral")
+      node.value.should eq("hello π#<loc:1:1>")
+      node.span.start_byte.should eq(0_i64)
+      node.span.end_byte.should eq(source.bytesize.to_i64)
+      parser_span_text(node.span, result.revision).should eq(source)
+    end
+  end
+
+  it "parses top-level require paths as source-ordered syntax without loading them" do
+    source = "require \"adamas_v2_missing_fixture\"\nrequire\t\"lib/thing\""
+    result = parser_slice_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    root.children.size.should eq(2)
+
+    first = tree.resolve(root.children[0])
+    first.kind.should eq(AdamasV2::SyntaxNodeKind::Require)
+    first.value.should eq("adamas_v2_missing_fixture")
+    first.span.start_byte.should eq(0_i64)
+    first.span.end_byte.should eq("require \"adamas_v2_missing_fixture\"".bytesize.to_i64)
+    parser_span_text(first.span, result.revision).should eq("require \"adamas_v2_missing_fixture\"")
+
+    second = tree.resolve(root.children[1])
+    second.kind.should eq(AdamasV2::SyntaxNodeKind::Require)
+    second.value.should eq("lib/thing")
+    parser_span_text(second.span, result.revision).should eq("require\t\"lib/thing\"")
+  end
+
+  it "keeps require confined to the admitted top-level source-unit context" do
+    nested = parser_slice_result("def use() : Int32; require \"no_such_adamas_file\"; 1; end; 1")
+    nested.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    nested.tree.should be_nil
+    nested.root.should be_nil
+
+    missing_path = parser_slice_result("require")
+    missing_path.status.should eq(AdamasV2::ParseStatus::Rejected)
+    missing_path.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+    missing_path.tree.should be_nil
+  end
+
+  it "rejects NUL-terminated quoted strings with an exact raw offending byte" do
+    source = Bytes[0x22_u8, 0x61_u8, 0x00_u8, 0x62_u8, 0x22_u8]
+    unit = AdamasV2::SourceUnitKey.new("parser-spec", "mem://nul-string", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source)
+    result = AdamasV2::Parser.new(revision).parse
+
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::LexicalError)
+    result.tree.should be_nil
+    result.root.should be_nil
+    range = result.issue.not_nil!.range.as(AdamasV2::RawByteRange)
+    range.start_byte.should eq(2_i64)
+    range.end_byte.should eq(3_i64)
+    range.validate_for!(revision)
+  end
 end

@@ -293,11 +293,34 @@ module AdamasV2
         unsupported(token.span, "nested function definition is outside the parser slice")
       end
 
+      if token.kind.keyword? && token.value == "require"
+        return parse_require(token) if top_level
+        unsupported(token.span, "nested require is outside the parser slice")
+      end
+
       if assignment_ahead?(token)
         parse_assignment(token)
       else
         parse_expression
       end
+    end
+
+    private def parse_require(keyword : LexToken) : NodeRef
+      consume_item
+      item = current_item
+      unless item
+        reject(eof_span, ParseIssueCode::ExpectedExpression, "expected a plain string after require")
+      end
+      string = item.as?(LexToken)
+      unless string && string.kind.string_literal?
+        reject(item.span, ParseIssueCode::UnexpectedToken, "expected a plain string after require")
+      end
+      consume_item
+      arena.append(
+        SyntaxNodeKind::Require,
+        source_span(keyword.span.start_byte, string.span.end_byte),
+        value: string.value
+      )
     end
 
     private def assignment_ahead?(target : LexToken) : Bool
@@ -501,6 +524,9 @@ module AdamasV2
       when .integer_literal?
         consume_item
         parse_integer(token)
+      when .string_literal?
+        consume_item
+        arena.append(SyntaxNodeKind::StringLiteral, token.span, value: token.value)
       when .identifier?
         if parenthesized_call_ahead?
           parse_direct_call(token)

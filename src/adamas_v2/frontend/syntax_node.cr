@@ -15,6 +15,8 @@ module AdamasV2
     Parameter
     TypeName
     FunctionBody
+    StringLiteral
+    Require
   end
 
   enum CallForm
@@ -216,6 +218,16 @@ module AdamasV2
         unless children.empty? && node.name.nil? && no_call_metadata && value && !value.empty? && span_matches?(node.span, value)
           raise ArgumentError.new("TypeName requires one source-matching spelling and no children/name")
         end
+      when .string_literal?
+        value = node.value
+        unless children.empty? && node.name.nil? && no_call_metadata && value && valid_plain_string_span?(node.span, value)
+          raise ArgumentError.new("StringLiteral requires a source-matching plain quoted value and no children/name")
+        end
+      when .require?
+        value = node.value
+        unless children.empty? && node.name.nil? && no_call_metadata && value && valid_require_span?(node.span, value)
+          raise ArgumentError.new("Require requires one source-matching plain path and no children/name")
+        end
       when .function_body?
         unless children.size <= 1 && no_payload && no_call_metadata && children.none?(&.kind.nop?)
           raise ArgumentError.new("FunctionBody has zero children or one body expression/wrapper")
@@ -367,6 +379,33 @@ module AdamasV2
 
     private def span_matches?(span : SourceSpan, spelling : String) : Bool
       span.end_byte - span.start_byte == spelling.bytesize && span_matches_at?(span.start_byte, spelling)
+    end
+
+    private def valid_plain_string_span?(span : SourceSpan, value : String) : Bool
+      return false if span.end_byte - span.start_byte != value.bytesize.to_i64 + 2
+      return false unless @revision.byte_at(span.start_byte) == '"'.ord.to_u8 &&
+                          @revision.byte_at(span.end_byte - 1) == '"'.ord.to_u8
+
+      cursor = span.start_byte + 1
+      value.to_slice.each do |byte|
+        return false if cursor >= span.end_byte - 1 || @revision.byte_at(cursor) != byte
+        return false if byte.in?(0x00_u8, 0x0a_u8, 0x0d_u8, 0x22_u8, 0x5c_u8)
+        return false if byte == 0x23_u8 && cursor + 1 < span.end_byte - 1 && @revision.byte_at(cursor + 1) == 0x7b_u8
+
+        cursor += 1
+      end
+      cursor == span.end_byte - 1
+    end
+
+    private def valid_require_span?(span : SourceSpan, value : String) : Bool
+      return false unless span_matches_at?(span.start_byte, "require")
+
+      cursor = span.start_byte + "require".bytesize
+      while cursor < span.end_byte && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      string_span = SourceSpan.new(@revision, cursor, span.end_byte)
+      valid_plain_string_span?(string_span, value)
     end
 
     private def span_matches_at?(offset : Int64, spelling : String) : Bool

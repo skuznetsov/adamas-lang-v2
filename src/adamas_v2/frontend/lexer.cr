@@ -73,6 +73,8 @@ module AdamasV2
         else
           scan_comment
         end
+      when 0x22_u8
+        scan_string_literal
       when 0x2f_u8
         scan_unsupported(LexUnsupportedKind::Context)
       when 0x3a_u8
@@ -154,6 +156,49 @@ module AdamasV2
         @position += codepoint_at(@position)[1]
       end
       add_trivia(TriviaKind::Comment, start, @position)
+    end
+
+    private def scan_string_literal : Nil
+      start = @position
+      cursor = start + 1
+      while cursor < @bytes.size
+        byte = @bytes[cursor]
+        if byte == 0x22_u8
+          value = String.new(@bytes[start + 1...cursor])
+          @position = cursor + 1
+          add_token(LexTokenKind::StringLiteral, value, start, @position)
+          return
+        end
+
+        if byte == 0x00_u8
+          add_unterminated_string_error(start, cursor)
+          return
+        end
+
+        if byte.in?(0x0a_u8, 0x0d_u8, 0x5c_u8) ||
+           (byte == 0x23_u8 && cursor + 1 < @bytes.size && @bytes[cursor + 1] == 0x7b_u8)
+          @position = start
+          scan_unsupported(LexUnsupportedKind::Context)
+          return
+        end
+
+        cursor += codepoint_at(cursor)[1]
+      end
+
+      add_unterminated_string_error(start, start)
+    end
+
+    private def add_unterminated_string_error(start : Int32, offending_start : Int32) : Nil
+      @position = @bytes.size
+      span = SourceSpan.new(@revision, start.to_i64, @position.to_i64)
+      offending = RawByteRange.new(@revision, offending_start.to_i64, offending_start.to_i64 + 1)
+      diagnostic = LexDiagnostic.new(
+        LexDiagnosticCode::UnterminatedString,
+        "Unterminated string literal",
+        offending
+      )
+      add_item(LexError.new(next_id, span, diagnostic))
+      @status = LexStatus::LexicalError if @status.complete?
     end
 
     private def scan_bare_carriage_return : Nil

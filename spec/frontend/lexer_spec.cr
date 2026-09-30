@@ -21,6 +21,77 @@ private def fixture_range(range : JSON::Any) : Tuple(Int64, Int64)
 end
 
 describe AdamasV2::Lexer do
+  it "keeps plain UTF-8 string bodies lossless with quote-inclusive byte spans" do
+    {
+      {"\"\"", ""},
+      {"\"hello π#<loc:1:1>\"", "hello π#<loc:1:1>"},
+      {"\"tab\tinside\"", "tab\tinside"},
+    }.each do |source, value|
+      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://plain-string", "root")
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::Complete)
+      result.items.size.should eq(1)
+      token = result.items.first.as(AdamasV2::LexToken)
+      token.kind.should eq(AdamasV2::LexTokenKind::StringLiteral)
+      token.value.should eq(value)
+      token.span.start_byte.should eq(0_i64)
+      token.span.end_byte.should eq(source.bytesize.to_i64)
+      token.raw_bytes(revision).should eq(source.to_slice)
+      result.reconstruct(revision).should eq(source.to_slice)
+    end
+  end
+
+  it "keeps escaped, interpolated, and multiline strings outside the plain slice" do
+    sources = [
+      String.new(Bytes[0x22_u8, 0x61_u8, 0x5c_u8, 0x6e_u8, 0x62_u8, 0x22_u8]),
+      String.new(Bytes[0x22_u8, 0x23_u8, 0x7b_u8, 0x78_u8, 0x7d_u8, 0x22_u8]),
+      String.new(Bytes[0x22_u8, 0x61_u8, 0x0a_u8, 0x62_u8, 0x22_u8]),
+    ]
+    sources.each do |source|
+      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://unsupported-string", "root")
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::UnsupportedContext)
+      result.items.last.as(AdamasV2::LexUnsupported).span.start_byte.should eq(0_i64)
+      result.reconstruct(revision).should eq(source.to_slice)
+    end
+  end
+
+  it "reports a NUL inside a quoted string as an unterminated-string error at the NUL" do
+    source = Bytes[0x22_u8, 0x61_u8, 0x00_u8, 0x62_u8, 0x22_u8]
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://nul-string", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::LexicalError)
+    error = result.items.last.as(AdamasV2::LexError)
+    error.diagnostic.code.should eq(AdamasV2::LexDiagnosticCode::UnterminatedString)
+    error.span.start_byte.should eq(0_i64)
+    error.span.end_byte.should eq(source.size.to_i64)
+    error.diagnostic.offending_range.start_byte.should eq(2_i64)
+    error.diagnostic.offending_range.end_byte.should eq(3_i64)
+    result.reconstruct(revision).should eq(source)
+  end
+
+  it "reports an unclosed plain quote at EOF without losing source bytes" do
+    source = "\"unfinished π"
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://eof-string", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::LexicalError)
+    error = result.items.last.as(AdamasV2::LexError)
+    error.diagnostic.code.should eq(AdamasV2::LexDiagnosticCode::UnterminatedString)
+    error.span.start_byte.should eq(0_i64)
+    error.span.end_byte.should eq(source.bytesize.to_i64)
+    error.diagnostic.offending_range.start_byte.should eq(0_i64)
+    error.diagnostic.offending_range.end_byte.should eq(1_i64)
+    result.reconstruct(revision).should eq(source.to_slice)
+  end
+
   it "lexes bounded type-annotation colons and argument commas without admitting symbols" do
     {
       "value : Int32" => [

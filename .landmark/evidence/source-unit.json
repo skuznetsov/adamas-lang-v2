@@ -1,0 +1,656 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "source-unit-bounded-syntax-admission",
+  "title": "Bounded plain-string and top-level require syntax admission",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Admit the bounded source-unit syntax increment for plain one-line strings and source-ordered top-level require nodes.",
+    "scope": "Only the exact frozen 79-file working-tree input snapshot, canonical Crystal 1.21.1 source-built S0, 24-row source-unit fixture, repository candidate comparator/projection, and recorded native fail-closed guard. The source-unit differential passed 24 pinned parse checks and 12 normalized AST comparisons. Require syntax retains its path but performs no lookup, resolution, loading, execution, or side effect.",
+    "not_claimed": [
+      "Complete Crystal grammar or parser correctness outside the enumerated fixtures and syntax forms.",
+      "Require resolution/loading, semantic compilation, macro expansion, generated-input closure, complete compiler or stdlib closure, code generation/linking, or full program compatibility.",
+      "Any S1, S2, S3, self-compilation, or S0 to S3 bootstrap result; the full Crystal 1.21.1 language and stdlib target remains the goal."
+    ],
+    "source_state": "Implementation/test inputs were frozen in the working tree against base revision 4d634374b380d65cf6c40228feb72831d7e37be2 and tested before this documentation admission. The seven documentation paths listed below changed after verification; the other 72 frozen inputs, including all production, test, adapter, comparator, oracle and historical packet inputs, still match the tested hashes. No clean checkout or commit claim is made."
+  },
+  "lineage": {
+    "base_revision": "4d634374b380d65cf6c40228feb72831d7e37be2",
+    "tested_inputs": {
+      "path": "/private/tmp/adamas-v2-source-unit-root/inputs-frozen-with-native-guard.json",
+      "sha256": "68bd02cc49ee223f59ad250673025a8fe2c9cd01ca4f81b7215261a72e014cc3",
+      "file_count": 79,
+      "files_sha256": {
+        ".editorconfig": "e9a7b55e354e5a7e9995f316899465aeb237ad86a8f37b3c51bc43178b8c4284",
+        ".gitignore": "36873226846be6f5d21f374b97552c360b8460f0a4a26e0d715da43c95c8df70",
+        ".landmark/evidence/comparison-normalization.json": "c93c8d342dae6cbabce66db23727bb079b01829d03245a16ea2303ad441e1d40",
+        ".landmark/evidence/lexer-slice.json": "4766f8a21b52c64972655980f900fdbebcc15836c91fe3ce7bc332004fad5e25",
+        ".landmark/evidence/native-slice.json": "3c1e499ee9449a2bb1fcddbfa25aaf93d9d429596b667047fbd6cae25712fc1a",
+        ".landmark/evidence/oracle-slice.json": "76cebc537d22fcbd4bf90c02100dfbe857fc1d63a73dee0e6a5c9494c4aa2412",
+        ".landmark/evidence/parser-slice.json": "f0f9af92bd1ebf93cf42d2d64c2532912bf6c81c911fbdd79f7bb1af4b68bb5e",
+        ".landmark/evidence/scalar-control.json": "8c8736f053bf7771869515f9beabcabdc73c0db88ea305ea6d2ad0e8f411703d",
+        ".landmark/evidence/scalar-functions.json": "94e3b5d27b6702a324cf919348102dcd894667768f5f12a8cb9a42370bb56f3f",
+        ".landmark/evidence/signed-arithmetic.json": "23fea2bf8d7ddf68335d48e188399612dd8f1c1c67368aa5ecde6c90cbbbff3c",
+        ".landmark/evidence/source-foundation.json": "94f162c3d105389b4288069568d02bfeb89ef3ddcfd084640a1f92a17f8af56a",
+        "LANDMARKS.md": "f8334f6422d3db1e62a39d49aeda14606e4fd630625c648525b519a0373da733",
+        "LICENSE": "0fbc7e78324b0dd1ac78269972a2ad2cf0540272cd736d62c558184180e0be25",
+        "README.md": "09f60aba7f643137da1a2ebf5c4a0cc548901eee45375e2c5e1cc548a8a2726a",
+        "docs/BOOTSTRAP_SDD.md": "abbe3079539e583521eef84cbd46c11034b1a2d03826f2139166935c49428f9c",
+        "docs/COMPARISON_NORMALIZATION_PLAN.md": "b455b020941510d1e75b4a44ce7186719972adf94d9021e1b494299a8446675c",
+        "docs/COMPARISON_NORMALIZATION_SDD.md": "f9068bb2cb52a2c70b06b6df277836e54511cd6882bf6543e8c0afcc744ae567",
+        "docs/FIRST_SLICE_PLAN.md": "9073af442357b743ab27c1cc56d65fc35d5ca3f274d5691d328832f2f09cc0d4",
+        "docs/FRONTEND_SDD.md": "816af2e8d3a93f51f0058551764b6213047759c5efc0c8bbdc489ff8a51fda46",
+        "docs/FRONTIER_SDD.md": "093da5ccfc07aac5619a592fa788a9d624978d67b182ef7898a5f9cee41b2ecd",
+        "docs/FULL_SOURCE_FRONTEND_PLAN.md": "3b640e98858e6529418fb2cfe67fc1ee88d8c9caa9beb8aaf8351bf8e088e066",
+        "docs/FULL_SOURCE_FRONTEND_SDD.md": "98dbd0f2a079c67895b735eb85cbbd4f3bd4164853efd4788994a28e5f9ced85",
+        "docs/LAYOUT_ABI_SDD.md": "e2f50f586c0b8c115bb9ea67051c8955efb3cab4eaa9832a45a19dad14f3e94e",
+        "docs/LEXER_PLAN.md": "0fffbf6988cfad9c7909b7eebb8dd6fd20a82ced437364e66c23f0f727872759",
+        "docs/MEMORY_SDD.md": "0dca2586e418afd978a18afcc0cae4700223f3fec107491734b5e78400bd0e39",
+        "docs/NATIVE_SLICE_PLAN.md": "6211ad160e1be21a2efd54b153fee47147f2fd844247fdb43b2bd2bec439bc16",
+        "docs/OPTIMIZATION_SDD.md": "825046ffaffd45cf74d8d69d9c1c21e662a099f409a913f1c1929e2d972a672c",
+        "docs/ORACLE_PLAN.md": "17181e51e7f09fc49a1760dada8d72a50336f7508491040aa0b3d3cc30fe33a6",
+        "docs/PARSER_SDD.md": "bf56b0e9432c2cc5d5b557e8fd997f6bebe022d2862ea5d9b21409f2dda9de66",
+        "docs/PARSER_SLICE_PLAN.md": "7d2f0639c3584e76ce1a626d893cd63ae9ce024dd5289faf928321b01a5fed63",
+        "docs/SCALAR_CONTROL_PLAN.md": "ff7320adbdca953c344eff89b87de7af1b7f7aace165a8b39d90fc8c448e12e0",
+        "docs/SCALAR_FUNCTIONS_PLAN.md": "5e0028c8a88061c03c6d84d92d5d7535934a9a1a5a0a1a0918d2ac5db53a52a5",
+        "docs/SCALAR_FUNCTIONS_PROBES.md": "90718e156dc43fe7c9b724390b5d1883cf3ae5085ef3e6ae73069f088b9f4f7d",
+        "docs/SCALAR_FUNCTIONS_SDD.md": "7e58afd41c1f4a81db72619a37a21f09c433ac29cfce66191a90b74ed2b5e75f",
+        "docs/SEMANTIC_SDD.md": "de4cf319022d93892504a7fd139f9857a5883ec86f00b881b7750e9c4896722f",
+        "scripts/prepare_oracle.py": "47d440ad6cffb444d3c7b4a374f8fd0b556b1df14759101b79fe91aeab896810",
+        "shard.yml": "daa340ae7201da4a97c275605cd014c8a2ae3056b41fba4074b2366c06619059",
+        "spec/adamas_v2_spec.cr": "05f41ea8a18b51fecfc77a5f62a0f26b1d20a2e85a0115b46cdac00a93708c64",
+        "spec/frontend/fixtures/lexer_slice.json": "f0cbd3071428aceedb72eb43adbb813053dd2723548965a2074a57690a15bca0",
+        "spec/frontend/fixtures/parser_functions.json": "f8d91dc3e15b7381f5acfa46809c6d67e4ad3f38068e3127f9ee35ae44321926",
+        "spec/frontend/fixtures/parser_slice.json": "eb1c9288ea9c8161b086e9aff84b92307205eb37355a366aa340ee2fd68a9124",
+        "spec/frontend/fixtures/parser_source_unit.json": "0c7d97dc041ac933d584620314231e5203cf20a780907740f9fe454dade98c77",
+        "spec/frontend/lexer_spec.cr": "9c934ce9c9056abf53c3c9fb1308a0d2b9d8b32f34fc4893043e2a00583c53d0",
+        "spec/frontend/parser_slice_spec.cr": "67bd7d97f73eb3bdbe2193ae07b2d27f76165933569a6292cc1ec0f44f5772d7",
+        "spec/native/fixtures/function_slice.json": "ccf271f5b96cb06bd492b90a988d93c6cc75657ea2f8997294a0e6b9fec88de5",
+        "spec/native/fixtures/native_slice.json": "70daab7481f1fe1229c315d75c93ba16eb9c06f82c4920d39b1cd078f8c81a99",
+        "spec/native/function_slice_spec.cr": "c5ddead395138849382538e8edbc061c354216ca0c7da4bd12bf0307b0ebd1b0",
+        "spec/native/native_slice_spec.cr": "6e9c6ced51b2ea48be8565a40dcc73e19eac547aeefc0b1776f8c569e737773b",
+        "spec/native/source_unit_guard_spec.cr": "334afcebda7523551edbfaf9c277fa597e84284691063531a3a56d19a127e239",
+        "spec/oracle/check_oracle.py": "2231a2b3ebd82b6d38fb1dde257c2d8047b406a3625db93b31f57b05fcc4cde3",
+        "spec/oracle/expected/lexer.jsonl": "7083538eaa6f65fdb1891a866d3970e684f117880beb8ebeedd4cbf6b9bba8ce",
+        "spec/oracle/expected/parser.jsonl": "0ecda124310b04aeb03497c5941e1f9f4191fa332190d4d1355da5ccd6c535f5",
+        "spec/oracle/fixtures/lexer.jsonl": "5b7a3f536bfe8b1f32889f3201589b8d4dcce78a155e14772d34036002e14646",
+        "spec/oracle/fixtures/parser.jsonl": "7a19d69d994134a148034083ef68e6c98345fcd7731e885cbe4fbd51ae312b9c",
+        "spec/spec_helper.cr": "5ff38cdb3158b448b950e10585155660ec30c7bc65904f5070adf15e64f21f23",
+        "src/adamas_v2.cr": "96aa54a3d63d5156980666db8ff681e496358e1efcb600db0548179e12bbaa0e",
+        "src/adamas_v2/frontend/lex_item.cr": "62d9d92314dc46a5cbdf3b148041eea2ee2292c4bbb829d7c07ec2350ea98151",
+        "src/adamas_v2/frontend/lexer.cr": "354e750d985cf61bf52119b613679393b20bd44704ab92180cf975029714aa18",
+        "src/adamas_v2/frontend/node_ref.cr": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
+        "src/adamas_v2/frontend/parser.cr": "4d39382be8d5692c37c339b2b16120919c5b34cf2e14f60fd2613fffcb746564",
+        "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
+        "src/adamas_v2/frontend/source_revision.cr": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+        "src/adamas_v2/frontend/source_span.cr": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
+        "src/adamas_v2/frontend/syntax_node.cr": "cf6a8fe55074b8c683ae098e2c450126b2cd3bfaea2fc6ce73f4d4a68b3290a9",
+        "src/adamas_v2/native/llvm_scalar_backend.cr": "2d492dcbd2a7b720176c52a2cbf2e20285e921716e3db8f7566ebde0fbe0a803",
+        "src/adamas_v2/native/native_slice.cr": "f354cbfcab383af2c5c3c554f9167ba3c294da6d0dc65539a56d14d80d595269",
+        "src/adamas_v2/native/scalar_function_lowering.cr": "43bb1a3919ea2d07f0a8b7df7de09f20c32cdb20f61a5247b394dca49e1f5fc1",
+        "src/adamas_v2/native/scalar_ir.cr": "9465cd0bc522e56039d8e5fb062f79f017c6c6327141b6f69e9818cf0bcd7e95",
+        "src/adamas_v2/native/scalar_lowering.cr": "9388317c19e233779ec1a7aa365777321655abb1312ff1529f5377f3f3a37e36",
+        "src/adamas_v2/native/scalar_program.cr": "e04451495ca9036a7df1b7c79ee7dd6403b6f4d79eb1c798b76e6239b4bf2cfb",
+        "tools/candidate/compare_native_slice.py": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+        "tools/candidate/compare_parser_slice.py": "0389a249754e58bb8985b9d1fe64f5ccc09b6f82a226844dfdccb28c2c1e74d8",
+        "tools/candidate/lexer_slice_projection.cr": "359389e9858836d0a24f1aaaafb041f472e3826fd5ac282032a6ee1c00bdb9db",
+        "tools/candidate/native_slice_cli.cr": "a5ddaf637a6f648d6824c9164e1b8542b315781a0cbf6e695edef888dc617001",
+        "tools/candidate/parser_slice_projection.cr": "03bb49576069168248f54c73f71d5680462ac3e2aa51cccece2803e398b62203",
+        "tools/native/toolchain-manifest.json": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a",
+        "tools/oracle/lexer.cr": "ed1fe1a33c7046f59e7ddbd068d35b2c7ec1eb03e6664144b6b8806afc227987",
+        "tools/oracle/oracle-manifest.json": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+        "tools/oracle/parser.cr": "a4513af40eaa1181537acd917a52e0d68bc0e9d84995ea115941ff244f20f8a0"
+      },
+      "note": "Complete hash map is embedded so the snapshot and all pre-existing evidence-packet inputs are independently identifiable. The frozen manifest itself is a reference/index, not substantive proof."
+    },
+    "current_delta": {
+      "changed_document_count": 7,
+      "unchanged_frozen_input_count": 72,
+      "changed_documents": [
+        {
+          "path": "LANDMARKS.md",
+          "before_sha256": "f8334f6422d3db1e62a39d49aeda14606e4fd630625c648525b519a0373da733",
+          "after_sha256": "b447357edc826e9bf482938a8ffd4b7e4c1a708bbb34ccee3473d4c4786ed3db"
+        },
+        {
+          "path": "README.md",
+          "before_sha256": "09f60aba7f643137da1a2ebf5c4a0cc548901eee45375e2c5e1cc548a8a2726a",
+          "after_sha256": "c7ddb41654f2c9df468a7a13311c8259e735028a96c3726726176261f93b9d1d"
+        },
+        {
+          "path": "docs/BOOTSTRAP_SDD.md",
+          "before_sha256": "abbe3079539e583521eef84cbd46c11034b1a2d03826f2139166935c49428f9c",
+          "after_sha256": "4a71d60cec6f388cb0777887213456017bcb3eb87d5b70296357a20844a03456"
+        },
+        {
+          "path": "docs/FRONTIER_SDD.md",
+          "before_sha256": "093da5ccfc07aac5619a592fa788a9d624978d67b182ef7898a5f9cee41b2ecd",
+          "after_sha256": "cf7e376689854afa5a9b0139df67cb2353f0f094d01b3ab91b54e4a325149243"
+        },
+        {
+          "path": "docs/FULL_SOURCE_FRONTEND_PLAN.md",
+          "before_sha256": "3b640e98858e6529418fb2cfe67fc1ee88d8c9caa9beb8aaf8351bf8e088e066",
+          "after_sha256": "a4aa5250b6253af1b0627e570b73b5b2abcd37a0453e105aec3a7b7bc9463786"
+        },
+        {
+          "path": "docs/FULL_SOURCE_FRONTEND_SDD.md",
+          "before_sha256": "98dbd0f2a079c67895b735eb85cbbd4f3bd4164853efd4788994a28e5f9ced85",
+          "after_sha256": "4e958c3943a8883aa4ade18d2eb6b1e80b096726f94ae265eeb11dac45ccf73e"
+        },
+        {
+          "path": "docs/PARSER_SDD.md",
+          "before_sha256": "bf56b0e9432c2cc5d5b557e8fd997f6bebe022d2862ea5d9b21409f2dda9de66",
+          "after_sha256": "ff8e0d095b8bf4610fca2d4d147b2b830d13517e72cf2af16c937f9ee60d5ea7"
+        }
+      ],
+      "packet_self_hash_included": false,
+      "note": "Exactly these seven docs differ from the tested 79-input freeze; the separate source-unit packet is created after the freeze."
+    },
+    "oracle": {
+      "project": "crystal-lang/crystal",
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "compiler_path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+      "manifest": "tools/oracle/oracle-manifest.json",
+      "manifest_sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+      "seed_note": "Homebrew Crystal 1.21.0 is not S0; the source-built pinned compiler is the oracle."
+    },
+    "bounded_runner": {
+      "path": "tools/candidate/compare_native_slice.py",
+      "sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+      "configuration": "Root runner used private per-check CRYSTAL_CACHE_DIR and TMPDIR, CRYSTAL_PATH=repo/src:PIN/lib:PIN/src, SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk, DEVELOPER_DIR=/Library/Developer/CommandLineTools, 120-second timeout and 1 MiB capture cap (300 seconds for the full v2 repository spec suite)."
+    }
+  },
+  "boundaries": {
+    "allowed_paths": [
+      ".landmark/evidence/source-unit.json",
+      "LANDMARKS.md",
+      "README.md",
+      "docs/BOOTSTRAP_SDD.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/FULL_SOURCE_FRONTEND_PLAN.md",
+      "docs/FULL_SOURCE_FRONTEND_SDD.md",
+      "docs/PARSER_SDD.md"
+    ],
+    "changed_paths": [
+      ".landmark/evidence/source-unit.json",
+      "LANDMARKS.md",
+      "README.md",
+      "docs/BOOTSTRAP_SDD.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/FULL_SOURCE_FRONTEND_PLAN.md",
+      "docs/FULL_SOURCE_FRONTEND_SDD.md",
+      "docs/PARSER_SDD.md"
+    ],
+    "implementation_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/lex_item.cr",
+      "src/adamas_v2/frontend/lexer.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "spec/frontend/lexer_spec.cr",
+      "spec/frontend/parser_slice_spec.cr",
+      "spec/frontend/fixtures/parser_source_unit.json",
+      "spec/native/source_unit_guard_spec.cr",
+      "tools/candidate/parser_slice_projection.cr",
+      "tools/candidate/compare_parser_slice.py"
+    ],
+    "prerequisite_inputs": [
+      "src/adamas_v2/frontend/source_revision.cr",
+      "src/adamas_v2/frontend/raw_byte_range.cr",
+      "src/adamas_v2/frontend/source_span.cr",
+      "src/adamas_v2/frontend/node_ref.cr",
+      "spec/spec_helper.cr",
+      "spec/adamas_v2_spec.cr",
+      "tools/candidate/compare_native_slice.py",
+      "tools/candidate/native_slice_cli.cr",
+      "tools/native/toolchain-manifest.json",
+      "tools/oracle/oracle-manifest.json",
+      "scripts/prepare_oracle.py"
+    ],
+    "historical_packet_hashes_sha256": {
+      ".landmark/evidence/comparison-normalization.json": "c93c8d342dae6cbabce66db23727bb079b01829d03245a16ea2303ad441e1d40",
+      ".landmark/evidence/lexer-slice.json": "4766f8a21b52c64972655980f900fdbebcc15836c91fe3ce7bc332004fad5e25",
+      ".landmark/evidence/native-slice.json": "3c1e499ee9449a2bb1fcddbfa25aaf93d9d429596b667047fbd6cae25712fc1a",
+      ".landmark/evidence/oracle-slice.json": "76cebc537d22fcbd4bf90c02100dfbe857fc1d63a73dee0e6a5c9494c4aa2412",
+      ".landmark/evidence/parser-slice.json": "f0f9af92bd1ebf93cf42d2d64c2532912bf6c81c911fbdd79f7bb1af4b68bb5e",
+      ".landmark/evidence/scalar-control.json": "8c8736f053bf7771869515f9beabcabdc73c0db88ea305ea6d2ad0e8f411703d",
+      ".landmark/evidence/scalar-functions.json": "94e3b5d27b6702a324cf919348102dcd894667768f5f12a8cb9a42370bb56f3f",
+      ".landmark/evidence/signed-arithmetic.json": "23fea2bf8d7ddf68335d48e188399612dd8f1c1c67368aa5ecde6c90cbbbff3c",
+      ".landmark/evidence/source-foundation.json": "94f162c3d105389b4288069568d02bfeb89ef3ddcfd084640a1f92a17f8af56a"
+    },
+    "ownership_note": "This admission changes the seven named documentation files and this packet only. The frozen parser/test/adapter/comparator/native-guard implementation snapshot was not altered after root verification. The pinned Crystal parser is oracle-only; the candidate comparator source remains the repository file, never a mutant copy."
+  },
+  "documentation_hashes_sha256": {
+    "LANDMARKS.md": "b447357edc826e9bf482938a8ffd4b7e4c1a708bbb34ccee3473d4c4786ed3db",
+    "README.md": "c7ddb41654f2c9df468a7a13311c8259e735028a96c3726726176261f93b9d1d",
+    "docs/BOOTSTRAP_SDD.md": "4a71d60cec6f388cb0777887213456017bcb3eb87d5b70296357a20844a03456",
+    "docs/FRONTIER_SDD.md": "cf7e376689854afa5a9b0139df67cb2353f0f094d01b3ab91b54e4a325149243",
+    "docs/FULL_SOURCE_FRONTEND_PLAN.md": "62118f52cbc16dd2faaccad6f6a4c52cc6363930c52d7ae1dddc1b4136ffe1e1",
+    "docs/FULL_SOURCE_FRONTEND_SDD.md": "4461baedde61a2faa3cc880891b0c32d847c7153d01de7d345f77ee99ebe6f20",
+    "docs/PARSER_SDD.md": "ff8e0d095b8bf4610fca2d4d147b2b830d13517e72cf2af16c937f9ee60d5ea7"
+  },
+  "implementation_hashes_sha256": {
+    "src/adamas_v2.cr": "96aa54a3d63d5156980666db8ff681e496358e1efcb600db0548179e12bbaa0e",
+    "src/adamas_v2/frontend/lex_item.cr": "62d9d92314dc46a5cbdf3b148041eea2ee2292c4bbb829d7c07ec2350ea98151",
+    "src/adamas_v2/frontend/lexer.cr": "354e750d985cf61bf52119b613679393b20bd44704ab92180cf975029714aa18",
+    "src/adamas_v2/frontend/parser.cr": "4d39382be8d5692c37c339b2b16120919c5b34cf2e14f60fd2613fffcb746564",
+    "src/adamas_v2/frontend/syntax_node.cr": "cf6a8fe55074b8c683ae098e2c450126b2cd3bfaea2fc6ce73f4d4a68b3290a9",
+    "spec/frontend/lexer_spec.cr": "9c934ce9c9056abf53c3c9fb1308a0d2b9d8b32f34fc4893043e2a00583c53d0",
+    "spec/frontend/parser_slice_spec.cr": "67bd7d97f73eb3bdbe2193ae07b2d27f76165933569a6292cc1ec0f44f5772d7",
+    "spec/frontend/fixtures/parser_source_unit.json": "0c7d97dc041ac933d584620314231e5203cf20a780907740f9fe454dade98c77",
+    "spec/native/source_unit_guard_spec.cr": "334afcebda7523551edbfaf9c277fa597e84284691063531a3a56d19a127e239",
+    "tools/candidate/parser_slice_projection.cr": "03bb49576069168248f54c73f71d5680462ac3e2aa51cccece2803e398b62203",
+    "tools/candidate/compare_parser_slice.py": "0389a249754e58bb8985b9d1fe64f5ccc09b6f82a226844dfdccb28c2c1e74d8"
+  },
+  "prerequisite_hashes_sha256": {
+    "src/adamas_v2/frontend/source_revision.cr": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+    "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
+    "src/adamas_v2/frontend/source_span.cr": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
+    "src/adamas_v2/frontend/node_ref.cr": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
+    "spec/spec_helper.cr": "5ff38cdb3158b448b950e10585155660ec30c7bc65904f5070adf15e64f21f23",
+    "spec/adamas_v2_spec.cr": "05f41ea8a18b51fecfc77a5f62a0f26b1d20a2e85a0115b46cdac00a93708c64",
+    "tools/candidate/compare_native_slice.py": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+    "tools/candidate/native_slice_cli.cr": "a5ddaf637a6f648d6824c9164e1b8542b315781a0cbf6e695edef888dc617001",
+    "tools/native/toolchain-manifest.json": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a",
+    "tools/oracle/oracle-manifest.json": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+    "scripts/prepare_oracle.py": "47d440ad6cffb444d3c7b4a374f8fd0b556b1df14759101b79fe91aeab896810"
+  },
+  "verification": {
+    "observed_at": "2026-09-30",
+    "commands": [
+      {
+        "command": [
+          "python3",
+          "tools/candidate/compare_parser_slice.py",
+          "--fixture",
+          "spec/frontend/fixtures/parser_source_unit.json",
+          "--candidate",
+          "tools/candidate/parser_slice_projection.cr",
+          "--crystal",
+          "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "--profile",
+          "source-unit"
+        ],
+        "exit_code": 0,
+        "observed": "24 fixture rows; 24 pinned parser checks; 12 normalized AST comparisons passed.",
+        "result": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/parser-source-unit-result.json",
+          "sha256": "25eabe4a2dcc19ed0cb3d32aa8beec0b0f56ca6e6ab688093b7d382fe441a20f"
+        },
+        "log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/parser-source-unit.log",
+          "sha256": "b573aea9dfe6e186f79b2d6ffce0fa1fcb11a0006e748e78c151eab7770b6835"
+        },
+        "timeout_seconds": 120,
+        "capture_cap_bytes": 1048576,
+        "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+        "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"
+      },
+      {
+        "command": [
+          "python3",
+          "tools/candidate/compare_parser_slice.py",
+          "--fixture",
+          "spec/frontend/fixtures/parser_slice.json",
+          "--candidate",
+          "tools/candidate/parser_slice_projection.cr",
+          "--crystal",
+          "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "--profile",
+          "core"
+        ],
+        "exit_code": 0,
+        "observed": "158 rows; 158 pinned parser checks; 117 AST comparisons passed.",
+        "result": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/parser-core-result.json",
+          "sha256": "47b02c956780a93df6ecf4ea4ed8211c3a6e902dd0da160797ddcea36184c135"
+        },
+        "log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/parser-core.log",
+          "sha256": "00b3aaefa63100b20d73d667fcd99f194b41b633f63081851fbb657ea674d71a"
+        },
+        "timeout_seconds": 120,
+        "capture_cap_bytes": 1048576,
+        "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+        "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"
+      },
+      {
+        "command": [
+          "python3",
+          "tools/candidate/compare_parser_slice.py",
+          "--fixture",
+          "spec/frontend/fixtures/parser_functions.json",
+          "--candidate",
+          "tools/candidate/parser_slice_projection.cr",
+          "--crystal",
+          "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "--profile",
+          "functions"
+        ],
+        "exit_code": 0,
+        "observed": "17 rows; 17 pinned parser checks; 13 AST comparisons passed.",
+        "result": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/parser-functions-result.json",
+          "sha256": "66c3ac58e303e28844f58bb6e037841f2b159c3910ecb1615b16c71a8c61b4f0"
+        },
+        "log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/parser-functions.log",
+          "sha256": "87ccf37efca1748389e6ea07a91e28223158471061f633399b558b95ad081da6"
+        },
+        "timeout_seconds": 120,
+        "capture_cap_bytes": 1048576,
+        "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+        "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"
+      },
+      {
+        "command": [
+          "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "spec",
+          "spec"
+        ],
+        "exit_code": 0,
+        "observed": "Full v2 repository spec suite, run with canonical Crystal 1.21.1 S0: 118 examples, 0 failures, 0 errors, 0 pending; the four native source-unit guard cases are included.",
+        "result": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/full-spec-result.json",
+          "sha256": "3fa7c61dbd50eb8094ac286387bd5b99e9545affe07c03d878f8e4c3ec9b6adf"
+        },
+        "log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/full-spec.log",
+          "sha256": "2518b5383ca7fc066123b31168df9f92f91b1e0d129753842bd579ebfebee506"
+        },
+        "timeout_seconds": 300,
+        "capture_cap_bytes": 1048576,
+        "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+        "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"
+      },
+      {
+        "command": [
+          "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "tool",
+          "format",
+          "--check",
+          "src/adamas_v2/frontend/lex_item.cr",
+          "src/adamas_v2/frontend/lexer.cr",
+          "src/adamas_v2/frontend/syntax_node.cr",
+          "src/adamas_v2/frontend/parser.cr",
+          "spec/frontend/lexer_spec.cr",
+          "spec/frontend/parser_slice_spec.cr",
+          "tools/candidate/parser_slice_projection.cr"
+        ],
+        "exit_code": 0,
+        "observed": "Exact-path formatter check passed for the seven source implementation, source-unit spec, and candidate projection files, with no output.",
+        "result": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/format-result.json",
+          "sha256": "2e9aa65375fb0aa6119ea9eb4b39c78198615adadc67d2f21ad748b1f4612421"
+        },
+        "log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/format.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "timeout_seconds": 120,
+        "capture_cap_bytes": 1048576,
+        "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+        "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"
+      },
+      {
+        "command": [
+          "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "tool",
+          "format",
+          "--check",
+          "spec/native/source_unit_guard_spec.cr"
+        ],
+        "exit_code": 0,
+        "observed": "Exact-path formatter check passed with no output.",
+        "result": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/native-guard-format-result.json",
+          "sha256": "d875b1b09b4eac3ee3289c900345dbf8bd9661860eb16a7111d998537303c65c"
+        },
+        "log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/native-guard-format.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "timeout_seconds": 120,
+        "capture_cap_bytes": 1048576,
+        "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+        "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"
+      },
+      {
+        "command": [
+          "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "build",
+          "tools/candidate/native_slice_cli.cr",
+          "-o",
+          "/private/tmp/adamas-v2-source-unit-root/native-cli"
+        ],
+        "exit_code": 0,
+        "observed": "Fresh canonical-S0 CLI build exited 0.",
+        "result": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/build-cli-result.json",
+          "sha256": "0a0a96bf687f070fe58513ae72e67b7f6183f73880aeb1eb06f8b7719023bcd4"
+        },
+        "log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/build-cli.log",
+          "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        },
+        "timeout_seconds": 120,
+        "capture_cap_bytes": 1048576,
+        "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+        "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"
+      }
+    ],
+    "red_green_lineage": {
+      "prefix": {
+        "fixture": "/private/tmp/adamas-v2-full-source-refresh/probe/source_revision_require_prefix.cr",
+        "fixture_sha256": "eefd0f94987d47fd71878e8125f0b60886fa0a465c661ffbc33cf6c8000942e2",
+        "assertion": "/private/tmp/adamas-v2-full-source-refresh/probe/prefix_behavioral_red.cr",
+        "assertion_sha256": "5f86111ed0cc6a861ad600d3f52cbbdb702af79475b02896d3b5f0c0ceba6f0e",
+        "red": {
+          "executor": "root bounded canonical-S0 replay",
+          "expected_exit": 1,
+          "actual_exit": 1,
+          "observed": "Expected Complete/Require(value=sync/mutex, span=0..20); observed Unsupported/UnsupportedSyntax bytes=8..21.",
+          "result": {
+            "path": "/private/tmp/adamas-v2-full-source-refresh/root-red-prefix/result.json",
+            "sha256": "23f88cc9aaaeff2e10c412252baf579db0e473d2ce33d741e7c4e56de4dcb836"
+          },
+          "log": {
+            "path": "/private/tmp/adamas-v2-full-source-refresh/root-red-prefix/red.log",
+            "sha256": "4a3826002e4488ff8fb7fd1b826d7f1e951966cd8604e336feb9d6b81b754330"
+          }
+        },
+        "green": {
+          "executor": "root bounded canonical-S0 replay against the tested candidate snapshot",
+          "expected_exit": 0,
+          "actual_exit": 0,
+          "observed": "PREFIX_BEHAVIORAL_GREEN root=Require value=sync/mutex span=0..20.",
+          "argv": [
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "run",
+            "/private/tmp/adamas-v2-full-source-refresh/probe/prefix_behavioral_red.cr",
+            "--",
+            "/private/tmp/adamas-v2-full-source-refresh/probe/source_revision_require_prefix.cr"
+          ],
+          "runner_command": "python3 /private/tmp/adamas-v2-source-unit-root/run_check.py prefix-green 120 <canonical-S0> run <prefix_behavioral_red.cr> -- <source_revision_require_prefix.cr>",
+          "runner_sha256": "e513cc1eb99ba2fb211d7ca47129691eb4de768c1cd8e686c845e352876f08c9",
+          "result": {
+            "path": "/private/tmp/adamas-v2-source-unit-root/prefix-green-result.json",
+            "sha256": "ff845b966ce2b706d8fdd08c34288153a13991727e8323532edcdfb9c1711d6b"
+          },
+          "log": {
+            "path": "/private/tmp/adamas-v2-source-unit-root/prefix-green.log",
+            "sha256": "8a49ebd72810a5af4dfaae864a2a351fa0c1a58a91c1799849904e90eb618be3"
+          }
+        },
+        "limit": "This is candidate behavior on exactly the 21-byte prefix, not evidence of full source-file parsing or upstream parser rejection."
+      },
+      "full_file_frontier": {
+        "pre_increment_root_probe": {
+          "result": {
+            "path": "/private/tmp/adamas-v2-full-source-refresh/root-red-source-revision/result.json",
+            "sha256": "91de0e9ae2991002b0225887c13c404bcc7607dbd04dd7402dfc4942daed100b"
+          },
+          "log": {
+            "path": "/private/tmp/adamas-v2-full-source-refresh/root-red-source-revision/red.log",
+            "sha256": "0cc8a85f713561a7cc3bc8de5c95a6c115b7ad82e6c7513746650d5777eac170"
+          },
+          "observed": "Candidate Unsupported/UnsupportedSyntax bytes=8..2628."
+        },
+        "post_increment_probe": {
+          "command": [
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "run",
+            "/private/tmp/adamas-v2-full-source-refresh/probe/candidate_parser_probe.cr",
+            "--",
+            "src/adamas_v2/frontend/source_revision.cr"
+          ],
+          "exit_code": 0,
+          "observed": "Candidate returned Unsupported/UnsupportedSyntax [227,2628); @@mutex is the next eager-lexer boundary, not evidence that preceding module/class syntax parsed.",
+          "result": {
+            "path": "/private/tmp/adamas-v2-source-unit-root/full-file-frontier-result.json",
+            "sha256": "5ac9b0961d99c537e1198085016dd0363edeca454745969da3a5b1f997cec75b"
+          },
+          "log": {
+            "path": "/private/tmp/adamas-v2-source-unit-root/full-file-frontier.log",
+            "sha256": "f2445bb66fbb672bd5ee9ab0b5ff1f4f60c65dc45ecee3587f0e172c9bb5cb80"
+          },
+          "timeout_seconds": 120,
+          "capture_cap_bytes": 1048576,
+          "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+          "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"
+        },
+        "interpretation": "The [227,2628) boundary and @@mutex position are an eager-lexer frontier. They do not prove parser acceptance of preceding module/class grammar."
+      }
+    },
+    "native_guard": {
+      "included_in": "The 118-example v2 repository spec suite run with canonical Crystal 1.21.1 S0.",
+      "covered": [
+        "Reached plain one-line string: parse status is Complete, but native compilation returns UnsupportedSyntax and publishes no executable or temporary artifact.",
+        "Top-level require with a deliberately missing path: parse status is Complete; native compilation returns UnsupportedSyntax without resolving/loading the path or publishing an artifact.",
+        "An unused function body containing a string remains lazy; the native program succeeds and prints VALUE 7.",
+        "A statically demanded bad string function body reached through a false-branch call is rejected as UnsupportedSyntax with no executable or temporary artifact."
+      ],
+      "target": "aarch64-apple-darwin25.6.0",
+      "toolchain_manifest": "tools/native/toolchain-manifest.json",
+      "toolchain_manifest_sha256": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a"
+    },
+    "separate_oracle_closure_index": {
+      "status": "SCOPED_UPSTREAM_OBSERVATION_ONLY; not bootstrap or candidate-frontend closure.",
+      "method": "Unmodified pinned S0 executed Crystal::Compiler#compile with no_codegen=true; Program.semantic completed for the current native CLI entry.",
+      "profile": "Default host/debug settings and prelude. No explicit -D defines were supplied; built-in host/target compiler flags still apply.",
+      "program_requires": {
+        "count": 327,
+        "categories": {
+          "pinned-src": 311,
+          "workspace": 16
+        },
+        "report": "/private/tmp/adamas-v2-oracle-source-closure/root-semantic-replay-1/program-requires.json",
+        "sha256": "808a65bfaa6f0f69202ebb9c0fe66aa3d6578576f40a41e26f7f59e4ab3b2b1c"
+      },
+      "semantic_report": {
+        "path": "/private/tmp/adamas-v2-oracle-source-closure/root-semantic-replay-1/semantic-report.json",
+        "sha256": "b364d6016b6e30aeb864b3d08639fe1c20ccb7c9b21613c66c9d9311998350e2"
+      },
+      "entry": "tools/candidate/native_slice_cli.cr",
+      "entry_sha256": "a5ddaf637a6f648d6824c9164e1b8542b315781a0cbf6e695edef888dc617001",
+      "source_snapshot": {
+        "file_count": 1712,
+        "sha256": "0d146a49e79543eaac6461b3d204bdbc630b926cfbbd7f11d5b615a27e02a157",
+        "before_after_match": true
+      },
+      "not_established": [
+        "Candidate parser closure",
+        "generated/macro inputs",
+        "codegen/link inputs",
+        "full stdlib closure",
+        "any bootstrap stage."
+      ]
+    },
+    "diagnostic_limit": "Differential checks compare rejection class and the candidate-owned bounded source range; they do not establish pinned-versus-candidate diagnostic byte-coordinate equivalence."
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Two independently root-replayed mutation classes against the exact 24-row source-unit fixture and the unmodified production comparator. This tests whether the declared differential notices changed StringLiteral payloads and Require descendant order; it is not general parser correctness or full-grammar evidence.",
+    "review_basis": "Root executed the real comparator directly with canonical S0. Both runs exited 1 only after semantic AST mismatch output; logs contain no path, import, fixture-schema, or compilation failure. Root confirmed the copied projections require the repository umbrella by a case-relative path resolving to /Users/sergey/Projects/Adamas/adamas_v2/src/adamas_v2.cr.",
+    "comparator": {
+      "path": "tools/candidate/compare_parser_slice.py",
+      "sha256": "0389a249754e58bb8985b9d1fe64f5ccc09b6f82a226844dfdccb28c2c1e74d8"
+    },
+    "cases": [
+      {
+        "mutation": "Append __candidate-corruption to each candidate StringLiteral.value.",
+        "base_projection_sha256": "03bb49576069168248f54c73f71d5680462ac3e2aa51cccece2803e398b62203",
+        "mutant_projection": "/private/tmp/adamas-v2-source-unit-admission/string-value/parser_slice_projection.cr",
+        "mutant_projection_sha256": "237a120cfe787a9dda7dc29397fb69eef8a140e7d1add30d583fa52779462c65",
+        "mutation_metadata": {
+          "path": "/private/tmp/adamas-v2-source-unit-admission/string-value/mutation.json",
+          "sha256": "ccf4d5fb2ed8c220e265dd1db4f59acf53ed34326c55e18adff36880931ea6cc"
+        },
+        "fixture_sha256": "0c7d97dc041ac933d584620314231e5203cf20a780907740f9fe454dade98c77",
+        "fixture_rows": 24,
+        "repo_import": {
+          "literal": "require \"../../../../Users/sergey/Projects/Adamas/adamas_v2/src/adamas_v2\"",
+          "resolved_path": "/Users/sergey/Projects/Adamas/adamas_v2/src/adamas_v2.cr"
+        },
+        "root_replay": {
+          "exit_code": 1,
+          "observed": "Exactly five semantic AST mismatches in StringLiteral values; comparator reported candidate and oracle payloads.",
+          "result": {
+            "path": "/private/tmp/adamas-v2-source-unit-root/source-unit-string-value-semantic-result.json",
+            "sha256": "358376975397a9b242247d6fbcab6f59467d4183f0f9ec28cb5cd78ecf165b96"
+          },
+          "log": {
+            "path": "/private/tmp/adamas-v2-source-unit-root/source-unit-string-value-semantic.log",
+            "sha256": "4326f472e5aee0406847c9b3929d0cf57838f078df07b88f7bafd8ed5c5b667a"
+          }
+        }
+      },
+      {
+        "mutation": "Reverse source order only for Expressions nodes with more than one child when every child kind is Require.",
+        "base_projection_sha256": "03bb49576069168248f54c73f71d5680462ac3e2aa51cccece2803e398b62203",
+        "mutant_projection": "/private/tmp/adamas-v2-source-unit-admission/require-order/parser_slice_projection.cr",
+        "mutant_projection_sha256": "25c44b61d81c0eeb014f94e463fbe0d4f98b38da37e08b41560f954bfd6a0298",
+        "mutation_metadata": {
+          "path": "/private/tmp/adamas-v2-source-unit-admission/require-order/mutation.json",
+          "sha256": "dd20a3ab347ac0fc45c433c12b03b34a9ffa62839f727b7c76a4215915299b06"
+        },
+        "fixture_sha256": "0c7d97dc041ac933d584620314231e5203cf20a780907740f9fe454dade98c77",
+        "fixture_rows": 24,
+        "repo_import": {
+          "literal": "require \"../../../../Users/sergey/Projects/Adamas/adamas_v2/src/adamas_v2\"",
+          "resolved_path": "/Users/sergey/Projects/Adamas/adamas_v2/src/adamas_v2.cr"
+        },
+        "root_replay": {
+          "exit_code": 1,
+          "observed": "Semantic AST ordering mismatches for require semicolon order, CRLF order, and require followed by comment.",
+          "result": {
+            "path": "/private/tmp/adamas-v2-source-unit-root/source-unit-require-order-semantic-result.json",
+            "sha256": "08f55a441750e5837de8a1e39efbf8507750bbc67d0908f87623474df4ff654c"
+          },
+          "log": {
+            "path": "/private/tmp/adamas-v2-source-unit-root/source-unit-require-order-semantic.log",
+            "sha256": "0ae64da2a5e7bdf87230e301450ee73a10f1ab28e2f4d45f04e643a851839b94"
+          }
+        }
+      }
+    ],
+    "limit": "ROBUST applies only to these comparator sensitivity attacks on payload and order. No other mutations, grammar classes, semantic resolution, native behavior, or compiler closure are covered."
+  },
+  "residual_risk_and_decay": {
+    "residual": "Only the enumerated source-unit forms and fixture corpus are admitted. Valid excluded Crystal syntax remains Unsupported, not upstream-invalid. Require is syntax only. Parser semantic resolution, generated inputs, complete compiler/stdlib closure, codegen/link, runtime compatibility, and S0 to S3 stages remain open.",
+    "decay_triggers": [
+      "Any change to frozen production, test, fixture, projection, comparator, oracle manifest, compiler artifact, profile, or native toolchain inputs invalidates dependent evidence.",
+      "A change to source-unit normalization, AST payloads, require ordering, status/range behavior, or claim scope requires rerunning affected differentials and semantic mutation checks.",
+      "Any change to the Crystal pin, SDK, target, host profile, or require behavior requires refreshing pin identity and the separate source/require inventories before S1 planning."
+    ],
+    "refresh_operation": "Re-freeze an immutable working-tree input manifest; revalidate the canonical S0 hash; run affected source-unit/core/function comparisons, the full v2 repository spec suite and native guard, and exact formatter/build checks as applicable; replay payload and ordering mutations using the unchanged production comparator; recompute the source/require graph before any compiler-stage closure claim.",
+    "failure_policy": "Any frozen hash drift outside the documented seven-document delta, mismatched result/log hash, comparator failure other than the two expected semantic mutant rejections, or expansion beyond this syntax scope blocks this admission."
+  },
+  "packet_validation": {
+    "structural_check": "JSON parsing, allowed-path/delta equality, and repository hash recomputation only.",
+    "limits": "This packet is a curated evidence index; structure and hashes do not independently prove command semantics, source correctness, compiler closure, or bootstrap readiness."
+  }
+}

@@ -28,6 +28,7 @@ module AdamasV2
     Semicolon
     Colon
     Comma
+    StringLiteral
   end
 
   enum TriviaKind
@@ -45,6 +46,7 @@ module AdamasV2
     BareCarriageReturn
     InvalidEncoding
     LeadingZeroInteger
+    UnterminatedString
   end
 
   # A public handle binds an item slot to the specific lexer arena that owns it.
@@ -243,6 +245,22 @@ module AdamasV2
                    bytes.size - digit_offset > 1 &&
                    bytes[digit_offset..].all? { |byte| byte >= 0x30_u8 && byte <= 0x39_u8 }
               raise ArgumentError.new("leading-zero error item must cover a multi-digit decimal spelling")
+            end
+          when .unterminated_string?
+            diagnostic_range = error.diagnostic.offending_range
+            at_opening_quote = diagnostic_range.start_byte == error.span.start_byte &&
+                               diagnostic_range.end_byte == error.span.start_byte + 1 &&
+                               bytes.size > 0 && bytes[0] == 0x22_u8 &&
+                               bytes[1..].all? { |byte| !byte.in?(0x00_u8, 0x0a_u8, 0x0d_u8, 0x22_u8, 0x5c_u8) }
+            nul_offset = (diagnostic_range.start_byte - error.span.start_byte).to_i32
+            at_embedded_nul = nul_offset > 0 && nul_offset < bytes.size &&
+                              diagnostic_range.end_byte == diagnostic_range.start_byte + 1 &&
+                              bytes[nul_offset] == 0x00_u8 &&
+                              bytes[0] == 0x22_u8 &&
+                              bytes[1...nul_offset].all? { |byte| !byte.in?(0x00_u8, 0x0a_u8, 0x0d_u8, 0x22_u8, 0x5c_u8) }
+            unless error.span.start_byte < revision.byte_size && error.span.end_byte == revision.byte_size &&
+                   (at_opening_quote || at_embedded_nul)
+              raise ArgumentError.new("unterminated-string error must cover an unclosed single-line quote suffix")
             end
           else
             raise ArgumentError.new("lexical error item has an invalid diagnostic code")

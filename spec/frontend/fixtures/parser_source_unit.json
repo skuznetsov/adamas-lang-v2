@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "profile": "source-unit",
+  "oracle": {
+    "version": "1.21.1",
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+  },
+  "cases": [
+    {"name": "source-empty-unit", "source": "", "expectation": "oracle"},
+    {"name": "source-empty-string", "source": "\"\"", "expectation": "oracle"},
+    {"name": "source-unicode-hash-body", "source": "\"héllo#world\"", "expectation": "oracle"},
+    {"name": "source-literal-tab-body", "source": "\"left\tright\"", "expectation": "oracle"},
+    {"name": "source-string-call-argument", "source": "puts(\"body\")", "expectation": "oracle"},
+    {"name": "source-nul-body-rejected", "source": "\"left\u0000right\"", "expectation": "rejected"},
+    {"name": "source-require-prefix", "source": "require \"sync/mutex\"\n", "expectation": "oracle"},
+    {"name": "source-require-empty-path", "source": "require \"\"", "expectation": "oracle"},
+    {"name": "source-require-tab-spacing", "source": "require\t\"dir/file\"\n", "expectation": "oracle"},
+    {"name": "source-require-semicolon-order", "source": "require \"a\"; require \"b\"; require \"c\"", "expectation": "oracle"},
+    {"name": "source-require-crlf-order", "source": "require \"a\"\r\nrequire \"b\"", "expectation": "oracle"},
+    {"name": "source-mixed-node-order", "source": "require \"a\"\n\"body\"\nrequire \"b\"", "expectation": "oracle"},
+    {"name": "source-require-followed-by-comment", "source": "require \"a\" # comment\nrequire \"b\"", "expectation": "oracle"},
+    {"name": "source-escaped-string", "source": "\"a\\nb\"", "expectation": "unsupported"},
+    {"name": "source-escaped-quote", "source": "\"a\\\"b\"", "expectation": "unsupported"},
+    {"name": "source-interpolated-string", "source": "\"value #{1}\"", "expectation": "unsupported"},
+    {"name": "source-multiline-string", "source": "\"first\nsecond\"", "expectation": "unsupported"},
+    {"name": "source-percent-string", "source": "%(body)", "expectation": "unsupported"},
+    {"name": "source-heredoc", "source": "<<-TEXT\nbody\nTEXT\n", "expectation": "unsupported"},
+    {"name": "source-symbol", "source": ":name", "expectation": "unsupported"},
+    {"name": "source-nested-require", "source": "if true\n  require \"nested\"\nend\n", "expectation": "unsupported"},
+    {"name": "source-unterminated-string", "source": "\"unterminated", "expectation": "rejected"},
+    {"name": "source-require-missing-path", "source": "require", "expectation": "rejected"},
+    {"name": "source-require-unterminated-path", "source": "require \"path", "expectation": "rejected"}
+  ]
+}
