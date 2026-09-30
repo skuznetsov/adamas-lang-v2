@@ -31,6 +31,12 @@ module AdamasV2
       @source_revision_id = revision.id
     end
 
+    def validate_for!(revision : SourceRevision) : Nil
+      unless @unit == revision.unit && @source_revision_id == revision.id
+        raise ArgumentError.new("arena belongs to a different source revision")
+      end
+    end
+
     def ==(other : self) : Bool
       @unit == other.@unit &&
         @source_revision_id == other.@source_revision_id &&

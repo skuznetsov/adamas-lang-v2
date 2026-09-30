@@ -1,0 +1,1971 @@
+{
+  "schema": 1,
+  "oracle": {
+    "version": "1.21.1",
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "comments_enabled": true,
+    "count_whitespace": true
+  },
+  "cases": [
+    {
+      "name": "empty",
+      "source": "",
+      "status": "Complete",
+      "items": [],
+      "eof": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "space_tab_runs",
+      "source": " \t  \t",
+      "status": "Complete",
+      "items": [
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " \t  \t",
+          "range": [
+            0,
+            5
+          ]
+        }
+      ],
+      "eof": [
+        5,
+        5
+      ]
+    },
+    {
+      "name": "repeated_lf",
+      "source": "\n\n",
+      "status": "Complete",
+      "items": [
+        {
+          "kind": "trivia",
+          "trivia": "Newline",
+          "text": "\n",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "Newline",
+          "text": "\n",
+          "range": [
+            1,
+            2
+          ]
+        }
+      ],
+      "eof": [
+        2,
+        2
+      ]
+    },
+    {
+      "name": "crlf_between_identifiers",
+      "source": "a\r\nb",
+      "status": "Complete",
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "a",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "Newline",
+          "text": "\r\n",
+          "range": [
+            1,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "b",
+          "range": [
+            3,
+            4
+          ]
+        }
+      ],
+      "eof": [
+        4,
+        4
+      ]
+    },
+    {
+      "name": "comment_cr_is_comment_text",
+      "source": "#c\r\nx",
+      "status": "Complete",
+      "items": [
+        {
+          "kind": "trivia",
+          "trivia": "Comment",
+          "text": "#c\r",
+          "range": [
+            0,
+            3
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "Newline",
+          "text": "\n",
+          "range": [
+            3,
+            4
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "x",
+          "range": [
+            4,
+            5
+          ]
+        }
+      ],
+      "eof": [
+        5,
+        5
+      ]
+    },
+    {
+      "name": "leading_comment_then_unsupported_number",
+      "source": "# note\r\nfoo 1",
+      "status": "UnsupportedSyntax",
+      "items": [
+        {
+          "kind": "trivia",
+          "trivia": "Comment",
+          "text": "# note\r",
+          "range": [
+            0,
+            7
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "Newline",
+          "text": "\n",
+          "range": [
+            7,
+            8
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "foo",
+          "range": [
+            8,
+            11
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            11,
+            12
+          ]
+        },
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "1",
+          "range": [
+            12,
+            13
+          ]
+        }
+      ],
+      "eof": [
+        13,
+        13
+      ]
+    },
+    {
+      "name": "punctuated_keywords_exact_inventory",
+      "source": "if def? nil? is_a? as? responds_to? class!",
+      "status": "Complete",
+      "items": [
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "if",
+          "range": [
+            0,
+            2
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "def?",
+          "range": [
+            3,
+            7
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            7,
+            8
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "nil?",
+          "range": [
+            8,
+            12
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            12,
+            13
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "is_a?",
+          "range": [
+            13,
+            18
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            18,
+            19
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "as?",
+          "range": [
+            19,
+            22
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            22,
+            23
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "responds_to?",
+          "range": [
+            23,
+            35
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            35,
+            36
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "class!",
+          "range": [
+            36,
+            42
+          ]
+        }
+      ],
+      "eof": [
+        42,
+        42
+      ]
+    },
+    {
+      "name": "keyword_boundary_lookahead",
+      "source": "nil?x as?x",
+      "status": "Complete",
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "nil?",
+          "range": [
+            0,
+            4
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "x",
+          "range": [
+            4,
+            5
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            5,
+            6
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "as?",
+          "range": [
+            6,
+            9
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "x",
+          "range": [
+            9,
+            10
+          ]
+        }
+      ],
+      "eof": [
+        10,
+        10
+      ]
+    },
+    {
+      "name": "unicode_scalar_byte_offsets",
+      "source": "é Ω λ2?",
+      "status": "Complete",
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "é",
+          "range": [
+            0,
+            2
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Constant",
+          "text": "Ω",
+          "range": [
+            3,
+            5
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            5,
+            6
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "λ2?",
+          "range": [
+            6,
+            10
+          ]
+        }
+      ],
+      "eof": [
+        10,
+        10
+      ]
+    },
+    {
+      "name": "nonletter_above_pinned_cutoff_is_identifier",
+      "source": "§x",
+      "status": "Complete",
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "§x",
+          "range": [
+            0,
+            3
+          ]
+        }
+      ],
+      "eof": [
+        3,
+        3
+      ]
+    },
+    {
+      "name": "embedded_nul_is_not_eof",
+      "source": "a\u0000b",
+      "status": "UnsupportedSyntax",
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "a",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "\u0000b",
+          "range": [
+            1,
+            3
+          ]
+        }
+      ],
+      "eof": [
+        3,
+        3
+      ]
+    },
+    {
+      "name": "c1_control_0080_not_identifier_start",
+      "source": "x",
+      "status": "UnsupportedSyntax",
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "x",
+          "range": [
+            0,
+            3
+          ]
+        }
+      ],
+      "eof": [
+        3,
+        3
+      ]
+    },
+    {
+      "name": "c1_control_009f_not_identifier_start",
+      "source": "x",
+      "status": "UnsupportedSyntax",
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "x",
+          "range": [
+            0,
+            3
+          ]
+        }
+      ],
+      "eof": [
+        3,
+        3
+      ]
+    },
+    {
+      "name": "number_is_explicit_unsupported_tail",
+      "source": "foo 12",
+      "status": "UnsupportedSyntax",
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "foo",
+          "range": [
+            0,
+            3
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            3,
+            4
+          ]
+        },
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "12",
+          "range": [
+            4,
+            6
+          ]
+        }
+      ],
+      "eof": [
+        6,
+        6
+      ]
+    },
+    {
+      "name": "punctuation_suffix_before_equals_not_consumed",
+      "source": "foo!=bar",
+      "status": "UnsupportedSyntax",
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "foo",
+          "range": [
+            0,
+            3
+          ]
+        },
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "!=bar",
+          "range": [
+            3,
+            8
+          ]
+        }
+      ],
+      "eof": [
+        8,
+        8
+      ]
+    },
+    {
+      "name": "question_suffix_before_equals_not_consumed",
+      "source": "foo?=bar",
+      "status": "UnsupportedSyntax",
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "foo",
+          "range": [
+            0,
+            3
+          ]
+        },
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "?=bar",
+          "range": [
+            3,
+            8
+          ]
+        }
+      ],
+      "eof": [
+        8,
+        8
+      ]
+    },
+    {
+      "name": "keyword_name_with_nonconsumed_suffix_is_identifier",
+      "source": "def!=bar",
+      "status": "UnsupportedSyntax",
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "def",
+          "range": [
+            0,
+            3
+          ]
+        },
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "!=bar",
+          "range": [
+            3,
+            8
+          ]
+        }
+      ],
+      "eof": [
+        8,
+        8
+      ]
+    },
+    {
+      "name": "slash_requires_parser_context",
+      "source": "a / b",
+      "status": "UnsupportedContext",
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "a",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "unsupported",
+          "unsupported": "Context",
+          "text": "/ b",
+          "range": [
+            2,
+            5
+          ]
+        }
+      ],
+      "eof": [
+        5,
+        5
+      ]
+    },
+    {
+      "name": "colon_symbol_requires_context",
+      "source": ":foo",
+      "status": "UnsupportedContext",
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Context",
+          "text": ":foo",
+          "range": [
+            0,
+            4
+          ]
+        }
+      ],
+      "eof": [
+        4,
+        4
+      ]
+    },
+    {
+      "name": "location_pragma_is_not_comment",
+      "source": "#<loc:x> rest",
+      "status": "UnsupportedContext",
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Context",
+          "text": "#<loc:x> rest",
+          "range": [
+            0,
+            13
+          ]
+        }
+      ],
+      "eof": [
+        13,
+        13
+      ]
+    },
+    {
+      "name": "bare_cr_is_error_and_scanning_advances",
+      "source": "a\rb",
+      "status": "LexicalError",
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "a",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "error",
+          "code": "BareCarriageReturn",
+          "message": "expected '\\n' after '\\r'",
+          "text": "\r",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "b",
+          "range": [
+            2,
+            3
+          ]
+        }
+      ],
+      "eof": [
+        3,
+        3
+      ]
+    },
+    {
+      "name": "invalid_utf8_valid_prefix_has_no_spans",
+      "source_bytes": [
+        97,
+        255,
+        98
+      ],
+      "status": "InvalidEncoding",
+      "items": [],
+      "covered_raw_range": [
+        0,
+        3
+      ],
+      "offending_range": [
+        1,
+        2
+      ],
+      "eof": [
+        3,
+        3
+      ]
+    },
+    {
+      "name": "keyword_inventory",
+      "source": "abstract alias alignof annotation as as? asm begin break case class def do else elsif end ensure enum extend false for fun if in include instance_alignof instance_sizeof is_a? lib macro module next nil nil? of offsetof out pointerof private protected require rescue responds_to? return select self sizeof struct super then true type typeof uninitialized union unless until verbatim when while with yield",
+      "status": "Complete",
+      "eof": [
+        403,
+        403
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "abstract",
+          "range": [
+            0,
+            8
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            8,
+            9
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "alias",
+          "range": [
+            9,
+            14
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            14,
+            15
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "alignof",
+          "range": [
+            15,
+            22
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            22,
+            23
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "annotation",
+          "range": [
+            23,
+            33
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            33,
+            34
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "as",
+          "range": [
+            34,
+            36
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            36,
+            37
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "as?",
+          "range": [
+            37,
+            40
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            40,
+            41
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "asm",
+          "range": [
+            41,
+            44
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            44,
+            45
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "begin",
+          "range": [
+            45,
+            50
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            50,
+            51
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "break",
+          "range": [
+            51,
+            56
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            56,
+            57
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "case",
+          "range": [
+            57,
+            61
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            61,
+            62
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "class",
+          "range": [
+            62,
+            67
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            67,
+            68
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "def",
+          "range": [
+            68,
+            71
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            71,
+            72
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "do",
+          "range": [
+            72,
+            74
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            74,
+            75
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "else",
+          "range": [
+            75,
+            79
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            79,
+            80
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "elsif",
+          "range": [
+            80,
+            85
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            85,
+            86
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "end",
+          "range": [
+            86,
+            89
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            89,
+            90
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "ensure",
+          "range": [
+            90,
+            96
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            96,
+            97
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "enum",
+          "range": [
+            97,
+            101
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            101,
+            102
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "extend",
+          "range": [
+            102,
+            108
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            108,
+            109
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "false",
+          "range": [
+            109,
+            114
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            114,
+            115
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "for",
+          "range": [
+            115,
+            118
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            118,
+            119
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "fun",
+          "range": [
+            119,
+            122
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            122,
+            123
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "if",
+          "range": [
+            123,
+            125
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            125,
+            126
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "in",
+          "range": [
+            126,
+            128
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            128,
+            129
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "include",
+          "range": [
+            129,
+            136
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            136,
+            137
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "instance_alignof",
+          "range": [
+            137,
+            153
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            153,
+            154
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "instance_sizeof",
+          "range": [
+            154,
+            169
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            169,
+            170
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "is_a?",
+          "range": [
+            170,
+            175
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            175,
+            176
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "lib",
+          "range": [
+            176,
+            179
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            179,
+            180
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "macro",
+          "range": [
+            180,
+            185
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            185,
+            186
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "module",
+          "range": [
+            186,
+            192
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            192,
+            193
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "next",
+          "range": [
+            193,
+            197
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            197,
+            198
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "nil",
+          "range": [
+            198,
+            201
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            201,
+            202
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "nil?",
+          "range": [
+            202,
+            206
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            206,
+            207
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "of",
+          "range": [
+            207,
+            209
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            209,
+            210
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "offsetof",
+          "range": [
+            210,
+            218
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            218,
+            219
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "out",
+          "range": [
+            219,
+            222
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            222,
+            223
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "pointerof",
+          "range": [
+            223,
+            232
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            232,
+            233
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "private",
+          "range": [
+            233,
+            240
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            240,
+            241
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "protected",
+          "range": [
+            241,
+            250
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            250,
+            251
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "require",
+          "range": [
+            251,
+            258
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            258,
+            259
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "rescue",
+          "range": [
+            259,
+            265
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            265,
+            266
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "responds_to?",
+          "range": [
+            266,
+            278
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            278,
+            279
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "return",
+          "range": [
+            279,
+            285
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            285,
+            286
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "select",
+          "range": [
+            286,
+            292
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            292,
+            293
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "self",
+          "range": [
+            293,
+            297
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            297,
+            298
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "sizeof",
+          "range": [
+            298,
+            304
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            304,
+            305
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "struct",
+          "range": [
+            305,
+            311
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            311,
+            312
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "super",
+          "range": [
+            312,
+            317
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            317,
+            318
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "then",
+          "range": [
+            318,
+            322
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            322,
+            323
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "true",
+          "range": [
+            323,
+            327
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            327,
+            328
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "type",
+          "range": [
+            328,
+            332
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            332,
+            333
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "typeof",
+          "range": [
+            333,
+            339
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            339,
+            340
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "uninitialized",
+          "range": [
+            340,
+            353
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            353,
+            354
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "union",
+          "range": [
+            354,
+            359
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            359,
+            360
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "unless",
+          "range": [
+            360,
+            366
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            366,
+            367
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "until",
+          "range": [
+            367,
+            372
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            372,
+            373
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "verbatim",
+          "range": [
+            373,
+            381
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            381,
+            382
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "when",
+          "range": [
+            382,
+            386
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            386,
+            387
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "while",
+          "range": [
+            387,
+            392
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            392,
+            393
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "with",
+          "range": [
+            393,
+            397
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            397,
+            398
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Keyword",
+          "text": "yield",
+          "range": [
+            398,
+            403
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unicode_titlecase_constant",
+      "source": "ǅValue",
+      "status": "Complete",
+      "eof": [
+        7,
+        7
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "Constant",
+          "text": "ǅValue",
+          "range": [
+            0,
+            7
+          ]
+        }
+      ]
+    },
+    {
+      "name": "underscore_rules",
+      "source": "_ _x",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "Underscore",
+          "text": "_",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "_x",
+          "range": [
+            2,
+            4
+          ]
+        }
+      ]
+    }
+  ]
+}

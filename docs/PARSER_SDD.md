@@ -34,7 +34,8 @@ LexedRevision {
   items: source-ordered immutable LexItem references
   rawLedger: source-ordered RawByteRange partition of the input
   eof: one zero-width EOF at byteSize
-  status: Complete | InvalidEncoding | UnsupportedContext | BudgetExceeded
+  status: Complete | InvalidEncoding | LexicalError |
+          UnsupportedContext | UnsupportedSyntax | BudgetExceeded
 }
 ```
 

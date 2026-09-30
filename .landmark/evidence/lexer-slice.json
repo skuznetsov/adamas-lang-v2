@@ -1,0 +1,199 @@
+{
+  "packet_type": "landmark-evidence",
+  "packet_id": "lexer-slice",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded Adamas lexer slice classifies its admitted whitespace, comments, identifiers, keywords, constants, and underscore tokens with lossless revision-owned byte coverage, and reports unsupported or invalid input without claiming it was tokenized.",
+    "scope": "Only the enumerated lexer subset and exact implementation/fixture hashes below. Verification used pinned Crystal 1.21.1 for the upstream comparison and compiler execution. No parser, macro, heredoc, interpolation, complete language, or stdlib compatibility is claimed.",
+    "source_state": "Working-tree snapshot at verification, not yet committed. Exact implementation, test, fixture, adapter, and plan hashes bind this packet; no commit identity is asserted."
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "docs/LEXER_PLAN.md",
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/node_ref.cr",
+      "src/adamas_v2/frontend/raw_byte_range.cr",
+      "src/adamas_v2/frontend/lex_item.cr",
+      "src/adamas_v2/frontend/lexer.cr",
+      "spec/frontend/lexer_spec.cr",
+      "spec/frontend/fixtures/lexer_slice.json",
+      "tools/candidate/lexer_slice_projection.cr",
+      ".landmark/evidence/lexer-slice.json"
+    ],
+    "implementation_changed_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/node_ref.cr",
+      "src/adamas_v2/frontend/raw_byte_range.cr",
+      "src/adamas_v2/frontend/lex_item.cr",
+      "src/adamas_v2/frontend/lexer.cr",
+      "spec/frontend/lexer_spec.cr",
+      "spec/frontend/fixtures/lexer_slice.json",
+      "tools/candidate/lexer_slice_projection.cr"
+    ],
+    "documentation_and_evidence_changed_paths": [
+      "docs/LEXER_PLAN.md",
+      ".landmark/evidence/lexer-slice.json"
+    ],
+    "other_paths": "No other paths are attributed to this lexer slice. Concurrent parser/oracle work is outside this packet."
+  },
+  "implementation": {
+    "source_hashes_sha256": {
+      "docs/LEXER_PLAN.md": "f8cdb05c4991a0e181e66458a49a777499e743d2ceda3db49681255f2895ad90",
+      "src/adamas_v2.cr": "ae841773758dfe65eb626f85aa13072a8f335673756004813b7087bce821b606",
+      "src/adamas_v2/frontend/node_ref.cr": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
+      "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
+      "src/adamas_v2/frontend/lex_item.cr": "996f41ebb806481e04a1b94035d2f0a5bf500137947aa6218a013cd987bd0d6b",
+      "src/adamas_v2/frontend/lexer.cr": "c459ab3a1d2bcd6de6fe5776845e34d963465a58f9da0cb77f65bc47fee0b72f",
+      "spec/frontend/lexer_spec.cr": "ec4a3cf57d68055017a73deb389eb80ec658099a3ae6f630f0270adaee909d45",
+      "spec/frontend/fixtures/lexer_slice.json": "b03861f772517a922746241cdd8d377276a7901b774c78da43ad4cd4c6266507",
+      "tools/candidate/lexer_slice_projection.cr": "359389e9858836d0a24f1aaaafb041f472e3826fd5ac282032a6ee1c00bdb9db"
+    },
+    "source_anchors": [
+      "Pinned Crystal lexer.cr#L1129-L1148 and #L2785-L2804 define keyword lookahead, identifier scanning/suffix, and identifier predicates; token.cr#L5-L78 defines the pinned keyword values.",
+      "Pinned Crystal lexer.cr#L113-L128 handles #<loc:...> as a location pragma, not ordinary comment text.",
+      "Adamas lexer.cr implements the bounded scanner, raw invalid-encoding result, and precise malformed-prefix range; lex_item.cr validates result ownership, EOF, item slots, and the source-ordered ledger."
+    ]
+  },
+  "verification": {
+    "oracle": {
+      "project": "crystal-lang/crystal",
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "commit_date": "2026-09-26T11:44:26Z",
+      "archive_url": "https://codeload.github.com/crystal-lang/crystal/tar.gz/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "archive_sha256": "93a628891ec19e3f8055940910be1903fd89097b31a847bf672751241fdc6b57",
+      "archive_bytes": 4232663,
+      "built_compiler": "/private/tmp/adamas-v2-oracle.420l7W/source/.build/crystal",
+      "built_compiler_sha256": "e7c14dc0cc87f0022524be1c4d3636ca37a1d608ba2e49645df71e829065488e",
+      "built_compiler_version": "Crystal 1.21.1 (2026-09-26), LLVM 22.1.8, aarch64-apple-darwin25.6.0",
+      "build_seed": "Crystal 1.21.0 per tools/oracle/oracle-manifest.json; seed is build provenance, not the compatibility runner."
+    },
+    "environment": {
+      "crystal_path": "$PIN/lib:$PIN/src",
+      "compiler": "$PIN/.build/crystal; host crystal was not invoked for the recorded DoD",
+      "sdkroot": "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk",
+      "developer_dir": "/Library/Developer/CommandLineTools",
+      "crystal_cache_dir": "/private/tmp/adamas-v2-lexer-evidence-cache",
+      "ambient_link_flags": "LDFLAGS and CPPFLAGS unset",
+      "non_fatal_output": "Pinned linker emitted a warning that $PIN/lib/crystal was absent; every listed command nevertheless exited 0."
+    },
+    "commands": [
+      {
+        "command": "PIN=/private/tmp/adamas-v2-oracle.420l7W/source; CACHE=/private/tmp/adamas-v2-lexer-evidence-cache; env -u LDFLAGS -u CPPFLAGS SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk DEVELOPER_DIR=/Library/Developer/CommandLineTools CRYSTAL_CACHE_DIR=\"$CACHE\" CRYSTAL_PATH=\"$PIN/lib:$PIN/src\" \"$PIN/.build/crystal\" spec",
+        "exit_code": 0,
+        "observed": "23 examples, 0 failures, 0 errors, 0 pending."
+      },
+      {
+        "command": "PIN=/private/tmp/adamas-v2-oracle.420l7W/source; CACHE=/private/tmp/adamas-v2-lexer-evidence-cache; env -u LDFLAGS -u CPPFLAGS SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk DEVELOPER_DIR=/Library/Developer/CommandLineTools CRYSTAL_CACHE_DIR=\"$CACHE\" CRYSTAL_PATH=\"$PIN/lib:$PIN/src\" \"$PIN/.build/crystal\" tool format --check src/adamas_v2.cr src/adamas_v2/frontend/node_ref.cr src/adamas_v2/frontend/raw_byte_range.cr src/adamas_v2/frontend/lex_item.cr src/adamas_v2/frontend/lexer.cr spec/adamas_v2_spec.cr spec/frontend/lexer_spec.cr tools/candidate/lexer_slice_projection.cr",
+        "exit_code": 0,
+        "observed": "Exact-path formatter check passed with no output."
+      },
+      {
+        "command": "PIN=/private/tmp/adamas-v2-oracle.420l7W/source; CACHE=/private/tmp/adamas-v2-lexer-evidence-cache; env -u LDFLAGS -u CPPFLAGS SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk DEVELOPER_DIR=/Library/Developer/CommandLineTools CRYSTAL_CACHE_DIR=\"$CACHE\" CRYSTAL_PATH=\"$PIN/lib:$PIN/src\" \"$PIN/.build/crystal\" run tools/candidate/lexer_slice_projection.cr -- spec/frontend/fixtures/lexer_slice.json > /private/tmp/adamas-v2-lexer-candidate-final.json",
+        "exit_code": 0,
+        "observed": "Candidate projection emitted all 25 fixture rows; output is 19,870 bytes, SHA-256 0e93ffb2a1ba01baaee571c3a7f1ab4acce5a87f51e82818cc6fc5514a562878."
+      },
+      {
+        "command": "PIN=/private/tmp/adamas-v2-oracle.420l7W/source; CACHE=/private/tmp/adamas-v2-lexer-evidence-cache; env -u LDFLAGS -u CPPFLAGS SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk DEVELOPER_DIR=/Library/Developer/CommandLineTools CRYSTAL_CACHE_DIR=\"$CACHE\" CRYSTAL_PATH=\"$PIN/lib:$PIN/src\" \"$PIN/.build/crystal\" run /private/tmp/adamas-v2-upstream-lexer-probe.cr -- spec/frontend/fixtures/lexer_slice.json > /private/tmp/adamas-v2-lexer-upstream-final.json",
+        "exit_code": 0,
+        "observed": "Direct pinned Crystal::Lexer probe emitted 24 valid-String fixture rows; output is 15,380 bytes, SHA-256 900e4bc6793c595df1ef188356536838c8bf62be50c1b08bdf5aa071a331872c."
+      },
+      {
+        "command": "python3 /private/tmp/adamas-v2-lexer-slice-compare.py spec/frontend/fixtures/lexer_slice.json /private/tmp/adamas-v2-lexer-candidate-final.json /private/tmp/adamas-v2-lexer-upstream-final.json",
+        "exit_code": 0,
+        "observed": "25 candidate rows and 24 upstream rows; 19 exact supported-prefix plus first-unsupported-frontier matches; six documented exclusions. Comparator SHA-256 20bb63d6670f0deffcedde89418767a4fa3378fa6755062ba4c8bab49283c6e9."
+      }
+    ],
+    "fixture_and_differential": {
+      "candidate_fixture_rows": 25,
+      "full_spec_examples": 23,
+      "pinned_probe_rows": 24,
+      "exact_supported_prefix_and_frontier_matches": 19,
+      "matched_ids": [
+        "empty",
+        "space_tab_runs",
+        "repeated_lf",
+        "crlf_between_identifiers",
+        "comment_cr_is_comment_text",
+        "leading_comment_then_unsupported_number",
+        "punctuated_keywords_exact_inventory",
+        "keyword_boundary_lookahead",
+        "unicode_scalar_byte_offsets",
+        "nonletter_above_pinned_cutoff_is_identifier",
+        "number_is_explicit_unsupported_tail",
+        "punctuation_suffix_before_equals_not_consumed",
+        "question_suffix_before_equals_not_consumed",
+        "keyword_name_with_nonconsumed_suffix_is_identifier",
+        "slash_requires_parser_context",
+        "colon_symbol_requires_context",
+        "keyword_inventory",
+        "unicode_titlecase_constant",
+        "underscore_rules"
+      ],
+      "intentional_exclusions": {
+        "embedded_nul_is_not_eof": "Upstream treats NUL as EOF; Adamas preserves the byte and rejects the suffix.",
+        "c1_control_0080_not_identifier_start": "Pinned lexer raises Crystal::SyntaxException.",
+        "c1_control_009f_not_identifier_start": "Pinned lexer raises Crystal::SyntaxException.",
+        "location_pragma_is_not_comment": "Pinned lexer raises Crystal::SyntaxException; Adamas returns UnsupportedContext rather than ordinary comment trivia.",
+        "bare_cr_is_error_and_scanning_advances": "Pinned lexer raises Crystal::SyntaxException; Adamas emits a bounded LexicalError.",
+        "invalid_utf8_valid_prefix_has_no_spans": "Invalid raw bytes are not passed to the String-based upstream adapter; Adamas returns raw coverage and a narrow diagnostic only."
+      },
+      "comparison_rule": "The direct adapter captures Crystal::Lexer reader byte positions and distinguishes Crystal::Keyword values from String values on upstream IDENT tokens. Candidate Keyword maps from upstream IDENT plus Crystal::Keyword; candidate Identifier maps from upstream IDENT plus String. Compare semantic kind, text, and half-open byte range through the candidate's first unsupported/error item; for non-complete rows also require the first upstream Other token to begin at that exact boundary. Complete rows require full token/trivia equality."
+    },
+    "regression_lineage": [
+      {
+        "counterexample": "Malformed prefix C2 41, where 41 is a following valid ASCII byte.",
+        "pre_fix_finding": "A separate adversarial reviewer observed the diagnostic offending range include the following 41 byte instead of ending after C2. The scratch run output was not retained; this is recorded as a reviewer-observed defect, not as a retained command log.",
+        "fix": "The UTF-8 validator now ends the diagnostic range before a non-continuation follower for 2-, 3-, and 4-byte sequences; illegal overlong, surrogate, and out-of-range prefixes and truncation retain the malformed prefix range. Full raw coverage remains the entire revision.",
+        "post_fix_evidence": "The committed spec has nine malformed-prefix cases including C2 followed by ASCII, E2/F0 prefixes interrupted by ASCII, invalid scalar encodings, and truncation; pinned full suite passed 23/0/0. The adversarial reviewer also rechecked C2 C3 A9 and observed only C2 in the offending range."
+      },
+      {
+        "counterexample": "Pinned IDENT tokens can carry either Crystal::Keyword or String values, e.g. as?x and nil?x; def!=bar leaves def as an Identifier.",
+        "pre_fix_finding": "An adversarial probe initially reduced token identity to token.type.to_s, which erases the value subtype and cannot justify Keyword-vs-Identifier comparison.",
+        "fix": "The upstream probe snapshots token.value's runtime class and maps Crystal::Keyword to candidate Keyword and String to Identifier. The handwritten cases retain suffix lookahead and nonconsumed !/?, including as?x, nil?x, foo!=bar, foo?=bar, and def!=bar.",
+        "post_fix_evidence": "The corrected value-aware probe and prefix/frontier comparator match all 19 eligible rows. Probe source SHA-256 is 940d27a5101b74ccd7fcb4a18f53cea56c1f45fd45daf371cacf450b300860b7."
+      },
+      {
+        "counterexample": "Unsupported behavior must not become Complete merely because raw bytes round-trip.",
+        "finding_and_boundary": "Adamas preserves NUL suffix bytes and marks them unsupported although upstream stops at NUL; #<loc:...> is not ordinary comment trivia; bare CR is a lexical error; slash and colon remain context-required; numbers/operators remain unsupported syntax. The pinned lexer cannot provide equivalence for the documented exception rows.",
+        "fixture_correction": "The leading comment fixture was corrected to match the pin: CR before LF is part of comment trivia (# note\\r is [0,7), LF is [7,8)).",
+        "post_fix_evidence": "All 25 fixture rows assert independently authored kinds/statuses/ranges/EOF/coverage/reconstruction; 19 differential rows assert supported-prefix equality and the exact fail-closed frontier."
+      }
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Only the listed lexer implementation, spec, and fixture hashes. Strong counterexamples exercised malformed UTF-8 followers, upstream IDENT value subtypes, comment CR/LF coverage, suffix lookahead, unsupported suffix preservation, and same-revision arena separation.",
+    "review": "A separate adversarial review found and prompted the malformed UTF-8 range fix and subtype-aware oracle mapping. Its summary mentioned 22 fixture rows, but its reviewed fixture SHA matches the current fixture; a fresh pinned run here and root's independent rerun both observed 25 rows, 23 passing examples, and 19 exact differential rows.",
+    "strongest_counterexample": "C2 followed by valid ASCII could cause a diagnostic to claim the valid byte was malformed; the current nine malformed-prefix assertions and reviewer recheck require the offending range to stop at C2 while coveredRawRange still covers the full invalid revision.",
+    "limits": "The reviewer raw log is not retained and shares model-lineage risk; root independently reran pinned specs, formatter, candidate projection, and the 25/19 comparisons. No full-parser or language-compatibility inference follows."
+  },
+  "residual_risk_and_decay": {
+    "not_established": [
+      "Parser-directed slash/regex or wants_symbol transitions; local-binding-sensitive slash behavior.",
+      "Numbers, general operators/punctuation, strings/chars, macros, heredocs, interpolation, location pragma interpretation, parser recovery, AST, resolver, or LSP integration.",
+      "Full Crystal 1.21.1 language or standard-library compatibility.",
+      "General concurrency, performance, target-independent compiler behavior, or compatibility beyond the recorded toolchain."
+    ],
+    "decay_triggers": [
+      "Any change to a listed implementation, spec, adapter, plan, fixture, pin, built oracle binary, or comparison normalization invalidates the corresponding hashes and requires a refresh.",
+      "Admission of any unsupported or context-sensitive construct requires new pin-derived fixtures, candidate assertions, and differential evidence before broadening this claim."
+    ],
+    "refresh_checks": [
+      "Recompute every implementation hash in this packet.",
+      "Run the exact pinned spec and formatter commands above with CRYSTAL_PATH=$PIN/lib:$PIN/src.",
+      "Regenerate candidate and upstream projections from the portable fixture, preserve upstream value subtype, and rerun the prefix/frontier comparator.",
+      "Reconfirm the pinned source archive and built binary identities."
+    ],
+    "trust_scope": {
+      "formality": "Pinned compiler execution, 25 authored fixture assertions, exact-path formatter, and value-subtype-aware upstream prefix/frontier comparison.",
+      "generality": "Bounded to the source/fixture/tool hashes and admitted subset above.",
+      "reliability": "Pinned rerun by this worker plus parent rerun; separate adversarial review found a real defect and its raw output was not retained."
+    }
+  },
+  "packet_validation": {
+    "structural_check": "JSON parse and hash/path consistency are to be checked after writing. No packet validator template/script is present in this checkout.",
+    "limits": "Packet structure and hashes index observed evidence; they do not execute commands or prove compatibility beyond the named scope."
+  }
+}
