@@ -153,6 +153,11 @@
     {"name": "comparison-chain-repeated-relational","source": "1 < 2 < 3","expectation": "oracle"},
     {"name": "comparison-chain-relational-equality","source": "1 < 2 == true","expectation": "oracle"},
     {"name": "parenthesized-equality-comparison-chain","source": "(true == false) == false","expectation": "oracle"},
-    {"name": "rhs-if-assignment-order","source": "x = 7; x - (if true; x = 2; x; else; x; end)","expectation": "oracle"}
+    {"name": "rhs-if-assignment-order","source": "x = 7; x - (if true; x = 2; x; else; x; end)","expectation": "oracle"},
+    {"name": "comparison-chain-four-relational-edges","source": "1 < 2 < 3 < 4 < 5","expectation": "oracle"},
+    {"name": "comparison-chain-rhs-comparison-not-spliced","source": "1 == 2 < 3 == 4","expectation": "oracle"},
+    {"name": "comparison-chain-dead-invalid-tail-syntax","source": "3 < 2 < true","expectation": "oracle"},
+    {"name": "comparison-chain-grouped-middle","source": "false == (1 < 2) == false","expectation": "oracle"},
+    {"name": "comparison-chain-if-middle","source": "x = 0; 0 < (if true; x = x + 1; x; else; x; end) < 3; x","expectation": "oracle"}
   ]
 }

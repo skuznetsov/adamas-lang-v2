@@ -78,6 +78,59 @@ ensure
   FileUtils.rm_rf(output) if output
 end
 
+private def scalar_chain_components(
+  revision : AdamasV2::SourceRevision,
+  operators : Array(String),
+  policies : Array(AdamasV2::CompareMiddlePolicy),
+)
+  arena = AdamasV2::ArenaId.create(revision, "compare-chain-validation")
+  operand_spans = [
+    AdamasV2::SourceSpan.new(revision, 0_i64, 1_i64),
+    AdamasV2::SourceSpan.new(revision, 4_i64, 5_i64),
+    AdamasV2::SourceSpan.new(revision, 8_i64, 9_i64),
+  ]
+  operand_values = [1_i32, 2_i32, 3_i32]
+  operands = [] of AdamasV2::ScalarNode
+  operand_refs = [] of AdamasV2::NodeRef
+  3.times do |index|
+    ref = AdamasV2::NodeRef.new(arena, index.to_i64)
+    operand_refs << ref
+    operands << AdamasV2::ScalarNode.new(
+      ref,
+      AdamasV2::ScalarNodeKind::Int32Literal,
+      operand_spans[index],
+      operand_values[index],
+      nil,
+      nil,
+      [] of AdamasV2::NodeRef
+    )
+  end
+  chain_ref = AdamasV2::NodeRef.new(arena, 3_i64)
+  chain = AdamasV2::ScalarNode.new(
+    chain_ref,
+    AdamasV2::ScalarNodeKind::CompareChain,
+    AdamasV2::SourceSpan.new(revision, 0_i64, 9_i64),
+    nil,
+    nil,
+    nil,
+    operand_refs,
+    nil,
+    operators,
+    policies
+  )
+  root_ref = AdamasV2::NodeRef.new(arena, 4_i64)
+  root = AdamasV2::ScalarNode.new(
+    root_ref,
+    AdamasV2::ScalarNodeKind::Sequence,
+    AdamasV2::SourceSpan.new(revision, 0_i64, 9_i64),
+    nil,
+    nil,
+    nil,
+    [chain_ref]
+  )
+  {arena, root_ref, operands + [chain, root], chain_ref}
+end
+
 describe AdamasV2::NativeSliceCompiler do
   it "compiles a count-up factorial with a loop and returns 120" do
     source = "n = 5; acc = 1; i = 1\nwhile i <= n\n  acc = acc * i\n  i = i + 1\nend\nacc"
@@ -223,7 +276,6 @@ describe AdamasV2::NativeSliceCompiler do
     assert_native_diagnostic("+true", "unary-positive-bool", AdamasV2::NativeDiagnosticCode::InvalidType)
     assert_native_diagnostic("-false", "unary-negative-bool", AdamasV2::NativeDiagnosticCode::InvalidType)
     assert_native_diagnostic("true - false", "bool-subtraction", AdamasV2::NativeDiagnosticCode::InvalidType)
-    assert_native_diagnostic("1 == 2 < 3", "comparison-chain-unsupported", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
     assert_native_diagnostic(
       "1 < 2 == true",
       "relational-right-mixed-equality-unsupported",
@@ -233,19 +285,78 @@ describe AdamasV2::NativeSliceCompiler do
     assert_native_diagnostic("-2147483649", "negative-int32-overflow-literal", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
   end
 
-  it "fails closed on unparenthesized comparison chains but preserves grouping" do
-    {
-      {"bool-equality-chain", "true == false == false"},
-      {"integer-relational-chain", "1 < 2 < 3"},
-      {"mixed-equality-relational-chain", "1 == 2 < 3"},
-      {"mixed-type-comparison-chain", "true == 1 < 2"},
-    }.each do |label, source|
-      assert_native_diagnostic(source, label, AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
-    end
+  it "keeps mixed-type comparison chains fail-closed while preserving grouping" do
+    assert_native_diagnostic("true == 1 < 2", "mixed-type-comparison-chain", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
 
     {"debug", "release"}.each do |mode|
       assert_harness_outcome("(true == false) == false", "grouped-comparison-#{mode}", mode, "VALUE_BOOL true\n")
     end
+  end
+
+  it "evaluates a repeated equality chain left to right" do
+    assert_harness_outcome("true == false == false", "chain-bool-associativity", "debug", "VALUE_BOOL false\n")
+  end
+
+  it "evaluates mixed equality and relational operators as one chain" do
+    assert_harness_outcome("1 == 2 < 3", "chain-mixed-operators", "debug", "VALUE_BOOL false\n")
+  end
+
+  it "keeps a right-side comparison out of the receiver-spine chain" do
+    assert_native_diagnostic(
+      "1 == 2 < 3 == 4",
+      "chain-rhs-comparison-is-invalid-tail",
+      AdamasV2::NativeDiagnosticCode::InvalidType
+    )
+  end
+
+  it "evaluates a multi-edge relational chain" do
+    assert_harness_outcome("1 < 2 < 3 < 4", "chain-three-edges", "debug", "VALUE_BOOL true\n")
+  end
+
+  it "checks the receiver-spine right edge even after a selected comparison" do
+    assert_native_diagnostic(
+      "1 < 2 < true",
+      "chain-selected-invalid-edge",
+      AdamasV2::NativeDiagnosticCode::InvalidType
+    )
+  end
+
+  it "statically checks an invalid edge hidden behind a false comparison" do
+    assert_native_diagnostic(
+      "3 < 2 < true",
+      "chain-unreachable-invalid-edge",
+      AdamasV2::NativeDiagnosticCode::InvalidType
+    )
+  end
+
+  it "keeps a grouped comparison as one middle operand in an outer chain" do
+    assert_harness_outcome("false == (1 < 2) == false", "chain-grouped-middle", "debug", "VALUE_BOOL false\n")
+  end
+
+  it "materializes a complex middle operand once in debug mode" do
+    source = "x = 2\n1 < (if true\n  x = x + 1\n  x\nelse\n  x\nend) < 5\nx"
+    assert_harness_outcome(source, "chain-middle-assignment-once-debug", "debug", "VALUE 3\n")
+  end
+
+  it "skips a later overflowing operand after a false edge" do
+    assert_harness_outcome("3 < 2 < (2147483647 + 1)", "chain-skips-overflow-debug", "debug", "VALUE_BOOL false\n")
+  end
+
+  it "propagates overflow from a later operand after a true edge" do
+    assert_harness_outcome("1 < 2 < (2147483647 + 1)", "chain-reaches-overflow-debug", "debug", "OVERFLOW\n")
+  end
+
+  it "evaluates comparison chains inside loop conditions" do
+    source = "i = 0\nwhile i < 3 < 4\n  i = i + 1\nend\ni"
+    assert_harness_outcome(source, "chain-in-while-condition", "debug", "VALUE 3\n")
+  end
+
+  it "rejects a fresh local introduced only in a conditional chain tail" do
+    assert_native_diagnostic(
+      "true == false == if true\n  fresh = true\n  true\nelse\n  false\nend",
+      "chain-conditional-fresh-local",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+    )
   end
 
   it "reports checked overflow before later or enclosing computations in both modes" do
@@ -522,6 +633,82 @@ describe AdamasV2::NativeSliceCompiler do
       expect_raises(ArgumentError) do
         AdamasV2::ScalarTree.new(revision, arena, root_ref, 0_i32, [bad_node, root_node])
       end
+    end
+  end
+
+  it "validates comparison-chain metadata shape, policy compatibility, and copy isolation" do
+    revision = native_revision("1 < 2 < 3", "comparison-chain-metadata")
+
+    arena, root_ref, nodes, _ = scalar_chain_components(
+      revision,
+      ["<"],
+      [AdamasV2::CompareMiddlePolicy::ReuseNumber]
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::ScalarTree.new(revision, arena, root_ref, 0_i32, nodes)
+    end
+
+    arena, root_ref, nodes, _ = scalar_chain_components(
+      revision,
+      ["<", "<"],
+      [] of AdamasV2::CompareMiddlePolicy
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::ScalarTree.new(revision, arena, root_ref, 0_i32, nodes)
+    end
+
+    arena, root_ref, nodes, _ = scalar_chain_components(
+      revision,
+      ["<", "<"],
+      [AdamasV2::CompareMiddlePolicy::ReadLocalAgain]
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::ScalarTree.new(revision, arena, root_ref, 0_i32, nodes)
+    end
+
+    operators = ["<", "<"]
+    policies = [AdamasV2::CompareMiddlePolicy::ReuseNumber]
+    arena, root_ref, nodes, chain_ref = scalar_chain_components(revision, operators, policies)
+    operators[0] = "=="
+    policies.clear
+    chain = nodes[3]
+    exposed_operators = chain.comparison_operators
+    exposed_policies = chain.comparison_middle_policies
+    exposed_operators[0] = "!="
+    exposed_policies.clear
+    tree = AdamasV2::ScalarTree.new(revision, arena, root_ref, 0_i32, nodes)
+    tree.resolve(chain_ref).comparison_operators.should eq(["<", "<"])
+    tree.resolve(chain_ref).comparison_middle_policies.should eq([AdamasV2::CompareMiddlePolicy::ReuseNumber])
+  end
+
+  it "rejects comparison metadata attached to a non-chain scalar kind" do
+    revision = native_revision("1", "comparison-metadata-on-literal")
+    arena = AdamasV2::ArenaId.create(revision, "comparison-metadata-on-literal")
+    literal_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+    root_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+    literal = AdamasV2::ScalarNode.new(
+      literal_ref,
+      AdamasV2::ScalarNodeKind::Int32Literal,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 1_i64),
+      1_i32,
+      nil,
+      nil,
+      [] of AdamasV2::NodeRef,
+      nil,
+      ["<", "<"],
+      [AdamasV2::CompareMiddlePolicy::ReuseNumber]
+    )
+    root = AdamasV2::ScalarNode.new(
+      root_ref,
+      AdamasV2::ScalarNodeKind::Sequence,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 1_i64),
+      nil,
+      nil,
+      nil,
+      [literal_ref]
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::ScalarTree.new(revision, arena, root_ref, 0_i32, [literal, root])
     end
   end
 

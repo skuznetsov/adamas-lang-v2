@@ -230,15 +230,30 @@ module AdamasV2
         end
       end
       @tree.nodes.each do |node|
-        next unless node.kind.if?
+        if node.kind.if?
+          case @tree.value_type(node.ref)
+          when .int32?
+            @lines << "  %ifout#{node.ref.index} = alloca i32, align 4"
+          when .bool?
+            @lines << "  %ifout#{node.ref.index} = alloca i1, align 1"
+          else
+            raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "If result has no supported storage type")
+          end
+        elsif node.kind.compare_chain?
+          @lines << "  %chainout#{node.ref.index} = alloca i1, align 1"
+          node.comparison_middle_policies.each_with_index do |policy, middle_index|
+            next unless policy.materialize_once?
 
-        case @tree.value_type(node.ref)
-        when .int32?
-          @lines << "  %ifout#{node.ref.index} = alloca i32, align 4"
-        when .bool?
-          @lines << "  %ifout#{node.ref.index} = alloca i1, align 1"
-        else
-          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "If result has no supported storage type")
+            ref = node.children[middle_index + 1]
+            case @tree.value_type(ref)
+            when .int32?
+              @lines << "  %chainmid#{node.ref.index}_#{middle_index} = alloca i32, align 4"
+            when .bool?
+              @lines << "  %chainmid#{node.ref.index}_#{middle_index} = alloca i1, align 1"
+            else
+              raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "comparison middle value has no supported storage type")
+            end
+          end
         end
       end
       @lines << "  store i1 false, ptr %has_value, align 1"
@@ -319,6 +334,8 @@ module AdamasV2
         emit_checked_arithmetic("ssub", "0", operand)
       when .compare?
         emit_comparison(node)
+      when .compare_chain?
+        emit_compare_chain(node)
       when .if?
         emit_if(node)
       when .while?
@@ -333,7 +350,11 @@ module AdamasV2
       left = emit_value(left_ref).not_nil!
       right = emit_value(right_ref).not_nil!
       left_type = @tree.value_type(left_ref)
-      predicate = case node.name
+      emit_comparison_values(node.name.not_nil!, left_type, left, right)
+    end
+
+    private def emit_comparison_values(operator : String, left_type : ScalarValueType, left : String, right : String) : String
+      predicate = case operator
                   when "<"  then "slt"
                   when "<=" then "sle"
                   when ">"  then "sgt"
@@ -347,6 +368,87 @@ module AdamasV2
       result = temp
       @lines << "  #{result} = icmp #{predicate} #{llvm_type} #{left}, #{right}"
       result
+    end
+
+    private def emit_compare_chain(node : ScalarNode) : String
+      operands = node.children
+      operators = node.comparison_operators
+      policies = node.comparison_middle_policies
+      chain_id = @next_label
+      @next_label += 1
+      false_label = "chain.false.#{chain_id}"
+      merge_label = "chain.merge.#{chain_id}"
+      first_value = emit_value(operands.first).not_nil!
+
+      operators.each_with_index do |operator, edge_index|
+        left_ref = operands[edge_index]
+        left = if edge_index == 0
+                 first_value
+               else
+                 emit_compare_middle_value(node, left_ref, policies[edge_index - 1], edge_index - 1)
+               end
+        right_ref = operands[edge_index + 1]
+        right = emit_value(right_ref).not_nil!
+        if edge_index < policies.size && policies[edge_index].materialize_once?
+          emit_store_compare_middle(node, edge_index, right_ref, right)
+        end
+        comparison = emit_comparison_values(operator, @tree.value_type(left_ref), left, right)
+
+        if edge_index + 1 < operators.size
+          next_label = "chain.next.#{chain_id}.#{edge_index}"
+          @lines << "  br i1 #{comparison}, label %#{next_label}, label %#{false_label}"
+          emit_label(next_label)
+        else
+          @lines << "  store i1 #{comparison}, ptr %chainout#{node.ref.index}, align 1"
+          @lines << "  br label %#{merge_label}"
+        end
+      end
+
+      emit_label(false_label)
+      @lines << "  store i1 false, ptr %chainout#{node.ref.index}, align 1"
+      @lines << "  br label %#{merge_label}"
+      emit_label(merge_label)
+      result = temp
+      @lines << "  #{result} = load i1, ptr %chainout#{node.ref.index}, align 1"
+      result
+    end
+
+    private def emit_compare_middle_value(
+      node : ScalarNode,
+      ref : NodeRef,
+      policy : CompareMiddlePolicy,
+      middle_index : Int32,
+    ) : String
+      case policy
+      when .reuse_number?
+        emit_value(ref).not_nil!
+      when .read_local_again?
+        emit_value(ref).not_nil!
+      when .materialize_once?
+        temporary = temp
+        case @tree.value_type(ref)
+        when .int32?
+          @lines << "  #{temporary} = load i32, ptr %chainmid#{node.ref.index}_#{middle_index}, align 4"
+        when .bool?
+          @lines << "  #{temporary} = load i1, ptr %chainmid#{node.ref.index}_#{middle_index}, align 1"
+        else
+          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "comparison middle value has no supported storage type")
+        end
+        temporary
+      else
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "unknown comparison middle policy")
+      end
+    end
+
+    private def emit_store_compare_middle(node : ScalarNode, middle_index : Int32, ref : NodeRef, value : String) : Nil
+      case @tree.value_type(ref)
+      when .int32?
+        @lines << "  store i32 #{value}, ptr %chainmid#{node.ref.index}_#{middle_index}, align 4"
+      when .bool?
+        @lines << "  store i1 #{value}, ptr %chainmid#{node.ref.index}_#{middle_index}, align 1"
+      else
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "comparison middle value has no supported storage type")
+      end
     end
 
     private def emit_checked_arithmetic(intrinsic : String, left : String, right : String) : String

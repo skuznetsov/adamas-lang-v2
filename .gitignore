@@ -13,6 +13,8 @@
 !/docs/PARSER_SLICE_PLAN.md
 !/docs/NATIVE_SLICE_PLAN.md
 !/docs/SCALAR_CONTROL_PLAN.md
+!/docs/COMPARISON_NORMALIZATION_SDD.md
+!/docs/COMPARISON_NORMALIZATION_PLAN.md
 /.cache/oracle/
 /lib/
 /bin/

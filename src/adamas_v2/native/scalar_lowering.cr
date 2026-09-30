@@ -191,39 +191,105 @@ module AdamasV2
       end
 
       if name.in?("<", "<=", ">", ">=", "==", "!=")
-        syntax_children = syntax_node.children
-        unless syntax_children.size == 2
-          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "comparison operators require two operands", syntax_node.span)
+        operand_syntax_refs = [] of NodeRef
+        operators = [] of String
+        flatten_comparison_receiver_spine(syntax_tree, syntax_node.ref, operand_syntax_refs, operators)
+        unless operators.size == operand_syntax_refs.size - 1 && !operators.empty?
+          fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "comparison receiver spine is malformed", syntax_node.span)
         end
 
-        # Crystal normalizes an unparenthesized comparison chain into a lazy
-        # conjunction. Complex middle expressions are materialized once, while
-        # a plain variable is read again for the next comparison. Until that
-        # behavior has a typed representation here, reject the chain before
-        # lowering either side; ExpressionsParen deliberately breaks the
-        # direct Call-child shape and preserves ordinary grouped semantics.
-        left_syntax = syntax_tree.resolve(syntax_children.first)
-        if left_syntax.kind.call? && (left_name = left_syntax.name) && left_name.in?("<", "<=", ">", ">=", "==", "!=")
-          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "comparison chains are outside the scalar slice", syntax_node.span)
-        end
-
-        children = syntax_children.map { |child| lower_node(syntax_tree, child) }
-        left_type = type_of(children.first)
-        right_type = type_of(children.last)
-        if name.in?("<", "<=", ">", ">=")
-          unless left_type.int32? && right_type.int32?
-            fail_lowering(NativeDiagnosticCode::InvalidType, "ordered comparisons require Int32 operands", syntax_node.span)
+        children = [] of NodeRef
+        operand_syntax_refs.each_with_index do |child, index|
+          if index >= 2
+            @control_depth += 1
+            begin
+              children << lower_node(syntax_tree, child)
+            ensure
+              @control_depth -= 1
+            end
+          else
+            children << lower_node(syntax_tree, child)
           end
-        elsif left_type != right_type || !(left_type.int32? || left_type.bool?)
-          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "equality operands must have the same supported type", syntax_node.span)
         end
-        return append(ScalarNodeKind::Compare, syntax_node.span, nil, nil, name, children)
+        validate_comparison_edges!(operators, children, syntax_node.span)
+        if operators.size == 1
+          return append(ScalarNodeKind::Compare, syntax_node.span, nil, nil, operators.first, children)
+        end
+
+        policies = [] of CompareMiddlePolicy
+        index = 1
+        while index < operand_syntax_refs.size - 1
+          syntax_operand = syntax_tree.resolve(operand_syntax_refs[index])
+          policy = case syntax_operand.kind
+                   when .number_literal?
+                     CompareMiddlePolicy::ReuseNumber
+                   when .var?
+                     CompareMiddlePolicy::ReadLocalAgain
+                   else
+                     CompareMiddlePolicy::MaterializeOnce
+                   end
+          policies << policy
+          index += 1
+        end
+        return append(
+          ScalarNodeKind::CompareChain,
+          syntax_node.span,
+          nil,
+          nil,
+          nil,
+          children,
+          comparison_operators: operators,
+          comparison_middle_policies: policies
+        )
       end
 
       if syntax_node.children.empty?
         fail_lowering(NativeDiagnosticCode::UnresolvedImplicitCall, "unresolved zero-argument call #{name}", syntax_node.span)
       end
       fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "call form is outside the scalar slice", syntax_node.span)
+    end
+
+    private def flatten_comparison_receiver_spine(
+      syntax_tree : SyntaxTree,
+      ref : NodeRef,
+      operands : Array(NodeRef),
+      operators : Array(String),
+    ) : Nil
+      node = syntax_tree.resolve(ref)
+      name = node.name
+      unless node.kind.call? && name && name.in?("<", "<=", ">", ">=", "==", "!=")
+        operands << ref
+        return
+      end
+
+      children = node.children
+      unless children.size == 2
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "comparison operators require two operands", node.span)
+      end
+      left = syntax_tree.resolve(children.first)
+      if left.kind.call? && (left_name = left.name) && left_name.in?("<", "<=", ">", ">=", "==", "!=")
+        flatten_comparison_receiver_spine(syntax_tree, children.first, operands, operators)
+      else
+        operands << children.first
+      end
+      operators << name
+      # The rewrite follows only the receiver side. A comparison on this side
+      # remains one operand, matching the pinned normalizer's RHS behavior.
+      operands << children.last
+    end
+
+    private def validate_comparison_edges!(operators : Array(String), children : Array(NodeRef), span : SourceSpan) : Nil
+      operators.each_with_index do |operator, index|
+        left_type = type_of(children[index])
+        right_type = type_of(children[index + 1])
+        if operator.in?("<", "<=", ">", ">=")
+          unless left_type.int32? && right_type.int32?
+            fail_lowering(NativeDiagnosticCode::InvalidType, "ordered comparisons require Int32 operands", span)
+          end
+        elsif left_type != right_type || !(left_type.int32? || left_type.bool?)
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "equality operands must have the same supported type", span)
+        end
+      end
     end
 
     private def lower_if(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
@@ -278,10 +344,13 @@ module AdamasV2
       name : String?,
       children : Array(NodeRef),
       bool_value : Bool? = nil,
+      comparison_operators : Array(String)? = nil,
+      comparison_middle_policies : Array(CompareMiddlePolicy)? = nil,
     ) : NodeRef
       span.validate_for!(@revision)
       ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
-      @nodes << ScalarNode.new(ref, kind, span, value, local_slot, name, children, bool_value)
+      @nodes << ScalarNode.new(ref, kind, span, value, local_slot, name, children, bool_value,
+        comparison_operators, comparison_middle_policies)
       node_type = case kind
                   when .sequence?
                     children.empty? ? ScalarValueType::NoValue : type_of(children.last)
@@ -289,7 +358,7 @@ module AdamasV2
                     type_of(children.first)
                   when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .positive?, .negate_checked?
                     ScalarValueType::Int32
-                  when .bool?, .compare?
+                  when .bool?, .compare?, .compare_chain?
                     ScalarValueType::Bool
                   when .local_read?
                     @local_types[local_slot.not_nil!]

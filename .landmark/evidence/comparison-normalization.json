@@ -1,0 +1,364 @@
+{
+  "claim": {
+    "bounded_semantics_under_test": [
+      "Receiver-spine normalization with short-circuiting, ordered operand effects, and static checking of every edge.",
+      "Complex middle expressions evaluate once; plain Var middle operands follow the pinned reread policy in the supported primitive implementation.",
+      "Grouped comparisons remain opaque operands; unsupported type combinations and fresh conditional bindings fail closed.",
+      "Checked overflow is skipped after a false edge and observed after a true prefix."
+    ],
+    "current_admission": "Admitted only for receiver-spine primitive Int32/Bool comparison chains on the manifested aarch64-apple-darwin25.6.0 native profile. The three guarded chain outcomes are admitted; the fourth mixed Bool/Int32 chain remains Unsupported.",
+    "level": "VERIFIED",
+    "not_claimed": [
+      "Full Crystal language or standard-library compatibility.",
+      "User-defined overloaded comparison behavior in Adamas; the overloaded-mutation Var rule and non-Bool overloaded chain result remain pin-only constraints.",
+      "Functions, general method dispatch, InstanceVar support, ===, mixed-type candidate comparisons, Bool ordering, general exceptions, or arbitrary LLVM correctness.",
+      "S1, S2, S3, self-hosting, or bootstrap fixed-point correctness.",
+      "Another target, public/general ABI, or complete operating-system/dynamic-library closure."
+    ],
+    "scope": "Primitive Int32/Bool comparison-chain normalization in the bounded Adamas native slice, checked against Crystal 1.21.1 on the manifested aarch64-apple-darwin25.6.0 profile and the exact 42-input frozen snapshot. Verification does not extend to later working-tree changes or another target.",
+    "behavior": [
+      "Normalize only the pinned nested-comparison receiver spine; preserve parser AST and grouping.",
+      "Statically validate every operand and adjacent edge before publication, including unreachable tails.",
+      "Evaluate comparisons left-to-right and short-circuit after a false edge.",
+      "Materialize supported complex middle expressions once; reread plain Var middles at each adjacent edge.",
+      "Keep checked overflow on the conditional runtime path: skip after a false prefix, observe after a true prefix.",
+      "Admit only primitive Int32/Bool comparison edges supported by this scalar slice; mixed Bool/Int32 remains Unsupported."
+    ],
+    "source_manifest_sha256": "7ed8a17fb34bcf292f464f1a59339a6a0bab5b255c4280a0f933fd40e4f3b3e9",
+    "source_manifest_file_count": 42
+  },
+  "documentation_delta": {
+    "status": "APPLIED_DOCUMENTATION_ONLY_AFTER_ROOT_CHECKS",
+    "observed": "The bounded comparison-chain admission is VERIFIED on the declared profile. Status/navigation edits and packet finalization are applied. Root checks passed; no conditional admission remains pending.",
+    "admitted_scope": "Primitive Int32/Bool receiver-spine comparison chains on aarch64-apple-darwin25.6.0. Three guarded outcomes are admitted; the mixed Bool/Int32 chain remains Unsupported.",
+    "documentation_files": [
+      "docs/COMPARISON_NORMALIZATION_PLAN.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/SCALAR_CONTROL_PLAN.md",
+      "docs/BOOTSTRAP_SDD.md",
+      "LANDMARKS.md",
+      "docs/COMPARISON_NORMALIZATION_SDD.md"
+    ],
+    "evidence_packet": ".landmark/evidence/comparison-normalization.json",
+    "source_snapshot": "Checks remain bound to the original 42-input manifest; documentation-only hashes are listed in source_state.documentation_only_admission_lineage."
+  },
+  "native_profile": {
+    "compiler_cli": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/native-cli",
+    "compiler_cli_sha256": "4e3095d1db126ed24cbaf58190b50d3f4e32cd8d37d15f7e2d069bff6ec60032",
+    "constraint": "One manifested profile only; not a general target or OS-closure claim.",
+    "manifest": "tools/native/toolchain-manifest.json",
+    "manifest_sha256": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a",
+    "target": "aarch64-apple-darwin25.6.0"
+  },
+  "observed_checks": [
+    {
+      "command_description": "Full repository spec run under the canonical Crystal 1.21.1 toolchain; retained invocation output is full-spec.log.",
+      "executor": "root",
+      "exit_code": 0,
+      "log": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/full-spec.log",
+      "log_sha256": "5c9e008adb274e4d07f6c5e49634747eeba4389083d737f179d8ad81223d8501",
+      "name": "repository full Crystal spec suite",
+      "note": "The log contains a non-fatal ld64.lld missing -L directory warning before the passing spec summary.",
+      "observed": "87 examples, 0 failures, 0 errors, 0 pending."
+    },
+    {
+      "command_description": "Crystal formatter --check over the exact 14 changed Crystal paths from the scalar-control plan.",
+      "executor": "root",
+      "exit_code": 0,
+      "log": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/format.log",
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "name": "exact changed-path formatter check",
+      "observed": "Passed; no formatter output."
+    },
+    {
+      "command": "python3 tools/candidate/compare_parser_slice.py --fixture spec/frontend/fixtures/parser_slice.json --candidate tools/candidate/parser_slice_projection.cr --crystal <canonical Crystal 1.21.1 binary>",
+      "executor": "root",
+      "exit_code": 0,
+      "log": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/parser-differential.log",
+      "log_sha256": "00b3aaefa63100b20d73d667fcd99f194b41b633f63081851fbb657ea674d71a",
+      "name": "pinned parser differential",
+      "observed": "158 rows, 158 pinned parse checks, 117 AST comparisons."
+    },
+    {
+      "artifact": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/native-cli",
+      "artifact_sha256": "4e3095d1db126ed24cbaf58190b50d3f4e32cd8d37d15f7e2d069bff6ec60032",
+      "build_log": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/build-cli.log",
+      "build_log_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+      "command_description": "Fresh CLI build on the frozen 42-input snapshot.",
+      "executor": "root",
+      "exit_code": 0,
+      "name": "fresh native CLI artifact",
+      "note": "The build log includes the same non-fatal ld64.lld missing -L directory warning."
+    },
+    {
+      "name": "96-row native debug/release differential",
+      "executor": "root",
+      "exit_code": 0,
+      "log": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/native-differential.log",
+      "log_sha256": "47a894d7fe37e799175de887c607c06d48a2abad395c45c9b8a535795760fb38",
+      "observed": "96 fixtures passed in debug and release; 192 candidate mode checks, 314 candidate builds, 192 pinned product checks, and 144 harness checks. Existing-destination and Crystal PATH poison guards passed.",
+      "command": "python3 tools/candidate/compare_native_slice.py --candidate /private/tmp/adamas-v2-root-chain-checks.TCLct9/native-cli --crystal /Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal --fixtures spec/native/fixtures/native_slice.json --target aarch64-apple-darwin25.6.0 --llvm-tool-dir /opt/homebrew/opt/llvm/bin --modes debug,release --manifest tools/native/toolchain-manifest.json"
+    },
+    {
+      "name": "scratch independent comparison-chain adversary",
+      "executor": "root",
+      "exit_code": 0,
+      "log": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/chain-adversary.log",
+      "log_sha256": "2f3ba08470b8b3fe030a09b8f3e71ff109253f13c9392a77f3e089bbc72092c4",
+      "driver": "/private/tmp/adamas-v2-chain-adversary/verify_chain_adversary.py",
+      "driver_sha256": "f37822e6ef736b9a548f92f2007ebd481e5dd4733a044b0cb23d9ed19f2dbc4d",
+      "command": "python3 /private/tmp/adamas-v2-chain-adversary/verify_chain_adversary.py --candidate /private/tmp/adamas-v2-root-chain-checks.TCLct9/native-cli --crystal /Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal --run-dir /private/tmp/adamas-v2-chain-adversary/root-run-20260930-1938",
+      "observed": "12 sources, 24 mode checks, deep-chain budget boundary, diagnostic/no-artifact paths, existing-destination and PATH poison guards, and repeated release artifact identity; five repeated artifact hashes were identical."
+    },
+    {
+      "name": "pin-only overloaded non-Bool comparison-chain constraint",
+      "executor": "root",
+      "exit_code": 0,
+      "source": "/private/tmp/adamas-comparison-draft/nonbool_chain_probe.cr",
+      "source_sha256": "e8015b3f0939a42a844351a836a4d437b4b424ce8d6fbd95cef1d61f92358f9e",
+      "log": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/pin-nonbool.log",
+      "log_sha256": "250b926d72f52493dd3a56658624faa08ba6144d985e1e97293fefbac8637161",
+      "observed": "Pinned Crystal printed 7 for the overloaded chain; this remains outside the candidate admission."
+    }
+  ],
+  "oracle": {
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "compiler_path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+    "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+    "oracle_manifest_sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+    "project": "crystal-lang/crystal",
+    "version": "1.21.1"
+  },
+  "packet_type": "bounded_frontier_evidence",
+  "pending_checks": [],
+  "preservation": {
+    "full_crystal_or_s1_s3_claim": false,
+    "historical_packets_modified": false,
+    "source_code_fixture_comparator_helper_or_ignore_modified_by_packet_author": false,
+    "documentation_modified_by_packet_author": true,
+    "comparison_snapshot_preserved": true
+  },
+  "red_first": {
+    "log": "/private/tmp/adamas-comparison-red-accepted.4_vntr_5/red.log",
+    "log_sha256": "da629108055c9a9801d1faf462354b3e07901dc63b4ef171d549cbf5ce19c591",
+    "meaning": "The baseline comparison-chain guard prevented the proposed cases from reaching native execution. This is historical RED evidence for this increment only.",
+    "observed": "32 examples, 3 behavioral expectation failures, 8 errors. The errors were test attempts to compile cases guarded as Unsupported; this was a behavioral RED, not a missing-API compile failure.",
+    "source": "/private/tmp/adamas-comparison-red-accepted.4_vntr_5/native_slice_spec.red.cr",
+    "source_sha256": "d98dfc0cbc461c46ad4988d4f1ff877e46bb255e47456b5f1088bca8a9da8fcb"
+  },
+  "schema_version": 1,
+  "source_state": {
+    "base_revision": "dd9d4a5c227b806c045446b1cb6f9774f914afaf",
+    "observed_at": "2026-09-30",
+    "repository_state_note": "The native/parser checks apply to the exact frozen 42-input comparison snapshot based on dd9d4a5c227b806c045446b1cb6f9774f914afaf. Later documentation admission edits and separately authorized function work are outside that snapshot; this packet is not a clean-tree claim. Root reports that the staged comparison executable inputs retain the frozen hashes.",
+    "snapshot_manifest": {
+      "decay_trigger": "Any changed byte in any listed path invalidates association of later runs with this snapshot.",
+      "file_count": 42,
+      "files": {
+        ".gitignore": "d4588e3edcf2293a11a9892447ac7b61e206e23fafe9fcadbe1ca2daf454ff7a",
+        "LANDMARKS.md": "94c85af2efb8f50014389788b7204cc922720edd79cd9743cef0a007480aee9c",
+        "docs/COMPARISON_NORMALIZATION_PLAN.md": "728c6186277d7c98676607b80336e88d7568ca0600e95c5f2a2c74564bb7258b",
+        "docs/COMPARISON_NORMALIZATION_SDD.md": "37af20da66b333780270005686b7bce5e3838320e488acefd45479e7847db700",
+        "docs/FRONTIER_SDD.md": "28562a8d25cefe3a99a8efc35c575f9e3dae415e8c378a89b43a4ce7c68b65a9",
+        "docs/SCALAR_CONTROL_PLAN.md": "015609137979683ef8dfdc8f7c5a5ab77be4def1889c288e1c33f76c4084d073",
+        "scripts/prepare_oracle.py": "47d440ad6cffb444d3c7b4a374f8fd0b556b1df14759101b79fe91aeab896810",
+        "spec/adamas_v2_spec.cr": "05f41ea8a18b51fecfc77a5f62a0f26b1d20a2e85a0115b46cdac00a93708c64",
+        "spec/frontend/fixtures/lexer_slice.json": "f0cbd3071428aceedb72eb43adbb813053dd2723548965a2074a57690a15bca0",
+        "spec/frontend/fixtures/parser_slice.json": "eb1c9288ea9c8161b086e9aff84b92307205eb37355a366aa340ee2fd68a9124",
+        "spec/frontend/lexer_spec.cr": "8d47b1d084ad025b7cfacff2410bdd91aeb3b1ccfdc8b085533f2c4fdb6a5d61",
+        "spec/frontend/parser_slice_spec.cr": "087d744de89751667b77e63b1371127df27db6b4ab78c547ac81d21d96f273bb",
+        "spec/native/fixtures/native_slice.json": "70daab7481f1fe1229c315d75c93ba16eb9c06f82c4920d39b1cd078f8c81a99",
+        "spec/native/native_slice_spec.cr": "6e9c6ced51b2ea48be8565a40dcc73e19eac547aeefc0b1776f8c569e737773b",
+        "spec/oracle/check_oracle.py": "2231a2b3ebd82b6d38fb1dde257c2d8047b406a3625db93b31f57b05fcc4cde3",
+        "spec/oracle/expected/lexer.jsonl": "7083538eaa6f65fdb1891a866d3970e684f117880beb8ebeedd4cbf6b9bba8ce",
+        "spec/oracle/expected/parser.jsonl": "0ecda124310b04aeb03497c5941e1f9f4191fa332190d4d1355da5ccd6c535f5",
+        "spec/oracle/fixtures/lexer.jsonl": "5b7a3f536bfe8b1f32889f3201589b8d4dcce78a155e14772d34036002e14646",
+        "spec/oracle/fixtures/parser.jsonl": "7a19d69d994134a148034083ef68e6c98345fcd7731e885cbe4fbd51ae312b9c",
+        "spec/spec_helper.cr": "5ff38cdb3158b448b950e10585155660ec30c7bc65904f5070adf15e64f21f23",
+        "src/adamas_v2.cr": "bfc8f741e29ff5bd7cba8fb528b3e695d8ae85dae422cea9e02c97f471da7ce4",
+        "src/adamas_v2/frontend/lex_item.cr": "34913856848103343e18cd69059cbf0328b4cdedfaefdf07805ff8865b8d18fb",
+        "src/adamas_v2/frontend/lexer.cr": "1976cc304d2a9195b7eebe8be1759b19e9f557d95756e2ba73396e273bd75378",
+        "src/adamas_v2/frontend/node_ref.cr": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
+        "src/adamas_v2/frontend/parser.cr": "193397b0850770991190ec2ea5610e61211ce4ba0e08a2ac2a1f418276703290",
+        "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
+        "src/adamas_v2/frontend/source_revision.cr": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+        "src/adamas_v2/frontend/source_span.cr": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
+        "src/adamas_v2/frontend/syntax_node.cr": "b1eb09254af6940e2b6aaf234cb0700ef4a6c56b95be8bd4c7f7f5767a459e95",
+        "src/adamas_v2/native/llvm_scalar_backend.cr": "9ccbd984746fd02d7c82a7f9b760aa4aec853cc8c33cf5a902d7628eb92f449b",
+        "src/adamas_v2/native/native_slice.cr": "b52ec12291227ea8c20b3bec8cbba5b6ad27bfdc982d4f4a055560eb75922a71",
+        "src/adamas_v2/native/scalar_ir.cr": "e286b03d91443e964a2705af41d89ebd017677beed6229be336deb4f2040c7f9",
+        "src/adamas_v2/native/scalar_lowering.cr": "5e87401e7ed1b14e6efda5a88d8b0c39b5c3562984bf1b980869a571baa61bcc",
+        "tools/candidate/compare_native_slice.py": "288b8e93f7d842b59c47e72a1d0414c26a60fff5608fd6c3e1dffe22ebc62a21",
+        "tools/candidate/compare_parser_slice.py": "6714698e2c4ddf1b6ad502c5c5cf9c48d931cbe2f07d4f370b3087b1945daa3a",
+        "tools/candidate/lexer_slice_projection.cr": "359389e9858836d0a24f1aaaafb041f472e3826fd5ac282032a6ee1c00bdb9db",
+        "tools/candidate/native_slice_cli.cr": "a5ddaf637a6f648d6824c9164e1b8542b315781a0cbf6e695edef888dc617001",
+        "tools/candidate/parser_slice_projection.cr": "77a6d70d2769310a1938c20252b58a67d87c340ad12a4baccbe30ee398307b3e",
+        "tools/native/toolchain-manifest.json": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a",
+        "tools/oracle/lexer.cr": "ed1fe1a33c7046f59e7ddbd068d35b2c7ec1eb03e6664144b6b8806afc227987",
+        "tools/oracle/oracle-manifest.json": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+        "tools/oracle/parser.cr": "a4513af40eaa1181537acd917a52e0d68bc0e9d84995ea115941ff244f20f8a0"
+      },
+      "match_method": "Read-only SHA256 comparison of all manifest entries against the current checkout.",
+      "path": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/inputs-frozen.json",
+      "refresh": "Capture a new content-hash manifest before rerunning comparisons.",
+      "sha256": "7ed8a17fb34bcf292f464f1a59339a6a0bab5b255c4280a0f933fd40e4f3b3e9",
+      "verified_match_at_original_snapshot_validation": true,
+      "verified_current_match_at_packet_preparation": false,
+      "current_state_note": "The manifest itself and its 42 frozen hashes are preserved. Current worktree/index equality is not asserted here; use the frozen source hashes for the verification scope."
+    },
+    "documentation_only_admission_lineage": {
+      "classification": "Documentation and navigation updates only; no source, fixture, comparator, helper, toolchain manifest, ignore rule, or historical packet was changed by this admission edit.",
+      "source_snapshot_manifest_sha256": "7ed8a17fb34bcf292f464f1a59339a6a0bab5b255c4280a0f933fd40e4f3b3e9",
+      "files": [
+        {
+          "path": "docs/COMPARISON_NORMALIZATION_PLAN.md",
+          "old_sha256": "728c6186277d7c98676607b80336e88d7568ca0600e95c5f2a2c74564bb7258b",
+          "old_hash_basis": "frozen 42-input manifest",
+          "new_sha256": "b455b020941510d1e75b4a44ce7186719972adf94d9021e1b494299a8446675c",
+          "classification": "documentation-only; verification remains bound to the frozen executable/input snapshot"
+        },
+        {
+          "path": "docs/FRONTIER_SDD.md",
+          "old_sha256": "28562a8d25cefe3a99a8efc35c575f9e3dae415e8c378a89b43a4ce7c68b65a9",
+          "old_hash_basis": "frozen 42-input manifest",
+          "new_sha256": "878ab5b0a26966fceb89a24ce4fcd76ce5a713c6d2d299c1a0182bc29e4ffe32",
+          "classification": "documentation-only; verification remains bound to the frozen executable/input snapshot"
+        },
+        {
+          "path": "docs/SCALAR_CONTROL_PLAN.md",
+          "old_sha256": "015609137979683ef8dfdc8f7c5a5ab77be4def1889c288e1c33f76c4084d073",
+          "old_hash_basis": "frozen 42-input manifest",
+          "new_sha256": "bd7f6c1fcc2f52bf8c09605cee760e5842ede51c704fe30d2b8daa4a7d3f1528",
+          "classification": "documentation-only; verification remains bound to the frozen executable/input snapshot"
+        },
+        {
+          "path": "docs/BOOTSTRAP_SDD.md",
+          "old_sha256": "096756bfd09fdb1e7cb17e2e3e59613b6155031cc55cfd2ccc785057bcf25190",
+          "old_hash_basis": "prior task worktree reconstructed from HEAD plus the preexisting comparison-slice note",
+          "new_sha256": "abbe3079539e583521eef84cbd46c11034b1a2d03826f2139166935c49428f9c",
+          "classification": "documentation-only; verification remains bound to the frozen executable/input snapshot"
+        },
+        {
+          "path": "LANDMARKS.md",
+          "old_sha256": "94c85af2efb8f50014389788b7204cc922720edd79cd9743cef0a007480aee9c",
+          "old_hash_basis": "frozen 42-input manifest",
+          "new_sha256": "4b80dc88bb1ce51a735f4938e8c39dbcab5070ca00fc0916db684946535eff50",
+          "classification": "documentation-only; verification remains bound to the frozen executable/input snapshot"
+        },
+        {
+          "path": "docs/COMPARISON_NORMALIZATION_SDD.md",
+          "old_sha256": "37af20da66b333780270005686b7bce5e3838320e488acefd45479e7847db700",
+          "old_hash_basis": "frozen 42-input manifest",
+          "new_sha256": "f9068bb2cb52a2c70b06b6df277836e54511cd6882bf6543e8c0afcc744ae567",
+          "classification": "documentation-only; verification remains bound to the frozen executable/input snapshot"
+        }
+      ]
+    }
+  },
+  "title": "Adamas v2 primitive comparison-chain normalization increment 3",
+  "verification": {
+    "observed_at": "2026-09-30",
+    "verdict": "ROBUST",
+    "verdict_executor": "root",
+    "verdict_scope": "Bounded primitive comparison-chain increment on the exact 42-input snapshot and manifested aarch64-apple-darwin25.6.0 profile.",
+    "review_independence": "The root review is same-lineage and correlated; it is not counted as independent model confirmation.",
+    "environment": {
+      "host": "macOS arm64",
+      "target": "aarch64-apple-darwin25.6.0",
+      "oracle": "Crystal 1.21.1 built from the pinned source commit; binary SHA-256 5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88.",
+      "command_environment": [
+        "env -u LDFLAGS -u CPPFLAGS",
+        "SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk",
+        "DEVELOPER_DIR=/Library/Developer/CommandLineTools",
+        "CRYSTAL_PATH=<canonical Crystal source>/lib:<canonical Crystal source>/src",
+        "CRYSTAL_CACHE_DIR=/private/tmp/adamas-v2-root-chain-checks.TCLct9/crystal-cache"
+      ],
+      "cache_note": "The native comparator used its own private caches."
+    },
+    "snapshot": {
+      "base_revision": "dd9d4a5c227b806c045446b1cb6f9774f914afaf",
+      "manifest": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/inputs-frozen.json",
+      "manifest_sha256": "7ed8a17fb34bcf292f464f1a59339a6a0bab5b255c4280a0f933fd40e4f3b3e9",
+      "file_count": 42,
+      "scope_note": "Comparisons and repository checks refer to those frozen bytes. Later docs and in-progress function work do not widen or replace this source identity."
+    },
+    "commands": [
+      {
+        "name": "full repository Crystal specs",
+        "argv": [
+          "crystal",
+          "spec",
+          "spec"
+        ],
+        "exit_code": 0,
+        "log": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/full-spec.log",
+        "log_sha256": "5c9e008adb274e4d07f6c5e49634747eeba4389083d737f179d8ad81223d8501",
+        "observed": "87 examples, 0 failures, 0 errors, 0 pending; non-fatal ld64.lld missing -L directory warning."
+      },
+      {
+        "name": "exact-path Crystal formatter check",
+        "argv_scope": "crystal format --check over the exact 14 changed Crystal paths recorded by the scalar-control plan",
+        "exit_code": 0,
+        "log": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/format.log",
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "observed": "Passed with no formatter output."
+      },
+      {
+        "name": "fresh native CLI build",
+        "argv": [
+          "crystal",
+          "build",
+          "tools/candidate/native_slice_cli.cr",
+          "-o",
+          "/private/tmp/adamas-v2-root-chain-checks.TCLct9/native-cli"
+        ],
+        "exit_code": 0,
+        "log": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/build-cli.log",
+        "log_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+        "artifact": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/native-cli",
+        "artifact_sha256": "4e3095d1db126ed24cbaf58190b50d3f4e32cd8d37d15f7e2d069bff6ec60032",
+        "observed": "Fresh build passed; non-fatal ld64.lld missing -L directory warning."
+      },
+      {
+        "name": "pinned parser differential",
+        "argv": [
+          "python3",
+          "tools/candidate/compare_parser_slice.py",
+          "--fixture",
+          "spec/frontend/fixtures/parser_slice.json",
+          "--candidate",
+          "tools/candidate/parser_slice_projection.cr",
+          "--crystal",
+          "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal"
+        ],
+        "exit_code": 0,
+        "log": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/parser-differential.log",
+        "log_sha256": "00b3aaefa63100b20d73d667fcd99f194b41b633f63081851fbb657ea674d71a",
+        "observed": "158 rows, 158 pinned parse checks, 117 AST comparisons."
+      },
+      {
+        "name": "native debug/release differential",
+        "log": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/native-differential.log",
+        "log_sha256": "47a894d7fe37e799175de887c607c06d48a2abad395c45c9b8a535795760fb38",
+        "observed": "See the native differential record above; 96 fixture rows passed in debug and release."
+      },
+      {
+        "name": "scratch chain adversary",
+        "log": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/chain-adversary.log",
+        "log_sha256": "2f3ba08470b8b3fe030a09b8f3e71ff109253f13c9392a77f3e089bbc72092c4",
+        "observed": "See the bounded adversary record above; all 12 source cases and 24 candidate mode checks passed."
+      }
+    ],
+    "compiled_red": [
+      {
+        "log": "/private/tmp/adamas-comparison-red-accepted.4_vntr_5/red.log",
+        "log_sha256": "da629108055c9a9801d1faf462354b3e07901dc63b4ef171d549cbf5ce19c591",
+        "meaning": "The baseline comparison-chain guard prevented the proposed cases from reaching native execution. This is historical RED evidence for this increment only.",
+        "observed": "32 examples, 3 behavioral expectation failures, 8 errors. The errors were test attempts to compile cases guarded as Unsupported; this was a behavioral RED, not a missing-API compile failure.",
+        "source": "/private/tmp/adamas-comparison-red-accepted.4_vntr_5/native_slice_spec.red.cr",
+        "source_sha256": "d98dfc0cbc461c46ad4988d4f1ff877e46bb255e47456b5f1088bca8a9da8fcb"
+      }
+    ],
+    "residual_risk": "The strongest remaining semantic gap is overloaded comparison behavior, including mutation through a plain Var and overloaded non-Bool chain results. Adamas does not admit those capabilities. Full Crystal compatibility, other targets, public ABI, OS closure, and bootstrap remain unverified."
+  }
+}

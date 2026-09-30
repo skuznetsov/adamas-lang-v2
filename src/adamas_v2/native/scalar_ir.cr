@@ -18,8 +18,15 @@ module AdamasV2
     Positive
     NegateChecked
     Compare
+    CompareChain
     If
     While
+  end
+
+  enum CompareMiddlePolicy
+    ReuseNumber
+    ReadLocalAgain
+    MaterializeOnce
   end
 
   enum NativeDiagnosticCode
@@ -53,6 +60,9 @@ module AdamasV2
     getter name : String?
     getter bool_value : Bool?
 
+    @comparison_operators : Array(String)
+    @comparison_middle_policies : Array(CompareMiddlePolicy)
+
     @children : Array(NodeRef)
 
     def initialize(
@@ -64,12 +74,28 @@ module AdamasV2
       @name : String?,
       children : Array(NodeRef),
       @bool_value : Bool? = nil,
+      comparison_operators : Array(String)? = nil,
+      comparison_middle_policies : Array(CompareMiddlePolicy)? = nil,
     )
       @children = children.dup
+      @comparison_operators = (comparison_operators || [] of String).map(&.dup)
+      @comparison_middle_policies = (comparison_middle_policies || [] of CompareMiddlePolicy).dup
     end
 
     def children : Array(NodeRef)
       @children.dup
+    end
+
+    def comparison_operators : Array(String)
+      @comparison_operators.map(&.dup)
+    end
+
+    def comparison_middle_policies : Array(CompareMiddlePolicy)
+      @comparison_middle_policies.dup
+    end
+
+    def comparison_metadata_empty? : Bool
+      @comparison_operators.empty? && @comparison_middle_policies.empty?
     end
   end
 
@@ -139,6 +165,9 @@ module AdamasV2
         node.ref.validate_for!(@arena_id, @nodes.size.to_i64)
         node.span.validate_for!(@revision)
         raise ArgumentError.new("scalar node ref index must match its arena slot") unless node.ref.index == index.to_i64
+        unless node.kind.compare_chain? || node.comparison_metadata_empty?
+          raise ArgumentError.new("comparison metadata is only valid on CompareChain nodes")
+        end
 
         children = [] of ScalarNode
         node.children.each do |child|
@@ -272,6 +301,7 @@ module AdamasV2
       when .compare?
         name = node.name
         unless node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && name && children.size == 2 &&
+               node.comparison_metadata_empty? &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
           raise ArgumentError.new("Compare requires an operator and two ordered operands")
         end
@@ -288,6 +318,46 @@ module AdamasV2
         raise ArgumentError.new("Compare operands or operator are outside the scalar type rules") unless valid
         unless contains_spelling?(source, children.first.span.end_byte, children.last.span.start_byte, name)
           raise ArgumentError.new("comparison operator is absent from the operand source gap")
+        end
+      when .compare_chain?
+        operators = node.comparison_operators
+        policies = node.comparison_middle_policies
+        unless node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && node.name.nil? && children.size >= 3 &&
+               operators.size == children.size - 1 && operators.size >= 2 && policies.size == children.size - 2 &&
+               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
+          raise ArgumentError.new("CompareChain requires ordered operands, matching operators and middle policies, and no scalar payload")
+        end
+
+        operators.each_with_index do |operator, index|
+          unless operator.in?("<", "<=", ">", ">=", "==", "!=")
+            raise ArgumentError.new("CompareChain contains an unsupported operator")
+          end
+          left_type = type_for(children[index])
+          right_type = type_for(children[index + 1])
+          valid = if operator.in?("<", "<=", ">", ">=")
+                    left_type.int32? && right_type.int32?
+                  else
+                    left_type == right_type && (left_type.int32? || left_type.bool?)
+                  end
+          raise ArgumentError.new("CompareChain edge operands are outside the scalar type rules") unless valid
+          unless contains_spelling?(source, children[index].span.end_byte, children[index + 1].span.start_byte, operator)
+            raise ArgumentError.new("CompareChain operator is absent from its operand source gap")
+          end
+        end
+
+        policies.each_with_index do |policy, index|
+          middle = children[index + 1]
+          compatible = case policy
+                       when .reuse_number?
+                         middle.kind.int32_literal?
+                       when .read_local_again?
+                         middle.kind.local_read?
+                       when .materialize_once?
+                         !middle.kind.int32_literal? && !middle.kind.local_read? && !type_for(middle).no_value?
+                       else
+                         false
+                       end
+          raise ArgumentError.new("CompareChain middle policy does not match its lowered operand kind") unless compatible
         end
       when .if?
         unless no_payload?(node) && children.size == 3
@@ -327,7 +397,7 @@ module AdamasV2
         type_for_ref(node.children.first)
       when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .positive?, .negate_checked?
         ScalarValueType::Int32
-      when .bool?, .compare?
+      when .bool?, .compare?, .compare_chain?
         ScalarValueType::Bool
       when .local_read?
         @local_types[node.local_slot.not_nil!]
@@ -351,7 +421,8 @@ module AdamasV2
     end
 
     private def no_payload?(node : ScalarNode) : Bool
-      node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && node.name.nil?
+      node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && node.name.nil? &&
+        node.comparison_metadata_empty?
     end
 
     private def bytes_equal?(source : Bytes, start_byte : Int64, end_byte : Int64, expected : String) : Bool

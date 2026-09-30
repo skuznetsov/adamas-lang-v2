@@ -77,10 +77,10 @@
     {"name": "signed-minus-implicit-argument-outside-slice","source": "def foo(x); x; end; puts foo -2","candidate": {"compile": "diagnostic"},"oracle": {"product": "observed-output","stdout": "-2\n"}},
     {"name": "signed-plus-implicit-argument-outside-slice","source": "def foo(x); x; end; puts foo +2","candidate": {"compile": "diagnostic"},"oracle": {"product": "observed-output","stdout": "2\n"}},
     {"name": "pin-rejects-mixed-relational-equality-rhs","source": "1 < 2 == true","candidate": {"compile": "diagnostic"},"oracle": {"product": "diagnostic"}},
-    {"name": "guarded-equality-relational-comparison-chain","source": "1 == 2 < 3","candidate": {"compile": "diagnostic"},"oracle": {"product": "silent-success","harness": "VALUE_BOOL false"}},
+    {"name": "guarded-equality-relational-comparison-chain","source": "1 == 2 < 3","candidate": {"compile": "success","harness": "VALUE_BOOL false","product": "silent-success"},"oracle": {"product": "silent-success","harness": "VALUE_BOOL false"}},
     {"name": "guarded-bool-relational-comparison-chain","source": "true == 1 < 2","candidate": {"compile": "diagnostic"},"oracle": {"product": "silent-success","harness": "VALUE_BOOL false"}},
-    {"name": "guarded-repeated-equality-comparison-chain","source": "true == false == false","candidate": {"compile": "diagnostic"},"oracle": {"product": "silent-success","harness": "VALUE_BOOL false"}},
-    {"name": "guarded-repeated-relational-comparison-chain","source": "1 < 2 < 3","candidate": {"compile": "diagnostic"},"oracle": {"product": "silent-success","harness": "VALUE_BOOL true"}},
+    {"name": "guarded-repeated-equality-comparison-chain","source": "true == false == false","candidate": {"compile": "success","harness": "VALUE_BOOL false","product": "silent-success"},"oracle": {"product": "silent-success","harness": "VALUE_BOOL false"}},
+    {"name": "guarded-repeated-relational-comparison-chain","source": "1 < 2 < 3","candidate": {"compile": "success","harness": "VALUE_BOOL true","product": "silent-success"},"oracle": {"product": "silent-success","harness": "VALUE_BOOL true"}},
     {"name": "rhs-if-assignment-preserves-left-to-right-value","source": "x = 7; x - (if true; x = 2; x; else; x; end)","candidate": {"compile": "success","harness": "VALUE 5","product": "silent-success"},"oracle": {"product": "silent-success","harness": "VALUE 5"}},
     {"name": "parenthesized-comparison-chain-is-not-guarded","source": "(true == false) == false","candidate": {"compile": "success","harness": "VALUE_BOOL true","product": "silent-success"},"oracle": {"product": "silent-success","harness": "VALUE_BOOL true"}},
     {"name": "unary-plus-minimum-local","source": "x = -2147483648; +x","candidate": {"compile": "success","harness": "VALUE -2147483648","product": "silent-success"},"oracle": {"product": "silent-success","harness": "VALUE -2147483648"}},
@@ -93,6 +93,13 @@
     {"name": "unary-negate-minimum-local-overflow","source": "x = -2147483648; -x","candidate": {"compile": "success","harness": "OVERFLOW","product": "silent-failure"},"oracle": {"product": "silent-failure","harness": "OVERFLOW"}},
     {"name": "untaken-negation-overflow-arm","source": "if false; -(-2147483648); else; 23; end","candidate": {"compile": "success","harness": "VALUE 23","product": "silent-success"},"oracle": {"product": "silent-success","harness": "VALUE 23"}},
     {"name": "selected-negation-overflow-arm","source": "if true; -(-2147483648); else; 23; end","candidate": {"compile": "success","harness": "OVERFLOW","product": "silent-failure"},"oracle": {"product": "silent-failure","harness": "OVERFLOW"}},
-    {"name": "parenthesized-relational-equality","source": "if (1 < 2) == true; 13; else; 14; end","candidate": {"compile": "success","harness": "VALUE 13","product": "silent-success"},"oracle": {"product": "silent-success","harness": "VALUE 13"}}
+    {"name": "parenthesized-relational-equality","source": "if (1 < 2) == true; 13; else; 14; end","candidate": {"compile": "success","harness": "VALUE 13","product": "silent-success"},"oracle": {"product": "silent-success","harness": "VALUE 13"}},
+    {"name": "comparison-chain-four-relational-edges","source": "1 < 2 < 3 < 4 < 5","candidate": {"compile": "success","harness": "VALUE_BOOL true","product": "silent-success"},"oracle": {"product": "silent-success","harness": "VALUE_BOOL true"}},
+    {"name": "comparison-chain-rhs-nonflattening-invalid-tail","source": "1 == 2 < 3 == 4","candidate": {"compile": "diagnostic"},"oracle": {"product": "diagnostic"}},
+    {"name": "comparison-chain-dead-invalid-tail-is-typed","source": "3 < 2 < true","candidate": {"compile": "diagnostic"},"oracle": {"product": "diagnostic"}},
+    {"name": "comparison-chain-skips-overflow-after-false-prefix","source": "3 < 2 < (2147483647 + 1)","candidate": {"compile": "success","harness": "VALUE_BOOL false","product": "silent-success"},"oracle": {"product": "silent-success","harness": "VALUE_BOOL false"}},
+    {"name": "comparison-chain-reaches-overflow-after-true-prefix","source": "1 < 2 < (2147483647 + 1)","candidate": {"compile": "success","harness": "OVERFLOW","product": "silent-failure"},"oracle": {"product": "silent-failure","harness": "OVERFLOW"}},
+    {"name": "comparison-chain-grouped-middle","source": "false == (1 < 2) == false","candidate": {"compile": "success","harness": "VALUE_BOOL false","product": "silent-success"},"oracle": {"product": "silent-success","harness": "VALUE_BOOL false"}},
+    {"name": "comparison-chain-if-middle-evaluates-once","source": "x = 0; 0 < (if true; x = x + 1; x; else; x; end) < 3; x","candidate": {"compile": "success","harness": "VALUE 1","product": "silent-success"},"oracle": {"product": "silent-success","harness": "VALUE 1"}}
   ]
 }
