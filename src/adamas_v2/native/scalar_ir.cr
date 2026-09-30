@@ -2,22 +2,28 @@ module AdamasV2
   enum ScalarValueType
     NoValue
     Int32
+    Bool
   end
 
   enum ScalarNodeKind
     Sequence
     Group
     Int32Literal
+    Bool
     LocalRead
     Assign
     AddChecked
     MultiplyChecked
+    Compare
+    If
+    While
   end
 
   enum NativeDiagnosticCode
     ParseFailure
     UnresolvedImplicitCall
     UnsupportedSyntax
+    InvalidType
     InvalidScalarTree
     ToolchainMismatch
     TargetMismatch
@@ -42,6 +48,7 @@ module AdamasV2
     getter value : Int32?
     getter local_slot : Int32?
     getter name : String?
+    getter bool_value : Bool?
 
     @children : Array(NodeRef)
 
@@ -53,6 +60,7 @@ module AdamasV2
       @local_slot : Int32?,
       @name : String?,
       children : Array(NodeRef),
+      @bool_value : Bool? = nil,
     )
       @children = children.dup
     end
@@ -60,15 +68,10 @@ module AdamasV2
     def children : Array(NodeRef)
       @children.dup
     end
-
-    def value_type : ScalarValueType
-      @kind.sequence? && @children.empty? ? ScalarValueType::NoValue : ScalarValueType::Int32
-    end
   end
 
   # A validated scalar tree belongs to one source revision and one freshly
-  # issued arena. The public constructor remains defensive for independent
-  # tests and future IR producers; the compile API never accepts caller trees.
+  # issued arena. The compile API never accepts caller-supplied scalar trees.
   class ScalarTree
     getter revision : SourceRevision
     getter arena_id : ArenaId
@@ -76,6 +79,8 @@ module AdamasV2
     getter local_count : Int32
 
     @nodes : Array(ScalarNode)
+    @local_types : Array(ScalarValueType)
+    @node_types : Array(ScalarValueType)
 
     def initialize(
       @revision : SourceRevision,
@@ -83,8 +88,11 @@ module AdamasV2
       @root : NodeRef,
       @local_count : Int32,
       nodes : Array(ScalarNode),
+      local_types : Array(ScalarValueType)? = nil,
     )
       @nodes = nodes.dup
+      @local_types = local_types ? local_types.dup : Array(ScalarValueType).new(@local_count, ScalarValueType::Int32)
+      @node_types = [] of ScalarValueType
       validate!
     end
 
@@ -92,8 +100,17 @@ module AdamasV2
       @nodes.dup
     end
 
+    def local_types : Array(ScalarValueType)
+      @local_types.dup
+    end
+
     def result_type : ScalarValueType
-      resolve(@root).value_type
+      @node_types[@root.index.to_i32]
+    end
+
+    def value_type(ref : NodeRef) : ScalarValueType
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @node_types[ref.index.to_i32]
     end
 
     def resolve(ref : NodeRef) : ScalarNode
@@ -102,8 +119,13 @@ module AdamasV2
     end
 
     def validate! : Nil
+      @node_types.clear
       raise ArgumentError.new("scalar tree requires valid UTF-8 source") unless @revision.valid_utf8?
       raise ArgumentError.new("scalar local count cannot be negative") if @local_count < 0
+      raise ArgumentError.new("scalar local type count must match local count") unless @local_types.size == @local_count
+      if @local_types.any? { |type| type.no_value? }
+        raise ArgumentError.new("scalar locals must have a value type")
+      end
       raise ArgumentError.new("scalar tree node count exceeds supported indexing") if @nodes.size > Int32::MAX
       @arena_id.validate_for!(@revision)
       @root.validate_for!(@arena_id, @nodes.size.to_i64)
@@ -130,6 +152,7 @@ module AdamasV2
           children << child_node
         end
         validate_shape!(source, node, children)
+        @node_types << inferred_type(node)
       end
 
       parent_count = Array(Int32).new(@nodes.size, 0)
@@ -163,8 +186,8 @@ module AdamasV2
     private def validate_shape!(source : Bytes, node : ScalarNode, children : Array(ScalarNode)) : Nil
       case node.kind
       when .sequence?
-        unless node.value.nil? && node.local_slot.nil? && node.name.nil? && children.all? { |child| child.value_type.int32? }
-          raise ArgumentError.new("scalar Sequence nodes require only Int32 statements and no payload")
+        unless no_payload?(node)
+          raise ArgumentError.new("scalar Sequence nodes cannot carry a payload")
         end
         if children.empty?
           unless node.span.start_byte == 0 && node.span.end_byte == 0
@@ -174,8 +197,8 @@ module AdamasV2
           raise ArgumentError.new("scalar Sequence span must cover its first through last statement")
         end
       when .group?
-        unless node.value.nil? && node.local_slot.nil? && node.name.nil? && children.size == 1 && children.first.value_type.int32?
-          raise ArgumentError.new("scalar Group nodes require one Int32 child and no payload")
+        unless no_payload?(node) && children.size == 1
+          raise ArgumentError.new("scalar Group nodes require one child and no payload")
         end
         unless node.span.start_byte < children.first.span.start_byte && node.span.end_byte > children.first.span.end_byte &&
                source[node.span.start_byte.to_i32] == '('.ord.to_u8 && source[(node.span.end_byte - 1).to_i32] == ')'.ord.to_u8
@@ -183,16 +206,24 @@ module AdamasV2
         end
       when .int32_literal?
         value = node.value
-        unless value && node.local_slot.nil? && node.name.nil? && children.empty?
-          raise ArgumentError.new("Int32 literal requires one value and no children or local payload")
+        unless value && node.bool_value.nil? && node.local_slot.nil? && node.name.nil? && children.empty?
+          raise ArgumentError.new("Int32 literal requires one value and no children or other payload")
         end
         unless bytes_equal?(source, node.span.start_byte, node.span.end_byte, value.to_s)
           raise ArgumentError.new("Int32 literal spelling does not match its source span")
         end
+      when .bool?
+        value = node.bool_value
+        unless node.value.nil? && node.local_slot.nil? && node.name.nil? && !value.nil? && children.empty?
+          raise ArgumentError.new("Bool literal requires one Bool payload and no children or other payload")
+        end
+        unless bytes_equal?(source, node.span.start_byte, node.span.end_byte, value.to_s)
+          raise ArgumentError.new("Bool literal spelling does not match its source span")
+        end
       when .local_read?
         slot = node.local_slot
         name = node.name
-        unless node.value.nil? && slot && slot >= 0 && slot < @local_count && name && !name.empty? && children.empty?
+        unless node.value.nil? && node.bool_value.nil? && slot && slot >= 0 && slot < @local_count && name && !name.empty? && children.empty?
           raise ArgumentError.new("LocalRead requires a valid slot and name, with no children/value")
         end
         unless bytes_equal?(source, node.span.start_byte, node.span.end_byte, name)
@@ -201,11 +232,11 @@ module AdamasV2
       when .assign?
         slot = node.local_slot
         name = node.name
-        unless node.value.nil? && slot && slot >= 0 && slot < @local_count && name && !name.empty? && children.size == 1 && children.first.value_type.int32?
-          raise ArgumentError.new("Assign requires a valid slot/name and one Int32 value child")
+        unless node.value.nil? && node.bool_value.nil? && slot && slot >= 0 && slot < @local_count && name && !name.empty? &&
+               children.size == 1 && !type_for(children.first).no_value? && type_for(children.first) == @local_types[slot]
+          raise ArgumentError.new("Assign requires a valid slot/name and one exactly typed value child")
         end
-        unless node.span.start_byte + name.bytesize == children.first.span.start_byte ||
-               node.span.start_byte + name.bytesize < children.first.span.start_byte
+        unless node.span.start_byte + name.bytesize <= children.first.span.start_byte
           raise ArgumentError.new("Assign target and value spans overlap")
         end
         unless bytes_equal?(source, node.span.start_byte, node.span.start_byte + name.bytesize, name) &&
@@ -214,8 +245,7 @@ module AdamasV2
           raise ArgumentError.new("Assign payload or source span does not match its target/value")
         end
       when .add_checked?, .multiply_checked?
-        unless node.value.nil? && node.local_slot.nil? && node.name.nil? && children.size == 2 &&
-               children.all? { |child| child.value_type.int32? } &&
+        unless no_payload?(node) && children.size == 2 && children.all? { |child| type_for(child).int32? } &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
           raise ArgumentError.new("checked arithmetic node requires two ordered Int32 children and no payload")
         end
@@ -223,10 +253,93 @@ module AdamasV2
         unless contains_byte?(source, children.first.span.end_byte, children.last.span.start_byte, operator)
           raise ArgumentError.new("checked arithmetic operator is absent from the operand source gap")
         end
+      when .compare?
+        name = node.name
+        unless node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && name && children.size == 2 &&
+               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
+          raise ArgumentError.new("Compare requires an operator and two ordered operands")
+        end
+        left_type = type_for(children.first)
+        right_type = type_for(children.last)
+        valid = case name
+                when "<", "<=", ">", ">="
+                  left_type.int32? && right_type.int32?
+                when "==", "!="
+                  left_type == right_type && (left_type.int32? || left_type.bool?)
+                else
+                  false
+                end
+        raise ArgumentError.new("Compare operands or operator are outside the scalar type rules") unless valid
+        unless contains_spelling?(source, children.first.span.end_byte, children.last.span.start_byte, name)
+          raise ArgumentError.new("comparison operator is absent from the operand source gap")
+        end
+      when .if?
+        unless no_payload?(node) && children.size == 3
+          raise ArgumentError.new("If requires condition, then value, else value, and no payload")
+        end
+        condition_type = type_for(children[0])
+        then_type = type_for(children[1])
+        else_type = type_for(children[2])
+        unless (condition_type.int32? || condition_type.bool?) && then_type == else_type && !then_type.no_value?
+          raise ArgumentError.new("If requires a Bool/Int32 condition and same-typed value arms")
+        end
+        unless bytes_equal?(source, node.span.start_byte, node.span.start_byte + 2, "if") &&
+               bytes_equal?(source, node.span.end_byte - 3, node.span.end_byte, "end") &&
+               contains_keyword?(source, children[1].span.end_byte, children[2].span.start_byte, "else")
+          raise ArgumentError.new("If source span must include its condition, else, and matching end")
+        end
+      when .while?
+        unless no_payload?(node) && children.size == 2
+          raise ArgumentError.new("While requires condition and body, with no payload")
+        end
+        condition_type = type_for(children[0])
+        unless condition_type.int32? || condition_type.bool?
+          raise ArgumentError.new("While requires a Bool/Int32 condition")
+        end
+        unless bytes_equal?(source, node.span.start_byte, node.span.start_byte + 5, "while") &&
+               bytes_equal?(source, node.span.end_byte - 3, node.span.end_byte, "end")
+          raise ArgumentError.new("While source span must include its condition and matching end")
+        end
       end
     end
 
+    private def inferred_type(node : ScalarNode) : ScalarValueType
+      case node.kind
+      when .sequence?
+        node.children.empty? ? ScalarValueType::NoValue : type_for_ref(node.children.last)
+      when .group?
+        type_for_ref(node.children.first)
+      when .int32_literal?, .add_checked?, .multiply_checked?
+        ScalarValueType::Int32
+      when .bool?, .compare?
+        ScalarValueType::Bool
+      when .local_read?
+        @local_types[node.local_slot.not_nil!]
+      when .assign?
+        type_for_ref(node.children.first)
+      when .if?
+        type_for_ref(node.children[1])
+      when .while?
+        ScalarValueType::NoValue
+      else
+        raise ArgumentError.new("unknown scalar node kind")
+      end
+    end
+
+    private def type_for(node : ScalarNode) : ScalarValueType
+      @node_types[node.ref.index.to_i32]
+    end
+
+    private def type_for_ref(ref : NodeRef) : ScalarValueType
+      @node_types[ref.index.to_i32]
+    end
+
+    private def no_payload?(node : ScalarNode) : Bool
+      node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && node.name.nil?
+    end
+
     private def bytes_equal?(source : Bytes, start_byte : Int64, end_byte : Int64, expected : String) : Bool
+      return false if start_byte < 0 || end_byte < start_byte || end_byte > source.size
       return false unless end_byte - start_byte == expected.bytesize
 
       expected.each_byte.with_index do |byte, index|
@@ -243,6 +356,49 @@ module AdamasV2
         index += 1_i64
       end
       false
+    end
+
+    private def contains_spelling?(source : Bytes, start_byte : Int64, end_byte : Int64, expected : String) : Bool
+      return false if start_byte < 0 || end_byte < start_byte || end_byte > source.size
+      return false if end_byte - start_byte < expected.bytesize
+
+      last = end_byte - expected.bytesize
+      index = start_byte
+      while index <= last
+        matched = true
+        expected.each_byte.with_index do |byte, offset|
+          unless source[(index + offset).to_i32] == byte
+            matched = false
+            break
+          end
+        end
+        return true if matched
+
+        index += 1_i64
+      end
+      false
+    end
+
+    private def contains_keyword?(source : Bytes, start_byte : Int64, end_byte : Int64, keyword : String) : Bool
+      return false if start_byte < 0 || end_byte < start_byte || end_byte > source.size
+
+      index = start_byte
+      last = end_byte - keyword.bytesize
+      while index <= last
+        if bytes_equal?(source, index, index + keyword.bytesize, keyword)
+          left_boundary = index == start_byte || !identifier_byte?(source[(index - 1).to_i32])
+          right_index = index + keyword.bytesize
+          right_boundary = right_index == end_byte || !identifier_byte?(source[right_index.to_i32])
+          return true if left_boundary && right_boundary
+        end
+        index += 1_i64
+      end
+      false
+    end
+
+    private def identifier_byte?(byte : UInt8) : Bool
+      byte == '_'.ord.to_u8 || (byte >= 'a'.ord.to_u8 && byte <= 'z'.ord.to_u8) ||
+        (byte >= 'A'.ord.to_u8 && byte <= 'Z'.ord.to_u8) || (byte >= '0'.ord.to_u8 && byte <= '9'.ord.to_u8)
     end
   end
 end

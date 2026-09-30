@@ -1,0 +1,227 @@
+{
+  "packet_type": "landmark-evidence",
+  "packet_id": "scalar-control",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Scalar control-flow increment 1 is implemented and differentially checked for its enumerated Bool, comparison, if/else, while, prebound-local, and checked-Int32 behavior.",
+    "scope": "Only the hash-bound source, parser prerequisites, fixtures, candidate projections/comparators, and manifested native profile below. This admits Bool literals and same-type equality; Int32 comparisons; if with explicit else and same-type Int32 or Bool results; while with NoValue; Bool and Int32 truthiness (including zero); and exact-type mutation of locals bound before control flow. Control conditions are reevaluated; only selected branches execute; arithmetic overflow remains checked. The profile is aarch64-apple-darwin25.6.0 with macOS minimum 26.0 and SDK 26.5. This does not claim general Crystal compatibility, a public ABI, cross-platform behavior, or bootstrap progress.",
+    "source_state": {
+      "observed_at": "2026-09-30",
+      "base_head": "a68712e",
+      "state_identity": "The working tree included the increment source and frontend changes; the repository was not clean. The repository input hashes below identify the tested source snapshot."
+    }
+  },
+  "boundaries": {
+    "allowed_paths": [
+      ".landmark/evidence/scalar-control.json",
+      ".gitignore",
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/source_revision.cr",
+      "src/adamas_v2/frontend/source_span.cr",
+      "src/adamas_v2/frontend/node_ref.cr",
+      "src/adamas_v2/frontend/raw_byte_range.cr",
+      "src/adamas_v2/frontend/lex_item.cr",
+      "src/adamas_v2/frontend/lexer.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/native/scalar_ir.cr",
+      "src/adamas_v2/native/scalar_lowering.cr",
+      "src/adamas_v2/native/llvm_scalar_backend.cr",
+      "src/adamas_v2/native/native_slice.cr",
+      "spec/spec_helper.cr",
+      "spec/adamas_v2_spec.cr",
+      "spec/frontend/lexer_spec.cr",
+      "spec/frontend/parser_slice_spec.cr",
+      "spec/frontend/fixtures/lexer_slice.json",
+      "spec/frontend/fixtures/parser_slice.json",
+      "spec/native/native_slice_spec.cr",
+      "spec/native/fixtures/native_slice.json",
+      "tools/candidate/lexer_slice_projection.cr",
+      "tools/candidate/parser_slice_projection.cr",
+      "tools/candidate/native_slice_cli.cr",
+      "tools/candidate/compare_parser_slice.py",
+      "tools/candidate/compare_native_slice.py",
+      "tools/native/toolchain-manifest.json",
+      "tools/oracle/oracle-manifest.json",
+      "scripts/prepare_oracle.py",
+      "docs/NATIVE_SLICE_PLAN.md",
+      "docs/SCALAR_CONTROL_PLAN.md",
+      "docs/FRONTIER_SDD.md"
+    ],
+    "changed_paths": [
+      ".gitignore",
+      "docs/FRONTIER_SDD.md",
+      "docs/SCALAR_CONTROL_PLAN.md",
+      ".landmark/evidence/scalar-control.json",
+      "spec/frontend/fixtures/lexer_slice.json",
+      "spec/frontend/fixtures/parser_slice.json",
+      "spec/frontend/lexer_spec.cr",
+      "spec/frontend/parser_slice_spec.cr",
+      "spec/native/fixtures/native_slice.json",
+      "spec/native/native_slice_spec.cr",
+      "src/adamas_v2/frontend/lex_item.cr",
+      "src/adamas_v2/frontend/lexer.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/native/llvm_scalar_backend.cr",
+      "src/adamas_v2/native/scalar_ir.cr",
+      "src/adamas_v2/native/scalar_lowering.cr",
+      "tools/candidate/compare_native_slice.py",
+      "tools/candidate/compare_parser_slice.py",
+      "tools/candidate/parser_slice_projection.cr"
+    ],
+    "ownership_note": "Only the scalar-control behavior and its listed parser/native prerequisites are covered. Other working-tree changes are not included."
+  },
+  "inputs": {
+    "oracle": {
+      "project": "crystal-lang/crystal",
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "compiler": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+      "oracle_manifest_sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701"
+    },
+    "native_profile": {
+      "manifest": "tools/native/toolchain-manifest.json",
+      "manifest_sha256": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a",
+      "target": "aarch64-apple-darwin25.6.0",
+      "minimum_macos_version": "26.0",
+      "sdk_version": "26.5",
+      "llvm_version": "22.1.8",
+      "host": "macOS arm64",
+      "scope_limit": "The declared tools and selected link inputs are hash-checked by the native manifest. The complete OS and dynamic-library closure is not pinned."
+    }
+  },
+  "repository_hashes_sha256": {
+    ".gitignore": "a63b1bd41bd8b255236d4864af649182ac83135e8ee9051c0b4a047276c49c05",
+    "src/adamas_v2.cr": "bfc8f741e29ff5bd7cba8fb528b3e695d8ae85dae422cea9e02c97f471da7ce4",
+    "src/adamas_v2/frontend/source_revision.cr": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+    "src/adamas_v2/frontend/source_span.cr": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
+    "src/adamas_v2/frontend/node_ref.cr": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
+    "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
+    "src/adamas_v2/frontend/lex_item.cr": "a281801caaa249b772786da5e9b78aef2cc4dc829906290b5066d801f296bbc6",
+    "src/adamas_v2/frontend/lexer.cr": "1904b84ad4c922d39a7e6651b58e74f9226594b443951c632e99e19ce1bbef12",
+    "src/adamas_v2/frontend/syntax_node.cr": "22d21c9403babe0b4e0a287589ba9ee0949852a201a8823b5b8ac4da1886fddd",
+    "src/adamas_v2/frontend/parser.cr": "f027021f2b8796063e66766e1ce9c8c5d32a51ed630ad1432d985b367c7d5734",
+    "src/adamas_v2/native/scalar_ir.cr": "72b8eabde890291548553bc044deab2f524d5200c4df0a5415721e7ada6cb430",
+    "src/adamas_v2/native/scalar_lowering.cr": "3b97de2879a06ebe43b66b7db345761bc7ddd73d1127c04eaeba236917af7b87",
+    "src/adamas_v2/native/llvm_scalar_backend.cr": "d8d9d09387dba28913b3f2ad503b930d5d085897805416f89e60f452382f22eb",
+    "src/adamas_v2/native/native_slice.cr": "b52ec12291227ea8c20b3bec8cbba5b6ad27bfdc982d4f4a055560eb75922a71",
+    "spec/spec_helper.cr": "5ff38cdb3158b448b950e10585155660ec30c7bc65904f5070adf15e64f21f23",
+    "spec/adamas_v2_spec.cr": "05f41ea8a18b51fecfc77a5f62a0f26b1d20a2e85a0115b46cdac00a93708c64",
+    "spec/frontend/lexer_spec.cr": "526d450e347fb3d4f7b721b726f6b991b44974f3869eff8ee84cafb66a37c099",
+    "spec/frontend/parser_slice_spec.cr": "705044567832d823193ae1142eeb743437f94c4c0a3f7a3428caebed98195b34",
+    "spec/frontend/fixtures/lexer_slice.json": "30c3daac1ba90dd42daa03985f3cf23b4b4c1fd121eabeeb8fd5e3711b74ffc6",
+    "spec/frontend/fixtures/parser_slice.json": "ef339be7082a5e5dc4e3631537c85c22b63a2b251838c3d18c25ff9ba07c736b",
+    "spec/native/native_slice_spec.cr": "7e9901e2a4364113f0013bc7b4e2556bc6f7b387686874a5110db7407d9b3b32",
+    "spec/native/fixtures/native_slice.json": "e8c278daac334291572fb629ac63e9fff5dbb4c09a70b58fde2d2d2679c86e82",
+    "tools/candidate/lexer_slice_projection.cr": "359389e9858836d0a24f1aaaafb041f472e3826fd5ac282032a6ee1c00bdb9db",
+    "tools/candidate/parser_slice_projection.cr": "67ce029aa69306685cd455d27c098643b4a1fda9d1b9ccbb9aa8e80d23172cf3",
+    "tools/candidate/native_slice_cli.cr": "a5ddaf637a6f648d6824c9164e1b8542b315781a0cbf6e695edef888dc617001",
+    "tools/candidate/compare_parser_slice.py": "6714698e2c4ddf1b6ad502c5c5cf9c48d931cbe2f07d4f370b3087b1945daa3a",
+    "tools/candidate/compare_native_slice.py": "c9e73bfcfb464042318e29a0b4728eb532dcf987ea03d9f579bbf8b31f0cae82",
+    "tools/native/toolchain-manifest.json": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a",
+    "tools/oracle/oracle-manifest.json": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+    "scripts/prepare_oracle.py": "47d440ad6cffb444d3c7b4a374f8fd0b556b1df14759101b79fe91aeab896810",
+    "docs/NATIVE_SLICE_PLAN.md": "6211ad160e1be21a2efd54b153fee47147f2fd844247fdb43b2bd2bec439bc16",
+    "docs/SCALAR_CONTROL_PLAN.md": "23b4d6dec4a3ca0ff53c27b7dc74567aee6da585965779316608a8319345cee1",
+    "docs/FRONTIER_SDD.md": "85e053bc7b5a885b0fcdd9a8a703bd1b2eb9298470c51595c3d5b80f064d7297"
+  },
+  "verification": {
+    "observed_at": "2026-09-30",
+    "environment": "Manifest-pinned Crystal 1.21.1 source build and stdlib; macOS arm64; explicit CLT SDK/DeveloperDir; native LLVM 22.1.8; target aarch64-apple-darwin25.6.0. The native manifest fixes macOS minimum 26.0 and SDK 26.5.",
+    "results": [
+      {
+        "executor": "root",
+        "command": "Crystal 1.21.1: spec (all repository specs)",
+        "exit_code": 0,
+        "observed": "61 examples, 0 failures, 0 errors, 0 pending.",
+        "artifact": "/private/tmp/adamas-v2-root-control-checks.3LfIlk/full-spec.log",
+        "sha256": "c9bd5260d820f7e1d12b13bd2c5a4f7eac1b099998bdc79cf6934257e2474965"
+      },
+      {
+        "executor": "root",
+        "command": "Exact-path Crystal format check over changed Crystal files",
+        "exit_code": 0,
+        "observed": "Format check passed.",
+        "retained_raw_output": false
+      },
+      {
+        "executor": "root",
+        "command": "python3 tools/candidate/compare_parser_slice.py --fixture spec/frontend/fixtures/parser_slice.json --candidate tools/candidate/parser_slice_projection.cr --crystal $CRYSTAL_BIN",
+        "exit_code": 0,
+        "observed": "76 rows, 76 pinned parse checks, 48 AST comparisons.",
+        "artifact": "/private/tmp/adamas-v2-root-control-checks.3LfIlk/parser-differential.log",
+        "sha256": "47304c4dd05cd72a7e26aace6018d3863727a0e299007dc72ef2319153038131"
+      },
+      {
+        "executor": "root",
+        "command": "Lexer fixture projection and unit checks",
+        "exit_code": 0,
+        "observed": "67 fixtures and projection/unit checks passed.",
+        "retained_raw_output": false
+      },
+      {
+        "executor": "root",
+        "command": "python3 tools/candidate/compare_native_slice.py --candidate /private/tmp/adamas-v2-root-control-checks.3LfIlk/native-cli --crystal $CRYSTAL_BIN --fixtures spec/native/fixtures/native_slice.json --target aarch64-apple-darwin25.6.0 --llvm-tool-dir /opt/homebrew/opt/llvm/bin --modes debug,release",
+        "exit_code": 0,
+        "observed": "46 fixtures in debug and release; 92 fixture/mode checks, 150 candidate case builds, 92 pinned product outcome checks, and 76 native harness checks. Existing-destination, PATH-poison, and owned-process-group cleanup guards passed.",
+        "artifact": "/private/tmp/adamas-v2-root-control-checks.3LfIlk/native-differential-final.log",
+        "sha256": "e3855d4cd101d71418a4b481bf1f798b6ffe50a4f3da64b3da02f2673106b73b"
+      }
+    ],
+    "compiled_red": {
+      "kind": "Behavioral failure against the previous compiled native entry point; not a missing API or compile failure.",
+      "source": "/private/tmp/adamas-scalar-control-red.fPmxU1/red.log",
+      "sha256": "e723fe706b35e6dc45e95383c01d5ae48eb38b53fe137e177aaea4614b38256e"
+    },
+    "root_control_probes": {
+      "artifact": "/private/tmp/adamas-v2-root-control-checks.3LfIlk/run-h53vo50v/control-results.json",
+      "sha256": "b4d9bd4fc3d3bf29f148ea1acb99d5d3c09bd395c014be7f61f0e39093cf22ce",
+      "observed": "Fourteen debug/release outcomes passed: mutable Bool loop condition => VALUE 1; nested 3x4 loops => VALUE 12; branch write => VALUE 22; untaken overflow nested in arithmetic => VALUE 42; selected condition overflow => OVERFLOW; final while => NO_VALUE; and false => VALUE_BOOL false. A release nested-loop rerun in a fresh output directory matched all five artifacts: module.bc, module.ll, module.o, module.opt.bc, and program."
+    },
+    "nesting_control": {
+      "artifact": "/private/tmp/adamas-v2-root-control-checks.3LfIlk/root-nesting-results.json",
+      "sha256": "0db080ce846d991e6be1280e1edbe8240bba2f40c26e60ea43c2b2934d981e54",
+      "observed": "Nested If/While programs passed at depths 127 and 128. Depth 129 produced a diagnostic and no artifacts."
+    },
+    "correction": "An initial empty-selected-arm expected value was wrong; pinned Crystal observed NoValue. The checked fixture was corrected to NO_VALUE (final fixture hash above). A stale old-CLI failure was not treated as a valid falsifier for the new increment."
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The admitted Bool/comparison/if/while and prebound-local control-flow behavior on the exact source snapshot and one manifested target. Same-lineage architecture review plus root's separate full suite, differential matrix, nesting controls, and direct native probes.",
+    "lineage_note": "The architecture review is same-lineage corroboration, not independent evidence. Root's executions are separate runs but not a cross-lineage review.",
+    "additional_probe": {
+      "artifact": "/private/var/folders/60/brlfc95s5db3jl5_pbcl3tmr0000gn/T/adamas-v2-while-zero-adversary-ytsexp1b/summary.json",
+      "sha256": "172f8b8721a8c26925993fa412f99431b143be6113ed67d26232c27eab6c9491",
+      "observed": "The pinned and candidate `while 0` executables both exceeded an external 2-second test timeout; each invocation-owned process group was reaped. This is a hang guard, not an iteration cap or proof of termination."
+    },
+    "limit": "This verdict does not establish general compiler correctness, full Crystal compatibility, arbitrary LLVM behavior, a public ABI, another target, or bootstrap behavior."
+  },
+  "residual_risk_and_decay": {
+    "limitations": [
+      "Only the increment 1 expression/control grammar is admitted. No unary or subtraction forms, functions, implicit conversions, short-circuit operators, Nil truthiness, or general method calls are admitted.",
+      "Assignments inside controls may update only prebound locals of their exact existing type; fresh control-local bindings and type widening remain Unsupported.",
+      "A value-producing If requires an explicit else and same-type supported arms. Valid Crystal syntax outside the slice remains Unsupported; parser-invalid syntax remains Rejected.",
+      "Overflow uses the slice's checked failure path, not Crystal exception objects, rescue, unwinding, or upstream diagnostics.",
+      "The native harness and Bool representation are private to this backend; no general C ABI, layout, or call-convention guarantee is established.",
+      "The target profile is one macOS arm64 environment. The full operating-system and dynamic-library closure is not pinned, and other targets are untested.",
+      "Source loops have no language-imposed iteration cap. External timeouts only bound test execution."
+    ],
+    "decay_triggers": [
+      "Any change to a listed repository input invalidates the hash-bound evidence.",
+      "A Crystal source/compiler, oracle manifest, native toolchain manifest, SDK, LLVM, linker, or target change requires identity refresh and rerunning the applicable differentials.",
+      "Adding syntax, value types, local-flow behavior, runtime semantics, targets, or publication/concurrency guarantees requires new independent expectations and adversarial controls."
+    ],
+    "refresh_checks": [
+      "Recompute all listed repository hashes and verify the pinned compiler and native manifest identities.",
+      "Run the full Crystal specs, exact formatter, lexer projection/unit checks, parser differential, and native debug/release differential matrix.",
+      "Repeat selected-versus-untaken overflow, nested If/While boundary, Bool loop-condition mutation, NoValue result, no-publication, and owned-timeout controls after relevant backend/parser changes."
+    ],
+    "failure_policy": "Any input hash/tool mismatch, failing spec or differential, incorrect selected-path effect, overflow masked or spuriously executed, wrong NoValue/Bool result, or artifact published after rejection invalidates this claim. Fail closed; do not treat Unsupported as evidence that Crystal rejects a form."
+  },
+  "packet_validation": {
+    "structural_check": "Parse this JSON and independently recompute the repository input hashes. Confirm linked plan and report references exist where retained; external temporary reports may decay and must then be regenerated before reuse.",
+    "limits": "This packet is an index to observed implementation state and retained evidence, not proof by itself. Temporary reports are outside Git and may disappear; the repository specs and comparator are the refresh path."
+  }
+}

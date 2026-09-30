@@ -7,6 +7,119 @@ private def parser_slice_result(source : String, budget : AdamasV2::ParseBudget 
 end
 
 describe AdamasV2::Parser do
+  it "admits a bounded explicit if expression as a complete syntax tree" do
+    result = parser_slice_result("if true\n1\nelse\n2\nend")
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    result.tree.should_not be_nil
+  end
+
+  it "projects booleans and comparisons with Crystal precedence and source spans" do
+    source = "1 + 2 * 3 < 8 == true"
+    result = parser_slice_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    root.name.should eq("==")
+    root.span.start_byte.should eq(0_i64)
+    root.span.end_byte.should eq(source.bytesize.to_i64)
+
+    equality_left = tree.resolve(root.children[0])
+    equality_left.name.should eq("<")
+    relational_left = tree.resolve(equality_left.children[0])
+    relational_left.name.should eq("+")
+    product = tree.resolve(relational_left.children[1])
+    product.name.should eq("*")
+    boolean = tree.resolve(root.children[1])
+    boolean.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    boolean.value.should eq("true")
+    boolean.span.start_byte.should eq(17_i64)
+    boolean.span.end_byte.should eq(21_i64)
+
+    false_result = parser_slice_result("false")
+    false_result.status.should eq(AdamasV2::ParseStatus::Complete)
+    false_node = false_result.tree.not_nil!.resolve(false_result.tree.not_nil!.root)
+    false_node.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    false_node.value.should eq("false")
+    false_node.span.start_byte.should eq(0_i64)
+    false_node.span.end_byte.should eq(5_i64)
+    tree.nodes.each { |node| node.span.validate_for!(result.revision) }
+  end
+
+  it "parses bounded if/while controls with direct single-body nodes" do
+    source = "if true\n 1\nelse\n 2\nend"
+    result = parser_slice_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    root.span.start_byte.should eq(0_i64)
+    root.span.end_byte.should eq(source.bytesize.to_i64)
+    root.children.size.should eq(3)
+    tree.resolve(root.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    tree.resolve(root.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    tree.resolve(root.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+
+    loop_source = "i = 0; while i < 2; i = i + 1; end"
+    loop_result = parser_slice_result(loop_source)
+    loop_result.status.should eq(AdamasV2::ParseStatus::Complete)
+    loop_tree = loop_result.tree.not_nil!
+    loop_root = loop_tree.resolve(loop_tree.root)
+    loop_root.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    loop_node = loop_tree.resolve(loop_root.children[1])
+    loop_node.kind.should eq(AdamasV2::SyntaxNodeKind::While)
+    loop_node.children.size.should eq(2)
+    loop_tree.nodes.each { |node| node.span.validate_for!(loop_result.revision) }
+
+    factorial = "n = 5; acc = 1; i = 1; while i <= n\n acc = acc * i\n i = i + 1\nend; acc"
+    factorial_result = parser_slice_result(factorial)
+    factorial_result.status.should eq(AdamasV2::ParseStatus::Complete)
+    factorial_tree = factorial_result.tree.not_nil!
+    factorial_root = factorial_tree.resolve(factorial_tree.root)
+    factorial_while = factorial_root.children.map { |child| factorial_tree.resolve(child) }.find(&.kind.while?).not_nil!
+    factorial_body = factorial_tree.resolve(factorial_while.children[1])
+    factorial_body.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    factorial_body.children.size.should eq(2)
+    factorial_tree.nodes.each { |node| node.span.validate_for!(factorial_result.revision) }
+  end
+
+  it "rejects missing terminators before classifying valid unsupported control forms" do
+    {
+      "if true; 1"                     => AdamasV2::ParseStatus::Rejected,
+      "if true; else; 2"               => AdamasV2::ParseStatus::Rejected,
+      "while false; 1"                 => AdamasV2::ParseStatus::Rejected,
+      "if true; then; 1; else; 2; end" => AdamasV2::ParseStatus::Rejected,
+      "if true; 1; end"                => AdamasV2::ParseStatus::Unsupported,
+      "if true; else; 2; end"          => AdamasV2::ParseStatus::Unsupported,
+      "if true; end"                   => AdamasV2::ParseStatus::Unsupported,
+      "while false; end"               => AdamasV2::ParseStatus::Unsupported,
+      "if true 1 else 2 end"           => AdamasV2::ParseStatus::Unsupported,
+    }.each do |source, expected_status|
+      result = parser_slice_result(source)
+      result.status.should eq(expected_status)
+      result.tree.should be_nil unless expected_status.complete?
+    end
+
+    {"if true; 1", "if true; else; 2", "while false; 1"}.each do |source|
+      result = parser_slice_result(source)
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+      range = result.issue.not_nil!.range.as(AdamasV2::SourceSpan)
+      range.start_byte.should eq(source.bytesize.to_i64)
+      range.end_byte.should eq(source.bytesize.to_i64)
+    end
+
+    then_source = "if true; then; 1; else; 2; end"
+    then_issue = parser_slice_result(then_source).issue.not_nil!
+    then_issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+    then_issue.range.as(AdamasV2::SourceSpan).start_byte.should eq(9_i64)
+
+    {"else", "elsif true; 1; end", "end", "1; else", "if true; 1; else; 2; else; 3; end"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected)
+      result.tree.should be_nil
+    end
+  end
+
   it "parses precedence and all four plus-spacing forms into the same call shape" do
     results = ["1+2", "1 +2", "1+ 2", "1 + 2"].map { |source| parser_slice_result(source) }
     results.each { |result| result.status.should eq(AdamasV2::ParseStatus::Complete) }
@@ -196,7 +309,7 @@ describe AdamasV2::Parser do
       "2147483648", "1_0", "1.0", "1e2", "foo(1)", "foo bar", "foo 1",
       "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2", "a =\n1", "a = #comment\n1",
       "(\n1\n)", "+1", "-1", "1 + -1", "a = 1; a += 2", "a = 1; a *= 2",
-      "2 ** 3", "1 == 1", "{1 => 2}", "if true\n1\nend", "return",
+      "2 ** 3", "1 === 1", "{1 => 2}", "if true\n1\nend", "return",
     }.each do |source|
       result = parser_slice_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported)
@@ -210,6 +323,12 @@ describe AdamasV2::Parser do
     defaults.max_nesting.should be > 0
     defaults.max_nodes.should be > 0
     defaults.max_ast_depth.should be > 0
+
+    control_budget = AdamasV2::ParseBudget.new(max_nesting: 1)
+    nested_control = parser_slice_result("while true; while true; 1; end; end", control_budget)
+    nested_control.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    nested_control.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
+    nested_control.tree.should be_nil
 
     deep_group = "(" * 4096 + "1" + ")" * 4096
     grouped = parser_slice_result(deep_group, AdamasV2::ParseBudget.new(max_nesting: 8))

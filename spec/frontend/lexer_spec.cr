@@ -21,6 +21,48 @@ private def fixture_range(range : JSON::Any) : Tuple(Int64, Int64)
 end
 
 describe AdamasV2::Lexer do
+  it "classifies admitted comparison operators with exact byte spans" do
+    source = "1 < 2 <= 3 > 4 >= 5 == 6 != 7"
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://comparison-tokens", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::Complete)
+    comparisons = result.items.select(AdamasV2::LexToken).select do |token|
+      token.kind.in?(AdamasV2::LexTokenKind::Less, AdamasV2::LexTokenKind::LessEqual,
+        AdamasV2::LexTokenKind::Greater, AdamasV2::LexTokenKind::GreaterEqual,
+        AdamasV2::LexTokenKind::EqualEqual, AdamasV2::LexTokenKind::NotEqual)
+    end
+    comparisons.map do |token|
+      {token.kind.to_s, token.value, token.span.start_byte, token.span.end_byte}
+    end.should eq([
+      {"Less", "<", 2_i64, 3_i64},
+      {"LessEqual", "<=", 6_i64, 8_i64},
+      {"Greater", ">", 11_i64, 12_i64},
+      {"GreaterEqual", ">=", 15_i64, 17_i64},
+      {"EqualEqual", "==", 20_i64, 22_i64},
+      {"NotEqual", "!=", 25_i64, 27_i64},
+    ])
+    result.reconstruct(revision).should eq(source.to_slice)
+  end
+
+  it "keeps longer and compound operator spellings opaque and unsupported" do
+    ["===", "<=>", "<<", "+=", "-=", "*=", "/=", "**", "=>"].each do |operator|
+      source = "1#{operator}2"
+      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://unsupported-operator", "root")
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      expected_status = operator == "/=" ? AdamasV2::LexStatus::UnsupportedContext : AdamasV2::LexStatus::UnsupportedSyntax
+      result.status.should eq(expected_status)
+      tail = result.items.last.as(AdamasV2::LexUnsupported)
+      tail.span.start_byte.should eq(1_i64)
+      String.new(tail.raw_bytes(revision)).should eq(source.byte_slice(1, source.bytesize - 1))
+      result.reconstruct(revision).should eq(source.to_slice)
+      result.items.select(AdamasV2::LexToken).map(&.value).should eq(["1"])
+    end
+  end
+
   it "classifies the bounded arithmetic token surface with exact byte spans" do
     source = "a=1+2*3;(x)"
     unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://arithmetic-tokens", "root")

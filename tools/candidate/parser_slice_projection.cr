@@ -35,6 +35,9 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
       json.field "kind", "NumberLiteral"
       json.field "value", node.value.not_nil!
       json.field "numeric_kind", "i32"
+    when .bool_literal?
+      json.field "kind", "BoolLiteral"
+      json.field "value", node.value == "true"
     when .var?
       json.field "kind", "Var"
       json.field "name", node.name.not_nil!
@@ -63,6 +66,27 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
         emit_node(json, tree, children[0])
       end
       json.field "value" do
+        emit_node(json, tree, children[1])
+      end
+    when .if?
+      children = node.children
+      json.field "kind", "If"
+      json.field "condition" do
+        emit_node(json, tree, children[0])
+      end
+      json.field "then" do
+        emit_node(json, tree, children[1])
+      end
+      json.field "else" do
+        emit_node(json, tree, children[2])
+      end
+    when .while?
+      children = node.children
+      json.field "kind", "While"
+      json.field "condition" do
+        emit_node(json, tree, children[0])
+      end
+      json.field "body" do
         emit_node(json, tree, children[1])
       end
     end

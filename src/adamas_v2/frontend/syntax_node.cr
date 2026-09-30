@@ -7,6 +7,9 @@ module AdamasV2
     Var
     Call
     Assign
+    BoolLiteral
+    If
+    While
   end
 
   # Immutable syntax payload. The tree validates the owner and all child slots
@@ -132,6 +135,11 @@ module AdamasV2
         unless children.empty? && node.name.nil? && valid_int32_literal?(node.value)
           raise ArgumentError.new("NumberLiteral nodes require one bounded decimal value and no children/name")
         end
+      when .bool_literal?
+        value = node.value
+        unless children.empty? && node.name.nil? && value && value.in?("true", "false") && span_matches?(node.span, value)
+          raise ArgumentError.new("BoolLiteral nodes require a source-matching true/false value and no children/name")
+        end
       when .var?
         name = node.name
         unless children.empty? && node.value.nil? && name && !name.empty?
@@ -142,7 +150,7 @@ module AdamasV2
         unless name && !name.empty? && node.value.nil?
           raise ArgumentError.new("Call nodes require a nonempty name and no value")
         end
-        expected_children = name.in?("+", "*") ? 2 : 0
+        expected_children = name.in?("+", "*", "<", "<=", ">", ">=", "==", "!=") ? 2 : 0
         unless children.size == expected_children &&
                (children.empty? || (node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte))
           raise ArgumentError.new("Call node arity does not match the bounded grammar")
@@ -152,6 +160,31 @@ module AdamasV2
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
           raise ArgumentError.new("Assign nodes require a Var target, value, and no payload")
         end
+      when .if?
+        unless children.size == 3 && no_payload && span_matches_at?(node.span.start_byte, "if") &&
+               span_matches_at?(node.span.end_byte - 3, "end") &&
+               children.first.span.start_byte >= node.span.start_byte + 2 &&
+               children.last.span.end_byte <= node.span.end_byte - 3
+          raise ArgumentError.new("If nodes require condition/then/else children and complete keyword span")
+        end
+      when .while?
+        unless children.size == 2 && no_payload && span_matches_at?(node.span.start_byte, "while") &&
+               span_matches_at?(node.span.end_byte - 3, "end") &&
+               children.first.span.start_byte >= node.span.start_byte + 5 &&
+               children.last.span.end_byte <= node.span.end_byte - 3
+          raise ArgumentError.new("While nodes require condition/body children and complete keyword span")
+        end
+      end
+    end
+
+    private def span_matches?(span : SourceSpan, spelling : String) : Bool
+      span.end_byte - span.start_byte == spelling.bytesize && span_matches_at?(span.start_byte, spelling)
+    end
+
+    private def span_matches_at?(offset : Int64, spelling : String) : Bool
+      return false if offset < 0 || offset + spelling.bytesize.to_i64 > @revision.byte_size
+      spelling.to_slice.each_with_index.all? do |byte, index|
+        @revision.byte_at(offset + index.to_i64) == byte
       end
     end
 

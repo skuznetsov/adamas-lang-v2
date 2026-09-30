@@ -251,21 +251,36 @@ def validate_fixture(path: Path) -> tuple[dict, list[dict]]:
             tag = candidate.get("harness")
             oracle_tag = upstream.get("harness")
             product = candidate.get("product")
-            if tag not in {"NO_VALUE", "OVERFLOW"} and not (
-                isinstance(tag, str) and tag.startswith("VALUE ") and tag[6:].lstrip("-").isdigit()
-            ):
+            if not valid_harness_tag(tag):
                 raise ComparisonError(f"{name}: invalid candidate harness expectation {tag!r}")
             if oracle_tag != tag:
                 raise ComparisonError(f"{name}: candidate/oracle harness expectations differ")
-            if product not in {"silent-success", "silent-failure"} or oracle_product != product:
+            if (
+                not isinstance(product, str)
+                or product not in {"silent-success", "silent-failure"}
+                or oracle_product != product
+            ):
                 raise ComparisonError(f"{name}: candidate/oracle product expectations must match")
             if (tag == "OVERFLOW") != (product == "silent-failure"):
                 raise ComparisonError(f"{name}: only OVERFLOW rows may expect product failure")
         elif compile_expectation == "diagnostic":
-            if set(candidate) != {"compile"} or oracle_product not in {"diagnostic", "silent-success"}:
+            if (
+                set(candidate) != {"compile"}
+                or not isinstance(oracle_product, str)
+                or oracle_product not in {
+                    "diagnostic", "silent-success", "silent-failure", "observed-output"
+                }
+            ):
                 raise ComparisonError(f"{name}: invalid diagnostic expectation")
-            if "harness" in upstream:
-                raise ComparisonError(f"{name}: diagnostic rows cannot claim a harness outcome")
+            if "harness" in upstream and not valid_harness_tag(upstream["harness"]):
+                raise ComparisonError(f"{name}: invalid pinned harness expectation {upstream['harness']!r}")
+            if oracle_product == "diagnostic" and ("harness" in upstream or "stdout" in upstream):
+                raise ComparisonError(f"{name}: pin-invalid rows cannot claim runtime outcomes")
+            if oracle_product == "observed-output":
+                if not isinstance(upstream.get("stdout"), str):
+                    raise ComparisonError(f"{name}: observed-output rows require exact pinned stdout")
+            elif "stdout" in upstream:
+                raise ComparisonError(f"{name}: pinned stdout is only valid for observed-output rows")
         else:
             raise ComparisonError(f"{name}: unsupported candidate compile expectation {compile_expectation!r}")
 
@@ -288,11 +303,49 @@ def validate_fixture(path: Path) -> tuple[dict, list[dict]]:
         "unicode-syntax-diagnostic",
         "valid-minus-is-outside-native-slice",
         "unresolved-bare-call",
+        "factorial-control-flow",
+        "zero-condition-is-truthy",
+        "bool-condition-and-result",
+        "bool-result-true",
+        "comparison-condition",
+        "comparison-less-equal",
+        "comparison-greater",
+        "comparison-greater-equal",
+        "equality-condition",
+        "comparison-not-equal",
+        "nested-branch-loop-side-effects",
+        "loop-expression-has-no-value",
+        "same-type-join",
+        "untaken-overflow-arm-is-not-evaluated",
+        "selected-overflow-arm-fails",
+        "pin-rejects-bool-ordering",
+        "pin-rejects-unresolved-name-in-dead-arm",
+        "valid-if-without-else-is-outside-native-slice",
+        "valid-elsif-is-outside-native-slice",
+        "valid-mixed-arm-union-is-outside-native-slice",
+        "valid-local-widening-is-outside-native-slice",
+        "valid-new-control-local-is-outside-native-slice",
+        "valid-empty-control-arm-is-outside-native-slice",
+        "valid-control-condition-binding-is-outside-native-slice",
+        "valid-same-line-if-is-outside-native-slice",
+        "valid-same-line-while-is-outside-native-slice",
+        "valid-puts-call-is-outside-native-slice",
     }
     missing = required - names
     if missing:
         raise ComparisonError(f"fixture omits required native slice cases: {', '.join(sorted(missing))}")
     return fixture, cases
+
+
+def valid_harness_tag(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    if value in {"NO_VALUE", "OVERFLOW", "VALUE_BOOL true", "VALUE_BOOL false"}:
+        return True
+    if not value.startswith("VALUE "):
+        return False
+    integer = value[6:]
+    return integer.isdigit() or (integer.startswith("-") and integer[1:].isdigit())
 
 
 def fixed_environment(base: dict[str, str], manifest: dict, cache: Path) -> dict[str, str]:
@@ -695,8 +748,10 @@ def oracle_wrapper(source: str) -> str:
         "    puts \"NO_VALUE\"\n"
         "  when Int32\n"
         "    puts \"VALUE #{__adamas_oracle_value}\"\n"
+        "  when Bool\n"
+        "    puts \"VALUE_BOOL #{__adamas_oracle_value}\"\n"
         "  else\n"
-        "    raise \"fixture produced a non-Int32 value\"\n"
+        "    raise \"fixture produced an unsupported harness value\"\n"
         "  end\n"
         "rescue ex : OverflowError\n"
         "  puts \"OVERFLOW\"\n"
@@ -782,6 +837,13 @@ def check_oracle_case(
             raise ComparisonError(
                 f"pinned Crystal {name} {mode}: expected an overflow failure; got exit {product.returncode}, "
                 f"stdout={product.stdout!r}, stderr={product.stderr[:300]!r}"
+            )
+    elif expected_product == "observed-output":
+        expected_stdout = expectation["stdout"]
+        if product.returncode != 0 or product.stdout != expected_stdout or product.stderr:
+            raise ComparisonError(
+                f"pinned Crystal {name} {mode}: expected stdout {expected_stdout!r}; "
+                f"got exit {product.returncode}, stdout={product.stdout!r}, stderr={product.stderr[:300]!r}"
             )
     else:
         raise ComparisonError(f"{name}: unknown pinned product expectation {expected_product!r}")

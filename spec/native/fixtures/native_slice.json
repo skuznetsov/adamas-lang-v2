@@ -5,119 +5,51 @@
     "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
   },
   "cases": [
-    {
-      "name": "empty-source",
-      "source": "",
-      "candidate": {"compile": "success", "harness": "NO_VALUE", "product": "silent-success"},
-      "oracle": {"product": "silent-success", "harness": "NO_VALUE"}
-    },
-    {
-      "name": "trivia-and-empty-statement",
-      "source": "# only trivia\n;",
-      "candidate": {"compile": "success", "harness": "NO_VALUE", "product": "silent-success"},
-      "oracle": {"product": "silent-success", "harness": "NO_VALUE"}
-    },
-    {
-      "name": "zero-is-a-value",
-      "source": "0",
-      "candidate": {"compile": "success", "harness": "VALUE 0", "product": "silent-success"},
-      "oracle": {"product": "silent-success", "harness": "VALUE 0"}
-    },
-    {
-      "name": "operator-precedence",
-      "source": "1 + 2 * 3",
-      "candidate": {"compile": "success", "harness": "VALUE 7", "product": "silent-success"},
-      "oracle": {"product": "silent-success", "harness": "VALUE 7"}
-    },
-    {
-      "name": "reassignment-reads-old-value",
-      "source": "a = 40; a = a + 2; a * 1",
-      "candidate": {"compile": "success", "harness": "VALUE 42", "product": "silent-success"},
-      "oracle": {"product": "silent-success", "harness": "VALUE 42"}
-    },
-    {
-      "name": "locals-preserve-source-order",
-      "source": "a = 1; b = a; a = 2; b",
-      "candidate": {"compile": "success", "harness": "VALUE 1", "product": "silent-success"},
-      "oracle": {"product": "silent-success", "harness": "VALUE 1"}
-    },
-    {
-      "name": "reassignment-result",
-      "source": "a = 1; a = 2; a",
-      "candidate": {"compile": "success", "harness": "VALUE 2", "product": "silent-success"},
-      "oracle": {"product": "silent-success", "harness": "VALUE 2"}
-    },
-    {
-      "name": "int32-maximum",
-      "source": "2147483647",
-      "candidate": {"compile": "success", "harness": "VALUE 2147483647", "product": "silent-success"},
-      "oracle": {"product": "silent-success", "harness": "VALUE 2147483647"}
-    },
-    {
-      "name": "safe-square",
-      "source": "46340 * 46340",
-      "candidate": {"compile": "success", "harness": "VALUE 2147395600", "product": "silent-success"},
-      "oracle": {"product": "silent-success", "harness": "VALUE 2147395600"}
-    },
-    {
-      "name": "add-overflow",
-      "source": "2147483647 + 1",
-      "candidate": {"compile": "success", "harness": "OVERFLOW", "product": "silent-failure"},
-      "oracle": {"product": "silent-failure", "harness": "OVERFLOW"}
-    },
-    {
-      "name": "multiply-overflow",
-      "source": "50000 * 50000",
-      "candidate": {"compile": "success", "harness": "OVERFLOW", "product": "silent-failure"},
-      "oracle": {"product": "silent-failure", "harness": "OVERFLOW"}
-    },
-    {
-      "name": "add-overflow-not-masked-by-later-value",
-      "source": "2147483647 + 1; 0",
-      "candidate": {"compile": "success", "harness": "OVERFLOW", "product": "silent-failure"},
-      "oracle": {"product": "silent-failure", "harness": "OVERFLOW"}
-    },
-    {
-      "name": "multiply-overflow-not-masked-by-later-value",
-      "source": "50000 * 50000; 0",
-      "candidate": {"compile": "success", "harness": "OVERFLOW", "product": "silent-failure"},
-      "oracle": {"product": "silent-failure", "harness": "OVERFLOW"}
-    },
-    {
-      "name": "nested-overflow-is-not-masked-by-zero",
-      "source": "0 * (2147483647 + 1)",
-      "candidate": {"compile": "success", "harness": "OVERFLOW", "product": "silent-failure"},
-      "oracle": {"product": "silent-failure", "harness": "OVERFLOW"}
-    },
-    {
-      "name": "assignment-missing-rhs",
-      "source": "a =",
-      "candidate": {"compile": "diagnostic"},
-      "oracle": {"product": "diagnostic"}
-    },
-    {
-      "name": "self-initialization",
-      "source": "a = a",
-      "candidate": {"compile": "diagnostic"},
-      "oracle": {"product": "diagnostic"}
-    },
-    {
-      "name": "unicode-syntax-diagnostic",
-      "source": "café = )",
-      "candidate": {"compile": "diagnostic"},
-      "oracle": {"product": "diagnostic"}
-    },
-    {
-      "name": "valid-minus-is-outside-native-slice",
-      "source": "1 - 1",
-      "candidate": {"compile": "diagnostic"},
-      "oracle": {"product": "silent-success"}
-    },
-    {
-      "name": "unresolved-bare-call",
-      "source": "missing",
-      "candidate": {"compile": "diagnostic"},
-      "oracle": {"product": "diagnostic"}
-    }
+    {"name": "empty-source", "source": "", "candidate": {"compile": "success", "harness": "NO_VALUE", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "NO_VALUE"}},
+    {"name": "trivia-and-empty-statement", "source": "# only trivia\n;", "candidate": {"compile": "success", "harness": "NO_VALUE", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "NO_VALUE"}},
+    {"name": "zero-is-a-value", "source": "0", "candidate": {"compile": "success", "harness": "VALUE 0", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 0"}},
+    {"name": "operator-precedence", "source": "1 + 2 * 3", "candidate": {"compile": "success", "harness": "VALUE 7", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 7"}},
+    {"name": "reassignment-reads-old-value", "source": "a = 40; a = a + 2; a * 1", "candidate": {"compile": "success", "harness": "VALUE 42", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 42"}},
+    {"name": "locals-preserve-source-order", "source": "a = 1; b = a; a = 2; b", "candidate": {"compile": "success", "harness": "VALUE 1", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 1"}},
+    {"name": "reassignment-result", "source": "a = 1; a = 2; a", "candidate": {"compile": "success", "harness": "VALUE 2", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 2"}},
+    {"name": "int32-maximum", "source": "2147483647", "candidate": {"compile": "success", "harness": "VALUE 2147483647", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 2147483647"}},
+    {"name": "safe-square", "source": "46340 * 46340", "candidate": {"compile": "success", "harness": "VALUE 2147395600", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 2147395600"}},
+    {"name": "add-overflow", "source": "2147483647 + 1", "candidate": {"compile": "success", "harness": "OVERFLOW", "product": "silent-failure"}, "oracle": {"product": "silent-failure", "harness": "OVERFLOW"}},
+    {"name": "multiply-overflow", "source": "50000 * 50000", "candidate": {"compile": "success", "harness": "OVERFLOW", "product": "silent-failure"}, "oracle": {"product": "silent-failure", "harness": "OVERFLOW"}},
+    {"name": "add-overflow-not-masked-by-later-value", "source": "2147483647 + 1; 0", "candidate": {"compile": "success", "harness": "OVERFLOW", "product": "silent-failure"}, "oracle": {"product": "silent-failure", "harness": "OVERFLOW"}},
+    {"name": "multiply-overflow-not-masked-by-later-value", "source": "50000 * 50000; 0", "candidate": {"compile": "success", "harness": "OVERFLOW", "product": "silent-failure"}, "oracle": {"product": "silent-failure", "harness": "OVERFLOW"}},
+    {"name": "nested-overflow-is-not-masked-by-zero", "source": "0 * (2147483647 + 1)", "candidate": {"compile": "success", "harness": "OVERFLOW", "product": "silent-failure"}, "oracle": {"product": "silent-failure", "harness": "OVERFLOW"}},
+    {"name": "assignment-missing-rhs", "source": "a =", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "diagnostic"}},
+    {"name": "self-initialization", "source": "a = a", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "diagnostic"}},
+    {"name": "unicode-syntax-diagnostic", "source": "café = )", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "diagnostic"}},
+    {"name": "valid-minus-is-outside-native-slice", "source": "1 - 1", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "silent-success"}},
+    {"name": "unresolved-bare-call", "source": "missing", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "diagnostic"}},
+    {"name": "factorial-control-flow", "source": "n = 5; acc = 1; i = 1; while i <= n; acc = acc * i; i = i + 1; end; acc", "candidate": {"compile": "success", "harness": "VALUE 120", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 120"}},
+    {"name": "zero-condition-is-truthy", "source": "if 0; 11; else; 22; end", "candidate": {"compile": "success", "harness": "VALUE 11", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 11"}},
+    {"name": "bool-condition-and-result", "source": "if false; true; else; false; end", "candidate": {"compile": "success", "harness": "VALUE_BOOL false", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE_BOOL false"}},
+    {"name": "bool-result-true", "source": "if true; true; else; false; end", "candidate": {"compile": "success", "harness": "VALUE_BOOL true", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE_BOOL true"}},
+    {"name": "comparison-condition", "source": "if 2<1; 11; else; 12; end", "candidate": {"compile": "success", "harness": "VALUE 12", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 12"}},
+    {"name": "comparison-less-equal", "source": "if 5<=5; 13; else; 14; end", "candidate": {"compile": "success", "harness": "VALUE 13", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 13"}},
+    {"name": "comparison-greater", "source": "if 4>3; true; else; false; end", "candidate": {"compile": "success", "harness": "VALUE_BOOL true", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE_BOOL true"}},
+    {"name": "comparison-greater-equal", "source": "if 3>=4; false; else; true; end", "candidate": {"compile": "success", "harness": "VALUE_BOOL true", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE_BOOL true"}},
+    {"name": "equality-condition", "source": "if true==false; 1; else; 2; end", "candidate": {"compile": "success", "harness": "VALUE 2", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 2"}},
+    {"name": "comparison-not-equal", "source": "if 1!=2; true; else; false; end", "candidate": {"compile": "success", "harness": "VALUE_BOOL true", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE_BOOL true"}},
+    {"name": "nested-branch-loop-side-effects", "source": "i = 0; total = 0; while i < 3; if i < 2; total = total + 2; else; total = total + 1; end; i = i + 1; end; total", "candidate": {"compile": "success", "harness": "VALUE 5", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 5"}},
+    {"name": "loop-expression-has-no-value", "source": "i = 0; while i < 1; i = i + 1; end", "candidate": {"compile": "success", "harness": "NO_VALUE", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "NO_VALUE"}},
+    {"name": "same-type-join", "source": "if false; 20; else; 21; end", "candidate": {"compile": "success", "harness": "VALUE 21", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 21"}},
+    {"name": "untaken-overflow-arm-is-not-evaluated", "source": "if false; 2147483647 + 1; else; 17; end", "candidate": {"compile": "success", "harness": "VALUE 17", "product": "silent-success"}, "oracle": {"product": "silent-success", "harness": "VALUE 17"}},
+    {"name": "selected-overflow-arm-fails", "source": "if true; 2147483647 + 1; else; 17; end", "candidate": {"compile": "success", "harness": "OVERFLOW", "product": "silent-failure"}, "oracle": {"product": "silent-failure", "harness": "OVERFLOW"}},
+    {"name": "pin-rejects-bool-ordering", "source": "true < false", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "diagnostic"}},
+    {"name": "pin-rejects-unresolved-name-in-dead-arm", "source": "if false; missing_name; else; 1; end", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "diagnostic"}},
+    {"name": "valid-if-without-else-is-outside-native-slice", "source": "if true; 1; end", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "silent-success", "harness": "VALUE 1"}},
+    {"name": "valid-elsif-is-outside-native-slice", "source": "if false; 1; elsif true; 2; else; 3; end", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "silent-success", "harness": "VALUE 2"}},
+    {"name": "valid-mixed-arm-union-is-outside-native-slice", "source": "if false; 1; else; false; end", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "silent-success", "harness": "VALUE_BOOL false"}},
+    {"name": "valid-local-widening-is-outside-native-slice", "source": "a = 1; if true; a = true; else; a = 2; end; a", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "silent-success", "harness": "VALUE_BOOL true"}},
+    {"name": "valid-new-control-local-is-outside-native-slice", "source": "if true; x = 1; else; x = 2; end; x", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "silent-success", "harness": "VALUE 1"}},
+    {"name": "valid-empty-control-arm-is-outside-native-slice", "source": "if true; else; 1; end", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "silent-success", "harness": "NO_VALUE"}},
+    {"name": "valid-control-condition-binding-is-outside-native-slice", "source": "if (a = 1); a; else; 0; end", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "silent-success", "harness": "VALUE 1"}},
+    {"name": "valid-same-line-if-is-outside-native-slice", "source": "if true 1 else 2 end", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "silent-success", "harness": "VALUE 1"}},
+    {"name": "valid-same-line-while-is-outside-native-slice", "source": "while false 1 end", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "silent-success", "harness": "NO_VALUE"}},
+    {"name": "valid-puts-call-is-outside-native-slice", "source": "puts(1)", "candidate": {"compile": "diagnostic"}, "oracle": {"product": "observed-output", "stdout": "1\n"}}
   ]
 }

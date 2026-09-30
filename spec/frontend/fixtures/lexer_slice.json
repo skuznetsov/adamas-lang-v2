@@ -566,9 +566,9 @@
       ]
     },
     {
-      "name": "punctuation_suffix_before_equals_not_consumed",
+      "name": "identifier_before_not_equal_operator",
       "source": "foo!=bar",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "items": [
         {
           "kind": "token",
@@ -579,15 +579,8 @@
             3
           ]
         },
-        {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
-          "text": "!=bar",
-          "range": [
-            3,
-            8
-          ]
-        }
+        {"kind": "token", "token": "NotEqual", "text": "!=", "range": [3, 5]},
+        {"kind": "token", "token": "Identifier", "text": "bar", "range": [5, 8]}
       ],
       "eof": [
         8,
@@ -624,9 +617,9 @@
       ]
     },
     {
-      "name": "keyword_name_with_nonconsumed_suffix_is_identifier",
+      "name": "keyword_spelling_before_not_equal_operator_is_identifier",
       "source": "def!=bar",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "items": [
         {
           "kind": "token",
@@ -637,15 +630,8 @@
             3
           ]
         },
-        {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
-          "text": "!=bar",
-          "range": [
-            3,
-            8
-          ]
-        }
+        {"kind": "token", "token": "NotEqual", "text": "!=", "range": [3, 5]},
+        {"kind": "token", "token": "Identifier", "text": "bar", "range": [5, 8]}
       ],
       "eof": [
         8,
@@ -2947,24 +2933,14 @@
       ]
     },
     {
-      "name": "unsupported_equality_operator",
+      "name": "standalone_equal_equal_token",
       "source": "==",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "eof": [
         2,
         2
       ],
-      "items": [
-        {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
-          "text": "==",
-          "range": [
-            0,
-            2
-          ]
-        }
-      ]
+      "items": [{"kind": "token", "token": "EqualEqual", "text": "==", "range": [0, 2]}]
     },
     {
       "name": "unsupported_hash_arrow_operator",
@@ -3060,6 +3036,334 @@
           "range": [
             2,
             6
+          ]
+        }
+      ]
+    },
+    {
+      "name": "comparison_less_token",
+      "source": "1<2",
+      "status": "Complete",
+      "eof": [
+        3,
+        3
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Less",
+          "text": "<",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2",
+          "range": [
+            2,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "comparison_less_equal_token",
+      "source": "1<=2",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "LessEqual",
+          "text": "<=",
+          "range": [
+            1,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2",
+          "range": [
+            3,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "comparison_greater_token",
+      "source": "1>2",
+      "status": "Complete",
+      "eof": [
+        3,
+        3
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Greater",
+          "text": ">",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2",
+          "range": [
+            2,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "comparison_greater_equal_token",
+      "source": "1>=2",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "GreaterEqual",
+          "text": ">=",
+          "range": [
+            1,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2",
+          "range": [
+            3,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "comparison_equal_equal_token",
+      "source": "1==2",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "EqualEqual",
+          "text": "==",
+          "range": [
+            1,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2",
+          "range": [
+            3,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "comparison_not_equal_token",
+      "source": "1!=2",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "NotEqual",
+          "text": "!=",
+          "range": [
+            1,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2",
+          "range": [
+            3,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "longest_compound_less_equal_guard",
+      "source": "<=>",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        3,
+        3
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "<=>",
+          "range": [
+            0,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "longest_shift_left_guard",
+      "source": "<<",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "<<",
+          "range": [
+            0,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "longest_compound_not_equal_guard",
+      "source": "!==",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        3,
+        3
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "!==",
+          "range": [
+            0,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "longest_minus_assignment_guard",
+      "source": "-=",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "-=",
+          "range": [
+            0,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "longest_slash_assignment_guard",
+      "source": "/=",
+      "status": "UnsupportedContext",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Context",
+          "text": "/=",
+          "range": [
+            0,
+            2
           ]
         }
       ]

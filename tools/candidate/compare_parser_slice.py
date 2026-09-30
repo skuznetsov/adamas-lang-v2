@@ -35,6 +35,9 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode) : Nil
       json.field "kind", "NumberLiteral"
       json.field "value", node.value
       json.field "numeric_kind", node.kind.to_s
+    when Crystal::BoolLiteral
+      json.field "kind", "BoolLiteral"
+      json.field "value", node.value
     when Crystal::Var
       json.field "kind", "Var"
       json.field "name", node.name
@@ -63,6 +66,28 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode) : Nil
       end
       json.field "value" do
         emit_node(json, node.value)
+      end
+    when Crystal::If
+      unless !node.ternary?
+        raise "oracle If syntax is outside the parser adapter"
+      end
+      json.field "kind", "If"
+      json.field "condition" do
+        emit_node(json, node.cond)
+      end
+      json.field "then" do
+        emit_node(json, node.then)
+      end
+      json.field "else" do
+        emit_node(json, node.else)
+      end
+    when Crystal::While
+      json.field "kind", "While"
+      json.field "condition" do
+        emit_node(json, node.cond)
+      end
+      json.field "body" do
+        emit_node(json, node.body)
       end
     else
       raise "oracle adapter encountered an unhandled AST node: #{node.class}"

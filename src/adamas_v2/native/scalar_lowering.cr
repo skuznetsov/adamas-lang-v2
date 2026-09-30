@@ -24,13 +24,19 @@ module AdamasV2
   # for each lowering invocation and follows parser statement order.
   class ScalarLowerer
     @nodes : Array(ScalarNode)
+    @node_types : Array(ScalarValueType)
     @local_slots : Hash(String, Int32)
+    @local_types : Array(ScalarValueType)
     @arena_id : ArenaId
+    @control_depth : Int32
 
     def initialize(@revision : SourceRevision)
       @nodes = [] of ScalarNode
+      @node_types = [] of ScalarValueType
       @local_slots = {} of String => Int32
+      @local_types = [] of ScalarValueType
       @arena_id = ArenaId.create(@revision, "scalar")
+      @control_depth = 0
     end
 
     def lower(syntax_tree : SyntaxTree) : ScalarLoweringResult
@@ -39,7 +45,10 @@ module AdamasV2
       end
 
       @nodes.clear
+      @node_types.clear
       @local_slots.clear
+      @local_types.clear
+      @control_depth = 0
       @arena_id = ArenaId.create(@revision, "scalar")
 
       syntax_root = syntax_tree.resolve(syntax_tree.root)
@@ -60,7 +69,7 @@ module AdamasV2
         nil,
         lowered_statements
       )
-      tree = ScalarTree.new(@revision, @arena_id, root, @local_slots.size.to_i32, @nodes)
+      tree = ScalarTree.new(@revision, @arena_id, root, @local_slots.size.to_i32, @nodes, @local_types)
       ScalarLoweringResult.new(tree, nil)
     rescue abort : ScalarLoweringAbort
       ScalarLoweringResult.new(nil, abort.diagnostic)
@@ -86,6 +95,17 @@ module AdamasV2
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only nonnegative Int32 literals are admitted", syntax_node.span)
         end
         append(ScalarNodeKind::Int32Literal, syntax_node.span, value, nil, nil, [] of NodeRef)
+      when .bool_literal?
+        spelling = syntax_node.value || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "Bool literal has no spelling", syntax_node.span)
+        bool_value = case spelling
+                     when "true"
+                       true
+                     when "false"
+                       false
+                     else
+                       fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "Bool literal payload must be true or false", syntax_node.span)
+                     end
+        append(ScalarNodeKind::Bool, syntax_node.span, nil, nil, nil, [] of NodeRef, bool_value)
       when .var?
         name = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "variable node has no name", syntax_node.span)
         slot = @local_slots[name]?
@@ -94,39 +114,129 @@ module AdamasV2
         end
         append(ScalarNodeKind::LocalRead, syntax_node.span, nil, slot, name, [] of NodeRef)
       when .assign?
-        syntax_children = syntax_node.children
-        target = syntax_tree.resolve(syntax_children.first)
-        unless target.kind.var?
-          fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "assignment target is not a local", syntax_node.span)
-        end
-        name = target.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "assignment target has no name", target.span)
-
-        # Lower the RHS before introducing a fresh binding. Reassignments keep
-        # their old slot available while the RHS is evaluated.
-        value = lower_node(syntax_tree, syntax_children.last)
-        slot = @local_slots[name]?
-        unless slot
-          slot = @local_slots.size.to_i32
-          @local_slots[name] = slot
-        end
-        append(ScalarNodeKind::Assign, syntax_node.span, nil, slot, name, [value])
+        lower_assignment(syntax_tree, syntax_node)
       when .call?
-        name = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "call node has no name", syntax_node.span)
-        if name.in?("+", "*")
-          children = syntax_node.children.map { |child| lower_node(syntax_tree, child) }
-          unless children.size == 2
-            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only binary Int32 arithmetic is admitted", syntax_node.span)
-          end
-          kind = name == "+" ? ScalarNodeKind::AddChecked : ScalarNodeKind::MultiplyChecked
-          append(kind, syntax_node.span, nil, nil, nil, children)
-        elsif syntax_node.children.empty?
-          fail_lowering(NativeDiagnosticCode::UnresolvedImplicitCall, "unresolved zero-argument call #{name}", syntax_node.span)
-        else
-          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "call form is outside the scalar slice", syntax_node.span)
-        end
+        lower_call(syntax_tree, syntax_node)
+      when .if?
+        lower_if(syntax_tree, syntax_node)
+      when .while?
+        lower_while(syntax_tree, syntax_node)
       else
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "syntax node is outside the scalar slice", syntax_node.span)
       end
+    end
+
+    private def lower_assignment(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
+      syntax_children = syntax_node.children
+      target = syntax_tree.resolve(syntax_children.first)
+      unless target.kind.var?
+        fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "assignment target is not a local", syntax_node.span)
+      end
+      name = target.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "assignment target has no name", target.span)
+
+      # Lower the RHS before introducing a fresh binding. Reassignments keep
+      # their old slot available while the RHS is evaluated.
+      value = lower_node(syntax_tree, syntax_children.last)
+      value_type = type_of(value)
+      if value_type.no_value?
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "assigning a NoValue expression is outside this slice", syntax_node.span)
+      end
+
+      slot = @local_slots[name]?
+      if slot
+        unless @local_types[slot] == value_type
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "local reassignment must preserve its established type", syntax_node.span)
+        end
+      else
+        if @control_depth > 0
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "fresh locals inside a control expression are outside this slice", syntax_node.span)
+        end
+        slot = @local_slots.size.to_i32
+        @local_slots[name] = slot
+        @local_types << value_type
+      end
+      append(ScalarNodeKind::Assign, syntax_node.span, nil, slot, name, [value])
+    end
+
+    private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
+      name = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "call node has no name", syntax_node.span)
+      if name.in?("+", "*")
+        children = syntax_node.children.map { |child| lower_node(syntax_tree, child) }
+        unless children.size == 2
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only binary Int32 arithmetic is admitted", syntax_node.span)
+        end
+        unless children.all? { |child| type_of(child).int32? }
+          fail_lowering(NativeDiagnosticCode::InvalidType, "checked arithmetic requires Int32 operands", syntax_node.span)
+        end
+        kind = name == "+" ? ScalarNodeKind::AddChecked : ScalarNodeKind::MultiplyChecked
+        return append(kind, syntax_node.span, nil, nil, nil, children)
+      end
+
+      if name.in?("<", "<=", ">", ">=", "==", "!=")
+        children = syntax_node.children.map { |child| lower_node(syntax_tree, child) }
+        unless children.size == 2
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "comparison operators require two operands", syntax_node.span)
+        end
+        left_type = type_of(children.first)
+        right_type = type_of(children.last)
+        if name.in?("<", "<=", ">", ">=")
+          unless left_type.int32? && right_type.int32?
+            fail_lowering(NativeDiagnosticCode::InvalidType, "ordered comparisons require Int32 operands", syntax_node.span)
+          end
+        elsif left_type != right_type || !(left_type.int32? || left_type.bool?)
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "equality operands must have the same supported type", syntax_node.span)
+        end
+        return append(ScalarNodeKind::Compare, syntax_node.span, nil, nil, name, children)
+      end
+
+      if syntax_node.children.empty?
+        fail_lowering(NativeDiagnosticCode::UnresolvedImplicitCall, "unresolved zero-argument call #{name}", syntax_node.span)
+      end
+      fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "call form is outside the scalar slice", syntax_node.span)
+    end
+
+    private def lower_if(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
+      children = syntax_node.children
+      @control_depth += 1
+      begin
+        condition = lower_node(syntax_tree, children[0])
+        condition_type = type_of(condition)
+        if condition_type.no_value?
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "NoValue conditions are outside this slice", syntax_node.span)
+        end
+        unless condition_type.int32? || condition_type.bool?
+          fail_lowering(NativeDiagnosticCode::InvalidType, "if conditions must be Bool or Int32", syntax_node.span)
+        end
+        then_value = lower_node(syntax_tree, children[1])
+        else_value = lower_node(syntax_tree, children[2])
+      ensure
+        @control_depth -= 1
+      end
+      then_type = type_of(then_value)
+      else_type = type_of(else_value)
+      unless then_type == else_type && (then_type.int32? || then_type.bool?)
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "if arms must produce the same supported value type", syntax_node.span)
+      end
+      append(ScalarNodeKind::If, syntax_node.span, nil, nil, nil, [condition, then_value, else_value])
+    end
+
+    private def lower_while(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
+      children = syntax_node.children
+      @control_depth += 1
+      begin
+        condition = lower_node(syntax_tree, children[0])
+        condition_type = type_of(condition)
+        if condition_type.no_value?
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "NoValue conditions are outside this slice", syntax_node.span)
+        end
+        unless condition_type.int32? || condition_type.bool?
+          fail_lowering(NativeDiagnosticCode::InvalidType, "while conditions must be Bool or Int32", syntax_node.span)
+        end
+        body = lower_node(syntax_tree, children[1])
+      ensure
+        @control_depth -= 1
+      end
+      append(ScalarNodeKind::While, syntax_node.span, nil, nil, nil, [condition, body])
     end
 
     private def append(
@@ -136,11 +246,37 @@ module AdamasV2
       local_slot : Int32?,
       name : String?,
       children : Array(NodeRef),
+      bool_value : Bool? = nil,
     ) : NodeRef
       span.validate_for!(@revision)
       ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
-      @nodes << ScalarNode.new(ref, kind, span, value, local_slot, name, children)
+      @nodes << ScalarNode.new(ref, kind, span, value, local_slot, name, children, bool_value)
+      node_type = case kind
+                  when .sequence?
+                    children.empty? ? ScalarValueType::NoValue : type_of(children.last)
+                  when .group?
+                    type_of(children.first)
+                  when .int32_literal?, .add_checked?, .multiply_checked?
+                    ScalarValueType::Int32
+                  when .bool?, .compare?
+                    ScalarValueType::Bool
+                  when .local_read?
+                    @local_types[local_slot.not_nil!]
+                  when .assign?
+                    type_of(children.first)
+                  when .if?
+                    type_of(children[1])
+                  when .while?
+                    ScalarValueType::NoValue
+                  else
+                    fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "unknown scalar node kind", span)
+                  end
+      @node_types << node_type
       ref
+    end
+
+    private def type_of(ref : NodeRef) : ScalarValueType
+      @node_types[ref.index.to_i32]
     end
 
     private def fail_lowering(code : NativeDiagnosticCode, message : String, range : SourceSpan | RawByteRange) : NoReturn

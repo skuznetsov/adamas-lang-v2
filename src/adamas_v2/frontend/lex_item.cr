@@ -16,6 +16,12 @@ module AdamasV2
     Assign
     Plus
     Star
+    Less
+    LessEqual
+    Greater
+    GreaterEqual
+    EqualEqual
+    NotEqual
     LeftParen
     RightParen
     Semicolon

@@ -75,12 +75,8 @@ module AdamasV2
         end
       when 0x2f_u8, 0x3a_u8
         scan_unsupported(LexUnsupportedKind::Context)
-      when 0x3d_u8
-        scan_single_operator(LexTokenKind::Assign, "=")
-      when 0x2b_u8
-        scan_single_operator(LexTokenKind::Plus, "+")
-      when 0x2a_u8
-        scan_single_operator(LexTokenKind::Star, "*")
+      when 0x3d_u8, 0x2b_u8, 0x2a_u8, 0x3c_u8, 0x3e_u8, 0x21_u8
+        scan_operator_run
       when 0x28_u8
         add_token(LexTokenKind::LeftParen, "(", @position, @position + 1)
         @position += 1
@@ -155,15 +151,30 @@ module AdamasV2
       end
     end
 
-    private def scan_single_operator(kind : LexTokenKind, spelling : String) : Nil
-      following = @position + 1
-      if following < @bytes.size && operator_byte?(@bytes[following])
-        scan_unsupported(LexUnsupportedKind::Syntax)
-      else
-        start = @position
+    private def scan_operator_run : Nil
+      start = @position
+      while @position < @bytes.size && operator_byte?(@bytes[@position])
         @position += 1
-        add_token(kind, spelling, start, @position)
       end
+
+      spelling = source_text(start, @position)
+      kind = case spelling
+             when "="  then LexTokenKind::Assign
+             when "+"  then LexTokenKind::Plus
+             when "*"  then LexTokenKind::Star
+             when "<"  then LexTokenKind::Less
+             when "<=" then LexTokenKind::LessEqual
+             when ">"  then LexTokenKind::Greater
+             when ">=" then LexTokenKind::GreaterEqual
+             when "==" then LexTokenKind::EqualEqual
+             when "!=" then LexTokenKind::NotEqual
+             else
+               @position = start
+               scan_unsupported(LexUnsupportedKind::Syntax)
+               return
+             end
+
+      add_token(kind, spelling, start, @position)
     end
 
     private def scan_integer_or_unsupported : Nil
@@ -193,7 +204,8 @@ module AdamasV2
     private def numeric_extension_at?(position : Int32) : Bool
       return false if position >= @bytes.size
       byte = @bytes[position]
-      return true if byte.in?(0x2e_u8, 0x3f_u8, 0x5f_u8, 0x21_u8)
+      return true if byte.in?(0x2e_u8, 0x3f_u8, 0x5f_u8)
+      return true if byte == 0x21_u8 && !(position + 1 < @bytes.size && @bytes[position + 1] == 0x3d_u8)
       return true if ascii_letter?(byte.to_i32)
 
       codepoint = codepoint_at(position)[0]

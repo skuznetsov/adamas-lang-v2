@@ -59,7 +59,109 @@ ensure
   FileUtils.rm_rf(output) if output
 end
 
+private def assert_native_diagnostic(
+  source : String,
+  label : String,
+  expected_code : AdamasV2::NativeDiagnosticCode,
+) : Nil
+  output = native_output(label)
+  FileUtils.rm_rf(output)
+  revision = native_revision(source, label)
+  AdamasV2::Parser.new(revision).parse.status.complete?.should be_true
+  result = AdamasV2::NativeSliceCompiler.new(NATIVE_MANIFEST).compile(revision, output, NATIVE_TARGET, "debug", true)
+  result.success?.should be_false
+  diagnostic = result.diagnostic.not_nil!
+  diagnostic.code.should eq(expected_code)
+  File.exists?(output).should be_false
+  Dir.glob("/private/tmp/.#{File.basename(output)}.adamas-native-#{Process.pid}-*").should be_empty
+ensure
+  FileUtils.rm_rf(output) if output
+end
+
 describe AdamasV2::NativeSliceCompiler do
+  it "compiles a count-up factorial with a loop and returns 120" do
+    source = "n = 5; acc = 1; i = 1\nwhile i <= n\n  acc = acc * i\n  i = i + 1\nend\nacc"
+    {"debug", "release"}.each do |mode|
+      assert_harness_outcome(source, "factorial-control-#{mode}", mode, "VALUE 120\n")
+    end
+  end
+
+  it "executes typed branches, comparisons, and Bool results" do
+    cases = {
+      {"int-zero-is-truthy", "if 0\n  11\nelse\n  22\nend", "VALUE 11\n"},
+      {"false-branch", "if false\n  11\nelse\n  22\nend", "VALUE 22\n"},
+      {"integer-comparison", "if 2 < 1\n  true\nelse\n  false\nend", "VALUE_BOOL false\n"},
+      {"bool-equality", "true == false", "VALUE_BOOL false\n"},
+      {"bool-inequality", "true != false", "VALUE_BOOL true\n"},
+      {"integer-equality", "2 == 2", "VALUE_BOOL true\n"},
+      {"nested-if-in-arithmetic", "if true\n  (if false\n    4\n  else\n    5\n  end) + 1\nelse\n  9\nend", "VALUE 6\n"},
+    }
+    {"debug", "release"}.each do |mode|
+      cases.each do |label, source, expected|
+        assert_harness_outcome(source, "#{label}-#{mode}", mode, expected)
+      end
+    end
+  end
+
+  it "preserves predeclared local types and loop effects across control flow" do
+    cases = {
+      {"branch-write", "n = 0\nif true\n  n = 5\nelse\n  n = 8\nend\nn", "VALUE 5\n"},
+      {"bool-loop-condition", "running = true\nwhile running\n  running = false\nend\nrunning", "VALUE_BOOL false\n"},
+      {"mixed-bool-int-locals", "flag = true\ncount = 0\nwhile flag\n  flag = false\n  count = count + 1\nend\nif flag\n  count\nelse\n  count + 4\nend", "VALUE 5\n"},
+      {"nested-loops", "i = 0\nj = 0\ntotal = 0\nwhile i < 2\n  j = 0\n  while j < 3\n    total = total + 1\n    j = j + 1\n  end\n  i = i + 1\nend\ntotal", "VALUE 6\n"},
+      {"false-loop-no-value", "i = 0\nwhile i < 0\n  i = i + 1\nend", "NO_VALUE\n"},
+      {"while-no-value-in-sequence", "i = 0\nwhile i < 0\n  i = i + 1\nend\ni = i + 1\nwhile i < 0\n  i = i + 1\nend", "NO_VALUE\n"},
+    }
+    {"debug", "release"}.each do |mode|
+      cases.each do |label, source, expected|
+        assert_harness_outcome(source, "#{label}-#{mode}", mode, expected)
+      end
+    end
+  end
+
+  it "evaluates only the selected branch and preserves checked overflow" do
+    cases = {
+      {"untaken-overflow-arm", "if false\n  2147483647 + 1\nelse\n  7\nend", "VALUE 7\n"},
+      {"selected-overflow-arm", "if true\n  2147483647 + 1\nelse\n  7\nend", "OVERFLOW\n"},
+      {"condition-overflow", "if (2147483647 + 1) > 0\n  7\nelse\n  9\nend", "OVERFLOW\n"},
+    }
+    {"debug", "release"}.each do |mode|
+      cases.each do |label, source, expected|
+        assert_harness_outcome(source, "#{label}-#{mode}", mode, expected)
+      end
+    end
+  end
+
+  it "distinguishes pin-invalid types from valid unsupported type flow" do
+    assert_native_diagnostic("true < false", "bool-ordering", AdamasV2::NativeDiagnosticCode::InvalidType)
+    assert_native_diagnostic("x = true\nx + 1", "bool-arithmetic", AdamasV2::NativeDiagnosticCode::InvalidType)
+    assert_native_diagnostic(
+      "if true\n  fresh = 1\nelse\n  2\nend",
+      "fresh-control-local",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+    )
+    assert_native_diagnostic(
+      "x = 1\nif true\n  x = true\nelse\n  x = 2\nend",
+      "control-local-widening",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+    )
+    assert_native_diagnostic(
+      "if true\n  1\nelse\n  false\nend",
+      "mixed-if-arms",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+    )
+    assert_native_diagnostic(
+      "x = while false\n  1\nend",
+      "no-value-assignment",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+    )
+    assert_native_diagnostic(
+      "if while false\n  1\nend\n  11\nelse\n  22\nend",
+      "no-value-condition",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+    )
+  end
+
   it "preserves no-value and full-width Int32 outcomes in debug and optimized release" do
     cases = {
       {"empty", "", "NO_VALUE\n"},
@@ -295,6 +397,42 @@ describe AdamasV2::NativeSliceCompiler do
     )
     expect_raises(ArgumentError) do
       AdamasV2::ScalarTree.new(mismatch_revision, mismatch_owner, mismatch_root_ref, 0_i32, [mismatched_literal, mismatch_root])
+    end
+  end
+
+  it "rejects a scalar local type vector whose length differs from the local count" do
+    revision = native_revision("1", "scalar-local-type-count")
+    owner = AdamasV2::ArenaId.create(revision, "test")
+    literal_ref = AdamasV2::NodeRef.new(owner, 0_i64)
+    root_ref = AdamasV2::NodeRef.new(owner, 1_i64)
+    literal = AdamasV2::ScalarNode.new(
+      literal_ref,
+      AdamasV2::ScalarNodeKind::Int32Literal,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 1_i64),
+      1_i32,
+      nil,
+      nil,
+      [] of AdamasV2::NodeRef
+    )
+    root = AdamasV2::ScalarNode.new(
+      root_ref,
+      AdamasV2::ScalarNodeKind::Sequence,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 1_i64),
+      nil,
+      nil,
+      nil,
+      [literal_ref]
+    )
+
+    expect_raises(ArgumentError) do
+      AdamasV2::ScalarTree.new(
+        revision,
+        owner,
+        root_ref,
+        1_i32,
+        [literal, root],
+        [] of AdamasV2::ScalarValueType
+      )
     end
   end
 end

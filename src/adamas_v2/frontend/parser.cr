@@ -230,7 +230,7 @@ module AdamasV2
             skip_separators
           elsif item.kind.right_paren?
             reject(item.span, ParseIssueCode::UnexpectedToken, "unexpected ')' outside a grouped expression")
-          elsif item.kind.keyword? && item.value.in?("end", "then")
+          elsif item.kind.keyword? && item.value.in?("end", "then", "else", "elsif")
             reject(item.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{item.value}")
           else
             unsupported(item.span, "valid same-line syntax is outside the parser slice")
@@ -267,14 +267,14 @@ module AdamasV2
         reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression")
       end
 
-      if token.kind.right_paren? || (token.kind.keyword? && token.value.in?("end", "then"))
+      if token.kind.right_paren? || (token.kind.keyword? && token.value.in?("end", "then", "else", "elsif"))
         reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected token #{token.value}")
       end
 
       if assignment_ahead?(token)
         parse_assignment(token)
       else
-        parse_sum
+        parse_expression
       end
     end
 
@@ -318,12 +318,60 @@ module AdamasV2
         reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
       end
 
-      value = parse_sum
+      value = parse_expression
       @bindings[target.value] = ParseBindingState::Bound
       target_ref = arena.append(SyntaxNodeKind::Var, target.span, name: target.value)
       value_span = arena.span_for(value)
       span = source_span(target.span.start_byte, value_span.end_byte)
       arena.append(SyntaxNodeKind::Assign, span, children: [target_ref, value])
+    end
+
+    private def parse_expression : NodeRef
+      parse_equality
+    end
+
+    private def parse_equality : NodeRef
+      expression = parse_relational
+      while token = current_token
+        break unless token.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
+
+        operator = token
+        consume_item
+        skip_horizontal_and_comments
+        ensure_operand_after_operator(operator.value)
+        right = parse_relational
+        left_span = arena.span_for(expression)
+        right_span = arena.span_for(right)
+        expression = arena.append(
+          SyntaxNodeKind::Call,
+          source_span(left_span.start_byte, right_span.end_byte),
+          name: operator.value,
+          children: [expression, right]
+        )
+      end
+      expression
+    end
+
+    private def parse_relational : NodeRef
+      expression = parse_sum
+      while token = current_token
+        break unless token.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
+
+        operator = token
+        consume_item
+        skip_horizontal_and_comments
+        ensure_operand_after_operator(operator.value)
+        right = parse_sum
+        left_span = arena.span_for(expression)
+        right_span = arena.span_for(right)
+        expression = arena.append(
+          SyntaxNodeKind::Call,
+          source_span(left_span.start_byte, right_span.end_byte),
+          name: operator.value,
+          children: [expression, right]
+        )
+      end
+      expression
     end
 
     private def parse_sum : NodeRef
@@ -386,7 +434,9 @@ module AdamasV2
           unsupported(item.span, "valid line continuation after #{operator} is outside the parser slice")
         end
         if token = item.as?(LexToken)
-          if token.kind.plus? || token.kind.star?
+          if token.kind.in?(LexTokenKind::Plus, LexTokenKind::Star,
+               LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater,
+               LexTokenKind::GreaterEqual, LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
             unsupported(token.span, "unary or repeated operator syntax is outside the parser slice")
           end
         end
@@ -417,16 +467,24 @@ module AdamasV2
         parse_name(token)
       when .left_paren?
         parse_parenthesized(token)
-      when .plus?
-        unsupported(token.span, "unary plus is outside the parser slice")
-      when .right_paren?
-        reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression before ')'")
       when .keyword?
-        if token.value.in?("end", "then")
+        case token.value
+        when "true", "false"
+          consume_item
+          arena.append(SyntaxNodeKind::BoolLiteral, token.span, value: token.value)
+        when "if"
+          parse_if(token)
+        when "while"
+          parse_while(token)
+        when "end", "then", "else", "elsif"
           reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{token.value}")
         else
           unsupported(token.span, "keyword expression is outside the parser slice")
         end
+      when .plus?
+        unsupported(token.span, "unary plus is outside the parser slice")
+      when .right_paren?
+        reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression before ')'")
       else
         unsupported(token.span, "expression token is outside the parser slice")
       end
@@ -472,7 +530,7 @@ module AdamasV2
             unsupported(item.span, "multiline parentheses are outside the parser slice")
           end
         end
-        inner = parse_sum
+        inner = parse_expression
         skip_horizontal_and_comments
         case item = current_item
         when LexToken
@@ -503,6 +561,194 @@ module AdamasV2
       ensure
         @nesting -= 1
       end
+    end
+
+    private def parse_if(open : LexToken) : NodeRef
+      enter_control!(open, "if")
+      consume_item
+      begin
+        condition = parse_expression
+        unsupported_separator = !consume_control_separators
+        then_statements = parse_control_body(["elsif", "else", "end"] of String)
+        unsupported_body = then_statements.empty?
+        saw_elsif = false
+
+        while control_keyword?("elsif")
+          saw_elsif = true
+          consume_item
+          elsif_condition = parse_expression
+          unsupported_separator ||= !consume_control_separators
+          elsif_body = parse_control_body(["elsif", "else", "end"] of String)
+          unsupported_body ||= elsif_body.empty?
+          # Keep parsing every arm so a missing matching `end` is still a syntax
+          # error instead of being hidden by this increment's Unsupported edge.
+          elsif_condition
+        end
+
+        else_statements = [] of NodeRef
+        saw_else = false
+        if control_keyword?("else")
+          saw_else = true
+          consume_item
+          unsupported_separator ||= !consume_control_separators
+          else_statements = parse_control_body(["end"] of String)
+          unsupported_body ||= else_statements.empty?
+        end
+
+        terminator = consume_control_end!("if")
+        complete_span = source_span(open.span.start_byte, terminator.span.end_byte)
+        if !saw_else || saw_elsif || unsupported_body || unsupported_separator
+          unsupported(complete_span, "this valid if form is outside the bounded control slice")
+        end
+
+        then_body = body_node(then_statements)
+        else_body = body_node(else_statements)
+        arena.append(
+          SyntaxNodeKind::If,
+          complete_span,
+          children: [condition, then_body.not_nil!, else_body.not_nil!]
+        )
+      ensure
+        @nesting -= 1
+      end
+    end
+
+    private def parse_while(open : LexToken) : NodeRef
+      enter_control!(open, "while")
+      consume_item
+      begin
+        condition = parse_expression
+        unsupported_separator = !consume_control_separators
+        statements = parse_control_body(["end"] of String)
+        terminator = consume_control_end!("while")
+        complete_span = source_span(open.span.start_byte, terminator.span.end_byte)
+        if statements.empty? || unsupported_separator
+          unsupported(complete_span, "this valid while form is outside the bounded control slice")
+        end
+
+        body = body_node(statements)
+        arena.append(SyntaxNodeKind::While, complete_span, children: [condition, body.not_nil!])
+      ensure
+        @nesting -= 1
+      end
+    end
+
+    private def enter_control!(open : LexToken, name : String) : Nil
+      if @nesting >= @budget.max_nesting
+        raise ParserAbort.new(
+          ParseStatus::BudgetExceeded,
+          ParseIssue.new(ParseIssueCode::NestingLimit, "#{name} nesting budget exceeded", open.span)
+        )
+      end
+      @nesting += 1
+    end
+
+    private def consume_control_separators : Bool
+      separated = false
+      loop do
+        skip_horizontal_and_comments
+        item = current_item
+        case item
+        when LexTrivia
+          if item.kind.newline?
+            consume_item
+            separated = true
+          else
+            break
+          end
+        when LexToken
+          if item.kind.semicolon?
+            consume_item
+            separated = true
+          else
+            break
+          end
+        else
+          break
+        end
+      end
+
+      if token = current_token
+        if token.kind.keyword? && token.value == "then"
+          reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected keyword then")
+        end
+      end
+      separated
+    end
+
+    private def parse_control_body(stop_words : Array(String)) : Array(NodeRef)
+      statements = [] of NodeRef
+      skip_separators
+      loop do
+        item = current_item
+        break unless item
+
+        if token = item.as?(LexToken)
+          break if token.kind.keyword? && stop_words.includes?(token.value)
+          if token.kind.keyword? && token.value.in?("else", "elsif", "end", "then")
+            reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{token.value}")
+          end
+        end
+
+        statements << parse_statement
+        skip_horizontal_and_comments
+        case item = current_item
+        when nil
+          break
+        when LexTrivia
+          if item.kind.newline?
+            skip_separators
+          else
+            unsupported(item.span, "unexpected trivia after control expression")
+          end
+        when LexToken
+          if item.kind.semicolon?
+            consume_item
+            skip_separators
+          elsif item.kind.keyword? && stop_words.includes?(item.value)
+            break
+          elsif item.kind.keyword? && item.value.in?("else", "elsif", "end", "then")
+            reject(item.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{item.value}")
+          else
+            unsupported(item.span, "valid same-line control-body syntax is outside the parser slice")
+          end
+        else
+          unsupported(item.span, "control-body syntax is outside the parser slice")
+        end
+      end
+      statements
+    end
+
+    private def control_keyword?(word : String) : Bool
+      if token = current_token
+        token.kind.keyword? && token.value == word
+      else
+        false
+      end
+    end
+
+    private def consume_control_end!(construct : String) : LexToken
+      token = current_token
+      if token && token.kind.keyword? && token.value == "end"
+        consume_item.as(LexToken)
+      elsif token
+        reject(token.span, ParseIssueCode::UnexpectedToken, "expected 'end' to close #{construct}")
+      else
+        reject(eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close #{construct}")
+      end
+    end
+
+    private def body_node(statements : Array(NodeRef)) : NodeRef?
+      return nil if statements.empty?
+      return statements.first if statements.size == 1
+
+      first_span = arena.span_for(statements.first)
+      last_span = arena.span_for(statements.last)
+      arena.append(
+        SyntaxNodeKind::Expressions,
+        source_span(first_span.start_byte, last_span.end_byte),
+        children: statements
+      )
     end
 
     private def skip_separators : Nil

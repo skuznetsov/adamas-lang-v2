@@ -182,11 +182,13 @@ module AdamasV2
   private class ScalarLLVMEmitter
     @tree : ScalarTree
     @harness : Bool
+    @local_types : Array(ScalarValueType)
     @lines : Array(String)
     @next_temporary : Int32
     @next_label : Int32
 
     def initialize(@tree : ScalarTree, @harness : Bool)
+      @local_types = @tree.local_types
       @lines = [] of String
       @next_temporary = 0
       @next_label = 0
@@ -201,7 +203,10 @@ module AdamasV2
         @lines << "declare i32 @printf(ptr, ...)"
         add_format("fmt_no_value", "NO_VALUE\n")
         add_format("fmt_value", "VALUE %d\n")
+        add_format("fmt_bool", "VALUE_BOOL %s\n")
         add_format("fmt_overflow", "OVERFLOW\n")
+        add_format("bool_true", "true")
+        add_format("bool_false", "false")
       end
       @lines << ""
       emit_evaluator
@@ -211,20 +216,50 @@ module AdamasV2
     end
 
     private def emit_evaluator : Nil
-      @lines << "define i1 @adamas_eval(ptr %out, ptr %has_value) {"
+      @lines << "define i1 @adamas_eval(ptr %out_int, ptr %out_bool, ptr %has_value, ptr %is_bool) {"
       @lines << "entry:"
-      @tree.local_count.times do |slot|
-        @lines << "  %local#{slot} = alloca i32, align 4"
+      @local_types.each_with_index do |type, slot|
+        case type
+        when .int32?
+          @lines << "  %local#{slot} = alloca i32, align 4"
+        when .bool?
+          @lines << "  %local#{slot} = alloca i1, align 1"
+        else
+          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "local has no supported storage type")
+        end
+      end
+      @tree.nodes.each do |node|
+        next unless node.kind.if?
+
+        case @tree.value_type(node.ref)
+        when .int32?
+          @lines << "  %ifout#{node.ref.index} = alloca i32, align 4"
+        when .bool?
+          @lines << "  %ifout#{node.ref.index} = alloca i1, align 1"
+        else
+          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "If result has no supported storage type")
+        end
       end
       @lines << "  store i1 false, ptr %has_value, align 1"
+      @lines << "  store i1 false, ptr %is_bool, align 1"
       root = @tree.resolve(@tree.root)
       last_value = nil.as(String?)
       root.children.each do |child|
         last_value = emit_value(child)
       end
-      if value = last_value
-        @lines << "  store i32 #{value}, ptr %out, align 4"
+      case @tree.result_type
+      when .int32?
+        value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Int32 result has no LLVM value")
+        @lines << "  store i32 #{value}, ptr %out_int, align 4"
+        @lines << "  store i1 false, ptr %is_bool, align 1"
         @lines << "  store i1 true, ptr %has_value, align 1"
+      when .bool?
+        value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Bool result has no LLVM value")
+        @lines << "  store i1 #{value}, ptr %out_bool, align 1"
+        @lines << "  store i1 true, ptr %is_bool, align 1"
+        @lines << "  store i1 true, ptr %has_value, align 1"
+      when .no_value?
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "NoValue result unexpectedly has an LLVM value") if last_value
       end
       @lines << "  ret i1 false"
       @lines << "}"
@@ -241,13 +276,31 @@ module AdamasV2
         emit_value(node.children.first)
       when .int32_literal?
         node.value.not_nil!.to_s
+      when .bool?
+        node.bool_value.not_nil! ? "true" : "false"
       when .local_read?
         temporary = temp
-        @lines << "  #{temporary} = load i32, ptr %local#{node.local_slot.not_nil!}, align 4"
+        slot = node.local_slot.not_nil!
+        case @local_types[slot]
+        when .int32?
+          @lines << "  #{temporary} = load i32, ptr %local#{slot}, align 4"
+        when .bool?
+          @lines << "  #{temporary} = load i1, ptr %local#{slot}, align 1"
+        else
+          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "LocalRead has no supported storage type")
+        end
         temporary
       when .assign?
         value = emit_value(node.children.first).not_nil!
-        @lines << "  store i32 #{value}, ptr %local#{node.local_slot.not_nil!}, align 4"
+        slot = node.local_slot.not_nil!
+        case @local_types[slot]
+        when .int32?
+          @lines << "  store i32 #{value}, ptr %local#{slot}, align 4"
+        when .bool?
+          @lines << "  store i1 #{value}, ptr %local#{slot}, align 1"
+        else
+          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Assign has no supported storage type")
+        end
         value
       when .add_checked?, .multiply_checked?
         left = emit_value(node.children.first).not_nil!
@@ -266,19 +319,129 @@ module AdamasV2
         @lines << "  br i1 #{overflow}, label %#{overflow_label}, label %#{continue_label}"
         @lines << "#{overflow_label}:"
         @lines << "  ret i1 true"
-        @lines << "#{continue_label}:"
+        emit_label(continue_label)
         result
+      when .compare?
+        emit_comparison(node)
+      when .if?
+        emit_if(node)
+      when .while?
+        emit_while(node)
       else
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "unknown scalar node in LLVM emitter")
       end
     end
 
+    private def emit_comparison(node : ScalarNode) : String
+      left_ref, right_ref = node.children
+      left = emit_value(left_ref).not_nil!
+      right = emit_value(right_ref).not_nil!
+      left_type = @tree.value_type(left_ref)
+      predicate = case node.name
+                  when "<"  then "slt"
+                  when "<=" then "sle"
+                  when ">"  then "sgt"
+                  when ">=" then "sge"
+                  when "==" then "eq"
+                  when "!=" then "ne"
+                  else
+                    raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "unknown comparison operator")
+                  end
+      llvm_type = left_type.int32? ? "i32" : "i1"
+      result = temp
+      @lines << "  #{result} = icmp #{predicate} #{llvm_type} #{left}, #{right}"
+      result
+    end
+
+    private def emit_if(node : ScalarNode) : String
+      condition_ref, then_ref, else_ref = node.children
+      condition = emit_value(condition_ref).not_nil!
+      truth = condition_value(condition_ref, condition)
+      label_id = @next_label
+      @next_label += 1
+      then_label = "if.then.#{label_id}"
+      else_label = "if.else.#{label_id}"
+      merge_label = "if.merge.#{label_id}"
+      @lines << "  br i1 #{truth}, label %#{then_label}, label %#{else_label}"
+
+      emit_label(then_label)
+      then_value = emit_value(then_ref).not_nil!
+      emit_store_if_value(node, then_value)
+      @lines << "  br label %#{merge_label}"
+
+      emit_label(else_label)
+      else_value = emit_value(else_ref).not_nil!
+      emit_store_if_value(node, else_value)
+      @lines << "  br label %#{merge_label}"
+
+      emit_label(merge_label)
+      result = temp
+      case @tree.value_type(node.ref)
+      when .int32?
+        @lines << "  #{result} = load i32, ptr %ifout#{node.ref.index}, align 4"
+      when .bool?
+        @lines << "  #{result} = load i1, ptr %ifout#{node.ref.index}, align 1"
+      else
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "If has no supported result type")
+      end
+      result
+    end
+
+    private def emit_store_if_value(node : ScalarNode, value : String) : Nil
+      case @tree.value_type(node.ref)
+      when .int32?
+        @lines << "  store i32 #{value}, ptr %ifout#{node.ref.index}, align 4"
+      when .bool?
+        @lines << "  store i1 #{value}, ptr %ifout#{node.ref.index}, align 1"
+      else
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "If arm has no supported result type")
+      end
+    end
+
+    private def emit_while(node : ScalarNode) : Nil
+      condition_ref, body_ref = node.children
+      label_id = @next_label
+      @next_label += 1
+      condition_label = "while.cond.#{label_id}"
+      body_label = "while.body.#{label_id}"
+      exit_label = "while.exit.#{label_id}"
+      @lines << "  br label %#{condition_label}"
+      emit_label(condition_label)
+      condition = emit_value(condition_ref).not_nil!
+      truth = condition_value(condition_ref, condition)
+      @lines << "  br i1 #{truth}, label %#{body_label}, label %#{exit_label}"
+      emit_label(body_label)
+      emit_value(body_ref)
+      @lines << "  br label %#{condition_label}"
+      emit_label(exit_label)
+      nil
+    end
+
+    private def condition_value(ref : NodeRef, value : String) : String
+      case @tree.value_type(ref)
+      when .bool?
+        value
+      when .int32?
+        # Every Int32 is truthy in Crystal, including zero. The expression
+        # has already been evaluated, so its checked effects are preserved.
+        "true"
+      else
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "condition has no supported truthiness")
+      end
+    end
+
+    private def emit_label(label : String) : Nil
+      @lines << "#{label}:"
+    end
+
     private def emit_product_main : Nil
       @lines << "define i32 @main() {"
       @lines << "entry:"
-      @lines << "  %out = alloca i32, align 4"
+      @lines << "  %out_int = alloca i32, align 4"
+      @lines << "  %out_bool = alloca i1, align 1"
       @lines << "  %has_value = alloca i1, align 1"
-      @lines << "  %overflow_result = call i1 @adamas_eval(ptr %out, ptr %has_value)"
+      @lines << "  %is_bool = alloca i1, align 1"
+      @lines << "  %overflow_result = call i1 @adamas_eval(ptr %out_int, ptr %out_bool, ptr %has_value, ptr %is_bool)"
       @lines << "  br i1 %overflow_result, label %overflow_path, label %success"
       @lines << "overflow_path:"
       @lines << "  call void @llvm.trap()"
@@ -291,9 +454,11 @@ module AdamasV2
     private def emit_harness_main : Nil
       @lines << "define i32 @main() {"
       @lines << "entry:"
-      @lines << "  %out = alloca i32, align 4"
+      @lines << "  %out_int = alloca i32, align 4"
+      @lines << "  %out_bool = alloca i1, align 1"
       @lines << "  %has_value = alloca i1, align 1"
-      @lines << "  %overflow_result = call i1 @adamas_eval(ptr %out, ptr %has_value)"
+      @lines << "  %is_bool = alloca i1, align 1"
+      @lines << "  %overflow_result = call i1 @adamas_eval(ptr %out_int, ptr %out_bool, ptr %has_value, ptr %is_bool)"
       @lines << "  br i1 %overflow_result, label %overflow_path, label %success"
       @lines << "overflow_path:"
       emit_printf("fmt_overflow")
@@ -305,8 +470,20 @@ module AdamasV2
       emit_printf("fmt_no_value")
       @lines << "  br label %exit"
       @lines << "print_value:"
-      @lines << "  %value = load i32, ptr %out, align 4"
+      @lines << "  %value_is_bool = load i1, ptr %is_bool, align 1"
+      @lines << "  br i1 %value_is_bool, label %print_bool, label %print_int"
+      @lines << "print_int:"
+      @lines << "  %value = load i32, ptr %out_int, align 4"
       emit_printf("fmt_value", "%value")
+      @lines << "  br label %exit"
+      @lines << "print_bool:"
+      @lines << "  %bool_value = load i1, ptr %out_bool, align 1"
+      @lines << "  br i1 %bool_value, label %print_bool_true, label %print_bool_false"
+      @lines << "print_bool_true:"
+      emit_printf_string("bool_true")
+      @lines << "  br label %exit"
+      @lines << "print_bool_false:"
+      emit_printf_string("bool_false")
       @lines << "  br label %exit"
       @lines << "exit:"
       @lines << "  ret i32 0"
@@ -315,7 +492,7 @@ module AdamasV2
 
     private def emit_printf(name : String, value : String? = nil) : Nil
       text = name.sub("fmt_", "")
-      format = {"no_value" => "NO_VALUE\n", "value" => "VALUE %d\n", "overflow" => "OVERFLOW\n"}[text]
+      format = {"no_value" => "NO_VALUE\n", "value" => "VALUE %d\n", "bool" => "VALUE_BOOL %s\n", "overflow" => "OVERFLOW\n"}[text]
       length = format.bytesize + 1
       pointer = temp
       @lines << "  #{pointer} = getelementptr inbounds [#{length} x i8], ptr @#{name}, i64 0, i64 0"
@@ -324,6 +501,15 @@ module AdamasV2
       else
         @lines << "  call i32 (ptr, ...) @printf(ptr #{pointer})"
       end
+    end
+
+    private def emit_printf_string(name : String) : Nil
+      length = (name == "bool_true" ? 4 : 5) + 1
+      pointer = temp
+      format_pointer = temp
+      @lines << "  #{pointer} = getelementptr inbounds [#{length} x i8], ptr @#{name}, i64 0, i64 0"
+      @lines << "  #{format_pointer} = getelementptr inbounds [#{"VALUE_BOOL %s\n".bytesize + 1} x i8], ptr @fmt_bool, i64 0, i64 0"
+      @lines << "  call i32 (ptr, ...) @printf(ptr #{format_pointer}, ptr #{pointer})"
     end
 
     private def add_format(name : String, text : String) : Nil
