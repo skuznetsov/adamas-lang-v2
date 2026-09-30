@@ -1,0 +1,159 @@
+{
+  "packet_type": "landmark-evidence",
+  "packet_id": "parser-slice",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The Adamas bounded expression parser produces the enumerated AST/status results and matches the selected Crystal 1.21.1 parser fixtures at the recorded scope.",
+    "scope": "Parser.parse outputs for the exact implementation, portable fixture, candidate projection, and plan hashes below. This covers only the listed integer/call/local-assignment, +/* precedence, parenthesis, separator/trivia, status, and budget slice. It is not evidence of general Crystal grammar, semantic analysis, LSP, code generation, standard-library compatibility, or bootstrap correctness.",
+    "source_state": "Observed working-tree snapshot on 2026-09-30; parser implementation and this packet were not committed at verification. No checkout-wide clean-state claim is made."
+  },
+  "boundaries": {
+    "implementation_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "spec/frontend/parser_slice_spec.cr",
+      "spec/frontend/fixtures/parser_slice.json",
+      "tools/candidate/parser_slice_projection.cr",
+      "tools/candidate/compare_parser_slice.py"
+    ],
+    "prerequisite_inputs": [
+      "src/adamas_v2/frontend/source_revision.cr",
+      "src/adamas_v2/frontend/raw_byte_range.cr",
+      "src/adamas_v2/frontend/source_span.cr",
+      "src/adamas_v2/frontend/node_ref.cr",
+      "src/adamas_v2/frontend/lex_item.cr",
+      "src/adamas_v2/frontend/lexer.cr",
+      "spec/spec_helper.cr",
+      "spec/adamas_v2_spec.cr",
+      "spec/frontend/lexer_spec.cr",
+      "spec/frontend/fixtures/lexer_slice.json",
+      "tools/candidate/lexer_slice_projection.cr",
+      "scripts/prepare_oracle.py"
+    ],
+    "documentation_and_evidence_paths": [
+      "docs/PARSER_SLICE_PLAN.md",
+      "docs/FRONTIER_SDD.md",
+      ".landmark/evidence/parser-slice.json"
+    ],
+    "ownership_note": "lexer-slice.json records the historical bounded lexer baseline. The current lexer prerequisites and their hashes/checks are bound in this parser packet. Shared oracle tooling and the oracle manifest are pinned inputs, not parser implementation changes."
+  },
+  "inputs": {
+    "oracle": {
+      "project": "crystal-lang/crystal",
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "archive_sha256": "93a628891ec19e3f8055940910be1903fd89097b31a847bf672751241fdc6b57",
+      "manifest": "tools/oracle/oracle-manifest.json",
+      "manifest_sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701"
+    },
+    "compiler": {
+      "path_pattern": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "sha256_observed": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+      "version": "Crystal 1.21.1, LLVM 22.1.8, aarch64-apple-darwin25.6.0",
+      "seed_note": "The host Crystal 1.21.0 was only the recorded build seed; the source-built 1.21.1 compiler is the compatibility runner."
+    },
+    "environment": {
+      "sdkroot": "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk",
+      "developer_dir": "/Library/Developer/CommandLineTools",
+      "crystal_path": "$PIN/lib:$PIN/src",
+      "cache": "Private temporary Crystal cache; no cache contents are part of this claim."
+    }
+  },
+  "implementation_hashes_sha256": {
+    "src/adamas_v2.cr": "34936569dc9278e3200fb14dd628dea1e3f0c855e8b63eba9a13697ecc57b599",
+    "src/adamas_v2/frontend/parser.cr": "afb29797dbade5f041aebbb98779bc3f234ed3e188eab1f0e2ea9d2139a79a1a",
+    "src/adamas_v2/frontend/syntax_node.cr": "bef6364348c801fb5ab8ad8f5aa77540f927b91d1bfa47678a558a35dc6ee3a8",
+    "spec/frontend/parser_slice_spec.cr": "6218329af2dddf7dd5c217e4883a86a7f293608fd6ce3837a736b920007d97d5",
+    "spec/frontend/fixtures/parser_slice.json": "c1ddce3d570055f7e623788d300a1bc0eb74977afb315db6c82b1432a39d230e",
+    "tools/candidate/parser_slice_projection.cr": "9167318a46e270ad6c082f9317deb1d85f1289ac933c1e8991529e57acc1d410",
+    "tools/candidate/compare_parser_slice.py": "05581e7ab19a77d3d042ca250d4462a13537d55a0af0a2ec783ed3c2c6252844",
+    "docs/PARSER_SLICE_PLAN.md": "7d2f0639c3584e76ce1a626d893cd63ae9ce024dd5289faf928321b01a5fed63"
+  },
+  "documentation_hashes_sha256": {
+    "docs/FRONTIER_SDD.md": "8562d55cc9f336c11a052990ac5ba1ff20cb0639ed7536f92638df18d397b819"
+  },
+  "prerequisite_hashes_sha256": {
+    "src/adamas_v2/frontend/source_revision.cr": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+    "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
+    "src/adamas_v2/frontend/source_span.cr": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
+    "src/adamas_v2/frontend/node_ref.cr": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
+    "src/adamas_v2/frontend/lex_item.cr": "ceb49f4c0825f23b5cdc8ea850c78c8c60a5d635689bf968b0a2aee80eef94d2",
+    "src/adamas_v2/frontend/lexer.cr": "4f2e1133cbd1fa7375b98307ea99bb9a9772aad1e1b9ed15864981914ee2ee5d",
+    "spec/spec_helper.cr": "5ff38cdb3158b448b950e10585155660ec30c7bc65904f5070adf15e64f21f23",
+    "spec/adamas_v2_spec.cr": "05f41ea8a18b51fecfc77a5f62a0f26b1d20a2e85a0115b46cdac00a93708c64",
+    "spec/frontend/lexer_spec.cr": "83856f1de73855de6288da6d1a709718a86d4383900da5a27ad85f5a63fccdfc",
+    "spec/frontend/fixtures/lexer_slice.json": "65db40eb012e6b7b55c3a192a9b9e7de544f1f38ea0de4b40e2880995626eb6a",
+    "tools/candidate/lexer_slice_projection.cr": "359389e9858836d0a24f1aaaafb041f472e3826fd5ac282032a6ee1c00bdb9db",
+    "scripts/prepare_oracle.py": "47d440ad6cffb444d3c7b4a374f8fd0b556b1df14759101b79fe91aeab896810"
+  },
+  "verification": {
+    "observed_at": "2026-09-30 14:54–14:55 UTC",
+    "command_context": "The observed runs used the source-built compiler at the path below, with env -u LDFLAGS -u CPPFLAGS, SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk, DEVELOPER_DIR=/Library/Developer/CommandLineTools, and CRYSTAL_PATH=$PIN/lib:$PIN/src; each check used a separate fresh private CRYSTAL_CACHE_DIR. Replay from the repository root by setting PIN=$PWD/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source, CRYSTAL_BIN=$PIN/.build/crystal, clearing LDFLAGS and CPPFLAGS with env -u, and assigning a fresh private CRYSTAL_CACHE_DIR for each listed command.",
+    "commands": [
+      {
+        "command": "\"$CRYSTAL_BIN\" spec spec/frontend",
+        "exit_code": 0,
+        "observed": "25 examples, 0 failures, 0 errors, 0 pending (10 lexer and 15 parser examples)."
+      },
+      {
+        "command": "\"$CRYSTAL_BIN\" spec spec/adamas_v2_spec.cr",
+        "exit_code": 0,
+        "observed": "16 examples, 0 failures, 0 errors, 0 pending."
+      },
+      {
+        "command": "\"$CRYSTAL_BIN\" tool format --check src/adamas_v2.cr src/adamas_v2/frontend spec/frontend tools/candidate/parser_slice_projection.cr",
+        "exit_code": 0,
+        "observed": "Exact-path formatter check passed with no output."
+      },
+      {
+        "command": "python3 tools/candidate/compare_parser_slice.py --fixture spec/frontend/fixtures/parser_slice.json --candidate tools/candidate/parser_slice_projection.cr --crystal \"$CRYSTAL_BIN\"",
+        "exit_code": 0,
+        "observed": "56 fixture rows and 56 pinned parser checks passed: 35 normalized AST comparisons, 8 rejection checks, and 13 pinned-valid unsupported checks. The comparator also ran prepare_oracle.py --verify against the pinned manifest."
+      }
+    ],
+    "red_green_observations": [
+      "Leading-zero `01` is rejected at the pinned diagnostic offending range (the first byte), not the full lexer error span.",
+      "Empty, whitespace-only, newline-only, and comment-only sources preserve the pinned zero-width Nop AST instead of failing tree-shape validation.",
+      "Pinned implicit-call/splat spacing cases remain Unsupported with no AST, while the admitted arithmetic spacing cases retain matching ASTs.",
+      "Pinned diagnostic columns count Unicode scalars; the candidate maps them to UTF-8 byte offsets, including the two targeted `café = )` cases."
+    ],
+    "saved_logs": "No durable raw logs are claimed; these are recorded command outcomes and fixture-bound observations."
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Bounded parser slice only, as relayed after targeted review on the frozen implementation.",
+    "attacks": [
+      "Two Unicode diagnostic-anchor cases matched the pinned parser.",
+      "Trivia-only Nop cases matched the pinned parser.",
+      "Implicit-call/splat spacing remained Unsupported while ordinary and grouped arithmetic parsed as Complete.",
+      "Repeated parsing of `a = a` retained the self-initialization rejection range `[4,5)`."
+    ],
+    "lineage_note": "The Luna-lineage review is correlated corroboration, not independent evidence.",
+    "limit": "This review does not establish complete grammar coverage, parser soundness outside the fixture/admitted subset, or bootstrap correctness."
+  },
+  "residual_risk_and_decay": {
+    "limitations": [
+      "The parser is a deliberately bounded expression subset; unsupported valid Crystal syntax is not evidence of upstream rejection.",
+      "The differential covers selected fixtures, not the full Crystal compiler test suite, language, or standard library.",
+      "Public node/tree/result constructors validate shape and ownership, but do not authenticate arbitrary caller-fabricated trees as Parser.parse output; the Complete claim applies to parser-produced results.",
+      "No semantic resolution, LSP, code generation, target ABI, runtime memory policy, full stdlib, or self-bootstrap behavior is established."
+    ],
+    "decay_triggers": [
+      "Any change to a listed source, fixture, adapter, plan, oracle manifest, compiler artifact, or parser status/AST normalization invalidates the corresponding evidence.",
+      "Changing the Crystal pin, SDK, target, or oracle build requires re-verifying the oracle identity and rerunning the differential.",
+      "Adding a grammar or AST form requires an independent expected result, pinned comparison, and supported-versus-unsupported decision."
+    ],
+    "refresh_checks": [
+      "Recompute all listed SHA-256 values.",
+      "Run the frontend specs, foundation spec, exact formatter check, and parser comparator commands recorded above with the pinned source-built compiler.",
+      "Add targeted adversarial checks whenever diagnostics, node ownership, parse budgets, or parser normalization changes."
+    ],
+    "failure_policy": "A hash, pin, fixture, status, AST, diagnostic-anchor, or budget mismatch blocks this scoped claim; do not widen parser support until the boundary is repaired."
+  },
+  "packet_validation": {
+    "structural_check": "Parse this JSON and independently recompute every repository/compiler hash before relying on it.",
+    "limits": "This packet is a curated index to bounded evidence; its structure does not prove the recorded commands or extend their scope."
+  }
+}

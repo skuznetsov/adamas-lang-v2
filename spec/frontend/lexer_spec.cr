@@ -21,6 +21,174 @@ private def fixture_range(range : JSON::Any) : Tuple(Int64, Int64)
 end
 
 describe AdamasV2::Lexer do
+  it "classifies the bounded arithmetic token surface with exact byte spans" do
+    source = "a=1+2*3;(x)"
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://arithmetic-tokens", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.to_s.should eq("Complete")
+    expected = [
+      {"Identifier", "a", 0_i64, 1_i64},
+      {"Assign", "=", 1_i64, 2_i64},
+      {"IntegerLiteral", "1", 2_i64, 3_i64},
+      {"Plus", "+", 3_i64, 4_i64},
+      {"IntegerLiteral", "2", 4_i64, 5_i64},
+      {"Star", "*", 5_i64, 6_i64},
+      {"IntegerLiteral", "3", 6_i64, 7_i64},
+      {"Semicolon", ";", 7_i64, 8_i64},
+      {"LeftParen", "(", 8_i64, 9_i64},
+      {"Identifier", "x", 9_i64, 10_i64},
+      {"RightParen", ")", 10_i64, 11_i64},
+    ]
+    tokens = result.items.map(&.as?(AdamasV2::LexToken)).compact
+    tokens.map { |token| {token.kind.to_s, token.value, token.span.start_byte, token.span.end_byte} }.should eq(expected)
+    result.items.size.should eq(expected.size)
+    result.reconstruct(revision).should eq(source.to_slice)
+  end
+
+  it "keeps leading-zero coverage separate from Crystal's one-byte diagnostic" do
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://leading-zero-validation", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, "012".to_slice)
+    arena = AdamasV2::ArenaId.create(revision, "lexer")
+    coverage = AdamasV2::RawByteRange.new(revision, 0, 3)
+    offending = AdamasV2::RawByteRange.new(revision, 0, 1)
+    item = AdamasV2::LexError.new(
+      AdamasV2::LexItemId.new(AdamasV2::NodeRef.new(arena, 0)),
+      AdamasV2::SourceSpan.new(revision, 0, 3),
+      AdamasV2::LexDiagnostic.new(
+        AdamasV2::LexDiagnosticCode::LeadingZeroInteger,
+        "octal constants should be prefixed with 0o",
+        offending
+      )
+    )
+    result = AdamasV2::LexedRevision.new(
+      revision,
+      AdamasV2::LexStatus::LexicalError,
+      arena,
+      [item] of AdamasV2::LexItem,
+      [coverage],
+      AdamasV2::SourceSpan.new(revision, 3, 3)
+    )
+    result.items.first.raw_bytes(revision).should eq("012".to_slice)
+    result.items.first.as(AdamasV2::LexError).diagnostic.offending_range.should eq(offending)
+
+    outside_revision = AdamasV2::SourceRevision.capture(unit, "012x".to_slice)
+    outside_arena = AdamasV2::ArenaId.create(outside_revision, "lexer")
+    outside_coverage = AdamasV2::RawByteRange.new(outside_revision, 0, 3)
+    outside_suffix = AdamasV2::RawByteRange.new(outside_revision, 3, 4)
+    out_of_item_error = AdamasV2::LexError.new(
+      AdamasV2::LexItemId.new(AdamasV2::NodeRef.new(outside_arena, 0)),
+      AdamasV2::SourceSpan.new(outside_revision, 0, 3),
+      AdamasV2::LexDiagnostic.new(
+        AdamasV2::LexDiagnosticCode::LeadingZeroInteger,
+        "octal constants should be prefixed with 0o",
+        outside_suffix
+      )
+    )
+    outside_suffix_item = AdamasV2::LexToken.new(
+      AdamasV2::LexItemId.new(AdamasV2::NodeRef.new(outside_arena, 1)),
+      AdamasV2::SourceSpan.new(outside_revision, 3, 4),
+      AdamasV2::LexTokenKind::Identifier,
+      "x"
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::LexedRevision.new(
+        outside_revision,
+        AdamasV2::LexStatus::LexicalError,
+        outside_arena,
+        [out_of_item_error, outside_suffix_item] of AdamasV2::LexItem,
+        [outside_coverage, outside_suffix],
+        AdamasV2::SourceSpan.new(outside_revision, 4, 4)
+      )
+    end
+
+    foreign_revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("lexer-spec", "mem://foreign-leading-zero", "root"),
+      "0".to_slice
+    )
+    foreign_range = AdamasV2::RawByteRange.new(foreign_revision, 0, 1)
+    foreign_error = AdamasV2::LexError.new(
+      AdamasV2::LexItemId.new(AdamasV2::NodeRef.new(arena, 0)),
+      AdamasV2::SourceSpan.new(revision, 0, 3),
+      AdamasV2::LexDiagnostic.new(
+        AdamasV2::LexDiagnosticCode::LeadingZeroInteger,
+        "octal constants should be prefixed with 0o",
+        foreign_range
+      )
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::LexedRevision.new(
+        revision,
+        AdamasV2::LexStatus::LexicalError,
+        arena,
+        [foreign_error] of AdamasV2::LexItem,
+        [coverage],
+        AdamasV2::SourceSpan.new(revision, 3, 3)
+      )
+    end
+
+    nonzero_revision = AdamasV2::SourceRevision.capture(unit, "12".to_slice)
+    nonzero_arena = AdamasV2::ArenaId.create(nonzero_revision, "lexer")
+    nonzero_coverage = AdamasV2::RawByteRange.new(nonzero_revision, 0, 2)
+    nonzero_error = AdamasV2::LexError.new(
+      AdamasV2::LexItemId.new(AdamasV2::NodeRef.new(nonzero_arena, 0)),
+      AdamasV2::SourceSpan.new(nonzero_revision, 0, 2),
+      AdamasV2::LexDiagnostic.new(
+        AdamasV2::LexDiagnosticCode::LeadingZeroInteger,
+        "octal constants should be prefixed with 0o",
+        AdamasV2::RawByteRange.new(nonzero_revision, 0, 1)
+      )
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::LexedRevision.new(
+        nonzero_revision,
+        AdamasV2::LexStatus::LexicalError,
+        nonzero_arena,
+        [nonzero_error] of AdamasV2::LexItem,
+        [nonzero_coverage],
+        AdamasV2::SourceSpan.new(nonzero_revision, 2, 2)
+      )
+    end
+
+    expect_raises(ArgumentError) do
+      AdamasV2::LexedRevision.new(
+        revision,
+        AdamasV2::LexStatus::Complete,
+        arena,
+        [item] of AdamasV2::LexItem,
+        [coverage],
+        AdamasV2::SourceSpan.new(revision, 3, 3)
+      )
+    end
+  end
+
+  it "reports a leading-zero error before excluded numeric suffixes" do
+    [
+      {"01.0", "01"},
+      {"01e2", "01"},
+      {"01_0", "01"},
+      {"01u32", "01"},
+      {"01a", "01"},
+      {"00x", "00"},
+      {"09.1", "09"},
+      {"012 + 3", "012"},
+    ].each do |source, digits|
+      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://leading-zero-precedence", "root")
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::LexicalError)
+      error = result.items.select(AdamasV2::LexError).first
+      error.raw_bytes(revision).should eq(digits.to_slice)
+      error.span.start_byte.should eq(0)
+      error.span.end_byte.should eq(digits.bytesize)
+      error.diagnostic.offending_range.start_byte.should eq(0)
+      error.diagnostic.offending_range.end_byte.should eq(1)
+      result.reconstruct(revision).should eq(source.to_slice)
+    end
+  end
+
   it "matches hand-authored token/trivia classifications and byte ranges" do
     fixtures = JSON.parse(File.read("spec/frontend/fixtures/lexer_slice.json"))["cases"].as_a
     fixtures.each do |fixture|
@@ -58,6 +226,10 @@ describe AdamasV2::Lexer do
           error = item.as(AdamasV2::LexError)
           error.diagnostic.code.to_s.should eq(expected["code"].as_s)
           error.diagnostic.message.should eq(expected["message"].as_s)
+          if offending = expected["offending_range"]?
+            error.diagnostic.offending_range.start_byte.should eq(fixture_range(offending)[0])
+            error.diagnostic.offending_range.end_byte.should eq(fixture_range(offending)[1])
+          end
         else
           fail "unknown fixture item kind: #{expected["kind"].as_s}"
         end

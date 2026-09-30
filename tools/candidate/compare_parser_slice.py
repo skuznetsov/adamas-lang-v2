@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Compare bounded Adamas parser fixtures with the pinned Crystal AST."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+PIN = "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+
+ORACLE_ADAPTER = r'''require "json"
+require "compiler/crystal/syntax"
+
+def emit_node(json : JSON::Builder, node : Crystal::ASTNode) : Nil
+  json.object do
+    case node
+    when Crystal::Nop
+      json.field "kind", "Nop"
+    when Crystal::Expressions
+      unless node.keyword.none? || node.keyword.paren?
+        raise "oracle Expressions keyword is outside the parser adapter: #{node.keyword}"
+      end
+      json.field "kind", "Expressions"
+      json.field "paren", node.keyword.paren?
+      json.field "children" do
+        json.array { node.expressions.each { |child| emit_node(json, child) } }
+      end
+    when Crystal::NumberLiteral
+      json.field "kind", "NumberLiteral"
+      json.field "value", node.value
+      json.field "numeric_kind", node.kind.to_s
+    when Crystal::Var
+      json.field "kind", "Var"
+      json.field "name", node.name
+    when Crystal::Call
+      unless node.block.nil? && node.block_arg.nil? && node.named_args.nil? &&
+             !node.global? && !node.expansion? && !node.args_in_brackets? &&
+             node.doc.nil? && node.visibility == Crystal::Visibility::Public && !node.has_parentheses?
+        raise "oracle Call has syntax not represented by the parser adapter"
+      end
+      json.field "kind", "Call"
+      json.field "name", node.name
+      json.field "receiver" do
+        if receiver = node.obj
+          emit_node(json, receiver)
+        else
+          json.null
+        end
+      end
+      json.field "args" do
+        json.array { node.args.each { |argument| emit_node(json, argument) } }
+      end
+    when Crystal::Assign
+      json.field "kind", "Assign"
+      json.field "target" do
+        emit_node(json, node.target)
+      end
+      json.field "value" do
+        emit_node(json, node.value)
+      end
+    else
+      raise "oracle adapter encountered an unhandled AST node: #{node.class}"
+    end
+  end
+end
+
+def diagnostic_byte_offset(source : String, line_number : Int32, column_number : Int32) : Int32
+  raise "oracle diagnostic line must be positive" if line_number < 1
+  raise "oracle diagnostic column must be positive" if column_number < 1
+  bytes = source.to_slice
+  cursor = 0
+  line = 1
+  while line < line_number
+    while cursor < bytes.size && bytes[cursor] != 0x0a_u8
+      cursor += 1
+    end
+    raise "oracle diagnostic line is outside fixture source" if cursor >= bytes.size
+    cursor += 1
+    line += 1
+  end
+  line_start = cursor
+  line_end = line_start
+  while line_end < bytes.size && bytes[line_end] != 0x0a_u8
+    line_end += 1
+  end
+  offset = line_start
+  remaining_characters = column_number - 1
+  while offset < line_end && remaining_characters > 0
+    byte = bytes[offset]
+    offset += 1
+    remaining_characters -= 1 if byte < 0x80_u8 || byte >= 0xc0_u8
+  end
+  raise "oracle diagnostic column is outside fixture line" if remaining_characters > 0
+  offset
+end
+
+fixture = JSON.parse(File.read(ARGV[0]))
+output = JSON.build do |json|
+  json.object do
+    json.field "cases" do
+      json.array do
+        fixture["cases"].as_a.each do |row|
+          expectation = row["expectation"].as_s
+          next unless expectation.in?("oracle", "rejected", "unsupported")
+
+          name = row["name"].as_s
+          source = row["source"].as_s
+          begin
+            node = Crystal::Parser.parse(source)
+            json.object do
+              json.field "name", name
+              json.field "status", "Complete"
+              json.field "ast" do
+                if expectation == "oracle"
+                  emit_node(json, node)
+                else
+                  json.null
+                end
+              end
+              json.field "diagnostic_anchor", nil
+              json.field "diagnostic_size", nil
+            end
+          rescue error : Crystal::SyntaxException
+            json.object do
+              json.field "name", name
+              json.field "status", "Rejected"
+              json.field "ast", nil
+              json.field "diagnostic_anchor", diagnostic_byte_offset(source, error.line_number, error.column_number)
+              json.field "diagnostic_size", error.size
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+puts output
+'''
+
+
+def run(command: list[str], *, cwd: Path, env: dict[str, str]) -> str:
+    result = subprocess.run(command, cwd=cwd, env=env, text=True, capture_output=True)
+    if result.returncode:
+        raise RuntimeError(
+            f"command failed ({result.returncode}): {' '.join(command)}\n"
+            f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        )
+    return result.stdout
+
+
+def named_rows(value: object, label: str) -> tuple[list[dict], dict[str, dict]]:
+    if not isinstance(value, list):
+        raise RuntimeError(f"{label} must be a list")
+    rows: list[dict] = []
+    by_name: dict[str, dict] = {}
+    for row in value:
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+            raise RuntimeError(f"{label} contains a row without a string name")
+        name = row["name"]
+        if name in by_name:
+            raise RuntimeError(f"{label} contains duplicate row name: {name}")
+        rows.append(row)
+        by_name[name] = row
+    return rows, by_name
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fixture", type=Path, required=True)
+    parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--crystal", type=Path, required=True)
+    args = parser.parse_args()
+
+    fixture_path = args.fixture.resolve()
+    candidate_path = args.candidate.resolve()
+    crystal = args.crystal.resolve()
+    repository = Path(__file__).resolve().parents[2]
+    manifest_path = repository / "tools/oracle/oracle-manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    if manifest["oracle"]["commit"] != PIN:
+        raise RuntimeError(f"oracle manifest mismatch: expected {PIN}, found {manifest['oracle']['commit']}")
+    source_root = repository / ".cache" / "oracle" / f"crystal-{PIN}" / "source"
+    expected_crystal = source_root / ".build/crystal"
+    if crystal != expected_crystal.resolve():
+        raise RuntimeError(f"use the verified pinned compiler artifact at {expected_crystal}")
+    run(
+        [sys.executable, str(repository / "scripts/prepare_oracle.py"), "--verify", "--manifest", str(manifest_path)],
+        cwd=repository,
+        env=os.environ,
+    )
+
+    env = os.environ.copy()
+    env["CRYSTAL_PATH"] = f"{source_root / 'lib'}:{source_root / 'src'}"
+    env.setdefault("CRYSTAL_CACHE_DIR", "/tmp/adamas-parser-slice-compare-cache")
+
+    fixture = json.loads(fixture_path.read_text())
+    if not isinstance(fixture, dict) or fixture.get("schema") != 1:
+        raise RuntimeError("fixture schema must be 1")
+    fixture_rows, fixture_cases = named_rows(fixture.get("cases"), "fixture cases")
+    expected_status = {"oracle": "Complete", "rejected": "Rejected", "unsupported": "Unsupported"}
+    for row in fixture_rows:
+        if not isinstance(row.get("source"), str) or row.get("expectation") not in expected_status:
+            raise RuntimeError(f"invalid fixture row: {row['name']}")
+    oracle_names = {row["name"] for row in fixture_rows if row["expectation"] in {"oracle", "rejected", "unsupported"}}
+
+    candidate_output = run(
+        [str(crystal), "run", str(candidate_path), "--", str(fixture_path)],
+        cwd=repository,
+        env=env,
+    )
+    candidate_document = json.loads(candidate_output)
+    if not isinstance(candidate_document, dict) or candidate_document.get("schema") != 1 or candidate_document.get("candidate") != "AdamasV2":
+        raise RuntimeError("candidate output must identify schema 1 and AdamasV2")
+    candidate_rows, candidate_cases = named_rows(candidate_document.get("cases"), "candidate cases")
+    if set(candidate_cases) != set(fixture_cases):
+        raise RuntimeError("candidate row names do not exactly match fixture row names")
+
+    with tempfile.TemporaryDirectory(prefix="adamas-parser-oracle-") as temporary:
+        adapter = Path(temporary) / "parser_slice_oracle.cr"
+        adapter.write_text(ORACLE_ADAPTER)
+        oracle_output = run(
+            [str(crystal), "run", str(adapter), "--", str(fixture_path)],
+            cwd=repository,
+            env=env,
+        )
+        oracle_document = json.loads(oracle_output)
+        if not isinstance(oracle_document, dict):
+            raise RuntimeError("oracle output must be an object")
+        oracle_rows, oracle_case_rows = named_rows(oracle_document.get("cases"), "oracle cases")
+        if set(oracle_case_rows) != oracle_names:
+            raise RuntimeError("oracle row names do not exactly match fixture oracle rows")
+        oracle_cases = oracle_case_rows
+
+    failures = []
+    for row in fixture_rows:
+        name = row["name"]
+        expectation = row["expectation"]
+        actual = candidate_cases.get(name)
+        if actual is None:
+            failures.append(f"{name}: candidate result is missing")
+            continue
+        status = expected_status[expectation]
+        if actual["status"] != status:
+            failures.append(f"{name}: expected {status}, got {actual['status']}")
+            continue
+        if expectation == "oracle" and actual["ast"] != oracle_cases[name]["ast"]:
+            failures.append(
+                f"{name}: AST mismatch\n  candidate={json.dumps(actual['ast'], ensure_ascii=False)}"
+                f"\n  oracle={json.dumps(oracle_cases[name]['ast'], ensure_ascii=False)}"
+            )
+        if expectation == "rejected":
+            oracle_case = oracle_cases[name]
+            if oracle_case["status"] != "Rejected":
+                failures.append(f"{name}: fixture expects rejection but pinned parser accepted it")
+                continue
+            issue_range = actual.get("issue_range")
+            if not isinstance(issue_range, list) or len(issue_range) != 2:
+                failures.append(f"{name}: rejected result has no byte issue range")
+                continue
+            if issue_range[0] != oracle_case["diagnostic_anchor"]:
+                failures.append(
+                    f"{name}: diagnostic starts at byte {issue_range[0]}, "
+                    f"pinned parser anchors at byte {oracle_case['diagnostic_anchor']}"
+                )
+            elif oracle_case["diagnostic_size"] is not None and issue_range[1] - issue_range[0] != oracle_case["diagnostic_size"]:
+                failures.append(
+                    f"{name}: diagnostic width {issue_range[1] - issue_range[0]}, "
+                    f"pinned parser reports size {oracle_case['diagnostic_size']}"
+                )
+        if expectation == "unsupported" and oracle_cases[name]["status"] != "Complete":
+            failures.append(f"{name}: candidate marks unsupported syntax, but pinned parser rejected it")
+        if expectation != "oracle" and actual["ast"] is not None:
+            failures.append(f"{name}: non-complete result exposed an AST")
+
+    if failures:
+        print("parser slice comparison failed:")
+        print("\n".join(f"- {failure}" for failure in failures))
+        return 1
+    ast_comparisons = sum(row["expectation"] == "oracle" for row in fixture_rows)
+    print(
+        f"parser slice comparison passed: {len(fixture_rows)} rows; "
+        f"{len(oracle_cases)} pinned parse checks; {ast_comparisons} AST comparisons"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

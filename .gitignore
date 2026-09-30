@@ -10,6 +10,7 @@
 !/docs/PARSER_SDD.md
 !/docs/ORACLE_PLAN.md
 !/docs/LEXER_PLAN.md
+!/docs/PARSER_SLICE_PLAN.md
 /.cache/oracle/
 /lib/
 /bin/

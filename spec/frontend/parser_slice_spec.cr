@@ -1,0 +1,396 @@
+require "../spec_helper"
+
+private def parser_slice_result(source : String, budget : AdamasV2::ParseBudget = AdamasV2::ParseBudget.new)
+  unit = AdamasV2::SourceUnitKey.new("parser-spec", "mem://parser-slice", "root")
+  revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+  AdamasV2::Parser.new(revision, budget).parse
+end
+
+describe AdamasV2::Parser do
+  it "parses precedence and all four plus-spacing forms into the same call shape" do
+    results = ["1+2", "1 +2", "1+ 2", "1 + 2"].map { |source| parser_slice_result(source) }
+    results.each { |result| result.status.should eq(AdamasV2::ParseStatus::Complete) }
+
+    results.each do |result|
+      tree = result.tree.not_nil!
+      root = tree.resolve(tree.root)
+      root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      root.name.should eq("+")
+      root.children.size.should eq(2)
+    end
+
+    result = parser_slice_result("1 + 2 * 3")
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    root.name.should eq("+")
+    right = tree.resolve(root.children[1])
+    right.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    right.name.should eq("*")
+  end
+
+  it "matches Crystal's name-sensitive signed and splat argument spacing" do
+    ["foo +1", "foo +bar", "foo? +1", "foo *2", "foo *bar", "foo? *2", "a = 1; a *2"].each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+
+    ["foo+1", "foo+ 1", "foo + 1", "foo*2", "foo* 2", "foo * 2", "1 *2", "(foo) +1", "(foo) *2",
+     "a = 1; a+1", "a = 1; a +1", "a = 1; a+ 1", "a = 1; a + 1", "a = 1; a*2", "a = 1; a* 2", "a = 1; a * 2"].each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+    end
+  end
+
+  it "retains pin-shaped parenthesis wrappers and source spans" do
+    result = parser_slice_result("2 * (3 + 4)")
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    argument = tree.resolve(root.children[1])
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    grouped = tree.resolve(argument.children.first)
+    grouped.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    grouped.name.should eq("+")
+    argument.span.start_byte.should eq(4_i64)
+    argument.span.end_byte.should eq(11_i64)
+
+    wrapped = parser_slice_result("(2 * (3 + 4))")
+    wrapped.status.should eq(AdamasV2::ParseStatus::Complete)
+    wrapped_root = wrapped.tree.not_nil!.resolve(wrapped.tree.not_nil!.root)
+    wrapped_root.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+  end
+
+  it "keeps fresh scope and distinguishes initializing from an existing binding" do
+    first = parser_slice_result("a")
+    first.status.should eq(AdamasV2::ParseStatus::Complete)
+    first_tree = first.tree.not_nil!
+    first_root = first_tree.resolve(first_tree.root)
+    first_root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    first_root.name.should eq("a")
+
+    reassigned = parser_slice_result("a = 1; a = a + 1")
+    reassigned.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = reassigned.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    root.children.size.should eq(2)
+    second_assignment = tree.resolve(root.children[1])
+    rhs = tree.resolve(second_assignment.children[1])
+    receiver = tree.resolve(rhs.children[0])
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver.name.should eq("a")
+
+    self_init = parser_slice_result("a = a")
+    self_init.status.should eq(AdamasV2::ParseStatus::Rejected)
+    self_init.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization)
+    self_init.tree.should be_nil
+    self_init.root.should be_nil
+  end
+
+  it "treats suffix names as calls but rejects them as assignment targets" do
+    {"foo?", "foo!"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      node = result.tree.not_nil!.resolve(result.tree.not_nil!.root)
+      node.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      node.name.should eq(source)
+    end
+
+    {"foo? = 1", "foo! = 1"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected)
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::InvalidAssignmentTarget)
+      result.tree.should be_nil
+    end
+  end
+
+  it "accepts only the bounded integer and statement-separator forms" do
+    {"", "0", "1", "2147483647", "a = 1; a + 2", "a = 1\na + 2", "1\r\n2\r\n", "# comment\n1"}.each do |source|
+      parser_slice_result(source).status.should eq(AdamasV2::ParseStatus::Complete)
+    end
+
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("parser-spec", "mem://utf8-span", "root"),
+      "café = 1; café + 2".to_slice
+    )
+    parsed = AdamasV2::Parser.new(revision).parse
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = parsed.tree.not_nil!
+    tree.nodes.each { |node| node.span.validate_for!(revision) }
+    café = tree.nodes.find { |node| node.kind.var? && node.name == "café" }.not_nil!
+    café.span.end_byte.should eq(5_i64)
+  end
+
+  it "represents empty and separator-only files as zero-width Nop" do
+    {"", " ", "\n", "# comment", ";", ";;", " # comment\n;"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      tree = result.tree.not_nil!
+      root = tree.resolve(tree.root)
+      root.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+      root.span.start_byte.should eq(0_i64)
+      root.span.end_byte.should eq(0_i64)
+      root.span.validate_for!(result.revision)
+    end
+  end
+
+  it "rejects malformed admitted forms with no tree" do
+    {
+      "1 + )"    => AdamasV2::ParseIssueCode::ExpectedExpression,
+      "a ="      => AdamasV2::ParseIssueCode::ExpectedExpression,
+      ")"        => AdamasV2::ParseIssueCode::UnexpectedToken,
+      "end"      => AdamasV2::ParseIssueCode::UnexpectedToken,
+      "then"     => AdamasV2::ParseIssueCode::UnexpectedToken,
+      "01"       => AdamasV2::ParseIssueCode::LeadingZeroInteger,
+      "01e2"     => AdamasV2::ParseIssueCode::LeadingZeroInteger,
+      "foo? = 1" => AdamasV2::ParseIssueCode::InvalidAssignmentTarget,
+      "a = a"    => AdamasV2::ParseIssueCode::SelfInitialization,
+    }.each do |source, expected_issue|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected)
+      result.issue.not_nil!.code.should eq(expected_issue)
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+
+    leading_zero = parser_slice_result("01").issue.not_nil!
+    leading_zero.range.should be_a(AdamasV2::RawByteRange)
+    offending = leading_zero.range.as(AdamasV2::RawByteRange)
+    offending.start_byte.should eq(0_i64)
+    offending.end_byte.should eq(1_i64)
+  end
+
+  it "anchors rejected diagnostics at the pinned source token or EOF" do
+    {
+      {"foo? = 1", 5_i64, 6_i64},
+      {"foo! = 1", 5_i64, 6_i64},
+      {"café = )", 8_i64, 9_i64},
+      {"x\ncafé = )", 10_i64, 11_i64},
+      {"a = a", 4_i64, 5_i64},
+      {"1 + )", 4_i64, 5_i64},
+      {"a =", 3_i64, 3_i64},
+      {"(", 1_i64, 1_i64},
+    }.each do |source, expected_start, expected_end|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected)
+      range = result.issue.not_nil!.range
+      range.should be_a(AdamasV2::SourceSpan)
+      span = range.as(AdamasV2::SourceSpan)
+      span.start_byte.should eq(expected_start)
+      span.end_byte.should eq(expected_end)
+    end
+
+    zero = parser_slice_result("01").issue.not_nil!.range
+    zero.should be_a(AdamasV2::RawByteRange)
+    zero_range = zero.as(AdamasV2::RawByteRange)
+    zero_range.start_byte.should eq(0_i64)
+    zero_range.end_byte.should eq(1_i64)
+  end
+
+  it "returns Unsupported with no AST for valid syntax outside the slice" do
+    {
+      "2147483648", "1_0", "1.0", "1e2", "foo(1)", "foo bar", "foo 1",
+      "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2", "a =\n1", "a = #comment\n1",
+      "(\n1\n)", "+1", "-1", "1 + -1", "a = 1; a += 2", "a = 1; a *= 2",
+      "2 ** 3", "1 == 1", "{1 => 2}", "if true\n1\nend", "return",
+    }.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+  end
+
+  it "bounds nesting, node allocation, and published AST depth" do
+    defaults = AdamasV2::ParseBudget.new
+    defaults.max_nesting.should be > 0
+    defaults.max_nodes.should be > 0
+    defaults.max_ast_depth.should be > 0
+
+    deep_group = "(" * 4096 + "1" + ")" * 4096
+    grouped = parser_slice_result(deep_group, AdamasV2::ParseBudget.new(max_nesting: 8))
+    grouped.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    grouped.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
+    grouped.tree.should be_nil
+
+    many_nodes = parser_slice_result("1 + 2 + 3", AdamasV2::ParseBudget.new(max_nodes: 2))
+    many_nodes.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    many_nodes.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NodeLimit)
+    many_nodes.tree.should be_nil
+
+    long_chain = (1..300).map(&.to_s).join(" + ")
+    deep_ast = parser_slice_result(long_chain, AdamasV2::ParseBudget.new(max_ast_depth: 8))
+    deep_ast.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    deep_ast.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::AstDepthLimit)
+    deep_ast.tree.should be_nil
+  end
+
+  it "rejects foreign and out-of-range node handles" do
+    left = parser_slice_result("1")
+    right = parser_slice_result("2")
+    left.status.should eq(AdamasV2::ParseStatus::Complete)
+    right.status.should eq(AdamasV2::ParseStatus::Complete)
+    left_tree = left.tree.not_nil!
+    right_tree = right.tree.not_nil!
+    foreign = right_tree.root
+    expect_raises(AdamasV2::NodeRef::OwnerMismatchError) { left_tree.resolve(foreign) }
+    invalid = AdamasV2::NodeRef.new(left_tree.arena_id, 100)
+    expect_raises(AdamasV2::NodeRef::InvalidIndexError) { left_tree.resolve(invalid) }
+  end
+
+  it "rejects malformed public complete-tree node shapes before publication" do
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("parser-spec", "mem://malformed-tree", "root"),
+      "foo + 1".to_slice
+    )
+    arena = AdamasV2::ArenaId.create(revision, "syntax")
+    number_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+    call_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+    number = AdamasV2::SyntaxNode.new(
+      number_ref,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SourceSpan.new(revision, 6_i64, 7_i64),
+      nil,
+      "1",
+      [] of AdamasV2::NodeRef
+    )
+    one_argument_call = AdamasV2::SyntaxNode.new(
+      call_ref,
+      AdamasV2::SyntaxNodeKind::Call,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 7_i64),
+      "foo",
+      nil,
+      [number_ref]
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, call_ref, [number, one_argument_call])
+    end
+
+    malformed_number = AdamasV2::SyntaxNode.new(
+      call_ref,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 3_i64),
+      "foo",
+      "1",
+      [] of AdamasV2::NodeRef
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, call_ref, [number, malformed_number])
+    end
+
+    left_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+    right_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+    left = AdamasV2::SyntaxNode.new(
+      left_ref,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 1_i64),
+      nil,
+      "1",
+      [] of AdamasV2::NodeRef
+    )
+    right = AdamasV2::SyntaxNode.new(
+      right_ref,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SourceSpan.new(revision, 6_i64, 7_i64),
+      nil,
+      "1",
+      [] of AdamasV2::NodeRef
+    )
+    outside_parent = AdamasV2::SyntaxNode.new(
+      AdamasV2::NodeRef.new(arena, 2_i64),
+      AdamasV2::SyntaxNodeKind::Call,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 5_i64),
+      "+",
+      nil,
+      [left_ref, right_ref]
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, outside_parent.ref, [left, right, outside_parent])
+    end
+
+    malformed_nop = AdamasV2::SyntaxNode.new(
+      AdamasV2::NodeRef.new(arena, 0_i64),
+      AdamasV2::SyntaxNodeKind::Nop,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 1_i64),
+      nil,
+      nil,
+      [] of AdamasV2::NodeRef
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, malformed_nop.ref, [malformed_nop])
+    end
+
+    wrong_wrapper = AdamasV2::SyntaxNode.new(
+      AdamasV2::NodeRef.new(arena, 1_i64),
+      AdamasV2::SyntaxNodeKind::ExpressionsParen,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 3_i64),
+      nil,
+      nil,
+      [AdamasV2::NodeRef.new(arena, 0_i64)]
+    )
+    middle_number = AdamasV2::SyntaxNode.new(
+      AdamasV2::NodeRef.new(arena, 0_i64),
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SourceSpan.new(revision, 1_i64, 2_i64),
+      nil,
+      "1",
+      [] of AdamasV2::NodeRef
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, wrong_wrapper.ref, [middle_number, wrong_wrapper])
+    end
+
+    wrong_expressions = AdamasV2::SyntaxNode.new(
+      AdamasV2::NodeRef.new(arena, 1_i64),
+      AdamasV2::SyntaxNodeKind::Expressions,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 7_i64),
+      nil,
+      nil,
+      [number_ref]
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, wrong_expressions.ref, [number, wrong_expressions])
+    end
+  end
+
+  it "rejects parse diagnostics owned by another source revision" do
+    unit = AdamasV2::SourceUnitKey.new("parser-spec", "mem://diagnostic-range", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, "1".to_slice)
+    foreign_revision = AdamasV2::SourceRevision.capture(unit, "2".to_slice)
+    foreign_range = AdamasV2::RawByteRange.new(foreign_revision, 0_i64, 1_i64)
+    issue = AdamasV2::ParseIssue.new(
+      AdamasV2::ParseIssueCode::UnexpectedToken,
+      "foreign range",
+      foreign_range
+    )
+
+    expect_raises(ArgumentError) do
+      AdamasV2::ParseResult.new(revision, AdamasV2::ParseStatus::Rejected, issue, nil)
+    end
+  end
+
+  it "keeps identical bytes in separate revisions and rejects invalid UTF-8 without a tree" do
+    unit = AdamasV2::SourceUnitKey.new("parser-spec", "mem://same-source", "root")
+    first_revision = AdamasV2::SourceRevision.capture(unit, "1".to_slice)
+    second_revision = AdamasV2::SourceRevision.capture(unit, "1".to_slice)
+    first = AdamasV2::Parser.new(first_revision).parse
+    second = AdamasV2::Parser.new(second_revision).parse
+    first.status.should eq(AdamasV2::ParseStatus::Complete)
+    second.status.should eq(AdamasV2::ParseStatus::Complete)
+    first_tree = first.tree.not_nil!
+    second_tree = second.tree.not_nil!
+    first_revision.id.should_not eq(second_revision.id)
+    expect_raises(AdamasV2::NodeRef::OwnerMismatchError) { second_tree.resolve(first_tree.root) }
+
+    invalid_revision = AdamasV2::SourceRevision.capture(unit, Bytes[0x61_u8, 0xff_u8, 0x62_u8])
+    invalid = AdamasV2::Parser.new(invalid_revision).parse
+    invalid.status.should eq(AdamasV2::ParseStatus::Rejected)
+    invalid.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::InvalidEncoding)
+    invalid.tree.should be_nil
+    invalid.root.should be_nil
+  end
+end

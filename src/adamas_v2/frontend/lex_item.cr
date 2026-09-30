@@ -12,6 +12,13 @@ module AdamasV2
     Keyword
     Constant
     Underscore
+    IntegerLiteral
+    Assign
+    Plus
+    Star
+    LeftParen
+    RightParen
+    Semicolon
   end
 
   enum TriviaKind
@@ -28,6 +35,7 @@ module AdamasV2
   enum LexDiagnosticCode
     BareCarriageReturn
     InvalidEncoding
+    LeadingZeroInteger
   end
 
   # A public handle binds an item slot to the specific lexer arena that owns it.
@@ -200,13 +208,27 @@ module AdamasV2
           raise ArgumentError.new("lexed item span disagrees with raw ledger")
         end
         if error = item.as?(LexError)
-          unless error.diagnostic.code.bare_carriage_return?
-            raise ArgumentError.new("lexical error item has an invalid diagnostic code")
-          end
           error.diagnostic.offending_range.validate_for!(revision)
-          unless error.diagnostic.offending_range.start_byte == item.span.start_byte &&
-                 error.diagnostic.offending_range.end_byte == item.span.end_byte
-            raise ArgumentError.new("lexical diagnostic range must match its error item")
+          bytes = error.raw_bytes(revision)
+          case error.diagnostic.code
+          when .bare_carriage_return?
+            unless error.diagnostic.offending_range.start_byte == item.span.start_byte &&
+                   error.diagnostic.offending_range.end_byte == item.span.end_byte
+              raise ArgumentError.new("bare-carriage-return diagnostic must match its error item")
+            end
+            unless bytes == Bytes[0x0d_u8]
+              raise ArgumentError.new("bare-carriage-return diagnostic must cover one carriage return")
+            end
+          when .leading_zero_integer?
+            unless error.diagnostic.offending_range.start_byte == item.span.start_byte &&
+                   error.diagnostic.offending_range.end_byte == item.span.start_byte + 1
+              raise ArgumentError.new("leading-zero diagnostic must point at the leading zero")
+            end
+            unless bytes.size >= 2 && bytes[0] == 0x30_u8 && bytes[1..].all? { |byte| byte >= 0x30_u8 && byte <= 0x39_u8 }
+              raise ArgumentError.new("leading-zero error item must cover a multi-digit decimal spelling")
+            end
+          else
+            raise ArgumentError.new("lexical error item has an invalid diagnostic code")
           end
         end
       end

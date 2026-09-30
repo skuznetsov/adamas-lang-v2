@@ -75,10 +75,29 @@ module AdamasV2
         end
       when 0x2f_u8, 0x3a_u8
         scan_unsupported(LexUnsupportedKind::Context)
+      when 0x3d_u8
+        scan_single_operator(LexTokenKind::Assign, "=")
+      when 0x2b_u8
+        scan_single_operator(LexTokenKind::Plus, "+")
+      when 0x2a_u8
+        scan_single_operator(LexTokenKind::Star, "*")
+      when 0x28_u8
+        add_token(LexTokenKind::LeftParen, "(", @position, @position + 1)
+        @position += 1
+      when 0x29_u8
+        add_token(LexTokenKind::RightParen, ")", @position, @position + 1)
+        @position += 1
+      when 0x3b_u8
+        add_token(LexTokenKind::Semicolon, ";", @position, @position + 1)
+        @position += 1
       when 0x00_u8
         scan_unsupported(LexUnsupportedKind::Syntax)
       else
-        scan_identifier_or_unsupported
+        if decimal_digit?(byte.to_i32)
+          scan_integer_or_unsupported
+        else
+          scan_identifier_or_unsupported
+        end
       end
     end
 
@@ -134,6 +153,63 @@ module AdamasV2
       else
         scan_unsupported(LexUnsupportedKind::Syntax)
       end
+    end
+
+    private def scan_single_operator(kind : LexTokenKind, spelling : String) : Nil
+      following = @position + 1
+      if following < @bytes.size && operator_byte?(@bytes[following])
+        scan_unsupported(LexUnsupportedKind::Syntax)
+      else
+        start = @position
+        @position += 1
+        add_token(kind, spelling, start, @position)
+      end
+    end
+
+    private def scan_integer_or_unsupported : Nil
+      start = @position
+      while @position < @bytes.size && decimal_digit?(@bytes[@position].to_i32)
+        @position += 1
+      end
+
+      if @bytes[start] == 0x30_u8 && @position - start > 1
+        span = SourceSpan.new(@revision, start.to_i64, @position.to_i64)
+        offending = RawByteRange.new(@revision, start.to_i64, start.to_i64 + 1)
+        diagnostic = LexDiagnostic.new(
+          LexDiagnosticCode::LeadingZeroInteger,
+          "octal constants should be prefixed with 0o",
+          offending
+        )
+        add_item(LexError.new(next_id, span, diagnostic))
+        @status = LexStatus::LexicalError if @status.complete?
+      elsif numeric_extension_at?(@position)
+        @position = start
+        scan_unsupported(LexUnsupportedKind::Syntax)
+      else
+        add_token(LexTokenKind::IntegerLiteral, source_text(start, @position), start, @position)
+      end
+    end
+
+    private def numeric_extension_at?(position : Int32) : Bool
+      return false if position >= @bytes.size
+      byte = @bytes[position]
+      return true if byte.in?(0x2e_u8, 0x3f_u8, 0x5f_u8, 0x21_u8)
+      return true if ascii_letter?(byte.to_i32)
+
+      codepoint = codepoint_at(position)[0]
+      identifier_start?(codepoint)
+    end
+
+    private def operator_byte?(byte : UInt8) : Bool
+      byte.in?(
+        0x2b_u8, 0x2d_u8, 0x2a_u8, 0x2f_u8, 0x25_u8, 0x3d_u8, 0x21_u8,
+        0x3c_u8, 0x3e_u8, 0x26_u8, 0x7c_u8, 0x5e_u8, 0x7e_u8, 0x3f_u8,
+        0x3a_u8, 0x2e_u8
+      )
+    end
+
+    private def decimal_digit?(codepoint : Int32) : Bool
+      codepoint >= 0x30 && codepoint <= 0x39
     end
 
     private def scan_identifier(start : Int32) : Nil

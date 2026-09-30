@@ -143,9 +143,9 @@
       ]
     },
     {
-      "name": "leading_comment_then_unsupported_number",
+      "name": "leading_comment_then_integer",
       "source": "# note\r\nfoo 1",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "items": [
         {
           "kind": "trivia",
@@ -184,8 +184,8 @@
           ]
         },
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
+          "kind": "token",
+          "token": "IntegerLiteral",
           "text": "1",
           "range": [
             12,
@@ -528,9 +528,9 @@
       ]
     },
     {
-      "name": "number_is_explicit_unsupported_tail",
+      "name": "number_is_integer_literal",
       "source": "foo 12",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "items": [
         {
           "kind": "token",
@@ -551,8 +551,8 @@
           ]
         },
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
+          "kind": "token",
+          "token": "IntegerLiteral",
           "text": "12",
           "range": [
             4,
@@ -1963,6 +1963,1103 @@
           "range": [
             2,
             4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "arithmetic_tokens_no_space",
+      "source": "a=1+2*3;(x)",
+      "status": "Complete",
+      "eof": [
+        11,
+        11
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "a",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Assign",
+          "text": "=",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Plus",
+          "text": "+",
+          "range": [
+            3,
+            4
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2",
+          "range": [
+            4,
+            5
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Star",
+          "text": "*",
+          "range": [
+            5,
+            6
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "3",
+          "range": [
+            6,
+            7
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Semicolon",
+          "text": ";",
+          "range": [
+            7,
+            8
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "LeftParen",
+          "text": "(",
+          "range": [
+            8,
+            9
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "x",
+          "range": [
+            9,
+            10
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "RightParen",
+          "text": ")",
+          "range": [
+            10,
+            11
+          ]
+        }
+      ]
+    },
+    {
+      "name": "arithmetic_tokens_with_spaced_plus",
+      "source": "a=1 + 2*3;(x)",
+      "status": "Complete",
+      "eof": [
+        13,
+        13
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "a",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Assign",
+          "text": "=",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            3,
+            4
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Plus",
+          "text": "+",
+          "range": [
+            4,
+            5
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            5,
+            6
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2",
+          "range": [
+            6,
+            7
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Star",
+          "text": "*",
+          "range": [
+            7,
+            8
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "3",
+          "range": [
+            8,
+            9
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Semicolon",
+          "text": ";",
+          "range": [
+            9,
+            10
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "LeftParen",
+          "text": "(",
+          "range": [
+            10,
+            11
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "x",
+          "range": [
+            11,
+            12
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "RightParen",
+          "text": ")",
+          "range": [
+            12,
+            13
+          ]
+        }
+      ]
+    },
+    {
+      "name": "plus_spacing_compact",
+      "source": "1+2",
+      "status": "Complete",
+      "eof": [
+        3,
+        3
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Plus",
+          "text": "+",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2",
+          "range": [
+            2,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "plus_spacing_before_rhs",
+      "source": "1+ 2",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Plus",
+          "text": "+",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2",
+          "range": [
+            3,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "plus_spacing_after_lhs",
+      "source": "1 +2",
+      "status": "Complete",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Plus",
+          "text": "+",
+          "range": [
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2",
+          "range": [
+            3,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "plus_spacing_both_sides",
+      "source": "1 + 2",
+      "status": "Complete",
+      "eof": [
+        5,
+        5
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Plus",
+          "text": "+",
+          "range": [
+            2,
+            3
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            3,
+            4
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2",
+          "range": [
+            4,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leading_plus_is_tokenized_for_parser_rejection",
+      "source": "+1",
+      "status": "Complete",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "Plus",
+          "text": "+",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            1,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leading_minus_remains_opaque",
+      "source": "-1",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "-1",
+          "range": [
+            0,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "integer_overflow_is_parser_owned",
+      "source": "2147483648",
+      "status": "Complete",
+      "eof": [
+        10,
+        10
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "2147483648",
+          "range": [
+            0,
+            10
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leading_zero_integer_is_one_error",
+      "source": "01",
+      "status": "LexicalError",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "error",
+          "code": "LeadingZeroInteger",
+          "message": "octal constants should be prefixed with 0o",
+          "text": "01",
+          "range": [
+            0,
+            2
+          ],
+          "offending_range": [
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leading_zero_precedes_decimal_suffix",
+      "source": "01.0",
+      "status": "LexicalError",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "error",
+          "code": "LeadingZeroInteger",
+          "message": "octal constants should be prefixed with 0o",
+          "text": "01",
+          "range": [
+            0,
+            2
+          ],
+          "offending_range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": ".0",
+          "range": [
+            2,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leading_zero_precedes_exponent_suffix",
+      "source": "01e2",
+      "status": "LexicalError",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "error",
+          "code": "LeadingZeroInteger",
+          "message": "octal constants should be prefixed with 0o",
+          "text": "01",
+          "range": [
+            0,
+            2
+          ],
+          "offending_range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "e2",
+          "range": [
+            2,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leading_zero_precedes_underscore_suffix",
+      "source": "01_0",
+      "status": "LexicalError",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "error",
+          "code": "LeadingZeroInteger",
+          "message": "octal constants should be prefixed with 0o",
+          "text": "01",
+          "range": [
+            0,
+            2
+          ],
+          "offending_range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "_0",
+          "range": [
+            2,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leading_zero_precedes_type_suffix",
+      "source": "01u32",
+      "status": "LexicalError",
+      "eof": [
+        5,
+        5
+      ],
+      "items": [
+        {
+          "kind": "error",
+          "code": "LeadingZeroInteger",
+          "message": "octal constants should be prefixed with 0o",
+          "text": "01",
+          "range": [
+            0,
+            2
+          ],
+          "offending_range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "u32",
+          "range": [
+            2,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leading_zero_precedes_identifier_suffix",
+      "source": "01a",
+      "status": "LexicalError",
+      "eof": [
+        3,
+        3
+      ],
+      "items": [
+        {
+          "kind": "error",
+          "code": "LeadingZeroInteger",
+          "message": "octal constants should be prefixed with 0o",
+          "text": "01",
+          "range": [
+            0,
+            2
+          ],
+          "offending_range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "a",
+          "range": [
+            2,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leading_zero_precedes_radix_like_suffix",
+      "source": "00x",
+      "status": "LexicalError",
+      "eof": [
+        3,
+        3
+      ],
+      "items": [
+        {
+          "kind": "error",
+          "code": "LeadingZeroInteger",
+          "message": "octal constants should be prefixed with 0o",
+          "text": "00",
+          "range": [
+            0,
+            2
+          ],
+          "offending_range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "x",
+          "range": [
+            2,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leading_zero_precedes_fraction_suffix",
+      "source": "09.1",
+      "status": "LexicalError",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "error",
+          "code": "LeadingZeroInteger",
+          "message": "octal constants should be prefixed with 0o",
+          "text": "09",
+          "range": [
+            0,
+            2
+          ],
+          "offending_range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": ".1",
+          "range": [
+            2,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leading_zero_error_keeps_lexical_error_precedence",
+      "source": "012 + 3",
+      "status": "LexicalError",
+      "eof": [
+        7,
+        7
+      ],
+      "items": [
+        {
+          "kind": "error",
+          "code": "LeadingZeroInteger",
+          "message": "octal constants should be prefixed with 0o",
+          "text": "012",
+          "range": [
+            0,
+            3
+          ],
+          "offending_range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            3,
+            4
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "Plus",
+          "text": "+",
+          "range": [
+            4,
+            5
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            5,
+            6
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "3",
+          "range": [
+            6,
+            7
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported_digit_separator",
+      "source": "1_0",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        3,
+        3
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "1_0",
+          "range": [
+            0,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported_decimal_fraction",
+      "source": "1.0",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        3,
+        3
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "1.0",
+          "range": [
+            0,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported_exponent",
+      "source": "1e2",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        3,
+        3
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "1e2",
+          "range": [
+            0,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported_radix_integer",
+      "source": "0xff",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "0xff",
+          "range": [
+            0,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported_integer_suffix",
+      "source": "1u32",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        4,
+        4
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "1u32",
+          "range": [
+            0,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported_plus_assignment",
+      "source": "+=",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "+=",
+          "range": [
+            0,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported_star_assignment",
+      "source": "*=",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "*=",
+          "range": [
+            0,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported_exponent_operator",
+      "source": "**",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "**",
+          "range": [
+            0,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported_equality_operator",
+      "source": "==",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "==",
+          "range": [
+            0,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported_hash_arrow_operator",
+      "source": "=>",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "=>",
+          "range": [
+            0,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported_long_equality_operator",
+      "source": "===",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        3,
+        3
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "===",
+          "range": [
+            0,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unsupported_regex_match_operator",
+      "source": "=~",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        2,
+        2
+      ],
+      "items": [
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "=~",
+          "range": [
+            0,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "long_operator_after_supported_prefix",
+      "source": "x += 1",
+      "status": "UnsupportedSyntax",
+      "eof": [
+        6,
+        6
+      ],
+      "items": [
+        {
+          "kind": "token",
+          "token": "Identifier",
+          "text": "x",
+          "range": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "unsupported",
+          "unsupported": "Syntax",
+          "text": "+= 1",
+          "range": [
+            2,
+            6
           ]
         }
       ]
