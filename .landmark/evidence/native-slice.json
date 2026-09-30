@@ -1,0 +1,232 @@
+{
+  "packet_type": "landmark-evidence",
+  "packet_id": "native-slice",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The enumerated Adamas v2 native scalar slice builds and runs on the manifested arm64 macOS profile, with matching pinned outcomes for its declared fixtures and direct overflow/value probes.",
+    "scope": "Only the hash-bound source, parser prerequisites, fixture, comparator, toolchain manifest, and documentation below. Admitted grammar is Nop, nonnegative Int32 literals, local reads and assignments, statement sequences, parentheses, and binary +/*; reachable values are 0..Int32::MAX. Evidence covers debug and optimized release behavior, including checked overflow and product-program stdout/status on aarch64-apple-darwin25.6.0 with macOS minimum 26.0 and SDK 26.5. It does not establish general Crystal compilation or cross-platform behavior.",
+    "source_state": "Observed on 2026-09-30 at HEAD 3497851deb5e59a109f5adfcd5d4b04c0d770bad with the native implementation, final focused-spec glob fix, plan, frontier update, and this packet in the working tree. The checkout also has unrelated concurrent changes; no clean-worktree claim is made."
+  },
+  "boundaries": {
+    "implementation_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/native/scalar_ir.cr",
+      "src/adamas_v2/native/scalar_lowering.cr",
+      "src/adamas_v2/native/llvm_scalar_backend.cr",
+      "src/adamas_v2/native/native_slice.cr",
+      "tools/candidate/native_slice_cli.cr",
+      "tools/candidate/compare_native_slice.py",
+      "tools/native/toolchain-manifest.json",
+      "spec/native/native_slice_spec.cr",
+      "spec/native/fixtures/native_slice.json"
+    ],
+    "prerequisite_inputs": [
+      "src/adamas_v2/frontend/source_revision.cr",
+      "src/adamas_v2/frontend/source_span.cr",
+      "src/adamas_v2/frontend/node_ref.cr",
+      "src/adamas_v2/frontend/raw_byte_range.cr",
+      "src/adamas_v2/frontend/lex_item.cr",
+      "src/adamas_v2/frontend/lexer.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "spec/spec_helper.cr",
+      "spec/adamas_v2_spec.cr",
+      "spec/frontend/lexer_spec.cr",
+      "spec/frontend/parser_slice_spec.cr",
+      "spec/frontend/fixtures/lexer_slice.json",
+      "spec/frontend/fixtures/parser_slice.json",
+      "tools/candidate/lexer_slice_projection.cr",
+      "tools/candidate/parser_slice_projection.cr",
+      "tools/candidate/compare_parser_slice.py",
+      "tools/oracle/oracle-manifest.json",
+      "scripts/prepare_oracle.py"
+    ],
+    "documentation_and_evidence_paths": [
+      "docs/NATIVE_SLICE_PLAN.md",
+      "docs/FRONTIER_SDD.md",
+      ".landmark/evidence/native-slice.json"
+    ],
+    "ownership_note": "The claim is limited to the implementation and inputs listed here. The native toolchain manifest is separate from and references the immutable oracle manifest. The native output publisher is scoped to a single caller; concurrent writers to one destination are outside the contract."
+  },
+  "inputs": {
+    "oracle": {
+      "project": "crystal-lang/crystal",
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "archive_sha256": "93a628891ec19e3f8055940910be1903fd89097b31a847bf672751241fdc6b57",
+      "manifest": "tools/oracle/oracle-manifest.json",
+      "manifest_sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701"
+    },
+    "compiler": {
+      "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+      "version": "Crystal 1.21.1, LLVM 22.1.8, aarch64-apple-darwin25.6.0",
+      "seed": {
+        "path": "/opt/homebrew/bin/crystal",
+        "sha256": "40cffa1b29b572c064b4a397c6b82c7a84c55a146685d0971dab816f855eb836",
+        "version": "Crystal 1.21.0"
+      }
+    },
+    "native_profile": {
+      "manifest": "tools/native/toolchain-manifest.json",
+      "manifest_sha256": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a",
+      "target": "aarch64-apple-darwin25.6.0",
+      "minimum_macos_version": "26.0",
+      "sdk": "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk",
+      "sdk_version": "26.5",
+      "developer_dir": "/Library/Developer/CommandLineTools",
+      "llvm_version": "22.1.8",
+      "linker": "/usr/bin/ld (ld-1267); xcrun resolves /Library/Developer/CommandLineTools/usr/bin/ld (ld-1267)",
+      "identity_check": "Root independently checked all 11 declared file hashes; target, SDK, and deployment minimum matched. This does not pin the full OS or dynamic-library closure.",
+      "observed_sha256_inputs": {
+        "llvm_as": "0b44e8cb6e52c49e098a6f23e91e7599ea42b5f95d3621aa3cf86440181c3c44",
+        "opt": "295c87a242f541f9fcb03cc9940519a6e0c0ef89d58c4b7fb16627eb16af9a1e",
+        "llc": "6ddc5e82de297024b073ca45f4d5d7a5d583fd49b98895778b422f7879cb1c5f",
+        "clang": "305697d3868243dca6e4aabf4f628df7de135d701eb4fd78f6a5d7528fef4395",
+        "usr_bin_ld_shim": "b8763cf250e607a778bb4603cecb5b90338814d0a3dfcba0d57b1de242f610e9",
+        "resolved_linker": "28d85b9af18c923db12e0b4ce70b80ee217f2b7cade0e872baa9e8ddc396c08d",
+        "sdk_settings": "f8d005f09381389167f9e0aeaa169bc9e7dff162ef22ca2fd8e98df7ff1acafe",
+        "llvm_lto_library": "98a6d0deba46de81dd35c47ff024c7c9eb95b4bec889f0d3a112187e8ce24a29",
+        "llvm_macos_runtime_archive": "6d4fa2b89d8cd36197ddb4ca452da7b2f15fb3b77c7980a04abb1720dfaecd65",
+        "sdk_libsystem_stub": "20cfce043f11a083e2eb6111efe3579919a8082fa4cc912a7bd839af2010ec57",
+        "oracle_manifest": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701"
+      }
+    },
+    "environment": {
+      "host": "macOS arm64, aarch64-apple-darwin25.6.0",
+      "sdkroot": "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk",
+      "developer_dir": "/Library/Developer/CommandLineTools",
+      "crystal_path": "$ORACLE_SOURCE/lib:$ORACLE_SOURCE/src",
+      "build_environment": "LDFLAGS and CPPFLAGS unset; private Crystal cache for focused checks."
+    }
+  },
+  "implementation_hashes_sha256": {
+    "src/adamas_v2.cr": "bfc8f741e29ff5bd7cba8fb528b3e695d8ae85dae422cea9e02c97f471da7ce4",
+    "src/adamas_v2/native/scalar_ir.cr": "cddd40d777b6258922c739d0285c98cfac47bb67a23e0ad6cdfefce287c35884",
+    "src/adamas_v2/native/scalar_lowering.cr": "6ad17d2c223a6e432e62b2177fec8debe533d2ac5aa6ba9170d64b323772ed53",
+    "src/adamas_v2/native/llvm_scalar_backend.cr": "671df31cc15620c3d968d2d88be0a01dcfb08aa3925afe7af6e36cec340368fb",
+    "src/adamas_v2/native/native_slice.cr": "b52ec12291227ea8c20b3bec8cbba5b6ad27bfdc982d4f4a055560eb75922a71",
+    "tools/candidate/native_slice_cli.cr": "a5ddaf637a6f648d6824c9164e1b8542b315781a0cbf6e695edef888dc617001",
+    "tools/candidate/compare_native_slice.py": "89e0b3604b415b94a400979f29a4665e930b0beba048957b26d45ed6b12a399e",
+    "tools/native/toolchain-manifest.json": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a",
+    "spec/native/native_slice_spec.cr": "3a832385f272c27ca2cebca79673d0a0acd96e6217a1b3d814b15e8c4074c00d",
+    "spec/native/fixtures/native_slice.json": "f4706ecc1d13fe4f8466e882bf018fa43d1cbc1ed730a2f49e48ac3b1dac6893"
+  },
+  "prerequisite_hashes_sha256": {
+    "src/adamas_v2/frontend/source_revision.cr": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+    "src/adamas_v2/frontend/source_span.cr": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
+    "src/adamas_v2/frontend/node_ref.cr": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
+    "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
+    "src/adamas_v2/frontend/lex_item.cr": "ceb49f4c0825f23b5cdc8ea850c78c8c60a5d635689bf968b0a2aee80eef94d2",
+    "src/adamas_v2/frontend/lexer.cr": "4f2e1133cbd1fa7375b98307ea99bb9a9772aad1e1b9ed15864981914ee2ee5d",
+    "src/adamas_v2/frontend/syntax_node.cr": "bef6364348c801fb5ab8ad8f5aa77540f927b91d1bfa47678a558a35dc6ee3a8",
+    "src/adamas_v2/frontend/parser.cr": "afb29797dbade5f041aebbb98779bc3f234ed3e188eab1f0e2ea9d2139a79a1a",
+    "spec/spec_helper.cr": "5ff38cdb3158b448b950e10585155660ec30c7bc65904f5070adf15e64f21f23",
+    "spec/adamas_v2_spec.cr": "05f41ea8a18b51fecfc77a5f62a0f26b1d20a2e85a0115b46cdac00a93708c64",
+    "spec/frontend/lexer_spec.cr": "83856f1de73855de6288da6d1a709718a86d4383900da5a27ad85f5a63fccdfc",
+    "spec/frontend/parser_slice_spec.cr": "6218329af2dddf7dd5c217e4883a86a7f293608fd6ce3837a736b920007d97d5",
+    "spec/frontend/fixtures/lexer_slice.json": "65db40eb012e6b7b55c3a192a9b9e7de544f1f38ea0de4b40e2880995626eb6a",
+    "spec/frontend/fixtures/parser_slice.json": "c1ddce3d570055f7e623788d300a1bc0eb74977afb315db6c82b1432a39d230e",
+    "tools/candidate/lexer_slice_projection.cr": "359389e9858836d0a24f1aaaafb041f472e3826fd5ac282032a6ee1c00bdb9db",
+    "tools/candidate/parser_slice_projection.cr": "9167318a46e270ad6c082f9317deb1d85f1289ac933c1e8991529e57acc1d410",
+    "tools/candidate/compare_parser_slice.py": "05581e7ab19a77d3d042ca250d4462a13537d55a0af0a2ec783ed3c2c6252844",
+    "tools/oracle/oracle-manifest.json": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+    "scripts/prepare_oracle.py": "47d440ad6cffb444d3c7b4a374f8fd0b556b1df14759101b79fe91aeab896810"
+  },
+  "documentation_hashes_sha256": {
+    "docs/NATIVE_SLICE_PLAN.md": "6211ad160e1be21a2efd54b153fee47147f2fd844247fdb43b2bd2bec439bc16",
+    "docs/FRONTIER_SDD.md": "7abe8f2c468cb3e71d15c259a3278846cd824b24f5c85c3dbcc03234c58094aa",
+    "docs/FIRST_SLICE_PLAN.md": "9073af442357b743ab27c1cc56d65fc35d5ca3f274d5691d328832f2f09cc0d4",
+    "docs/FRONTEND_SDD.md": "816af2e8d3a93f51f0058551764b6213047759c5efc0c8bbdc489ff8a51fda46",
+    "docs/PARSER_SLICE_PLAN.md": "7d2f0639c3584e76ce1a626d893cd63ae9ce024dd5289faf928321b01a5fed63",
+    "docs/SEMANTIC_SDD.md": "de4cf319022d93892504a7fd139f9857a5883ec86f00b881b7750e9c4896722f",
+    "docs/LAYOUT_ABI_SDD.md": "e2f50f586c0b8c115bb9ea67051c8955efb3cab4eaa9832a45a19dad14f3e94e",
+    "docs/BOOTSTRAP_SDD.md": "301d480520562ccf3a84c5c4ae06069bee79a40c53973ba802da6276c2f6599d",
+    "docs/ORACLE_PLAN.md": "17181e51e7f09fc49a1760dada8d72a50336f7508491040aa0b3d3cc30fe33a6"
+  },
+  "verification": {
+    "observed_at": "2026-09-30",
+    "command_context": "Native macOS arm64 host. Source-built Crystal 1.21.1 compiler and source stdlib were used with CRYSTAL_PATH=$PIN/lib:$PIN/src, explicit SDKROOT and DEVELOPER_DIR, LDFLAGS/CPPFLAGS unset, and private temporary compiler caches. LLVM and linker identities are enforced by tools/native/toolchain-manifest.json.",
+    "commands": [
+      {
+        "executor": "implementation worker",
+        "command": "ORACLE_SOURCE=$PWD/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source; CRYSTAL_BIN=$ORACLE_SOURCE/.build/crystal; CRYSTAL_CACHE_DIR=/private/tmp/adamas-native-slice.mkmm8z24/cache-packet-spec; export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk DEVELOPER_DIR=/Library/Developer/CommandLineTools CRYSTAL_PATH=$ORACLE_SOURCE/lib:$ORACLE_SOURCE/src CRYSTAL_CACHE_DIR; unset LDFLAGS CPPFLAGS; $CRYSTAL_BIN spec --error-trace spec/native/native_slice_spec.cr",
+        "exit_code": 0,
+        "observed": "8 examples, 0 failures, 0 errors, 0 pending after correcting the private-stage glob to match .<destination>.adamas-native-<pid>-* entries."
+      },
+      {
+        "executor": "implementation worker",
+        "command": "ORACLE_SOURCE=$PWD/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source; CRYSTAL_BIN=$ORACLE_SOURCE/.build/crystal; CRYSTAL_CACHE_DIR=/private/tmp/adamas-native-slice.mkmm8z24/cache-packet-spec; export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk DEVELOPER_DIR=/Library/Developer/CommandLineTools CRYSTAL_PATH=$ORACLE_SOURCE/lib:$ORACLE_SOURCE/src CRYSTAL_CACHE_DIR; unset LDFLAGS CPPFLAGS; $CRYSTAL_BIN tool format --check src/adamas_v2.cr src/adamas_v2/native/scalar_ir.cr src/adamas_v2/native/scalar_lowering.cr src/adamas_v2/native/llvm_scalar_backend.cr src/adamas_v2/native/native_slice.cr spec/native/native_slice_spec.cr tools/candidate/native_slice_cli.cr",
+        "exit_code": 0,
+        "observed": "Exact-path formatter check passed with no output."
+      },
+      {
+        "executor": "root",
+        "command": "$CRYSTAL_BIN spec",
+        "exit_code": 0,
+        "observed": "49 examples, 0 failures, 0 errors, 0 pending."
+      },
+      {
+        "executor": "root",
+        "command": "Exact formatter check for the native source, spec, and CLI paths; build tools/candidate/native_slice_cli.cr in a fresh compiler cache.",
+        "exit_code": 0,
+        "observed": "Formatter check and fresh-cache CLI build passed."
+      },
+      {
+        "executor": "root",
+        "command": "python3 tools/candidate/compare_native_slice.py --candidate /private/tmp/adamas-v2-root-native-cli --crystal $CRYSTAL_BIN --fixtures spec/native/fixtures/native_slice.json --target aarch64-apple-darwin25.6.0 --llvm-tool-dir /opt/homebrew/opt/llvm/bin --modes debug,release",
+        "exit_code": 0,
+        "observed": "19 fixtures; 38 fixture/mode pairs; 66 candidate case builds; 38 pinned product outcomes; 28 native harness outcomes. Existing destination, PATH poison, and owned-process-group cleanup controls passed."
+      },
+      {
+        "executor": "root",
+        "command": "Direct candidate harness probes in debug and release, followed by a repeat release build in a second fresh output directory.",
+        "exit_code": 0,
+        "observed": "Three probe programs passed in both modes: assignment/order produced 4042; the limit case produced Int32::MAX; overflow remained observable after reassignment and a zero multiplier. All five output artifact hashes matched across the repeated release build. Report: /private/tmp/adamas-v2-root-native-probes-qi2xk_1t/root-probes.json, SHA-256 73e8fb3eb4c75adc26b08ba42f44c4e1760643dcdd8521cb45884777fd682423.",
+        "repeat_release_artifact_sha256": {
+          "module.bc": "28aa6e5b6bc3c8f7d3403e4b114664d78120b9a93012adbef28bdb0e851570fa",
+          "module.ll": "1616f3f349c8617db88d0bb77249fe1ef09b3c9375110cf154cac6c6dff8ae94",
+          "module.o": "759ff48556cc74a045b7da5dd405760f91e7ea710af99e3396a90217658a91ac",
+          "module.opt.bc": "c1c5a6695a171928a8ca709c4e0e7f85a122d18a616d229e06793bf229e7918a",
+          "program": "876b41179fbef2fde6706b8dada5a3801be27b295deb5b154c71e5025c7778f0"
+        }
+      }
+    ],
+    "red_green_observations": [
+      "Compiled RED: /private/tmp/adamas-native-slice.mkmm8z24/red-compiled.log, SHA-256 c4cf66d6a12ff178e86144a5bb45a7f85490b85ce48325c91c57468dc582f6b8. A compiled one-example behavioral baseline returned unsuccessful compilation where the contract expected success (1 failure, 0 errors); this was not a missing-type or compile-error red.",
+      "The final focused spec covers Nop versus literal zero, reachable full-width Int32 values, assignment/order, debug and optimized release, add/multiply overflow including later and enclosing work, silent product success, nonzero product overflow, unresolved-name no-publication, existing file/directory/dangling-symlink preservation, wrong-target and manifest drift, injected late linker failure/stage cleanup, and invalid scalar handles/source spelling."
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The native producer, manifest checks, and publication boundary at the listed hashes. The architecture_draft review attacked unused/assignment overflow in both modes, dangling output preservation, a passing version probe followed by injected link failure, no publication/stage after failure, and PATH poisoning. Root separately executed the full comparator matrix and direct probes.",
+    "lineage_note": "The architecture_draft review is same-lineage corroboration, not independent evidence. Root's matrix, full spec, and direct probes are separate executions.",
+    "limit": "This verdict does not establish general compiler correctness, all LLVM/Mach-O behavior, full operating-system reproducibility, or bootstrap compatibility."
+  },
+  "residual_risk_and_decay": {
+    "limitations": [
+      "Only the enumerated nonnegative Int32 and local arithmetic grammar is admitted; negative literals and unary negation are outside the slice.",
+      "Overflow uses a checked native failure path. Crystal exception objects, rescue/unwind, stack traces, and exact overflow diagnostics are not implemented.",
+      "The LLVM evaluator and tagged test harness use a private same-module protocol; no general C aggregate ABI, layout, calling convention, or interoperation claim is made.",
+      "The profile is one arm64 macOS target with declared LLVM/link inputs. The full OS and dynamic-library closure is not pinned, and other targets are untested.",
+      "The output directory publisher is single-caller scoped; same-destination concurrent writers and same-user mutation of toolchain inputs after checks are outside evidence.",
+      "The slice does not establish full Crystal syntax, semantics, standard library, LSP, memory-management behavior, or S0-to-S3 self-bootstrap."
+    ],
+    "decay_triggers": [
+      "Any change to a listed implementation, frontend prerequisite, fixture, comparator, toolchain/oracle manifest, plan, or frontier text invalidates the corresponding hash-bound evidence.",
+      "Changing the Crystal source/compiler, SDK, target, minimum deployment version, LLVM tools, linker, or selected link input requires refreshing identities and rerunning the native checks.",
+      "Adding syntax, a value representation, a target, or a publication/concurrency guarantee requires new independent expectations and adversarial controls before widening the claim."
+    ],
+    "refresh_checks": [
+      "Recompute every source and documentation SHA-256 listed in this packet and recheck all live native manifest file hashes.",
+      "Run the full Crystal specs, exact formatter check, fresh-cache CLI build, native fixture comparator in debug and release, and direct value/overflow probes.",
+      "Repeat output-preservation, injected-tool-failure, target/manifest-drift, and PATH-poison checks after backend or publication changes."
+    ],
+    "failure_policy": "Any input hash/tool mismatch, failing spec, fixture disagreement, unexpected product output/status, overflow masked by optimization, or published artifact after rejection invalidates this bounded claim. Fail closed and do not treat unsupported syntax as upstream rejection."
+  },
+  "packet_validation": {
+    "structural_check": "Parse this JSON and independently recompute every listed repository hash; verify the oracle compiler and all native manifest identities before relying on the claim.",
+    "limits": "This packet is a curated index to observed commands and reports. Hashes and recorded outcomes do not prove more than the stated bounded checks."
+  }
+}

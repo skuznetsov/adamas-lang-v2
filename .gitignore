@@ -11,6 +11,7 @@
 !/docs/ORACLE_PLAN.md
 !/docs/LEXER_PLAN.md
 !/docs/PARSER_SLICE_PLAN.md
+!/docs/NATIVE_SLICE_PLAN.md
 /.cache/oracle/
 /lib/
 /bin/
