@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "oracle": {
+    "version": "1.21.1",
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+    "commit_date": "2026-09-26T11:44:26Z",
+    "signature_verified": true,
+    "archive_url": "https://codeload.github.com/crystal-lang/crystal/tar.gz/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "archive_sha256": "93a628891ec19e3f8055940910be1903fd89097b31a847bf672751241fdc6b57",
+    "archive_bytes": 4232663,
+    "source_version": "1.21.1",
+    "makefile_sha256": "e13db8798cdb5307a9c71699e88cc15f32be70ff729c121863994619ec2e1012"
+  },
+  "toolchain": {
+    "os": "Darwin",
+    "architecture": "arm64",
+    "target": "aarch64-apple-darwin25.6.0",
+    "sdkroot": "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk",
+    "developer_dir": "/Library/Developer/CommandLineTools",
+    "seed_crystal": "/opt/homebrew/bin/crystal",
+    "seed_sha256": "40cffa1b29b572c064b4a397c6b82c7a84c55a146685d0971dab816f855eb836",
+    "seed_version": "1.21.0",
+    "crystal_library_path": "/opt/homebrew/lib",
+    "llvm_config": "/opt/homebrew/opt/llvm/bin/llvm-config",
+    "llvm_config_sha256": "d84b8c146bbc25a194627f3bb7a6a882f7889d0709a1f9e5f08f141970d6de81",
+    "llvm_version": "22.1.8"
+  },
+  "limits": {
+    "jobs": 1,
+    "threads": 1,
+    "wall_seconds": 900,
+    "term_grace_seconds": 2,
+    "log_bytes": 67108864,
+    "tree_bytes": 4294967296,
+    "sample_interval_seconds": 0.1,
+    "sampled_group_rss_bytes": 6442450944,
+    "rss_measurement": "sampled process-group RSS from ps; between-sample peaks are not observed"
+  }
+}

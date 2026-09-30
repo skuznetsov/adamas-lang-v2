@@ -1,0 +1,362 @@
+{
+  "packet_type": "landmark-evidence",
+  "packet_id": "oracle-slice",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The pinned Crystal 1.21.1 oracle bootstrap and bounded lexer/parser adapters pass the declared native macOS arm64 fixture and resource checks. The Expressions begin-wrapper counterexample is rejected while parenthesized expression normalization remains admitted.",
+    "scope": "Only the exact implementation, manifest, fixtures, expectations, plan, and report hashes listed here, on native macOS arm64 with Crystal 1.21.1 / LLVM 22.1.8 and the recorded SDK. Root independently reran the full declared checker; the same-lineage adversary returned ROBUST for the repaired counterexample. No full Crystal grammar, cross-platform, or Adamas compatibility claim.",
+    "source_state": "Working-tree evidence only; no commit identity asserted."
+  },
+  "boundaries": {
+    "implementation_paths": [
+      "scripts/prepare_oracle.py",
+      "tools/oracle/oracle-manifest.json",
+      "tools/oracle/lexer.cr",
+      "tools/oracle/parser.cr",
+      "spec/oracle/fixtures/lexer.jsonl",
+      "spec/oracle/fixtures/parser.jsonl",
+      "spec/oracle/expected/lexer.jsonl",
+      "spec/oracle/expected/parser.jsonl",
+      "spec/oracle/check_oracle.py"
+    ],
+    "documentation_and_evidence_paths": [
+      "docs/ORACLE_PLAN.md",
+      ".landmark/evidence/oracle-slice.json"
+    ],
+    "other_changes": "Root-owned .gitignore contains the cache rule; concurrent frontend parser work is outside this packet."
+  },
+  "implementation": {
+    "source_hashes_sha256": {
+      "docs/ORACLE_PLAN.md": "17181e51e7f09fc49a1760dada8d72a50336f7508491040aa0b3d3cc30fe33a6",
+      "scripts/prepare_oracle.py": "47d440ad6cffb444d3c7b4a374f8fd0b556b1df14759101b79fe91aeab896810",
+      "tools/oracle/oracle-manifest.json": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+      "tools/oracle/lexer.cr": "ed1fe1a33c7046f59e7ddbd068d35b2c7ec1eb03e6664144b6b8806afc227987",
+      "tools/oracle/parser.cr": "a4513af40eaa1181537acd917a52e0d68bc0e9d84995ea115941ff244f20f8a0",
+      "spec/oracle/fixtures/lexer.jsonl": "5b7a3f536bfe8b1f32889f3201589b8d4dcce78a155e14772d34036002e14646",
+      "spec/oracle/fixtures/parser.jsonl": "7a19d69d994134a148034083ef68e6c98345fcd7731e885cbe4fbd51ae312b9c",
+      "spec/oracle/expected/lexer.jsonl": "7083538eaa6f65fdb1891a866d3970e684f117880beb8ebeedd4cbf6b9bba8ce",
+      "spec/oracle/expected/parser.jsonl": "0ecda124310b04aeb03497c5941e1f9f4191fa332190d4d1355da5ccd6c535f5",
+      "spec/oracle/check_oracle.py": "2231a2b3ebd82b6d38fb1dde257c2d8047b406a3625db93b31f57b05fcc4cde3"
+    },
+    "source_anchors": [
+      "The bootstrap verifies fixed public archive bytes, upstream commit/tree metadata, extracted source digest, toolchain identity, compiler hash, and source-stdlib smoke; a mismatched existing cache fails closed.",
+      "The lexer adapter copies token observations per row, distinguishes Crystal::Keyword values from String values on IDENT tokens, and reports Token.start only for declared branches.",
+      "The parser adapter creates fresh parser and copied initial scopes per row; its explicit AST projection fails closed for unknown nodes, unrepresented semantic fields, and Expressions keywords other than None/Paren. The paren normalization is independently fixture-checked; Begin wrappers are rejected."
+    ]
+  },
+  "verification": {
+    "oracle": {
+      "project": "crystal-lang/crystal",
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "commit_date": "2026-09-26T11:44:26Z",
+      "signature_verified_by_commit_api": true,
+      "archive_url": "https://codeload.github.com/crystal-lang/crystal/tar.gz/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "archive_bytes": 4232663,
+      "archive_sha256": "93a628891ec19e3f8055940910be1903fd89097b31a847bf672751241fdc6b57",
+      "source_tree_sha256": "d95e6e459d8d93fa75db3909abf8971c93ed6357a08dbc16a614ff919e9bac28",
+      "source_stdlib_path": "source/lib:source/src",
+      "compiler_path_in_cache": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+      "compiler_version": "Crystal 1.21.1, LLVM 22.1.8, aarch64-apple-darwin25.6.0",
+      "seed": {
+        "crystal": "/opt/homebrew/bin/crystal",
+        "version": "1.21.0",
+        "sha256": "40cffa1b29b572c064b4a397c6b82c7a84c55a146685d0971dab816f855eb836"
+      },
+      "llvm_config_sha256": "d84b8c146bbc25a194627f3bb7a6a882f7889d0709a1f9e5f08f141970d6de81",
+      "sdkroot": "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk",
+      "developer_dir": "/Library/Developer/CommandLineTools",
+      "build": {
+        "command": "make -j1 crystal threads=1",
+        "explicit_build_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+        "exit_code": 0,
+        "elapsed_seconds": 21.421,
+        "jobs_and_threads": 1,
+        "max_sampled_group_rss_bytes": 4663771136,
+        "rss_samples": 194,
+        "max_staged_tree_bytes": 178669417,
+        "log_bytes": 466
+      },
+      "smoke": {
+        "compile_exit_code": 0,
+        "run_exit_code": 0,
+        "stdout_lines": [
+          "1.21.1",
+          "Crystal::Call"
+        ]
+      }
+    },
+    "fixture_checks": {
+      "lexer_rows": 12,
+      "parser_rows": 25,
+      "unsupported_projection_rows": [
+        "unsupported_array_projection",
+        "unsupported_call_block_projection",
+        "unsupported_named_arguments_projection",
+        "unsupported_regex_options_projection",
+        "unsupported_global_path_projection",
+        "unsupported_begin_wrapper_projection"
+      ],
+      "comparison_policy": "Hand-authored semantic/location checks precede exact expected JSONL comparison; outputs are never automatically accepted as new expectations."
+    },
+    "resource_controls": {
+      "declared_limits": {
+        "wall_seconds": 900,
+        "log_bytes_per_file": 67108864,
+        "staged_tree_bytes_sampled": 4294967296,
+        "sampled_group_rss_bytes": 6442450944,
+        "sample_interval_seconds": 0.1,
+        "jobs": 1,
+        "threads": 1
+      },
+      "root_run_observed": {
+        "wall_stop_seconds": 0.602,
+        "wall_semantics": "deadline observed; owned-group teardown and cleanup can extend total duration",
+        "log_stop_bytes": 4096,
+        "staged_tree_sample_bytes": 1048576,
+        "rss_threshold_bytes": 33554432,
+        "rss_observed_bytes": 143360000,
+        "injected_ps_failure_cleanup": "TERM-ignoring child was SIGKILLed; owned process group verified empty"
+      },
+      "scope": "Signals only the invocation-owned process group. The metadata fallback verifies PGID before signaling member PIDs.",
+      "worker_final_run_observed": {
+        "wall_deadline_seconds": 0.602,
+        "wall_deadline_semantics": "deadline observed, then owned-group TERM/KILL teardown and cleanup may extend total duration",
+        "log_stop_bytes": 4096,
+        "staged_tree_sample_bytes": 1048576,
+        "rss_threshold_bytes": 33554432,
+        "rss_observed_bytes": 143409152,
+        "injected_ps_failure_cleanup": "TERM-ignoring child was SIGKILLed; owned process group verified empty"
+      }
+    },
+    "commands": [
+      {
+        "executor": "implementation worker",
+        "command": "python3 scripts/prepare_oracle.py --manifest tools/oracle/oracle-manifest.json",
+        "exit_code": 0,
+        "observed": "Clean pinned source build, compiler identity, and source-stdlib smoke succeeded; details in ignored oracle-build.json."
+      },
+      {
+        "executor": "parent root, independent",
+        "command": "python3 scripts/prepare_oracle.py --verify --manifest tools/oracle/oracle-manifest.json",
+        "exit_code": 0,
+        "observed": "Verified archive/source/compiler identity; compiler SHA matched the clean build."
+      },
+      {
+        "executor": "parent root, independent; metadata process inspection permitted",
+        "command": "python3 spec/oracle/check_oracle.py --manifest tools/oracle/oracle-manifest.json --resource-probes",
+        "exit_code": 0,
+        "report": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/check-83ht689m/oracle-check.json",
+        "report_sha256": "2ee196ab79937035568d90987e90b27264c17c50bc7c9ded96f112cfa1dbf6d6",
+        "observed": "Prior-snapshot pass; superseded by the final 25-row worker check below.",
+        "superseded_by": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/check-avdjatix/oracle-check.json"
+      },
+      {
+        "executor": "implementation worker",
+        "command": "python3 spec/oracle/check_oracle.py --manifest tools/oracle/oracle-manifest.json --resource-probes",
+        "exit_code": 0,
+        "report": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/check-96q_qrnf/oracle-check.json",
+        "report_sha256": "4fcac97c665eeb2c2fb7e7d5e0981387769a43ae3b0f1cf4d627c2334a39e2e7",
+        "observed": "Prior-snapshot pass; superseded by the final 25-row worker check below.",
+        "superseded_by": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/check-avdjatix/oracle-check.json"
+      },
+      {
+        "executor": "implementation worker",
+        "command": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal tool format --check tools/oracle/lexer.cr tools/oracle/parser.cr",
+        "exit_code": 0,
+        "observed": "Exact-path formatter check passed."
+      },
+      {
+        "executor": "implementation worker",
+        "command": "python3 -c 'from pathlib import Path; compile(Path(\"scripts/prepare_oracle.py\").read_text(), \"scripts/prepare_oracle.py\", \"exec\"); compile(Path(\"spec/oracle/check_oracle.py\").read_text(), \"spec/oracle/check_oracle.py\", \"exec\")'",
+        "exit_code": 0,
+        "observed": "Both Python entry points compile without writing bytecode."
+      },
+      {
+        "executor": "implementation worker",
+        "command": "git check-ignore -v .cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+        "exit_code": 0,
+        "observed": "Root-owned .gitignore rule /.cache/oracle/ matched."
+      },
+      {
+        "executor": "implementation worker, after Expressions keyword guard",
+        "command": "python3 spec/oracle/check_oracle.py --manifest tools/oracle/oracle-manifest.json --resource-probes",
+        "exit_code": 0,
+        "report": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/check-4whmvoos/oracle-check.json",
+        "report_sha256": "6eadc781325d5e342e40c030716901c2da86c938990e280c0b50ce0275dacd47",
+        "observed": "12 lexer and 25 parser rows pass; expected parser output, resource thresholds, and injected cleanup control pass; failures is empty.",
+        "superseded_by": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/check-avdjatix/oracle-check.json"
+      },
+      {
+        "executor": "implementation worker, final source/cache identity check",
+        "command": "python3 scripts/prepare_oracle.py --verify --manifest tools/oracle/oracle-manifest.json",
+        "exit_code": 0,
+        "observed": "Pinned archive/source/compiler identity and source-stdlib smoke verified; binary SHA-256 5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88."
+      },
+      {
+        "executor": "parent root, independent final DoD rerun",
+        "command": "python3 spec/oracle/check_oracle.py --manifest tools/oracle/oracle-manifest.json --resource-probes",
+        "exit_code": 0,
+        "report": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/check-avdjatix/oracle-check.json",
+        "report_sha256": "a71b5246528add9ac6b59c27d837c833148886c11bc4f8774d46712007a2ec9e",
+        "observed": "12 lexer and 25 parser rows pass with no failures; all resource controls and injected process-group cleanup probe pass. Report tool and fixture hashes match this packet."
+      }
+    ],
+    "compiled_red_evidence": [
+      {
+        "signal": "Permissive AST projection accepted four constructs required to fail closed: Call block, named arguments, Regex options, and global Path.",
+        "compiler": "Pinned exploratory Crystal binary e7c14dc0cc87f0022524be1c4d3636ca37a1d608ba2e49645df71e829065488e; this earlier build inherited ambient linker flags and is not the replayable oracle artifact.",
+        "retained_artifacts": [
+          {
+            "path": "/private/tmp/parser-projection-red-izcpdg_8/mini/tools/oracle/parser.cr",
+            "sha256": "a2ec18da69edd0047c5a005b98448947c0dba8e045c08398544fc96d419bb7ca",
+            "bytes": 7006,
+            "role": "Permissive parser projection source used for the compiled RED."
+          },
+          {
+            "path": "/private/tmp/parser-projection-red-izcpdg_8/parser",
+            "sha256": "8f7812a8857eef6efa2ffc0ce0ec14d2657410e62b09b6e62c28227d1622184a",
+            "bytes": 5062288
+          },
+          {
+            "path": "/private/tmp/parser-projection-red-izcpdg_8/parser.jsonl",
+            "sha256": "407423ab37563930893453be24087b79ed67c4ef2d7d38769394a310f342d09d",
+            "bytes": 7160,
+            "observed_rows": "All four targeted fixtures have status accepted."
+          },
+          {
+            "path": "/private/tmp/parser-projection-red-izcpdg_8/parser-compile.log",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "bytes": 0
+          }
+        ],
+        "command_transcript_retained": false
+      },
+      {
+        "signal": "Before explicit Nop projection, compiled adapter reported empty_source as unsupported_projection instead of accepted Nop.",
+        "retained_artifacts": [
+          {
+            "path": "/private/tmp/parser-nop-red-or6eqbwa/mini/tools/oracle/parser.cr",
+            "sha256": "3f18c6e244fd3b3427c1e612a41bdfacce212f8df1549599bed1a626713a35dc",
+            "bytes": 7634,
+            "role": "Parser projection source before explicit Nop handling."
+          },
+          {
+            "path": "/private/tmp/parser-nop-red-or6eqbwa/parser",
+            "sha256": "bbd4959a8d499c7400d634e324222cfe46850c39bf0d09d519dd327d72a0770e",
+            "bytes": 5051696
+          },
+          {
+            "path": "/private/tmp/parser-nop-red-or6eqbwa/parser.jsonl",
+            "sha256": "18444857dee284c3f3f427fdaf161d1418efdec0042e4918b128fe5e0fa72c37",
+            "bytes": 7236
+          }
+        ],
+        "command_transcript_retained": false
+      },
+      {
+        "signal": "Initial placeholder adapter run was reported to produce 79 expected-output mismatches before implementation.",
+        "retained_artifacts": [
+          {
+            "path": "/private/tmp/oracle-baseline-fw7qevae/lexer.jsonl",
+            "sha256": "1baa8c6804add41d5d964e9c36bfb18bfc26d95ba402726b22d283249fd36143",
+            "bytes": 1554
+          },
+          {
+            "path": "/private/tmp/oracle-baseline-fw7qevae/parser.jsonl",
+            "sha256": "d6204efb04722eecc4bf4afdf36a33792de25fe9923107e7a217b0eff579dea5",
+            "bytes": 2832
+          }
+        ],
+        "retention_limit": "Output JSONL remains in task scratch, but the initial harness source, exact command transcript, and mismatch report are absent; the count is a contemporaneous reported result, not independently reconstructible from this packet."
+      },
+      {
+        "signal": "Compiled pre-guard parser projected `begin; foo; bar; end` as accepted `Expressions` with foo and bar, while the independent expected row required unsupported_projection. The checker reported the AST and output-shape mismatches.",
+        "command": "python3 spec/oracle/check_oracle.py --manifest tools/oracle/oracle-manifest.json",
+        "exit_code": 1,
+        "compiler": "Replayable pinned Crystal binary SHA-256 5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88; Crystal 1.21.1 / LLVM 22.1.8.",
+        "source_sha256_at_compile": "36355fb52c42a9ba86f697a09917deec156cb509393bb04e57212bff0d0fcbfa",
+        "retained_artifacts": [
+          {
+            "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/check-o_uvicxe/oracle-check.json",
+            "sha256": "ceb5ddad297b00faa7326fb964bc9d651711d3957f3bd8dc4c42cf04d6743204",
+            "bytes": 7379,
+            "role": "Compiled RED report with exact failure, compiler identity, pre-guard adapter hash, command, and outputs."
+          },
+          {
+            "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/check-o_uvicxe/parser.jsonl",
+            "sha256": "59815d6277284cfc1409e543c13f443cd4d15041c6bf7a56a1b021facd48e277",
+            "bytes": 7585,
+            "role": "Compiled adapter JSONL including the erroneous accepted begin-wrapper row."
+          },
+          {
+            "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/check-o_uvicxe/parser",
+            "sha256": "65cfc5954b6629c9cb71b6e8512a5b6367db4d9b4426851f0bb701001f90a021",
+            "bytes": 5124816,
+            "role": "Executable produced by the compiled pre-guard checker run."
+          },
+          {
+            "path": "/private/tmp/adamas-oracle-expressions-red-xz6ti9vr/parser-before-guard.cr",
+            "sha256": "36355fb52c42a9ba86f697a09917deec156cb509393bb04e57212bff0d0fcbfa",
+            "bytes": 7693,
+            "role": "Reconstructed pre-guard source; hash matches the exact parser adapter hash captured in oracle-check.json."
+          }
+        ],
+        "retention_note": "The pre-guard source was reconstructed after the run by reversing the single guard hunk; exact original bytes were not copied before editing. Its SHA-256 matches the source hash captured by the checker. The report retains the compiled adapter command, fixture payload, and output; the packet records the outer checker command. The compiled executable and adapter output remain in the ignored cache."
+      }
+    ],
+    "adversary_review": {
+      "reviewer": "foundation_adversary",
+      "verdict": "ROBUST",
+      "relationship": "Same-lineage review; correlated rather than independent evidence.",
+      "scope": "Repaired Expressions-keyword counterexample: plain expression list remains accepted, Begin-wrapped expression list is unsupported, and Paren-wrapped expression list is normalized and accepted. The final candidate output and hashes were checked against the authored fixtures.",
+      "probe": {
+        "path": "/private/tmp/adamas-oracle-adversary.Xx8bLf/begin_raw_ast.cr",
+        "sha256": "4b6fefc866e9fb0163845be262cbdc6a6d131f2a0bb52d5f88808bdd13f00d34",
+        "binary_path": "/private/tmp/adamas-oracle-adversary.Xx8bLf/begin_raw_ast",
+        "binary_sha256": "210e88775acc9195c77c291842b8d75487c358b1fc29dfe402a3958651430be9",
+        "observed_stdout": [
+          "plain=Crystal::Expressions keyword=None",
+          "wrapped=Crystal::Expressions keyword=Begin"
+        ],
+        "retention": "Reviewer probe artifacts are under task-owned /private/tmp scratch, not repository files."
+      },
+      "final_candidate_cross_check": {
+        "report": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/check-avdjatix/oracle-check.json",
+        "report_sha256": "a71b5246528add9ac6b59c27d837c833148886c11bc4f8774d46712007a2ec9e",
+        "parser_output_sha256": "83f7fd3a85826c758ba4a7bc17488b24aee54068c9b815d1b865277e11bdca9a",
+        "begin_status": "unsupported_projection",
+        "paren_status": "accepted; normalized Expressions AST"
+      }
+    }
+  },
+  "open_obligations": [],
+  "residual_risk_and_decay": {
+    "limitations": [
+      "RSS is sampled at 100 ms and tree size at one-second minimum intervals; observed thresholds can overshoot between samples.",
+      "The wall deadline initiates owned-group teardown; TERM grace/cleanup may extend total duration. Per-log byte caps are exact.",
+      "Termination is scoped to the owned process group; a deliberately escaped descendant is not controlled.",
+      "A same-user writer can alter repository or cache files after verification; hashes describe the observed bytes and are not a signed or tamper-proof attestation.",
+      "Evidence is for native macOS arm64, Crystal 1.21.1, LLVM 22.1.8, and the exact fixtures/hashes above.",
+      "The AST projection is a bounded subset. Only Expressions keyword None/Paren is admitted, with Paren formatting metadata discarded; this does not certify full grammar or wrapper-aware parser equivalence.",
+      "This packet does not establish full Crystal grammar coverage, cross-platform builds, escaped-process cleanup, or Adamas compatibility."
+    ],
+    "decay_triggers": [
+      "Any change to a listed implementation, manifest, fixture, expectation, plan, pin, cache compiler, or projection normalization invalidates the corresponding evidence hashes.",
+      "A toolchain, SDK, target, source archive, or cache change requires source and compiler identity verification before reuse.",
+      "A new grammar or AST construct requires a hand-authored expected fixture and explicit support or unsupported-projection assertion."
+    ],
+    "refresh_checks": [
+      "Recompute all listed source hashes and compare cache compiler/source/archive identity.",
+      "Run prepare_oracle.py --verify, the exact check_oracle.py --resource-probes command, and the exact Crystal format check.",
+      "Re-run targeted adversarial and cleanup probes when the affected adapters, projection, bootstrap termination, or resource controls change."
+    ],
+    "failure_policy": "Treat identity mismatch, fixture mismatch, unsupported projection ambiguity, failed owned-group cleanup verification, or resource-control failure as a failed oracle check; do not use its output as compatibility evidence."
+  },
+  "packet_validation": {
+    "structural_check": "Parse JSON and recompute every listed repository/source/report hash before relying on this index.",
+    "limits": "This packet records observed commands and artifacts; its structure does not establish their truth or compatibility beyond the named scope."
+  }
+}

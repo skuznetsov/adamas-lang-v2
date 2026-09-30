@@ -1,0 +1,12 @@
+{"id":"whitespace_lf_crlf","source":" \t\n\r\n\nx","context":{"count_whitespace":true}}
+{"id":"leading_comment_disabled","source":"# lead\nx"}
+{"id":"leading_comment_enabled","source":"# lead\nx","context":{"comments_enabled":true}}
+{"id":"identifier_forms","source":"_ _name? foo! Foo Bar_baz café"}
+{"id":"value_kind_boundaries","source":"as?x nil?x def!=bar foo?=bar"}
+{"id":"keyword_inventory","source":"abstract alias alignof annotation as as? asm begin break case class def do else elsif end ensure enum extend false for fun if in include instance_alignof instance_sizeof is_a? lib macro module next nil nil? of offsetof out pointerof private protected require rescue responds_to? return select self sizeof struct super then true type typeof uninitialized union unless until verbatim when while with yield"}
+{"id":"colon_symbol","source":":name","context":{"wants_symbol":true}}
+{"id":"colon_operator","source":":name","context":{"wants_symbol":false}}
+{"id":"colon_mode_same_byte","source":":name","context":{"wants_symbol":true},"rewind_wants_symbol":[false,true]}
+{"id":"mutable_token_capture","source":"alpha beta"}
+{"id":"token_start_branches","source":"+x -y"}
+{"id":"oracle_only_slash_and_number","source":"1/2","context":{"slash_is_regex":false}}

@@ -1,0 +1,25 @@
+{"id":"division_spaced","status":"accepted","ast":{"node":"Call","name":"/","obj":{"node":"NumberLiteral","value":"1","kind":"i32"},"args":[{"node":"NumberLiteral","value":"2","kind":"i32"}]},"location":{"start":[1,1],"end":[1,5],"byte_start":0,"byte_end_exclusive":5}}
+{"id":"division_unspaced","status":"accepted","ast":{"node":"Call","name":"/","obj":{"node":"NumberLiteral","value":"1","kind":"i32"},"args":[{"node":"NumberLiteral","value":"2","kind":"i32"}]},"location":{"start":[1,1],"end":[1,3],"byte_start":0,"byte_end_exclusive":3}}
+{"id":"operator_then_regex","status":"accepted","ast":{"node":"Call","name":"+","obj":{"node":"NumberLiteral","value":"1","kind":"i32"},"args":[{"node":"RegexLiteral","value":{"node":"StringLiteral","value":"foo"}}]}}
+{"id":"leading_regex","status":"accepted","ast":{"node":"RegexLiteral","value":{"node":"StringLiteral","value":"foo"}}}
+{"id":"local_then_space_slash","status":"accepted","ast":{"node":"Expressions","expressions":[{"node":"Assign","target":{"node":"Var","name":"a"},"value":{"node":"NumberLiteral","value":"1","kind":"i32"}},{"node":"Call","name":"/","obj":{"node":"Var","name":"a"},"args":[{"node":"Call","name":"b"}]}]}}
+{"id":"local_then_unspaced_slash","status":"accepted","ast":{"node":"Expressions","expressions":[{"node":"Assign","target":{"node":"Var","name":"a"},"value":{"node":"NumberLiteral","value":"1","kind":"i32"}},{"node":"Call","name":"/","obj":{"node":"Var","name":"a"},"args":[{"node":"Call","name":"b"}]}]}}
+{"id":"bare_name_space_regex","status":"accepted","ast":{"node":"Call","name":"foo","args":[{"node":"RegexLiteral","value":{"node":"StringLiteral","value":"a"}}]}}
+{"id":"self_division","status":"accepted","ast":{"node":"Call","name":"/","obj":{"node":"Var","name":"self"},"args":[{"node":"NumberLiteral","value":"2","kind":"i32"}]}}
+{"id":"super_division","status":"accepted","ast":{"node":"Call","name":"/","obj":{"node":"Call","name":"super"},"args":[{"node":"NumberLiteral","value":"2","kind":"i32"}]}}
+{"id":"type_declaration_colon","status":"accepted","ast":{"node":"TypeDeclaration","var":{"node":"Var","name":"name"},"declared_type":{"node":"Path","names":["Type"]}}}
+{"id":"symbol_colon","status":"accepted","ast":{"node":"SymbolLiteral","value":"name"}}
+{"id":"paren_expressions_normalized","status":"accepted","ast":{"node":"Expressions","expressions":[{"node":"Call","name":"foo"},{"node":"Call","name":"bar"}]}}
+{"id":"empty_source","status":"accepted","ast":{"node":"Nop"}}
+{"id":"multibyte_ast_end","status":"accepted","ast":{"node":"Call","name":"café"},"location":{"start":[1,1],"end":[1,4],"byte_start":0,"byte_end_exclusive":5}}
+{"id":"multibyte_before_error","status":"rejected","diagnostic":{"kind":"Crystal::SyntaxException","message":"unexpected token: \")\"","line":1,"column":5,"byte_offset":5}}
+{"id":"crlf_eof_error","status":"rejected","diagnostic":{"kind":"Crystal::SyntaxException","message":"unexpected token: EOF","line":2,"column":1,"byte_offset":13}}
+{"id":"invalid_utf8","status":"rejected","diagnostic":{"kind":"InvalidByteSequenceError","message":"Unexpected byte 0xff at position 0, malformed UTF-8"}}
+{"id":"unsupported_array_projection","status":"unsupported_projection"}
+{"id":"unsupported_call_block_projection","status":"unsupported_projection"}
+{"id":"unsupported_named_arguments_projection","status":"unsupported_projection"}
+{"id":"unsupported_regex_options_projection","status":"unsupported_projection"}
+{"id":"unsupported_global_path_projection","status":"unsupported_projection"}
+{"id":"introduces_local","status":"accepted","ast":{"node":"Assign","target":{"node":"Var","name":"a"},"value":{"node":"NumberLiteral","value":"1","kind":"i32"}}}
+{"id":"fresh_scope_after_assignment","status":"accepted","ast":{"node":"Call","name":"a"}}
+{"id":"unsupported_begin_wrapper_projection","status":"unsupported_projection"}

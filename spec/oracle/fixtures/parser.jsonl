@@ -1,0 +1,25 @@
+{"id":"division_spaced","source":"1 / 2","context":{"capture_location":true}}
+{"id":"division_unspaced","source":"1/2","context":{"capture_location":true}}
+{"id":"operator_then_regex","source":"1 + /foo/"}
+{"id":"leading_regex","source":"/foo/"}
+{"id":"local_then_space_slash","source":"a = 1; a /b"}
+{"id":"local_then_unspaced_slash","source":"a = 1; a/b"}
+{"id":"bare_name_space_regex","source":"foo /a/"}
+{"id":"self_division","source":"self/2"}
+{"id":"super_division","source":"super/2"}
+{"id":"type_declaration_colon","source":"name : Type"}
+{"id":"symbol_colon","source":":name"}
+{"id":"paren_expressions_normalized","source":"(foo; bar)"}
+{"id":"empty_source","source":""}
+{"id":"multibyte_ast_end","source":"café","context":{"capture_location":true}}
+{"id":"multibyte_before_error","source":"é + )"}
+{"id":"crlf_eof_error","source":"def broken(\r\n"}
+{"id":"invalid_utf8","source_b64":"/w=="}
+{"id":"unsupported_array_projection","source":"[1]"}
+{"id":"unsupported_call_block_projection","source":"foo { 1 }"}
+{"id":"unsupported_named_arguments_projection","source":"foo(a: 1)"}
+{"id":"unsupported_regex_options_projection","source":"/foo/i"}
+{"id":"unsupported_global_path_projection","source":"::Foo"}
+{"id":"introduces_local","source":"a = 1"}
+{"id":"fresh_scope_after_assignment","source":"a"}
+{"id":"unsupported_begin_wrapper_projection","source":"begin; foo; bar; end"}
