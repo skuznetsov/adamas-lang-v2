@@ -1,0 +1,8 @@
+# TODO: Write documentation for `AdamasV2`
+module AdamasV2
+  VERSION = "0.1.0"
+end
+
+require "./adamas_v2/frontend/source_revision"
+require "./adamas_v2/frontend/source_span"
+require "./adamas_v2/frontend/node_ref"

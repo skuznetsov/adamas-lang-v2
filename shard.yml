@@ -1,0 +1,13 @@
+name: adamas_v2
+version: 0.1.0
+
+authors:
+  - Sergey Kuznetsov <sergey@iterudit.com>
+
+targets:
+  adamas_v2:
+    main: src/adamas_v2.cr
+
+crystal: '>= 1.21.0'
+
+license: MIT

@@ -1,0 +1,12 @@
+/docs/*
+!/docs/FRONTIER_SDD.md
+!/docs/FRONTEND_SDD.md
+!/docs/SEMANTIC_SDD.md
+!/docs/LAYOUT_ABI_SDD.md
+!/docs/MEMORY_SDD.md
+!/docs/FIRST_SLICE_PLAN.md
+!/docs/OPTIMIZATION_SDD.md
+/lib/
+/bin/
+/.shards/
+*.dwarf

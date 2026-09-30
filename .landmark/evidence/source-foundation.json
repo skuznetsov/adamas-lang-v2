@@ -1,0 +1,155 @@
+{
+  "packet_type": "landmark-evidence",
+  "packet_id": "source-foundation",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded source-revision, UTF-8 byte-span, and arena-owned node-reference foundation passes its focused behavioral checks.",
+    "scope": "Ordinary AdamasV2 APIs only: caller bytes are copied into a source revision; spans are half-open, revision-owned UTF-8 byte ranges; node references compare/hash by arena owner and slot and validate owner plus bounds before table indexing.",
+    "source_state": "Unborn HEAD; empty index; uncommitted working tree. The recorded implementation paths were untracked at verification. This packet does not claim a commit identity."
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/source_revision.cr",
+      "src/adamas_v2/frontend/source_span.cr",
+      "src/adamas_v2/frontend/node_ref.cr",
+      "spec/adamas_v2_spec.cr",
+      "docs/FRONTIER_SDD.md",
+      "docs/FRONTEND_SDD.md",
+      "docs/FIRST_SLICE_PLAN.md",
+      ".landmark/evidence/source-foundation.json"
+    ],
+    "implementation_changed_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/source_revision.cr",
+      "src/adamas_v2/frontend/source_span.cr",
+      "src/adamas_v2/frontend/node_ref.cr",
+      "spec/adamas_v2_spec.cr"
+    ],
+    "documentation_and_evidence_changed_paths": [
+      "docs/FRONTIER_SDD.md",
+      "docs/FRONTEND_SDD.md",
+      "docs/FIRST_SLICE_PLAN.md",
+      ".landmark/evidence/source-foundation.json"
+    ],
+    "other_paths": "No other paths are attributed to this slice. The repository remains uncommitted; no paths were staged."
+  },
+  "implementation": {
+    "source_hashes_sha256": {
+      "src/adamas_v2.cr": "32b28c70a7f201b65bbd393dc73c421ab58a256e9df64900eb44f40ee074b0ad",
+      "src/adamas_v2/frontend/source_revision.cr": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+      "src/adamas_v2/frontend/source_span.cr": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
+      "src/adamas_v2/frontend/node_ref.cr": "1a53100ad5f7059f237cc691d1ea006041c07a15e472d9af821f076690d18216",
+      "spec/adamas_v2_spec.cr": "05f41ea8a18b51fecfc77a5f62a0f26b1d20a2e85a0115b46cdac00a93708c64"
+    },
+    "source_anchors": [
+      "src/adamas_v2/frontend/source_revision.cr#L61-L71: SourceUnitKey value equality and hash; #L82-L98: private byte copy, copied byte view, and UTF-8 validity.",
+      "src/adamas_v2/frontend/source_span.cr#L9-L35: range, UTF-8 scalar-boundary, and revision-owner checks.",
+      "src/adamas_v2/frontend/node_ref.cr#L15-L46: valid-source arena creation and arena equality/hash; #L61-L81: NodeRef equality/hash and owner/bounds validator.",
+      "spec/adamas_v2_spec.cr#L19-L22: test table delegates guard to the production validator before indexing; #L200-L212: equal/hash-compatible same-owner slot and distinct foreign-owner checks."
+    ],
+    "ordinary_api_exclusions": [
+      "Crystal namespace reopening/monkeypatching that deliberately changes these types is outside this contract.",
+      "Unsafe pointer writes that violate the public byte ownership boundary are outside this contract.",
+      "The mutex-protected identity counters and bounded parallel exercise do not establish a general concurrency or performance guarantee."
+    ]
+  },
+  "verification": {
+    "host_artifact": {
+      "crystal_binary": "/opt/homebrew/bin/crystal",
+      "binary_sha256": "40cffa1b29b572c064b4a397c6b82c7a84c55a146685d0971dab816f855eb836",
+      "version": "Crystal 1.21.0 (2026-07-16), LLVM 22.1.8",
+      "target": "aarch64-apple-darwin25.6.0",
+      "sdk": "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk",
+      "role": "Development-host compiler for this target-independent foundation only; not the pinned Crystal 1.21.1 compatibility oracle."
+    },
+    "commands": [
+      {
+        "executor": "parent root; independent run after the equality fix",
+        "working_directory": "/Users/sergey/Projects/Adamas/adamas_v2",
+        "command": "SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk DEVELOPER_DIR=/Library/Developer/CommandLineTools CRYSTAL_CACHE_DIR=/private/tmp/adamas-v2-root-dod.Ukr1op/cache /opt/homebrew/bin/crystal spec spec/adamas_v2_spec.cr",
+        "exit_code": 0,
+        "expected": "Focused suite passes with behavior coverage for the bounded source foundation.",
+        "observed": "16 examples, 0 failures, 0 errors, 0 pending."
+      },
+      {
+        "executor": "parent root",
+        "working_directory": "/Users/sergey/Projects/Adamas/adamas_v2",
+        "command": "/opt/homebrew/bin/crystal tool format --check src/adamas_v2.cr src/adamas_v2/frontend/source_revision.cr src/adamas_v2/frontend/source_span.cr src/adamas_v2/frontend/node_ref.cr spec/adamas_v2_spec.cr",
+        "exit_code": 0,
+        "expected": "All five permitted implementation/spec paths pass the Crystal formatter check.",
+        "observed": "Exit 0 with no output."
+      },
+      {
+        "executor": "parent root; direct-consumer compile/run without spec prelude",
+        "working_directory": "/Users/sergey/Projects/Adamas/adamas_v2",
+        "observed_command": "SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk DEVELOPER_DIR=/Library/Developer/CommandLineTools CRYSTAL_CACHE_DIR=/private/tmp/adamas-v2-root-dod.Ukr1op/cache CRYSTAL_PATH=/Users/sergey/Projects/Adamas/adamas_v2/src:lib:/opt/homebrew/Cellar/crystal/1.21.0/share/crystal/src /opt/homebrew/bin/crystal run /private/tmp/adamas-v2-first-slice.YG52Fo/standalone_consumer.cr",
+        "replay_template": "From the repository root, save replay_source as /private/tmp/<replay-dir>/standalone_consumer.cr, then run: SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk DEVELOPER_DIR=/Library/Developer/CommandLineTools CRYSTAL_CACHE_DIR=/private/tmp/<fresh-private-cache> CRYSTAL_PATH=/Users/sergey/Projects/Adamas/adamas_v2/src:lib:/opt/homebrew/Cellar/crystal/1.21.0/share/crystal/src /opt/homebrew/bin/crystal run /private/tmp/<replay-dir>/standalone_consumer.cr",
+        "exit_code": 0,
+        "expected": "The program prints exactly: standalone consumer passed",
+        "observed": "standalone consumer passed; SourceUnitKey and equal NodeRef values worked as Hash keys, and a revision-owned span validated.",
+        "replay_source": "require \"adamas_v2\"\n\nunit = AdamasV2::SourceUnitKey.new(\"workspace\", \"mem://example/a.cr\", \"root\")\nrevision = AdamasV2::SourceRevision.capture(unit, \"source\".to_slice)\nspan = AdamasV2::SourceSpan.new(revision, 0, 6)\nspan.validate_for!(revision)\narena = AdamasV2::ArenaId.create(revision, \"parse\")\nreference = AdamasV2::NodeRef.new(arena, 0)\nequivalent = AdamasV2::NodeRef.new(arena, 0)\nraise \"reference equality failed\" unless reference == equivalent\nraise \"reference hash failed\" unless reference.hash == equivalent.hash\nraise \"unit hash failed\" unless Hash(AdamasV2::SourceUnitKey, String).new.tap { |hash| hash[unit] = \"ok\" }[unit] == \"ok\"\nraise \"reference map failed\" unless Hash(AdamasV2::NodeRef, String).new.tap { |hash| hash[reference] = \"ok\" }[equivalent] == \"ok\"\nputs \"standalone consumer passed\""
+      }
+    ],
+    "behavior_first_checks": {
+      "observed_red_cases": [
+        "Source revision byte-copy baseline: 4 examples, 2 intended behavioral failures, 0 errors.",
+        "Permissive span guard baseline: 10 examples, 3 intended behavioral failures, 0 errors.",
+        "Permissive node-owner guard baseline: 14 examples, 3 intended behavioral failures, 0 errors.",
+        "NodeRef value equality/hash baseline: 16 examples, 1 intended behavioral failure, 0 errors."
+      ],
+      "red_green_logs": {
+        "retained_until_initial_commit_authorization": "/private/tmp/adamas-v2-first-slice.YG52Fo",
+        "sha256": {
+          "red_source_revision.txt": "0bc229c53a0aa220091fed3a92164cef1d68366f4f04986b1d83fecd961a6749",
+          "red_source_span.txt": "9d3b49ac4cb90048d46845985b273cb8299f530ccb8293d939d912f070137112",
+          "red_node_ref.txt": "ff54752053678d57a8ec940230983310f180125e8793dec8a912798a7e312cc9",
+          "red_node_ref_equality.txt": "b31f3ed52d791e3188995ee0e95e1c0a8cc302df9537b6804bf53462069da259",
+          "final_focused_spec.txt": "286434347d0169d07d2a3234cd2258afbaa0051eec07a332df20912387e9ecb1",
+          "final_format_check.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "note": "Digests index temporary raw evidence; the root-run commands above are the durable refresh path."
+      }
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Bounded ordinary API ownership, span validation, NodeRef equality/hash, and same-slot cross-owner rejection.",
+    "review": "Source review and bounded public-API pressure check found no remaining must-fix within scope. An invocation requesting eight threads via --threads 8 exercised 4,000 unique source revision identities, equal-owner NodeRef hash lookup, changed-owner/slot rejection, and rejection of an r0 span against r1 with identical bytes.",
+    "lineage": "The adversary reviewer shares Luna model lineage with the implementation author and is treated as correlated review evidence. The parent independently inspected all three production files and the full spec, then reran the focused suite, formatter, and standalone consumer.",
+    "strongest_counterexample": "Two in-range references with the same slot but different arena owners could compare/hash as equal or resolve through the wrong current arena. The spec checks value equality/hash and the production validator rejects the foreign owner before indexing.",
+    "limits": "This does not prove general concurrent correctness, parser/LSP ownership integration, or safety against deliberate namespace reopening and unsafe pointer mutation."
+  },
+  "rollback_and_lineage": {
+    "rollback_backup": "/private/tmp/adamas-v2-first-slice.YG52Fo",
+    "contents": "Retains the pre-edit source/spec copies, initial status and hashes, and raw RED/GREEN/format outputs. New frontend paths were confirmed absent before creation.",
+    "repository_state": "Unborn HEAD, empty index, no staging or commit. Initial commit is not authorized by this packet.",
+    "refresh_or_rollback": "Re-run the focused commands against the exact source hashes above to refresh the claim. To roll back the implementation slice, restore only the backed-up pre-existing src/adamas_v2.cr and spec/adamas_v2_spec.cr and remove only the three frontend paths confirmed absent in the saved pre-edit inventory; reverse the three documentation deltas and remove this packet separately."
+  },
+  "residual_risk_and_decay": {
+    "not_established": [
+      "Crystal 1.21.1 source/stdlib compatibility or grammar behavior.",
+      "Parser, AST/CST, resolver, semantic inference, project snapshots, or LSP freshness.",
+      "Target-dependent layout, ABI, generated code, LLVM behavior, runtime semantics, or allocator/GC correctness.",
+      "Performance, general concurrency guarantees, or compatibility with unsafe mutation and namespace reopening."
+    ],
+    "decay_triggers": [
+      "Any edit to one of the five implementation/spec paths or a change in the host Crystal artifact invalidates this packet's execution hashes and requires the focused checks to be repeated.",
+      "Adding parser, LSP, semantic, layout, ABI, or memory consumers requires new boundary-specific evidence; this packet cannot be extended to those claims by implication."
+    ],
+    "refresh_checks": [
+      "Compare all five implementation/spec SHA-256 values.",
+      "Run the focused spec and exact-path formatter command on the recorded or explicitly updated host artifact.",
+      "Re-run the direct-consumer probe from its embedded source if equality/hash or public module behavior changes."
+    ],
+    "trust_scope": {
+      "formality": "Direct Crystal spec, formatter, and standalone module-consumer execution; packet JSON is only a curated index.",
+      "generality": "Limited to the listed foundation API and source hashes on the stated host artifact.",
+      "reliability": "Root-run checks plus source review; adversary lineage is correlated and the parallel exercise is not a general thread-safety proof."
+    }
+  },
+  "packet_validation": {
+    "template_and_repository_graph_validator": "Absent from the repository/skill directory at authoring time; no tooling was installed or copied.",
+    "structural_check": "Root will parse this JSON and check linked paths/hashes. JSON parsing proves only packet syntax, not the behavioral claim."
+  }
+}
