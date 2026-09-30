@@ -6,6 +6,10 @@
 !/docs/MEMORY_SDD.md
 !/docs/FIRST_SLICE_PLAN.md
 !/docs/OPTIMIZATION_SDD.md
+!/docs/BOOTSTRAP_SDD.md
+!/docs/PARSER_SDD.md
+!/docs/ORACLE_PLAN.md
+/.cache/oracle/
 /lib/
 /bin/
 /.shards/

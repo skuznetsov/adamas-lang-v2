@@ -48,7 +48,8 @@ SourceRevision {
 
 ArenaId = (SourceUnitKey, SourceRevisionId, ParseRole, arenaNonce)
 NodeRef = (ArenaId, slot)              # equality checks owner and slot
-Span = (SourceRevisionId, startByte, endByte)  # half-open byte range
+SourceSpan = (SourceRevisionId, startByte, endByte)  # valid UTF-8 revision, scalar boundaries
+RawByteRange = (SourceRevisionId, startByte, endByte)  # bounded half-open bytes, any encoding
 OriginMap = ExactSegments(...) | CallSiteOnly(callSite, definitionSite)
 ```
 
@@ -56,7 +57,7 @@ The process-local revision and arena identities detect accidental reuse; cache k
 
 ### Positions and edits
 
-- Internal spans are half-open UTF-8 byte offsets into exactly one `SourceRevision`. `LspLineIndex` is built once per revision and recognizes LF, CRLF, and bare CR as line endings while preserving the original bytes; these are LSP position rules even if the pinned Crystal parser diagnoses a bare CR. Parser/token coordinates map through these byte spans. The pinned lexer also handles CRLF in heredocs ([source](https://github.com/crystal-lang/crystal/blob/1.21.1/src/compiler/crystal/syntax/lexer.cr#L2093)).
+- `SourceSpan`s are half-open UTF-8 byte offsets into one valid `SourceRevision`, with scalar-boundary endpoints. `RawByteRange`s address bounded bytes on any revision and preserve invalid-encoding input for exact coverage/diagnostics; no `SourceSpan` is created for even a valid prefix of an invalid-UTF-8 revision. `LspLineIndex` is built once per revision and recognizes LF, CRLF, and bare CR as line endings while preserving the original bytes; these are LSP position rules even if the pinned Crystal parser diagnoses a bare CR. Parser/token coordinates map through source-aware byte spans. The pinned lexer handles CRLF while scanning heredoc headers ([source at the fixed pin](https://github.com/crystal-lang/crystal/blob/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/src/compiler/crystal/syntax/lexer.cr#L2393-L2405)).
 - LSP positions are zero-based `(line, character)` in the position encoding negotiated during `initialize`. UTF-16 is the default when no encoding is negotiated; support the required UTF-16 path, with UTF-8/UTF-32 only if implemented and tested. Convert through Unicode scalar boundaries; never count a UTF-16 surrogate pair as two source bytes. If `character` exceeds that line's length, clamp to the line end as LSP specifies. A nonexistent line, invalid range ordering, or position splitting a UTF-8 scalar/UTF-16 surrogate has no safe byte boundary: reject the entire change notification, preserve the prior revision, and mark the buffer out of sync until a full-content change or close/reopen restores it.
 - Apply every `contentChanges` entry in array order to a temporary buffer, with each range interpreted in the intermediate revision produced by the previous entry. Rebuild/update the temporary line index between entries. Commit the new revision only if the entire notification is valid; if a later range is invalid, discard all edits in that notification, preserve the prior revision, and mark the buffer desynchronized until a full-content change or close/reopen. Do not invent a server request for full text synchronization.
 - `didOpen` makes the client buffer authoritative for that URI. Within an open epoch, `didChange` versions must strictly increase but need not be consecutive; ignore a stale or duplicate notification without applying it or advancing the known revision. A newer-version notification whose ranged edits fail validation is discarded atomically and marks the buffer desynchronized as above. `didSave` does not silently replace an open buffer with disk bytes. `didClose` drops the overlay and returns authority to the current disk view. A watched disk-file or workspace/search-path change updates closed inputs and dependency resolution, but does not overwrite an open overlay.
@@ -66,32 +67,11 @@ Primary protocol references: [LSP 3.18 Position](https://github.com/microsoft/la
 
 ### Lexer, lossless syntax, and semantic AST
 
-**Candidate:** the full-file parser drives a stateful lexer lazily as it enters/leaves syntax contexts; do not treat a context-free pre-tokenized stream as authoritative for Crystal. After parsing, freeze the context-classified tokens with raw byte spans and trivia ranges, then build an owned, lossless syntax tree (CST) that can reproduce exact source bytes; derive a separate semantic AST that may normalize syntax and omit trivia. The CST is the editor/source-preservation authority. The semantic AST is not required to be text-preserving and cannot be used to reconstruct the original file. Any token lookahead buffer must be invalidated when parser context changes the lexer's mode.
+The parser/lexer and source-preservation contract is specified in the [Crystal Lexer and Parser SDD](PARSER_SDD.md). In brief, the full-file parser drives lazy context-sensitive lexing; published tokens and nodes are immutable and revision/arena-owned; token plus trivia spans cover original bytes exactly; and a separate semantic AST may omit trivia but cannot reconstruct source. Lookahead is valid only under the lexical-context fingerprint that produced it. Unsupported or context-required syntax preserves its bytes and blocks complete-parse status.
 
-```text
-Token { kind, span, leadingTriviaRange, lexicalFlags }
-Trivia { kind: Whitespace | Newline | Comment, span }
-SyntaxNode { kind, childRange, tokenRange, span, owner: ArenaId }
-SemanticNode { kind, childRefs, span, owner: ArenaId, origin: OriginRef }
-OriginRef = Authored(Span) | Generated(expansionId, callSite, definitionSite, parentOrigin)
-```
+The file path, parser mode, lexical/parser context, enabled extension set, parser build, and pinned language version belong in the parse fingerprint where they can change syntax or Crystal-visible source-location behavior. Do not read process environment implicitly from the parser; capture relevant options as explicit inputs. Extensions are opt-in and may not silently change default Crystal 1.21.1 interpretation.
 
-Token and node slices are valid only while their `SourceRevision` lease is held. Keep newline tokens distinct from horizontal whitespace and comments because they can separate statements. Preserve comments/trivia in CST even when the AST discards them. A recovery CST retains skipped/error tokens as references into original bytes and represents missing syntax with zero-width synthetic nodes that contribute no source bytes; recovery must not alter round-trip text. Expansion or nested-parse nodes carry origin chains that map generated locations to the macro definition/call site and authored bytes when exact mapping exists; otherwise report only the declared coarser origin. Do not synthesize a source buffer and then report its offsets as user-file offsets.
-
-Crystal parsing is contextual in the pinned source itself: lexer slash decisions use regex intent; parser scope knowledge distinguishes locals from calls and participates in spaced slash/type-declaration decisions; macro identifiers and `do` attachment add more context. ([lexer slash state](https://github.com/crystal-lang/crystal/blob/1.21.1/src/compiler/crystal/syntax/lexer.cr#L281), [parser local/slash decision](https://github.com/crystal-lang/crystal/blob/1.21.1/src/compiler/crystal/syntax/parser.cr#L4422), [type declaration](https://github.com/crystal-lang/crystal/blob/1.21.1/src/compiler/crystal/syntax/parser.cr#L4524), [do-block context](https://github.com/crystal-lang/crystal/blob/1.21.1/src/compiler/crystal/syntax/parser.cr#L55)). The candidate parser uses declaration/statement routines plus precedence-driven expression parsing, with an explicit immutable `ParseContext` and scoped context stack. It must reproduce the pinned Crystal grammar and parse-time name distinctions; this is a candidate organization, not permission to simplify that grammar. Macro syntax is recognized by parsing; macro execution/expansion is a later dependency-producing phase, not an implicit lexer side effect.
-
-```text
-ParseContext {
-  sourceKind, macroMode, expressionMode, extensionSet,
-  lexicalEntryState, declarationScopeFingerprint, parserOptions
-}
-ParseFingerprint = hash(source content, canonical unit path, ParseContext,
-                        parser build, pinned language version)
-```
-
-The file path belongs in the fingerprint where Crystal-visible constructs such as source location can observe it. Any parser mode or extension toggle that changes syntax belongs in the fingerprint. Do not read process environment implicitly from the parser; convert relevant options into explicit captured inputs.
-
-**Initial correctness baseline:** full-file lex and parse on every changed source revision. Compare acceptance, diagnostics, source locations, and downstream observable behavior with the pinned Crystal 1.21.1 oracle; internal tree shape need not match upstream. Incremental token/node reuse stays guard-only. Before enabling it, require matching lexical entry/exit state, parser/scope context, source-owner remapping, and normalized full-parse output for the same input. A text-identical fragment with a different surrounding context is not reusable by default.
+**Initial correctness baseline:** full-file lex and parse on every changed source revision. Compare pinned acceptance/rejection, normalized semantic AST distinctions, warnings/diagnostics, source locations, and independent byte coverage; internal tree shape need not match upstream. Incremental token/node reuse remains guard-only. Before enabling it, require matching lexical entry/exit state, parser/scope context, source-owner remapping, and normalized full-parse output for the same input. A text-identical fragment with different surrounding context is not reusable by default.
 
 ### Parse result and recovery contract
 
@@ -101,7 +81,8 @@ ParseResult {
   syntax: LosslessSyntax?
   ast: SemanticAst?
   diagnostics: [Diagnostic]
-  coveredRegions: [Span]
+  coveredSourceSpans: [SourceSpan]
+  coveredRawRanges: [RawByteRange]
   status: Complete | Partial | Failed | Cancelled
 }
 Unknown<T> = Known(T) | Unknown(reason, provenance)
