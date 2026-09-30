@@ -100,7 +100,7 @@
       "command": "python3 tools/candidate/compare_native_slice.py --candidate /private/tmp/adamas-v2-root-chain-checks.TCLct9/native-cli --crystal /Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal --fixtures spec/native/fixtures/native_slice.json --target aarch64-apple-darwin25.6.0 --llvm-tool-dir /opt/homebrew/opt/llvm/bin --modes debug,release --manifest tools/native/toolchain-manifest.json"
     },
     {
-      "name": "scratch independent comparison-chain adversary",
+      "name": "separate root-run comparison-chain adversary",
       "executor": "root",
       "exit_code": 0,
       "log": "/private/tmp/adamas-v2-root-chain-checks.TCLct9/chain-adversary.log",
@@ -108,7 +108,7 @@
       "driver": "/private/tmp/adamas-v2-chain-adversary/verify_chain_adversary.py",
       "driver_sha256": "f37822e6ef736b9a548f92f2007ebd481e5dd4733a044b0cb23d9ed19f2dbc4d",
       "command": "python3 /private/tmp/adamas-v2-chain-adversary/verify_chain_adversary.py --candidate /private/tmp/adamas-v2-root-chain-checks.TCLct9/native-cli --crystal /Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal --run-dir /private/tmp/adamas-v2-chain-adversary/root-run-20260930-1938",
-      "observed": "12 sources, 24 mode checks, deep-chain budget boundary, diagnostic/no-artifact paths, existing-destination and PATH poison guards, and repeated release artifact identity; five repeated artifact hashes were identical."
+      "observed": "12 sources, 24 mode checks, deep-chain budget boundary, diagnostic/no-artifact paths, Crystal PATH poison guards, and repeated release artifact identity; five repeated artifact hashes were identical. Existing-destination preservation was checked by the separate 96-row native differential, not by this scratch driver."
     },
     {
       "name": "pin-only overloaded non-Bool comparison-chain constraint",
