@@ -1,0 +1,225 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "source-closure-baseline",
+  "title": "Literal local production require-closure parser baseline",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "A bounded parser classification and pin node-kind inventory was captured for the 40-file literal local production require closure rooted at src/adamas_v2.cr.",
+    "scope": "The exact b97eda9a756dd055da122e2b9f716881cc7c750a source closure, listed adapters and harness, pinned Crystal 1.21.1 compiler identity, and bounded records below.",
+    "not_claimed": [
+      "40/40 candidate parser coverage or exact candidate-to-pin AST parity; all 40 parity and full projection fields remain open.",
+      "Complete Crystal or standard-library compatibility, resolution or loading of require edges, full dependency closure, semantic/runtime completion, LSP readiness, or S0-S3 bootstrap.",
+      "Hermetic execution or equivalence beyond the recorded source, compiler, tools, and bounded environment."
+    ],
+    "source_state": {
+      "head": "b97eda9a756dd055da122e2b9f716881cc7c750a",
+      "dirty_source_paths": [],
+      "manifest_sha256": "e5b618ca968246306c5613ae591b3cfd5cb3f330bf0823038503dbd90807546c",
+      "closure_sha256": "ec40162ae6f7ff444cd7dc99e6acf5605a17dc0e2e8282748b4af67d836a0c2c"
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Fail-closed require-closure construction, one-to-one candidate/pin row validation, preserved bounded run captures, and the stated parser-status inventory only.",
+    "observed": "The 23 Python harness tests passed, including malformed path/header, false-status, bad-range, count-consistency, and failure-capture controls. The b97 result has 40 rows on each side, pin acceptance for all 40, candidate status counts of 1 Complete and 39 Unsupported, and open parity/projection on every row."
+  },
+  "boundaries": {
+    "allowed_paths": [
+      ".gitignore",
+      ".landmark/evidence/source-closure-baseline.json",
+      "LANDMARKS.md",
+      "docs/SOURCE_CLOSURE_BASELINE.md",
+      "spec/frontend/check_source_closure_harness.py",
+      "tools/candidate/compare_source_closure.py",
+      "tools/candidate/source_closure_candidate.cr",
+      "tools/oracle/source_closure_pin.cr"
+    ],
+    "changed_paths": [
+      ".gitignore",
+      ".landmark/evidence/source-closure-baseline.json",
+      "LANDMARKS.md",
+      "docs/SOURCE_CLOSURE_BASELINE.md",
+      "spec/frontend/check_source_closure_harness.py",
+      "tools/candidate/compare_source_closure.py",
+      "tools/candidate/source_closure_candidate.cr",
+      "tools/oracle/source_closure_pin.cr"
+    ]
+  },
+  "verification": {
+    "closure": {
+      "root": "src/adamas_v2.cr",
+      "members": 40,
+      "source_bytes": 430552,
+      "local_edges": 44,
+      "external_edges": 7,
+      "external_names": 5,
+      "adapter_timeout_seconds": 120,
+      "captured_output_limit_bytes": 1048576
+    },
+    "candidate": {
+      "status_counts": {
+        "Complete": 1,
+        "Unsupported": 39
+      },
+      "phase_counts": {
+        "complete": 1,
+        "eager_lexer": 36,
+        "parser": 3
+      },
+      "selected_gate_counts": {
+        "lex_unsupported": 36,
+        "parser": 4
+      }
+    },
+    "pin": {
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "version": "1.21.1",
+      "compiler_path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "compiler_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+      "compiler_bytes": 38792408,
+      "parse_status_counts": {
+        "accepted": 40
+      },
+      "inventory": "node-kind counts and at most 32 preorder sample entries per source; not full AST projection"
+    },
+    "parity_status": "open for all 40 files",
+    "full_projection_status": "open for all 40 files",
+    "checks": [
+      {
+        "command": "PYTHONPYCACHEPREFIX=/private/tmp/adamas-source-closure-final-pycache python3 spec/frontend/check_source_closure_harness.py",
+        "exit_code": 0,
+        "signal": "23 tests passed"
+      },
+      {
+        "command": "PYTHONPYCACHEPREFIX=/private/tmp/adamas-source-closure-final-pycache python3 -m py_compile spec/frontend/check_source_closure_harness.py tools/candidate/compare_source_closure.py",
+        "exit_code": 0
+      },
+      {
+        "command": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal tool format --check tools/candidate/source_closure_candidate.cr tools/oracle/source_closure_pin.cr",
+        "exit_code": 0
+      },
+      {
+        "commands": [
+          "python3 scripts/prepare_oracle.py --verify",
+          "python3 tools/candidate/compare_source_closure.py --manifest-only --output .cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/source-closure-manifest.json",
+          "python3 tools/candidate/compare_source_closure.py --run --manifest .cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/source-closure-manifest.json --output .cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001"
+        ],
+        "exit_code": 0,
+        "signal": "runner_status completed; both adapters exited 0"
+      }
+    ],
+    "captures": [
+      {
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/source-closure-manifest.json",
+        "sha256": "682c83124c62b7344e92d8572804dde9e80849416747576baf61fc07fe83a906",
+        "canonical_manifest_sha256": "e5b618ca968246306c5613ae591b3cfd5cb3f330bf0823038503dbd90807546c"
+      },
+      {
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/source-closure-result.json",
+        "sha256": "955be8109c40a322d93b5683db9d997cedf6352aa4436b3d41d45044d2abc0bb"
+      },
+      {
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/candidate.run.json",
+        "sha256": "e56202a5561a9f045d6039f82aa250ea2d29d886d6fcbb9d79835cca6fbbb8e3"
+      },
+      {
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/candidate.stdout.json",
+        "sha256": "238293fcde4c95ba81cbe82416da35179a78a5cf0b98117e22c5579b8b02cb88"
+      },
+      {
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/pin.run.json",
+        "sha256": "76f066c71104feb75ddd4ce13fcfc5a3e2a2c3f3cb42071098ea52b30bcd6f58"
+      },
+      {
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/pin.stdout.json",
+        "sha256": "be1289065cb90704d24ecfcf09322a500c8966e5b28311dca780e6fea9408a6d"
+      },
+      {
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/oracle-verify.run.json",
+        "sha256": "13202a9bb06c70c0733473de037f6c9819404eecbecd9d8da1bb61c889943046"
+      }
+    ],
+    "failed_attempts": [
+      {
+        "classification": "candidate adapter compile failure; no parser result",
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-d10-and-frozen-20261001/candidate.run.json",
+        "record_sha256": "b666865926a7737c75249335544491c6ca2f20d5531c63742a7c3640181c11fb",
+        "exit_code": 1,
+        "elapsed_seconds": 1.59,
+        "stderr_sha256": "d1c25062cb97dff0c7b63bdb6a42ba3f3967743c41e73bc09e887466e1ebe682",
+        "cause": "Pinned Crystal File has no read_bytes method."
+      },
+      {
+        "classification": "candidate adapter compile failure; no parser result",
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-d10-and-frozen-20261001-02/candidate.run.json",
+        "record_sha256": "5eb9b9e49318c4a012b247d12d05dced7142db859ffe9bffd8d628bf858db429",
+        "exit_code": 1,
+        "elapsed_seconds": 1.911,
+        "stderr_sha256": "b7ccb476060b6a68915720158e157b35e24f16a94d48a74f9fd4e6628b9f3ef3",
+        "cause": "A JSON value was passed to a helper that accepts scalar values."
+      },
+      {
+        "classification": "inline compile-only driver failure before child invocation",
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-d10-and-frozen-20261001-03/compile-only/driver-failure-01.json",
+        "sha256": "ad4b6b903ae9fab593027bad7e82b033b9bea2e6aaff7a9bdb5ad4e51230ecb8",
+        "cause": "The inline driver looked up run_bounded in compare_source_closure instead of compare_native_slice."
+      }
+    ],
+    "compile_only_successes": [
+      {
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-d10-and-frozen-20261001-03/compile-only/attempt-02/candidate/run.json",
+        "sha256": "eb16e041787edd4f64beffbbf8c8af490bf73bca69bcd345b2a3373b09e607f4",
+        "exit_code": 0,
+        "elapsed_seconds": 1.91,
+        "source_state": "Pre-b97 HEAD plus the frozen source bytes; closure SHA matches the b97 baseline."
+      },
+      {
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-d10-and-frozen-20261001-03/compile-only/attempt-02/pin/run.json",
+        "sha256": "7d6088afd338a93842cb0528a351bbce51ff0fbbcfa16c5552e1a63b12159a4d",
+        "exit_code": 0,
+        "elapsed_seconds": 2.357,
+        "source_state": "Pre-b97 HEAD plus the frozen source bytes; closure SHA matches the b97 baseline."
+      }
+    ],
+    "current_tool_hashes": [
+      {
+        "path": "tools/candidate/compare_source_closure.py",
+        "bytes": 46660,
+        "sha256": "06a620debaef9e7ae87682041e3c94f644cda0064e319b9c10760a42e8b50e65"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate.cr",
+        "bytes": 6869,
+        "sha256": "c6e23ca2f9b17718d4abc2c4b2523f21cf14392f6d6fa4627bed77796cb0eab7"
+      },
+      {
+        "path": "tools/oracle/source_closure_pin.cr",
+        "bytes": 5768,
+        "sha256": "5c9b9c90cb20b0e049c3ee0cbbfff29d7169527158fa2e4691370361c433733d"
+      },
+      {
+        "path": "spec/frontend/check_source_closure_harness.py",
+        "bytes": 21132,
+        "sha256": "7b05399a806bcd1042b57eb24a59ab2f8a22af713d85f103be04968b4dd66fc7"
+      }
+    ],
+    "input_tool_hashes_before_after_unchanged": true,
+    "candidate_stderr_bytes": 184,
+    "pin_stderr_bytes": 184,
+    "shared_stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+  },
+  "residual_risk": [
+    "All exact candidate-to-pin AST projection remains open despite all pin parses being accepted.",
+    "Thirty-nine of the forty candidate source files remain Unsupported, including eager-lexer and parser boundaries.",
+    "The literal local require denominator excludes dependencies, standard library sources, dynamic requires, and broader source roots.",
+    "Both successful adapter runs emitted a 184-byte configured LLD search-path warning; the run is bounded but not hermetic."
+  ],
+  "refresh_on": "Refresh if any reachable source bytes or require edges, candidate or pin adapter, harness/runner, pinned compiler/toolchain, or claim scope changes.",
+  "links": {
+    "baseline": "docs/SOURCE_CLOSURE_BASELINE.md",
+    "landmarks": "LANDMARKS.md",
+    "active_goal": "Full Crystal 1.21.1 language and standard library compatibility through S0 → S1 → S2 → S3 self-bootstrap."
+  }
+}

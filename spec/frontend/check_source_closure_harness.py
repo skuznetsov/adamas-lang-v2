@@ -1,0 +1,444 @@
+#!/usr/bin/env python3
+"""Adversarial Python-only checks for the whole-source closure harness."""
+
+from __future__ import annotations
+
+import importlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/candidate"))
+harness = importlib.import_module("compare_source_closure")
+
+
+def candidate_row(*, status: str = "Complete", phase: str = "complete") -> dict:
+    complete = status == "Complete"
+    return {
+        "path": "src/a.cr",
+        "source_sha256": "a" * 64,
+        "status": status,
+        "phase": phase,
+        "diagnostic": None if complete else {
+            "code": "UnsupportedSyntax",
+            "message": "unsupported source form",
+            "range": {"start_byte": 1, "end_byte": 2},
+        },
+        "tree_present": complete,
+        "root_present": complete,
+        "prefix_acceptance_inferred": False,
+        "lexical_gate": {"selected": "parser"},
+        "node_kinds": {
+            "node_count": 1 if complete else 0,
+            "counts": {"Nop": 1} if complete else {},
+            "ordered_sample": ["Nop"] if complete else [],
+            "sample_truncated": False,
+        },
+    }
+
+
+def pin_row(*, status: str = "accepted") -> dict:
+    accepted = status == "accepted"
+    return {
+        "path": "src/a.cr",
+        "source_sha256": "a" * 64,
+        "parse_status": status,
+        "full_projection_status": "open",
+        "diagnostic": None if accepted else {
+            "kind": "Crystal::SyntaxException",
+            "message": "syntax error",
+            "line": 1,
+            "column": 1,
+            "size": None,
+            "range": None,
+            "range_note": "line/column/size are available, not a byte range",
+        },
+        "node_kinds": {
+            "node_count": 1,
+            "counts": {"Crystal::Nop": 1},
+            "ordered_sample": ["Crystal::Nop"],
+            "sample_truncated": False,
+        } if accepted else None,
+    }
+
+
+class GitMetadataPatch:
+    def __enter__(self):
+        def fake_run(command, **kwargs):
+            stdout = "d10c8c970579760f299121959428215f3e0192e9\n" if command[1] == "rev-parse" else ""
+            return subprocess.CompletedProcess(command, 0, stdout, "")
+
+        self.patch = patch.object(harness.subprocess, "run", side_effect=fake_run)
+        self.patch.start()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.patch.stop()
+
+
+class RequireHeaderTests(unittest.TestCase):
+    def test_comments_between_header_requires_are_allowed(self):
+        source = 'require "./first"\n# an ordinary comment\n\nrequire "./second"\n'
+        self.assertEqual(
+            harness._header_requires(source, is_root=False),
+            [(0, "./first"), (3, "./second")],
+        )
+
+    def test_comment_before_nested_require_does_not_hide_it(self):
+        cases = (
+            'module Probe\n  # first comment\n  require "./hidden"\nend\n',
+            'module Probe\n  # first comment\n  require hidden\nend\n',
+        )
+        for source in cases:
+            with self.subTest(source=source), self.assertRaises(harness.ClosureError):
+                harness._header_requires(source, is_root=False)
+
+    def test_root_only_accepts_the_exact_module_version_wrapper(self):
+        source = '# docs\nmodule AdamasV2\nVERSION = "1.2.3"\nend\nrequire "./first"\n'
+        self.assertEqual(harness._header_requires(source, is_root=True), [(4, "./first")])
+        with self.assertRaises(harness.ClosureError):
+            harness._header_requires(source.replace("VERSION =", "OTHER ="), is_root=True)
+
+    def test_dynamic_glob_and_escaped_require_paths_fail_closed(self):
+        cases = (
+            'require "./#{name}"\n',
+            'require "./lib*"\n',
+            'require "./lib\\x"\n',
+            'require path\n',
+            'require "./lib" + suffix\n',
+        )
+        for source in cases:
+            with self.subTest(source=source), self.assertRaises(harness.ClosureError):
+                harness._header_requires(source, is_root=False)
+
+    def test_directive_like_text_in_strings_and_heredocs_is_rejected(self):
+        cases = (
+            'message = "start\nrequire "./fake"\nend"\n',
+            'message = <<-DOC\nrequire "./fake"\nDOC\n',
+            'value = "#{require("./dynamic")}"\n',
+        )
+        for source in cases:
+            with self.subTest(source=source), self.assertRaises(harness.ClosureError):
+                harness._header_requires(source, is_root=False)
+
+    def test_comment_inside_interpolation_does_not_hide_later_code(self):
+        source = 'message = "#{1 # require \'./commented\'\n + 2}"\n'
+        self.assertEqual(harness._code_keywords(source, "require"), [])
+        source = 'message = "#{require(\'./dynamic\')}"\n'
+        with self.assertRaisesRegex(harness.ClosureError, "dynamic or non-header"):
+            harness._header_requires(source, is_root=False)
+
+    def test_percent_literals_are_rejected_before_quote_masking(self):
+        source = (
+            'module Probe\n'
+            '  first = %q(")\n'
+            '  begin; require hidden; end\n'
+            '  second = %q(")\n'
+            'end\n'
+        )
+        with self.assertRaisesRegex(harness.ClosureError, "percent literal"):
+            harness._header_requires(source, is_root=False)
+        control = 'module Probe\n  begin; require hidden; end\nend\n'
+        with self.assertRaisesRegex(harness.ClosureError, "dynamic or non-header"):
+            harness._header_requires(control, is_root=False)
+
+
+class CanonicalClosureTests(unittest.TestCase):
+    def make_root(self, directory: Path, files: dict[str, bytes]) -> Path:
+        for relative, content in files.items():
+            path = directory / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        return directory
+
+    def test_depth_first_order_deduplicates_files_but_keeps_each_edge(self):
+        with tempfile.TemporaryDirectory(prefix="adamas-closure-graph-") as temp:
+            root = Path(temp)
+            self.make_root(root, {
+                "src/adamas_v2.cr": b'require "./a"\nrequire "./b"\n',
+                "src/a.cr": b'require "./shared"\n',
+                "src/b.cr": b'require "./shared"\n',
+                "src/shared.cr": b"# leaf\n",
+            })
+            with GitMetadataPatch():
+                manifest = harness.enumerate_closure(root, enforce_inventory=False)
+            closure = manifest["closure"]
+            self.assertEqual([item["path"] for item in closure["members"]], [
+                "src/adamas_v2.cr", "src/a.cr", "src/shared.cr", "src/b.cr",
+            ])
+            self.assertEqual(len(closure["local_edges"]), 4)
+            self.assertEqual(closure["local_edges"][3]["to"], "src/shared.cr")
+
+    def test_cycle_aborts_manifest_construction(self):
+        with tempfile.TemporaryDirectory(prefix="adamas-closure-cycle-") as temp:
+            root = Path(temp)
+            self.make_root(root, {
+                "src/adamas_v2.cr": b'require "./a"\n',
+                "src/a.cr": b'require "./b"\n',
+                "src/b.cr": b'require "./a"\n',
+            })
+            with GitMetadataPatch(), self.assertRaisesRegex(harness.ClosureError, "cycle"):
+                harness.enumerate_closure(root, enforce_inventory=False)
+
+    def test_unreviewed_external_requirement_aborts(self):
+        with tempfile.TemporaryDirectory(prefix="adamas-closure-external-") as temp:
+            root = Path(temp)
+            self.make_root(root, {"src/adamas_v2.cr": b'require "mystery_package"\n'})
+            with GitMetadataPatch(), self.assertRaisesRegex(harness.ClosureError, "unreviewed bare external"):
+                harness.enumerate_closure(root, enforce_inventory=False)
+
+    def test_local_paths_must_be_canonical_and_contained(self):
+        with tempfile.TemporaryDirectory(prefix="adamas-closure-path-") as temp:
+            root = Path(temp)
+            source_root = root / "src"
+            (source_root / "nested").mkdir(parents=True)
+            owner = source_root / "nested" / "owner.cr"
+            owner.write_bytes(b"# owner\n")
+            (source_root / "leaf.cr").write_bytes(b"# leaf\n")
+            self.assertEqual(
+                harness._canonical_source_path(root, owner, "../leaf"),
+                (source_root / "leaf.cr").resolve(),
+            )
+            with self.assertRaisesRegex(harness.ClosureError, "escapes"):
+                harness._canonical_source_path(root, owner, "../../outside")
+            with self.assertRaisesRegex(harness.ClosureError, "unsupported path syntax"):
+                harness._canonical_source_path(root, owner, "../leaf*")
+
+    def test_symlink_source_edge_is_rejected(self):
+        with tempfile.TemporaryDirectory(prefix="adamas-closure-symlink-") as temp:
+            root = Path(temp)
+            source_root = root / "src"
+            source_root.mkdir()
+            outside = root / "outside.cr"
+            outside.write_bytes(b"# outside\n")
+            link = source_root / "link.cr"
+            try:
+                link.symlink_to(outside)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is unavailable")
+            owner = source_root / "owner.cr"
+            owner.write_bytes(b"# owner\n")
+            with self.assertRaisesRegex(harness.ClosureError, "symlink"):
+                harness._canonical_source_path(root, owner, "./link")
+
+    def test_denominator_and_byte_caps_abort_instead_of_filtering(self):
+        with tempfile.TemporaryDirectory(prefix="adamas-closure-member-cap-") as temp:
+            root = Path(temp)
+            requires = "".join(f'require "./f{index}"\n' for index in range(40))
+            files = {"src/adamas_v2.cr": requires.encode()}
+            files.update({f"src/f{index}.cr": b"# leaf\n" for index in range(40)})
+            self.make_root(root, files)
+            with GitMetadataPatch(), self.assertRaisesRegex(harness.ClosureError, "denominator"):
+                harness.enumerate_closure(root, enforce_inventory=False)
+
+        with tempfile.TemporaryDirectory(prefix="adamas-closure-byte-cap-") as temp:
+            root = Path(temp)
+            requires = "".join(f'require "./f{index}"\n' for index in range(8))
+            files = {"src/adamas_v2.cr": requires.encode()}
+            files.update({f"src/f{index}.cr": b"#" + b"x" * 65535 for index in range(8)})
+            self.make_root(root, files)
+            with GitMetadataPatch(), self.assertRaisesRegex(harness.ClosureError, "closure exceeds"):
+                harness.enumerate_closure(root, enforce_inventory=False)
+
+    def test_live_closure_matches_reviewed_denominator_and_edge_counts(self):
+        manifest = harness.enumerate_closure(ROOT)
+        harness.validate_manifest_document(manifest)
+        counts = manifest["closure"]["counts"]
+        self.assertEqual((counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]), (40, 44, 7, 5))
+        self.assertLessEqual(counts["source_bytes"], harness.MAX_CLOSURE_BYTES)
+
+
+class AdapterDocumentTests(unittest.TestCase):
+    def setUp(self):
+        self.manifest = {
+            "manifest_sha256": "m" * 64,
+            "closure": {"members": [{"path": "src/a.cr", "bytes": 5, "sha256": "a" * 64}]},
+        }
+
+    def test_candidate_complete_and_parser_rejection_documents_validate(self):
+        complete = {"schema": 1, "manifest_sha256": "m" * 64, "members": [candidate_row()]}
+        harness.validate_candidate_document(self.manifest, complete)
+        unsupported = candidate_row(status="Unsupported", phase="parser")
+        rejected = {"schema": 1, "manifest_sha256": "m" * 64, "members": [unsupported]}
+        harness.validate_candidate_document(self.manifest, rejected)
+
+    def test_candidate_rejects_hidden_phase_null_range_negative_and_false_kind_claims(self):
+        attacks = []
+        row = candidate_row(status="Unsupported", phase="complete")
+        attacks.append(row)
+        row = candidate_row(status="Unsupported", phase="parser")
+        row["diagnostic"]["range"] = None
+        attacks.append(row)
+        row = candidate_row(status="Unsupported", phase="parser")
+        row["node_kinds"]["node_count"] = -7
+        attacks.append(row)
+        row = candidate_row(status="Unsupported", phase="parser")
+        row["node_kinds"] = {"node_count": 1, "counts": {"Nop": 1}, "ordered_sample": ["Nop"], "sample_truncated": False}
+        attacks.append(row)
+        row = candidate_row()
+        row["node_kinds"] = {"node_count": 0, "counts": {}, "ordered_sample": [], "sample_truncated": False}
+        attacks.append(row)
+        for attacked in attacks:
+            document = {"schema": 1, "manifest_sha256": "m" * 64, "members": [attacked]}
+            with self.subTest(row=attacked), self.assertRaises(harness.ClosureError):
+                harness.validate_candidate_document(self.manifest, document)
+
+    def test_candidate_requires_selected_eager_gate_diagnostics_and_complete_parser_gate(self):
+        attacks = []
+        row = candidate_row()
+        row["lexical_gate"]["selected"] = "lex_error"
+        attacks.append(row)
+        row = candidate_row()
+        row["lexical_gate"]["selected"] = "lex_error"
+        row["lexical_gate"]["first_error"] = {
+            "code": "LexicalError", "message": "bad token", "range": None,
+        }
+        attacks.append(row)
+        row = candidate_row()
+        row["lexical_gate"]["selected"] = "invalid_encoding"
+        attacks.append(row)
+        row = candidate_row(status="Unsupported", phase="eager_lexer")
+        row["lexical_gate"]["selected"] = "lex_unsupported"
+        row["lexical_gate"]["first_error"] = {
+            "code": "LexicalError", "message": "unexpected lexical error", "range": {"start_byte": 0, "end_byte": 1},
+        }
+        attacks.append(row)
+        for attacked in attacks:
+            document = {"schema": 1, "manifest_sha256": "m" * 64, "members": [attacked]}
+            with self.subTest(row=attacked), self.assertRaises(harness.ClosureError):
+                harness.validate_candidate_document(self.manifest, document)
+
+        valid = candidate_row(status="Unsupported", phase="eager_lexer")
+        valid["lexical_gate"]["selected"] = "lex_unsupported"
+        valid["lexical_gate"]["first_unsupported"] = {
+            "code": "UnsupportedToken", "message": "unsupported", "range": {"start_byte": 0, "end_byte": 1},
+        }
+        document = {"schema": 1, "manifest_sha256": "m" * 64, "members": [valid]}
+        harness.validate_candidate_document(self.manifest, document)
+
+    def test_candidate_preserves_lower_priority_unsupported_after_lex_error(self):
+        # The lossless lexer can retain both observations; Parser selects the
+        # first lexical error while still exposing the later unsupported item.
+        row = candidate_row(status="Rejected", phase="eager_lexer")
+        row["diagnostic"] = {
+            "code": "InvalidNumber",
+            "message": "invalid numeric literal",
+            "range": {"start_byte": 0, "end_byte": 2},
+        }
+        row["lexical_gate"] = {
+            "selected": "lex_error",
+            "invalid_encoding": None,
+            "first_error": {
+                "kind": "LexError",
+                "code": "InvalidNumber",
+                "message": "invalid numeric literal",
+                "range": {"start_byte": 0, "end_byte": 2},
+            },
+            "first_unsupported": {
+                "kind": "LexUnsupported",
+                "code": "ArrayLiteral",
+                "message": "unsupported lexical item",
+                "range": {"start_byte": 3, "end_byte": 5},
+            },
+        }
+        document = {"schema": 1, "manifest_sha256": "m" * 64, "members": [row]}
+        harness.validate_candidate_document(self.manifest, document)
+
+    def test_candidate_requires_one_to_one_source_hash_and_prefix_false(self):
+        document = {"schema": 1, "manifest_sha256": "m" * 64, "members": [candidate_row()]}
+        document["members"].append(candidate_row())
+        with self.assertRaisesRegex(harness.ClosureError, "duplicate"):
+            harness.validate_candidate_document(self.manifest, document)
+        document["members"] = [candidate_row()]
+        document["members"][0]["source_sha256"] = "b" * 64
+        with self.assertRaisesRegex(harness.ClosureError, "hash mismatch"):
+            harness.validate_candidate_document(self.manifest, document)
+        document["members"][0] = candidate_row()
+        document["members"][0]["prefix_acceptance_inferred"] = True
+        with self.assertRaisesRegex(harness.ClosureError, "inferred prefix"):
+            harness.validate_candidate_document(self.manifest, document)
+
+    def test_pin_acceptance_and_rejection_are_separate_from_projection(self):
+        accepted = {"schema": 1, "pin": harness.PIN, "manifest_sha256": "m" * 64, "members": [pin_row()]}
+        harness.validate_pin_document(self.manifest, accepted)
+        rejected = {"schema": 1, "pin": harness.PIN, "manifest_sha256": "m" * 64, "members": [pin_row(status="rejected")]}
+        harness.validate_pin_document(self.manifest, rejected)
+        for attack in ("unsupported_projection", "rejected"):
+            row = pin_row()
+            row["parse_status"] = attack
+            bad = {"schema": 1, "pin": harness.PIN, "manifest_sha256": "m" * 64, "members": [row]}
+            if attack == "unsupported_projection":
+                with self.assertRaises(harness.ClosureError):
+                    harness.validate_pin_document(self.manifest, bad)
+            else:
+                row["diagnostic"] = None
+                with self.assertRaises(harness.ClosureError):
+                    harness.validate_pin_document(self.manifest, bad)
+
+    def test_pin_status_requires_consistent_diagnostic_and_inventory(self):
+        attacks = []
+        row = pin_row()
+        row["diagnostic"] = pin_row(status="rejected")["diagnostic"]
+        attacks.append(row)
+        row = pin_row(status="rejected")
+        row["node_kinds"] = pin_row()["node_kinds"]
+        attacks.append(row)
+        row = pin_row(status="rejected")
+        row["diagnostic"]["line"] = None
+        attacks.append(row)
+        row = pin_row()
+        row["node_kinds"]["node_count"] = -1
+        attacks.append(row)
+        for attacked in attacks:
+            document = {"schema": 1, "pin": harness.PIN, "manifest_sha256": "m" * 64, "members": [attacked]}
+            with self.subTest(row=attacked), self.assertRaises(harness.ClosureError):
+                harness.validate_pin_document(self.manifest, document)
+
+    def test_nonzero_adapter_exit_preserves_logs_and_run_record(self):
+        fake = types.ModuleType("compare_native_slice")
+        fake.run_bounded = lambda *args, **kwargs: subprocess.CompletedProcess(
+            ["fake"], 17, "{}", "intentional adapter failure"
+        )
+        with tempfile.TemporaryDirectory(prefix="adamas-closure-adapter-") as temp:
+            output_dir = Path(temp)
+            with patch.dict(sys.modules, {"compare_native_slice": fake}):
+                with self.assertRaisesRegex(harness.ClosureError, "exited 17"):
+                    harness._run_adapter(
+                        ["fake"], cwd=ROOT, env={}, label="falsifier adapter",
+                        output_dir=output_dir, stem="fake",
+                    )
+            self.assertEqual((output_dir / "fake.stdout.json").read_text(), "{}")
+            self.assertEqual((output_dir / "fake.stderr.log").read_text(), "intentional adapter failure")
+            record = json.loads((output_dir / "fake.run.json").read_text())
+            self.assertEqual(record["exit_code"], 17)
+            self.assertEqual(record["argv"], ["fake"])
+
+    def test_zero_exit_invalid_json_preserves_logs_and_run_record(self):
+        fake = types.ModuleType("compare_native_slice")
+        fake.run_bounded = lambda *args, **kwargs: subprocess.CompletedProcess(
+            ["fake"], 0, "not-json", "adapter warning"
+        )
+        with tempfile.TemporaryDirectory(prefix="adamas-closure-invalid-json-") as temp:
+            output_dir = Path(temp)
+            with patch.dict(sys.modules, {"compare_native_slice": fake}):
+                with self.assertRaisesRegex(harness.ClosureError, "invalid JSON"):
+                    harness._run_adapter(
+                        ["fake"], cwd=ROOT, env={}, label="invalid JSON adapter",
+                        output_dir=output_dir, stem="malformed",
+                    )
+            self.assertEqual((output_dir / "malformed.stdout.json").read_text(), "not-json")
+            self.assertEqual((output_dir / "malformed.stderr.log").read_text(), "adapter warning")
+            record = json.loads((output_dir / "malformed.run.json").read_text())
+            self.assertEqual(record["exit_code"], 0)
+            self.assertEqual(record["argv"], ["fake"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
