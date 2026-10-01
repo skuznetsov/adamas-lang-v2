@@ -10,11 +10,77 @@ private def parser_span_text(span : AdamasV2::SourceSpan, revision : AdamasV2::S
   String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+private def reject_forged_number_literal(
+  source : String,
+  node_value : String,
+  raw_spelling : String,
+  payload_value : Int64 | UInt64,
+  kind : AdamasV2::IntegerLiteralKind,
+  span_start : Int64 = 0_i64,
+  span_end : Int64 = -1_i64,
+) : Nil
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-number", "mem://parser-slice/forged-number", "root"),
+    source.to_slice
+  )
+  finish = span_end < 0 ? revision.byte_size : span_end
+  arena = AdamasV2::ArenaId.create(revision, "forged-number-tree")
+  ref = AdamasV2::NodeRef.new(arena, 0_i64)
+  node = AdamasV2::SyntaxNode.new(
+    ref,
+    AdamasV2::SyntaxNodeKind::NumberLiteral,
+    AdamasV2::SourceSpan.new(revision, span_start, finish),
+    nil,
+    node_value,
+    [] of AdamasV2::NodeRef,
+    integer_literal: AdamasV2::IntegerLiteralPayload.new(raw_spelling, payload_value, kind)
+  )
+  expect_raises(ArgumentError) do
+    AdamasV2::SyntaxTree.new(revision, arena, ref, [node])
+  end
+end
+
 describe AdamasV2::Parser do
   it "admits typed first-order definitions and explicit direct calls" do
     result = parser_slice_result("def add(x : Int32) : Int32; x + 1; end; add(41)")
     result.status.should eq(AdamasV2::ParseStatus::Complete)
     result.tree.should_not be_nil
+  end
+
+  it "constructs UInt64 leaves through the direct ParserRun integer path" do
+    {
+      {"0_u64", "0", 0_u64},
+      {"1_u64", "1", 1_u64},
+      {"9_223_372_036_854_775_808_u64", "9223372036854775808", 9_223_372_036_854_775_808_u64},
+      {"18_446_744_073_709_551_615_u64", "18446744073709551615", 18_446_744_073_709_551_615_u64},
+    }.each do |source, normalized, expected_value|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      tree = result.tree.not_nil!
+      literal = tree.resolve(tree.root)
+      literal.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      literal.value.should eq(normalized)
+      literal.span.start_byte.should eq(0_i64)
+      literal.span.end_byte.should eq(source.bytesize.to_i64)
+      payload = literal.integer_literal.not_nil!
+      payload.kind.should eq(AdamasV2::IntegerLiteralKind::DecimalUInt64)
+      payload.raw_spelling.should eq(source)
+      payload.value.should be_a(UInt64)
+      payload.value.should eq(expected_value)
+    end
+
+    [{"+ 1_u64", "+"}, {"- 1_u64", "-"}].each do |source, operator|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      tree = result.tree.not_nil!
+      call = tree.resolve(tree.root)
+      call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      call.name.should eq(operator)
+      leaf = tree.resolve(call.children.first)
+      leaf.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      leaf.integer_literal.not_nil!.kind.should eq(AdamasV2::IntegerLiteralKind::DecimalUInt64)
+      leaf.integer_literal.not_nil!.value.should eq(1_u64)
+    end
   end
 
   it "retains typed definition, parameter, call-form, and exact name-span ownership" do
@@ -911,6 +977,42 @@ describe AdamasV2::Parser do
     expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(revision, arena, wrong_expressions.ref, [number, wrong_expressions])
     end
+  end
+
+  it "rejects forged integer payload arms, kinds, values, spellings, and spans" do
+    reject_forged_number_literal(
+      "0_u64", "0", "0_u64", 0_i64,
+      AdamasV2::IntegerLiteralKind::DecimalUInt64
+    )
+    reject_forged_number_literal(
+      "1_u64", "1", "1_u64", 1_i64,
+      AdamasV2::IntegerLiteralKind::DecimalUInt64
+    )
+    reject_forged_number_literal(
+      "0", "0", "0", 0_u64,
+      AdamasV2::IntegerLiteralKind::Decimal
+    )
+    reject_forged_number_literal(
+      "0xff_u8", "255", "0xff_u8", 255_u64,
+      AdamasV2::IntegerLiteralKind::HexUInt8
+    )
+    reject_forged_number_literal(
+      "0_u64", "0", "0_u64", 0_u64,
+      AdamasV2::IntegerLiteralKind::Decimal
+    )
+    reject_forged_number_literal(
+      "0_u64", "1", "0_u64", 1_u64,
+      AdamasV2::IntegerLiteralKind::DecimalUInt64
+    )
+    reject_forged_number_literal(
+      "0_u64", "0", "00_u64", 0_u64,
+      AdamasV2::IntegerLiteralKind::DecimalUInt64
+    )
+    reject_forged_number_literal(
+      "0_u64", "0", "0_u64", 0_u64,
+      AdamasV2::IntegerLiteralKind::DecimalUInt64,
+      span_end: 4_i64
+    )
   end
 
   it "rejects parse diagnostics owned by another source revision" do

@@ -1,0 +1,461 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "decimal-uint64-syntax",
+  "title": "Bounded decimal UInt64 literal syntax and typed preservation",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded frontend admits the specified decimal _u64 literal production, preserves its UInt64 kind/value/raw spelling/source span through both existing parser routes, matches the pinned AST projection, and retains the recorded preservation and fail-closed guards.",
+    "scope": "Only the exact decimal _u64 production and UInt64 range; strict payload validation, lossless token ownership, pin projection, preservation profiles, and native fail-closed guards recorded here. Evidence is against the frozen implementation inputs based on base commit 7519f96ddb772e12fa5396b9994a6645f5f4cd2e.",
+    "not_claimed": [
+      "UInt64 arithmetic, semantic or runtime support, native lowering, ABI, performance, or LSP capability.",
+      "General numeric-literal grammar, general Crystal grammar, or complete source_revision.cr parsing.",
+      "Prefix acceptance from an Unsupported whole-file result, complete compiler/stdlib closure, or S0-to-S3 bootstrap completion."
+    ],
+    "source_state": "Root independently replayed the frozen implementation closure. Publication changed only the authorized documentation and evidence packet paths after replay; no clean-checkout or commit claim is made."
+  },
+  "lineage": {
+    "implementation_base_revision": "7519f96ddb772e12fa5396b9994a6645f5f4cd2e",
+    "frozen_input_closure": {
+      "path": "/private/tmp/adamas-v2-u64-root/ROOT_FROZEN_INPUT_CLOSURE.json",
+      "sha256": "2abeab7e11af5fabb6a818cfbbbb0ba36ede0f5bee6f6b0ac3788ecb02736023",
+      "hash_path_count": 106,
+      "changed_path_count": 23,
+      "pin_input_count": 4,
+      "harness_count": 3
+    },
+    "owner_freeze_manifest": {
+      "path": "/private/tmp/adamas-v2-source-unit-root/owner-u64-freeze-manifest.json",
+      "sha256": "20ef494126421af8895549f5baf7d866ce8b5537c6409021234ced71facc13d7"
+    },
+    "accepted_contracts": [
+      {
+        "path": "/private/tmp/adamas-v2-source-revision-u64-contract/DECIMAL_UINT64_SOURCE_SPAN_SDD.md",
+        "sha256": "6ff140019264c824bf752649be173f062e179ee2e44d8f8058a05cae41f946e5"
+      },
+      {
+        "path": "/private/tmp/adamas-v2-source-revision-u64-contract/DECIMAL_UINT64_IMPLEMENTATION_PLAN.md",
+        "sha256": "5460da49add9e1618821047ee79e4cbea89f0d7278bc9f7f2e6ed5d86bfece38"
+      }
+    ],
+    "pre_edit_falsifiers": [
+      {
+        "path": "/private/tmp/adamas-v2-u64-root/ROOT_PRE_EDIT_GATE.json",
+        "sha256": "c23f5ce594a9ba1499abe30f2646c50d568121864a657470a34a1d517b2ab134",
+        "observation": "Five SourceSpan U64 fixture comparisons were behavioral RED while existing SourceSpan controls stayed green."
+      },
+      {
+        "path": "/private/tmp/adamas-v2-u64-root/ROOT_PRE_EDIT_DIRECT_GATE.json",
+        "sha256": "24da3ba0a2aba2dac68cee44bbd45a513d84c17e8aad9a5b7abe66b13dbfcc99",
+        "observation": "Four direct-core U64 rows were behavioral RED while the existing core control stayed green."
+      }
+    ],
+    "pinned_toolchain": {
+      "crystal_source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "crystal_binary_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+      "bounded_runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"
+    },
+    "pin_witnesses": "/private/tmp/adamas-v2-source-revision-u64-contract/pin-witnesses; immutable inputs and records were not changed."
+  },
+  "boundaries": {
+    "grammar": {
+      "accepted": "0_u64 or [1-9](?:_?[0-9])*_u64",
+      "range": "0 through 18446744073709551615 inclusive",
+      "suffix": "lowercase _u64 included in raw spelling and half-open source span"
+    },
+    "representation": {
+      "kind": "IntegerLiteralKind::DecimalUInt64",
+      "carrier_arm": "UInt64",
+      "raw_spelling": "exact authored token including _u64",
+      "syntax_node_value": "canonical decimal text",
+      "validation": "strict arm-by-kind validation; decimal and HexUInt8 routes retain their existing decoding and normalization"
+    },
+    "parser_routes": [
+      "ParserRun.parse_integer",
+      "ExpressionParser.parse_integer"
+    ],
+    "preserved_unary_witness": "Existing ParserRun parses + 1_u64 and - 1_u64 as unary Calls with a UInt64 NumberLiteral leaf; this preserves the spaced-sign behavior without adding signed literal grammar or widening ExpressionParser unary syntax.",
+    "admitted_observations": [
+      "0_u64, 1_u64, grouped interior separators, Int64.max + 1, and UInt64.max complete with the distinct UInt64 arm and exact ordered pin projection.",
+      "Recognized malformed forms 01_u64, 0_0_u64, doubled separators, and UInt64 max + 1 are Rejected without a tree.",
+      "Valid deferred forms 1u64, +1_u64, 0x1_u64, and unsuffixed inferred-U64 remain Unsupported without a tree.",
+      "Outside-production -1_u64, 1_U64, 0_u64x, and 0_u64 x are guards against Complete/no-tree violations only; no precise status or diagnostic is claimed."
+    ],
+    "preservation": [
+      "Legacy Decimal and HexUInt8 decoding/normalization remain unchanged.",
+      "Raw token ledger ownership remains lossless.",
+      "Native scalar lowering remains Int32-only and fails closed for U64 zero, one, and max."
+    ],
+    "implementation_paths": [
+      "src/adamas_v2/frontend/source_span_syntax_payloads.cr",
+      "src/adamas_v2/frontend/decimal_uint64_literal.cr",
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/lex_item.cr",
+      "src/adamas_v2/frontend/lexer.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "tools/candidate/parser_slice_projection.cr"
+    ],
+    "test_paths": [
+      "spec/frontend/source_span_lexer_spec.cr",
+      "spec/frontend/source_span_parser_spec.cr",
+      "spec/frontend/parser_slice_spec.cr",
+      "spec/native/source_span_guard_spec.cr",
+      "spec/frontend/fixtures/parser_source_span_u64/",
+      "spec/frontend/fixtures/parser_slice_u64.json"
+    ]
+  },
+  "verification": {
+    "root_final_results_index": {
+      "path": "/private/tmp/adamas-v2-u64-root/ROOT_FINAL_U64_RESULTS.json",
+      "sha256": "3efbd2658bac939c02837e4d58ff5c116b9ac02f5e3f0a9673fe66f0a4b51923",
+      "record_count": 29,
+      "all_record_and_log_hashes_rechecked": true,
+      "all_actual_exit_codes_zero": true
+    },
+    "summary": {
+      "parser_profile_comparisons": 20,
+      "source_span_u64_fixtures": 5,
+      "direct_core_u64_rows": 4,
+      "full_spec_examples": 186,
+      "full_spec_failures": 0,
+      "full_spec_errors": 0,
+      "full_spec_pending": 0,
+      "full_spec_elapsed_seconds": 52.354,
+      "full_spec_timeout_seconds": 240,
+      "pinned_profiles_preserved": [
+        "core",
+        "functions",
+        "source-unit",
+        "nominal-declarations",
+        "source-span"
+      ],
+      "class_variable_fixtures_preserved": 8,
+      "format_check": "passed",
+      "python_normalizer_compile": "passed",
+      "diff_check_at_root_replay": "passed",
+      "wire_captures": "passed"
+    },
+    "records_index": [
+      {
+        "label": "root-u64-final-adversary-max",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-adversary-max-result.json",
+        "record_sha256": "1e3c7f7b3d61ad9d4be3dd440fb35e82661c09f4ad31f3997acb48959762e68c",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-adversary-max.log",
+        "log_sha256": "9b3888b2ef4ae8fadc573d03f1c4564f8e3e166c334ace1a86cbe01aed37c5d9",
+        "exit_code": 0,
+        "elapsed_seconds": 0.21
+      },
+      {
+        "label": "root-u64-final-adversary-zero",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-adversary-zero-result.json",
+        "record_sha256": "2d3e3beb7beb11ecd3a4b741bcaf7001ebf8cedb03715f3ebb54201aea4ce0c1",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-adversary-zero.log",
+        "log_sha256": "b7a368a8a5c880413743fa235bd46e91fca8a7d4a9189d04b8deb96bfed9470f",
+        "exit_code": 0,
+        "elapsed_seconds": 0.21
+      },
+      {
+        "label": "root-u64-final-core",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-core-result.json",
+        "record_sha256": "2d420a0c71e923031ef34becd7cebfbe63a2dd42eebd80cc0a756213b92a3f27",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-core.log",
+        "log_sha256": "00b3aaefa63100b20d73d667fcd99f194b41b633f63081851fbb657ea674d71a",
+        "exit_code": 0,
+        "elapsed_seconds": 7.445
+      },
+      {
+        "label": "root-u64-final-diff-check",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-diff-check-result.json",
+        "record_sha256": "9569b3dc1321bb7c7a93b9c8f79755fff65d89ff9f3dba1c8ead211be4e8b0a4",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-diff-check.log",
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exit_code": 0,
+        "elapsed_seconds": 0.029
+      },
+      {
+        "label": "root-u64-final-direct",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-direct-result.json",
+        "record_sha256": "dfbb37c5d5d0090759b6e4e4bfcd5e719254c05f6d5984d8da03b2bd9dcc1b29",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-direct.log",
+        "log_sha256": "f82e7d7d723556bffd1b1eddebfd768f9cd56f15d227c93efaa6fb3ba5e93fb6",
+        "exit_code": 0,
+        "elapsed_seconds": 7.769
+      },
+      {
+        "label": "root-u64-final-format",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-format-result.json",
+        "record_sha256": "54398c5a70874b3f69a996656e6d1a21ced7b0fa9e129853f05264127a4ee6f4",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-format.log",
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exit_code": 0,
+        "elapsed_seconds": 0.097
+      },
+      {
+        "label": "root-u64-final-full-suite",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-full-suite-result.json",
+        "record_sha256": "305630be2ecce3def042788bdc5b65def57ef137c35cee576825f16435e5ba19",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-full-suite.log",
+        "log_sha256": "b399d986b001fc912d4dd583d73978ce431e8c1ccd4b4b864b822f197cbd5b2b",
+        "exit_code": 0,
+        "elapsed_seconds": 52.354
+      },
+      {
+        "label": "root-u64-final-functions",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-functions-result.json",
+        "record_sha256": "fa2b27cdffc9c05df06a428e26a300ba7fa7342b6d4ddd6a8821e1c3d4c5fc3a",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-functions.log",
+        "log_sha256": "87ccf37efca1748389e6ea07a91e28223158471061f633399b558b95ad081da6",
+        "exit_code": 0,
+        "elapsed_seconds": 7.639
+      },
+      {
+        "label": "root-u64-final-grouped",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-grouped-result.json",
+        "record_sha256": "f139b9269f2023f201c6e23a5d68bff5605bf889dd785a55dbbccaeedf09bb25",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-grouped.log",
+        "log_sha256": "f254560d5281ae1c379831f7c1a6adc0425f9c7bb162eecc2889fba41a8ccdeb",
+        "exit_code": 0,
+        "elapsed_seconds": 3.731
+      },
+      {
+        "label": "root-u64-final-int64_boundary",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-int64_boundary-result.json",
+        "record_sha256": "b697b5ed82bfb268b18392c00513b368667149ea20397d8381c4f70bc2f87aed",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-int64_boundary.log",
+        "log_sha256": "f254560d5281ae1c379831f7c1a6adc0425f9c7bb162eecc2889fba41a8ccdeb",
+        "exit_code": 0,
+        "elapsed_seconds": 3.668
+      },
+      {
+        "label": "root-u64-final-max",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-max-result.json",
+        "record_sha256": "98de5b68cc2bc0dbb0f30ddfb13258f5592e6e826812f243a82fddcf2228fe78",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-max.log",
+        "log_sha256": "f254560d5281ae1c379831f7c1a6adc0425f9c7bb162eecc2889fba41a8ccdeb",
+        "exit_code": 0,
+        "elapsed_seconds": 3.813
+      },
+      {
+        "label": "root-u64-final-max-wire",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-max-wire-result.json",
+        "record_sha256": "9bb58ff4fb052107cb69717413b48a608dabe97be2fb1fa72243c26ac17e3e30",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-max-wire.log",
+        "log_sha256": "44eb099ca5665bd1bd33af694de45a16fbd067255b705d356d02c4735d2cca73",
+        "exit_code": 0,
+        "elapsed_seconds": 3.069
+      },
+      {
+        "label": "root-u64-final-nominal-declarations",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-nominal-declarations-result.json",
+        "record_sha256": "de31279bb3a7f1a3bfa4044044a5eaca7eba85dacf52cd49150d80381df4a874",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-nominal-declarations.log",
+        "log_sha256": "7fc2d4e415882e63fdadff98a6b77fa803d733aac4197b2cdfa1558176708a91",
+        "exit_code": 0,
+        "elapsed_seconds": 7.403
+      },
+      {
+        "label": "root-u64-final-one",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-one-result.json",
+        "record_sha256": "ba4e93f21c9c4bb69df7960d78dfc2067f030273f168b8a881d29bff84d74c59",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-one.log",
+        "log_sha256": "f254560d5281ae1c379831f7c1a6adc0425f9c7bb162eecc2889fba41a8ccdeb",
+        "exit_code": 0,
+        "elapsed_seconds": 3.595
+      },
+      {
+        "label": "root-u64-final-preserve-classvar-instance_variable_contrast",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-instance_variable_contrast-result.json",
+        "record_sha256": "14726d1b77cf760b1fc0cff328b89a59a3d6059a007abfd2221bae9bfc899573",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-instance_variable_contrast.log",
+        "log_sha256": "c8a9c5e7530cb5388077b79601a5b60eed83011c4df31a0981f99fde225c1ff8",
+        "exit_code": 0,
+        "elapsed_seconds": 3.726
+      },
+      {
+        "label": "root-u64-final-preserve-classvar-leading_underscore",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-leading_underscore-result.json",
+        "record_sha256": "dc265688995368e2e0f52022c3ea11e52564b71ec91ba38c2dc7b98093b907aa",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-leading_underscore.log",
+        "log_sha256": "41e3e816ecc1e35c0bd2199f824979bebfb92c629c43af574f68a6ab342bb91c",
+        "exit_code": 0,
+        "elapsed_seconds": 3.511
+      },
+      {
+        "label": "root-u64-final-preserve-classvar-module_owner",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-module_owner-result.json",
+        "record_sha256": "c684a310400f74b8d33e16e746b38345391c7cadbcbc4ad53d22bce17d963329",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-module_owner.log",
+        "log_sha256": "41e3e816ecc1e35c0bd2199f824979bebfb92c629c43af574f68a6ab342bb91c",
+        "exit_code": 0,
+        "elapsed_seconds": 3.551
+      },
+      {
+        "label": "root-u64-final-preserve-classvar-newline_initializer",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-newline_initializer-result.json",
+        "record_sha256": "3a2d01fc1b939659eb9742bd6c1ca3e218ab3910716f467485bbb5021dc1aedc",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-newline_initializer.log",
+        "log_sha256": "f254560d5281ae1c379831f7c1a6adc0425f9c7bb162eecc2889fba41a8ccdeb",
+        "exit_code": 0,
+        "elapsed_seconds": 3.581
+      },
+      {
+        "label": "root-u64-final-preserve-classvar-non_ascii_initializer_and_read",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-non_ascii_initializer_and_read-result.json",
+        "record_sha256": "43956fe4270701a6ace385041d953cf60d8f552d7ef8186dd8843495b3ea96fa",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-non_ascii_initializer_and_read.log",
+        "log_sha256": "87d9174d5feff8d18016bc03e850eec8c1762349d357e672330e8b78cee26064",
+        "exit_code": 0,
+        "elapsed_seconds": 3.604
+      },
+      {
+        "label": "root-u64-final-preserve-classvar-ordinary_initializer_and_read",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-ordinary_initializer_and_read-result.json",
+        "record_sha256": "f34b0ebe7bd2f7e750482d69d7e5542ca6f3db6f0d318a760c8cc89d69759a6a",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-ordinary_initializer_and_read.log",
+        "log_sha256": "87d9174d5feff8d18016bc03e850eec8c1762349d357e672330e8b78cee26064",
+        "exit_code": 0,
+        "elapsed_seconds": 3.735
+      },
+      {
+        "label": "root-u64-final-preserve-classvar-struct_owner",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-struct_owner-result.json",
+        "record_sha256": "ce8205feeadaac501b5c1dfec2c4ad94c9d1504129ec13e979ff418bd7cad0a9",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-struct_owner.log",
+        "log_sha256": "41e3e816ecc1e35c0bd2199f824979bebfb92c629c43af574f68a6ab342bb91c",
+        "exit_code": 0,
+        "elapsed_seconds": 3.768
+      },
+      {
+        "label": "root-u64-final-preserve-classvar-uppercase_start",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-uppercase_start-result.json",
+        "record_sha256": "8f267fce122fd50f1fd9a59aad32225ae33a938e16a54ffed02e0b793ea97db2",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-preserve-classvar-uppercase_start.log",
+        "log_sha256": "41e3e816ecc1e35c0bd2199f824979bebfb92c629c43af574f68a6ab342bb91c",
+        "exit_code": 0,
+        "elapsed_seconds": 3.69
+      },
+      {
+        "label": "root-u64-final-python-compile",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-python-compile-result.json",
+        "record_sha256": "43079aa04d11ffdd4646a68cb5e88a51387b3b3a3956708c024853aea7bf9584",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-python-compile.log",
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exit_code": 0,
+        "elapsed_seconds": 0.134
+      },
+      {
+        "label": "root-u64-final-source-revision-boundary",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-source-revision-boundary-result.json",
+        "record_sha256": "f7a5c2be1673dc07db50c60a2f3292cae5cc707190c0bde25eecc524234beb0c",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-source-revision-boundary.log",
+        "log_sha256": "4dd9ed1be00c22982ae65fccebc7ec22f19e80db0078aa4f15507b77076914b4",
+        "exit_code": 0,
+        "elapsed_seconds": 2.726
+      },
+      {
+        "label": "root-u64-final-source-span",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-source-span-result.json",
+        "record_sha256": "388cdf7a62ebe92f57c6fb85c24110252e2b03378bed53cb0c32ce0f77d3aeae",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-source-span.log",
+        "log_sha256": "c2863f78052634cf5ef8235f71e3aa1f6a467c1a681bf89aafb3144ee090d7fb",
+        "exit_code": 0,
+        "elapsed_seconds": 3.511
+      },
+      {
+        "label": "root-u64-final-source-unit",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-source-unit-result.json",
+        "record_sha256": "74c5c429b84f4f25f999a52186ce0aa4de412187d23b26b8e028760c219ff36a",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-source-unit.log",
+        "log_sha256": "b573aea9dfe6e186f79b2d6ffce0fa1fcb11a0006e748e78c151eab7770b6835",
+        "exit_code": 0,
+        "elapsed_seconds": 7.606
+      },
+      {
+        "label": "root-u64-final-unary",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-unary-result.json",
+        "record_sha256": "145b667bf0135f5104a123c43cb28747022a27581b4dbb8bddf8107ce3df0599",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-unary.log",
+        "log_sha256": "90dd147c72c1f0c62eaa4dca4296b812bc6b0d23c3b44840b4ff24522de1206f",
+        "exit_code": 0,
+        "elapsed_seconds": 7.575
+      },
+      {
+        "label": "root-u64-final-zero",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-zero-result.json",
+        "record_sha256": "9f6448f504173b4e2a39e5624663312098ec40d39dc13a08e0978c3491a8313e",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-zero.log",
+        "log_sha256": "f254560d5281ae1c379831f7c1a6adc0425f9c7bb162eecc2889fba41a8ccdeb",
+        "exit_code": 0,
+        "elapsed_seconds": 3.679
+      },
+      {
+        "label": "root-u64-final-zero-wire",
+        "record": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-zero-wire-result.json",
+        "record_sha256": "5f3a3d15f544e35340ea444bd3a911082fb1eaa0a7decb14773925c88e64bcf6",
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-u64-final-zero-wire.log",
+        "log_sha256": "44eb099ca5665bd1bd33af694de45a16fbd067255b705d356d02c4735d2cca73",
+        "exit_code": 0,
+        "elapsed_seconds": 2.923
+      }
+    ],
+    "source_revision_boundary": {
+      "path": "src/adamas_v2/frontend/source_revision.cr",
+      "source_bytes": 2628,
+      "source_sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+      "status": "Unsupported",
+      "diagnostic": "UnsupportedSyntax",
+      "range": [
+        323,
+        2628
+      ],
+      "range_type": "SourceSpan",
+      "diagnostic_start_spelling": ": self",
+      "containing_method_start_byte": 308,
+      "tree_present": false,
+      "root_kind": null,
+      "tree_node_count": null,
+      "prefix_acceptance_inferred": false,
+      "interpretation": "Byte 323 begins `: self` inside `def self.issue : self`; the method begins at byte 308. This is the measured unsupported suffix, not evidence that the receiver header is unsupported or that a preceding prefix was accepted."
+    },
+    "predecessor_boundary_context": {
+      "base": "2cc01268815b764bff748082c23166a52a040ffe",
+      "range": [
+        274,
+        2628
+      ],
+      "status": "Unsupported/UnsupportedSyntax",
+      "tree_present": false,
+      "prefix_acceptance_inferred": false,
+      "record_sha256": "c23909862c3ba58ac746d662b2964258f5913bb00245b9959d0e44d2b95e3b6a",
+      "log_sha256": "51c492306bb29af8d111f8114a6409391d9296927744f929517fed0333111c97",
+      "note": "Historical predecessor observation; it does not replace the current post-U64 measurement."
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Bounded decimal _u64 syntax, strict Crystal payload-arm guards exercised by the full suite, exact pin AST projection, preservation profiles, fail-closed native guards, and eight independent wire/projection mutations on each of zero and max. Python wire mutations do not test the Crystal decoder directly.",
+    "wire_projection_mutations": {
+      "count": 16,
+      "distribution": "eight independent mutations each for zero and UInt64 max",
+      "limitation": "Python wire mutations test serialization/projection and do not directly test the Crystal decoder."
+    },
+    "crystal_guards": "Strict forged payload-arm checks are exercised by the full suite; native zero/one/max guards require fail-closed Unsupported behavior and no scalar tree, executable, output, or staging artifact."
+  },
+  "residual_risk_and_decay": {
+    "residual_risk": "This result does not establish arithmetic or runtime support for UInt64. The parser still stops at the measured unsupported suffix in source_revision.cr; broader syntax prerequisites remain PROPOSED pending research, and += remains deferred.",
+    "refresh_conditions": [
+      "Any change to parser/lexer/payload/validator code, candidate projection, fixture bytes, pinned Crystal source or binary, runner, parse options, or target source requires relevant replay and refreshed hashes.",
+      "The current source_revision boundary is stale if source_revision.cr or its pin/compiler inputs change."
+    ],
+    "failure_policy": "If payload kind/value, raw ledger/source span, exact pin projection, preserved profiles, or native fail-closed guards regress, reopen or roll back this bounded increment as one coherent unit."
+  },
+  "packet_validation": {
+    "json_serialization_and_reparse": "passed during publication",
+    "indexed_record_and_log_hashes": "all 29 matched their recorded SHA-256 values",
+    "frozen_input_hashes": "all non-publication frozen repository paths, four pin inputs, and three harness inputs matched the root closure",
+    "graph_validator": "not run; packet is an evidence index, and the repository graph-validation script was absent at review time"
+  }
+}

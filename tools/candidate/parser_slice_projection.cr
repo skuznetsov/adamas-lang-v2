@@ -94,8 +94,13 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
       value = node.value.not_nil!
       json.field "kind", "NumberLiteral"
       json.field "value", value
-      numeric_value = value.to_i64
-      json.field "numeric_kind", numeric_value.in?(Int32::MIN.to_i64..Int32::MAX.to_i64) ? "i32" : "i64"
+      literal = node.integer_literal
+      if literal && literal.kind.decimal_u_int64?
+        json.field "numeric_kind", "u64"
+      else
+        numeric_value = value.to_i64
+        json.field "numeric_kind", numeric_value.in?(Int32::MIN.to_i64..Int32::MAX.to_i64) ? "i32" : "i64"
+      end
     when .bool_literal?
       json.field "kind", "BoolLiteral"
       json.field "value", node.value == "true"

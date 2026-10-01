@@ -41,11 +41,15 @@ module AdamasV2
         valid_literal = if payload && spelling
                           case payload.kind
                           when IntegerLiteralKind::Decimal
-                            @layout.valid_int64_literal?(node.value) && @layout.span_matches?(node.span, spelling) &&
-                              spelling == node.value && node.value.try(&.to_i64?) == payload.value
+                            payload.value.is_a?(Int64) && @layout.valid_int64_literal?(node.value) && @layout.span_matches?(node.span, spelling) &&
+                              spelling == node.value && node.value.try(&.to_i64?) == payload.value.as(Int64)
                           when IntegerLiteralKind::HexUInt8
-                            node.value == payload.value.to_s && payload.value.in?(0_i64..255_i64) &&
-                              @layout.hex_uint8_value(spelling) == payload.value && @layout.span_matches?(node.span, spelling)
+                            payload.value.is_a?(Int64) && node.value == payload.value.to_s && payload.value.as(Int64).in?(0_i64..255_i64) &&
+                              @layout.hex_uint8_value(spelling) == payload.value.as(Int64) && @layout.span_matches?(node.span, spelling)
+                          when IntegerLiteralKind::DecimalUInt64
+                            decoded = DecimalUInt64Literal.decode(spelling)
+                            payload.value.is_a?(UInt64) && decoded == payload.value.as(UInt64) &&
+                              node.value == payload.value.to_s && @layout.span_matches?(node.span, spelling)
                           else
                             false
                           end

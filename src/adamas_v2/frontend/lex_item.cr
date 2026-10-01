@@ -52,6 +52,8 @@ module AdamasV2
     BareCarriageReturn
     InvalidEncoding
     LeadingZeroInteger
+    MalformedDecimalUInt64
+    DecimalUInt64OutOfRange
     MalformedClassVariable
     UnterminatedString
     MalformedInteger
@@ -260,6 +262,14 @@ module AdamasV2
             unless valid_invalid_hex_suffix_error?(error, revision)
               raise ArgumentError.new("invalid-integer-suffix diagnostic must identify a malformed hexadecimal unsigned suffix")
             end
+          when .malformed_decimal_u_int64?
+            unless valid_decimal_uint64_diagnostic?(error, revision, DecimalUInt64LiteralStatus::Malformed)
+              raise ArgumentError.new("malformed-decimal-UInt64 diagnostic must cover a malformed unsigned decimal _u64 spelling")
+            end
+          when .decimal_u_int64_out_of_range?
+            unless valid_decimal_uint64_diagnostic?(error, revision, DecimalUInt64LiteralStatus::OutOfRange)
+              raise ArgumentError.new("decimal-UInt64 range diagnostic must cover an out-of-range unsigned decimal _u64 spelling")
+            end
           when .malformed_integer?
             unless valid_missing_hex_digits_error?(error, revision)
               raise ArgumentError.new("malformed-integer diagnostic must identify a hexadecimal prefix without digits")
@@ -374,6 +384,14 @@ module AdamasV2
       range = error.diagnostic.offending_range
       (bytes == Bytes[0x30_u8, 0x78_u8] || bytes == Bytes[0x30_u8, 0x58_u8]) &&
         range.start_byte == error.span.start_byte && range.end_byte == error.span.end_byte
+    end
+
+    private def valid_decimal_uint64_diagnostic?(error : LexError, revision : SourceRevision, expected : DecimalUInt64LiteralStatus) : Bool
+      range = error.diagnostic.offending_range
+      return false unless range.start_byte == error.span.start_byte && range.end_byte == error.span.end_byte
+
+      spelling = String.new(error.raw_bytes(revision))
+      DecimalUInt64Literal.inspect(spelling).status == expected
     end
 
     private def valid_hex_uint8_range_error?(error : LexError, revision : SourceRevision) : Bool

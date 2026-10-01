@@ -12,6 +12,7 @@ import hashlib
 from bisect import bisect_left
 import json
 from pathlib import Path
+import re
 from typing import Any, Callable
 
 
@@ -610,6 +611,15 @@ class SourceSpanProjector:
                 if not -(2**31) <= value < 2**31:
                     raise ProjectionError("decimal literal outside Int32 is not admitted by this profile")
                 kind_name = "i32"
+            elif literal_kind == "DecimalUInt64":
+                if re.fullmatch(r"(?:0|[1-9](?:_?[0-9])*)_u64", raw_spelling) is None:
+                    raise ProjectionError("DecimalUInt64 raw spelling is outside the admitted decimal _u64 grammar")
+                if not 0 <= value <= 2**64 - 1:
+                    raise ProjectionError("DecimalUInt64 value is outside 0..UInt64.max")
+                normalized = int(raw_spelling[:-4].replace("_", ""))
+                if normalized != value or raw.get("value") != str(value):
+                    raise ProjectionError("DecimalUInt64 normalized value disagrees with its source spelling")
+                kind_name = "u64"
             else:
                 raise ProjectionError("unknown integer literal kind")
             return self._make("Crystal::NumberLiteral", span, {"value": str(value), "kind": kind_name})

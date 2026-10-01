@@ -178,6 +178,42 @@ describe "SourceSpan whole-unit syntax contract" do
     left.name.should eq("==")
   end
 
+  it "constructs the typed UInt64 literal through the nominal expression parser" do
+    source = "class Probe\n  def value\n    9_223_372_036_854_775_808_u64\n  end\nend\n"
+    result = parse_source_span_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    literal = tree.nodes.find(&.kind.number_literal?).not_nil!
+    payload = literal.integer_literal.not_nil!
+    payload.kind.should eq(AdamasV2::IntegerLiteralKind::DecimalUInt64)
+    payload.value.should eq(9_223_372_036_854_775_808_u64)
+    payload.value.should be_a(UInt64)
+    payload.raw_spelling.should eq("9_223_372_036_854_775_808_u64")
+    literal.value.should eq("9223372036854775808")
+    literal.span.end_byte.should eq(literal.span.start_byte + payload.raw_spelling.bytesize.to_i64)
+    String.new(result.revision.bytes[literal.span.start_byte.to_i...literal.span.end_byte.to_i]).should eq(payload.raw_spelling)
+  end
+
+  it "keeps rejected and valid-but-deferred UInt64 neighbors tree-free" do
+    ["01_u64", "0_0_u64", "1__0_u64", "1__u64", "18_446_744_073_709_551_616_u64"].each do |source|
+      result = parse_source_span_probe(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected)
+      result.tree.should be_nil
+    end
+
+    ["1u64", "+1_u64", "0x1_u64", "18_446_744_073_709_551_615"].each do |source|
+      result = parse_source_span_probe(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+    end
+
+    ["-1_u64", "1_U64", "0_u64x", "0_u64 x"].each do |source|
+      result = parse_source_span_probe(source)
+      result.status.should_not eq(AdamasV2::ParseStatus::Complete)
+      result.tree.should be_nil
+    end
+  end
+
   it "validates semicolon-separated block controls in nominal methods" do
     source = "class Probe\n  def value\n    if true; 1; end\n  end\nend\n"
     parsed = parse_source_span_probe(source)

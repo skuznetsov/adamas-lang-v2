@@ -350,7 +350,12 @@ module AdamasV2
 
     private def parse_integer(token : LexToken) : NodeRef
       spelling = token.value
-      if spelling.starts_with?("0x") || spelling.starts_with?("0X")
+      if uint64 = DecimalUInt64Literal.decode(spelling)
+        payload = IntegerLiteralPayload.new(spelling, uint64, IntegerLiteralKind::DecimalUInt64)
+        @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: uint64.to_s, integer_literal: payload)
+      elsif spelling.ends_with?(DecimalUInt64Literal::SUFFIX)
+        @session.unsupported(token.span, "malformed decimal UInt64 literal")
+      elsif spelling.starts_with?("0x") || spelling.starts_with?("0X")
         digits = spelling.byte_slice(2, spelling.bytesize - 5).delete('_').lstrip('0')
         digits = "0" if digits.empty?
         value = digits.to_i64?(16)

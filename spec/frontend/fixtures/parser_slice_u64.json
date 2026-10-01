@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "name": "zero",
+      "source": "0_u64\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "one",
+      "source": "1_u64\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "int64_boundary",
+      "source": "9_223_372_036_854_775_808_u64\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "max",
+      "source": "18_446_744_073_709_551_615_u64\n",
+      "expectation": "oracle"
+    }
+  ]
+}

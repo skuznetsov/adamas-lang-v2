@@ -1,0 +1,146 @@
+{
+  "pin": {
+    "ast": {
+      "children": [
+        {
+          "edge": "name",
+          "node": {
+            "children": [],
+            "end_location": {
+              "byte_offset": 6,
+              "column": 7,
+              "filename": "<source>",
+              "line": 1
+            },
+            "fields": {
+              "global": false,
+              "names": [
+                "A"
+              ],
+              "visibility": "Public"
+            },
+            "id": 1,
+            "kind": "Crystal::Path",
+            "location": {
+              "byte_offset": 6,
+              "column": 7,
+              "filename": "<source>",
+              "line": 1
+            },
+            "name_location": null
+          }
+        },
+        {
+          "edge": "body",
+          "node": {
+            "children": [
+              {
+                "edge": "target",
+                "node": {
+                  "children": [],
+                  "end_location": {
+                    "byte_offset": 16,
+                    "column": 9,
+                    "filename": "<source>",
+                    "line": 2
+                  },
+                  "fields": {
+                    "name": "@@value"
+                  },
+                  "id": 3,
+                  "kind": "Crystal::ClassVar",
+                  "location": {
+                    "byte_offset": 10,
+                    "column": 3,
+                    "filename": "<source>",
+                    "line": 2
+                  },
+                  "name_location": null
+                }
+              },
+              {
+                "edge": "value",
+                "node": {
+                  "children": [],
+                  "end_location": {
+                    "byte_offset": 24,
+                    "column": 17,
+                    "filename": "<source>",
+                    "line": 2
+                  },
+                  "fields": {
+                    "kind": "u64",
+                    "value": "0"
+                  },
+                  "id": 4,
+                  "kind": "Crystal::NumberLiteral",
+                  "location": {
+                    "byte_offset": 20,
+                    "column": 13,
+                    "filename": "<source>",
+                    "line": 2
+                  },
+                  "name_location": null
+                }
+              }
+            ],
+            "end_location": {
+              "byte_offset": 24,
+              "column": 17,
+              "filename": "<source>",
+              "line": 2
+            },
+            "fields": {
+              "has_doc": false
+            },
+            "id": 2,
+            "kind": "Crystal::Assign",
+            "location": {
+              "byte_offset": 10,
+              "column": 3,
+              "filename": "<source>",
+              "line": 2
+            },
+            "name_location": null
+          }
+        }
+      ],
+      "end_location": {
+        "byte_offset": 28,
+        "column": 3,
+        "filename": "<source>",
+        "line": 3
+      },
+      "fields": {
+        "abstract": false,
+        "splat_index": null,
+        "struct": false,
+        "type_vars": null,
+        "visibility": "Public"
+      },
+      "id": 0,
+      "kind": "Crystal::ClassDef",
+      "location": {
+        "byte_offset": 0,
+        "column": 1,
+        "filename": "<source>",
+        "line": 1
+      },
+      "name_location": {
+        "byte_offset": 6,
+        "column": 7,
+        "filename": "<source>",
+        "line": 1
+      }
+    },
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+    "node_count": 5,
+    "parse_mode": "Normal",
+    "projection_sha256": "3b148df28c949cde79ef14125fe615bfc608fa7b27b04346cfea2403586489f7"
+  },
+  "profile": "source-span",
+  "schema": 1,
+  "source": "class A\n  @@value = 0_u64\nend\n",
+  "source_sha256": "1211f8e9be243282aef480be9a4a4257e280a01d86275a7abef3e0b881bc2a2e"
+}

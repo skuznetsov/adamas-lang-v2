@@ -42,6 +42,82 @@ describe "SourceSpan lexer boundaries" do
     end
   end
 
+  it "preserves exact decimal UInt64 spellings, byte spans, and lossless ledger coverage" do
+    {
+      {"0_u64", 0_u64},
+      {"1_u64", 1_u64},
+      {"1_000_u64", 1000_u64},
+      {"9_223_372_036_854_775_808_u64", 9_223_372_036_854_775_808_u64},
+      {"18_446_744_073_709_551_615_u64", 18_446_744_073_709_551_615_u64},
+    }.each do |source, expected_value|
+      revision, lexed = source_span_lex(source)
+      lexed.status.should eq(AdamasV2::LexStatus::Complete)
+      token = lexed.items.first.as(AdamasV2::LexToken)
+      token.kind.should eq(AdamasV2::LexTokenKind::IntegerLiteral)
+      token.value.should eq(source)
+      token.span.start_byte.should eq(0_i64)
+      token.span.end_byte.should eq(source.bytesize.to_i64)
+      token.raw_bytes(revision).should eq(source.to_slice)
+      lexed.raw_ledger.map { |range| {range.start_byte, range.end_byte} }.should eq([{0_i64, source.bytesize.to_i64}])
+      lexed.reconstruct(revision).should eq(source.to_slice)
+      AdamasV2::DecimalUInt64Literal.decode(token.value).should eq(expected_value)
+    end
+  end
+
+  it "rejects malformed decimal UInt64 spellings and range overflow without losing source bytes" do
+    {
+      {"01_u64", AdamasV2::LexDiagnosticCode::MalformedDecimalUInt64},
+      {"0_0_u64", AdamasV2::LexDiagnosticCode::MalformedDecimalUInt64},
+      {"1__0_u64", AdamasV2::LexDiagnosticCode::MalformedDecimalUInt64},
+      {"1__u64", AdamasV2::LexDiagnosticCode::MalformedDecimalUInt64},
+      {"18_446_744_073_709_551_616_u64", AdamasV2::LexDiagnosticCode::DecimalUInt64OutOfRange},
+    }.each do |source, expected_code|
+      revision, lexed = source_span_lex(source)
+      lexed.status.should eq(AdamasV2::LexStatus::LexicalError)
+      error = lexed.items.first.as(AdamasV2::LexError)
+      error.diagnostic.code.should eq(expected_code)
+      error.span.start_byte.should eq(0_i64)
+      error.span.end_byte.should eq(source.bytesize.to_i64)
+      error.diagnostic.offending_range.start_byte.should eq(0_i64)
+      error.diagnostic.offending_range.end_byte.should eq(source.bytesize.to_i64)
+      lexed.raw_ledger.map { |range| {range.start_byte, range.end_byte} }.should eq([{0_i64, source.bytesize.to_i64}])
+      lexed.reconstruct(revision).should eq(source.to_slice)
+    end
+  end
+
+  it "rejects forged decimal UInt64 lexical diagnostics by code, range, and raw spelling" do
+    {
+      {"1_u64", AdamasV2::LexDiagnosticCode::MalformedDecimalUInt64, 0_i64},
+      {"1_u64", AdamasV2::LexDiagnosticCode::DecimalUInt64OutOfRange, 0_i64},
+      {"1__0_u64", AdamasV2::LexDiagnosticCode::MalformedDecimalUInt64, 1_i64},
+      {"0x1_u64", AdamasV2::LexDiagnosticCode::MalformedDecimalUInt64, 0_i64},
+      {"18_446_744_073_709_551_616_u64", AdamasV2::LexDiagnosticCode::MalformedDecimalUInt64, 0_i64},
+    }.each do |source, code, range_start|
+      revision = AdamasV2::SourceRevision.capture(
+        AdamasV2::SourceUnitKey.new("forged-u64-lex-error", "mem://source-span/forged-u64", "root"),
+        source.to_slice
+      )
+      arena = AdamasV2::ArenaId.create(revision, "forged-lexer")
+      span = AdamasV2::SourceSpan.new(revision, 0_i64, source.bytesize.to_i64)
+      range = AdamasV2::RawByteRange.new(revision, range_start, source.bytesize.to_i64)
+      item = AdamasV2::LexError.new(
+        AdamasV2::LexItemId.new(AdamasV2::NodeRef.new(arena, 0_i64)),
+        span,
+        AdamasV2::LexDiagnostic.new(code, "forged", range)
+      )
+      expect_raises(ArgumentError) do
+        AdamasV2::LexedRevision.new(
+          revision,
+          AdamasV2::LexStatus::LexicalError,
+          arena,
+          [item] of AdamasV2::LexItem,
+          [AdamasV2::RawByteRange.new(revision, 0_i64, source.bytesize.to_i64)],
+          AdamasV2::SourceSpan.new(revision, source.bytesize.to_i64, source.bytesize.to_i64)
+        )
+      end
+    end
+  end
+
   it "scans class-variable identifiers with the general identifier byte rules" do
     source = "@@name @@_hidden @@Lock @@名7 @field"
     revision, lexed = source_span_lex(source)

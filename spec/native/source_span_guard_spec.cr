@@ -56,6 +56,48 @@ describe "SourceSpan lowering and native guard" do
     FileUtils.rm_rf(output) if output
   end
 
+  it "keeps decimal UInt64 values unsupported in scalar lowering and native compilation" do
+    {
+      {"0_u64\n", 0_u64},
+      {"1_u64\n", 1_u64},
+      {"18_446_744_073_709_551_615_u64\n", 18_446_744_073_709_551_615_u64},
+    }.each_with_index do |(source, expected), index|
+      revision, tree = source_span_guard_parse(source, "u64-native-#{index}")
+      literal = tree.resolve(tree.root)
+      literal.integer_literal.not_nil!.kind.should eq(AdamasV2::IntegerLiteralKind::DecimalUInt64)
+      literal.integer_literal.not_nil!.value.should eq(expected)
+
+      lowering = AdamasV2::ScalarProgramLowerer.new(revision, tree).lower
+      lowering.success?.should be_false
+      lowering.program.should be_nil
+      lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+
+      output = source_span_guard_output("u64-native-#{index}")
+      FileUtils.rm_rf(output)
+      result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+        revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+      )
+      result.success?.should be_false
+      result.executable_path.should be_nil
+      result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      File.exists?(output).should be_false
+      Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+    ensure
+      FileUtils.rm_rf(output) if output
+    end
+  end
+
+  it "keeps tree-extracted decimal UInt64 roots outside ScalarLowerer" do
+    revision, tree = source_span_guard_parse("0_u64 + 1_u64 + 18_446_744_073_709_551_615_u64\n", "u64-extracted")
+    literals = tree.nodes.select(&.kind.number_literal?)
+    literals.map { |node| node.integer_literal.not_nil!.value }.should eq([0_u64, 1_u64, 18_446_744_073_709_551_615_u64])
+    literals.each do |literal|
+      result = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [literal.ref], literal.span)
+      result.tree.should be_nil
+      result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    end
+  end
+
   it "continues to lower decimal Int32 through the normal parser and program path" do
     revision, tree = source_span_guard_parse("42\n", "decimal-int32")
     literal = tree.nodes.find { |node| node.kind.number_literal? }.not_nil!
