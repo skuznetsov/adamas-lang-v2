@@ -1,0 +1,188 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "method-signature-no-parentheses",
+  "title": "Receiver-free no-parentheses typed MethodSignature span correction",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The admitted receiver-free method form `def issue : Int32` matches the exact ordered five-node Crystal 1.21.1 Normal AST projection. The focused spec checks the candidate no-parentheses MethodSignature/Path spans and preserves the existing candidate source-layout contract for an explicit empty `()` typed-signature neighbor.",
+    "scope": "Only the 44-byte class/method/body fixture and its exact ordered five-node Crystal 1.21.1 Normal AST comparison. The focused candidate spec separately checks the no-parentheses MethodSignature/Path spans and explicit-empty-parentheses preservation; the empty-parentheses neighbor is not a separate pin-comparator fixture. Also in scope are the existing SourceSpan comparator, preserved receiver and parser profiles, and recorded full pinned spec. This is a parser/source-span correction.",
+    "source_state": "Implementation is based on clean receiver-method commit 952178dec59daa30ccd04f267e1046f21d1ef003. The final parser, focused spec, and fixture are identified by exact hashes in boundaries; root independently replayed the frozen implementation. Publication remains uncommitted in this worktree.",
+    "not_claimed": [
+      "Method execution, overload or type resolution, native lowering, or runtime behavior.",
+      "General method grammar, parameterized/no-result method expansion, full source_revision.cr parsing, complete Crystal or stdlib compatibility, LSP readiness, S0-to-S3 bootstrap, or performance improvement."
+    ]
+  },
+  "boundaries": {
+    "changed_paths": [
+      "src/adamas_v2/frontend/method_parser.cr",
+      "spec/frontend/source_span_parser_spec.cr",
+      "spec/frontend/fixtures/parser_source_span_method_signature/no_parens_int32.json",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      ".landmark/evidence/method-signature-no-parentheses.json"
+    ],
+    "implementation_paths": [
+      "src/adamas_v2/frontend/method_parser.cr",
+      "spec/frontend/source_span_parser_spec.cr",
+      "spec/frontend/fixtures/parser_source_span_method_signature/no_parens_int32.json"
+    ],
+    "publication_document_paths": [
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md"
+    ],
+    "path_sha256_except_packet": {
+      "src/adamas_v2/frontend/method_parser.cr": "d8a860f122457b0129149e8d1cebe0bd5585c9bba832e340d335176bbf7b42a4",
+      "spec/frontend/source_span_parser_spec.cr": "33b047d555fca9648c52a0737bc14127a6cff45865aacfec3ab631b026fd8285",
+      "spec/frontend/fixtures/parser_source_span_method_signature/no_parens_int32.json": "93b013948790b2d8d3c587d93fb0f375ba9ed8030ee2c35dc99de796d1e5cc07",
+      "LANDMARKS.md": "85456d59063e54f1915e63310b0dceb9bb222bcd4f635c3a6306217dac730652",
+      "docs/FRONTIER_SDD.md": "48ae3564d3733118b7d1608a2919a9bdb82bcb419e004d19b9b7b9c0ba5f73ca"
+    },
+    "ownership": "This publication adds one scoped evidence packet and updates only the current frontier summaries. The receiver-method evidence packet and receiver SDD/plan remain historical records of their earlier base and were not rewritten.",
+    "unsupported_or_guard_only": [
+      "Method semantics and execution remain unsupported by this packet.",
+      "The full 2,628-byte source_revision.cr target still has a separate whole-file Unsupported diagnostic; no prefix acceptance is inferred.",
+      "The correction does not admit new parameter, receiver, result-type, body, or native-lowering productions."
+    ]
+  },
+  "inputs": {
+    "pin": {
+      "project": "crystal-lang/crystal",
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+      "parse_mode": "Normal"
+    },
+    "no_parentheses_fixture": {
+      "path": "spec/frontend/fixtures/parser_source_span_method_signature/no_parens_int32.json",
+      "fixture_sha256": "93b013948790b2d8d3c587d93fb0f375ba9ed8030ee2c35dc99de796d1e5cc07",
+      "source": "class A\n  def issue : Int32\n    1\n  end\nend\n",
+      "source_bytes": 44,
+      "source_sha256": "874a7de2c1e7ea1a79a33b94bed7fcaf2b575776fde83b29aa1acd4217e77edd",
+      "pin_nodes": 5,
+      "pin_projection_sha256": "3b930ebcdf757a3a2f8c4a655d9ca3be1c87992672e4ce4a921f62c8931d9961",
+      "candidate_half_open_spans": {
+        "method_signature": [
+          20,
+          27
+        ],
+        "result_path": [
+          22,
+          27
+        ]
+      },
+      "pin_location_rule": "The full ordered AST fields, child edges, and pin point locations are compared after filename-only normalization to <source>; the expected candidate signature/path spans above are half-open source ranges."
+    },
+    "explicit_empty_parentheses_control": {
+      "source": "class A\n  def issue() : Int32\n    1\n  end\nend\n",
+      "source_bytes": 46,
+      "source_sha256": "65d8cb8c8d4c7c86ddff5b61e8867cf018b26ea90a52c82a0ef991b357f53303",
+      "expected_method_signature_span": [
+        19,
+        29
+      ],
+      "expected_result_path_span": [
+        24,
+        29
+      ],
+      "expected_parameter_count": 0,
+      "evidence_role": "Candidate preservation control only: the focused spec asserts the existing MethodSignature span [19,29), Path span [24,29), and zero parameters. No separate pin-comparator result is claimed for this source."
+    }
+  },
+  "lineage": {
+    "base_commit": "952178dec59daa30ccd04f267e1046f21d1ef003",
+    "pre_edit_red": {
+      "record": "/private/tmp/adamas-v2-source-unit-root/root-no-parens-entry-ordered-ast-result.json",
+      "record_sha256": "0f853d6924489460600f6a6c30c6282298f40bc2c7b73958e593e9163bffe929",
+      "actual_exit_code": 1,
+      "log": "/private/tmp/adamas-v2-source-unit-root/root-no-parens-entry-ordered-ast.log",
+      "log_sha256": "b995f7c2d2f910d44167579a2253f00da7879a8c17786b8a1353db7e7a4b8164",
+      "observation": "The comparator compiled and ran the serializer, then the existing MethodSignature source-layout validator raised ArgumentError. This was a behavioral RED, not a harness failure."
+    },
+    "causal_snapshots": {
+      "frozen_inputs_path": "/private/tmp/adamas-v2-no-parens-method-debug/FROZEN_INPUTS.json",
+      "frozen_inputs_sha256": "854c27de76431a808936c149b37868c5b59e87ebe8721687f7d2b6c866fcee66",
+      "causal_results_path": "/private/tmp/adamas-v2-no-parens-method-debug/CAUSAL_RESULTS.json",
+      "causal_results_sha256": "c5dad18ec904c426bfaef02e6bb13cfd476ece7b43f3cfedec6519e2ac7fbcba",
+      "observation": "Before and alias-restored ablation snapshots raise on the no-parentheses source; the isolated parameters.dup snapshot becomes Complete and matches the pin. The three source snapshots differ only at signature_children assignment."
+    },
+    "superseded_dup_only_counterexample": "A later assertion of the empty-parentheses neighbor exposed that parameters.dup alone made an explicit () typed signature enter the no-parentheses colon span branch. The final parser records has_parentheses per invocation; the focused test locks both exact signatures. The dup-only draft is not a passing claim.",
+    "preserved_historical_attempt": "An earlier 120-second attempt at a prior source state is retained as unexplained and is excluded from passing evidence; no cause is inferred.",
+    "final_implementation_freeze": {
+      "manifest_path": "/private/tmp/adamas-v2-no-parens-method-debug/IMPLEMENTATION_INPUTS_FINAL2.json",
+      "manifest_sha256": "4cfcc0cf09a057afdb71ed521845791f94a851bd58253b28ac7abc9cbb9be51f",
+      "owner_check_index_path": "/private/tmp/adamas-v2-no-parens-method-debug/OWNED_CHECKS_INDEX.json",
+      "owner_check_index_sha256": "a207403a1ef8503a1f8faf2cd4a1b59ed79885f42fdbca86b977dafdb31f5c8c"
+    }
+  },
+  "verification": {
+    "root_independent_new_fixture_comparator": {
+      "result_record": "/private/tmp/adamas-v2-source-unit-root/root-no-parens-final-ordered-ast-result.json",
+      "result_sha256": "56b798f7b8731aac480c44c9c6e2f88484c9468ad49298bf5333a2182d8d4e09",
+      "actual_exit_code": 0,
+      "log": "/private/tmp/adamas-v2-source-unit-root/root-no-parens-final-ordered-ast.log",
+      "log_sha256": "0ff691ef57eedbf94d24220f71bad7a2653d9bd80c3a4f896fbdf72556f49c05",
+      "observed": "Exact pin comparison passed: five pin nodes and ten candidate references."
+    },
+    "root_independent_focused_spec": {
+      "result_record": "/private/tmp/adamas-v2-source-unit-root/root-no-parens-final-focused-spec-result.json",
+      "result_sha256": "a8f755051ade70f92603218db3f4487209781153877e221d92210e8188133e19",
+      "actual_exit_code": 0,
+      "log": "/private/tmp/adamas-v2-source-unit-root/root-no-parens-final-focused-spec.log",
+      "log_sha256": "9b2a71f78f1db0a5c510b8d2ff21eeb5f99fb96776b294984405e6692877e602",
+      "observed": "16 examples, zero failures, errors, or pending; the no-parentheses fixture is covered by the pin comparator, while explicit-empty-parentheses spans are checked as candidate preservation assertions."
+    },
+    "owner_full_spec": {
+      "result_record": "/private/tmp/adamas-v2-no-parens-method-debug/owned-results/full-pinned-spec-result.json",
+      "result_sha256": "bec12767dd928352259e36532ae7c08d6bde3d2abfc096292a4906f6fa32a538",
+      "actual_exit_code": 0,
+      "log": "/private/tmp/adamas-v2-no-parens-method-debug/owned-results/full-pinned-spec.log",
+      "log_sha256": "a4951b0e36db8207a4d672b13c00f8b198464163196e076d13f72ec52044a6ba",
+      "observed": "196 examples, zero failures, errors, or pending. Root independently checked the owner record and log hashes."
+    },
+    "preservation_and_hygiene": {
+      "owner_index_sha256": "a207403a1ef8503a1f8faf2cd4a1b59ed79885f42fdbca86b977dafdb31f5c8c",
+      "observed": "Six bounded SourceSpan comparator checks passed: existing whole SourceSpan control, four receiver fixtures, and this fixture. Formatter and diff checks passed. Root independently rechecked ten owner result/log/meta pairs; no specs were rerun for this publication."
+    },
+    "verdict": "ROBUST within the exact MethodSignature/Path span correction and the recorded preservation scope.",
+    "root_fresh_full_source_revision": {
+      "result_record": "/private/tmp/adamas-v2-source-unit-root/root-no-parens-final-source-revision-result.json",
+      "result_sha256": "11a107308597d98d4547d3c43bf0c33b5bd1aa0f7ed7755a5f65a0b86a99f5b1",
+      "actual_exit_code": 0,
+      "elapsed_seconds": 2.7,
+      "timeout_seconds": 120,
+      "capture_cap_bytes": 1048576,
+      "log": "/private/tmp/adamas-v2-source-unit-root/root-no-parens-final-source-revision.log",
+      "log_sha256": "9b6834f8272a808deabae7e1bd60d1d708f820f3cc2d94934310991706837286",
+      "input_source": "src/adamas_v2/frontend/source_revision.cr",
+      "input_source_bytes": 2628,
+      "input_source_sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+      "implementation_closure_manifest": "/private/tmp/adamas-v2-no-parens-method-debug/IMPLEMENTATION_INPUTS_FINAL2.json",
+      "implementation_closure_manifest_sha256": "4cfcc0cf09a057afdb71ed521845791f94a851bd58253b28ac7abc9cbb9be51f",
+      "observed": "Fresh parser-only replay on the unchanged FINAL2 implementation inputs returned Unsupported/UnsupportedSyntax [502,503), no tree/root, prefix_acceptance_inferred=false. This is a whole-file parse diagnostic, not evidence of prefix acceptance."
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "strongest_counterexample": "Copying parameters with .dup fixed the no-parentheses case, but could misclassify an explicit empty () signature because the old heuristic inferred parentheses from a nonempty parameter array.",
+    "response": "Track whether the opening parenthesis was actually consumed and preserve the existing validator. The comparator checks the pin-derived no-parentheses AST and candidate span projection; the focused test separately preserves explicit-empty-parentheses source-layout spans. The root replay passed the comparator and focused test.",
+    "failed_or_superseded_attempts": [
+      "The pre-edit comparator RED is preserved above and is not counted as a passing check.",
+      "The dup-only draft is superseded after the explicit-empty-parentheses span counterexample; only the final FINAL2 bytes and records support the VERIFIED claim.",
+      "An earlier bounded timeout has no established cause and contributes no positive evidence."
+    ]
+  },
+  "residual_risk_and_decay": {
+    "residual": "A fresh parser-only replay on the frozen FINAL2 implementation inputs returned Unsupported/UnsupportedSyntax [502,503), no tree/root, prefix_acceptance_inferred=false for the unchanged 2,628-byte source_revision.cr (recorded above). The target remains 218 normalized pin nodes. No method semantics, native lowering, full language/stdlib support, LSP readiness, or S0-to-S3 completion follows.",
+    "decay_triggers": [
+      "Changes to method_parser.cr, MethodSignature validation/layout, fixture/projection schema, pinned Crystal source/binary, source-span comparator, or focused/full specs.",
+      "Changes to the full source target or a new broader method grammar admission."
+    ],
+    "refresh_operation": "Re-run the exact fixture comparator, focused SourceSpan spec, and affected preserved profiles against the refreshed source/pin hashes; recheck any full-file claim independently.",
+    "failure_policy": "If exact pin projection or the empty-parentheses control diverges, withdraw the scoped syntax claim and keep method support bounded to the last verified bytes."
+  },
+  "packet_validation": {
+    "method": "JSON parsing, six-path enumeration, and source/document SHA-256 reconciliation.",
+    "scope_limit": "This packet indexes the cited records; the packet and its metadata do not substitute for parser/spec outcomes or prove broader capability."
+  }
+}

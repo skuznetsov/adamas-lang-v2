@@ -45,10 +45,12 @@ module AdamasV2
       names = Set(String).new
       signature_start = name.span.end_byte
       signature_end = name.span.end_byte
+      has_parentheses = false
       @session.skip_horizontal_and_comments
       if opening = @session.current_token
         if opening.kind.left_paren?
           @session.unsupported(opening.span, "receiver-qualified method parameters are outside the SourceSpan slice") if receiver_ref
+          has_parentheses = true
           signature_start = opening.span.start_byte
           closing, parameters = parse_parameters(opening, names)
           signature_end = closing.span.end_byte
@@ -56,7 +58,7 @@ module AdamasV2
         end
       end
 
-      signature_children = parameters
+      signature_children = parameters.dup
       if colon = @session.current_token
         if colon.kind.colon?
           @session.consume_item
@@ -68,7 +70,7 @@ module AdamasV2
                         end
           signature_children << return_type
           signature_end = @session.span_for(return_type).end_byte
-          if receiver_ref || (parameters.empty? && signature_start == name.span.end_byte)
+          if receiver_ref || (parameters.empty? && !has_parentheses)
             signature_start = colon.span.start_byte
           end
         end

@@ -198,6 +198,51 @@ describe "SourceSpan whole-unit syntax contract" do
     tree.nodes.count(&.kind.method_signature?).should eq(1)
   end
 
+  it "accepts no-parentheses method result paths with exact signature spans" do
+    fixture = JSON.parse(File.read("spec/frontend/fixtures/parser_source_span_method_signature/no_parens_int32.json"))
+    source = fixture["source"].as_s
+    source.bytesize.should eq(44)
+    Digest::SHA256.hexdigest(source).should eq(fixture["source_sha256"].as_s)
+
+    result = parse_source_span_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method.name.should eq("issue")
+    method.children.size.should eq(2)
+
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.span.start_byte.should eq(20_i64)
+    signature.span.end_byte.should eq(27_i64)
+    signature.children.size.should eq(1)
+    result_type = tree.resolve(signature.children.first)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    result_type.span.start_byte.should eq(22_i64)
+    result_type.span.end_byte.should eq(27_i64)
+    String.new(result.revision.bytes[result_type.span.start_byte.to_i...result_type.span.end_byte.to_i]).should eq("Int32")
+
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    tree.resolve(method_body.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+
+    parenthesized = parse_source_span_probe("class A\n  def issue() : Int32\n    1\n  end\nend\n")
+    parenthesized.status.should eq(AdamasV2::ParseStatus::Complete)
+    parenthesized_tree = parenthesized.tree.not_nil!
+    parenthesized_method = parenthesized_tree.nodes.find(&.kind.method_def?).not_nil!
+    parenthesized_signature = parenthesized_tree.resolve(parenthesized_method.children.first)
+    parenthesized_signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    parenthesized_signature.span.start_byte.should eq(19_i64)
+    parenthesized_signature.span.end_byte.should eq(29_i64)
+    parenthesized_signature.children.size.should eq(1)
+    parenthesized_result = parenthesized_tree.resolve(parenthesized_signature.children.first)
+    parenthesized_result.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    parenthesized_result.span.start_byte.should eq(24_i64)
+    parenthesized_result.span.end_byte.should eq(29_i64)
+    String.new(parenthesized.revision.bytes[parenthesized_result.span.start_byte.to_i...parenthesized_result.span.end_byte.to_i]).should eq("Int32")
+    parenthesized_tree.nodes.count(&.kind.method_parameter?).should eq(0)
+  end
+
   it "validates semicolon separators in populated and empty nominal methods" do
     source = "class Probe\n  def value; 1; end\n  def empty; end\nend\n"
     result = parse_source_span_probe(source)
