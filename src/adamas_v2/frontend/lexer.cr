@@ -607,6 +607,19 @@ module AdamasV2
 
     private def scan_operator_run : Nil
       start = @position
+      if class_variable_compound_assignment_at?(start)
+        spelling, kind = if matches_ascii?(start, "+=")
+                           {"+=", LexTokenKind::PlusAssign}
+                         elsif matches_ascii?(start, "-=")
+                           {"-=", LexTokenKind::MinusAssign}
+                         else
+                           {"*=", LexTokenKind::StarAssign}
+                         end
+        @position += spelling.bytesize
+        add_token(kind, spelling, start, @position)
+        return
+      end
+
       if unsupported_operator_at?(start)
         scan_unsupported(LexUnsupportedKind::Syntax)
         return
@@ -639,6 +652,21 @@ module AdamasV2
 
       @position += spelling.bytesize
       add_token(kind, spelling, start, @position)
+    end
+
+    private def class_variable_compound_assignment_at?(position : Int32) : Bool
+      return false unless matches_ascii?(position, "+=") || matches_ascii?(position, "-=") || matches_ascii?(position, "*=")
+
+      @items.reverse_each do |item|
+        if trivia = item.as?(LexTrivia)
+          return false if trivia.kind.newline?
+          next if trivia.kind.horizontal_space? || trivia.kind.comment?
+          return false
+        end
+        token = item.as?(LexToken)
+        return token ? token.kind.class_variable? : false
+      end
+      false
     end
 
     private def unsupported_operator_at?(position : Int32) : Bool

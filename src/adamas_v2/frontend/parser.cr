@@ -126,7 +126,10 @@ module AdamasV2
     def initialize(@session : ParseSession)
       @expressions = ExpressionParser.new(@session)
       @control_flow = ControlFlowParser.new(@session)
-      @nominal_parser = NominalDeclarationParser.new(@session)
+      @nominal_parser = NominalDeclarationParser.new(
+        @session,
+        ->(context : StatementContext) { parse_statement(context, false) }
+      )
     end
 
     def parse : SyntaxTree
@@ -178,7 +181,7 @@ module AdamasV2
       end
     end
 
-    private def parse_statement(context : StatementContext) : NodeRef
+    private def parse_statement(context : StatementContext, allow_class_variable_op_assignment : Bool = true) : NodeRef
       skip_horizontal_and_comments
       item = current_item
       unless token = item.as?(LexToken)
@@ -197,7 +200,7 @@ module AdamasV2
       end
 
       if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless", "return")
-        return @control_flow.parse_statement(token, context, expression_continuation, statement_continuation)
+        return @control_flow.parse_statement(token, context, expression_continuation, control_body_statement_continuation)
       end
 
       if token.kind.keyword? && token.value == "def"
@@ -223,9 +226,9 @@ module AdamasV2
       end
 
       if assignment_ahead?(token)
-        parse_assignment(token, context)
+        parse_assignment(token, context, allow_class_variable_op_assignment)
       else
-        parse_expression(context)
+        parse_expression(context, allow_class_variable_op_assignment)
       end
     end
 
@@ -254,7 +257,7 @@ module AdamasV2
       following_item.is_a?(LexToken) && following_item.kind.assign?
     end
 
-    private def parse_assignment(target : LexToken, context : StatementContext) : NodeRef
+    private def parse_assignment(target : LexToken, context : StatementContext, allow_class_variable_op_assignment : Bool) : NodeRef
       assign = @session.peek_after_ignored(1).as?(LexToken) || reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
       unless assign.kind.assign?
         reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
@@ -287,7 +290,7 @@ module AdamasV2
         reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
       end
 
-      value = parse_expression(context)
+      value = parse_expression(context, allow_class_variable_op_assignment)
       @session.bind(target.value)
       target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
       value_span = @session.span_for(value)
@@ -295,9 +298,10 @@ module AdamasV2
       @session.append(SyntaxNodeKind::Assign, span, children: [target_ref, value])
     end
 
-    private def parse_expression(context : StatementContext) : NodeRef
+    private def parse_expression(context : StatementContext, allow_class_variable_op_assignment : Bool = true) : NodeRef
       if context.method_body?
-        return @control_flow.parse_expression(context, method_statement_expression_continuation)
+        statement_expression = allow_class_variable_op_assignment ? method_statement_expression_continuation : expression_continuation
+        return @control_flow.parse_expression(context, statement_expression, expression_continuation)
       end
       parse_relational(context)
     end
@@ -312,6 +316,10 @@ module AdamasV2
 
     private def statement_continuation : StatementContinuation
       ->(context : StatementContext) { parse_statement(context) }
+    end
+
+    private def control_body_statement_continuation : StatementContinuation
+      ->(context : StatementContext) { parse_statement(context, false) }
     end
 
     private def parse_equality(context : StatementContext) : NodeRef
@@ -468,6 +476,11 @@ module AdamasV2
         @session.append(SyntaxNodeKind::StringLiteral, token.span, value: token.value)
       when .class_variable?
         name = @expressions.validated_class_variable_name(token)
+        if operator = @session.peek_after_ignored(1).as?(LexToken)
+          if operator.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign)
+            unsupported(operator.span, "ClassVariable OpAssign is outside an admitted nominal or method statement")
+          end
+        end
         consume_item
         @session.append(SyntaxNodeKind::ClassVariable, token.span, name: name)
       when .identifier?

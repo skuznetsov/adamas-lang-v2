@@ -50,4 +50,8 @@ describe AdamasV2::NativeSliceCompiler do
   it "fails closed on a nominal ClassVariable initializer without publishing artifacts" do
     assert_nominal_guard("class A\n  @@value = 1\nend\n", "class-variable-initializer")
   end
+
+  it "fails closed on a nominal ClassVariable compound assignment without publishing artifacts" do
+    assert_nominal_guard("class A\n  @@value += 1_u64\nend\n", "class-variable-opassign")
+  end
 end

@@ -274,10 +274,10 @@ class SourceSpanProjector:
             elif authored_kind == "Expressions":
                 self._claim_ref(authored)
                 nested = self._children(authored)
-                expressions.extend(lambda child=child: self.emit(child, context="expression") for child in nested)
+                expressions.extend(lambda child=child: self.emit(child, context="method-statement") for child in nested)
                 authored_count = len(nested)
             else:
-                expressions.append(lambda: self.emit(authored, context="expression"))
+                expressions.append(lambda: self.emit(authored, context="method-statement"))
                 authored_count = 1
         if authored_count == 0:
             if not expressions:
@@ -454,6 +454,24 @@ class SourceSpanProjector:
             children=edges,
         )
 
+    def _has_direct_class_variable_op_assignment(self, body: dict[str, Any]) -> bool:
+        body_children = self._children(body)
+        if not body_children:
+            return False
+        authored = body_children[0]
+        statements = self._children(authored) if self._child_kind(authored) == "Expressions" else [authored]
+        for statement in statements:
+            kind = self._child_kind(statement)
+            children = self._children(statement)
+            if kind == "OpAssign" and children and self._child_kind(children[0]) == "ClassVariable":
+                return True
+            if (kind == "Assign" and len(children) == 2 and self._child_kind(children[0]) == "Var" and
+                    self._child_kind(children[1]) == "OpAssign"):
+                value_children = self._children(children[1])
+                if value_children and self._child_kind(value_children[0]) == "ClassVariable":
+                    return True
+        return False
+
     def emit(self, raw: dict[str, Any], *, context: str = "expression") -> Projected:
         if not isinstance(raw, dict):
             raise ProjectionError("candidate node must be an object")
@@ -467,7 +485,10 @@ class SourceSpanProjector:
                 raise ProjectionError("Nop cannot own children")
             return self._nop()
         if kind == "Expressions":
-            return self._expressions([lambda child=child: self.emit(child, context=context) for child in children])
+            # Only _body_node may collapse the existing method-body wrapper
+            # into statement entries. Any other Expressions node is an
+            # expression context and cannot carry statement-only permission.
+            return self._expressions([lambda child=child: self.emit(child, context="expression") for child in children])
         if kind == "ExpressionsParen":
             return self._expressions_paren(raw)
         if kind == "ModuleDef":
@@ -532,6 +553,8 @@ class SourceSpanProjector:
             wrapped_method_children = self._children(children[0])
             if wrapped_method_children and self._child_kind(wrapped_method_children[0]) == "MethodSelfReceiver":
                 raise ProjectionError("visibility-wrapped receiver MethodDef is outside this exact SourceSpan grammar")
+            if wrapped_method_children and self._has_direct_class_variable_op_assignment(wrapped_method_children[-1]):
+                raise ProjectionError("visibility-wrapped ClassVariable OpAssign is outside the admitted method-owner corridor")
             visibility = raw.get("visibility")
             if visibility not in {"Private", "Protected"}:
                 raise ProjectionError("unsupported nominal visibility value")
@@ -593,16 +616,60 @@ class SourceSpanProjector:
             return self._make("Crystal::InstanceVar", span, {"name": name})
         if kind == "ClassVariable":
             name = raw.get("name")
-            if children or not isinstance(name, str) or not name.startswith("@@") or len(name) <= 2:
-                raise ProjectionError("ClassVariable requires an @@name and no children")
+            spelling = self.source[span[0] : span[1]].decode("utf-8")
+            if (children or not isinstance(name, str) or not name.startswith("@@") or len(name) <= 2 or
+                    spelling != name or raw.get("value") is not None or raw.get("integer_literal") is not None or
+                    raw.get("call_form") is not None or raw.get("name_span") is not None or raw.get("end_span") is not None or
+                    raw.get("path_is_absolute") or raw.get("is_struct") or raw.get("is_abstract") or raw.get("visibility") is not None):
+                raise ProjectionError("ClassVariable requires one exact source-owned @@name spelling, no children, and no payload/metadata")
             return self._make("Crystal::ClassVar", span, {"name": name})
         if kind == "Assign":
             if len(children) != 2:
                 raise ProjectionError("Assign requires target and value")
             if self._child_kind(children[0]) == "ClassVariable" and context != "nominal":
                 raise ProjectionError("ClassVariable Assign is only admitted as a direct nominal-body member")
+            value_context = (
+                "method-local-assign-value"
+                if context == "method-statement" and self._child_kind(children[1]) == "OpAssign"
+                else "expression"
+            )
+            if value_context == "method-local-assign-value" and self._child_kind(children[0]) != "Var":
+                raise ProjectionError("method-local OpAssign value requires an ordinary Var assignment target")
             return self._make(
                 "Crystal::Assign", span, {"has_doc": False},
+                children=[
+                    ("target", lambda: self.emit(children[0], context="expression")),
+                    ("value", lambda: self.emit(children[1], context=value_context)),
+                ],
+            )
+        if kind == "OpAssign":
+            if len(children) != 2 or self._child_kind(children[0]) != "ClassVariable":
+                raise ProjectionError("OpAssign requires exactly one ClassVariable target and one value")
+            if context not in {"nominal", "method-statement", "method-local-assign-value"}:
+                raise ProjectionError("ClassVariable OpAssign is outside an admitted direct statement slot")
+            if (raw.get("value") is not None or raw.get("integer_literal") is not None or
+                    raw.get("call_form") is not None or raw.get("path_is_absolute") or raw.get("is_struct") or
+                    raw.get("is_abstract") or raw.get("visibility") is not None or raw.get("end_span") is not None):
+                raise ProjectionError("ClassVariable OpAssign carries unrelated payload or metadata")
+            operator = raw.get("name")
+            if operator not in {"+", "-", "*"}:
+                raise ProjectionError("ClassVariable OpAssign has an unsupported operator")
+            name_span = self._span(raw, "name_span")
+            target_span = self._span(children[0])
+            value_span = self._span(children[1])
+            if self._child_kind(children[1]) == "Nop" or value_span[0] >= value_span[1]:
+                raise ProjectionError("ClassVariable OpAssign requires a nonempty value")
+            if span != (target_span[0], value_span[1]):
+                raise ProjectionError("ClassVariable OpAssign span must run from target start through value end")
+            if (name_span[0] < target_span[1] or name_span[1] > value_span[0] or
+                    self._skip_syntax_trivia(target_span[1], name_span[0]) != name_span[0] or
+                    self._skip_syntax_trivia(name_span[1], value_span[0]) != value_span[0]):
+                raise ProjectionError("ClassVariable OpAssign operator is outside its target/value gap")
+            if self.source[name_span[0] : name_span[1]] != (operator + "=").encode("ascii"):
+                raise ProjectionError("ClassVariable OpAssign operator anchor does not own its exact token")
+            return self._make(
+                "Crystal::OpAssign", span, {"op": operator},
+                name_span=name_span,
                 children=[
                     ("target", lambda: self.emit(children[0], context="expression")),
                     ("value", lambda: self.emit(children[1], context="expression")),

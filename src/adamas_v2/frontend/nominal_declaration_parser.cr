@@ -2,8 +2,9 @@ module AdamasV2
   private class NominalDeclarationParser
     @session : ParseSession
     @members : NominalMemberParser
+    @visibility_method_statements : StatementContinuation
 
-    def initialize(@session : ParseSession)
+    def initialize(@session : ParseSession, @visibility_method_statements : StatementContinuation)
       @members = NominalMemberParser.new(@session)
     end
 
@@ -44,7 +45,7 @@ module AdamasV2
         unless context.nominal_body?
           @session.unsupported(keyword.span, "visible method wrappers are supported only in nominal bodies")
         end
-        return @members.parse_visibility_modifier(keyword, statements)
+        return @members.parse_visibility_modifier(keyword, @visibility_method_statements)
       end
 
       visibility = keyword.value == "private" ? DeclarationVisibility::Private : DeclarationVisibility::Protected

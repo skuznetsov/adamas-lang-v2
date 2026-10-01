@@ -78,6 +78,18 @@ module AdamasV2
                valid_assignment_layout?(node.span, children.first.span, children.last.span)
           raise ArgumentError.new("Assign nodes require a source-owned variable target, value, and no payload")
         end
+      when .op_assign?
+        operator = node.name
+        operator_span = node.name_span
+        unless children.size == 2 && operator && operator.in?("+", "-", "*") && operator_span &&
+               node.value.nil? && node.integer_literal.nil? && node.call_form.nil? &&
+               !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
+               children.first.kind.class_variable? && children.first.integer_literal.nil? && children.first.children.empty? &&
+               !children.last.kind.nop? && children.last.span.start_byte < children.last.span.end_byte &&
+               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
+               valid_compound_assignment_layout?(node.span, children.first.span, operator_span, children.last.span, operator)
+          raise ArgumentError.new("OpAssign requires a ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata")
+        end
       when .if?
         validate_control_shape!(node, children, "if")
       when .while?
@@ -214,6 +226,16 @@ module AdamasV2
       return false unless equals && equals < value.start_byte && @revision.byte_at(equals) == '='.ord.to_u8
 
       @layout.skip_syntax_trivia(equals + 1, value.start_byte) == value.start_byte
+    end
+
+    private def valid_compound_assignment_layout?(span : SourceSpan, target : SourceSpan, operator_span : SourceSpan, value : SourceSpan, operator : String) : Bool
+      return false unless span.start_byte == target.start_byte && span.end_byte == value.end_byte
+      return false unless operator_span.start_byte >= target.end_byte && operator_span.end_byte <= value.start_byte
+      return false unless @layout.span_matches?(operator_span, operator + "=")
+
+      operator_start = @layout.skip_syntax_trivia(target.end_byte, operator_span.start_byte)
+      return false unless operator_start == operator_span.start_byte
+      @layout.skip_syntax_trivia(operator_span.end_byte, value.start_byte) == value.start_byte
     end
 
     private def valid_return_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool

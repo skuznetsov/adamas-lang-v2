@@ -36,6 +36,9 @@ NOMINAL_EXPECTATIONS = {
         "nested_then_qualified_reopening",
         "method_in_nominal_body",
         "instance_variable_type_declaration",
+        "class_variable_compound_assignment",
+        "class_variable_minus_compound_assignment",
+        "class_variable_star_compound_assignment",
     },
     "unsupported": {
         "public_enum",
@@ -47,7 +50,6 @@ NOMINAL_EXPECTATIONS = {
         "qualified_expression",
         "class_variable_type_declaration",
         "enum_member_assigned_value",
-        "class_variable_compound_assignment",
     },
     "rejected": {
         "missing_class_name",
@@ -143,7 +145,7 @@ def emit_nominal_body(json : JSON::Builder, node : Crystal::ASTNode, profile : S
             unless child.is_a?(Crystal::ModuleDef) || child.is_a?(Crystal::ClassDef) ||
                    child.is_a?(Crystal::EnumDef) || child.is_a?(Crystal::VisibilityModifier) ||
                    (profile == "nominal-declarations" &&
-                    (child.is_a?(Crystal::Def) || child.is_a?(Crystal::TypeDeclaration)))
+                    (child.is_a?(Crystal::Def) || child.is_a?(Crystal::TypeDeclaration) || child.is_a?(Crystal::OpAssign)))
               raise "pinned nominal body contains syntax outside the nominal adapter: #{child.class}"
             end
             emit_node(json, child, profile)
@@ -152,7 +154,7 @@ def emit_nominal_body(json : JSON::Builder, node : Crystal::ASTNode, profile : S
           unless node.is_a?(Crystal::ModuleDef) || node.is_a?(Crystal::ClassDef) ||
                  node.is_a?(Crystal::EnumDef) || node.is_a?(Crystal::VisibilityModifier) ||
                  (profile == "nominal-declarations" &&
-                  (node.is_a?(Crystal::Def) || node.is_a?(Crystal::TypeDeclaration)))
+                  (node.is_a?(Crystal::Def) || node.is_a?(Crystal::TypeDeclaration) || node.is_a?(Crystal::OpAssign)))
             raise "pinned nominal body contains syntax outside the nominal adapter: #{node.class}"
           end
           emit_node(json, node, profile)
@@ -267,6 +269,10 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       raise "oracle InstanceVar is outside the nominal adapter" unless nominal_profile
       json.field "kind", "InstanceVariable"
       json.field "name", node.name
+    when Crystal::ClassVar
+      raise "oracle ClassVar is outside the nominal adapter" unless nominal_profile
+      json.field "kind", "ClassVariable"
+      json.field "name", node.name
     when Crystal::ClassDef
       raise "oracle ClassDef is outside the nominal adapter" unless nominal_profile
       superclass = node.superclass
@@ -373,6 +379,19 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       end
     when Crystal::Assign
       json.field "kind", "Assign"
+      json.field "target" do
+        emit_node(json, node.target, profile)
+      end
+      json.field "value" do
+        emit_node(json, node.value, profile)
+      end
+    when Crystal::OpAssign
+      raise "oracle OpAssign is outside the nominal profile" unless nominal_profile
+      unless node.target.is_a?(Crystal::ClassVar) && node.op.in?("+", "-", "*")
+        raise "oracle OpAssign target/operator is outside the nominal adapter"
+      end
+      json.field "kind", "OpAssign"
+      json.field "op", node.op
       json.field "target" do
         emit_node(json, node.target, profile)
       end
@@ -659,7 +678,7 @@ def main() -> int:
             for expectation in NOMINAL_EXPECTATIONS
         }
         if actual_by_expectation != NOMINAL_EXPECTATIONS:
-            raise RuntimeError("nominal parser fixture IDs and oracle/unsupported/rejected partition must match the admitted 32-row corpus")
+            raise RuntimeError("nominal parser fixture IDs and oracle/unsupported/rejected partition must match the admitted 34-row corpus")
     expected_status = {
         "oracle": "Complete",
         "rejected": "Rejected",

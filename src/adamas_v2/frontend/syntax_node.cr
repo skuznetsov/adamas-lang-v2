@@ -7,6 +7,7 @@ module AdamasV2
     Var
     Call
     Assign
+    OpAssign
     ClassVariable
     BoolLiteral
     If

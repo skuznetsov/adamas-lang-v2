@@ -50,6 +50,38 @@ private def nominal_indexed(parse_result : AdamasV2::ParseResult)
 end
 
 describe "NominalIndexBuilder public behavioral contract" do
+  it "keeps ClassVariable expressions and compound writes outside declaration inventory" do
+    baseline = nominal_index_parse("class InventoryBoundaryProbe\nend\n", "mem://inventory-boundary-baseline")
+    with_expressions = nominal_index_parse(
+      "class InventoryBoundaryProbe\n  @@value = 1\n  @@value += 2\n  @@value\nend\n",
+      "mem://inventory-boundary-class-variables"
+    )
+    baseline.status.should eq(AdamasV2::ParseStatus::Complete)
+    with_expressions.status.should eq(AdamasV2::ParseStatus::Complete)
+
+    baseline_tree = baseline.tree.not_nil!
+    expression_tree = with_expressions.tree.not_nil!
+    expression_tree.nodes.count { |node| node.kind.class_variable? }.should eq(3)
+    expression_tree.nodes.count(&.kind.op_assign?).should eq(1)
+
+    baseline_index = nominal_indexed(baseline).index
+    expression_index = nominal_indexed(with_expressions).index
+    baseline_index.captured_nominal_inventory_complete?.should be_true
+    expression_index.captured_nominal_inventory_complete?.should be_true
+    baseline_index.events.size.should eq(1)
+    expression_index.events.size.should eq(1)
+    baseline_owner = baseline_tree.resolve(baseline_tree.root)
+    expression_owner = expression_tree.resolve(expression_tree.root)
+    baseline_owner.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    expression_owner.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    baseline_slot = baseline_index.slot_for_declaration(baseline_owner.ref).not_nil!
+    expression_slot = expression_index.slot_for_declaration(expression_owner.ref).not_nil!
+    baseline_slot.name.should eq("InventoryBoundaryProbe")
+    expression_slot.name.should eq(baseline_slot.name)
+    baseline_slot.kind.should eq(AdamasV2::NominalKind::Class)
+    expression_slot.kind.should eq(baseline_slot.kind)
+  end
+
   it "keeps receiver methods inside the explicit owner inventory without widening it" do
     parsed = nominal_index_parse(
       "class ReceiverMethodInventoryProbe\n  def self.issue : self\n  end\nend\n",

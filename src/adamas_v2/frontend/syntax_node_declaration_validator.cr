@@ -83,12 +83,12 @@ module AdamasV2
       assignments = input.nominal_body_assignments
       assignment_index = 0
       children.each do |child|
-        if child.kind.assign?
+        if child.kind.assign? || child.kind.op_assign?
           fact = assignments[assignment_index]?
           return false unless fact && fact.member.ref == child.ref && fact.target.try(&.kind.class_variable?)
           assignment_index += 1
         else
-          return false unless child.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::Call)
+          return false unless child.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable)
         end
       end
       assignment_index == assignments.size

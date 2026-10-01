@@ -160,4 +160,51 @@ describe "SourceSpan lexer boundaries" do
       lexed.reconstruct(revision).should eq(source.to_slice)
     end
   end
+
+  it "tokenizes only the three admitted ClassVariable compound operators with complete byte coverage" do
+    source = "@@x += 1\n@@y -= 2\n@@z *= 3"
+    revision, lexed = source_span_lex(source)
+
+    lexed.status.should eq(AdamasV2::LexStatus::Complete)
+    tokens = lexed.items.select(AdamasV2::LexToken)
+    tokens.map(&.kind).should eq([
+      AdamasV2::LexTokenKind::ClassVariable,
+      AdamasV2::LexTokenKind::PlusAssign,
+      AdamasV2::LexTokenKind::IntegerLiteral,
+      AdamasV2::LexTokenKind::ClassVariable,
+      AdamasV2::LexTokenKind::MinusAssign,
+      AdamasV2::LexTokenKind::IntegerLiteral,
+      AdamasV2::LexTokenKind::ClassVariable,
+      AdamasV2::LexTokenKind::StarAssign,
+      AdamasV2::LexTokenKind::IntegerLiteral,
+    ])
+    tokens.map(&.value).should eq(["@@x", "+=", "1", "@@y", "-=", "2", "@@z", "*=", "3"])
+
+    cursor = 0_i64
+    lexed.raw_ledger.each do |entry|
+      entry.start_byte.should eq(cursor)
+      entry.end_byte.should be >= entry.start_byte
+      cursor = entry.end_byte
+    end
+    cursor.should eq(revision.byte_size)
+    lexed.reconstruct(revision).should eq(source.to_slice)
+  end
+
+  it "keeps compound operators on non-ClassVariable targets opaque and lossless" do
+    ["value += 1", "@value -= 1", "1 *= 2"].each do |source|
+      revision, lexed = source_span_lex(source)
+      lexed.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax), source
+      lexed.items.any? do |item|
+        if token = item.as?(AdamasV2::LexToken)
+          token.kind == AdamasV2::LexTokenKind::PlusAssign ||
+            token.kind == AdamasV2::LexTokenKind::MinusAssign ||
+            token.kind == AdamasV2::LexTokenKind::StarAssign
+        else
+          false
+        end
+      end.should be_false
+      lexed.raw_ledger.last.end_byte.should eq(revision.byte_size)
+      lexed.reconstruct(revision).should eq(source.to_slice)
+    end
+  end
 end

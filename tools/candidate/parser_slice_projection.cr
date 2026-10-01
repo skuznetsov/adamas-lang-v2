@@ -111,6 +111,10 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
       raise "candidate InstanceVariable is outside the nominal profile" unless nominal_profile
       json.field "kind", "InstanceVariable"
       json.field "name", node.name.not_nil!
+    when .class_variable?
+      raise "candidate ClassVariable is outside the nominal profile" unless nominal_profile
+      json.field "kind", "ClassVariable"
+      json.field "name", node.name.not_nil!
     when .call?
       children = node.children
       json.field "kind", "Call"
@@ -146,6 +150,21 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
     when .assign?
       children = node.children
       json.field "kind", "Assign"
+      json.field "target" do
+        emit_node(json, tree, children[0], profile)
+      end
+      json.field "value" do
+        emit_node(json, tree, children[1], profile)
+      end
+    when .op_assign?
+      raise "candidate OpAssign is outside the nominal profile" unless nominal_profile
+      children = node.children
+      unless children.size == 2 && node.name.try(&.in?("+", "-", "*")) &&
+             tree.resolve(children[0]).kind.class_variable?
+        raise "candidate OpAssign has an unsupported target, operator, or child layout"
+      end
+      json.field "kind", "OpAssign"
+      json.field "op", node.name.not_nil!
       json.field "target" do
         emit_node(json, tree, children[0], profile)
       end

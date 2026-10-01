@@ -64,6 +64,397 @@ private def forged_assignment_tree(source : String, target_kind : AdamasV2::Synt
   AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
 end
 
+private def forged_empty_class_variable_op_assignment_tree : AdamasV2::SyntaxTree
+  source = "class A\n  @@x += \nend\n"
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-empty-class-variable-opassign", "mem://forged-empty-class-variable-opassign", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "syntax")
+  target_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+  nop_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+  op_assign_ref = AdamasV2::NodeRef.new(arena, 2_i64)
+  segment_ref = AdamasV2::NodeRef.new(arena, 3_i64)
+  path_ref = AdamasV2::NodeRef.new(arena, 4_i64)
+  body_ref = AdamasV2::NodeRef.new(arena, 5_i64)
+  owner_ref = AdamasV2::NodeRef.new(arena, 6_i64)
+
+  target = AdamasV2::SyntaxNode.new(
+    target_ref,
+    AdamasV2::SyntaxNodeKind::ClassVariable,
+    AdamasV2::SourceSpan.new(revision, 10_i64, 13_i64),
+    "@@x",
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  empty_value = AdamasV2::SyntaxNode.new(
+    nop_ref,
+    AdamasV2::SyntaxNodeKind::Nop,
+    AdamasV2::SourceSpan.new(revision, 17_i64, 17_i64),
+    nil,
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  op_assignment = AdamasV2::SyntaxNode.new(
+    op_assign_ref,
+    AdamasV2::SyntaxNodeKind::OpAssign,
+    AdamasV2::SourceSpan.new(revision, 10_i64, 17_i64),
+    "+",
+    nil,
+    [target_ref, nop_ref],
+    name_span: AdamasV2::SourceSpan.new(revision, 14_i64, 16_i64)
+  )
+  segment = AdamasV2::SyntaxNode.new(
+    segment_ref,
+    AdamasV2::SyntaxNodeKind::PathSegment,
+    AdamasV2::SourceSpan.new(revision, 6_i64, 7_i64),
+    "A",
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  path = AdamasV2::SyntaxNode.new(
+    path_ref,
+    AdamasV2::SyntaxNodeKind::Path,
+    segment.span,
+    nil,
+    nil,
+    [segment_ref]
+  )
+  body = AdamasV2::SyntaxNode.new(
+    body_ref,
+    AdamasV2::SyntaxNodeKind::NominalBody,
+    op_assignment.span,
+    nil,
+    nil,
+    [op_assign_ref]
+  )
+  owner = AdamasV2::SyntaxNode.new(
+    owner_ref,
+    AdamasV2::SyntaxNodeKind::ClassDef,
+    AdamasV2::SourceSpan.new(revision, 0_i64, 21_i64),
+    nil,
+    nil,
+    [path_ref, body_ref],
+    end_span: AdamasV2::SourceSpan.new(revision, 18_i64, 21_i64)
+  )
+  AdamasV2::SyntaxTree.new(revision, arena, owner_ref, [target, empty_value, op_assignment, segment, path, body, owner])
+end
+
+private class ForgedMethodOpAssignmentBuilder
+  getter revision : AdamasV2::SourceRevision
+
+  @revision : AdamasV2::SourceRevision
+  @arena : AdamasV2::ArenaId
+  @nodes : Array(AdamasV2::SyntaxNode)
+
+  def initialize(@source : String, label : String)
+    @revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("forged-method-opassign-#{label}", "mem://forged-method-opassign", "root"),
+      @source.to_slice
+    )
+    @arena = AdamasV2::ArenaId.create(@revision, "syntax")
+    @nodes = [] of AdamasV2::SyntaxNode
+  end
+
+  def span(text : String, occurrence : Int32 = 0) : AdamasV2::SourceSpan
+    cursor = 0
+    occurrence.times do
+      cursor = @source.index(text, cursor).not_nil! + text.bytesize
+    end
+    start_byte = @source.index(text, cursor).not_nil!.to_i64
+    AdamasV2::SourceSpan.new(@revision, start_byte, start_byte + text.bytesize.to_i64)
+  end
+
+  def point(byte_offset : Int64) : AdamasV2::SourceSpan
+    AdamasV2::SourceSpan.new(@revision, byte_offset, byte_offset)
+  end
+
+  def append(
+    kind : AdamasV2::SyntaxNodeKind,
+    node_span : AdamasV2::SourceSpan,
+    children : Array(AdamasV2::NodeRef) = [] of AdamasV2::NodeRef,
+    name : String? = nil,
+    value : String? = nil,
+    call_form : AdamasV2::CallForm? = nil,
+    name_span : AdamasV2::SourceSpan? = nil,
+    end_span : AdamasV2::SourceSpan? = nil,
+    visibility : AdamasV2::DeclarationVisibility? = nil,
+    integer_literal : AdamasV2::IntegerLiteralPayload? = nil,
+  ) : AdamasV2::NodeRef
+    ref = AdamasV2::NodeRef.new(@arena, @nodes.size.to_i64)
+    @nodes << AdamasV2::SyntaxNode.new(
+      ref,
+      kind,
+      node_span,
+      name,
+      value,
+      children,
+      call_form,
+      name_span,
+      visibility: visibility,
+      end_span: end_span,
+      integer_literal: integer_literal
+    )
+    ref
+  end
+
+  def node(ref : AdamasV2::NodeRef) : AdamasV2::SyntaxNode
+    @nodes[ref.index.to_i32]
+  end
+
+  def finish(root : AdamasV2::NodeRef) : AdamasV2::SyntaxTree
+    AdamasV2::SyntaxTree.new(@revision, @arena, root, @nodes)
+  end
+end
+
+private def forged_method_class_variable_op_assignment_tree(role : Symbol) : AdamasV2::SyntaxTree
+  statement = case role
+              when :call_argument         then "invoke(@@x += 1)"
+              when :call_receiver         then "@@x += 1.invoke"
+              when :binary_operand        then "@@x += 1 + 2"
+              when :return_value          then "return @@x += 1"
+              when :control_body          then "if true\n      @@x += 1\n    end"
+              when :extra_expressions     then "@@x += 1\n    2\n    3"
+              when :nested_assign         then "outer = inner = @@x += 1"
+              when :assign_target         then "@@x += 1 = 2"
+              when :missing_edge          then "@@x += "
+              when :reordered_edges       then "1 += @@x"
+              when :wrong_operator_anchor then "@@x += 1"
+              else                             raise "unknown forged role #{role}"
+              end
+  source = "class A\n  def f\n    #{statement}\n  end\nend\n"
+  builder = ForgedMethodOpAssignmentBuilder.new(source, role.to_s)
+  target_span = builder.span("@@x")
+  target = builder.append(AdamasV2::SyntaxNodeKind::ClassVariable, target_span, name: "@@x")
+  value_span = role == :missing_edge ? target_span : builder.span("1")
+  value = if role == :missing_edge
+            nil
+          else
+            builder.append(
+              AdamasV2::SyntaxNodeKind::NumberLiteral,
+              value_span,
+              value: "1",
+              integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
+            )
+          end
+  compound = case role
+             when :missing_edge
+               builder.append(
+                 AdamasV2::SyntaxNodeKind::OpAssign,
+                 AdamasV2::SourceSpan.new(builder.revision, target_span.start_byte, builder.span("+=").end_byte),
+                 [target],
+                 name: "+",
+                 name_span: builder.span("+=")
+               )
+             when :reordered_edges
+               builder.append(
+                 AdamasV2::SyntaxNodeKind::OpAssign,
+                 AdamasV2::SourceSpan.new(builder.revision, value_span.start_byte, target_span.end_byte),
+                 [value.not_nil!, target],
+                 name: "+",
+                 name_span: builder.span("+=")
+               )
+             else
+               operator_span = role == :wrong_operator_anchor ? target_span : builder.span("+=")
+               builder.append(
+                 AdamasV2::SyntaxNodeKind::OpAssign,
+                 AdamasV2::SourceSpan.new(builder.revision, target_span.start_byte, value_span.end_byte),
+                 [target, value.not_nil!],
+                 name: "+",
+                 name_span: operator_span
+               )
+             end
+
+  statement_root = case role
+                   when :call_argument
+                     name_span = builder.span("invoke")
+                     builder.append(
+                       AdamasV2::SyntaxNodeKind::Call,
+                       builder.span("invoke(@@x += 1)"),
+                       [compound],
+                       name: "invoke",
+                       call_form: AdamasV2::CallForm::ParenthesizedDirect,
+                       name_span: name_span
+                     )
+                   when :call_receiver
+                     name_span = builder.span("invoke")
+                     builder.append(
+                       AdamasV2::SyntaxNodeKind::Call,
+                       AdamasV2::SourceSpan.new(builder.revision, builder.node(compound).span.start_byte, name_span.end_byte),
+                       [compound],
+                       name: "invoke",
+                       call_form: AdamasV2::CallForm::Receiver,
+                       name_span: name_span
+                     )
+                   when :binary_operand
+                     right_span = builder.span("2")
+                     right = builder.append(
+                       AdamasV2::SyntaxNodeKind::NumberLiteral,
+                       right_span,
+                       value: "2",
+                       integer_literal: AdamasV2::IntegerLiteralPayload.new("2", 2_i64, AdamasV2::IntegerLiteralKind::Decimal)
+                     )
+                     builder.append(
+                       AdamasV2::SyntaxNodeKind::Call,
+                       AdamasV2::SourceSpan.new(builder.revision, builder.node(compound).span.start_byte, right_span.end_byte),
+                       [compound, right],
+                       name: "+",
+                       call_form: AdamasV2::CallForm::Operator,
+                       name_span: builder.span("+", 1)
+                     )
+                   when :return_value
+                     return_span = builder.span("return @@x += 1")
+                     builder.append(AdamasV2::SyntaxNodeKind::Return, return_span, [compound])
+                   when :control_body
+                     condition_span = builder.span("true")
+                     condition = builder.append(
+                       AdamasV2::SyntaxNodeKind::BoolLiteral,
+                       condition_span,
+                       value: "true"
+                     )
+                     ending = builder.span("end")
+                     absent_else = builder.append(AdamasV2::SyntaxNodeKind::Nop, builder.point(ending.start_byte))
+                     builder.append(
+                       AdamasV2::SyntaxNodeKind::If,
+                       AdamasV2::SourceSpan.new(builder.revision, builder.span("if").start_byte, ending.end_byte),
+                       [condition, compound, absent_else],
+                       end_span: ending
+                     )
+                   when :extra_expressions
+                     second_span = builder.span("2")
+                     second = builder.append(
+                       AdamasV2::SyntaxNodeKind::NumberLiteral,
+                       second_span,
+                       value: "2",
+                       integer_literal: AdamasV2::IntegerLiteralPayload.new("2", 2_i64, AdamasV2::IntegerLiteralKind::Decimal)
+                     )
+                     inner_span = AdamasV2::SourceSpan.new(builder.revision, builder.node(compound).span.start_byte, second_span.end_byte)
+                     inner = builder.append(AdamasV2::SyntaxNodeKind::Expressions, inner_span, [compound, second])
+                     third_span = builder.span("3")
+                     third = builder.append(
+                       AdamasV2::SyntaxNodeKind::NumberLiteral,
+                       third_span,
+                       value: "3",
+                       integer_literal: AdamasV2::IntegerLiteralPayload.new("3", 3_i64, AdamasV2::IntegerLiteralKind::Decimal)
+                     )
+                     outer_span = AdamasV2::SourceSpan.new(builder.revision, inner_span.start_byte, third_span.end_byte)
+                     builder.append(AdamasV2::SyntaxNodeKind::Expressions, outer_span, [inner, third])
+                   when :nested_assign
+                     inner_target_span = builder.span("inner")
+                     inner_target = builder.append(AdamasV2::SyntaxNodeKind::Var, inner_target_span, name: "inner")
+                     inner_assignment = builder.append(
+                       AdamasV2::SyntaxNodeKind::Assign,
+                       AdamasV2::SourceSpan.new(builder.revision, inner_target_span.start_byte, builder.node(compound).span.end_byte),
+                       [inner_target, compound]
+                     )
+                     outer_target_span = builder.span("outer")
+                     outer_target = builder.append(AdamasV2::SyntaxNodeKind::Var, outer_target_span, name: "outer")
+                     builder.append(
+                       AdamasV2::SyntaxNodeKind::Assign,
+                       AdamasV2::SourceSpan.new(builder.revision, outer_target_span.start_byte, builder.node(inner_assignment).span.end_byte),
+                       [outer_target, inner_assignment]
+                     )
+                   when :assign_target
+                     right_span = builder.span("2")
+                     right = builder.append(
+                       AdamasV2::SyntaxNodeKind::NumberLiteral,
+                       right_span,
+                       value: "2",
+                       integer_literal: AdamasV2::IntegerLiteralPayload.new("2", 2_i64, AdamasV2::IntegerLiteralKind::Decimal)
+                     )
+                     builder.append(
+                       AdamasV2::SyntaxNodeKind::Assign,
+                       AdamasV2::SourceSpan.new(builder.revision, builder.node(compound).span.start_byte, right_span.end_byte),
+                       [compound, right]
+                     )
+                   when :missing_edge, :reordered_edges, :wrong_operator_anchor
+                     compound
+                   else
+                     raise "unhandled forged role #{role}"
+                   end
+
+  root_statement = statement_root
+  root_span = builder.node(root_statement).span
+  method_name = builder.span("f", 1)
+  signature = builder.append(AdamasV2::SyntaxNodeKind::MethodSignature, builder.point(method_name.end_byte))
+  method_body = builder.append(AdamasV2::SyntaxNodeKind::MethodBody, root_span, [root_statement])
+  method_end = builder.span("end", role == :control_body ? 1 : 0)
+  method = builder.append(
+    AdamasV2::SyntaxNodeKind::MethodDef,
+    AdamasV2::SourceSpan.new(builder.revision, builder.span("def f").start_byte, method_end.end_byte),
+    [signature, method_body],
+    name: "f",
+    name_span: method_name,
+    end_span: method_end
+  )
+  class_name = builder.span("A")
+  segment = builder.append(AdamasV2::SyntaxNodeKind::PathSegment, class_name, name: "A")
+  path = builder.append(AdamasV2::SyntaxNodeKind::Path, class_name, [segment])
+  nominal_body = builder.append(AdamasV2::SyntaxNodeKind::NominalBody, builder.node(method).span, [method])
+  class_end = builder.span("end", role == :control_body ? 2 : 1)
+  owner = builder.append(
+    AdamasV2::SyntaxNodeKind::ClassDef,
+    AdamasV2::SourceSpan.new(builder.revision, 0_i64, class_end.end_byte),
+    [path, nominal_body],
+    end_span: class_end
+  )
+  builder.finish(owner)
+end
+
+private def forged_unowned_class_variable_op_assignment_tree(root_kind : AdamasV2::SyntaxNodeKind) : AdamasV2::SyntaxTree
+  source = "@@x += 1"
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-unowned-class-variable-opassign-#{root_kind}", "mem://forged-unowned-class-variable-opassign", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "syntax")
+  target_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+  number_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+  op_assign_ref = AdamasV2::NodeRef.new(arena, 2_i64)
+  target = AdamasV2::SyntaxNode.new(
+    target_ref,
+    AdamasV2::SyntaxNodeKind::ClassVariable,
+    AdamasV2::SourceSpan.new(revision, 0_i64, 3_i64),
+    "@@x",
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  number = AdamasV2::SyntaxNode.new(
+    number_ref,
+    AdamasV2::SyntaxNodeKind::NumberLiteral,
+    AdamasV2::SourceSpan.new(revision, 7_i64, 8_i64),
+    nil,
+    "1",
+    [] of AdamasV2::NodeRef,
+    integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
+  )
+  op_assignment = AdamasV2::SyntaxNode.new(
+    op_assign_ref,
+    AdamasV2::SyntaxNodeKind::OpAssign,
+    AdamasV2::SourceSpan.new(revision, 0_i64, 8_i64),
+    "+",
+    nil,
+    [target_ref, number_ref],
+    name_span: AdamasV2::SourceSpan.new(revision, 4_i64, 6_i64)
+  )
+  nodes = [target, number, op_assignment]
+  root_ref = op_assign_ref
+  unless root_kind.op_assign?
+    wrapper_ref = AdamasV2::NodeRef.new(arena, 3_i64)
+    wrapper = AdamasV2::SyntaxNode.new(
+      wrapper_ref,
+      root_kind,
+      op_assignment.span,
+      nil,
+      nil,
+      [op_assign_ref]
+    )
+    nodes << wrapper
+    root_ref = wrapper_ref
+  end
+  AdamasV2::SyntaxTree.new(revision, arena, root_ref, nodes)
+end
+
 private def nominal_parameter_tree_with_metadata(field : Symbol) : AdamasV2::SyntaxTree
   source = "x : Int32"
   revision = AdamasV2::SourceRevision.capture(
@@ -190,7 +581,6 @@ describe AdamasV2::Parser do
       "class A\n  @@\nend\n"                               => AdamasV2::ParseStatus::Rejected,
       "class A\n  @@9bad = 1\nend\n"                       => AdamasV2::ParseStatus::Rejected,
       "class A\n  @@value =\nend\n"                        => AdamasV2::ParseStatus::Rejected,
-      "class A\n  @@lock += 1\nend\n"                      => AdamasV2::ParseStatus::Unsupported,
       "class A\n  @@lock : Int32\nend\n"                   => AdamasV2::ParseStatus::Unsupported,
       "class A\n  def value\n    @@lock = 1\n  end\nend\n" => AdamasV2::ParseStatus::Unsupported,
     }.each do |source, status|
@@ -218,7 +608,6 @@ describe AdamasV2::Parser do
     end
 
     {
-      {"class A\n  @@lock += 1\nend\n", 17_i64, 18_i64},
       {"class A\n  @@lock : Int32\nend\n", 17_i64, 18_i64},
     }.each do |source, start_byte, end_byte|
       result = nominal_parser_result(source)
@@ -245,6 +634,135 @@ describe AdamasV2::Parser do
     separated_range = separated_issue.range.as(AdamasV2::SourceSpan)
     separated_range.start_byte.should eq(19_i64)
     separated_range.end_byte.should eq(separated_operator.bytesize.to_i64)
+  end
+
+  it "admits nominal ClassVariable compound assignments with exact target, operator, and value children" do
+    source = "class A\n  @@lock += 1_u64\n  @@lock\nend\n"
+    result = nominal_parser_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    owner = tree.resolve(tree.root)
+    body = tree.resolve(owner.children.last)
+    body.children.size.should eq(2)
+
+    compound = tree.resolve(body.children.first)
+    compound.kind.should eq(AdamasV2::SyntaxNodeKind::OpAssign)
+    compound.name.should eq("+")
+    operator_span = compound.name_span.not_nil!
+    nominal_source_text(operator_span, result.revision).should eq("+=")
+    target = tree.resolve(compound.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    target.name.should eq("@@lock")
+    value = tree.resolve(compound.children.last)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    nominal_source_text(value.span, result.revision).should eq("1_u64")
+    nominal_source_text(compound.span, result.revision).should eq("@@lock += 1_u64")
+
+    read = tree.resolve(body.children.last)
+    read.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    read.name.should eq("@@lock")
+  end
+
+  it "rejects empty ClassVariable OpAssign values even when the forged nominal topology is otherwise valid" do
+    error = expect_raises(ArgumentError) do
+      forged_empty_class_variable_op_assignment_tree
+    end
+    error.message.should eq("OpAssign requires a ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata")
+  end
+
+  it "rejects locally valid OpAssign nodes at roots, under FunctionBody, and in detached NominalBody" do
+    topology_error = "ClassVariable OpAssign must be a direct nominal member or occupy an admitted MethodBody statement corridor"
+    [
+      AdamasV2::SyntaxNodeKind::OpAssign,
+      AdamasV2::SyntaxNodeKind::FunctionBody,
+      AdamasV2::SyntaxNodeKind::NominalBody,
+    ].each do |root_kind|
+      error = expect_raises(ArgumentError) do
+        forged_unowned_class_variable_op_assignment_tree(root_kind)
+      end
+      error.message.should eq(topology_error)
+    end
+  end
+
+  it "rejects missing compound operands and defers newline continuation operands" do
+    [
+      "class A\n  def f\n    @@x += end\n  end\nend\n",
+      "class A\n  def f\n    @@x +=",
+      "class A\n  def f\n    @@x +=\n  end",
+      "class A\n  def f\n    @@x +=\n",
+    ].each do |source|
+      result = nominal_parser_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), source
+      result.tree.should be_nil
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+    end
+
+    continued = nominal_parser_result("class A\n  def f\n    @@x +=\n      1_u64\n  end\nend\n")
+    continued.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    continued.tree.should be_nil
+    continued.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+  end
+
+  it "keeps method OpAssign permission at the statement entry and out of expression recursion" do
+    unsupported_sources = [
+      "class A\n  def f\n    return @@x += 1_u64\n  end\nend\n",
+      "class A\n  def f\n    f(@@x += 1_u64)\n  end\nend\n",
+      "class A\n  def f\n    1_u64 if @@x += 1_u64\n  end\nend\n",
+      "class A\n  def f\n    if true\n      @@x += 1_u64\n    end\n  end\nend\n",
+      "class A\n  def f\n    if true\n      ordinal = @@x += 1_u64\n    end\n  end\nend\n",
+    ]
+    unsupported_sources.each do |source|
+      result = nominal_parser_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), source
+      result.tree.should be_nil
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    end
+
+    visibility_wrapped = nominal_parser_result("class A\n  private def f\n    @@x += 1_u64\n  end\nend\n")
+    visibility_wrapped.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    visibility_wrapped.tree.should be_nil
+    visibility_wrapped.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+
+    ordinary_visibility = nominal_parser_result("class A\n  private def f\n    1\n  end\nend\n")
+    ordinary_visibility.status.should eq(AdamasV2::ParseStatus::Complete)
+    ordinary_tree = ordinary_visibility.tree.not_nil!
+    nominal_body = ordinary_tree.resolve(ordinary_tree.resolve(ordinary_tree.root).children.last)
+    wrapper = ordinary_tree.resolve(nominal_body.children.first)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::VisibilityModifier)
+    wrapped_method = ordinary_tree.resolve(wrapper.children.first)
+    ordinary_tree.resolve(wrapped_method.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+  end
+
+  it "rejects locally valid ClassVariable OpAssign nodes outside each admitted method statement corridor" do
+    topology_error = "ClassVariable OpAssign must be a direct nominal member or occupy an admitted MethodBody statement corridor"
+    {
+      :call_argument,
+      :call_receiver,
+      :binary_operand,
+      :return_value,
+      :control_body,
+      :extra_expressions,
+      :nested_assign,
+    }.each do |role|
+      error = expect_raises(ArgumentError) do
+        forged_method_class_variable_op_assignment_tree(role)
+      end
+      error.message.should eq(topology_error), "#{role}: #{error.message}"
+    end
+  end
+
+  it "rejects malformed OpAssign child roles at the earliest local shape guard" do
+    {
+      {:assign_target, "Assign nodes require a source-owned variable target, value, and no payload"},
+      {:missing_edge, "OpAssign requires a ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata"},
+      {:reordered_edges, "OpAssign requires a ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata"},
+      {:wrong_operator_anchor, "OpAssign requires a ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata"},
+    }.each do |role, expected_message|
+      error = expect_raises(ArgumentError) do
+        forged_method_class_variable_op_assignment_tree(role)
+      end
+      error.message.should eq(expected_message), role.to_s
+    end
   end
 
   it "rejects ClassVariable assignments outside a uniquely owned nominal body after valid local shapes" do

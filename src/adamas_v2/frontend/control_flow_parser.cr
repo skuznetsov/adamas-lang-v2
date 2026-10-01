@@ -33,9 +33,16 @@ module AdamasV2
 
     def parse_expression(
       context : StatementContext,
+      statement_expression : ExpressionContinuation,
       expressions : ExpressionContinuation,
     ) : NodeRef
-      expression = expressions.call(context)
+      first = @session.current_token
+      following = first && first.kind.class_variable? ? @session.peek_after_ignored(1).as?(LexToken) : nil
+      compound_statement = following && following.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign)
+      expression = statement_expression.call(context)
+      if compound_statement && @session.current_token.try(&.kind.keyword?) && @session.current_token.try(&.value.in?("if", "unless"))
+        @session.unsupported(@session.current_token.not_nil!.span, "postfix control cannot wrap a ClassVariable OpAssign")
+      end
       parse_postfix(expression, context, expressions)
     end
 

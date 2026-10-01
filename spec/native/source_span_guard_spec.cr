@@ -203,6 +203,18 @@ describe "SourceSpan lowering and native guard" do
     lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidScalarTree)
   end
 
+  it "keeps an owned ClassVariable OpAssign outside ScalarLowerer with typed UnsupportedSyntax" do
+    source = "class A\n  @@value += 1_u64\nend\n"
+    revision, tree = source_span_guard_parse(source, "class-variable-opassign-lowering")
+    assignment = tree.nodes.find(&.kind.op_assign?).not_nil!
+    target = tree.resolve(assignment.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [assignment.ref], assignment.span)
+    lowering.tree.should be_nil
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  end
+
   it "rejects the complete SourceSpan unit without publishing native artifacts" do
     source = JSON.parse(File.read("#{__DIR__}/../frontend/fixtures/parser_source_span.json"))["source"].as_s
     output = source_span_guard_output("whole-unit")

@@ -1,0 +1,780 @@
+{
+  "schema": 1,
+  "title": "Class-variable compound-assignment syntax",
+  "status": "VERIFIED",
+  "adversary_verdict": "ROBUST",
+  "claim_scope": "Syntax, exact normalized SourceSpan projection, preserved bounded parser profiles, and fail-closed tree/projection/native/inventory guards for the placements stated in the SDD. No update semantics, native OpAssign lowering, full Crystal compatibility, full SourceRevision parsing, LSP, or bootstrap capability is admitted.",
+  "contract": {
+    "sdd": "docs/CLASS_VARIABLE_OP_ASSIGN_SDD.md",
+    "plan": "docs/CLASS_VARIABLE_OP_ASSIGN_IMPLEMENTATION_PLAN.md",
+    "admitted": "Direct Module/Class NominalBody +=, -=, *=; the exact nominal ClassVariable read witness; and bounded ordinary method-body statement/local-Assign-value corridors for receiver-bearing and receiver-free methods.",
+    "deferred": "Call blocks, visibility-wrapped compound methods, root/function/enum contexts, nested expression recursion, non-ClassVariable compound targets, and other operators. Existing direct nominal ClassVariable Assign behavior is preserved.",
+    "consumer_boundary": "OpAssign extraction yields no scalar tree and UnsupportedSyntax; whole-source compilation admits no executable/artifact; declaration inventory ignores the syntax nodes. Direct Assign(ClassVariable) remains InvalidScalarTree."
+  },
+  "verification_identity": {
+    "implementation_base_head": "66cce5c711e9e5e15cb51652cafead94339cc08c",
+    "input_manifest_before": {
+      "path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/input-manifest-before-current-20261001-a.json",
+      "sha256": "0cd5e1a6d43d53d7ddaf268f2743eddce669eb6614d180a061a6d87829a19dbc"
+    },
+    "input_manifest_after": {
+      "path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/input-manifest-after-current-20261001-a.json",
+      "sha256": "3de55bbac99b5c60c96a06d18d95f4de58e982e6a350f3372a8f0256360fdae1"
+    },
+    "listed_input_count": 115,
+    "listed_input_sha256": "229e64d686a0a61f6bae05a4df9e94a9bc19d56b95a514c0fb09363409a3976d",
+    "pinned_source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "pinned_compiler": {
+      "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+      "size_bytes": 38792408
+    },
+    "wrapper": {
+      "path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/run_bounded.py",
+      "sha256": "ea0ee78cc1670f8f97b7b23786863ce50feb4fa6471a7b4d47d34adf5bd704d0"
+    },
+    "bounded_runner": {
+      "path": "tools/candidate/compare_native_slice.py",
+      "sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"
+    },
+    "limits": {
+      "capture_cap_bytes": 1048576,
+      "source_span_outer_timeout_seconds": 180,
+      "source_span_inner_timeout_seconds": 120,
+      "full_suite_timeout_seconds": 240
+    },
+    "closure_limit": "The 115-entry manifest is a bounded index, not the full compiler-input or hermetic environment closure. It excludes top-level src/adamas_v2.cr, ambient environment, and complete stdlib/toolchain identity; the runner inherits ambient environment.",
+    "publication_lineage": "The bounded 115-entry manifest matched before and after the recorded test execution. After those runs, this documentation-only publication changed exactly four listed documentation paths, identified with current sizes and SHA-256 values in post_verification_documentation_edits; the other 111 listed inputs remain byte-identical to the post-run manifest. No compiler, source, spec, tool, or fixture bytes changed. The evidence packet itself was added after verification and is not one of the 115 inputs. The checks apply to the resulting atomic slice commit only if it records the same verified implementation/compiler/spec/tool/fixture bytes and S0 artifact.",
+    "implementation_tracked_diff_sha256_at_test_snapshot": "8094e09e818a6e9c1fee6f04dad611c0ac8af936f47977bafb1a29a844fc93a8",
+    "post_verification_documentation_edits": [
+      {
+        "path": "LANDMARKS.md",
+        "size_bytes": 7561,
+        "sha256": "a4ae22844eadead0de420241fcdd3f09d6a642ae31d7427a1e14643479e91319"
+      },
+      {
+        "path": "docs/CLASS_VARIABLE_OP_ASSIGN_IMPLEMENTATION_PLAN.md",
+        "size_bytes": 12586,
+        "sha256": "17be9335bc9cb3a64af86ad3d7c666381ed5c4888c210eff5ed78e71156028ca"
+      },
+      {
+        "path": "docs/CLASS_VARIABLE_OP_ASSIGN_SDD.md",
+        "size_bytes": 18490,
+        "sha256": "cbbbb6cd6b4fb3d5dc82b2b2724e245c6db3cdd3ec16712fb21dfbb76cfe76ec"
+      },
+      {
+        "path": "docs/FRONTIER_SDD.md",
+        "size_bytes": 35241,
+        "sha256": "2f6b97896457bbdeffd2f0f3e60fc248447fafc17fb4fa07c73d5acaee92ea87"
+      }
+    ]
+  },
+  "current_whole_source_boundary": {
+    "path": "src/adamas_v2/frontend/source_revision.cr",
+    "source_sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+    "bytes": 2628,
+    "status": "Unsupported",
+    "issue_code": "UnsupportedSyntax",
+    "issue_range": [
+      1492,
+      2628
+    ],
+    "tree_present": false,
+    "root_present": false,
+    "prefix_acceptance_inferred": false,
+    "byte_1492": "Colon in `def ==(other : self) : Bool`, line 61 column 18. Eager whole-input lexical gating means this is not evidence that parsing accepted the preceding prefix or that && is the next parser frontier.",
+    "record": {
+      "label": "whole-source-status-current-20261001-b",
+      "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/whole-source-status-current-20261001-b.json",
+      "record_sha256": "b936159cd2c3c5ebdda80e8d99e4a39fddcfbdce58cc18e0bf6aa009b33209d0",
+      "exit_code": 0,
+      "outcome": "completed",
+      "argv": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "run",
+        ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/whole_source_status.cr",
+        "--",
+        "src/adamas_v2/frontend/source_revision.cr"
+      ],
+      "outer_timeout_seconds": 180,
+      "elapsed_seconds": 2.914,
+      "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+      "stdout_log_sha256": "fddb9219f42a68f9423e95a560d7eaa49d9aaebe64b53f90e4775097341887d5",
+      "stderr_log_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+      "stdout_bytes": 322,
+      "stderr_bytes": 184
+    },
+    "helper": {
+      "path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/whole_source_status.cr",
+      "sha256": "17fbd2a7d9a48ee99d4de09bbb2b8226c0f0cb19b9a764d157cfdc45c00c2a27"
+    },
+    "stdout_inline": "{\"source_path\":\"src/adamas_v2/frontend/source_revision.cr\",\"source_sha256\":\"76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f\",\"source_bytes\":2628,\"status\":\"Unsupported\",\"issue_code\":\"UnsupportedSyntax\",\"issue_range\":[1492,2628],\"tree_present\":false,\"root_present\":false,\"prefix_acceptance_inferred\":false}\n",
+    "stderr_inline": "ld64.lld: warning: directory not found for option -L/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/../lib/crystal\n"
+  },
+  "checks": {
+    "source_span_fixtures": [
+      {
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/nominal_plus_compound_and_read.json",
+        "fixture_sha256": "b6b63a896160e66870ecb5c5e6047830947378330dc463b112d1611c5e7f94be",
+        "expected_pin_nodes": 10,
+        "run": {
+          "label": "span-nominal-plus-current-20261001-a",
+          "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/span-nominal-plus-current-20261001-a.json",
+          "record_sha256": "626063acb5507479450decb4b9a23aa204e940d5fc89ca9fb31340a818e5219a",
+          "exit_code": 0,
+          "outcome": "completed",
+          "argv": [
+            "python3",
+            "tools/candidate/compare_parser_slice.py",
+            "--fixture",
+            "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/nominal_plus_compound_and_read.json",
+            "--candidate",
+            "tools/candidate/source_span_candidate_wire.cr",
+            "--crystal",
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "--profile",
+            "source-span"
+          ],
+          "outer_timeout_seconds": 180,
+          "elapsed_seconds": 3.852,
+          "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+          "stdout_log_sha256": "39c88c2d9a50cede60d6f403d08b789ac9d8c55073cc268fdeb2b211d4251ef4",
+          "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 103,
+          "stderr_bytes": 0
+        },
+        "stdout": "parser source-span comparison passed: 10 pin nodes; 11 candidate refs; 0 shorthand-derived assignments\n",
+        "stderr": ""
+      },
+      {
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/nominal_minus_compound.json",
+        "fixture_sha256": "31592ec7c94b92719242e21fac0297fbfd10cbe2e4a4a87f23f05e27cc4f0708",
+        "expected_pin_nodes": 9,
+        "run": {
+          "label": "span-nominal-minus-current-20261001-a",
+          "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/span-nominal-minus-current-20261001-a.json",
+          "record_sha256": "7c570fcd05fb4412fc64cd1a0011ed2f0b575eefd06ad46e00f6b17d69f69a2e",
+          "exit_code": 0,
+          "outcome": "completed",
+          "argv": [
+            "python3",
+            "tools/candidate/compare_parser_slice.py",
+            "--fixture",
+            "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/nominal_minus_compound.json",
+            "--candidate",
+            "tools/candidate/source_span_candidate_wire.cr",
+            "--crystal",
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "--profile",
+            "source-span"
+          ],
+          "outer_timeout_seconds": 180,
+          "elapsed_seconds": 3.728,
+          "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+          "stdout_log_sha256": "1608c2e17b3ea3b16d27ed24da37b5f3ce9dc963a4bfbfb2fe2175f6084fade6",
+          "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 102,
+          "stderr_bytes": 0
+        },
+        "stdout": "parser source-span comparison passed: 9 pin nodes; 10 candidate refs; 0 shorthand-derived assignments\n",
+        "stderr": ""
+      },
+      {
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/nominal_star_compound.json",
+        "fixture_sha256": "144ccb9d15fddf906f9bf24fd67d78ab8241c0627948b86859294d0b223793c2",
+        "expected_pin_nodes": 9,
+        "run": {
+          "label": "span-nominal-star-current-20261001-a",
+          "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/span-nominal-star-current-20261001-a.json",
+          "record_sha256": "721ddfedf2a8aeeed3254fd477852a79833a0ae6161fccffc1806ee7de0aa888",
+          "exit_code": 0,
+          "outcome": "completed",
+          "argv": [
+            "python3",
+            "tools/candidate/compare_parser_slice.py",
+            "--fixture",
+            "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/nominal_star_compound.json",
+            "--candidate",
+            "tools/candidate/source_span_candidate_wire.cr",
+            "--crystal",
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "--profile",
+            "source-span"
+          ],
+          "outer_timeout_seconds": 180,
+          "elapsed_seconds": 3.764,
+          "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+          "stdout_log_sha256": "1608c2e17b3ea3b16d27ed24da37b5f3ce9dc963a4bfbfb2fe2175f6084fade6",
+          "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 102,
+          "stderr_bytes": 0
+        },
+        "stdout": "parser source-span comparison passed: 9 pin nodes; 10 candidate refs; 0 shorthand-derived assignments\n",
+        "stderr": ""
+      },
+      {
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_method_plus_compound.json",
+        "fixture_sha256": "a7709e728690e91eb020070d5ac400857ddc2eb94f9ac112e849b17ee71b1627",
+        "expected_pin_nodes": 17,
+        "run": {
+          "label": "span-receiver-method-plus-current-20261001-a",
+          "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/span-receiver-method-plus-current-20261001-a.json",
+          "record_sha256": "9f4b87f5137e6a386a890fc66dda2555b07bfe88a3021b558a4ca9e09150e0a2",
+          "exit_code": 0,
+          "outcome": "completed",
+          "argv": [
+            "python3",
+            "tools/candidate/compare_parser_slice.py",
+            "--fixture",
+            "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_method_plus_compound.json",
+            "--candidate",
+            "tools/candidate/source_span_candidate_wire.cr",
+            "--crystal",
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "--profile",
+            "source-span"
+          ],
+          "outer_timeout_seconds": 180,
+          "elapsed_seconds": 3.742,
+          "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+          "stdout_log_sha256": "5bde750992c590522f9b6560077aa71b070f36f711bda965167325b9d9578a4b",
+          "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 103,
+          "stderr_bytes": 0
+        },
+        "stdout": "parser source-span comparison passed: 17 pin nodes; 20 candidate refs; 0 shorthand-derived assignments\n",
+        "stderr": ""
+      },
+      {
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_method_minus_compound.json",
+        "fixture_sha256": "acac5215259eaade74345dfead80c3a486e8335db3bbdc3cdf4a7370be292d8b",
+        "expected_pin_nodes": 17,
+        "run": {
+          "label": "span-receiver-method-minus-current-20261001-a",
+          "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/span-receiver-method-minus-current-20261001-a.json",
+          "record_sha256": "486bdbe4d21caaf50bbff218bb9b0509b6392343302e8247f6eadf1ea8eddea4",
+          "exit_code": 0,
+          "outcome": "completed",
+          "argv": [
+            "python3",
+            "tools/candidate/compare_parser_slice.py",
+            "--fixture",
+            "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_method_minus_compound.json",
+            "--candidate",
+            "tools/candidate/source_span_candidate_wire.cr",
+            "--crystal",
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "--profile",
+            "source-span"
+          ],
+          "outer_timeout_seconds": 180,
+          "elapsed_seconds": 3.798,
+          "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+          "stdout_log_sha256": "5bde750992c590522f9b6560077aa71b070f36f711bda965167325b9d9578a4b",
+          "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 103,
+          "stderr_bytes": 0
+        },
+        "stdout": "parser source-span comparison passed: 17 pin nodes; 20 candidate refs; 0 shorthand-derived assignments\n",
+        "stderr": ""
+      },
+      {
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_method_star_compound.json",
+        "fixture_sha256": "c3a7385fdee012069da6e7546cd8367f04cea5670f0370e516f6ac6c699e1b79",
+        "expected_pin_nodes": 17,
+        "run": {
+          "label": "span-receiver-method-star-current-20261001-a",
+          "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/span-receiver-method-star-current-20261001-a.json",
+          "record_sha256": "1e61496d5abd102e7184c1da9211fb288afe7fe2cc8c8c36d7af4baca8d5d596",
+          "exit_code": 0,
+          "outcome": "completed",
+          "argv": [
+            "python3",
+            "tools/candidate/compare_parser_slice.py",
+            "--fixture",
+            "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_method_star_compound.json",
+            "--candidate",
+            "tools/candidate/source_span_candidate_wire.cr",
+            "--crystal",
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "--profile",
+            "source-span"
+          ],
+          "outer_timeout_seconds": 180,
+          "elapsed_seconds": 3.712,
+          "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+          "stdout_log_sha256": "5bde750992c590522f9b6560077aa71b070f36f711bda965167325b9d9578a4b",
+          "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 103,
+          "stderr_bytes": 0
+        },
+        "stdout": "parser source-span comparison passed: 17 pin nodes; 20 candidate refs; 0 shorthand-derived assignments\n",
+        "stderr": ""
+      },
+      {
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_free_method_plus_compound.json",
+        "fixture_sha256": "a6b830bec410d6e6cc5ced2a11808e7c89a1d83835093ed68f7bbb8869884085",
+        "expected_pin_nodes": 11,
+        "run": {
+          "label": "span-receiver-free-plus-current-20261001-a",
+          "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/span-receiver-free-plus-current-20261001-a.json",
+          "record_sha256": "dc737216b0175f57a6bb4dad53a8b14506daf6ddad5481ebd8d688f198519c59",
+          "exit_code": 0,
+          "outcome": "completed",
+          "argv": [
+            "python3",
+            "tools/candidate/compare_parser_slice.py",
+            "--fixture",
+            "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_free_method_plus_compound.json",
+            "--candidate",
+            "tools/candidate/source_span_candidate_wire.cr",
+            "--crystal",
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "--profile",
+            "source-span"
+          ],
+          "outer_timeout_seconds": 180,
+          "elapsed_seconds": 3.751,
+          "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+          "stdout_log_sha256": "f972d3291c7440d175f8462196b61d11779cf95de6e73e304cabff87721e9c7c",
+          "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 103,
+          "stderr_bytes": 0
+        },
+        "stdout": "parser source-span comparison passed: 11 pin nodes; 15 candidate refs; 0 shorthand-derived assignments\n",
+        "stderr": ""
+      }
+    ],
+    "parser_profiles": [
+      {
+        "profile": "core",
+        "counts": "158 rows; 117 AST comparisons",
+        "run": {
+          "label": "profile-core-current-20261001-a",
+          "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/profile-core-current-20261001-a.json",
+          "record_sha256": "085022507ba5133b0ec42cacb4e7f618a468dcae9d1661c406f4d4364bd5c35a",
+          "exit_code": 0,
+          "outcome": "completed",
+          "argv": [
+            "python3",
+            "tools/candidate/compare_parser_slice.py",
+            "--fixture",
+            "spec/frontend/fixtures/parser_slice.json",
+            "--candidate",
+            "tools/candidate/parser_slice_projection.cr",
+            "--crystal",
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "--profile",
+            "core"
+          ],
+          "outer_timeout_seconds": 180,
+          "elapsed_seconds": 7.469,
+          "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+          "stdout_log_sha256": "00b3aaefa63100b20d73d667fcd99f194b41b633f63081851fbb657ea674d71a",
+          "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 87,
+          "stderr_bytes": 0
+        },
+        "stdout": "parser slice comparison passed: 158 rows; 158 pinned parse checks; 117 AST comparisons\n",
+        "stderr": ""
+      },
+      {
+        "profile": "functions",
+        "counts": "17 rows; 13 AST comparisons",
+        "run": {
+          "label": "profile-functions-current-20261001-a",
+          "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/profile-functions-current-20261001-a.json",
+          "record_sha256": "bce26f6db3b862013238cb4a9eda515ab46a3f5d2f290975010828e4c6d90538",
+          "exit_code": 0,
+          "outcome": "completed",
+          "argv": [
+            "python3",
+            "tools/candidate/compare_parser_slice.py",
+            "--fixture",
+            "spec/frontend/fixtures/parser_functions.json",
+            "--candidate",
+            "tools/candidate/parser_slice_projection.cr",
+            "--crystal",
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "--profile",
+            "functions"
+          ],
+          "outer_timeout_seconds": 180,
+          "elapsed_seconds": 7.57,
+          "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+          "stdout_log_sha256": "87ccf37efca1748389e6ea07a91e28223158471061f633399b558b95ad081da6",
+          "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 84,
+          "stderr_bytes": 0
+        },
+        "stdout": "parser slice comparison passed: 17 rows; 17 pinned parse checks; 13 AST comparisons\n",
+        "stderr": ""
+      },
+      {
+        "profile": "source-unit",
+        "counts": "24 rows; 12 AST comparisons",
+        "run": {
+          "label": "profile-source-unit-current-20261001-a",
+          "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/profile-source-unit-current-20261001-a.json",
+          "record_sha256": "9771d2d215e47fb4d6ee78096085db5c02a71abb2651bd0f8a7b2416f6736f98",
+          "exit_code": 0,
+          "outcome": "completed",
+          "argv": [
+            "python3",
+            "tools/candidate/compare_parser_slice.py",
+            "--fixture",
+            "spec/frontend/fixtures/parser_source_unit.json",
+            "--candidate",
+            "tools/candidate/parser_slice_projection.cr",
+            "--crystal",
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "--profile",
+            "source-unit"
+          ],
+          "outer_timeout_seconds": 180,
+          "elapsed_seconds": 8.246,
+          "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+          "stdout_log_sha256": "b573aea9dfe6e186f79b2d6ffce0fa1fcb11a0006e748e78c151eab7770b6835",
+          "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 90,
+          "stderr_bytes": 0
+        },
+        "stdout": "parser source-unit comparison passed: 24 rows; 24 pinned parse checks; 12 AST comparisons\n",
+        "stderr": ""
+      },
+      {
+        "profile": "nominal-declarations",
+        "counts": "34 rows; 17 Oracle / 9 Unsupported / 8 Rejected; 17 AST comparisons",
+        "run": {
+          "label": "profile-nominal-current-20261001-a",
+          "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/profile-nominal-current-20261001-a.json",
+          "record_sha256": "99b31b8c511a4903e30e43bb0b8bb28bc2a6035de762fc28164849e69d56f456",
+          "exit_code": 0,
+          "outcome": "completed",
+          "argv": [
+            "python3",
+            "tools/candidate/compare_parser_slice.py",
+            "--fixture",
+            "spec/frontend/fixtures/parser_nominal_declarations.json",
+            "--candidate",
+            "tools/candidate/parser_slice_projection.cr",
+            "--crystal",
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "--profile",
+            "nominal-declarations"
+          ],
+          "outer_timeout_seconds": 180,
+          "elapsed_seconds": 8.038,
+          "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+          "stdout_log_sha256": "9dddcc00be45c95e28746394518ae7a859f897ccfd7edbb141709915c579d244",
+          "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 99,
+          "stderr_bytes": 0
+        },
+        "stdout": "parser nominal-declarations comparison passed: 34 rows; 34 pinned parse checks; 17 AST comparisons\n",
+        "stderr": ""
+      },
+      {
+        "profile": "source-span-preservation",
+        "counts": "125 pin nodes; 147 refs; 2 derived",
+        "run": {
+          "label": "profile-source-span-current-20261001-a",
+          "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/profile-source-span-current-20261001-a.json",
+          "record_sha256": "dfca2d90fc4f525ff0aa666345b63cc1085297fbbce5fc1fc677d9b94be0bd9f",
+          "exit_code": 0,
+          "outcome": "completed",
+          "argv": [
+            "python3",
+            "tools/candidate/compare_parser_slice.py",
+            "--fixture",
+            "spec/frontend/fixtures/parser_source_span.json",
+            "--candidate",
+            "tools/candidate/source_span_candidate_wire.cr",
+            "--crystal",
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "--profile",
+            "source-span"
+          ],
+          "outer_timeout_seconds": 180,
+          "elapsed_seconds": 4.148,
+          "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+          "stdout_log_sha256": "c2863f78052634cf5ef8235f71e3aa1f6a467c1a681bf89aafb3144ee090d7fb",
+          "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 105,
+          "stderr_bytes": 0
+        },
+        "stdout": "parser source-span comparison passed: 125 pin nodes; 147 candidate refs; 2 shorthand-derived assignments\n",
+        "stderr": ""
+      }
+    ],
+    "full_spec": {
+      "examples": 208,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0,
+      "run": {
+        "label": "full-spec-current-20261001-a",
+        "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/full-spec-current-20261001-a.json",
+        "record_sha256": "d0b05ecc02535457082b9add6e523ec4eddf93f1fc7290f600d2e22bc171ecb9",
+        "exit_code": 0,
+        "outcome": "completed",
+        "argv": [
+          "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "spec"
+        ],
+        "outer_timeout_seconds": 240,
+        "elapsed_seconds": 52.853,
+        "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+        "stdout_log_sha256": "e4f4208860b62c0a7446496a1095fb791d50f211fea028763fecdc848cce4020",
+        "stderr_log_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+        "stdout_bytes": 282,
+        "stderr_bytes": 184
+      },
+      "stdout_inline": "................................................................................................................................................................................................................\n\nFinished in 47.23 seconds\n208 examples, 0 failures, 0 errors, 0 pending\n",
+      "stderr_inline": "ld64.lld: warning: directory not found for option -L/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/../lib/crystal\n",
+      "note": "LLD emitted the captured missing -L.../lib/crystal warning; stderr is not empty."
+    },
+    "projection_metadata": {
+      "pre_guard_red": {
+        "label": "projection-metadata-red-20261001-a",
+        "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/projection-metadata-red-20261001-a.json",
+        "record_sha256": "871cd2e31d13aaee048347e7f9fe88489eb2f3b48f11c19e3e7d777965035371",
+        "exit_code": 1,
+        "outcome": "completed",
+        "argv": [
+          "python3",
+          "spec/frontend/check_class_variable_op_assign_projection.py",
+          ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/wire-receiver-free-plus-20261001-b.json",
+          "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_free_method_plus_compound.json"
+        ],
+        "outer_timeout_seconds": 120,
+        "elapsed_seconds": 0.174,
+        "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+        "stdout_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_log_sha256": "af875e3af51a29d042329555c1ad53d3a625f894cc509cddd739cf72f45d5db0",
+        "stdout_bytes": 0,
+        "stderr_bytes": 506
+      },
+      "pre_guard_observation": "The Complete-wire falsifier exposed acceptance of unrelated OpAssign metadata; this was a real guard defect, not a harness failure.",
+      "post_guard_green": {
+        "label": "projection-metadata-green-20261001-b",
+        "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/projection-metadata-green-20261001-b.json",
+        "record_sha256": "6788f620c4173ee0e688b8c29f3fbd2f8514cda9b11db80d3e684e1f7188bc46",
+        "exit_code": 0,
+        "outcome": "completed",
+        "argv": [
+          "python3",
+          "spec/frontend/check_class_variable_op_assign_projection.py",
+          ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/wire-receiver-free-plus-20261001-b.json",
+          "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_free_method_plus_compound.json"
+        ],
+        "outer_timeout_seconds": 120,
+        "elapsed_seconds": 0.182,
+        "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+        "stdout_log_sha256": "e309b6f23f81ac845b3a7c627dc430f067f6ec60a812cbcd432bb45bd7fce6f0",
+        "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 1748,
+        "stderr_bytes": 0
+      },
+      "post_guard_stdout_inline": "{\"fixture_path\": \"/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_free_method_plus_compound.json\", \"fixture_sha256\": \"a6b830bec410d6e6cc5ced2a11808e7c89a1d83835093ed68f7bbb8869884085\", \"green_candidate_refs\": 15, \"green_control\": \"exact SourceSpan AST and reference accounting passed\", \"green_pin_nodes\": 11, \"mutants_rejected\": 8, \"mutations\": [{\"field\": \"value\", \"guard\": \"ClassVariable OpAssign carries unrelated payload or metadata\", \"verdict\": \"rejected\"}, {\"field\": \"integer_literal\", \"guard\": \"ClassVariable OpAssign carries unrelated payload or metadata\", \"verdict\": \"rejected\"}, {\"field\": \"call_form\", \"guard\": \"ClassVariable OpAssign carries unrelated payload or metadata\", \"verdict\": \"rejected\"}, {\"field\": \"path_is_absolute\", \"guard\": \"ClassVariable OpAssign carries unrelated payload or metadata\", \"verdict\": \"rejected\"}, {\"field\": \"is_struct\", \"guard\": \"ClassVariable OpAssign carries unrelated payload or metadata\", \"verdict\": \"rejected\"}, {\"field\": \"is_abstract\", \"guard\": \"ClassVariable OpAssign carries unrelated payload or metadata\", \"verdict\": \"rejected\"}, {\"field\": \"visibility\", \"guard\": \"ClassVariable OpAssign carries unrelated payload or metadata\", \"verdict\": \"rejected\"}, {\"field\": \"end_span\", \"guard\": \"ClassVariable OpAssign carries unrelated payload or metadata\", \"verdict\": \"rejected\"}], \"source_sha256\": \"c3f272f05a13986857c00a7dc9d3ef951e986ab32bd042878db047c7c654210c\", \"verdict\": \"PASS\", \"wire_path\": \"/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/wire-receiver-free-plus-20261001-b.json\", \"wire_sha256\": \"e95f092ee08a65ed654f62f43cefef37b70af007bfdb39dec9c73ecd6ed26ddd\"}\n",
+      "fields_rejected": [
+        "value",
+        "integer_literal",
+        "call_form",
+        "visibility",
+        "path_is_absolute",
+        "end_span",
+        "is_struct",
+        "is_abstract"
+      ],
+      "actual_wire": {
+        "path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/wire-receiver-free-plus-20261001-b.json",
+        "sha256": "e95f092ee08a65ed654f62f43cefef37b70af007bfdb39dec9c73ecd6ed26ddd",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_free_method_plus_compound.json",
+        "fixture_sha256": "a6b830bec410d6e6cc5ced2a11808e7c89a1d83835093ed68f7bbb8869884085"
+      }
+    },
+    "projection_topology": {
+      "run": {
+        "label": "projection-topology-matrix-current-20261001-a",
+        "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/projection-topology-matrix-current-20261001-a.json",
+        "record_sha256": "46d8267400545677a17e8084902e85d31b4e1b4ccbe4ea45370d22bd8b9d5262",
+        "exit_code": 0,
+        "outcome": "completed",
+        "argv": [
+          "python3",
+          ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/projection_topology_matrix.py",
+          ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/wire-receiver-free-plus-20261001-b.json",
+          "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_free_method_plus_compound.json"
+        ],
+        "outer_timeout_seconds": 120,
+        "elapsed_seconds": 0.188,
+        "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+        "stdout_log_sha256": "c273588632da9383348258fa0bf9289d1420c1923d1822763847d3abf95ebdb7",
+        "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 2409,
+        "stderr_bytes": 0
+      },
+      "helper": {
+        "path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/projection_topology_matrix.py",
+        "sha256": "dcc311abb60ae20a07d902d0c8ec8b8816c2d517d07c5463d6547ca4e1508176"
+      },
+      "baseline_pin_nodes": 11,
+      "baseline_refs": 15,
+      "mutants_rejected": 11,
+      "mutants": [
+        "wrong target kind",
+        "reordered target/value",
+        "missing target edge",
+        "missing value edge",
+        "extra edge",
+        "unsupported operator",
+        "wrong operator anchor",
+        "wrong parent span",
+        "empty Nop RHS",
+        "call-argument placement",
+        "visibility-wrapped method placement"
+      ],
+      "stdout_inline": "{\n  \"baseline_pin_nodes\": 11,\n  \"baseline_refs\": 15,\n  \"fixture_path\": \"spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_free_method_plus_compound.json\",\n  \"fixture_sha256\": \"a6b830bec410d6e6cc5ced2a11808e7c89a1d83835093ed68f7bbb8869884085\",\n  \"mutant_count\": 11,\n  \"mutants\": [\n    {\n      \"guard\": \"OpAssign requires exactly one ClassVariable target and one value\",\n      \"label\": \"wrong-target-kind\",\n      \"verdict\": \"rejected\"\n    },\n    {\n      \"guard\": \"OpAssign requires exactly one ClassVariable target and one value\",\n      \"label\": \"reordered-target-value\",\n      \"verdict\": \"rejected\"\n    },\n    {\n      \"guard\": \"OpAssign requires exactly one ClassVariable target and one value\",\n      \"label\": \"missing-target-edge\",\n      \"verdict\": \"rejected\"\n    },\n    {\n      \"guard\": \"OpAssign requires exactly one ClassVariable target and one value\",\n      \"label\": \"missing-value-edge\",\n      \"verdict\": \"rejected\"\n    },\n    {\n      \"guard\": \"OpAssign requires exactly one ClassVariable target and one value\",\n      \"label\": \"extra-edge\",\n      \"verdict\": \"rejected\"\n    },\n    {\n      \"guard\": \"ClassVariable OpAssign has an unsupported operator\",\n      \"label\": \"unsupported-operator\",\n      \"verdict\": \"rejected\"\n    },\n    {\n      \"guard\": \"ClassVariable OpAssign operator anchor does not own its exact token\",\n      \"label\": \"wrong-operator-anchor\",\n      \"verdict\": \"rejected\"\n    },\n    {\n      \"guard\": \"ClassVariable OpAssign span must run from target start through value end\",\n      \"label\": \"wrong-parent-span\",\n      \"verdict\": \"rejected\"\n    },\n    {\n      \"guard\": \"ClassVariable OpAssign requires a nonempty value\",\n      \"label\": \"empty-nop-value\",\n      \"verdict\": \"rejected\"\n    },\n    {\n      \"guard\": \"ClassVariable OpAssign is outside an admitted direct statement slot\",\n      \"label\": \"opassign-in-call-argument\",\n      \"verdict\": \"rejected\"\n    },\n    {\n      \"guard\": \"visibility-wrapped ClassVariable OpAssign is outside the admitted method-owner corridor\",\n      \"label\": \"visibility-wrapped-method\",\n      \"verdict\": \"rejected\"\n    }\n  ],\n  \"source_sha256\": \"c3f272f05a13986857c00a7dc9d3ef951e986ab32bd042878db047c7c654210c\",\n  \"wire_path\": \".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/wire-receiver-free-plus-20261001-b.json\",\n  \"wire_sha256\": \"e95f092ee08a65ed654f62f43cefef37b70af007bfdb39dec9c73ecd6ed26ddd\"\n}\n"
+    },
+    "format": {
+      "label": "crystal-format-current-20261001-a",
+      "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/crystal-format-current-20261001-a.json",
+      "record_sha256": "8a09d925f88f12c72f614c986617ca9a2032e2e208fe19f80720a57f2dec78b9",
+      "exit_code": 0,
+      "outcome": "completed",
+      "argv": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "tool",
+        "format",
+        "--check",
+        "spec/frontend/nominal_declarations_spec.cr",
+        "spec/frontend/source_span_lexer_spec.cr",
+        "spec/native/nominal_declaration_guard_spec.cr",
+        "spec/native/source_span_guard_spec.cr",
+        "spec/semantic/nominal_index_spec.cr",
+        "src/adamas_v2/frontend/control_flow_parser.cr",
+        "src/adamas_v2/frontend/expression_parser.cr",
+        "src/adamas_v2/frontend/lex_item.cr",
+        "src/adamas_v2/frontend/lexer.cr",
+        "src/adamas_v2/frontend/nominal_declaration_parser.cr",
+        "src/adamas_v2/frontend/nominal_member_parser.cr",
+        "src/adamas_v2/frontend/parser.cr",
+        "src/adamas_v2/frontend/syntax_node.cr",
+        "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+        "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+        "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+        "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "tools/candidate/parser_slice_projection.cr"
+      ],
+      "outer_timeout_seconds": 120,
+      "elapsed_seconds": 0.157,
+      "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+      "stdout_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 0,
+      "stderr_bytes": 0
+    },
+    "python_compile": {
+      "label": "python-compile-current-20261001-a",
+      "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/python-compile-current-20261001-a.json",
+      "record_sha256": "3dc77a7c95a58ad2f26e49d5b0a7f6db9f90d45de35052fe4ac392d5d364acd9",
+      "exit_code": 0,
+      "outcome": "completed",
+      "argv": [
+        "python3",
+        "-m",
+        "py_compile",
+        "tools/candidate/compare_parser_slice.py",
+        "tools/candidate/source_span_pin_normalizer.py",
+        "spec/frontend/check_class_variable_op_assign_projection.py"
+      ],
+      "outer_timeout_seconds": 120,
+      "elapsed_seconds": 0.154,
+      "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+      "stdout_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 0,
+      "stderr_bytes": 0
+    },
+    "diff_check": {
+      "label": "diff-check-current-20261001-a",
+      "record_path": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/runs/diff-check-current-20261001-a.json",
+      "record_sha256": "25556569361d94f04cafb4d1f3748dd8f03ba663b58eef0973e8851b67d1ea39",
+      "exit_code": 0,
+      "outcome": "completed",
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "outer_timeout_seconds": 120,
+      "elapsed_seconds": 0.058,
+      "pin_crystal_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+      "stdout_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 0,
+      "stderr_bytes": 0
+    }
+  },
+  "review": {
+    "verdict": "ROBUST",
+    "scope": "The bounded ClassVariable OpAssign syntax placements, source-span projection, preserved parser behavior, and fail-closed consumer boundary listed above.",
+    "strongest_attack": "Role-valid forged trees and Complete-wire mutations must not admit OpAssign in root, wrong owner/slot, nested expression, visibility wrapper, empty RHS, reordered/missing edges, wrong operator anchor, or forbidden metadata.",
+    "coverage": "The retained 11-case topology matrix and eight-field metadata matrix reject all attacks. Root independently rechecked the projection matrix and observed detached MethodDef-root rejection through the existing ModuleDef/ClassDef root firewall; that latter observation has no separate runner record.",
+    "residual": "No evidence here establishes compound update evaluation, single evaluation for effectful lvalues, native code generation, whole-file parsing, or bootstrap."
+  },
+  "lineage": {
+    "superseded_artifacts": [
+      {
+        "identity": "Earlier 5f590888… S0 and 114-input/pre-guard snapshot",
+        "treatment": "Historical only. Earlier span-comparison records using S0 5f590888… are excluded from current verification; the seven current records below all use a8dcc320…."
+      },
+      {
+        "identity": "Expired /private/tmp records",
+        "treatment": "Historical observations only; no missing record or log hash is represented as retained current evidence."
+      }
+    ],
+    "entry_red": "The original compiled-candidate Unsupported/no-tree observation on pin-valid syntax is historical; its scratch record expired. It is not counted as a current check.",
+    "harness_failures": "Prior malformed invocation, import/compile setup, and lost-orphan attempts are not behavioral REDs and are excluded from current pass claims.",
+    "overwritten_formatter_record": "An earlier formatter failure was root-observed at a reused path but its old bytes are not retained. Only the current passing formatter record below is cited."
+  },
+  "intended_commit_paths": [
+    ".gitignore",
+    ".landmark/evidence/class-variable-op-assignment.json",
+    "LANDMARKS.md",
+    "docs/CLASS_VARIABLE_OP_ASSIGN_IMPLEMENTATION_PLAN.md",
+    "docs/CLASS_VARIABLE_OP_ASSIGN_SDD.md",
+    "docs/FRONTIER_SDD.md",
+    "spec/frontend/check_class_variable_op_assign_projection.py",
+    "spec/frontend/fixtures/parser_nominal_declarations.json",
+    "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/nominal_minus_compound.json",
+    "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/nominal_plus_compound_and_read.json",
+    "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/nominal_star_compound.json",
+    "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_free_method_plus_compound.json",
+    "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_method_minus_compound.json",
+    "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_method_plus_compound.json",
+    "spec/frontend/fixtures/parser_source_span_class_variable_op_assign/receiver_method_star_compound.json",
+    "spec/frontend/nominal_declarations_spec.cr",
+    "spec/frontend/source_span_lexer_spec.cr",
+    "spec/native/nominal_declaration_guard_spec.cr",
+    "spec/native/source_span_guard_spec.cr",
+    "spec/semantic/nominal_index_spec.cr",
+    "src/adamas_v2/frontend/control_flow_parser.cr",
+    "src/adamas_v2/frontend/expression_parser.cr",
+    "src/adamas_v2/frontend/lex_item.cr",
+    "src/adamas_v2/frontend/lexer.cr",
+    "src/adamas_v2/frontend/nominal_declaration_parser.cr",
+    "src/adamas_v2/frontend/nominal_member_parser.cr",
+    "src/adamas_v2/frontend/parser.cr",
+    "src/adamas_v2/frontend/syntax_node.cr",
+    "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+    "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+    "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+    "src/adamas_v2/frontend/syntax_tree_validator.cr",
+    "tools/candidate/compare_parser_slice.py",
+    "tools/candidate/parser_slice_projection.cr",
+    "tools/candidate/source_span_pin_normalizer.py"
+  ],
+  "refresh_on": "Reuse the current whole-SourceRevision observation (record b936159c...) across the final documentation-only publication and resulting atomic slice commit while the target, implementation/compiler/spec/tool/fixture inputs, pinned S0 artifact, SDK, and relevant environment identity remain unchanged. Refresh scoped comparisons, profiles, consumer guards, and the whole-file status probe when any such input identity changes or when making a new parser-frontier claim. The current probe reports Unsupported with no tree and no prefix inference; this packet does not close whole-source support or the S0-to-S3 goal."
+}

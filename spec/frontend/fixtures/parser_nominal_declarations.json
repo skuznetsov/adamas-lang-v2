@@ -120,7 +120,17 @@
     {
       "name": "class_variable_compound_assignment",
       "source": "class A\n  @@lock += 1\nend\n",
-      "expectation": "unsupported"
+      "expectation": "oracle"
+    },
+    {
+      "name": "class_variable_minus_compound_assignment",
+      "source": "class A\n  @@lock -= 1\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "class_variable_star_compound_assignment",
+      "source": "class A\n  @@lock *= 1\nend\n",
+      "expectation": "oracle"
     },
     {
       "name": "missing_class_name",

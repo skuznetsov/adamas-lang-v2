@@ -16,6 +16,9 @@ module AdamasV2
     InstanceVariable
     ClassVariable
     Assign
+    PlusAssign
+    MinusAssign
+    StarAssign
     Plus
     Minus
     Star

@@ -73,14 +73,25 @@ module AdamasV2
     private def parse_class_variable_assignment(variable : LexToken) : NodeRef
       name = @expressions.validated_class_variable_name(variable)
       following = @session.peek_after_ignored(1).as?(LexToken)
-      unless following && following.kind.assign?
-        range = following && following.kind.colon? ? following.span : variable.span
-        @session.unsupported(range, "nominal class-variable members require an initializer")
+      unless following && (following.kind.assign? || following.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign))
+        if following && following.kind.colon?
+          @session.unsupported(following.span, "typed nominal class-variable members are outside the parser slice")
+        end
+        boundary = @session.peek_after_ignored(1)
+        if boundary.nil? || boundary.is_a?(LexTrivia) && boundary.kind.newline? ||
+           boundary.is_a?(LexToken) && (boundary.kind.semicolon? || boundary.kind.keyword? && boundary.value == "end")
+          # The accepted nominal pin witness ends with a bare ClassVariable
+          # expression. Admit only this leaf at a statement boundary.
+          return @expressions.parse(StatementContext::NominalBody)
+        end
+        @session.unsupported(variable.span, "nominal ClassVariable continuations are outside the parser slice")
       end
 
       @session.consume_item
       assign = @session.current_token || @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected '=' after class variable")
-      @session.reject(assign.span, ParseIssueCode::UnexpectedToken, "expected '=' after class variable") unless assign.kind.assign?
+      unless assign.kind.assign? || assign.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign)
+        @session.reject(assign.span, ParseIssueCode::UnexpectedToken, "expected an assignment operator after class variable")
+      end
       @session.consume_item
       skip_class_variable_initializer_trivia
       if item = @session.current_item
@@ -96,11 +107,29 @@ module AdamasV2
       value = @expressions.parse(StatementContext::NominalBody)
       target = @session.append(SyntaxNodeKind::ClassVariable, variable.span, name: name)
       value_span = @session.span_for(value)
+      if op = class_variable_compound_operator(assign)
+        return @session.append(
+          SyntaxNodeKind::OpAssign,
+          @session.source_span(variable.span.start_byte, value_span.end_byte),
+          name: op,
+          children: [target, value],
+          name_span: assign.span
+        )
+      end
       @session.append(
         SyntaxNodeKind::Assign,
         @session.source_span(variable.span.start_byte, value_span.end_byte),
         children: [target, value]
       )
+    end
+
+    private def class_variable_compound_operator(token : LexToken) : String?
+      case token.kind
+      when .plus_assign?  then "+"
+      when .minus_assign? then "-"
+      when .star_assign?  then "*"
+      else                     nil
+      end
     end
 
     private def skip_class_variable_initializer_trivia : Nil

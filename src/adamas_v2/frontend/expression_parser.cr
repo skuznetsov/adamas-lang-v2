@@ -20,6 +20,9 @@ module AdamasV2
 
     def parse_statement(context : StatementContext) : NodeRef
       if target = @session.current_token
+        if target.kind.class_variable? && (operator = class_variable_compound_assignment_ahead?)
+          return parse_class_variable_op_assignment(target, operator, context)
+        end
         if target.kind.instance_variable? && assignment_ahead?
           return parse_instance_variable_assignment(target, context)
         end
@@ -154,6 +157,9 @@ module AdamasV2
         @session.append(SyntaxNodeKind::InstanceVariable, token.span, name: token.value)
       when .class_variable?
         name = validated_class_variable_name(token)
+        if operator = class_variable_compound_assignment_ahead?
+          @session.unsupported(operator.span, "ClassVariable OpAssign is only admitted at a method statement or local-assignment RHS entry")
+        end
         @session.consume_item
         @session.append(SyntaxNodeKind::ClassVariable, token.span, name: name)
       when .constant?
@@ -419,6 +425,70 @@ module AdamasV2
     private def assignment_ahead? : Bool
       item = @session.peek_after_ignored(1)
       item.is_a?(LexToken) && item.kind.assign?
+    end
+
+    private def class_variable_compound_assignment_ahead? : LexToken?
+      item = @session.peek_after_ignored(1)
+      token = item.as?(LexToken)
+      token if token && token.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign)
+    end
+
+    private def parse_class_variable_op_assignment(target : LexToken, operator : LexToken, context : StatementContext) : NodeRef
+      unless context.method_body?
+        @session.unsupported(operator.span, "ClassVariable OpAssign is outside an admitted method statement")
+      end
+
+      name = validated_class_variable_name(target)
+      @session.consume_item
+      @session.skip_horizontal_and_comments
+      actual_operator = @session.current_token
+      unless actual_operator && actual_operator.id == operator.id
+        @session.unsupported(operator.span, "expected a ClassVariable compound operator")
+      end
+      @session.consume_item
+      @session.skip_horizontal_and_comments
+      if item = @session.current_item
+        if item.is_a?(LexTrivia) && item.kind.newline?
+          @session.reject(operator.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}") if missing_compound_operand_after_newlines?
+          @session.unsupported(item.span, "line continuation after a compound operator is outside the SourceSpan slice")
+        elsif missing_compound_operand_terminator?(item)
+          @session.reject(operator.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
+        end
+      else
+        @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
+      end
+
+      value = parse(context)
+      target_ref = @session.append(SyntaxNodeKind::ClassVariable, target.span, name: name)
+      value_span = @session.span_for(value)
+      op = operator.value.byte_slice(0, 1)
+      @session.append(
+        SyntaxNodeKind::OpAssign,
+        @session.source_span(target.span.start_byte, value_span.end_byte),
+        name: op,
+        children: [target_ref, value],
+        name_span: operator.span
+      )
+    end
+
+    private def missing_compound_operand_after_newlines? : Bool
+      offset = 1
+      while item = @session.raw_item_at(offset)
+        if item.is_a?(LexTrivia)
+          offset += 1
+          next
+        end
+        return missing_compound_operand_terminator?(item)
+      end
+      true
+    end
+
+    private def missing_compound_operand_terminator?(item : LexItem) : Bool
+      token = item.as?(LexToken)
+      return false unless token
+      return true if token.kind.in?(LexTokenKind::RightParen, LexTokenKind::Semicolon, LexTokenKind::Comma, LexTokenKind::Colon)
+
+      token.kind.keyword? && token.value.in?("end", "else", "elsif", "rescue", "ensure")
     end
 
     private def parenthesized_call_ahead? : Bool
