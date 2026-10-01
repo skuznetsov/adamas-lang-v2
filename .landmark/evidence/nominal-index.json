@@ -1,0 +1,484 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "nominal-index-captured-unit-admission",
+  "title": "Captured-unit nominal declaration inventory and direct namespace query",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Admit the one-unit nominal declaration inventory, ordered registration checks, immutable snapshot, and exact direct-namespace query behavior.",
+    "scope": "The exact frozen 22-input candidate snapshot based at f22278d4dfd7e80a5f1edeb5b258a939cbaf15be, run under canonical source-built Crystal 1.21.1 S0 and the bounded runner below. The API accepts a trusted in-process Complete Parser.parse tree, inventories explicit module/class/struct/enum contributions and require refs, checks captured slot compatibility, and returns direct namespace answers or conservative Unknown.",
+    "not_claimed": [
+      "Full Crystal 1.21.1 language or standard-library compatibility, full source parsing, or complete compiler/stdlib closure.",
+      "Ordinary type/name lookup, inheritance, method/overload resolution, generic instantiation or generic-field lookup, aliases, constants, or macro expansion.",
+      "Resolution/loading of require, cross-unit/project closure, code generation, linking, runtime closure, fullTypedIR, or any S1/S2/S3/bootstrap result.",
+      "Arbitrary public ParseResult constructor provenance; this slice trusts Parser.parse in-process and validates revision/arena/ref/span ownership without reparsing.",
+      "The historical pre-fix candidate RED as independently reproducible: the full pre-edit implementation source was not frozen."
+    ],
+    "source_state": "Root verified the exact 22 owned code/spec/fixture/document prerequisite inputs against the listed freeze. Root ran checks from the shared repository checkout; implementation/spec inputs remained frozen while the eight-file publication delta was prepared. No commit or clean-checkout claim is made."
+  },
+  "lineage": {
+    "base_revision": "f22278d4dfd7e80a5f1edeb5b258a939cbaf15be",
+    "tested_input_freeze": {
+      "path": "/private/tmp/adamas-v2-nominal-index-final/frozen-inputs/freeze.json",
+      "sha256": "865493c410ffb6bd082e18de6c626dd73fa733fcb44068d44a8b20b311c83e15",
+      "bytes": 4275,
+      "input_count": 22,
+      "inputs": [
+        {
+          "path": ".gitignore",
+          "bytes": 791,
+          "sha256": "5d130927a898ca9e9295fa7fe18761f607b6db6b2826f18a1cbb5fcfd2d09d8b"
+        },
+        {
+          "path": "docs/SEMANTIC_SDD.md",
+          "bytes": 38466,
+          "sha256": "5fe825a11bb552e2ed2e4f70d189c7e09f9db19db3c82b714e84163acbbc1295"
+        },
+        {
+          "path": "docs/NOMINAL_INDEX_SDD.md",
+          "bytes": 11924,
+          "sha256": "b0dd92a6c7497bb43019a9638c262317a8401955cddb96a823951622d2869074"
+        },
+        {
+          "path": "docs/NOMINAL_INDEX_PLAN.md",
+          "bytes": 8574,
+          "sha256": "32f923719d0d23c273606ad8c88935a0efd97787f73efd47839a62530094cb73"
+        },
+        {
+          "path": "src/adamas_v2.cr",
+          "bytes": 736,
+          "sha256": "84026c636bd0d96da200b4402dcd92b08f39bb87450d07fd057b158c96f0f236"
+        },
+        {
+          "path": "src/adamas_v2/semantic/nominal_index.cr",
+          "bytes": 1091,
+          "sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4"
+        },
+        {
+          "path": "src/adamas_v2/semantic/nominal_index_types.cr",
+          "bytes": 8884,
+          "sha256": "0ae9da7220cd88bcd47ba6c24321930f487e53c1cda87c669195b0c8f957e83b"
+        },
+        {
+          "path": "src/adamas_v2/semantic/nominal_inventory.cr",
+          "bytes": 7155,
+          "sha256": "e643509b568cb29d1f1c99624f9201ed70fe6380833c8c6c464f64afcc5538c0"
+        },
+        {
+          "path": "src/adamas_v2/semantic/nominal_prefix_resolver.cr",
+          "bytes": 4724,
+          "sha256": "79a18a5bf104ac6c115dfe6c58207188ce1948dbb2945e8928554f71861c9de2"
+        },
+        {
+          "path": "src/adamas_v2/semantic/nominal_query.cr",
+          "bytes": 6605,
+          "sha256": "1c3e79615382a85acfaf0f96842bc7a4a327f73c16ef5aec5bee97503223c0a7"
+        },
+        {
+          "path": "src/adamas_v2/semantic/nominal_registration.cr",
+          "bytes": 10963,
+          "sha256": "439d134c3262f588c1074f353ea6c4dedcf8ccae401a247ea256e815c6dfba9a"
+        },
+        {
+          "path": "src/adamas_v2/semantic/nominal_snapshot.cr",
+          "bytes": 2913,
+          "sha256": "bbdd5c8222c518af43fc389304f5d3a94a8ae9177d9f7e0562ac74cbeebbdcc4"
+        },
+        {
+          "path": "spec/semantic/nominal_index_spec.cr",
+          "bytes": 28098,
+          "sha256": "07cb787b5549b52be01be1506afdeb990c948b3ada1621153d2964ddd5abc355"
+        },
+        {
+          "path": "spec/semantic/fixtures/generic_reopen_direction_class.cr",
+          "bytes": 108,
+          "sha256": "ddd019b2c3a75c5ba28da858695552e9acddb72086b6ec77ffd4e21e08226b27"
+        },
+        {
+          "path": "spec/semantic/fixtures/generic_reopen_direction_module.cr",
+          "bytes": 114,
+          "sha256": "d5b7deaa7c91358268cbbb08b3b188af72eb0d58cf3830e97ae997d28077b201"
+        },
+        {
+          "path": "spec/semantic/fixtures/generic_reopen_reverse_class.cr",
+          "bytes": 70,
+          "sha256": "1cb93b1a3752508886a44d474d56aab1cca63860a54c81f6b7182b85b4d949f5"
+        },
+        {
+          "path": "spec/semantic/fixtures/generic_reopen_reverse_module.cr",
+          "bytes": 74,
+          "sha256": "446ace87630cdf47db4d3e7fb68be342ee3a36eb7bdbda6a75691a6579c69b59"
+        },
+        {
+          "path": "spec/semantic/fixtures/nominal_class_struct_conflict.cr",
+          "bytes": 72,
+          "sha256": "bbbefe31e9f65c173c7e6c88f7ac75d6bd5e73e71c66ffbb5f67b0f0b2a7b6bf"
+        },
+        {
+          "path": "spec/semantic/fixtures/nominal_generic_shape_mismatch.cr",
+          "bytes": 93,
+          "sha256": "93f69a65ffb5c96df00411a481f3a2ae0a9b82cda88c6d37b47e96b6992d237e"
+        },
+        {
+          "path": "spec/semantic/fixtures/nominal_index_closed_inventory.cr",
+          "bytes": 127,
+          "sha256": "93d16c7c18368af3c02f133741964a128eb836bf6f1890dfe61105b71ccccd6f"
+        },
+        {
+          "path": "spec/semantic/fixtures/relative_prefix_root_only.cr",
+          "bytes": 143,
+          "sha256": "782da653b61425e5401eb4b5f9b192e2ef737c3dc158cf25891a0ae95cb5a24e"
+        },
+        {
+          "path": "spec/semantic/fixtures/relative_vs_absolute_namespace_parent.cr",
+          "bytes": 229,
+          "sha256": "913239720d315a4b213b851e168bd87d2aadf8e2928dcaa46b1a8ace1f8d15c4"
+        }
+      ],
+      "note": "This exact snapshot is the root-verified implementation/spec input. Post-freeze overview/evidence publication does not change tested code or specs."
+    },
+    "canonical_s0": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "binary_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+      "manifest_sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+      "bounded_runner_module": "tools/candidate/compare_native_slice.py",
+      "bounded_runner_module_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+      "outer_orchestrator": "/private/tmp/adamas-v2-source-unit-root/run_check.py",
+      "outer_orchestrator_sha256": "e513cc1eb99ba2fb211d7ca47129691eb4de768c1cd8e686c845e352876f08c9"
+    },
+    "publication_delta": {
+      "paths": [
+        "README.md",
+        "LANDMARKS.md",
+        "docs/BOOTSTRAP_SDD.md",
+        "docs/FRONTIER_SDD.md",
+        "docs/FULL_SOURCE_FRONTEND_PLAN.md",
+        "docs/NOMINAL_INDEX_SDD.md",
+        "docs/NOMINAL_INDEX_PLAN.md",
+        ".landmark/evidence/nominal-index.json"
+      ],
+      "documentation_sha256": {
+        "README.md": "b22d179c2080bc7c54ab50d28410ff2a4b38a456c7f164503e72656574b08d27",
+        "LANDMARKS.md": "73bd71bf57b8a5fae9fb77fbf8892198c4e351e3685951c1d99be30e48ba1923",
+        "docs/BOOTSTRAP_SDD.md": "e634cc61567d73c8721c1e0b2928eb223e365c83d2882335aafe19e4f6fca573",
+        "docs/FRONTIER_SDD.md": "e6c7182afe54ded28b91e68c70d83f36a9d98563854dc81ec64c97017cb0e713",
+        "docs/FULL_SOURCE_FRONTEND_PLAN.md": "e6ca3f17aba6bad8a32a988a948d5f64f69bdef07902e4c13aae9fcb785c45e2",
+        "docs/NOMINAL_INDEX_SDD.md": "9b685e7a9f5b916ae19605f6199e0f1035a15f704ce588e8de21033f2b34ae28",
+        "docs/NOMINAL_INDEX_PLAN.md": "5cbec7a68b9ffc58100daf30369c33499fccb38c32b1547f69f7b6a9ce726601"
+      },
+      "note": "These overview and evidence documents were written after implementation-input freeze; no source/spec/test input changed."
+    }
+  },
+  "boundaries": {
+    "allowed_paths": [
+      ".gitignore",
+      "docs/SEMANTIC_SDD.md",
+      "docs/NOMINAL_INDEX_SDD.md",
+      "docs/NOMINAL_INDEX_PLAN.md",
+      "src/adamas_v2.cr",
+      "src/adamas_v2/semantic/nominal_index.cr",
+      "src/adamas_v2/semantic/nominal_index_types.cr",
+      "src/adamas_v2/semantic/nominal_inventory.cr",
+      "src/adamas_v2/semantic/nominal_prefix_resolver.cr",
+      "src/adamas_v2/semantic/nominal_query.cr",
+      "src/adamas_v2/semantic/nominal_registration.cr",
+      "src/adamas_v2/semantic/nominal_snapshot.cr",
+      "spec/semantic/nominal_index_spec.cr",
+      "spec/semantic/fixtures/generic_reopen_direction_class.cr",
+      "spec/semantic/fixtures/generic_reopen_direction_module.cr",
+      "spec/semantic/fixtures/generic_reopen_reverse_class.cr",
+      "spec/semantic/fixtures/generic_reopen_reverse_module.cr",
+      "spec/semantic/fixtures/nominal_class_struct_conflict.cr",
+      "spec/semantic/fixtures/nominal_generic_shape_mismatch.cr",
+      "spec/semantic/fixtures/nominal_index_closed_inventory.cr",
+      "spec/semantic/fixtures/relative_prefix_root_only.cr",
+      "spec/semantic/fixtures/relative_vs_absolute_namespace_parent.cr",
+      "README.md",
+      "LANDMARKS.md",
+      "docs/BOOTSTRAP_SDD.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/FULL_SOURCE_FRONTEND_PLAN.md",
+      ".landmark/evidence/nominal-index.json"
+    ],
+    "ownership_note": "Exact implementation ownership is the seven nominal semantic modules, one public require, behavioral spec and consumed fixtures, .gitignore, SEMANTIC_SDD identity reconciliation, two nominal index docs, and the listed overview/evidence publication files. No frontend, native, parser adapter, oracle manifest, or unrelated source is part of this increment.",
+    "lookup_closure": "Captured-unit inventory completeness covers explicit declarations in one Complete tree only. Missing qualified root prefixes and private/visibility parents remain unresolved. Query-specific uncertainty footprints, including descendants and possible cross-lexical-parent targets, govern negative answers; a broad namespace flag is not negative-proof authority. Ambient generic header absence remains Unknown."
+  },
+  "pinned_discriminators": [
+    {
+      "case": "same-parent class/struct conflict",
+      "source_path": "spec/semantic/fixtures/nominal_class_struct_conflict.cr",
+      "source_sha256": "bbbefe31e9f65c173c7e6c88f7ac75d6bd5e73e71c66ffbb5f67b0f0b2a7b6bf",
+      "pin_exit_code": 1,
+      "result_record": "/private/tmp/adamas-v2-source-unit-root/root-nominal-kind-conflict-result.json",
+      "result_record_sha256": "1c9e03db239630a2e605fdc13378fc16525edd29fdc235acdbd3293688c670e6",
+      "log_sha256": "acefa44d564906c147d173853c60bf1370b9121549c31627df6b5ee51aa56df4"
+    },
+    {
+      "case": "relative declaration prefix does not fall back to lexical root",
+      "source_path": "/private/tmp/adamas-v2-nominal-probe-1p6p8re3/relative_prefix_root_only.cr",
+      "source_sha256": "782da653b61425e5401eb4b5f9b192e2ef737c3dc158cf25891a0ae95cb5a24e",
+      "pin_exit_code": 0,
+      "result_record": "/private/tmp/adamas-v2-source-unit-root/root-nominal-relative-prefix-rule-result.json",
+      "result_record_sha256": "7aff699a98694ffbc61509d5f1bd9c40bb996d2bc878936d61ab3b4ff9f1116c",
+      "log_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+    },
+    {
+      "case": "uncaptured builtin Object prefix must not be guessed absent",
+      "source_path": "/private/tmp/adamas-v2-nominal-ambient-prefix-probe/ambient_prefix.cr",
+      "source_sha256": "7069ca958ba608afaeba1bae4717be9d37b85ad9a9a949f1a246d78c99bd7e5e",
+      "pin_exit_code": 0,
+      "observation": "class Object::NominalPrefixAmbientProbe; end; class Object; end is accepted; index keeps the one-unit prefix unresolved."
+    },
+    {
+      "case": "generic class and module registration direction",
+      "cases": [
+        {
+          "kind": "class",
+          "forward_exit_code": 0,
+          "reverse_exit_code": 1,
+          "forward_result": "/private/tmp/adamas-v2-source-unit-root/root-nominal-generic-class-forward-result.json",
+          "forward_result_sha256": "ca251b6f4b8d8ef70af6dfb552b8c62412b9befe4ec5eb0f0cd87ea08c47991a",
+          "forward_log_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+          "reverse_result": "/private/tmp/adamas-v2-source-unit-root/root-nominal-generic-class-reverse-result.json",
+          "reverse_result_sha256": "4b71c0168d4dc9653c417d42e7f1a6514b8824e31b5049efb5d7c3e56db02d50",
+          "reverse_log_sha256": "d1fdfda88f4d53ee6e368e4cf9582f7a5f5c9b85983c40f44bd79161e6e5ed71"
+        },
+        {
+          "kind": "module",
+          "forward_exit_code": 0,
+          "reverse_exit_code": 1,
+          "forward_result": "/private/tmp/adamas-v2-source-unit-root/root-nominal-generic-module-forward-result.json",
+          "forward_result_sha256": "d0ce509adaf2d5e24635d5167bd2c3787913eebee42869df0ea08cdf7e142664",
+          "forward_log_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+          "reverse_result": "/private/tmp/adamas-v2-source-unit-root/root-nominal-generic-module-reverse-result.json",
+          "reverse_result_sha256": "96e04e064f3f780bae0a4e06c3dcb44ff91ff5aa442571a7a709e7e9c9ad2949",
+          "reverse_log_sha256": "1e2e46d8f53e5a739888697a2d4e2992b2fedb73f7882d6e5a41db159d6bd28c"
+        }
+      ],
+      "source_note": "Pin outcomes constrain direction; candidate reverse unique-name rejection stays Unknown until namespace/header closure exists."
+    },
+    {
+      "case": "ambient generic Array and Indexable accept headerless then explicit T",
+      "fixtures": [
+        {
+          "path": "/private/tmp/adamas-v2-nominal-ambient-generic/array_reverse.cr",
+          "sha256": "865a4c6dcc731ec4b31dac47ec1f9c6a88f5078f8432710c4907d2b262cbb15b",
+          "pin_exit_code": 0,
+          "result": "/private/tmp/adamas-v2-source-unit-root/root-ambient-generic-array-result.json",
+          "result_sha256": "66ebea9e4e062dbe8bacbb5f67f3c5dad0482d7fb12ab7b38f1039768cb4fb78",
+          "log_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        },
+        {
+          "path": "/private/tmp/adamas-v2-nominal-ambient-generic/indexable_reverse.cr",
+          "sha256": "9cccbfcd4d7a94ea2803e2b5591584bbd13f8975a03c2614086b959503b87b88",
+          "pin_exit_code": 0,
+          "result": "/private/tmp/adamas-v2-source-unit-root/root-ambient-generic-indexable-result.json",
+          "result_sha256": "0971ed2b2d917ea4e2171bde4fe1e8ee5f938d0d84a0dc1342a483f92bcbd864",
+          "log_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        }
+      ],
+      "candidate_rule": "nil means no observed explicit header, not known non-generic; retain explicit T and mark compatibility Unknown; explicit T then U is a definite conflict."
+    },
+    {
+      "case": "generic instance field demand varies by instantiation",
+      "source_path": "/private/tmp/adamas-v2-nominal-probe-1p6p8re3/generic_fields.cr",
+      "source_sha256": "a7562088e8773f3d20b5d03ab0e0de20526a1e13369a560c27e47aa2a0d9cf1b",
+      "pin_exit_code": 0,
+      "result_record": "/private/tmp/adamas-v2-source-unit-root/root-nominal-generic-fields-result.json",
+      "result_record_sha256": "0b2a950b51a433085c340f7e3c8272177f323ee4acc8e892f7815fc0b8e8de83",
+      "log_sha256": "1c0c1b3141e6eb67c45a957c03b76d56e6b1355e4b183dfdee0597aa33c09b83",
+      "observed_output": "Int32 then String; pressure evidence for future generic-demand work, outside this index."
+    }
+  ],
+  "verification": {
+    "runner": "tools/candidate/compare_native_slice.py",
+    "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+    "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+    "root_result_log_pairs": [
+      {
+        "check": "pin_manifest",
+        "result_record": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-pin-gate-result.json",
+        "result_record_sha256": "6d470d5e5ab4b6104047b5b092d92f2c06e44ae857ceeb1fb7783052285f6b7d",
+        "command": [
+          "python3",
+          "scripts/prepare_oracle.py",
+          "--verify"
+        ],
+        "exit_code": 0,
+        "log_path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-pin-gate.log",
+        "log_sha256": "241b5156427d4faea34e722731a4b4efba43f385feaebb084ed516f41046e405",
+        "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+        "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+        "outcome": "Canonical S0 and manifest verified; exit 0."
+      },
+      {
+        "check": "focused_specs",
+        "result_record": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-focused-result.json",
+        "result_record_sha256": "c5f2edb473213997addcc4c1cf6b9c55693e899fc0b04e1f618528bcad3bde36",
+        "command": [
+          ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "spec",
+          "spec/semantic/nominal_index_spec.cr"
+        ],
+        "exit_code": 0,
+        "log_path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-focused.log",
+        "log_sha256": "2dd416de865d3d46f7d6374e8f51260b4091be4065d9df47cf405d3487d7ee18",
+        "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+        "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+        "outcome": "9 examples, 0 failures, 0 errors, 0 pending.",
+        "example_count": 9
+      },
+      {
+        "check": "parser_native_guards",
+        "result_record": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-parser-native-guards-result.json",
+        "result_record_sha256": "5686fe879204dfc20b6b6185e98ddb424560a819321d352804458b418f46bd79",
+        "command": [
+          ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "spec",
+          "spec/frontend/nominal_declarations_spec.cr",
+          "spec/native/nominal_declaration_guard_spec.cr"
+        ],
+        "exit_code": 0,
+        "log_path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-parser-native-guards.log",
+        "log_sha256": "554eb5a497a8ab9b520b74dc945a876b6ee3b4c69407f2c25170f8a52a326764",
+        "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+        "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+        "outcome": "10 examples, 0 failures, 0 errors, 0 pending.",
+        "example_count": 10
+      },
+      {
+        "check": "full_repository_specs",
+        "result_record": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-full-specs-result.json",
+        "result_record_sha256": "e32a4a90221badfcda0720abb2f9be07a74a1bac1aaadb5401522ba50098a260",
+        "command": [
+          ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "spec"
+        ],
+        "exit_code": 0,
+        "log_path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-full-specs.log",
+        "log_sha256": "5e568e6e2898cf130bbfbb90365d74197ef5c66849bcd8de7c5345abd7c4fb51",
+        "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+        "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+        "outcome": "138 examples, 0 failures, 0 errors, 0 pending.",
+        "example_count": 138
+      },
+      {
+        "check": "format",
+        "result_record": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-format-result.json",
+        "result_record_sha256": "e07748b1c09ec624d92a9f84982327773f260e589605284e9c012ce0ed9b3631",
+        "command": [
+          ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "tool",
+          "format",
+          "--check",
+          "src/adamas_v2.cr",
+          "src/adamas_v2/semantic/nominal_index_types.cr",
+          "src/adamas_v2/semantic/nominal_inventory.cr",
+          "src/adamas_v2/semantic/nominal_prefix_resolver.cr",
+          "src/adamas_v2/semantic/nominal_registration.cr",
+          "src/adamas_v2/semantic/nominal_snapshot.cr",
+          "src/adamas_v2/semantic/nominal_query.cr",
+          "src/adamas_v2/semantic/nominal_index.cr",
+          "spec/semantic/nominal_index_spec.cr"
+        ],
+        "exit_code": 0,
+        "log_path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-format.log",
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+        "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+        "outcome": "Format check passed for 9 owned Crystal paths; empty log."
+      },
+      {
+        "check": "guard_ablation_mutant",
+        "result_record": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-guard-ablation-result.json",
+        "result_record_sha256": "850297c50eadf37b8512d7164daf3de32705774c0a4610530ed5a7e031ebf29c",
+        "command": [
+          ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "spec",
+          "/private/tmp/adamas-v2-nominal-index-final/guard-ablation-mutant/spec/semantic/nominal_index_spec.cr"
+        ],
+        "exit_code": 1,
+        "log_path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-guard-ablation.log",
+        "log_sha256": "d01d8233b4ff78431238f2a59071ca5d1fbf4c6a6e67a5bdbbdb79c19e29678d",
+        "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+        "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+        "outcome": "Expected sensitivity: 9 examples, 2 behavioral failures, 0 errors, 0 pending.",
+        "example_count": 9
+      },
+      {
+        "check": "final_full_repository_specs",
+        "result_record": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-final-full-specs-result.json",
+        "result_record_sha256": "e46e53be5bd0359d49c6cede1cc15a7b1a44154272ff19c5ba446aa2858758da",
+        "command": [
+          ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "spec"
+        ],
+        "exit_code": 0,
+        "log_path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-final-full-specs.log",
+        "log_sha256": "cafaa968d507e20e65f12cf308de540fa4a87c36524696ecc3f285f764eb50f1",
+        "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+        "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+        "outcome": "138 examples, 0 failures, 0 errors, 0 pending; fresh run against final frozen source/spec inputs.",
+        "example_count": 138,
+        "tested_input_freeze_sha256": "865493c410ffb6bd082e18de6c626dd73fa733fcb44068d44a8b20b311c83e15"
+      }
+    ],
+    "additional_checks": [
+      "Root ran git diff --check successfully after implementation freeze.",
+      "Root reviewed direct source dependencies and the immutable publication boundary; no hidden File/Process/ENV/Parser delegation or mutable collection leak was found.",
+      "Root reran the full repository suite after the final source/spec freeze: 138 examples, 0 failures, 0 errors, 0 pending; record is linked to the exact tested-input freeze below."
+    ],
+    "outer_orchestrator": "/private/tmp/adamas-v2-source-unit-root/run_check.py",
+    "outer_orchestrator_sha256": "e513cc1eb99ba2fb211d7ca47129691eb4de768c1cd8e686c845e352876f08c9"
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Only the captured-unit nominal index contract and the frozen candidate input listed above.",
+    "review": "Root independently verified the frozen inputs, focused/full/integration results, and scoped direct dependencies. This verdict is not a claim about full semantic or bootstrap closure.",
+    "guard_ablation": {
+      "kind": "post-freeze MUTANT sensitivity; not historical RED replay",
+      "manifest_path": "/private/tmp/adamas-v2-nominal-index-final/guard-ablation-mutant/mutant.json",
+      "manifest_sha256": "87cc1105452f3894909ca42d23fbfb0d1f6a51dc9567a1ad3ce072975e4cb404",
+      "patch_path": "/private/tmp/adamas-v2-nominal-index-final/guard-ablation-mutant/one-line-mutant.patch",
+      "patch_sha256": "93c243535f1b940a4b2ef6da704a92e5a1c517b7db07fbb4d54fa20e104f6140",
+      "single_mutated_source": "src/adamas_v2/semantic/nominal_registration.cr",
+      "baseline_sha256": "439d134c3262f588c1074f353ea6c4dedcf8ccae401a247ea256e815c6dfba9a",
+      "mutant_sha256": "eaf0cfd7f7135eefa726fad674e0175c6cadff1058642d14e4d41df33bdaeb6a",
+      "mutant_change": "Restored rejection when an explicit generic header follows a captured headerless contribution.",
+      "result_record": "/private/tmp/adamas-v2-source-unit-root/root-nominal-index-guard-ablation-result.json",
+      "result_record_sha256": "850297c50eadf37b8512d7164daf3de32705774c0a4610530ed5a7e031ebf29c",
+      "exit_code": 1,
+      "log_sha256": "d01d8233b4ff78431238f2a59071ca5d1fbf4c6a6e67a5bdbb79c19e29678d",
+      "observation": "9 examples, 2 behavioral failures, 0 errors/pending. The unique reverse and ambient Array cases failed with GenericHeaderConflict, showing both guard assertions are sensitive. Indexable did not reach the failing mutant run; its pin replay and normal GREEN are separately recorded."
+    },
+    "historical_red_limit": {
+      "path": "/private/tmp/adamas-v2-nominal-ambient-generic/candidate-red.log",
+      "log_sha256": "c513789431958855bac556c388bd51bece24fae22309f943b1f69960db1ea772",
+      "result_record": "/private/tmp/adamas-v2-nominal-ambient-generic/candidate-red-result.json",
+      "result_record_sha256": "02fe23c0bd88804f41d0865d26e28a6ba433eb6a76bfe854073186a2c0504b04",
+      "spec_sha256": "9fce1ceb545e2fe27339664574cade2002373164e720aa9461149ee4585b24bc",
+      "classification": "Observed candidate behavioral failure with setup compiling, but no full pre-edit candidate source freeze exists; not claimed as independently replayable source-bound RED."
+    }
+  },
+  "residual_risk_and_decay": {
+    "residual": [
+      "The pinned reverse unique-name generic rejection requires ambient/namespace closure unavailable in this single-unit index; the candidate conservatively returns Unknown.",
+      "Unresolved parent, visibility, explicit base, required-unit, and ambient namespace facts may affect additional lookups; unsupported ordinary lookup stays Unknown.",
+      "Passing v2 specs and a scoped adversary review do not establish upstream Crystal or stdlib suite coverage, no-hidden-delegation across a built stage, codegen/link closure, or S0-to-S3 behavior.",
+      "Generic instance field output Int32 then String is a pin pressure case only; the index does not implement that capability."
+    ],
+    "decay_triggers": [
+      "Any owned source/spec/fixture input hash changes, or nominal AST node ownership/spans change.",
+      "Crystal pin, compiler binary, toolchain manifest, target/SDK, parser behavior, or bounded runner changes.",
+      "Lookup scope expands to required-unit/project, ambient/prelude namespace, inheritance, ordinary type context, fields, methods, aliases, constants, or macros."
+    ],
+    "refresh_operation": "Reverify the pinned oracle manifest; recalculate all frozen owned hashes; rerun the focused, parser/native integration, full repository, and format checks with the bounded runner; refresh discriminating pin probes and perform a new scoped source/dependency adversary review before restoring VERIFIED.",
+    "failure_policy": "On a source/input mismatch or failing check, withdraw VERIFIED for the affected frozen scope and retain Unknown/fail-closed outcomes until refreshed evidence passes.",
+    "next_return_pointer": "After this bounded index, extract parser modules, then address the whole src/adamas_v2/frontend/source_span.cr unit (1299 bytes; current Unsupported [167,1299)). Keep the separate source_revision.cr eager-lexer Unsupported [227,2628) boundary distinct and remeasure it independently."
+  },
+  "packet_validation": {
+    "structural_check": "Python JSON parser and repository whitespace/link-reference checks executed at publication; no repository packet-graph validator is present.",
+    "limits": "This packet indexes scoped evidence and reviewer observations; its structure does not prove command semantics or widen the claim beyond the listed tests and inputs."
+  }
+}

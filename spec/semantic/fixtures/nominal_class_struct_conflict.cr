@@ -1,0 +1,5 @@
+class NominalKindConflictProbe
+end
+
+struct NominalKindConflictProbe
+end

@@ -37,8 +37,9 @@ SnapshotTypeRef = (SnapshotId, TypeSlot)
 SnapshotCallRef = (SnapshotId, CallSlot)
 SnapshotExpansionRef = (SnapshotId, ExpansionSlot)
 
-NamespaceKey = (lexicalParentNamespaceKey, declarationKind, normalizedName,
-                declaredGenericParameterShape)
+NominalSlotKey = (resolvedParentNamespaceKey, terminalIdentifier)
+NamespaceKey = NominalSlotKey
+RegistrationShape = (declarationKind, incomingGenericHeader?)
 DeclKey = (SourceUnitKey, NamespaceKey, contributionKind, normalizedHeaderOrSignature,
            sourceOrdinal)
 ContributionStateKey = (DeclKey, contributionDigest)
@@ -54,7 +55,7 @@ MethodInstanceKey = (methodDeclKey, substitutedReceiverKey,
 ProvisionalTypeRef = (SnapshotId, TypeSlot)  # points to a reserved identity record, never embeds its body
 ```
 
-`NamespaceKey` names a nominal class/module/type constructor, including its declared generic parameter shape; it does not include fields, method bodies, or reopening contributions. Those facts have separate `ContributionStateKey`s and dependency digests. Thus adding a field may preserve a nominal `TypeKey` while invalidating member, inference, and later layout facts. If the declaration's namespace/header identity actually changes, recompute without promising continuity. `DeclKey` is normalized evidence for cross-run comparison, not a promise that declarations remain the same after arbitrary edits or moves. `sourceOrdinal` is assigned in language-visible inclusion order, never worker completion order. If a key is ambiguous or its callable signature changes, discard correspondence and recompute. Runtime slot numbers, `SnapshotId`, `SourceRevisionId`, editor versions, and worklist sequence numbers never enter cross-run equality.
+`NominalSlotKey` reserves one nominal class/module/type-constructor slot by its resolved semantic parent namespace and terminal identifier. Declaration kind and incoming generic-header compatibility are checked against that slot; they do not partition lookup identity. In a closed semantic registry, compatibility is directional: a headerless reopening preserves an existing generic header, while an explicit incoming header must match the registered generic slot and cannot be added to a proven non-generic slot. A captured-unit inventory without ambient namespace closure treats an unobserved header as unknown rather than proving non-genericity. The syntactic declaration owner and resolved semantic parent are distinct. Reopenings retain separate ordered contribution identities. `RegistrationShape` records the compatibility facts for one contribution. Fields, method bodies, and reopening contributions remain separate `ContributionStateKey`s and dependency digests. Thus adding a field may preserve a nominal `TypeKey` while invalidating member, inference, and later layout facts. If the declaration's namespace/header identity actually changes, recompute without promising continuity. `DeclKey` is normalized evidence for cross-run comparison, not a promise that declarations remain the same after arbitrary edits or moves. `sourceOrdinal` is assigned in language-visible inclusion order, never worker completion order. If a key is ambiguous or its callable signature changes, discard correspondence and recompute. Runtime slot numbers, `SnapshotId`, `SourceRevisionId`, editor versions, and worklist sequence numbers never enter cross-run equality.
 
 `TypeConstructorKey` describes only a finite semantic constructor and its explicit arguments; it never recursively embeds member/body facts. Reserve the constructor identity first and store completion/provisional/partial state in a snapshot-owned `TypeIdentityRecord`. Recursive references point to `ProvisionalTypeRef`; they do not expand the incomplete object graph into a new key. Unbound type variables retain their declaring owner/position. Ordered named-tuple keys, virtual types, metaclasses, and other Crystal constructors must be represented explicitly rather than falling back to display strings.
 
