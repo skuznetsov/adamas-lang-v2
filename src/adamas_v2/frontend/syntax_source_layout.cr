@@ -1,0 +1,158 @@
+module AdamasV2
+  private class SyntaxSourceLayout
+    def initialize(@revision : SourceRevision)
+    end
+
+    def valid_instance_variable_spelling?(name : String) : Bool
+      return false unless name.starts_with?('@') && name.bytesize > 1
+      valid_identifier_spelling?(name.byte_slice(1, name.bytesize - 1), allow_suffix: false)
+    end
+
+    def valid_identifier_spelling?(name : String, allow_suffix : Bool = true) : Bool
+      chars = name.chars
+      return false if chars.empty?
+      suffix = allow_suffix && chars.last.in?('?', '!')
+      content = suffix ? chars[0...-1] : chars
+      return false if content.empty?
+      first = content.first
+      return false unless first.lowercase? || first == '_' || first.ord > 0x9f
+      content[1..].all? { |char| valid_identifier_part?(char.ord) }
+    end
+
+    def valid_identifier_start?(codepoint : Int32) : Bool
+      (codepoint >= 0x41 && codepoint <= 0x5a) || (codepoint >= 0x61 && codepoint <= 0x7a) || codepoint == 0x5f || codepoint > 0x9f
+    end
+
+    def valid_identifier_part?(codepoint : Int32) : Bool
+      valid_identifier_start?(codepoint) || (codepoint >= 0x30 && codepoint <= 0x39)
+    end
+
+    def skip_horizontal_only(start : Int64, finish : Int64) : Int64?
+      return nil if start > finish
+      cursor = start
+      while cursor < finish && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      cursor
+    end
+
+    def skip_syntax_trivia(start : Int64, finish : Int64) : Int64?
+      return nil if start > finish
+      cursor = start
+      while cursor < finish
+        byte = @revision.byte_at(cursor)
+        case byte
+        when 0x20_u8, 0x09_u8, 0x0a_u8
+          cursor += 1
+        when 0x0d_u8
+          return nil if cursor + 1 >= finish || @revision.byte_at(cursor + 1) != 0x0a_u8
+          cursor += 2
+        when 0x23_u8
+          cursor += 1
+          while cursor < finish && @revision.byte_at(cursor) != 0x0a_u8
+            cursor += 1
+          end
+        else
+          return cursor
+        end
+      end
+      cursor
+    end
+
+    def skip_control_separators(start : Int64, finish : Int64) : Int64?
+      return nil if start > finish
+      cursor = start
+      while cursor < finish
+        byte = @revision.byte_at(cursor)
+        case byte
+        when 0x20_u8, 0x09_u8, 0x0a_u8, ';'.ord.to_u8
+          cursor += 1
+        when 0x0d_u8
+          return nil if cursor + 1 >= finish || @revision.byte_at(cursor + 1) != 0x0a_u8
+          cursor += 2
+        when 0x23_u8
+          cursor += 1
+          while cursor < finish && @revision.byte_at(cursor) != 0x0a_u8
+            cursor += 1
+          end
+        else
+          return cursor
+        end
+      end
+      cursor
+    end
+
+    def span_matches?(span : SourceSpan, spelling : String) : Bool
+      span.end_byte - span.start_byte == spelling.bytesize && span_matches_at?(span.start_byte, spelling)
+    end
+
+    def valid_plain_string_span?(span : SourceSpan, value : String) : Bool
+      return false if span.end_byte - span.start_byte != value.bytesize.to_i64 + 2
+      return false unless @revision.byte_at(span.start_byte) == '"'.ord.to_u8 &&
+                          @revision.byte_at(span.end_byte - 1) == '"'.ord.to_u8
+
+      cursor = span.start_byte + 1
+      value.to_slice.each do |byte|
+        return false if cursor >= span.end_byte - 1 || @revision.byte_at(cursor) != byte
+        return false if byte.in?(0x00_u8, 0x0a_u8, 0x0d_u8, 0x22_u8, 0x5c_u8)
+        return false if byte == 0x23_u8 && cursor + 1 < span.end_byte - 1 && @revision.byte_at(cursor + 1) == 0x7b_u8
+
+        cursor += 1
+      end
+      cursor == span.end_byte - 1
+    end
+
+    def valid_require_span?(span : SourceSpan, value : String) : Bool
+      return false unless span_matches_at?(span.start_byte, "require")
+
+      cursor = span.start_byte + "require".bytesize
+      while cursor < span.end_byte && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      string_span = SourceSpan.new(@revision, cursor, span.end_byte)
+      valid_plain_string_span?(string_span, value)
+    end
+
+    def span_matches_at?(offset : Int64, spelling : String) : Bool
+      return false if offset < 0 || offset + spelling.bytesize.to_i64 > @revision.byte_size
+      spelling.to_slice.each_with_index.all? do |byte, index|
+        @revision.byte_at(offset + index.to_i64) == byte
+      end
+    end
+
+    def valid_int64_literal?(value : String?) : Bool
+      return false unless value
+      return false if value.empty?
+      start = value.byte_at(0).in?(0x2b_u8, 0x2d_u8) ? 1 : 0
+      return false if start == value.bytesize
+      return false if value.byte_at(start) == 0x30_u8 && value.bytesize - start > 1
+      return false unless value.byte_slice(start, value.bytesize - start).each_byte.all? { |byte| byte >= 0x30_u8 && byte <= 0x39_u8 }
+
+      !value.to_i64?.nil?
+    end
+
+    def hex_uint8_value(spelling : String) : Int64?
+      return nil unless spelling.starts_with?("0x") || spelling.starts_with?("0X")
+      return nil unless spelling.ends_with?("_u8")
+
+      digits = spelling.byte_slice(2, spelling.bytesize - 5)
+      return nil if digits.empty?
+      return nil unless digits.each_byte.all? do |byte|
+                          (byte >= 0x30_u8 && byte <= 0x39_u8) ||
+                          (byte >= 0x41_u8 && byte <= 0x46_u8) ||
+                          (byte >= 0x61_u8 && byte <= 0x66_u8)
+                        end
+
+      normalized = digits.lstrip('0')
+      normalized = "0" if normalized.empty?
+      normalized.to_i64?(16)
+    end
+
+    def valid_colon_gap?(target : SourceSpan, type : SourceSpan) : Bool
+      colon = skip_syntax_trivia(target.end_byte, type.start_byte)
+      return false unless colon && colon < type.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
+
+      skip_syntax_trivia(colon + 1, type.start_byte) == type.start_byte
+    end
+  end
+end

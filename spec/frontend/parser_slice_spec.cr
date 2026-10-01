@@ -1028,4 +1028,133 @@ describe AdamasV2::Parser do
     second.status.should eq(AdamasV2::ParseStatus::Complete)
     first.tree.not_nil!.arena_id.should_not eq(second.tree.not_nil!.arena_id)
   end
+
+  it "rejects foreign child refs and malformed whole-tree root/reachability invariants" do
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("tree-integrity", "mem://tree-integrity", "root"),
+      "1 2".to_slice
+    )
+    foreign_revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("tree-integrity-foreign", "mem://tree-integrity-foreign", "root"),
+      "1".to_slice
+    )
+    arena = AdamasV2::ArenaId.create(revision, "syntax")
+    foreign_arena = AdamasV2::ArenaId.create(foreign_revision, "syntax")
+    local_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+    # The wrong owner must win over the simultaneously invalid local slot index.
+    foreign_ref = AdamasV2::NodeRef.new(foreign_arena, 99_i64)
+    local_number = AdamasV2::SyntaxNode.new(
+      local_ref,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 1_i64),
+      nil,
+      "1",
+      [] of AdamasV2::NodeRef,
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
+    )
+    foreign_child_parent = AdamasV2::SyntaxNode.new(
+      AdamasV2::NodeRef.new(arena, 1_i64),
+      AdamasV2::SyntaxNodeKind::Expressions,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 3_i64),
+      nil,
+      nil,
+      [foreign_ref]
+    )
+    expect_raises(AdamasV2::NodeRef::OwnerMismatchError) do
+      AdamasV2::SyntaxTree.new(revision, arena, foreign_child_parent.ref, [local_number, foreign_child_parent])
+    end
+
+    invalid_local_child = AdamasV2::NodeRef.new(arena, 99_i64)
+    invalid_child_parent = AdamasV2::SyntaxNode.new(
+      AdamasV2::NodeRef.new(arena, 1_i64),
+      AdamasV2::SyntaxNodeKind::Expressions,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 3_i64),
+      nil,
+      nil,
+      [invalid_local_child]
+    )
+    expect_raises(AdamasV2::NodeRef::InvalidIndexError) do
+      AdamasV2::SyntaxTree.new(revision, arena, invalid_child_parent.ref, [local_number, invalid_child_parent])
+    end
+
+    first_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+    last_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+    first_number = AdamasV2::SyntaxNode.new(
+      first_ref,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 1_i64),
+      nil,
+      "1",
+      [] of AdamasV2::NodeRef,
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
+    )
+    last_number = AdamasV2::SyntaxNode.new(
+      last_ref,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SourceSpan.new(revision, 2_i64, 3_i64),
+      nil,
+      "2",
+      [] of AdamasV2::NodeRef,
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("2", 2_i64, AdamasV2::IntegerLiteralKind::Decimal)
+    )
+    root_error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, first_ref, [first_number, last_number])
+    end
+    root_error.message.should eq("syntax tree root must be the final arena node")
+    unreachable_error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, last_ref, [first_number, last_number])
+    end
+    unreachable_error.message.should eq("every non-root syntax node must have one parent")
+  end
+
+  it "keeps constructor inputs and returned node arrays defensive copies" do
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("tree-copy", "mem://tree-copy", "root"),
+      "1 2".to_slice
+    )
+    arena = AdamasV2::ArenaId.create(revision, "syntax")
+    first_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+    second_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+    root_ref = AdamasV2::NodeRef.new(arena, 2_i64)
+    first = AdamasV2::SyntaxNode.new(
+      first_ref,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 1_i64),
+      nil,
+      "1",
+      [] of AdamasV2::NodeRef,
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
+    )
+    second = AdamasV2::SyntaxNode.new(
+      second_ref,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SourceSpan.new(revision, 2_i64, 3_i64),
+      nil,
+      "2",
+      [] of AdamasV2::NodeRef,
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("2", 2_i64, AdamasV2::IntegerLiteralKind::Decimal)
+    )
+    constructor_children = [first_ref, second_ref]
+    root_node = AdamasV2::SyntaxNode.new(
+      root_ref,
+      AdamasV2::SyntaxNodeKind::Expressions,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 3_i64),
+      nil,
+      nil,
+      constructor_children
+    )
+    constructor_nodes = [first, second, root_node]
+    tree = AdamasV2::SyntaxTree.new(revision, arena, root_ref, constructor_nodes)
+
+    constructor_children.clear
+    constructor_nodes.clear
+    returned_children = root_node.children
+    returned_children.clear
+    returned_nodes = tree.nodes
+    returned_nodes.clear
+
+    root_node.children.should eq([first_ref, second_ref])
+    tree.nodes.size.should eq(3)
+    tree.resolve(root_ref).children.should eq([first_ref, second_ref])
+  end
 end

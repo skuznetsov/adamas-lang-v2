@@ -1,0 +1,190 @@
+module AdamasV2
+  private class SyntaxNodeCallableValidator
+    def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout)
+    end
+
+    def validate!(input : SyntaxNodeShapeInput, facts : SyntaxNodeShapeFacts) : Nil
+      node = input.node
+      children = input.children
+      no_payload = facts.no_payload
+      no_declaration_metadata = facts.no_declaration_metadata
+      no_call_metadata = facts.no_call_metadata
+      case node.kind
+      when .function_def?
+        name = node.name
+        name_span = node.name_span
+        unless children.size == 2 && node.value.nil? && node.call_form.nil? && no_declaration_metadata && name && !name.empty? && name_span &&
+               @layout.span_matches?(name_span, name) && @layout.span_matches_at?(node.span.start_byte, "def") &&
+               @layout.span_matches_at?(node.span.end_byte - 3, "end") &&
+               children[0].kind.function_signature? && children[1].kind.function_body? &&
+               name_span.start_byte >= node.span.start_byte + 3 && name_span.end_byte <= children[0].span.start_byte &&
+               children[0].span.end_byte <= children[1].span.start_byte &&
+               children[1].span.end_byte <= node.span.end_byte - 3
+          raise ArgumentError.new("FunctionDef requires its exact name, signature, body, and complete def/end span")
+        end
+      when .function_signature?
+        unless children.size >= 1 && no_payload && no_call_metadata && children.last.kind.type_name? &&
+               children[0...-1].all?(&.kind.parameter?) &&
+               @revision.byte_at(node.span.start_byte) == '('.ord.to_u8 &&
+               node.span.end_byte == children.last.span.end_byte && valid_function_signature_layout?(node.span, children)
+          raise ArgumentError.new("FunctionSignature requires ordered parameters followed by one result TypeName")
+        end
+        names = children[0...-1].map(&.name.not_nil!)
+        raise ArgumentError.new("function parameter names must be unique") unless names.uniq.size == names.size
+      when .parameter?
+        name = node.name
+        name_span = node.name_span
+        unless children.size == 1 && children.first.kind.type_name? && node.value.nil? && node.call_form.nil? && no_declaration_metadata &&
+               name && !name.empty? && name_span && @layout.span_matches?(name_span, name) &&
+               node.span.start_byte == name_span.start_byte && name_span.end_byte <= children.first.span.start_byte &&
+               node.span.end_byte == children.first.span.end_byte && valid_parameter_layout?(name_span, children.first.span)
+          raise ArgumentError.new("Parameter requires its exact name, type, and source span")
+        end
+      when .function_body?
+        unless children.size <= 1 && no_payload && no_call_metadata && children.none?(&.kind.nop?)
+          raise ArgumentError.new("FunctionBody has zero children or one body expression/wrapper")
+        end
+      when .method_def?
+        name = node.name
+        name_span = node.name_span
+        end_span = node.end_span
+        unless children.size == 2 && node.value.nil? && node.call_form.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
+               name && @layout.valid_identifier_spelling?(name) && name_span && end_span && @layout.span_matches?(name_span, name) &&
+               children[0].kind.method_signature? && children[1].kind.method_body? &&
+               valid_method_definition_layout?(node, children, name_span, end_span)
+          raise ArgumentError.new("MethodDef requires its exact name, signature, body, and owned end")
+        end
+      when .method_signature?
+        unless no_payload && no_call_metadata && valid_method_signature_layout?(node.span, children)
+          raise ArgumentError.new("MethodSignature requires source-ordered typed parameters and an optional result Path")
+        end
+      when .method_parameter?, .instance_variable_parameter?
+        name = node.name
+        name_span = node.name_span
+        unless children.size == 1 && children.first.kind.path? && node.value.nil? && node.call_form.nil? &&
+               !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
+               name && @layout.valid_identifier_spelling?(name) && name_span &&
+               valid_method_parameter_name_span?(node.kind, name, name_span) &&
+               node.span.start_byte == name_span.start_byte && node.span.end_byte == children.first.span.end_byte &&
+               @layout.valid_colon_gap?(name_span, children.first.span)
+          raise ArgumentError.new("method parameters require an exact name, type Path, and source layout")
+        end
+      when .method_body?
+        unless no_payload && no_call_metadata && children.size <= 1 &&
+               (children.empty? ? node.span.start_byte == node.span.end_byte : node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.first.span.end_byte)
+          raise ArgumentError.new("MethodBody must own zero or one exact body expression")
+        end
+      end
+    end
+
+    private def valid_method_definition_layout?(
+      node : SyntaxNode,
+      children : Array(SyntaxNode),
+      name_span : SourceSpan,
+      end_span : SourceSpan,
+    ) : Bool
+      return false unless @layout.span_matches_at?(node.span.start_byte, "def") && @layout.span_matches?(end_span, "end") &&
+                          node.span.end_byte == end_span.end_byte && @layout.span_matches_at?(node.span.end_byte - 3, "end")
+
+      method_name_start = @layout.skip_syntax_trivia(node.span.start_byte + 3, name_span.start_byte)
+      return false unless method_name_start == name_span.start_byte && name_span.end_byte <= children.first.span.start_byte
+      signature = children.first.span
+      body = children.last
+      return false unless signature.start_byte >= name_span.end_byte && signature.end_byte <= body.span.start_byte
+      return false unless @layout.skip_control_separators(signature.end_byte, body.span.start_byte) == body.span.start_byte
+
+      body_end = body.children.empty? ? body.span.end_byte : body.span.end_byte
+      return false unless body_end <= end_span.start_byte
+      @layout.skip_control_separators(body_end, end_span.start_byte) == end_span.start_byte
+    end
+
+    private def valid_method_signature_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool
+      has_result = children.last?.try(&.kind.path?) || false
+      parameters = has_result ? children[0...-1] : children
+      return false unless parameters.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter))
+      result = has_result ? children.last : nil
+
+      if span.start_byte == span.end_byte
+        return parameters.empty? && result.nil?
+      end
+
+      if @revision.byte_at(span.start_byte) == '('.ord.to_u8
+        closing = method_parameter_list_end(span, parameters)
+        return false unless closing
+        if result
+          colon = @layout.skip_syntax_trivia(closing.end_byte, result.span.start_byte)
+          return false unless colon && colon < result.span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
+          return @layout.skip_syntax_trivia(colon + 1, result.span.start_byte) == result.span.start_byte && result.span.end_byte == span.end_byte
+        end
+        return closing.end_byte == span.end_byte
+      end
+
+      return false unless parameters.empty? && result
+      return false unless @revision.byte_at(span.start_byte) == ':'.ord.to_u8 && result.span.end_byte == span.end_byte
+      @layout.skip_syntax_trivia(span.start_byte + 1, result.span.start_byte) == result.span.start_byte
+    end
+
+    private def method_parameter_list_end(span : SourceSpan, parameters : Array(SyntaxNode)) : SourceSpan?
+      cursor = span.start_byte + 1
+      parameters.each_with_index do |parameter, index|
+        start = @layout.skip_syntax_trivia(cursor, parameter.span.start_byte)
+        return nil unless start == parameter.span.start_byte
+        cursor = parameter.span.end_byte
+        if index < parameters.size - 1
+          comma = @layout.skip_syntax_trivia(cursor, span.end_byte)
+          return nil unless comma && comma < span.end_byte && @revision.byte_at(comma) == ','.ord.to_u8
+          cursor = comma + 1
+        end
+      end
+      close = @layout.skip_syntax_trivia(cursor, span.end_byte)
+      return nil unless close && close < span.end_byte && @revision.byte_at(close) == ')'.ord.to_u8
+
+      SourceSpan.new(@revision, close, close + 1)
+    end
+
+    private def valid_method_parameter_name_span?(kind : SyntaxNodeKind, name : String, span : SourceSpan) : Bool
+      if kind.instance_variable_parameter?
+        @layout.span_matches?(span, "@#{name}")
+      else
+        @layout.span_matches?(span, name)
+      end
+    end
+
+    private def valid_function_signature_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool
+      cursor = span.start_byte + 1
+      parameters = children[0...-1]
+
+      parameters.each_with_index do |parameter, index|
+        start = @layout.skip_syntax_trivia(cursor, parameter.span.start_byte)
+        return false unless start == parameter.span.start_byte
+        cursor = parameter.span.end_byte
+        if index < parameters.size - 1
+          comma = @layout.skip_syntax_trivia(cursor, span.end_byte)
+          return false unless comma && comma < span.end_byte && @revision.byte_at(comma) == ','.ord.to_u8
+          cursor = comma + 1
+        end
+      end
+
+      punctuation = @layout.skip_syntax_trivia(cursor, children.last.span.start_byte)
+      return false unless punctuation
+      if punctuation < children.last.span.start_byte && @revision.byte_at(punctuation) == ','.ord.to_u8
+        return false if parameters.empty?
+        punctuation += 1
+        punctuation = @layout.skip_syntax_trivia(punctuation, children.last.span.start_byte)
+        return false unless punctuation
+      end
+      return false unless punctuation < children.last.span.start_byte && @revision.byte_at(punctuation) == ')'.ord.to_u8
+      colon = @layout.skip_syntax_trivia(punctuation + 1, children.last.span.start_byte)
+      return false unless colon && colon < children.last.span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
+      type_start = @layout.skip_syntax_trivia(colon + 1, children.last.span.start_byte)
+      type_start == children.last.span.start_byte
+    end
+
+    private def valid_parameter_layout?(name_span : SourceSpan, type_span : SourceSpan) : Bool
+      colon = @layout.skip_syntax_trivia(name_span.end_byte, type_span.start_byte)
+      return false unless colon && colon < type_span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
+
+      @layout.skip_syntax_trivia(colon + 1, type_span.start_byte) == type_span.start_byte
+    end
+  end
+end

@@ -1,0 +1,201 @@
+module AdamasV2
+  private class SyntaxNodeDeclarationValidator
+    def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout)
+    end
+
+    def validate!(input : SyntaxNodeShapeInput, facts : SyntaxNodeShapeFacts) : Nil
+      node = input.node
+      children = input.children
+      no_payload = facts.no_payload
+      no_declaration_metadata = facts.no_declaration_metadata
+      no_call_metadata = facts.no_call_metadata
+      case node.kind
+      when .type_name?
+        value = node.value
+        unless children.empty? && node.name.nil? && no_call_metadata && value && !value.empty? && @layout.span_matches?(node.span, value)
+          raise ArgumentError.new("TypeName requires one source-matching spelling and no children/name")
+        end
+      when .path?
+        unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
+               children.size >= 1 && children.all?(&.kind.path_segment?) && valid_path_layout?(node, children)
+          raise ArgumentError.new("Path requires ordered source-owned segments and valid absolute-path metadata")
+        end
+      when .path_segment?, .type_parameter?, .enum_member?
+        name = node.name
+        valid_spelling = name ? valid_path_segment_spelling?(name) : false
+        unless children.empty? && node.value.nil? && no_call_metadata && name && !name.empty? && valid_spelling && @layout.span_matches?(node.span, name)
+          raise ArgumentError.new("declaration name leaves require one exact source spelling and no children")
+        end
+      when .type_parameter_list?
+        names = children.map(&.name)
+        unless no_payload && no_call_metadata && children.size >= 1 && children.all?(&.kind.type_parameter?) &&
+               names.all? { |name| !name.nil? } && names.uniq.size == names.size && valid_delimited_name_list?(node.span, children, '(', ')')
+          raise ArgumentError.new("TypeParameterList requires ordered type-parameter leaves in parentheses")
+        end
+      when .nominal_body?
+        unless no_payload && no_call_metadata && children.all?(&.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::Call)) && valid_body_span?(node.span, children, nil)
+          raise ArgumentError.new("NominalBody requires ordered nominal declaration children")
+        end
+      when .enum_body?
+        unless no_payload && no_call_metadata && children.all?(&.kind.enum_member?) && valid_body_span?(node.span, children, nil)
+          raise ArgumentError.new("EnumBody requires ordered bare enum-member children")
+        end
+      when .module_def?
+        end_span = node.end_span
+        unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && end_span &&
+               (children.size == 2 || children.size == 3) && children.first.kind.path? && children.last.kind.nominal_body? &&
+               (children.size == 2 || children[1].kind.type_parameter_list?) && @layout.span_matches_at?(node.span.start_byte, "module") && valid_nominal_owner_span?(node, children, end_span, "module", input.nominal_body_members)
+          raise ArgumentError.new("ModuleDef requires a name Path, optional type parameters, a body, and its owned end")
+        end
+      when .class_def?
+        end_span = node.end_span
+        unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && node.visibility.nil? && end_span &&
+               valid_class_child_roles?(children) && valid_class_owner_span?(node, children, end_span, input.nominal_body_members)
+          raise ArgumentError.new("ClassDef requires a name Path, optional type parameters/superclass, a body, and its owned end")
+        end
+      when .enum_def?
+        end_span = node.end_span
+        unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && end_span &&
+               (children.size == 2 || children.size == 3) && children.first.kind.path? && children.last.kind.enum_body? &&
+               (children.size == 2 || children[1].kind.path?) && @layout.span_matches_at?(node.span.start_byte, "enum") && valid_nominal_owner_span?(node, children, end_span, "enum", input.nominal_body_members)
+          raise ArgumentError.new("EnumDef requires a name Path, optional base Path, a body, and its owned end")
+        end
+      when .visibility_modifier?
+        visibility = node.visibility
+        unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.end_span.nil? && visibility && children.size == 1 &&
+               children.first.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::MethodDef) &&
+               node.span.end_byte == children.first.span.end_byte && children.first.span.start_byte > node.span.start_byte &&
+               @layout.span_matches_at?(node.span.start_byte, visibility.private? ? "private" : "protected") &&
+               @layout.skip_syntax_trivia(node.span.start_byte + (visibility.private? ? "private" : "protected").bytesize, children.first.span.start_byte) == children.first.span.start_byte
+          raise ArgumentError.new("VisibilityModifier requires one supported declaration and exact private/protected metadata")
+        end
+      when .type_declaration?
+        unless children.size == 2 && no_payload && no_call_metadata &&
+               children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable) && children.last.kind.path? &&
+               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
+               @layout.valid_colon_gap?(children.first.span, children.last.span)
+          raise ArgumentError.new("TypeDeclaration requires a variable target, type Path, and exact colon layout")
+        end
+      end
+    end
+
+    private def valid_class_child_roles?(children : Array(SyntaxNode)) : Bool
+      return false unless children.size >= 2 && children.size <= 4 && children.first.kind.path? && children.last.kind.nominal_body?
+
+      middle = children[1...-1]
+      case middle.size
+      when 0
+        true
+      when 1
+        middle.first.kind.type_parameter_list? || middle.first.kind.path?
+      when 2
+        middle[0].kind.type_parameter_list? && middle[1].kind.path?
+      else
+        false
+      end
+    end
+
+    private def valid_class_owner_span?(node : SyntaxNode, children : Array(SyntaxNode), end_span : SourceSpan, body_children : Array(SyntaxNode)) : Bool
+      return false if node.is_struct && node.is_abstract
+
+      keyword_start = node.span.start_byte
+      if node.is_abstract
+        return false unless @layout.span_matches_at?(keyword_start, "abstract")
+        keyword_start += "abstract".bytesize
+        next_keyword = @layout.skip_horizontal_only(keyword_start, node.span.end_byte)
+        return false unless next_keyword && @layout.span_matches_at?(next_keyword, "class")
+        keyword_start = next_keyword
+      end
+      keyword = node.is_struct ? "struct" : "class"
+      return false unless @layout.span_matches_at?(keyword_start, keyword)
+      valid_nominal_owner_span?(node, children, end_span, keyword, body_children)
+    end
+
+    private def valid_nominal_owner_span?(node : SyntaxNode, children : Array(SyntaxNode), end_span : SourceSpan, keyword : String, body_children : Array(SyntaxNode)) : Bool
+      return false unless end_span.start_byte >= node.span.start_byte && @layout.span_matches?(end_span, "end") &&
+                          node.span.end_byte == end_span.end_byte && @layout.span_matches_at?(node.span.end_byte - "end".bytesize, "end") &&
+                          node.span.start_byte <= children.first.span.start_byte &&
+                          children.last.span.end_byte <= end_span.start_byte
+      return false unless node.span.start_byte + keyword.bytesize.to_i64 <= children.first.span.start_byte
+
+      body = children.last
+      return false unless valid_body_span?(body.span, body_children, end_span.start_byte)
+      return false unless body.span.start_byte >= children[0...-1].last.span.end_byte
+
+      if body_children.empty?
+        return false unless body.span.start_byte == end_span.start_byte
+      else
+        return false unless body.span.end_byte <= end_span.start_byte && body.span.start_byte == body_children.first.span.start_byte && body.span.end_byte == body_children.last.span.end_byte
+      end
+      true
+    end
+
+    private def valid_body_span?(span : SourceSpan, children : Array(SyntaxNode), owner_end : Int64?) : Bool
+      if children.empty?
+        span.start_byte == span.end_byte && (!owner_end || span.start_byte <= owner_end.not_nil!)
+      else
+        span.start_byte == children.first.span.start_byte && span.end_byte == children.last.span.end_byte &&
+          (!owner_end || span.end_byte <= owner_end.not_nil!)
+      end
+    end
+
+    private def valid_path_layout?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      cursor = node.span.start_byte
+      if node.path_is_absolute
+        return false unless @layout.span_matches_at?(cursor, "::")
+        cursor += 2
+        first_start = @layout.skip_horizontal_only(cursor, children.first.span.start_byte)
+        return false unless first_start == children.first.span.start_byte
+      else
+        return false unless cursor == children.first.span.start_byte
+      end
+
+      children.each_with_index do |segment, index|
+        name = segment.name
+        return false unless name && valid_path_segment_spelling?(name) && segment.span.start_byte == (index == 0 && node.path_is_absolute ? children.first.span.start_byte : cursor)
+        cursor = segment.span.end_byte
+        if index < children.size - 1
+          return false unless @layout.span_matches_at?(cursor, "::")
+          cursor += 2
+          next_start = @layout.skip_horizontal_only(cursor, children[index + 1].span.start_byte)
+          return false unless next_start == children[index + 1].span.start_byte
+          cursor = next_start
+        end
+      end
+      cursor == node.span.end_byte
+    end
+
+    private def valid_path_segment_spelling?(spelling : String) : Bool
+      chars = spelling.chars
+      return false if chars.empty?
+      first = chars.first
+      return false unless first.uppercase? || first.titlecase?
+      chars[1..].all? { |char| @layout.valid_identifier_part?(char.ord) }
+    end
+
+    private def valid_delimited_name_list?(span : SourceSpan, children : Array(SyntaxNode), opening : Char, closing : Char) : Bool
+      return false unless span.end_byte - span.start_byte >= 2 && @revision.byte_at(span.start_byte) == opening.ord.to_u8 &&
+                          @revision.byte_at(span.end_byte - 1) == closing.ord.to_u8
+
+      cursor = span.start_byte + 1
+      children.each_with_index do |child, index|
+        start = @layout.skip_horizontal_only(cursor, child.span.start_byte)
+        name = child.name
+        return false unless start == child.span.start_byte && name && valid_path_segment_spelling?(name)
+        cursor = child.span.end_byte
+        if index < children.size - 1
+          comma = @layout.skip_horizontal_only(cursor, span.end_byte - 1)
+          return false unless comma && comma < span.end_byte - 1 && @revision.byte_at(comma) == ','.ord.to_u8
+          cursor = comma + 1
+        else
+          comma = @layout.skip_horizontal_only(cursor, span.end_byte - 1)
+          if comma && comma < span.end_byte - 1 && @revision.byte_at(comma) == ','.ord.to_u8
+            cursor = comma + 1
+          end
+        end
+      end
+      close = @layout.skip_horizontal_only(cursor, span.end_byte - 1)
+      close == span.end_byte - 1
+    end
+  end
+end

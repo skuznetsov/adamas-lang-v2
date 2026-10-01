@@ -1,0 +1,26 @@
+module AdamasV2
+  # A structurally valid, revision-owned arena. Nodes can only be retrieved
+  # with a handle whose owner and index match this arena; Parser.parse owns
+  # language admission for its returned trees.
+  class SyntaxTree
+    getter revision : SourceRevision
+    getter arena_id : ArenaId
+    getter root : NodeRef
+
+    @nodes : Array(SyntaxNode)
+
+    def initialize(@revision : SourceRevision, @arena_id : ArenaId, @root : NodeRef, nodes : Array(SyntaxNode))
+      @nodes = nodes.dup
+      SyntaxTreeValidator.new(@revision, @arena_id, @root, @nodes).validate!
+    end
+
+    def nodes : Array(SyntaxNode)
+      @nodes.dup
+    end
+
+    def resolve(ref : NodeRef) : SyntaxNode
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @nodes[ref.index.to_i32]
+    end
+  end
+end

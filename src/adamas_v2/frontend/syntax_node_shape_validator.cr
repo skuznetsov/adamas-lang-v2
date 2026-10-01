@@ -1,0 +1,29 @@
+module AdamasV2
+  private class SyntaxNodeShapeValidator
+    def initialize(revision : SourceRevision)
+      layout = SyntaxSourceLayout.new(revision)
+      @expression_validator = SyntaxNodeExpressionValidator.new(revision, layout)
+      @declaration_validator = SyntaxNodeDeclarationValidator.new(revision, layout)
+      @callable_validator = SyntaxNodeCallableValidator.new(revision, layout)
+    end
+
+    def validate!(input : SyntaxNodeShapeInput) : Nil
+      node = input.node
+      if !node.kind.number_literal? && node.integer_literal
+        raise ArgumentError.new("only NumberLiteral nodes may carry integer spelling metadata")
+      end
+
+      facts = SyntaxNodeShapeFacts.new(node)
+      case node.kind
+      when SyntaxNodeKind::Nop, SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::Assign, SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return
+        @expression_validator.validate!(input, facts)
+      when SyntaxNodeKind::TypeName, SyntaxNodeKind::Path, SyntaxNodeKind::PathSegment, SyntaxNodeKind::TypeParameter, SyntaxNodeKind::EnumMember, SyntaxNodeKind::TypeParameterList, SyntaxNodeKind::NominalBody, SyntaxNodeKind::EnumBody, SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::TypeDeclaration
+        @declaration_validator.validate!(input, facts)
+      when SyntaxNodeKind::FunctionDef, SyntaxNodeKind::FunctionSignature, SyntaxNodeKind::Parameter, SyntaxNodeKind::FunctionBody, SyntaxNodeKind::MethodDef, SyntaxNodeKind::MethodSignature, SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter, SyntaxNodeKind::MethodBody
+        @callable_validator.validate!(input, facts)
+      else
+        raise ArgumentError.new("unknown syntax node kind")
+      end
+    end
+  end
+end
