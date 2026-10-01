@@ -207,4 +207,44 @@ describe "SourceSpan lexer boundaries" do
       lexed.reconstruct(revision).should eq(source.to_slice)
     end
   end
+
+  it "recognizes exact logical And without consuming deferred compound or malformed neighbors" do
+    source = "true && false"
+    revision, lexed = source_span_lex(source)
+    lexed.status.should eq(AdamasV2::LexStatus::Complete)
+    tokens = lexed.items.select(AdamasV2::LexToken)
+    tokens.map(&.kind).should eq([
+      AdamasV2::LexTokenKind::Keyword,
+      AdamasV2::LexTokenKind::And,
+      AdamasV2::LexTokenKind::Keyword,
+    ])
+    and_token = tokens[1]
+    and_token.value.should eq("&&")
+    and_token.span.start_byte.should eq(5_i64)
+    and_token.span.end_byte.should eq(7_i64)
+    and_token.raw_bytes(revision).should eq("&&".to_slice)
+    lexed.raw_ledger.map { |entry| {entry.start_byte, entry.end_byte} }.should eq([
+      {0_i64, 4_i64}, {4_i64, 5_i64}, {5_i64, 7_i64}, {7_i64, 8_i64}, {8_i64, 13_i64},
+    ])
+    lexed.reconstruct(revision).should eq(source.to_slice)
+
+    assignment_source = "true &&= false"
+    assignment_revision, assignment_lexed = source_span_lex(assignment_source)
+    assignment_lexed.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax)
+    assignment_lexed.reconstruct(assignment_revision).should eq(assignment_source.to_slice)
+    assignment_lexed.raw_ledger.last.end_byte.should eq(assignment_revision.byte_size)
+
+    malformed_source = "true &&& false"
+    malformed_revision, malformed_lexed = source_span_lex(malformed_source)
+    malformed_lexed.status.should eq(AdamasV2::LexStatus::Complete)
+    malformed_tokens = malformed_lexed.items.select(AdamasV2::LexToken)
+    malformed_tokens.map(&.kind).should eq([
+      AdamasV2::LexTokenKind::Keyword,
+      AdamasV2::LexTokenKind::And,
+      AdamasV2::LexTokenKind::BitwiseAnd,
+      AdamasV2::LexTokenKind::Keyword,
+    ])
+    malformed_lexed.reconstruct(malformed_revision).should eq(malformed_source.to_slice)
+    malformed_lexed.raw_ledger.last.end_byte.should eq(malformed_revision.byte_size)
+  end
 end

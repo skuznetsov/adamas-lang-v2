@@ -215,6 +215,31 @@ describe "SourceSpan lowering and native guard" do
     lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
   end
 
+  it "keeps a nominal And tree outside scalar lowering and native artifact publication" do
+    source = "class AndNativeGuard\n  def truth : Bool\n    true && false\n  end\nend\n"
+    revision, tree = source_span_guard_parse(source, "logical-and-native-guard")
+    and_node = tree.nodes.find(&.kind.and?).not_nil!
+    tree.resolve(and_node.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    tree.resolve(and_node.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [and_node.ref], and_node.span)
+    lowering.tree.should be_nil
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+
+    output = source_span_guard_output("logical-and-native-guard")
+    FileUtils.rm_rf(output)
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
   it "rejects the complete SourceSpan unit without publishing native artifacts" do
     source = JSON.parse(File.read("#{__DIR__}/../frontend/fixtures/parser_source_span.json"))["source"].as_s
     output = source_span_guard_output("whole-unit")

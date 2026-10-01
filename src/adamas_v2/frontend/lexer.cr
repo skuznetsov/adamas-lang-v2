@@ -664,6 +664,8 @@ module AdamasV2
                          {"!=", LexTokenKind::NotEqual}
                        elsif matches_ascii?(start, "||")
                          {"||", LexTokenKind::Or}
+                       elsif matches_ascii?(start, "&&")
+                         {"&&", LexTokenKind::And}
                        else
                          case @bytes[start]
                          when 0x3d_u8 then {"=", LexTokenKind::Assign}
@@ -706,7 +708,8 @@ module AdamasV2
         matches_ascii?(position, "+=") || matches_ascii?(position, "-=") ||
         matches_ascii?(position, "*=") || matches_ascii?(position, "**") ||
         matches_ascii?(position, "++") || matches_ascii?(position, "--") ||
-        matches_ascii?(position, "&&") || matches_ascii?(position, "|||") || matches_ascii?(position, "&=")
+        matches_ascii?(position, "&&=") ||
+        matches_ascii?(position, "|||") || matches_ascii?(position, "&=")
     end
 
     private def scan_integer_or_unsupported(signed : Bool = false) : Nil

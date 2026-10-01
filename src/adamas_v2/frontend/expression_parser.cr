@@ -77,12 +77,12 @@ module AdamasV2
     end
 
     private def parse_or(context : StatementContext) : NodeRef
-      expression = parse_relational(context)
+      expression = parse_and(context)
       while operator = @session.current_token
         break unless operator.kind.or?
         @session.consume_item
         ensure_operand_after!(operator)
-        right = parse_relational(context)
+        right = parse_and(context)
         left_span = @session.span_for(expression)
         right_span = @session.span_for(right)
         expression = @session.append(
@@ -92,6 +92,53 @@ module AdamasV2
         )
       end
       expression
+    end
+
+    private def parse_and(context : StatementContext) : NodeRef
+      expression = parse_relational(context)
+      while operator = @session.current_token
+        break unless operator.kind.and?
+        @session.consume_item
+        skip_and_continuation_trivia!
+        ensure_and_operand_after!(operator)
+        right = parse_relational(context)
+        left_span = @session.span_for(expression)
+        right_span = @session.span_for(right)
+        expression = @session.append(
+          SyntaxNodeKind::And,
+          @session.source_span(left_span.start_byte, right_span.end_byte),
+          children: [expression, right]
+        )
+      end
+      expression
+    end
+
+    private def skip_and_continuation_trivia! : Nil
+      while item = @session.current_item
+        break unless item.is_a?(LexTrivia) && item.kind.newline?
+        @session.consume_item
+      end
+    end
+
+    private def ensure_and_operand_after!(operator : LexToken) : Nil
+      if item = @session.current_item
+        if item.is_a?(LexTrivia) && item.kind.newline?
+          @session.reject(item.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
+        end
+        if token = item.as?(LexToken)
+          if token.kind.keyword? && token.value.in?("end", "else", "elsif", "rescue", "ensure")
+            @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
+          end
+          if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
+               LexTokenKind::Or, LexTokenKind::And, LexTokenKind::BitwiseAnd,
+               LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less,
+               LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
+            @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
+          end
+        end
+      else
+        @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
+      end
     end
 
     private def parse_relational(context : StatementContext) : NodeRef
@@ -183,6 +230,8 @@ module AdamasV2
         else
           @session.unsupported(token.span, "keyword expression is outside the method expression slice")
         end
+      when .and?
+        @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression before &&")
       when .right_paren?
         @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression before ')'")
       else

@@ -42,6 +42,7 @@ module AdamasV2
     Return
     MethodSelfReceiver
     SelfType
+    And
   end
 
   enum CallForm

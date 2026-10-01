@@ -53,7 +53,7 @@ describe "NominalIndexBuilder public behavioral contract" do
   it "keeps ClassVariable expressions and compound writes outside declaration inventory" do
     baseline = nominal_index_parse("class InventoryBoundaryProbe\nend\n", "mem://inventory-boundary-baseline")
     with_expressions = nominal_index_parse(
-      "class InventoryBoundaryProbe\n  @@value = 1\n  @@value += 2\n  @@value\nend\n",
+      "class InventoryBoundaryProbe\n  @@value = 1\n  @@value += 2\n  @@value\n  def truth : Bool\n    true && false\n  end\nend\n",
       "mem://inventory-boundary-class-variables"
     )
     baseline.status.should eq(AdamasV2::ParseStatus::Complete)
@@ -63,6 +63,7 @@ describe "NominalIndexBuilder public behavioral contract" do
     expression_tree = with_expressions.tree.not_nil!
     expression_tree.nodes.count { |node| node.kind.class_variable? }.should eq(3)
     expression_tree.nodes.count(&.kind.op_assign?).should eq(1)
+    expression_tree.nodes.count(&.kind.and?).should eq(1)
 
     baseline_index = nominal_indexed(baseline).index
     expression_index = nominal_indexed(with_expressions).index

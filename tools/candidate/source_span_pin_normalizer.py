@@ -88,6 +88,12 @@ class PositionMap:
 class SourceSpanProjector:
     """Project one Complete candidate raw tree into the pinned AST schema."""
 
+    _AND_OPERAND_KINDS = frozenset({
+        "Expressions", "ExpressionsParen", "NumberLiteral", "BoolLiteral", "Var", "Path", "Call", "Assign",
+        "OpAssign", "ClassVariable", "If", "While", "StringLiteral", "Require", "InstanceVariable",
+        "Unless", "Or", "Return", "And",
+    })
+
     def __init__(self, source: bytes):
         self.source = source
         self.positions = PositionMap(source)
@@ -123,6 +129,37 @@ class SourceSpanProjector:
             else:
                 return cursor
         return cursor
+
+    def _valid_and_layout(self, left_span: tuple[int, int], right_span: tuple[int, int]) -> bool:
+        left_end = left_span[1]
+        right_start = right_span[0]
+        if left_end > right_start:
+            return False
+
+        operator_start = left_end
+        while operator_start < right_start and self.source[operator_start] in (0x20, 0x09):
+            operator_start += 1
+        operator_end = operator_start + 2
+        if operator_end > right_start or self.source[operator_start:operator_end] != b"&&":
+            return False
+
+        cursor = operator_end
+        while cursor < right_start:
+            byte = self.source[cursor]
+            if byte in (0x20, 0x09, 0x0A):
+                cursor += 1
+            elif byte == 0x0D:
+                if cursor + 1 >= right_start or self.source[cursor + 1] != 0x0A:
+                    return False
+                cursor += 2
+            elif byte == 0x23:
+                newline = self.source.find(b"\n", cursor + 1, right_start)
+                if newline < 0:
+                    return False
+                cursor = newline + 1
+            else:
+                return False
+        return cursor == right_start
 
     def _skip_method_header_trivia(self, start: int, end: int) -> int | None:
         """Skip only the horizontal space/comments accepted in a method header."""
@@ -771,6 +808,27 @@ class SourceSpanProjector:
                 raise ProjectionError("Or requires exactly two operands")
             return self._make(
                 "Crystal::Or", span, {},
+                children=[
+                    ("left", lambda: self.emit(children[0], context="expression")),
+                    ("right", lambda: self.emit(children[1], context="expression")),
+                ],
+            )
+        if kind == "And":
+            if (len(children) != 2 or any(self._child_kind(child) not in self._AND_OPERAND_KINDS for child in children) or
+                    raw.get("name") is not None or raw.get("value") is not None or
+                    raw.get("integer_literal") is not None or raw.get("call_form") is not None or
+                    raw.get("name_span") is not None or raw.get("path_is_absolute") is not False or
+                    raw.get("is_struct") is not False or raw.get("is_abstract") is not False or
+                    raw.get("visibility") is not None or raw.get("end_span") is not None):
+                raise ProjectionError("And requires two operands and no unrelated payload or metadata")
+            left_span = self._span(children[0])
+            right_span = self._span(children[1])
+            if (left_span[0] >= left_span[1] or right_span[0] >= right_span[1] or
+                    span != (left_span[0], right_span[1]) or
+                    not self._valid_and_layout(left_span, right_span)):
+                raise ProjectionError("And requires nonempty ordered operands around an exact source-owned && with valid trivia")
+            return self._make(
+                "Crystal::And", span, {},
                 children=[
                     ("left", lambda: self.emit(children[0], context="expression")),
                     ("right", lambda: self.emit(children[1], context="expression")),

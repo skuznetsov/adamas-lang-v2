@@ -128,6 +128,15 @@ module AdamasV2
                valid_binary_call_layout?("||", children.first.span, children.last.span)
           raise ArgumentError.new("Or requires two source-ordered operands and an exact || operator")
         end
+      when .and?
+        unless children.size == 2 && no_payload && no_call_metadata &&
+               and_expression_operand?(children.first) && and_expression_operand?(children.last) &&
+               children.first.span.start_byte < children.first.span.end_byte &&
+               children.last.span.start_byte < children.last.span.end_byte &&
+               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
+               valid_and_layout?(children.first.span, children.last.span)
+          raise ArgumentError.new("And requires two nonempty expression operands in source order and an exact && operator with valid trivia")
+        end
       when .return?
         unless (children.empty? || children.size == 1) && no_payload && no_call_metadata &&
                @layout.span_matches_at?(node.span.start_byte, "return") && valid_return_layout?(node.span, children)
@@ -374,6 +383,43 @@ module AdamasV2
       return false unless @layout.span_matches_at?(operator_start, operator)
 
       @layout.skip_syntax_trivia(operator_start + operator.bytesize.to_i64, right_span.start_byte) == right_span.start_byte
+    end
+
+    private def valid_and_layout?(left_span : SourceSpan, right_span : SourceSpan) : Bool
+      return false unless left_span.end_byte <= right_span.start_byte
+      operator_start = @layout.skip_horizontal_only(left_span.end_byte, right_span.start_byte)
+      return false unless operator_start && operator_start + 2 <= right_span.start_byte
+      return false unless @layout.span_matches_at?(operator_start, "&&")
+
+      cursor = operator_start + 2
+      while cursor < right_span.start_byte
+        byte = @revision.byte_at(cursor)
+        case byte
+        when 0x20_u8, 0x09_u8, 0x0a_u8
+          cursor += 1
+        when 0x0d_u8
+          return false if cursor + 1 >= right_span.start_byte || @revision.byte_at(cursor + 1) != 0x0a_u8
+          cursor += 2
+        when 0x23_u8
+          cursor += 1
+          while cursor < right_span.start_byte && @revision.byte_at(cursor) != 0x0a_u8
+            cursor += 1
+          end
+          return false if cursor == right_span.start_byte
+          cursor += 1
+        else
+          return false
+        end
+      end
+      cursor == right_span.start_byte
+    end
+
+    private def and_expression_operand?(node : SyntaxNode) : Bool
+      node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
+        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::Assign,
+        SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While,
+        SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable,
+        SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And)
     end
   end
 end

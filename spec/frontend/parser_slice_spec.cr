@@ -1613,4 +1613,45 @@ describe AdamasV2::Parser do
     tree.nodes.size.should eq(3)
     tree.resolve(root_ref).children.should eq([first_ref, second_ref])
   end
+
+  it "rejects a source-valid non-expression leaf in an And operand slot" do
+    source = "true && true"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("forged-and-operand", "mem://forged-and-operand", "root"),
+      source.to_slice
+    )
+    arena = AdamasV2::ArenaId.create(revision, "forged-and-operand-tree")
+    left_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+    right_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+    and_ref = AdamasV2::NodeRef.new(arena, 2_i64)
+    left = AdamasV2::SyntaxNode.new(
+      left_ref,
+      AdamasV2::SyntaxNodeKind::BoolLiteral,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 4_i64),
+      nil,
+      "true",
+      [] of AdamasV2::NodeRef
+    )
+    right = AdamasV2::SyntaxNode.new(
+      right_ref,
+      AdamasV2::SyntaxNodeKind::TypeName,
+      AdamasV2::SourceSpan.new(revision, 8_i64, 12_i64),
+      nil,
+      "true",
+      [] of AdamasV2::NodeRef
+    )
+    root = AdamasV2::SyntaxNode.new(
+      and_ref,
+      AdamasV2::SyntaxNodeKind::And,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 12_i64),
+      nil,
+      nil,
+      [left_ref, right_ref]
+    )
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, and_ref, [left, right, root])
+    end
+    error.message.should eq("And requires two nonempty expression operands in source order and an exact && operator with valid trivia")
+  end
 end

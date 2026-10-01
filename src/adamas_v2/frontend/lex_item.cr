@@ -38,6 +38,7 @@ module AdamasV2
     BitwiseAnd
     Comma
     StringLiteral
+    And
   end
 
   enum TriviaKind

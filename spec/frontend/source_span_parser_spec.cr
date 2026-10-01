@@ -131,6 +131,44 @@ describe "SourceSpan whole-unit syntax contract" do
     end
   end
 
+  it "rejects malformed logical And only on the admitted nominal expression route" do
+    malformed_nominal = [
+      "class Probe\n  def truth\n    true &&\n  end\nend\n",
+      "class Probe\n  def truth\n    && false\n  end\nend\n",
+      "class Probe\n  def truth\n    true\n    && false\n  end\nend\n",
+      "class Probe\n  def truth\n    true # comment\n    && false\n  end\nend\n",
+      "class Probe\n  def truth\n    true &&& false\n  end\nend\n",
+    ]
+    malformed_nominal.each do |source|
+      result = parse_source_span_probe(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected)
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+
+    and_assignment = parse_source_span_probe("class Probe\n  def truth\n    @@flag &&= false\n  end\nend\n")
+    and_assignment.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    and_assignment.tree.should be_nil
+    and_assignment.root.should be_nil
+
+    function_scalar_control = parse_source_span_probe("def truth() : Bool\n  true\nend\n")
+    function_scalar_control.status.should eq(AdamasV2::ParseStatus::Complete)
+    function_scalar_control.tree.should_not be_nil
+
+    deferred_function = parse_source_span_probe("def truth() : Bool\n  true && false\nend\n")
+    deferred_function.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    deferred_function.tree.should be_nil
+    deferred_function.root.should be_nil
+
+    untyped_receiver = parse_source_span_probe(
+      "class Probe\n  def self.truth\n    true && false\n  end\nend\n"
+    )
+    untyped_receiver.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    untyped_receiver.tree.should be_nil
+    untyped_receiver.root.should be_nil
+  end
+
   it "preserves pin-valid Unicode method and typed-parameter identifiers" do
     method_source = "class Probe\n  def 名\n    1\n  end\nend\n"
     method_result = parse_source_span_probe(method_source)
