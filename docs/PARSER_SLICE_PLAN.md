@@ -1,6 +1,7 @@
 # First Expression Parser Slice Plan
 
 **Status:** The bounded parser implementation is present in the working tree; its focused tests and pinned fixture differential have passed. This records only the implemented expression subset and does not admit a complete Crystal parser, compiler, or compatibility claim.
+**Parser modularity status:** The ownership extraction is **VERIFIED** only at the [parser-modularity packet](../.landmark/evidence/parser-modularity.json) scope. The expression-slice implementation/status below remains scoped to its existing evidence. See [modularity plan](PARSER_MODULARITY_PLAN.md).
 **Authority:** Crystal 1.21.1, commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). Use the pinned oracle source and adapters; candidate behavior must come from Adamas.
 **Inputs:** [Parser SDD](PARSER_SDD.md), [Frontend SDD](FRONTEND_SDD.md), [lexer slice plan](LEXER_PLAN.md), and [oracle plan](ORACLE_PLAN.md).
 

@@ -1,0 +1,419 @@
+module AdamasV2
+  private enum StatementContext
+    TopLevel
+    NominalBody
+    ControlBody
+    FunctionBody
+  end
+
+  private class NominalDeclarationParser
+    @session : ParseSession
+
+    def initialize(@session : ParseSession)
+    end
+
+    def parse_statement(open : LexToken, context : StatementContext) : NodeRef
+      unless context.top_level? || context.nominal_body?
+        if context.function_body?
+          @session.reject(open.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
+        end
+        @session.unsupported(open.span, "nominal declarations inside control bodies are outside the parser slice")
+      end
+      parse_nominal_declaration(open)
+    end
+
+    def parse_abstract_class(abstract_keyword : LexToken, context : StatementContext) : NodeRef
+      @session.consume_item
+      @session.skip_horizontal_and_comments
+      declaration = @session.current_token
+      unless declaration && declaration.kind.keyword? && declaration.value == "class"
+        @session.unsupported(abstract_keyword.span, "abstract declaration form is outside the parser slice")
+      end
+      unless context.top_level? || context.nominal_body?
+        if context.function_body?
+          @session.reject(declaration.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
+        end
+        @session.unsupported(abstract_keyword.span, "nominal declarations inside control bodies are outside the parser slice")
+      end
+      parse_nominal_declaration(declaration, abstract_keyword)
+    end
+
+    def parse_visibility_modifier(keyword : LexToken, context : StatementContext) : NodeRef
+      visibility = keyword.value == "private" ? DeclarationVisibility::Private : DeclarationVisibility::Protected
+      @session.consume_item
+      @session.skip_horizontal_and_comments
+      declaration = @session.current_token
+      unless declaration && declaration.kind.keyword? && declaration.value.in?("module", "class", "struct", "enum")
+        @session.unsupported(keyword.span, "visibility declaration form is outside the parser slice")
+      end
+      unless context.top_level? || context.nominal_body?
+        if context.function_body?
+          @session.reject(declaration.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
+        end
+        @session.unsupported(keyword.span, "visibility declarations inside control bodies are outside the parser slice")
+      end
+      child = parse_nominal_declaration(declaration)
+      child_span = @session.span_for(child)
+      @session.append(
+        SyntaxNodeKind::VisibilityModifier,
+        @session.source_span(keyword.span.start_byte, child_span.end_byte),
+        children: [child],
+        visibility: visibility
+      )
+    end
+
+    private def parse_nominal_declaration(open : LexToken, abstract_keyword : LexToken? = nil) : NodeRef
+      declaration_kind = open.value
+      unless open.kind.keyword? && declaration_kind.in?("module", "class", "struct", "enum")
+        @session.unsupported(open.span, "nominal declaration form is outside the parser slice")
+      end
+      @session.with_nesting((abstract_keyword || open).span, "nominal declaration") do
+        @session.consume_item
+        start_byte = (abstract_keyword || open).span.start_byte
+        name_path = parse_path("#{declaration_kind} name")
+        children = [name_path]
+        @session.skip_horizontal_and_comments
+
+        if @session.current_token.try(&.kind.left_paren?)
+          if declaration_kind == "enum"
+            @session.reject(@session.current_token.not_nil!.span, ParseIssueCode::UnexpectedToken, "enum type parameters are not supported by Crystal")
+          end
+          children << parse_type_parameter_list
+          @session.skip_horizontal_and_comments
+        end
+
+        is_struct = declaration_kind == "struct"
+        is_abstract = !abstract_keyword.nil?
+        if is_abstract && declaration_kind != "class"
+          @session.unsupported(open.span, "abstract non-class declaration is outside the parser slice")
+        end
+
+        if declaration_kind.in?("class", "struct") && @session.current_token.try(&.kind.less?)
+          @session.consume_item
+          children << parse_path("superclass")
+          @session.skip_horizontal_and_comments
+          if @session.current_token.try(&.kind.left_paren?)
+            @session.unsupported(@session.current_token.not_nil!.span, "generic superclass application is outside the parser slice")
+          end
+        elsif declaration_kind == "enum" && @session.current_token.try(&.kind.colon?)
+          @session.consume_item
+          children << parse_path("enum base")
+          @session.skip_horizontal_and_comments
+          if @session.current_token.try(&.kind.left_paren?)
+            @session.reject(@session.current_token.not_nil!.span, ParseIssueCode::UnexpectedToken, "enum base paths cannot have type arguments")
+          end
+        end
+
+        next_item = @session.current_item
+        if next_item.is_a?(LexToken) && next_item.kind.double_colon?
+          @session.unsupported(next_item.span, "declaration path trivia form is outside the parser slice")
+        end
+        if next_item.is_a?(LexToken) && !next_item.kind.in?(LexTokenKind::Keyword, LexTokenKind::Semicolon)
+          unless next_item.kind.keyword? && next_item.value == "end"
+            @session.unsupported(next_item.span, "same-line declaration header syntax is outside the parser slice")
+          end
+        end
+        if next_item.is_a?(LexToken) && next_item.kind.keyword? && next_item.value.in?("abstract", "module", "class", "struct", "enum", "private", "protected")
+          @session.unsupported(next_item.span, "declaration header requires a statement separator")
+        end
+
+        separated = consume_declaration_separators
+        declaration_ref = if declaration_kind == "enum"
+                            body, terminator = parse_enum_body(separated)
+                            children << body
+                            @session.append(
+                              SyntaxNodeKind::EnumDef,
+                              @session.source_span(start_byte, terminator.span.end_byte),
+                              children: children,
+                              end_span: terminator.span
+                            )
+                          else
+                            body, terminator = parse_nominal_body(separated)
+                            children << body
+                            if declaration_kind == "module"
+                              @session.append(
+                                SyntaxNodeKind::ModuleDef,
+                                @session.source_span(start_byte, terminator.span.end_byte),
+                                children: children,
+                                end_span: terminator.span
+                              )
+                            else
+                              @session.append(
+                                SyntaxNodeKind::ClassDef,
+                                @session.source_span(start_byte, terminator.span.end_byte),
+                                children: children,
+                                is_struct: is_struct,
+                                is_abstract: is_abstract,
+                                end_span: terminator.span
+                              )
+                            end
+                          end
+        declaration_ref
+      end
+    end
+
+    private def parse_path(context : String) : NodeRef
+      @session.skip_horizontal_and_comments
+      first = @session.current_item
+      unless first
+        @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} path")
+      end
+
+      absolute = false
+      path_start = first.span.start_byte
+      if separator = first.as?(LexToken)
+        if separator.kind.double_colon?
+          absolute = true
+          @session.consume_item
+          path_start = separator.span.start_byte
+          prepare_path_segment_after_separator
+        end
+      end
+
+      segments = [] of NodeRef
+      segment = @session.current_item.as?(LexToken)
+      unless segment
+        item = @session.current_item
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} path segment")
+      end
+      unless segment.kind.constant?
+        @session.reject(segment.span, ParseIssueCode::UnexpectedToken, "expected a constant path segment for #{context}")
+      end
+      loop do
+        segment = @session.current_item.as?(LexToken)
+        unless segment && segment.kind.constant?
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} path segment")
+        end
+        @session.consume_item
+        segments << @session.append(SyntaxNodeKind::PathSegment, segment.span, name: segment.value)
+
+        next_item = @session.raw_item_at(0)
+        separator = next_item.as?(LexToken?)
+        break unless separator && separator.kind.double_colon?
+        @session.consume_item
+        prepare_path_segment_after_separator
+      end
+
+      last_span = @session.span_for(segments.last)
+      @session.append(
+        SyntaxNodeKind::Path,
+        @session.source_span(path_start, last_span.end_byte),
+        children: segments,
+        path_is_absolute: absolute
+      )
+    end
+
+    private def parse_type_parameter_list : NodeRef
+      opening = @session.current_token || @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected '(' before type parameters")
+      @session.consume_item
+      parameters = [] of NodeRef
+      names = [] of String
+      skip_type_parameter_trivia
+      if @session.current_token.try(&.kind.right_paren?)
+        @session.reject(@session.current_token.not_nil!.span, ParseIssueCode::UnexpectedToken, "expected a type parameter")
+      end
+
+      closing : LexToken? = nil
+      loop do
+        token = @session.current_token
+        unless token
+          @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected a type parameter or ')'")
+        end
+        if token.kind.star?
+          @session.unsupported(token.span, "splat type parameters are outside the parser slice")
+        end
+        unless token.kind.constant?
+          @session.reject(token.span, ParseIssueCode::UnexpectedToken, "type parameters must be constant identifiers")
+        end
+        if names.includes?(token.value)
+          @session.reject(token.span, ParseIssueCode::UnexpectedToken, "duplicate type parameter #{token.value}")
+        end
+        @session.consume_item
+        names << token.value
+        parameters << @session.append(SyntaxNodeKind::TypeParameter, token.span, name: token.value)
+        skip_type_parameter_trivia
+        case following = @session.current_item
+        when LexToken
+          if following.kind.comma?
+            @session.consume_item
+            skip_type_parameter_trivia
+            if closing_token = @session.current_token
+              if closing_token.kind.right_paren?
+                closing = closing_token
+                @session.consume_item
+                break
+              end
+            end
+          elsif following.kind.right_paren?
+            closing = following
+            @session.consume_item
+            break
+          else
+            @session.reject(following.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after type parameter")
+          end
+        when nil
+          @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected ')' after type parameters")
+        else
+          @session.reject(following.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after type parameter")
+        end
+      end
+
+      closing_token = closing || raise ArgumentError.new("type parameter list closed without a token")
+      @session.append(
+        SyntaxNodeKind::TypeParameterList,
+        @session.source_span(opening.span.start_byte, closing_token.span.end_byte),
+        children: parameters
+      )
+    end
+
+    private def skip_type_parameter_trivia : Nil
+      while item = @session.raw_item_at(0)
+        case item
+        when LexTrivia
+          if item.kind.horizontal_space?
+            @session.advance_raw(1)
+          elsif item.kind.comment? || item.kind.newline?
+            @session.unsupported(item.span, "commented or multiline type-parameter lists are outside the parser slice")
+          else
+            break
+          end
+        else
+          break
+        end
+      end
+    end
+
+    private def parse_nominal_body(separated : Bool) : Tuple(NodeRef, LexToken)
+      declarations = [] of NodeRef
+      loop do
+        item = @session.current_item
+        unless item
+          @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close nominal declaration")
+        end
+        if token = item.as?(LexToken)
+          if token.kind.keyword? && token.value == "end"
+            @session.consume_item
+            span = if first = declarations.first?
+                     @session.source_span(@session.span_for(first).start_byte, @session.span_for(declarations.last).end_byte)
+                   else
+                     @session.source_span(token.span.start_byte, token.span.start_byte)
+                   end
+            return {@session.append(SyntaxNodeKind::NominalBody, span, children: declarations), token}
+          end
+          if token.kind.keyword? && token.value == "require"
+            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "require is not allowed in a nominal declaration body")
+          end
+          unless separated
+            @session.unsupported(token.span, "nominal body declarations require a statement separator")
+          end
+          if token.kind.keyword? && token.value.in?("module", "class", "struct", "enum")
+            declarations << parse_nominal_declaration(token)
+          elsif token.kind.keyword? && token.value == "abstract"
+            declarations << parse_abstract_class(token, StatementContext::NominalBody)
+          elsif token.kind.keyword? && token.value.in?("private", "protected")
+            declarations << parse_visibility_modifier(token, StatementContext::NominalBody)
+          else
+            @session.unsupported(token.span, "nominal body member syntax is outside the parser slice")
+          end
+        else
+          @session.unsupported(item.span, "nominal body member syntax is outside the parser slice")
+        end
+        separated = consume_declaration_separators
+      end
+    end
+
+    private def parse_enum_body(separated : Bool) : Tuple(NodeRef, LexToken)
+      members = [] of NodeRef
+      loop do
+        item = @session.current_item
+        unless item
+          @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close enum declaration")
+        end
+        if token = item.as?(LexToken)
+          if token.kind.keyword? && token.value == "end"
+            @session.consume_item
+            span = if first = members.first?
+                     @session.source_span(@session.span_for(first).start_byte, @session.span_for(members.last).end_byte)
+                   else
+                     @session.source_span(token.span.start_byte, token.span.start_byte)
+                   end
+            return {@session.append(SyntaxNodeKind::EnumBody, span, children: members), token}
+          end
+          if token.kind.keyword? && token.value == "require"
+            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "require is not allowed in an enum body")
+          end
+          unless separated
+            @session.unsupported(token.span, "enum members require a statement separator")
+          end
+          unless token.kind.constant?
+            @session.unsupported(token.span, "enum member syntax is outside the parser slice")
+          end
+          @session.consume_item
+          members << @session.append(SyntaxNodeKind::EnumMember, token.span, name: token.value)
+          next_item = @session.current_item
+          if next_item.is_a?(LexToken) && next_item.kind.assign?
+            @session.unsupported(next_item.span, "assigned enum members are outside the parser slice")
+          end
+        else
+          @session.unsupported(item.span, "enum member syntax is outside the parser slice")
+        end
+        separated = consume_declaration_separators
+      end
+    end
+
+    private def consume_declaration_separators : Bool
+      separated = false
+      loop do
+        @session.skip_horizontal_and_comments
+        case item = @session.current_item
+        when LexTrivia
+          if item.kind.newline?
+            @session.consume_item
+            separated = true
+          else
+            break
+          end
+        when LexToken
+          if item.kind.semicolon?
+            @session.consume_item
+            separated = true
+          else
+            break
+          end
+        else
+          break
+        end
+      end
+      separated
+    end
+
+    private def prepare_path_segment_after_separator : Nil
+      position = 0
+      first_deferred_trivia : LexTrivia? = nil
+      while item = @session.raw_item_at(position)
+        trivia = item.as?(LexTrivia)
+        break unless trivia
+
+        if trivia.kind.horizontal_space?
+          position += 1
+        else
+          first_deferred_trivia ||= trivia
+          position += 1
+        end
+      end
+
+      following = @session.raw_item_at(position)
+      following_token = following.as?(LexToken?)
+      unless following_token && following_token.kind.constant?
+        @session.reject(following ? following.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a path segment after '::'")
+      end
+
+      if deferred_trivia = first_deferred_trivia
+        @session.unsupported(deferred_trivia.span, "newline or comment trivia after '::' is outside the parser slice")
+      end
+
+      @session.advance_raw(position)
+    end
+  end
+end

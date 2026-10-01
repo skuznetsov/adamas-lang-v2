@@ -280,4 +280,12 @@ describe AdamasV2::Parser do
       end
     end
   end
+
+  it "shares one node budget across nominal and following top-level expressions" do
+    result = nominal_parser_result("module A\nend\n1", AdamasV2::ParseBudget.new(max_nodes: 5))
+    result.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NodeLimit)
+    result.tree.should be_nil
+    result.root.should be_nil
+  end
 end

@@ -937,4 +937,18 @@ describe AdamasV2::Parser do
     range.end_byte.should eq(3_i64)
     range.validate_for!(revision)
   end
+
+  it "creates a fresh arena when one Parser parses the same revision twice" do
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("parser-reuse", "mem://parser-reuse", "root"),
+      "module A\nend".to_slice
+    )
+    parser = AdamasV2::Parser.new(revision)
+    first = parser.parse
+    second = parser.parse
+
+    first.status.should eq(AdamasV2::ParseStatus::Complete)
+    second.status.should eq(AdamasV2::ParseStatus::Complete)
+    first.tree.not_nil!.arena_id.should_not eq(second.tree.not_nil!.arena_id)
+  end
 end

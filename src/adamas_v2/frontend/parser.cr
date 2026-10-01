@@ -1,180 +1,11 @@
 module AdamasV2
-  enum ParseStatus
-    Complete
-    Rejected
-    Unsupported
-    BudgetExceeded
-  end
-
-  enum ParseIssueCode
-    InvalidEncoding
-    LexicalError
-    LeadingZeroInteger
-    UnexpectedToken
-    ExpectedExpression
-    ExpectedRightParen
-    SelfInitialization
-    InvalidAssignmentTarget
-    UnsupportedSyntax
-    IntegerOutOfRange
-    NestingLimit
-    NodeLimit
-    AstDepthLimit
-  end
-
-  class ParseIssue
-    getter code : ParseIssueCode
-    getter message : String
-    getter range : SourceSpan | RawByteRange
-
-    def initialize(@code : ParseIssueCode, @message : String, @range : SourceSpan | RawByteRange)
-    end
-  end
-
-  struct ParseBudget
-    getter max_nesting : Int32
-    getter max_nodes : Int32
-    getter max_ast_depth : Int32
-
-    def initialize(@max_nesting : Int32 = 128, @max_nodes : Int32 = 100_000, @max_ast_depth : Int32 = 256)
-      raise ArgumentError.new("parse budgets must be positive") if @max_nesting <= 0 || @max_nodes <= 0 || @max_ast_depth <= 0
-    end
-  end
-
-  class ParseResult
-    getter revision : SourceRevision
-    getter status : ParseStatus
-    getter issue : ParseIssue?
-    getter tree : SyntaxTree?
-
-    def initialize(@revision : SourceRevision, @status : ParseStatus, @issue : ParseIssue?, @tree : SyntaxTree?)
-      if @status.complete? != !@tree.nil?
-        raise ArgumentError.new("only a complete parse result may expose a syntax tree")
-      end
-      if @status.complete? != @issue.nil?
-        raise ArgumentError.new("complete results have no issue and failed results require one")
-      end
-      if syntax_tree = @tree
-        unless syntax_tree.revision.id == @revision.id
-          raise ArgumentError.new("parse result and syntax tree revisions must match")
-        end
-      end
-      if parse_issue = @issue
-        parse_issue.range.validate_for!(@revision)
-      end
-    end
-
-    def root : NodeRef?
-      @tree.try(&.root)
-    end
-  end
-
-  enum ParseBindingState
-    Initializing
-    Bound
-  end
-
-  class ParserAbort < Exception
-    getter status : ParseStatus
-    getter issue : ParseIssue
-
-    def initialize(@status : ParseStatus, @issue : ParseIssue)
-      super(@issue.message)
-    end
-  end
-
-  class SyntaxArenaBuilder
-    getter arena_id : ArenaId
-
-    @nodes : Array(SyntaxNode)
-    @depths : Array(Int32)
-
-    def initialize(@revision : SourceRevision, @budget : ParseBudget)
-      @arena_id = ArenaId.create(@revision, "syntax")
-      @nodes = [] of SyntaxNode
-      @depths = [] of Int32
-    end
-
-    def append(
-      kind : SyntaxNodeKind,
-      span : SourceSpan,
-      name : String? = nil,
-      value : String? = nil,
-      children : Array(NodeRef) = [] of NodeRef,
-      call_form : CallForm? = nil,
-      name_span : SourceSpan? = nil,
-      path_is_absolute : Bool = false,
-      is_struct : Bool = false,
-      is_abstract : Bool = false,
-      visibility : DeclarationVisibility? = nil,
-      end_span : SourceSpan? = nil,
-    ) : NodeRef
-      span.validate_for!(@revision)
-      if @nodes.size >= @budget.max_nodes
-        fail_budget(ParseIssueCode::NodeLimit, "syntax node budget exceeded", span)
-      end
-
-      depth = 1
-      children.each do |child|
-        child.validate_for!(@arena_id, @nodes.size.to_i64)
-        depth = Math.max(depth, @depths[child.index.to_i32] + 1)
-      end
-      if depth > @budget.max_ast_depth
-        fail_budget(ParseIssueCode::AstDepthLimit, "published AST depth budget exceeded", span)
-      end
-
-      ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
-      @nodes << SyntaxNode.new(ref, kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span)
-      @depths << depth
-      ref
-    end
-
-    def span_for(ref : NodeRef) : SourceSpan
-      ref.validate_for!(@arena_id, @nodes.size.to_i64)
-      @nodes[ref.index.to_i32].span
-    end
-
-    def bare_call?(ref : NodeRef) : Bool
-      ref.validate_for!(@arena_id, @nodes.size.to_i64)
-      node = @nodes[ref.index.to_i32]
-      node.kind.call? && node.children.empty?
-    end
-
-    def local_variable?(ref : NodeRef) : Bool
-      ref.validate_for!(@arena_id, @nodes.size.to_i64)
-      @nodes[ref.index.to_i32].kind.var?
-    end
-
-    def parenthesized_expression?(ref : NodeRef) : Bool
-      ref.validate_for!(@arena_id, @nodes.size.to_i64)
-      @nodes[ref.index.to_i32].kind.expressions_paren?
-    end
-
-    def finish(root : NodeRef) : SyntaxTree
-      SyntaxTree.new(@revision, @arena_id, root, @nodes)
-    end
-
-    private def fail_budget(code : ParseIssueCode, message : String, span : SourceSpan) : NoReturn
-      raise ParserAbort.new(ParseStatus::BudgetExceeded, ParseIssue.new(code, message, span))
-    end
-  end
-
-  # Full-file parser for the deliberately small first expression slice.
+  # Stable public parser facade. Every call performs the eager whole-file
+  # lexical gate and constructs a fresh parser run only after admission.
   class Parser
-    @items : Array(LexItem)
-    @cursor : Int32
-    @bindings : Hash(String, ParseBindingState)
-    @arena : SyntaxArenaBuilder?
-    @nesting : Int32
-    @function_depth : Int32
+    @revision : SourceRevision
+    @budget : ParseBudget
 
     def initialize(@revision : SourceRevision, @budget : ParseBudget = ParseBudget.new)
-      @items = [] of LexItem
-      @cursor = 0
-      @bindings = {} of String => ParseBindingState
-      @arena = nil
-      @nesting = 0
-      @function_depth = 0
     end
 
     def parse : ParseResult
@@ -187,18 +18,13 @@ module AdamasV2
           )
         end
 
-        @items = lexed.items
-        @cursor = 0
-        @bindings.clear
-        @nesting = 0
-        @function_depth = 0
-
-        if error = @items.find(&.is_a?(LexError)).as?(LexError)
+        items = lexed.items
+        if error = items.find(&.is_a?(LexError)).as?(LexError)
           code = error.diagnostic.code.leading_zero_integer? ? ParseIssueCode::LeadingZeroInteger : ParseIssueCode::LexicalError
           range = parse_diagnostic_range(error)
           raise ParserAbort.new(ParseStatus::Rejected, ParseIssue.new(code, error.diagnostic.message, range))
         end
-        if unsupported = @items.find(&.is_a?(LexUnsupported)).as?(LexUnsupported)
+        if unsupported = items.find(&.is_a?(LexUnsupported)).as?(LexUnsupported)
           if operator = invalid_increment_decrement_prefix(unsupported.span)
             byte_offset = unsupported.span.start_byte + 1
             message = operator == "--" ? "postfix decrement is not supported, use `exp -= 1`" : "postfix increment is not supported, use `exp += 1`"
@@ -217,17 +43,12 @@ module AdamasV2
           )
         end
 
-        @arena = SyntaxArenaBuilder.new(@revision, @budget)
-        root = parse_file
-        tree = arena.finish(root)
+        session = ParseSession.new(@revision, @budget, items)
+        tree = ParserRun.new(session).parse
         ParseResult.new(@revision, ParseStatus::Complete, nil, tree)
       rescue abort : ParserAbort
         ParseResult.new(@revision, abort.status, abort.issue, nil)
       end
-    end
-
-    private def arena : SyntaxArenaBuilder
-      @arena || raise ArgumentError.new("syntax arena is unavailable")
     end
 
     private def parse_diagnostic_range(error : LexError) : RawByteRange
@@ -241,12 +62,44 @@ module AdamasV2
       RawByteRange.new(@revision, error.span.start_byte, range.end_byte)
     end
 
+    private def source_span(start_byte : Int64, end_byte : Int64) : SourceSpan
+      SourceSpan.new(@revision, start_byte, end_byte)
+    end
+
+    private def reject(range : SourceSpan | RawByteRange, code : ParseIssueCode, message : String) : NoReturn
+      raise ParserAbort.new(ParseStatus::Rejected, ParseIssue.new(code, message, range))
+    end
+
+    private def invalid_increment_decrement_prefix(span : SourceSpan) : String?
+      return nil if span.end_byte - span.start_byte < 2
+
+      first = @revision.byte_at(span.start_byte)
+      second = @revision.byte_at(span.start_byte + 1)
+      return "--" if first == 0x2d_u8 && second == 0x2d_u8
+      return "++" if first == 0x2b_u8 && second == 0x2b_u8
+
+      nil
+    end
+  end
+
+  private class ParserRun
+    @session : ParseSession
+    @nominal_parser : NominalDeclarationParser
+
+    def initialize(@session : ParseSession)
+      @nominal_parser = NominalDeclarationParser.new(@session)
+    end
+
+    def parse : SyntaxTree
+      @session.finish(parse_file)
+    end
+
     private def parse_file : NodeRef
       statements = [] of NodeRef
       skip_separators
 
       while current_item
-        statements << parse_statement(top_level: true)
+        statements << parse_statement(StatementContext::TopLevel)
         skip_horizontal_and_comments
         case item = current_item
         when nil
@@ -274,19 +127,19 @@ module AdamasV2
       end
 
       if statements.empty?
-        zero = SourceSpan.new(@revision, 0_i64, 0_i64)
-        arena.append(SyntaxNodeKind::Nop, zero)
+        zero = @session.source_span(0_i64, 0_i64)
+        @session.append(SyntaxNodeKind::Nop, zero)
       elsif statements.size == 1
         statements.first
       else
-        first_span = arena.span_for(statements.first)
-        last_span = arena.span_for(statements.last)
+        first_span = @session.span_for(statements.first)
+        last_span = @session.span_for(statements.last)
         span = source_span(first_span.start_byte, last_span.end_byte)
-        arena.append(SyntaxNodeKind::Expressions, span, children: statements)
+        @session.append(SyntaxNodeKind::Expressions, span, children: statements)
       end
     end
 
-    private def parse_statement(top_level : Bool = false) : NodeRef
+    private def parse_statement(context : StatementContext) : NodeRef
       skip_horizontal_and_comments
       item = current_item
       unless token = item.as?(LexToken)
@@ -305,31 +158,31 @@ module AdamasV2
       end
 
       if token.kind.keyword? && token.value == "def"
-        return parse_function_def(token) if top_level
+        return parse_function_def(token) if context.top_level?
         unsupported(token.span, "nested function definition is outside the parser slice")
       end
 
       if token.kind.keyword? && token.value.in?("module", "class", "struct", "enum")
-        return parse_nominal_statement(token, top_level)
+        return @nominal_parser.parse_statement(token, context)
       end
 
       if token.kind.keyword? && token.value == "abstract"
-        return parse_abstract_class(token, top_level)
+        return @nominal_parser.parse_abstract_class(token, context)
       end
 
       if token.kind.keyword? && token.value.in?("private", "protected")
-        return parse_visibility_modifier(token, top_level)
+        return @nominal_parser.parse_visibility_modifier(token, context)
       end
 
       if token.kind.keyword? && token.value == "require"
-        return parse_require(token) if top_level
+        return parse_require(token) if context.top_level?
         unsupported(token.span, "nested require is outside the parser slice")
       end
 
       if assignment_ahead?(token)
-        parse_assignment(token)
+        parse_assignment(token, context)
       else
-        parse_expression
+        parse_expression(context)
       end
     end
 
@@ -344,424 +197,22 @@ module AdamasV2
         reject(item.span, ParseIssueCode::UnexpectedToken, "expected a plain string after require")
       end
       consume_item
-      arena.append(
+      @session.append(
         SyntaxNodeKind::Require,
         source_span(keyword.span.start_byte, string.span.end_byte),
         value: string.value
       )
     end
 
-    private def parse_nominal_statement(open : LexToken, top_level : Bool) : NodeRef
-      unless top_level
-        if @function_depth > 0
-          reject(open.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
-        end
-        unsupported(open.span, "nominal declarations inside control bodies are outside the parser slice")
-      end
-      parse_nominal_declaration(open)
-    end
-
-    private def parse_abstract_class(abstract_keyword : LexToken, top_level : Bool, in_nominal_body : Bool = false) : NodeRef
-      consume_item
-      skip_horizontal_and_comments
-      declaration = current_token
-      unless declaration && declaration.kind.keyword? && declaration.value == "class"
-        unsupported(abstract_keyword.span, "abstract declaration form is outside the parser slice")
-      end
-      unless top_level || in_nominal_body
-        if @function_depth > 0
-          reject(declaration.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
-        end
-        unsupported(abstract_keyword.span, "nominal declarations inside control bodies are outside the parser slice")
-      end
-      parse_nominal_declaration(declaration, abstract_keyword)
-    end
-
-    private def parse_visibility_modifier(keyword : LexToken, top_level : Bool, in_nominal_body : Bool = false) : NodeRef
-      visibility = keyword.value == "private" ? DeclarationVisibility::Private : DeclarationVisibility::Protected
-      consume_item
-      skip_horizontal_and_comments
-      declaration = current_token
-      unless declaration && declaration.kind.keyword? && declaration.value.in?("module", "class", "struct", "enum")
-        unsupported(keyword.span, "visibility declaration form is outside the parser slice")
-      end
-      unless top_level || in_nominal_body
-        if @function_depth > 0
-          reject(declaration.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
-        end
-        unsupported(keyword.span, "visibility declarations inside control bodies are outside the parser slice")
-      end
-      child = parse_nominal_declaration(declaration)
-      child_span = arena.span_for(child)
-      arena.append(
-        SyntaxNodeKind::VisibilityModifier,
-        source_span(keyword.span.start_byte, child_span.end_byte),
-        children: [child],
-        visibility: visibility
-      )
-    end
-
-    private def parse_nominal_declaration(open : LexToken, abstract_keyword : LexToken? = nil) : NodeRef
-      declaration_kind = open.value
-      unless open.kind.keyword? && declaration_kind.in?("module", "class", "struct", "enum")
-        unsupported(open.span, "nominal declaration form is outside the parser slice")
-      end
-      enter_control!(abstract_keyword || open, "nominal declaration")
-      consume_item
-      begin
-        start_byte = (abstract_keyword || open).span.start_byte
-        name_path = parse_path("#{declaration_kind} name")
-        children = [name_path]
-        skip_horizontal_and_comments
-
-        if current_token.try(&.kind.left_paren?)
-          if declaration_kind == "enum"
-            reject(current_token.not_nil!.span, ParseIssueCode::UnexpectedToken, "enum type parameters are not supported by Crystal")
-          end
-          children << parse_type_parameter_list
-          skip_horizontal_and_comments
-        end
-
-        is_struct = declaration_kind == "struct"
-        is_abstract = !abstract_keyword.nil?
-        if is_abstract && declaration_kind != "class"
-          unsupported(open.span, "abstract non-class declaration is outside the parser slice")
-        end
-
-        if declaration_kind.in?("class", "struct") && current_token.try(&.kind.less?)
-          consume_item
-          children << parse_path("superclass")
-          skip_horizontal_and_comments
-          if current_token.try(&.kind.left_paren?)
-            unsupported(current_token.not_nil!.span, "generic superclass application is outside the parser slice")
-          end
-        elsif declaration_kind == "enum" && current_token.try(&.kind.colon?)
-          consume_item
-          children << parse_path("enum base")
-          skip_horizontal_and_comments
-          if current_token.try(&.kind.left_paren?)
-            reject(current_token.not_nil!.span, ParseIssueCode::UnexpectedToken, "enum base paths cannot have type arguments")
-          end
-        end
-
-        next_item = current_item
-        if next_item.is_a?(LexToken) && next_item.kind.double_colon?
-          unsupported(next_item.span, "declaration path trivia form is outside the parser slice")
-        end
-        if next_item.is_a?(LexToken) && !next_item.kind.in?(LexTokenKind::Keyword, LexTokenKind::Semicolon)
-          unless next_item.kind.keyword? && next_item.value == "end"
-            unsupported(next_item.span, "same-line declaration header syntax is outside the parser slice")
-          end
-        end
-        if next_item.is_a?(LexToken) && next_item.kind.keyword? && next_item.value.in?("abstract", "module", "class", "struct", "enum", "private", "protected")
-          unsupported(next_item.span, "declaration header requires a statement separator")
-        end
-
-        separated = consume_declaration_separators
-        declaration_ref = if declaration_kind == "enum"
-                            body, terminator = parse_enum_body(separated)
-                            children << body
-                            arena.append(
-                              SyntaxNodeKind::EnumDef,
-                              source_span(start_byte, terminator.span.end_byte),
-                              children: children,
-                              end_span: terminator.span
-                            )
-                          else
-                            body, terminator = parse_nominal_body(separated)
-                            children << body
-                            if declaration_kind == "module"
-                              arena.append(
-                                SyntaxNodeKind::ModuleDef,
-                                source_span(start_byte, terminator.span.end_byte),
-                                children: children,
-                                end_span: terminator.span
-                              )
-                            else
-                              arena.append(
-                                SyntaxNodeKind::ClassDef,
-                                source_span(start_byte, terminator.span.end_byte),
-                                children: children,
-                                is_struct: is_struct,
-                                is_abstract: is_abstract,
-                                end_span: terminator.span
-                              )
-                            end
-                          end
-        declaration_ref
-      ensure
-        @nesting -= 1
-      end
-    end
-
-    private def parse_path(context : String) : NodeRef
-      skip_horizontal_and_comments
-      first = current_item
-      unless first
-        reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} path")
-      end
-
-      absolute = false
-      path_start = first.span.start_byte
-      if separator = first.as?(LexToken)
-        if separator.kind.double_colon?
-          absolute = true
-          consume_item
-          path_start = separator.span.start_byte
-          prepare_path_segment_after_separator
-        end
-      end
-
-      segments = [] of NodeRef
-      segment = current_item.as?(LexToken)
-      unless segment
-        item = current_item
-        reject(item ? item.span : eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} path segment")
-      end
-      unless segment.kind.constant?
-        reject(segment.span, ParseIssueCode::UnexpectedToken, "expected a constant path segment for #{context}")
-      end
-      loop do
-        segment = current_item.as?(LexToken)
-        unless segment && segment.kind.constant?
-          item = current_item
-          reject(item ? item.span : eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} path segment")
-        end
-        consume_item
-        segments << arena.append(SyntaxNodeKind::PathSegment, segment.span, name: segment.value)
-
-        next_item = @items[@cursor]?
-        separator = next_item.as?(LexToken?)
-        break unless separator && separator.kind.double_colon?
-        consume_item
-        prepare_path_segment_after_separator
-      end
-
-      last_span = arena.span_for(segments.last)
-      arena.append(
-        SyntaxNodeKind::Path,
-        source_span(path_start, last_span.end_byte),
-        children: segments,
-        path_is_absolute: absolute
-      )
-    end
-
-    private def parse_type_parameter_list : NodeRef
-      opening = current_token || reject(eof_span, ParseIssueCode::UnexpectedToken, "expected '(' before type parameters")
-      consume_item
-      parameters = [] of NodeRef
-      names = [] of String
-      skip_type_parameter_trivia
-      if current_token.try(&.kind.right_paren?)
-        reject(current_token.not_nil!.span, ParseIssueCode::UnexpectedToken, "expected a type parameter")
-      end
-
-      loop do
-        token = current_token
-        unless token
-          reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a type parameter or ')'")
-        end
-        if token.kind.star?
-          unsupported(token.span, "splat type parameters are outside the parser slice")
-        end
-        unless token.kind.constant?
-          reject(token.span, ParseIssueCode::UnexpectedToken, "type parameters must be constant identifiers")
-        end
-        if names.includes?(token.value)
-          reject(token.span, ParseIssueCode::UnexpectedToken, "duplicate type parameter #{token.value}")
-        end
-        consume_item
-        names << token.value
-        parameters << arena.append(SyntaxNodeKind::TypeParameter, token.span, name: token.value)
-        skip_type_parameter_trivia
-        case following = current_item
-        when LexToken
-          if following.kind.comma?
-            consume_item
-            skip_type_parameter_trivia
-            if current_token.try(&.kind.right_paren?)
-              consume_item
-              break
-            end
-          elsif following.kind.right_paren?
-            consume_item
-            break
-          else
-            reject(following.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after type parameter")
-          end
-        when nil
-          reject(eof_span, ParseIssueCode::UnexpectedToken, "expected ')' after type parameters")
-        else
-          reject(following.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after type parameter")
-        end
-      end
-
-      closing = @items[@cursor - 1].as(LexToken)
-      arena.append(
-        SyntaxNodeKind::TypeParameterList,
-        source_span(opening.span.start_byte, closing.span.end_byte),
-        children: parameters
-      )
-    end
-
-    private def skip_type_parameter_trivia : Nil
-      while item = @items[@cursor]?
-        case item
-        when LexTrivia
-          if item.kind.horizontal_space?
-            @cursor += 1
-          elsif item.kind.comment? || item.kind.newline?
-            unsupported(item.span, "commented or multiline type-parameter lists are outside the parser slice")
-          else
-            break
-          end
-        else
-          break
-        end
-      end
-    end
-
-    private def parse_nominal_body(separated : Bool) : Tuple(NodeRef, LexToken)
-      declarations = [] of NodeRef
-      loop do
-        item = current_item
-        unless item
-          reject(eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close nominal declaration")
-        end
-        if token = item.as?(LexToken)
-          if token.kind.keyword? && token.value == "end"
-            consume_item
-            span = if first = declarations.first?
-                     source_span(arena.span_for(first).start_byte, arena.span_for(declarations.last).end_byte)
-                   else
-                     source_span(token.span.start_byte, token.span.start_byte)
-                   end
-            return {arena.append(SyntaxNodeKind::NominalBody, span, children: declarations), token}
-          end
-          if token.kind.keyword? && token.value == "require"
-            reject(token.span, ParseIssueCode::UnexpectedToken, "require is not allowed in a nominal declaration body")
-          end
-          unless separated
-            unsupported(token.span, "nominal body declarations require a statement separator")
-          end
-          if token.kind.keyword? && token.value.in?("module", "class", "struct", "enum")
-            declarations << parse_nominal_declaration(token)
-          elsif token.kind.keyword? && token.value == "abstract"
-            declarations << parse_abstract_class(token, false, in_nominal_body: true)
-          elsif token.kind.keyword? && token.value.in?("private", "protected")
-            declarations << parse_visibility_modifier(token, false, in_nominal_body: true)
-          else
-            unsupported(token.span, "nominal body member syntax is outside the parser slice")
-          end
-        else
-          unsupported(item.span, "nominal body member syntax is outside the parser slice")
-        end
-        separated = consume_declaration_separators
-      end
-    end
-
-    private def parse_enum_body(separated : Bool) : Tuple(NodeRef, LexToken)
-      members = [] of NodeRef
-      loop do
-        item = current_item
-        unless item
-          reject(eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close enum declaration")
-        end
-        if token = item.as?(LexToken)
-          if token.kind.keyword? && token.value == "end"
-            consume_item
-            span = if first = members.first?
-                     source_span(arena.span_for(first).start_byte, arena.span_for(members.last).end_byte)
-                   else
-                     source_span(token.span.start_byte, token.span.start_byte)
-                   end
-            return {arena.append(SyntaxNodeKind::EnumBody, span, children: members), token}
-          end
-          if token.kind.keyword? && token.value == "require"
-            reject(token.span, ParseIssueCode::UnexpectedToken, "require is not allowed in an enum body")
-          end
-          unless separated
-            unsupported(token.span, "enum members require a statement separator")
-          end
-          unless token.kind.constant?
-            unsupported(token.span, "enum member syntax is outside the parser slice")
-          end
-          consume_item
-          members << arena.append(SyntaxNodeKind::EnumMember, token.span, name: token.value)
-          next_item = current_item
-          if next_item.is_a?(LexToken) && next_item.kind.assign?
-            unsupported(next_item.span, "assigned enum members are outside the parser slice")
-          end
-        else
-          unsupported(item.span, "enum member syntax is outside the parser slice")
-        end
-        separated = consume_declaration_separators
-      end
-    end
-
-    private def consume_declaration_separators : Bool
-      separated = false
-      loop do
-        skip_horizontal_and_comments
-        case item = current_item
-        when LexTrivia
-          if item.kind.newline?
-            consume_item
-            separated = true
-          else
-            break
-          end
-        when LexToken
-          if item.kind.semicolon?
-            consume_item
-            separated = true
-          else
-            break
-          end
-        else
-          break
-        end
-      end
-      separated
-    end
-
-    private def prepare_path_segment_after_separator : Nil
-      position = @cursor
-      first_deferred_trivia : LexTrivia? = nil
-      while item = @items[position]?
-        trivia = item.as?(LexTrivia)
-        break unless trivia
-
-        if trivia.kind.horizontal_space?
-          position += 1
-        else
-          first_deferred_trivia ||= trivia
-          position += 1
-        end
-      end
-
-      following = @items[position]?
-      following_token = following.as?(LexToken?)
-      unless following_token && following_token.kind.constant?
-        reject(following ? following.span : eof_span, ParseIssueCode::UnexpectedToken, "expected a path segment after '::'")
-      end
-
-      if deferred_trivia = first_deferred_trivia
-        unsupported(deferred_trivia.span, "newline or comment trivia after '::' is outside the parser slice")
-      end
-
-      @cursor = position
-    end
-
     private def assignment_ahead?(target : LexToken) : Bool
       return false unless target.kind.in?(LexTokenKind::Identifier, LexTokenKind::Underscore)
 
-      following_item = peek_after_ignored(@cursor + 1)
+      following_item = @session.peek_after_ignored(1)
       following_item.is_a?(LexToken) && following_item.kind.assign?
     end
 
-    private def parse_assignment(target : LexToken) : NodeRef
-      assign = peek_after_ignored(@cursor + 1).as?(LexToken) || reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
+    private def parse_assignment(target : LexToken, context : StatementContext) : NodeRef
+      assign = @session.peek_after_ignored(1).as?(LexToken) || reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
       unless assign.kind.assign?
         reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
       end
@@ -777,9 +228,9 @@ module AdamasV2
       skip_horizontal_and_comments
       consume_item # '='
 
-      previous = @bindings[target.value]?
+      previous = @session.binding_state(target.value)
       if previous.nil?
-        @bindings[target.value] = ParseBindingState::Initializing
+        @session.begin_binding(target.value)
       elsif previous.initializing?
         reject(target.span, ParseIssueCode::SelfInitialization, "#{target.value} is still initializing")
       end
@@ -793,20 +244,20 @@ module AdamasV2
         reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
       end
 
-      value = parse_expression
-      @bindings[target.value] = ParseBindingState::Bound
-      target_ref = arena.append(SyntaxNodeKind::Var, target.span, name: target.value)
-      value_span = arena.span_for(value)
+      value = parse_expression(context)
+      @session.bind(target.value)
+      target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
+      value_span = @session.span_for(value)
       span = source_span(target.span.start_byte, value_span.end_byte)
-      arena.append(SyntaxNodeKind::Assign, span, children: [target_ref, value])
+      @session.append(SyntaxNodeKind::Assign, span, children: [target_ref, value])
     end
 
-    private def parse_expression : NodeRef
-      parse_relational
+    private def parse_expression(context : StatementContext) : NodeRef
+      parse_relational(context)
     end
 
-    private def parse_equality : NodeRef
-      expression = parse_sum
+    private def parse_equality(context : StatementContext) : NodeRef
+      expression = parse_sum(context)
       while token = current_token
         break unless token.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
 
@@ -814,10 +265,10 @@ module AdamasV2
         consume_item
         skip_horizontal_and_comments
         ensure_operand_after_operator(operator.value)
-        right = parse_sum
-        left_span = arena.span_for(expression)
-        right_span = arena.span_for(right)
-        expression = arena.append(
+        right = parse_sum(context)
+        left_span = @session.span_for(expression)
+        right_span = @session.span_for(right)
+        expression = @session.append(
           SyntaxNodeKind::Call,
           source_span(left_span.start_byte, right_span.end_byte),
           name: operator.value,
@@ -828,8 +279,8 @@ module AdamasV2
       expression
     end
 
-    private def parse_relational : NodeRef
-      expression = parse_equality
+    private def parse_relational(context : StatementContext) : NodeRef
+      expression = parse_equality(context)
       while token = current_token
         break unless token.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
 
@@ -837,10 +288,10 @@ module AdamasV2
         consume_item
         skip_horizontal_and_comments
         ensure_operand_after_operator(operator.value)
-        right = parse_equality
-        left_span = arena.span_for(expression)
-        right_span = arena.span_for(right)
-        expression = arena.append(
+        right = parse_equality(context)
+        left_span = @session.span_for(expression)
+        right_span = @session.span_for(right)
+        expression = @session.append(
           SyntaxNodeKind::Call,
           source_span(left_span.start_byte, right_span.end_byte),
           name: operator.value,
@@ -851,8 +302,8 @@ module AdamasV2
       expression
     end
 
-    private def parse_sum : NodeRef
-      expression = parse_product
+    private def parse_sum(context : StatementContext) : NodeRef
+      expression = parse_product(context)
       loop do
         token = current_token
         break unless token
@@ -862,23 +313,23 @@ module AdamasV2
           consume_item
           skip_horizontal_and_comments
           ensure_operand_after_operator(operator)
-          right = parse_product
-          left_span = arena.span_for(expression)
-          right_span = arena.span_for(right)
-          if arena.bare_call?(expression) && left_span.end_byte < token.span.start_byte && token.span.end_byte == right_span.start_byte
+          right = parse_product(context)
+          left_span = @session.span_for(expression)
+          right_span = @session.span_for(right)
+          if @session.bare_call?(expression) && left_span.end_byte < token.span.start_byte && token.span.end_byte == right_span.start_byte
             unsupported(token.span, "signed argument call syntax is outside the parser slice")
           end
           expression = append_binary_call(operator, expression, right, left_span, right_span)
         elsif signed_integer_token?(token)
           sign = token.value.byte_slice(0, 1)
           sign_span = source_span(token.span.start_byte, token.span.start_byte + 1)
-          left_span = arena.span_for(expression)
-          if arena.bare_call?(expression) && left_span.end_byte < token.span.start_byte
+          left_span = @session.span_for(expression)
+          if @session.bare_call?(expression) && left_span.end_byte < token.span.start_byte
             unsupported(sign_span, "signed argument call syntax is outside the parser slice")
           end
           consume_item
-          right = parse_product_tail(unsigned_signed_integer(token))
-          right_span = arena.span_for(right)
+          right = parse_product_tail(unsigned_signed_integer(token), context)
+          right_span = @session.span_for(right)
           expression = append_binary_call(sign, expression, right, left_span, right_span)
         else
           break
@@ -887,11 +338,11 @@ module AdamasV2
       expression
     end
 
-    private def parse_product : NodeRef
-      parse_product_tail(parse_atom)
+    private def parse_product(context : StatementContext) : NodeRef
+      parse_product_tail(parse_atom(context), context)
     end
 
-    private def parse_product_tail(initial : NodeRef) : NodeRef
+    private def parse_product_tail(initial : NodeRef, context : StatementContext) : NodeRef
       expression = initial
       while token = current_token
         break unless token.kind.star?
@@ -901,15 +352,15 @@ module AdamasV2
         consume_item
         skip_horizontal_and_comments
         ensure_operand_after_operator("*")
-        right = parse_atom
-        left_span = arena.span_for(expression)
-        right_span = arena.span_for(right)
-        splat_call_receiver = arena.bare_call?(expression) || arena.local_variable?(expression)
-        if splat_call_receiver && !arena.parenthesized_expression?(expression) &&
+        right = parse_atom(context)
+        left_span = @session.span_for(expression)
+        right_span = @session.span_for(right)
+        splat_call_receiver = @session.bare_call?(expression) || @session.local_variable?(expression)
+        if splat_call_receiver && !@session.parenthesized_expression?(expression) &&
            left_span.end_byte < operator.span.start_byte && operator.span.end_byte == right_span.start_byte
           unsupported(operator.span, "splat argument call syntax is outside the parser slice")
         end
-        expression = arena.append(
+        expression = @session.append(
           SyntaxNodeKind::Call,
           source_span(left_span.start_byte, right_span.end_byte),
           name: "*",
@@ -937,7 +388,7 @@ module AdamasV2
       end
     end
 
-    private def parse_atom : NodeRef
+    private def parse_atom(context : StatementContext) : NodeRef
       skip_horizontal_and_comments
       item = current_item
       unless token = item.as?(LexToken)
@@ -956,34 +407,34 @@ module AdamasV2
         parse_integer(token)
       when .string_literal?
         consume_item
-        arena.append(SyntaxNodeKind::StringLiteral, token.span, value: token.value)
+        @session.append(SyntaxNodeKind::StringLiteral, token.span, value: token.value)
       when .identifier?
         if parenthesized_call_ahead?
-          parse_direct_call(token)
+          parse_direct_call(token, context)
         else
           consume_item
           parse_name(token)
         end
       when .left_paren?
-        parse_parenthesized(token)
+        parse_parenthesized(token, context)
       when .keyword?
         case token.value
         when "true", "false"
           consume_item
-          arena.append(SyntaxNodeKind::BoolLiteral, token.span, value: token.value)
+          @session.append(SyntaxNodeKind::BoolLiteral, token.span, value: token.value)
         when "if"
-          parse_if(token)
+          parse_if(token, context)
         when "while"
-          parse_while(token)
+          parse_while(token, context)
         when "end", "then", "else", "elsif"
           reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{token.value}")
         else
           unsupported(token.span, "keyword expression is outside the parser slice")
         end
       when .plus?
-        parse_unary(token)
+        parse_unary(token, context)
       when .minus?
-        parse_unary(token)
+        parse_unary(token, context)
       when .right_paren?
         reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression before ')'")
       else
@@ -994,33 +445,23 @@ module AdamasV2
     private def parse_integer(token : LexToken) : NodeRef
       spelling = token.value
       unsupported(token.span, "integer is outside the admitted Int64 range") unless spelling.to_i64?
-      arena.append(SyntaxNodeKind::NumberLiteral, token.span, value: spelling)
+      @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: spelling)
     end
 
-    private def parse_unary(operator : LexToken) : NodeRef
-      if @nesting >= @budget.max_nesting
-        raise ParserAbort.new(
-          ParseStatus::BudgetExceeded,
-          ParseIssue.new(ParseIssueCode::NestingLimit, "unary nesting budget exceeded", operator.span)
-        )
-      end
-
-      @nesting += 1
-      begin
+    private def parse_unary(operator : LexToken, context : StatementContext) : NodeRef
+      @session.with_nesting(operator.span, "unary") do
         consume_item
         skip_horizontal_and_comments
         ensure_operand_after_operator(operator.value)
-        operand = parse_atom
-        operand_span = arena.span_for(operand)
-        arena.append(
+        operand = parse_atom(context)
+        operand_span = @session.span_for(operand)
+        @session.append(
           SyntaxNodeKind::Call,
           source_span(operator.span.start_byte, operand_span.end_byte),
           name: operator.value,
           children: [operand],
           call_form: CallForm::Operator
         )
-      ensure
-        @nesting -= 1
       end
     end
 
@@ -1033,11 +474,11 @@ module AdamasV2
       digits = token.value.byte_slice(1, token.value.bytesize - 1)
       span = source_span(token.span.start_byte + 1, token.span.end_byte)
       unsupported(span, "integer is outside the admitted Int64 range") unless digits.to_i64?
-      arena.append(SyntaxNodeKind::NumberLiteral, span, value: digits)
+      @session.append(SyntaxNodeKind::NumberLiteral, span, value: digits)
     end
 
     private def append_binary_call(operator : String, left : NodeRef, right : NodeRef, left_span : SourceSpan, right_span : SourceSpan) : NodeRef
-      arena.append(
+      @session.append(
         SyntaxNodeKind::Call,
         source_span(left_span.start_byte, right_span.end_byte),
         name: operator,
@@ -1047,36 +488,28 @@ module AdamasV2
     end
 
     private def parse_name(token : LexToken) : NodeRef
-      state = @bindings[token.value]?
+      state = @session.binding_state(token.value)
       if state.try(&.initializing?)
         reject(token.span, ParseIssueCode::SelfInitialization, "#{token.value} is read before initialization")
       elsif state.try(&.bound?)
-        arena.append(SyntaxNodeKind::Var, token.span, name: token.value)
+        @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
       else
-        arena.append(SyntaxNodeKind::Call, token.span, name: token.value, call_form: CallForm::Implicit, name_span: token.span)
+        @session.append(SyntaxNodeKind::Call, token.span, name: token.value, call_form: CallForm::Implicit, name_span: token.span)
       end
     end
 
     private def parenthesized_call_ahead? : Bool
-      item = peek_after_ignored(@cursor + 1)
+      item = @session.peek_after_ignored(1)
       item.is_a?(LexToken) && item.kind.left_paren?
     end
 
-    private def parse_direct_call(name : LexToken) : NodeRef
-      if @nesting >= @budget.max_nesting
-        raise ParserAbort.new(
-          ParseStatus::BudgetExceeded,
-          ParseIssue.new(ParseIssueCode::NestingLimit, "call nesting budget exceeded", name.span)
-        )
-      end
-
+    private def parse_direct_call(name : LexToken, context : StatementContext) : NodeRef
       consume_item
       skip_horizontal_and_comments
       opening = current_item.as?(LexToken) || reject(name.span, ParseIssueCode::UnexpectedToken, "expected '(' after method name")
       reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '(' after method name") unless opening.kind.left_paren?
       consume_item
-      @nesting += 1
-      begin
+      @session.with_nesting(name.span, "call") do
         arguments = [] of NodeRef
         skip_horizontal_and_comments
         if item = current_item
@@ -1088,7 +521,7 @@ module AdamasV2
             reject(eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
           end
           loop do
-            argument = parse_expression
+            argument = parse_expression(context)
             arguments << argument
             skip_horizontal_and_comments
             item = current_item
@@ -1123,7 +556,7 @@ module AdamasV2
         reject(eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call") unless closing
         reject(closing.span, ParseIssueCode::UnexpectedToken, "expected ')' to close call") unless closing.kind.right_paren?
         consume_item
-        arena.append(
+        @session.append(
           SyntaxNodeKind::Call,
           source_span(name.span.start_byte, closing.span.end_byte),
           name: name.value,
@@ -1131,8 +564,6 @@ module AdamasV2
           call_form: CallForm::ParenthesizedDirect,
           name_span: name.span
         )
-      ensure
-        @nesting -= 1
       end
     end
 
@@ -1193,9 +624,9 @@ module AdamasV2
           consume_item
           skip_signature_trivia
           parameter_type = parse_type_name("parameter")
-          parameter_type_span = arena.span_for(parameter_type)
+          parameter_type_span = @session.span_for(parameter_type)
           parameter_span = source_span(parameter_name.span.start_byte, parameter_type_span.end_byte)
-          parameters << arena.append(
+          parameters << @session.append(
             SyntaxNodeKind::Parameter,
             parameter_span,
             name: parameter_name.value,
@@ -1241,38 +672,31 @@ module AdamasV2
       consume_item
       skip_signature_trivia
       return_type = parse_type_name("result")
-      return_span = arena.span_for(return_type)
+      return_span = @session.span_for(return_type)
       signature_span = source_span(opening.span.start_byte, return_span.end_byte)
       signature_children = parameters + [return_type]
-      signature = arena.append(SyntaxNodeKind::FunctionSignature, signature_span, children: signature_children)
+      signature = @session.append(SyntaxNodeKind::FunctionSignature, signature_span, children: signature_children)
 
-      outer_bindings = @bindings
-      @bindings = {} of String => ParseBindingState
-      parameter_names.each { |parameter| @bindings[parameter] = ParseBindingState::Bound }
-      @function_depth += 1
-      begin
+      @session.with_bindings(parameter_names) do
         consume_function_body_separator
-        body_statements = parse_control_body(["end"] of String)
+        body_statements = parse_control_body(["end"], StatementContext::FunctionBody)
         terminator = consume_control_end!("def")
         body_expression = body_node(body_statements)
         body_span = if body_ref = body_expression
-                      arena.span_for(body_ref)
+                      @session.span_for(body_ref)
                     else
                       source_span(terminator.span.start_byte, terminator.span.start_byte)
                     end
         body_children = body_expression ? [body_expression.not_nil!] : [] of NodeRef
-        function_body = arena.append(SyntaxNodeKind::FunctionBody, body_span, children: body_children)
+        function_body = @session.append(SyntaxNodeKind::FunctionBody, body_span, children: body_children)
         definition_span = source_span(open.span.start_byte, terminator.span.end_byte)
-        arena.append(
+        @session.append(
           SyntaxNodeKind::FunctionDef,
           definition_span,
           name: name.value,
           children: [signature, function_body],
           name_span: name.span
         )
-      ensure
-        @function_depth -= 1
-        @bindings = outer_bindings
       end
     end
 
@@ -1293,14 +717,14 @@ module AdamasV2
           unsupported(following.span, "qualified and generic #{context} types are outside the parser slice")
         end
       end
-      arena.append(SyntaxNodeKind::TypeName, token.span, value: token.value)
+      @session.append(SyntaxNodeKind::TypeName, token.span, value: token.value)
     end
 
     private def skip_signature_trivia : Nil
       loop do
-        item = @items[@cursor]?
+        item = @session.raw_item_at(0)
         if item.is_a?(LexTrivia) && (item.kind.horizontal_space? || item.kind.comment? || item.kind.newline?)
-          @cursor += 1
+          @session.advance_raw(1)
         else
           break
         end
@@ -1330,31 +754,23 @@ module AdamasV2
       end
     end
 
-    private def parse_parenthesized(open : LexToken) : NodeRef
-      if @nesting >= @budget.max_nesting
-        raise ParserAbort.new(
-          ParseStatus::BudgetExceeded,
-          ParseIssue.new(ParseIssueCode::NestingLimit, "parenthesis nesting budget exceeded", open.span)
-        )
-      end
-
+    private def parse_parenthesized(open : LexToken, context : StatementContext) : NodeRef
       consume_item
-      @nesting += 1
-      begin
+      @session.with_nesting(open.span, "parenthesis") do
         skip_horizontal_and_comments
         if item = current_item
           if item.is_a?(LexTrivia) && item.kind.newline?
             unsupported(item.span, "multiline parentheses are outside the parser slice")
           end
         end
-        inner = parse_expression
+        inner = parse_expression(context)
         skip_horizontal_and_comments
         case item = current_item
         when LexToken
           if item.kind.right_paren?
             consume_item
-            inner_span = arena.span_for(inner)
-            arena.append(
+            inner_span = @session.span_for(inner)
+            @session.append(
               SyntaxNodeKind::ExpressionsParen,
               source_span(open.span.start_byte, item.span.end_byte),
               children: [inner]
@@ -1375,27 +791,25 @@ module AdamasV2
         else
           unsupported(item.span, "parenthesized expression form is outside the parser slice")
         end
-      ensure
-        @nesting -= 1
       end
     end
 
-    private def parse_if(open : LexToken) : NodeRef
-      enter_control!(open, "if")
+    private def parse_if(open : LexToken, context : StatementContext) : NodeRef
       consume_item
-      begin
-        condition = parse_expression
+      @session.with_nesting(open.span, "if") do
+        condition = parse_expression(context)
         unsupported_separator = !consume_control_separators
-        then_statements = parse_control_body(["elsif", "else", "end"] of String)
+        body_context = context.function_body? ? StatementContext::FunctionBody : StatementContext::ControlBody
+        then_statements = parse_control_body(["elsif", "else", "end"], body_context)
         unsupported_body = then_statements.empty?
         saw_elsif = false
 
         while control_keyword?("elsif")
           saw_elsif = true
           consume_item
-          elsif_condition = parse_expression
+          elsif_condition = parse_expression(context)
           unsupported_separator ||= !consume_control_separators
-          elsif_body = parse_control_body(["elsif", "else", "end"] of String)
+          elsif_body = parse_control_body(["elsif", "else", "end"], body_context)
           unsupported_body ||= elsif_body.empty?
           # Keep parsing every arm so a missing matching `end` is still a syntax
           # error instead of being hidden by this increment's Unsupported edge.
@@ -1408,7 +822,7 @@ module AdamasV2
           saw_else = true
           consume_item
           unsupported_separator ||= !consume_control_separators
-          else_statements = parse_control_body(["end"] of String)
+          else_statements = parse_control_body(["end"], body_context)
           unsupported_body ||= else_statements.empty?
         end
 
@@ -1420,23 +834,21 @@ module AdamasV2
 
         then_body = body_node(then_statements)
         else_body = body_node(else_statements)
-        arena.append(
+        @session.append(
           SyntaxNodeKind::If,
           complete_span,
           children: [condition, then_body.not_nil!, else_body.not_nil!]
         )
-      ensure
-        @nesting -= 1
       end
     end
 
-    private def parse_while(open : LexToken) : NodeRef
-      enter_control!(open, "while")
+    private def parse_while(open : LexToken, context : StatementContext) : NodeRef
       consume_item
-      begin
-        condition = parse_expression
+      @session.with_nesting(open.span, "while") do
+        condition = parse_expression(context)
         unsupported_separator = !consume_control_separators
-        statements = parse_control_body(["end"] of String)
+        body_context = context.function_body? ? StatementContext::FunctionBody : StatementContext::ControlBody
+        statements = parse_control_body(["end"], body_context)
         terminator = consume_control_end!("while")
         complete_span = source_span(open.span.start_byte, terminator.span.end_byte)
         if statements.empty? || unsupported_separator
@@ -1444,20 +856,8 @@ module AdamasV2
         end
 
         body = body_node(statements)
-        arena.append(SyntaxNodeKind::While, complete_span, children: [condition, body.not_nil!])
-      ensure
-        @nesting -= 1
+        @session.append(SyntaxNodeKind::While, complete_span, children: [condition, body.not_nil!])
       end
-    end
-
-    private def enter_control!(open : LexToken, name : String) : Nil
-      if @nesting >= @budget.max_nesting
-        raise ParserAbort.new(
-          ParseStatus::BudgetExceeded,
-          ParseIssue.new(ParseIssueCode::NestingLimit, "#{name} nesting budget exceeded", open.span)
-        )
-      end
-      @nesting += 1
     end
 
     private def consume_control_separators : Bool
@@ -1493,7 +893,7 @@ module AdamasV2
       separated
     end
 
-    private def parse_control_body(stop_words : Array(String)) : Array(NodeRef)
+    private def parse_control_body(stop_words : Array(String), context : StatementContext) : Array(NodeRef)
       statements = [] of NodeRef
       skip_separators
       loop do
@@ -1507,7 +907,7 @@ module AdamasV2
           end
         end
 
-        statements << parse_statement
+        statements << parse_statement(context)
         skip_horizontal_and_comments
         case item = current_item
         when nil
@@ -1559,9 +959,9 @@ module AdamasV2
       return nil if statements.empty?
       return statements.first if statements.size == 1
 
-      first_span = arena.span_for(statements.first)
-      last_span = arena.span_for(statements.last)
-      arena.append(
+      first_span = @session.span_for(statements.first)
+      last_span = @session.span_for(statements.last)
+      @session.append(
         SyntaxNodeKind::Expressions,
         source_span(first_span.start_byte, last_span.end_byte),
         children: statements
@@ -1592,67 +992,36 @@ module AdamasV2
       skip_horizontal_and_comments
     end
 
-    private def skip_horizontal_and_comments : Nil
-      while item = @items[@cursor]?
-        if item.is_a?(LexTrivia) && (item.kind.horizontal_space? || item.kind.comment?)
-          @cursor += 1
-        else
-          break
-        end
-      end
-    end
-
     private def current_item : LexItem?
-      skip_horizontal_and_comments
-      @items[@cursor]?
+      @session.current_item
     end
 
     private def current_token : LexToken?
-      current_item.as?(LexToken)
+      @session.current_token
     end
 
     private def consume_item : LexItem
-      item = current_item || raise ArgumentError.new("cannot consume at end of input")
-      @cursor += 1
-      item
+      @session.consume_item
     end
 
-    private def peek_after_ignored(position : Int32) : LexItem?
-      while item = @items[position]?
-        if item.is_a?(LexTrivia) && (item.kind.horizontal_space? || item.kind.comment?)
-          position += 1
-        else
-          return item
-        end
-      end
-      nil
+    private def skip_horizontal_and_comments : Nil
+      @session.skip_horizontal_and_comments
     end
 
     private def source_span(start_byte : Int64, end_byte : Int64) : SourceSpan
-      SourceSpan.new(@revision, start_byte, end_byte)
+      @session.source_span(start_byte, end_byte)
     end
 
     private def eof_span : SourceSpan
-      SourceSpan.new(@revision, @revision.byte_size, @revision.byte_size)
+      @session.eof_span
     end
 
     private def reject(range : SourceSpan | RawByteRange, code : ParseIssueCode, message : String) : NoReturn
-      raise ParserAbort.new(ParseStatus::Rejected, ParseIssue.new(code, message, range))
+      @session.reject(range, code, message)
     end
 
     private def unsupported(range : SourceSpan | RawByteRange, message : String) : NoReturn
-      raise ParserAbort.new(ParseStatus::Unsupported, ParseIssue.new(ParseIssueCode::UnsupportedSyntax, message, range))
-    end
-
-    private def invalid_increment_decrement_prefix(span : SourceSpan) : String?
-      return nil if span.end_byte - span.start_byte < 2
-
-      first = @revision.byte_at(span.start_byte)
-      second = @revision.byte_at(span.start_byte + 1)
-      return "--" if first == 0x2d_u8 && second == 0x2d_u8
-      return "++" if first == 0x2b_u8 && second == 0x2b_u8
-
-      nil
+      @session.unsupported(range, message)
     end
   end
 end

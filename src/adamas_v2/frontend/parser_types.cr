@@ -1,0 +1,161 @@
+module AdamasV2
+  enum ParseStatus
+    Complete
+    Rejected
+    Unsupported
+    BudgetExceeded
+  end
+
+  enum ParseIssueCode
+    InvalidEncoding
+    LexicalError
+    LeadingZeroInteger
+    UnexpectedToken
+    ExpectedExpression
+    ExpectedRightParen
+    SelfInitialization
+    InvalidAssignmentTarget
+    UnsupportedSyntax
+    IntegerOutOfRange
+    NestingLimit
+    NodeLimit
+    AstDepthLimit
+  end
+
+  class ParseIssue
+    getter code : ParseIssueCode
+    getter message : String
+    getter range : SourceSpan | RawByteRange
+
+    def initialize(@code : ParseIssueCode, @message : String, @range : SourceSpan | RawByteRange)
+    end
+  end
+
+  struct ParseBudget
+    getter max_nesting : Int32
+    getter max_nodes : Int32
+    getter max_ast_depth : Int32
+
+    def initialize(@max_nesting : Int32 = 128, @max_nodes : Int32 = 100_000, @max_ast_depth : Int32 = 256)
+      raise ArgumentError.new("parse budgets must be positive") if @max_nesting <= 0 || @max_nodes <= 0 || @max_ast_depth <= 0
+    end
+  end
+
+  class ParseResult
+    getter revision : SourceRevision
+    getter status : ParseStatus
+    getter issue : ParseIssue?
+    getter tree : SyntaxTree?
+
+    def initialize(@revision : SourceRevision, @status : ParseStatus, @issue : ParseIssue?, @tree : SyntaxTree?)
+      if @status.complete? != !@tree.nil?
+        raise ArgumentError.new("only a complete parse result may expose a syntax tree")
+      end
+      if @status.complete? != @issue.nil?
+        raise ArgumentError.new("complete results have no issue and failed results require one")
+      end
+      if syntax_tree = @tree
+        unless syntax_tree.revision.id == @revision.id
+          raise ArgumentError.new("parse result and syntax tree revisions must match")
+        end
+      end
+      if parse_issue = @issue
+        parse_issue.range.validate_for!(@revision)
+      end
+    end
+
+    def root : NodeRef?
+      @tree.try(&.root)
+    end
+  end
+
+  enum ParseBindingState
+    Initializing
+    Bound
+  end
+
+  class ParserAbort < Exception
+    getter status : ParseStatus
+    getter issue : ParseIssue
+
+    def initialize(@status : ParseStatus, @issue : ParseIssue)
+      super(@issue.message)
+    end
+  end
+
+  class SyntaxArenaBuilder
+    getter arena_id : ArenaId
+
+    @nodes : Array(SyntaxNode)
+    @depths : Array(Int32)
+
+    def initialize(@revision : SourceRevision, @budget : ParseBudget)
+      @arena_id = ArenaId.create(@revision, "syntax")
+      @nodes = [] of SyntaxNode
+      @depths = [] of Int32
+    end
+
+    def append(
+      kind : SyntaxNodeKind,
+      span : SourceSpan,
+      name : String? = nil,
+      value : String? = nil,
+      children : Array(NodeRef) = [] of NodeRef,
+      call_form : CallForm? = nil,
+      name_span : SourceSpan? = nil,
+      path_is_absolute : Bool = false,
+      is_struct : Bool = false,
+      is_abstract : Bool = false,
+      visibility : DeclarationVisibility? = nil,
+      end_span : SourceSpan? = nil,
+    ) : NodeRef
+      span.validate_for!(@revision)
+      if @nodes.size >= @budget.max_nodes
+        fail_budget(ParseIssueCode::NodeLimit, "syntax node budget exceeded", span)
+      end
+
+      depth = 1
+      children.each do |child|
+        child.validate_for!(@arena_id, @nodes.size.to_i64)
+        depth = Math.max(depth, @depths[child.index.to_i32] + 1)
+      end
+      if depth > @budget.max_ast_depth
+        fail_budget(ParseIssueCode::AstDepthLimit, "published AST depth budget exceeded", span)
+      end
+
+      ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
+      @nodes << SyntaxNode.new(ref, kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span)
+      @depths << depth
+      ref
+    end
+
+    def span_for(ref : NodeRef) : SourceSpan
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @nodes[ref.index.to_i32].span
+    end
+
+    def bare_call?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      node = @nodes[ref.index.to_i32]
+      node.kind.call? && node.children.empty?
+    end
+
+    def local_variable?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @nodes[ref.index.to_i32].kind.var?
+    end
+
+    def parenthesized_expression?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @nodes[ref.index.to_i32].kind.expressions_paren?
+    end
+
+    def finish(root : NodeRef) : SyntaxTree
+      SyntaxTree.new(@revision, @arena_id, root, @nodes)
+    end
+
+    private def fail_budget(code : ParseIssueCode, message : String, span : SourceSpan) : NoReturn
+      raise ParserAbort.new(ParseStatus::BudgetExceeded, ParseIssue.new(code, message, span))
+    end
+  end
+end
