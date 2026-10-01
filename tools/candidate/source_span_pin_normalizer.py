@@ -102,6 +102,28 @@ class SourceSpanProjector:
             raise ProjectionError(f"{raw.get('kind')} has no valid {field}")
         return span[0], span[1]
 
+    def _skip_syntax_trivia(self, start: int, end: int) -> int | None:
+        if not 0 <= start <= end <= len(self.source):
+            return None
+        cursor = start
+        while cursor < end:
+            byte = self.source[cursor]
+            if byte in (0x20, 0x09, 0x0A):
+                cursor += 1
+            elif byte == 0x0D:
+                if cursor + 1 >= end or self.source[cursor + 1] != 0x0A:
+                    return None
+                cursor += 2
+            elif byte == 0x23:
+                cursor += 1
+                while cursor < end and self.source[cursor] != 0x0A:
+                    cursor += 1
+                if cursor == end and end < len(self.source):
+                    return None
+            else:
+                return cursor
+        return cursor
+
     @staticmethod
     def _children(raw: dict[str, Any]) -> list[dict[str, Any]]:
         children = raw.get("children")
@@ -352,24 +374,41 @@ class SourceSpanProjector:
 
     def _method(self, raw: dict[str, Any]) -> Projected:
         children = self._children(raw)
-        if len(children) != 2 or self._child_kind(children[0]) != "MethodSignature" or self._child_kind(children[1]) != "MethodBody":
-            raise ProjectionError("MethodDef requires [MethodSignature, MethodBody]")
-        signature = children[0]
+        has_receiver = len(children) == 3 and self._child_kind(children[0]) == "MethodSelfReceiver"
+        signature_index = 1 if has_receiver else 0
+        body_index = signature_index + 1
+        if len(children) != (3 if has_receiver else 2) or self._child_kind(children[signature_index]) != "MethodSignature" or self._child_kind(children[body_index]) != "MethodBody":
+            raise ProjectionError("MethodDef requires [MethodSignature, MethodBody] or [MethodSelfReceiver, MethodSignature, MethodBody]")
+        receiver = children[0] if has_receiver else None
+        signature = children[signature_index]
         self._claim_ref(signature)
         signature_children = self._children(signature)
+        if has_receiver:
+            signature_start, signature_end = self._span(signature)
+            _, name_end = self._span(raw, "name_span")
+            if self._skip_syntax_trivia(name_end, signature_start) != signature_start:
+                raise ProjectionError("receiver MethodDef has non-trivia syntax between its name and result restriction")
+            if signature_start >= signature_end or self.source[signature_start : signature_start + 1] != b":":
+                raise ProjectionError("receiver MethodDef requires a result restriction beginning at its signature colon")
         params: list[dict[str, Any]] = []
         return_type: dict[str, Any] | None = None
         for item in signature_children:
             kind = self._child_kind(item)
             if kind in {"MethodParameter", "InstanceVariableParameter"}:
-                if return_type is not None:
+                if has_receiver or return_type is not None:
                     raise ProjectionError("method parameter follows its result Path")
                 self._claim_ref(item)
                 params.append(item)
-            elif kind == "Path" and return_type is None:
+            elif kind in {"Path", "SelfType"} and return_type is None:
+                if kind == "SelfType" and not has_receiver:
+                    raise ProjectionError("SelfType requires a receiver-bearing MethodDef")
                 return_type = item
             else:
                 raise ProjectionError(f"unsupported method signature child {kind}")
+        if has_receiver and (len(signature_children) != 1 or return_type is None):
+            raise ProjectionError("receiver MethodDef requires exactly one result Path or SelfType")
+        if has_receiver and return_type is not None and self._span(return_type)[1] != signature_end:
+            raise ProjectionError("receiver MethodDef result must end at its signature boundary")
 
         name = raw.get("name")
         name_span = self._span(raw, "name_span")
@@ -377,28 +416,31 @@ class SourceSpanProjector:
             raise ProjectionError("MethodDef has no name")
         param_emitters = [lambda parameter=parameter: self._method_arg(parameter) for parameter in params]
         edges: list[tuple[str, Callable[[], Projected]]] = []
+        if receiver is not None:
+            edges.append(("receiver", lambda: self.emit(receiver, context="method-receiver")))
         edges.extend((f"args[{index}]", emitter) for index, emitter in enumerate(param_emitters))
         if return_type is not None:
-            edges.append(("return_type", lambda: self.emit(return_type, context="type")))
+            result_context = "receiver-result" if has_receiver and self._child_kind(return_type) == "SelfType" else "type"
+            edges.append(("return_type", lambda: self.emit(return_type, context=result_context)))
         synthetic = [
             lambda parameter=parameter: self._shorthand_assignment(parameter)
             for parameter in params
             if self._child_kind(parameter) == "InstanceVariableParameter"
         ]
-        method_body = children[1]
+        method_body = children[body_index]
         special_call_flags = {
             "calls_super": self._sets_parser_special_flag(method_body, "super"),
             "calls_initialize": self._sets_parser_special_flag(method_body, "initialize"),
             "calls_previous_def": self._sets_parser_special_flag(method_body, "previous_def"),
         }
-        edges.append(("body", lambda: self._body_node(children[1], prefix=synthetic)))
+        edges.append(("body", lambda: self._body_node(children[body_index], prefix=synthetic)))
         return self._make(
             "Crystal::Def",
             self._span(raw),
             {
                 "name": name,
                 **special_call_flags,
-                "has_receiver": False,
+                "has_receiver": has_receiver,
                 "visibility": "Public",
                 "macro_def": False,
                 "abstract": False,
@@ -487,6 +529,9 @@ class SourceSpanProjector:
         if kind == "VisibilityModifier":
             if context != "nominal" or len(children) != 1 or self._child_kind(children[0]) != "MethodDef":
                 raise ProjectionError("visibility wrapper outside supported method declaration")
+            wrapped_method_children = self._children(children[0])
+            if wrapped_method_children and self._child_kind(wrapped_method_children[0]) == "MethodSelfReceiver":
+                raise ProjectionError("visibility-wrapped receiver MethodDef is outside this exact SourceSpan grammar")
             visibility = raw.get("visibility")
             if visibility not in {"Private", "Protected"}:
                 raise ProjectionError("unsupported nominal visibility value")
@@ -498,6 +543,14 @@ class SourceSpanProjector:
             if context != "nominal":
                 raise ProjectionError("MethodDef is only projected within nominal-body context")
             return self._method(raw)
+        if kind == "MethodSelfReceiver":
+            if context != "method-receiver" or children or raw.get("value") != "self" or self.source[span[0] : span[1]] != b"self":
+                raise ProjectionError("MethodSelfReceiver is only admitted as an exact self receiver leaf")
+            return self._make("Crystal::Var", span, {"has_doc": False, "name": "self"})
+        if kind == "SelfType":
+            if context != "receiver-result" or children or raw.get("value") != "self" or self.source[span[0] : span[1]] != b"self":
+                raise ProjectionError("SelfType is only admitted as an exact self result type leaf")
+            return self._make("Crystal::Self", span, {}, point=True)
         if kind in {"MethodSignature", "MethodBody", "MethodParameter", "InstanceVariableParameter"}:
             raise ProjectionError(f"{kind} may only be collapsed by its owning MethodDef")
         if kind == "Call":

@@ -31,6 +31,60 @@ private def parse_source_span_method_expression(expression : String) : {AdamasV2
 end
 
 describe "SourceSpan whole-unit syntax contract" do
+  it "parses the four frozen receiver-qualified method fixtures with exact child roles" do
+    ["class_path", "class_self", "module_self", "struct_self"].each do |name|
+      fixture = JSON.parse(File.read("spec/frontend/fixtures/parser_source_span_receiver_method/#{name}.json"))
+      source = fixture["source"].as_s
+      Digest::SHA256.hexdigest(source).should eq(fixture["source_sha256"].as_s)
+
+      result = parse_source_span_probe(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      tree = result.tree.not_nil!
+      method = tree.nodes.find(&.kind.method_def?).not_nil!
+      method.name.should eq("issue")
+      method.children.size.should eq(3)
+      receiver = tree.resolve(method.children.first)
+      receiver.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+      String.new(result.revision.bytes[receiver.span.start_byte.to_i...receiver.span.end_byte.to_i]).should eq("self")
+
+      signature = tree.resolve(method.children[1])
+      signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+      signature.children.size.should eq(1)
+      result_type = tree.resolve(signature.children.first)
+      expected_type = name == "class_path" ? AdamasV2::SyntaxNodeKind::Path : AdamasV2::SyntaxNodeKind::SelfType
+      result_type.kind.should eq(expected_type)
+
+      cursor = 0_i64
+      AdamasV2::Lexer.new(result.revision).lex.raw_ledger.each do |entry|
+        entry.start_byte.should eq(cursor)
+        cursor = entry.end_byte
+      end
+      cursor.should eq(result.revision.byte_size)
+    end
+  end
+
+  it "keeps neighboring receiver, body-self, and unqualified-self forms unsupported and tree-free" do
+    sources = [
+      "class Probe\n  def A.issue : Int32\n    1\n  end\nend\n",
+      "class Probe\n  def self.issue(x : Int32) : Int32\n    1\n  end\nend\n",
+      "class Probe\n  def self.issue() : Int32\n    1\n  end\nend\n",
+      "class Probe\n  def issue : self\n    1\n  end\nend\n",
+      "class Probe\n  def issue\n    self\n  end\nend\n",
+      "class Probe\n  private def self.issue : Int32\n    1\n  end\nend\n",
+    ]
+    sources.each do |source|
+      result = parse_source_span_probe(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+
+    malformed = parse_source_span_probe("class Probe\n  def self..issue : Int32\n    1\n  end\nend\n")
+    malformed.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    malformed.tree.should be_nil
+    malformed.root.should be_nil
+  end
+
   it "completes the exact source and checks frozen pin metadata" do
     fixture = JSON.parse(File.read("spec/frontend/fixtures/parser_source_span.json"))
     source = fixture["source"].as_s

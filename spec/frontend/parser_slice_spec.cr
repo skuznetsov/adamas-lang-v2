@@ -40,7 +40,361 @@ private def reject_forged_number_literal(
   end
 end
 
+private def append_forged_receiver_path(
+  revision : AdamasV2::SourceRevision,
+  arena : AdamasV2::ArenaId,
+  nodes : Array(AdamasV2::SyntaxNode),
+  name : String,
+  start_byte : Int64,
+) : AdamasV2::NodeRef
+  segment_span = AdamasV2::SourceSpan.new(revision, start_byte, start_byte + name.bytesize.to_i64)
+  segment_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+  nodes << AdamasV2::SyntaxNode.new(
+    segment_ref,
+    AdamasV2::SyntaxNodeKind::PathSegment,
+    segment_span,
+    name,
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  path_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+  nodes << AdamasV2::SyntaxNode.new(
+    path_ref,
+    AdamasV2::SyntaxNodeKind::Path,
+    segment_span,
+    nil,
+    nil,
+    [segment_ref]
+  )
+  path_ref
+end
+
+private def reject_forged_receiver_method_signature(source : String) : Nil
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-receiver-signature", "mem://parser-slice/forged-receiver", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "forged-receiver-signature-tree")
+  nodes = [] of AdamasV2::SyntaxNode
+  ref_at = -> { AdamasV2::NodeRef.new(arena, nodes.size.to_i64) }
+  span = ->(start_byte : Int64, end_byte : Int64) { AdamasV2::SourceSpan.new(revision, start_byte, end_byte) }
+
+  receiver_start = source.index("self").not_nil!.to_i64
+  receiver_span = span.call(receiver_start, receiver_start + 4)
+  receiver_ref = ref_at.call
+  nodes << AdamasV2::SyntaxNode.new(
+    receiver_ref,
+    AdamasV2::SyntaxNodeKind::MethodSelfReceiver,
+    receiver_span,
+    nil,
+    "self",
+    [] of AdamasV2::NodeRef
+  )
+
+  method_name_start = source.index("issue").not_nil!.to_i64
+  method_name_end = method_name_start + "issue".bytesize.to_i64
+  has_parameters = source.includes?("(x")
+  has_parentheses = source.includes?("(")
+  has_result = source.includes?(": Int32")
+  signature_children = [] of AdamasV2::NodeRef
+
+  if has_parameters
+    parameter_name_start = source.index("x").not_nil!.to_i64
+    parameter_type_start = source.index("Int32").not_nil!.to_i64
+    parameter_type = append_forged_receiver_path(revision, arena, nodes, "Int32", parameter_type_start)
+    parameter_type_end = parameter_type_start + "Int32".bytesize.to_i64
+    parameter_ref = ref_at.call
+    nodes << AdamasV2::SyntaxNode.new(
+      parameter_ref,
+      AdamasV2::SyntaxNodeKind::MethodParameter,
+      span.call(parameter_name_start, parameter_type_end),
+      "x",
+      nil,
+      [parameter_type],
+      name_span: span.call(parameter_name_start, parameter_name_start + 1)
+    )
+    signature_children << parameter_ref
+  end
+
+  signature_start = if has_parentheses
+                      source.index("(").not_nil!.to_i64
+                    elsif has_result
+                      source.index(":").not_nil!.to_i64
+                    else
+                      method_name_end
+                    end
+  signature_end = if has_result
+                    result_type_start = if has_parameters
+                                          source.index("Int32", source.index("Int32").not_nil! + 1).not_nil!.to_i64
+                                        else
+                                          source.index("Int32").not_nil!.to_i64
+                                        end
+                    result_type = append_forged_receiver_path(revision, arena, nodes, "Int32", result_type_start)
+                    signature_children << result_type
+                    result_type_start + "Int32".bytesize.to_i64
+                  elsif has_parentheses
+                    source.index(")").not_nil!.to_i64 + 1
+                  else
+                    method_name_end
+                  end
+
+  signature_ref = ref_at.call
+  nodes << AdamasV2::SyntaxNode.new(
+    signature_ref,
+    AdamasV2::SyntaxNodeKind::MethodSignature,
+    span.call(signature_start, signature_end),
+    nil,
+    nil,
+    signature_children
+  )
+
+  end_start = source.bytesize.to_i64 - 3
+  body_ref = ref_at.call
+  nodes << AdamasV2::SyntaxNode.new(
+    body_ref,
+    AdamasV2::SyntaxNodeKind::MethodBody,
+    span.call(end_start, end_start),
+    nil,
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+
+  method_ref = ref_at.call
+  method_span = span.call(0_i64, revision.byte_size)
+  nodes << AdamasV2::SyntaxNode.new(
+    method_ref,
+    AdamasV2::SyntaxNodeKind::MethodDef,
+    method_span,
+    "issue",
+    nil,
+    [receiver_ref, signature_ref, body_ref],
+    name_span: span.call(method_name_start, method_name_end),
+    end_span: span.call(end_start, end_start + 3)
+  )
+
+  error = expect_raises(ArgumentError) do
+    AdamasV2::SyntaxTree.new(revision, arena, method_ref, nodes)
+  end
+  error.message.should eq("MethodDef requires its exact name, signature, body, and owned end")
+end
+
+private def append_forged_receiver_method(
+  revision : AdamasV2::SourceRevision,
+  arena : AdamasV2::ArenaId,
+  nodes : Array(AdamasV2::SyntaxNode),
+  source : String,
+  corrupt_receiver_span : Bool = false,
+) : AdamasV2::NodeRef
+  span = ->(start_byte : Int64, end_byte : Int64) { AdamasV2::SourceSpan.new(revision, start_byte, end_byte) }
+  method_start = source.index("def self.issue").not_nil!.to_i64
+  receiver_start = source.index("self", method_start.to_i).not_nil!.to_i64
+  name_start = source.index("issue", method_start.to_i).not_nil!.to_i64
+  name_end = name_start + "issue".bytesize.to_i64
+  colon_start = source.index(":", name_end.to_i).not_nil!.to_i64
+  result_start = source.index("Int32", colon_start.to_i).not_nil!.to_i64
+  result_end = result_start + "Int32".bytesize.to_i64
+  end_start = source.index("end", result_end.to_i).not_nil!.to_i64
+
+  receiver_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+  receiver_span = corrupt_receiver_span ? span.call(receiver_start + 1, receiver_start + 4) : span.call(receiver_start, receiver_start + 4)
+  nodes << AdamasV2::SyntaxNode.new(
+    receiver_ref,
+    AdamasV2::SyntaxNodeKind::MethodSelfReceiver,
+    receiver_span,
+    nil,
+    "self",
+    [] of AdamasV2::NodeRef
+  )
+  result_ref = append_forged_receiver_path(revision, arena, nodes, "Int32", result_start)
+  signature_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+  nodes << AdamasV2::SyntaxNode.new(
+    signature_ref,
+    AdamasV2::SyntaxNodeKind::MethodSignature,
+    span.call(colon_start, result_end),
+    nil,
+    nil,
+    [result_ref]
+  )
+  body_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+  nodes << AdamasV2::SyntaxNode.new(
+    body_ref,
+    AdamasV2::SyntaxNodeKind::MethodBody,
+    span.call(end_start, end_start),
+    nil,
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  method_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+  nodes << AdamasV2::SyntaxNode.new(
+    method_ref,
+    AdamasV2::SyntaxNodeKind::MethodDef,
+    span.call(method_start, end_start + 3),
+    "issue",
+    nil,
+    [receiver_ref, signature_ref, body_ref],
+    name_span: span.call(name_start, name_end),
+    end_span: span.call(end_start, end_start + 3)
+  )
+  method_ref
+end
+
+private def reject_forged_receiver_method_span(source : String) : Nil
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-receiver-span", "mem://parser-slice/forged-receiver-span", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "forged-receiver-span-tree")
+  nodes = [] of AdamasV2::SyntaxNode
+  method_ref = append_forged_receiver_method(revision, arena, nodes, source, corrupt_receiver_span: true)
+
+  error = expect_raises(ArgumentError) do
+    AdamasV2::SyntaxTree.new(revision, arena, method_ref, nodes)
+  end
+  error.message.should eq("MethodSelfReceiver and SelfType must own one exact self token and no children")
+end
+
+private def reject_forged_receiver_signature_gap(source : String) : String
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-receiver-signature-gap", "mem://parser-slice/forged-receiver-gap", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "forged-receiver-signature-gap-tree")
+  nodes = [] of AdamasV2::SyntaxNode
+  method_ref = append_forged_receiver_method(revision, arena, nodes, source)
+  method = nodes[method_ref.index.to_i32]
+  body_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+  nodes << AdamasV2::SyntaxNode.new(
+    body_ref,
+    AdamasV2::SyntaxNodeKind::NominalBody,
+    method.span,
+    nil,
+    nil,
+    [method_ref]
+  )
+  path_start = source.index("Probe").not_nil!.to_i64
+  path_ref = append_forged_receiver_path(revision, arena, nodes, "Probe", path_start)
+  class_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+  class_end_start = revision.byte_size - 3
+  nodes << AdamasV2::SyntaxNode.new(
+    class_ref,
+    AdamasV2::SyntaxNodeKind::ClassDef,
+    AdamasV2::SourceSpan.new(revision, 0_i64, revision.byte_size),
+    nil,
+    nil,
+    [path_ref, body_ref],
+    end_span: AdamasV2::SourceSpan.new(revision, class_end_start, revision.byte_size)
+  )
+
+  error = expect_raises(ArgumentError) do
+    AdamasV2::SyntaxTree.new(revision, arena, class_ref, nodes)
+  end
+  error.message.not_nil!
+end
+
+private def reject_forged_receiver_method_owner(source : String, wrapper_kind : AdamasV2::SyntaxNodeKind?) : String
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-receiver-owner", "mem://parser-slice/forged-receiver-owner", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "forged-receiver-owner-tree")
+  nodes = [] of AdamasV2::SyntaxNode
+  method_ref = append_forged_receiver_method(revision, arena, nodes, source)
+  method = nodes[method_ref.index.to_i32]
+  root = method_ref
+
+  if wrapper = wrapper_kind
+    root = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+    wrapper_span = if wrapper.visibility_modifier?
+                     AdamasV2::SourceSpan.new(revision, 0_i64, revision.byte_size)
+                   else
+                     method.span
+                   end
+    nodes << AdamasV2::SyntaxNode.new(
+      root,
+      wrapper,
+      wrapper_span,
+      nil,
+      nil,
+      [method_ref],
+      visibility: wrapper.visibility_modifier? ? AdamasV2::DeclarationVisibility::Private : nil
+    )
+  end
+
+  error = expect_raises(ArgumentError) do
+    AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+  end
+  error.message.not_nil!
+end
+
 describe AdamasV2::Parser do
+  it "rejects forged receiver signatures with parameters, parentheses, or no result" do
+    reject_forged_receiver_method_signature("def self.issue(x : Int32) : Int32\nend")
+    reject_forged_receiver_method_signature("def self.issue() : Int32\nend")
+    reject_forged_receiver_method_signature("def self.issue\nend")
+  end
+
+  it "rejects a receiver leaf whose span does not own the authored self token" do
+    reject_forged_receiver_method_span("def self.issue : Int32\nend")
+  end
+
+  it "rejects call syntax hidden in a receiver method signature gap under a valid class owner" do
+    parser_slice_result("class Probe\n  def self.issue : Int32\n  end\nend").status.should eq(AdamasV2::ParseStatus::Complete)
+    {
+      "class Probe\n  def self.issue() : Int32\n  end\nend",
+      "class Probe\n  def self.issue # : Int32\n  end\nend",
+    }.each do |source|
+      reject_forged_receiver_signature_gap(source).should eq("MethodDef requires its exact name, signature, body, and owned end")
+    end
+  end
+
+  it "requires receiver methods to sit directly in a uniquely owned nominal body" do
+    standalone = "def self.issue : Int32\nend"
+    reject_forged_receiver_method_owner(standalone, nil).should contain("direct NominalBody member")
+    reject_forged_receiver_method_owner(standalone, AdamasV2::SyntaxNodeKind::NominalBody).should contain("final NominalBody")
+    reject_forged_receiver_method_owner(standalone, AdamasV2::SyntaxNodeKind::MethodBody).should contain("direct NominalBody member")
+    reject_forged_receiver_method_owner(standalone, AdamasV2::SyntaxNodeKind::FunctionBody).should contain("direct NominalBody member")
+    reject_forged_receiver_method_owner("private #{standalone}", AdamasV2::SyntaxNodeKind::VisibilityModifier).should contain("direct NominalBody member")
+  end
+
+  it "rejects a receiver method forged into an EnumBody" do
+    source = "enum A\n  def self.issue : Int32\n  end\nend"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("forged-enum-receiver", "mem://parser-slice/forged-enum-receiver", "root"),
+      source.to_slice
+    )
+    arena = AdamasV2::ArenaId.create(revision, "forged-enum-receiver-tree")
+    nodes = [] of AdamasV2::SyntaxNode
+    path_start = source.index("A").not_nil!.to_i64
+    path_ref = append_forged_receiver_path(revision, arena, nodes, "A", path_start)
+    method_ref = append_forged_receiver_method(revision, arena, nodes, source)
+    method = nodes[method_ref.index.to_i32]
+    body_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+    nodes << AdamasV2::SyntaxNode.new(
+      body_ref,
+      AdamasV2::SyntaxNodeKind::EnumBody,
+      method.span,
+      nil,
+      nil,
+      [method_ref]
+    )
+    enum_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+    enum_end_start = revision.byte_size - 3
+    nodes << AdamasV2::SyntaxNode.new(
+      enum_ref,
+      AdamasV2::SyntaxNodeKind::EnumDef,
+      AdamasV2::SourceSpan.new(revision, 0_i64, revision.byte_size),
+      nil,
+      nil,
+      [path_ref, body_ref],
+      end_span: AdamasV2::SourceSpan.new(revision, enum_end_start, revision.byte_size)
+    )
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, enum_ref, nodes)
+    end
+    error.message.should eq("EnumBody requires ordered bare enum-member children")
+  end
+
   it "admits typed first-order definitions and explicit direct calls" do
     result = parser_slice_result("def add(x : Int32) : Int32; x + 1; end; add(41)")
     result.status.should eq(AdamasV2::ParseStatus::Complete)

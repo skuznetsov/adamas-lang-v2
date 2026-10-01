@@ -50,6 +50,29 @@ private def nominal_indexed(parse_result : AdamasV2::ParseResult)
 end
 
 describe "NominalIndexBuilder public behavioral contract" do
+  it "keeps receiver methods inside the explicit owner inventory without widening it" do
+    parsed = nominal_index_parse(
+      "class ReceiverMethodInventoryProbe\n  def self.issue : self\n  end\nend\n",
+      "mem://receiver-method-inventory"
+    )
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = parsed.tree.not_nil!
+    owner_ref = nominal_decl_refs(
+      tree,
+      AdamasV2::SyntaxNodeKind::ClassDef,
+      ["ReceiverMethodInventoryProbe"],
+      expected_struct: false
+    ).first
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    index = nominal_indexed(parsed).index
+
+    index.slot_for_declaration(owner_ref).should_not be_nil
+    index.slot_for_declaration(method.ref).should be_nil
+    events = index.events
+    events.size.should eq(1)
+    tree.resolve(events.first.source_node_ref).ref.should eq(owner_ref)
+  end
+
   it "indexes all explicit reopenings in order and binds every contribution to one capture" do
     parsed = nominal_index_parse(nominal_fixture("nominal_index_closed_inventory.cr"))
     parsed.status.should eq(AdamasV2::ParseStatus::Complete)

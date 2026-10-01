@@ -70,6 +70,7 @@ module AdamasV2
       end
       raise ArgumentError.new("syntax tree contains unreachable nodes") unless reachable.all?
 
+      validate_receiver_method_ownership!(parent_index)
       validate_class_variable_assignment_ownership!(parent_index)
     end
 
@@ -111,6 +112,47 @@ module AdamasV2
           raise ArgumentError.new("ClassVariable Assign must be a direct member of a uniquely owned ModuleDef/ClassDef NominalBody")
         end
       end
+    end
+
+    private def validate_receiver_method_ownership!(parent_index : Array(Int32)) : Nil
+      @nodes.each_with_index do |node, index|
+        if node.kind.method_self_receiver?
+          method_index = parent_index[index]
+          unless method_index >= 0 && @nodes[method_index].kind.method_def? &&
+                 @nodes[method_index].children.first? == node.ref
+            raise ArgumentError.new("MethodSelfReceiver must be the first child of its MethodDef")
+          end
+        elsif node.kind.self_type?
+          signature_index = parent_index[index]
+          unless signature_index >= 0 && @nodes[signature_index].kind.method_signature? &&
+                 @nodes[signature_index].children.last? == node.ref
+            raise ArgumentError.new("SelfType must be the final result child of a MethodSignature")
+          end
+          method_index = parent_index[signature_index]
+          receiver_ref = method_index >= 0 ? @nodes[method_index].children.first? : nil
+          unless method_index >= 0 && @nodes[method_index].kind.method_def? &&
+                 receiver_ref && @nodes[receiver_ref.index.to_i32].kind.method_self_receiver? &&
+                 @nodes[method_index].children[1]? == @nodes[signature_index].ref
+            raise ArgumentError.new("SelfType requires a receiver-bearing MethodDef owner")
+          end
+        elsif node.kind.method_def? && receiver_bearing_method?(node)
+          body_index = parent_index[index]
+          unless body_index >= 0 && @nodes[body_index].kind.nominal_body?
+            raise ArgumentError.new("receiver-bearing MethodDef must be a direct NominalBody member")
+          end
+          owner_index = parent_index[body_index]
+          body = @nodes[body_index]
+          unless owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
+                 @nodes[owner_index].children.last? == body.ref
+            raise ArgumentError.new("receiver-bearing MethodDef requires the final NominalBody of a ModuleDef/ClassDef owner")
+          end
+        end
+      end
+    end
+
+    private def receiver_bearing_method?(node : SyntaxNode) : Bool
+      first = node.children.first?
+      first ? @nodes[first.index.to_i32].kind.method_self_receiver? : false
     end
   end
 end

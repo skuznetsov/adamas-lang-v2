@@ -13,7 +13,7 @@ module AdamasV2
 
     def parse_statement(token : LexToken, statements : StatementContinuation) : NodeRef
       if token.kind.keyword? && token.value == "def"
-        return @methods.parse_definition(token, statements)
+        return @methods.parse_definition(token, statements, allow_self_receiver: true)
       end
 
       if token.kind.keyword? && token.value.in?("private", "protected")

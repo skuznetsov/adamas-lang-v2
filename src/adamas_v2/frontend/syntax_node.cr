@@ -39,6 +39,8 @@ module AdamasV2
     Unless
     Or
     Return
+    MethodSelfReceiver
+    SelfType
   end
 
   enum CallForm

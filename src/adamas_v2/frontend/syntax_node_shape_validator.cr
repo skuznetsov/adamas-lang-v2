@@ -19,7 +19,7 @@ module AdamasV2
         @expression_validator.validate!(input, facts)
       when SyntaxNodeKind::TypeName, SyntaxNodeKind::Path, SyntaxNodeKind::PathSegment, SyntaxNodeKind::TypeParameter, SyntaxNodeKind::EnumMember, SyntaxNodeKind::TypeParameterList, SyntaxNodeKind::NominalBody, SyntaxNodeKind::EnumBody, SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::TypeDeclaration
         @declaration_validator.validate!(input, facts)
-      when SyntaxNodeKind::FunctionDef, SyntaxNodeKind::FunctionSignature, SyntaxNodeKind::Parameter, SyntaxNodeKind::FunctionBody, SyntaxNodeKind::MethodDef, SyntaxNodeKind::MethodSignature, SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter, SyntaxNodeKind::MethodBody
+      when SyntaxNodeKind::FunctionDef, SyntaxNodeKind::FunctionSignature, SyntaxNodeKind::Parameter, SyntaxNodeKind::FunctionBody, SyntaxNodeKind::MethodDef, SyntaxNodeKind::MethodSignature, SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter, SyntaxNodeKind::MethodBody, SyntaxNodeKind::MethodSelfReceiver, SyntaxNodeKind::SelfType
         @callable_validator.validate!(input, facts)
       else
         raise ArgumentError.new("unknown syntax node kind")

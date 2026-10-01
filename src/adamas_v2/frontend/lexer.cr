@@ -175,10 +175,41 @@ module AdamasV2
           end
         else
           codepoint = codepoint_at(cursor)[0]
-          return constant_start?(codepoint) || missing_method_type_path_context?(cursor)
+          return constant_start?(codepoint) || self_receiver_result_type_context?(cursor) || missing_method_type_path_context?(cursor)
         end
       end
-      missing_method_type_path_context?(cursor)
+      self_receiver_result_type_context?(cursor) || missing_method_type_path_context?(cursor)
+    end
+
+    private def self_receiver_result_type_context?(cursor : Int32) : Bool
+      return false unless matches_ascii?(cursor, "self") && !identifier_part_or_end_at?(cursor + 4)
+
+      previous_index = previous_header_token_index(@items.size.to_i32 - 1)
+      return false unless previous_index
+      previous = @items[previous_index.not_nil!].as?(LexToken)
+      return false unless previous && previous.kind.identifier?
+
+      receiver_method_definition_name_before?(previous_index.not_nil!)
+    end
+
+    private def receiver_method_definition_name_before?(name_index : Int32) : Bool
+      return false if name_index < 0 || name_index >= @items.size
+      name = @items[name_index].as?(LexToken)
+      return false unless name && name.kind.identifier?
+      dot_index = previous_header_token_index(name_index - 1)
+      return false unless dot_index
+      dot = @items[dot_index.not_nil!].as?(LexToken)
+      return false unless dot && dot.kind.dot?
+      receiver_index = previous_header_token_index(dot_index.not_nil! - 1)
+      return false unless receiver_index
+      receiver = @items[receiver_index.not_nil!].as?(LexToken)
+      return false unless receiver && receiver.kind.keyword? && receiver.value == "self"
+      definition_index = previous_header_token_index(receiver_index.not_nil! - 1)
+      return false unless definition_index
+      definition = @items[definition_index.not_nil!].as?(LexToken)
+      return false unless definition
+
+      definition.kind.keyword? && definition.value == "def"
     end
 
     private def missing_method_type_path_context?(following_byte : Int32) : Bool
@@ -263,7 +294,18 @@ module AdamasV2
       return false unless keyword_index
       keyword = @items[keyword_index.not_nil!].as?(LexToken)
       return false unless keyword
-      keyword.kind.keyword? && keyword.value == "def"
+      return true if keyword.kind.keyword? && keyword.value == "def"
+
+      return false unless keyword.kind.dot?
+      receiver_index = previous_header_token_index(keyword_index.not_nil! - 1)
+      return false unless receiver_index
+      receiver = @items[receiver_index.not_nil!].as?(LexToken)
+      return false unless receiver && receiver.kind.keyword? && receiver.value == "self"
+      definition_index = previous_header_token_index(receiver_index.not_nil! - 1)
+      return false unless definition_index
+      definition = @items[definition_index.not_nil!].as?(LexToken)
+      return false unless definition
+      definition.kind.keyword? && definition.value == "def"
     end
 
     private def previous_header_token_index(start_index : Int32) : Int32?

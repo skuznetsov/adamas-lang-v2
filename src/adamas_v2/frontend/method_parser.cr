@@ -8,12 +8,30 @@ module AdamasV2
     def initialize(@session : ParseSession, @expressions : ExpressionParser)
     end
 
-    def parse_definition(keyword : LexToken, statements : StatementContinuation) : NodeRef
+    def parse_definition(keyword : LexToken, statements : StatementContinuation, allow_self_receiver : Bool = false) : NodeRef
       @session.consume_item
+      receiver_ref : NodeRef? = nil
       name = @session.current_token
       unless name
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after 'def'")
+      end
+      if name.kind.keyword? && name.value == "self"
+        @session.unsupported(name.span, "receiver-qualified method is outside this nominal-member route") unless allow_self_receiver
+        receiver_token = name
+        @session.consume_item
+        dot = @session.current_token
+        unless dot && dot.kind.dot?
+          item = @session.current_item
+          @session.unsupported(item ? item.span : @session.eof_span, "self receiver requires '.' before the method name")
+        end
+        @session.consume_item
+        receiver_ref = @session.append(SyntaxNodeKind::MethodSelfReceiver, receiver_token.span, value: "self")
+        name = @session.current_token
+        unless name
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after 'self.'")
+        end
       end
       unless name.kind.identifier?
         if name.kind.integer_literal?
@@ -30,6 +48,7 @@ module AdamasV2
       @session.skip_horizontal_and_comments
       if opening = @session.current_token
         if opening.kind.left_paren?
+          @session.unsupported(opening.span, "receiver-qualified method parameters are outside the SourceSpan slice") if receiver_ref
           signature_start = opening.span.start_byte
           closing, parameters = parse_parameters(opening, names)
           signature_end = closing.span.end_byte
@@ -41,11 +60,23 @@ module AdamasV2
       if colon = @session.current_token
         if colon.kind.colon?
           @session.consume_item
-          return_type = @expressions.parse_path("method result type")
+          return_type = if receiver_ref && (self_type = @session.current_token) && self_type.kind.keyword? && self_type.value == "self"
+                          @session.consume_item
+                          @session.append(SyntaxNodeKind::SelfType, self_type.span, value: "self")
+                        else
+                          @expressions.parse_path("method result type")
+                        end
           signature_children << return_type
           signature_end = @session.span_for(return_type).end_byte
-          signature_start = colon.span.start_byte if parameters.empty? && signature_start == name.span.end_byte
+          if receiver_ref || (parameters.empty? && signature_start == name.span.end_byte)
+            signature_start = colon.span.start_byte
+          end
         end
+      end
+
+      if receiver_ref && signature_children.empty?
+        item = @session.current_item
+        @session.unsupported(item ? item.span : @session.eof_span, "receiver-qualified method requires a result restriction")
       end
 
       signature_span = @session.source_span(signature_start, signature_end)
@@ -58,11 +89,16 @@ module AdamasV2
         body_ref = body_node(body_statements)
         body_span = body_ref ? @session.span_for(body_ref.not_nil!) : @session.source_span(ending.span.start_byte, ending.span.start_byte)
         body = @session.append(SyntaxNodeKind::MethodBody, body_span, children: body_ref ? [body_ref.not_nil!] : [] of NodeRef)
+        method_children = if receiver_ref
+                            [receiver_ref.not_nil!, signature, body]
+                          else
+                            [signature, body]
+                          end
         @session.append(
           SyntaxNodeKind::MethodDef,
           @session.source_span(keyword.span.start_byte, ending.span.end_byte),
           name: name.value,
-          children: [signature, body],
+          children: method_children,
           name_span: name.span,
           end_span: ending.span
         )

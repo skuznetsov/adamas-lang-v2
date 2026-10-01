@@ -48,15 +48,18 @@ module AdamasV2
         name = node.name
         name_span = node.name_span
         end_span = node.end_span
-        unless children.size == 2 && node.value.nil? && node.call_form.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
+        has_receiver = children.first?.try(&.kind.method_self_receiver?) || false
+        expected_size = has_receiver ? 3 : 2
+        signature_index = has_receiver ? 1 : 0
+        unless children.size == expected_size && node.value.nil? && node.call_form.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
                name && @layout.valid_identifier_spelling?(name) && name_span && end_span && @layout.span_matches?(name_span, name) &&
-               children[0].kind.method_signature? && children[1].kind.method_body? &&
-               valid_method_definition_layout?(node, children, name_span, end_span)
+               children[signature_index].kind.method_signature? && children.last.kind.method_body? &&
+               valid_method_definition_layout?(node, children, name_span, end_span, has_receiver)
           raise ArgumentError.new("MethodDef requires its exact name, signature, body, and owned end")
         end
       when .method_signature?
         unless no_payload && no_call_metadata && valid_method_signature_layout?(node.span, children)
-          raise ArgumentError.new("MethodSignature requires source-ordered typed parameters and an optional result Path")
+          raise ArgumentError.new("MethodSignature requires source-ordered typed parameters and an optional result Path or SelfType")
         end
       when .method_parameter?, .instance_variable_parameter?
         name = node.name
@@ -74,6 +77,10 @@ module AdamasV2
                (children.empty? ? node.span.start_byte == node.span.end_byte : node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.first.span.end_byte)
           raise ArgumentError.new("MethodBody must own zero or one exact body expression")
         end
+      when .method_self_receiver?, .self_type?
+        unless children.empty? && node.name.nil? && node.value == "self" && no_call_metadata && @layout.span_matches?(node.span, "self")
+          raise ArgumentError.new("MethodSelfReceiver and SelfType must own one exact self token and no children")
+        end
       end
     end
 
@@ -82,13 +89,33 @@ module AdamasV2
       children : Array(SyntaxNode),
       name_span : SourceSpan,
       end_span : SourceSpan,
+      has_receiver : Bool,
     ) : Bool
       return false unless @layout.span_matches_at?(node.span.start_byte, "def") && @layout.span_matches?(end_span, "end") &&
                           node.span.end_byte == end_span.end_byte && @layout.span_matches_at?(node.span.end_byte - 3, "end")
 
-      method_name_start = @layout.skip_syntax_trivia(node.span.start_byte + 3, name_span.start_byte)
-      return false unless method_name_start == name_span.start_byte && name_span.end_byte <= children.first.span.start_byte
-      signature = children.first.span
+      signature_index = has_receiver ? 1 : 0
+      if has_receiver
+        receiver = children.first
+        return false unless @layout.span_matches?(receiver.span, "self")
+        receiver_start = @layout.skip_syntax_trivia(node.span.start_byte + 3, receiver.span.start_byte)
+        return false unless receiver_start == receiver.span.start_byte
+        dot = @layout.skip_syntax_trivia(receiver.span.end_byte, name_span.start_byte)
+        return false unless dot && dot < name_span.start_byte && @revision.byte_at(dot) == '.'.ord.to_u8
+        return false unless @layout.skip_syntax_trivia(dot + 1, name_span.start_byte) == name_span.start_byte
+      else
+        method_name_start = @layout.skip_syntax_trivia(node.span.start_byte + 3, name_span.start_byte)
+        return false unless method_name_start == name_span.start_byte
+      end
+      return false unless name_span.end_byte <= children[signature_index].span.start_byte
+      if has_receiver
+        receiver_signature = children[signature_index]
+        return false unless receiver_signature.children.size == 1 &&
+                            syntax_trivia_only?(name_span.end_byte, receiver_signature.span.start_byte) &&
+                            receiver_signature.span.start_byte < receiver_signature.span.end_byte &&
+                            @revision.byte_at(receiver_signature.span.start_byte) == ':'.ord.to_u8
+      end
+      signature = children[signature_index].span
       body = children.last
       return false unless signature.start_byte >= name_span.end_byte && signature.end_byte <= body.span.start_byte
       return false unless @layout.skip_control_separators(signature.end_byte, body.span.start_byte) == body.span.start_byte
@@ -98,11 +125,36 @@ module AdamasV2
       @layout.skip_control_separators(body_end, end_span.start_byte) == end_span.start_byte
     end
 
+    private def syntax_trivia_only?(start_byte : Int64, end_byte : Int64) : Bool
+      return false if start_byte < 0 || start_byte > end_byte || end_byte > @revision.byte_size
+      cursor = start_byte
+      while cursor < end_byte
+        byte = @revision.byte_at(cursor)
+        case byte
+        when 0x20_u8, 0x09_u8, 0x0a_u8
+          cursor += 1
+        when 0x0d_u8
+          return false if cursor + 1 >= end_byte || @revision.byte_at(cursor + 1) != 0x0a_u8
+          cursor += 2
+        when 0x23_u8
+          cursor += 1
+          while cursor < end_byte && @revision.byte_at(cursor) != 0x0a_u8
+            cursor += 1
+          end
+          return false if cursor == end_byte && end_byte < @revision.byte_size
+        else
+          return false
+        end
+      end
+      true
+    end
+
     private def valid_method_signature_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool
-      has_result = children.last?.try(&.kind.path?) || false
+      has_result = children.last?.try(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::SelfType)) || false
       parameters = has_result ? children[0...-1] : children
       return false unless parameters.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter))
       result = has_result ? children.last : nil
+      return false if result && result.kind.self_type? && !parameters.empty?
 
       if span.start_byte == span.end_byte
         return parameters.empty? && result.nil?

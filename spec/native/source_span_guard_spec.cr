@@ -125,6 +125,33 @@ describe "SourceSpan lowering and native guard" do
     lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
   end
 
+  it "keeps receiver methods and their completed owner outside native lowering and artifact publication" do
+    source = "class ReceiverMethodNativeGuard\n  def self.issue : self\n  end\nend\n"
+    revision, tree = source_span_guard_parse(source, "receiver-method-native-guard")
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    owner = tree.resolve(tree.root)
+    owner.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+
+    [method.ref, owner.ref].each do |root_ref|
+      lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [root_ref], tree.resolve(root_ref).span)
+      lowering.tree.should be_nil
+      lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    end
+
+    output = source_span_guard_output("receiver-method-native-guard")
+    FileUtils.rm_rf(output)
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
   it "keeps typed getter calls outside the scalar lowering boundary" do
     source = JSON.parse(File.read("#{__DIR__}/../frontend/fixtures/parser_source_span.json"))["source"].as_s
     revision, tree = source_span_guard_parse(source, "getter-lowering")

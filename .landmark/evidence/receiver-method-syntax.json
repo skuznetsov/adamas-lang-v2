@@ -1,0 +1,588 @@
+{
+  "adversary": {
+    "hidden_header": {
+      "actual_exit_code": 0,
+      "command": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "run",
+        "/private/tmp/adamas-v2-source-unit-root/root-receiver-hidden-header-review.cr"
+      ],
+      "log": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-hidden-header.log",
+      "log_sha256": "377b35aedd266180b8aac6ec5343a9b69af8634cb56416e46e6f2f8864b80fc6",
+      "observed": "A valid ClassDef-owned tree rejects hidden (), typed parameters, and junk between name and colon-led signature. Post-guard rejection only; no pre-guard behavioral RED was recorded.",
+      "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-hidden-header-result.json",
+      "result_sha256": "627c268ca4a6a3ae4bab2f72fbca0b099777ab259d37559bb625d5a80a850efb"
+    },
+    "preserved_attempt_notes": [
+      "Earlier raw-wire attempt log contains line-92 AssertionError: expected ProjectionError; no cause inferred; the final frozen driver passed.",
+      "An Enum adversary stopped at the earlier EnumBody firewall and is not topology evidence.",
+      "Earlier compile, harness, and probe failures remain preserved, not green."
+    ],
+    "projection": {
+      "actual_exit_code": 0,
+      "command": [
+        "python3",
+        "/private/tmp/adamas-v2-receiver-method-adversary-prep/source_span_receiver_mutations.py",
+        "--fixture",
+        "/private/tmp/adamas-v2-receiver-method-design/fixtures/class_self.json",
+        "--gold-wire",
+        "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-class_self-wire.json",
+        "--path-fixture",
+        "/private/tmp/adamas-v2-receiver-method-design/fixtures/class_path.json",
+        "--path-gold-wire",
+        "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-class_path-wire.json",
+        "--normalizer",
+        "tools/candidate/source_span_pin_normalizer.py",
+        "--work-dir",
+        "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-mutations-2"
+      ],
+      "log": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-projection-mutations-2.log",
+      "log_sha256": "b07f12b62a2802608204cf78c69c9646c17f0217350790f1a42fd62401d55e36",
+      "observed": "Eight mutation checks passed: six mutations applied to raw wire/source/context inputs and two synthetic projected-AST comparator checks. The missing-receiver case is a raw tree mutation: direct normalization changes the AST, while the real compare_files rejects earlier at structural ref-count accounting (10 references versus 11 reported). That case demonstrates rejection at ref-count, not an AST-differential comparison.",
+      "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-projection-mutations-2-result.json",
+      "result_sha256": "d972aa09b809fdde66ccfb7949f449109d3e7f69366cc0be8908404f20224a66"
+    },
+    "raw_wire": {
+      "actual_exit_code": 0,
+      "command": [
+        "python3",
+        "/private/tmp/adamas-v2-source-unit-root/receiver-method-raw-wire-adversary.py"
+      ],
+      "log": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-raw-wire-adversary.log",
+      "log_sha256": "f49e20f452eb3c1fe4a5f7e70103a06e4a4856cce011d3bc70d9e04e7f31adb5",
+      "observed": "Twelve raw-wire controls and attacks passed.",
+      "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-raw-wire-adversary-result.json",
+      "result_sha256": "695a66f596a6e716bfe18152000680108cff3e3cfb65d0f72ef2403f894e96dc"
+    },
+    "scope": "Only the bounded receiver grammar and exercised shape, topology, span, projection, hidden-header, native, and nominal-index surfaces.",
+    "tree": {
+      "actual_exit_code": 0,
+      "command": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "run",
+        "/private/tmp/adamas-v2-receiver-method-adversary-prep/receiver_method_validator_adversary.cr"
+      ],
+      "log": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-tree-adversary-4.log",
+      "log_sha256": "d7711be1d378c725bdaab3226d0d796c4c132f44f48d6ab4ea161b6e723e4274",
+      "observed": "Final forged-tree adversary passed ownership/layout/reference/role attacks.",
+      "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-tree-adversary-4-result.json",
+      "result_sha256": "af63f95a587da90e159e12adcc204f0519208243b943a604895f632c6c3d3d1c"
+    },
+    "verdict": "ROBUST"
+  },
+  "boundaries": {
+    "changed_paths": [
+      ".gitignore",
+      ".landmark/evidence/receiver-method-syntax.json",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/RECEIVER_METHOD_IMPLEMENTATION_PLAN.md",
+      "docs/RECEIVER_METHOD_SDD.md",
+      "spec/frontend/fixtures/parser_source_span_receiver_method/class_path.json",
+      "spec/frontend/fixtures/parser_source_span_receiver_method/class_self.json",
+      "spec/frontend/fixtures/parser_source_span_receiver_method/module_self.json",
+      "spec/frontend/fixtures/parser_source_span_receiver_method/struct_self.json",
+      "spec/frontend/parser_slice_spec.cr",
+      "spec/frontend/source_span_parser_spec.cr",
+      "spec/native/source_span_guard_spec.cr",
+      "spec/semantic/nominal_index_spec.cr",
+      "src/adamas_v2/frontend/lexer.cr",
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/nominal_member_parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "tools/candidate/source_span_pin_normalizer.py"
+    ],
+    "current_path_hashes_except_packet": [
+      {
+        "bytes": 1267,
+        "path": ".gitignore",
+        "sha256": "7f3fde8fbaaefb8e5edd4ce6cdc73fba0e25eac0e11a80f7e9a90cfbe927bbab"
+      },
+      {
+        "bytes": 8579,
+        "path": "LANDMARKS.md",
+        "sha256": "bcc1c9fb14035a656cfd557a123e6c3c635460bdb86b23297a72bc22c40b300f"
+      },
+      {
+        "bytes": 40799,
+        "path": "docs/FRONTIER_SDD.md",
+        "sha256": "0a53c8b3b2149abb00cdd2551ac9f5006b5e3118625892f5c040c7adfa68308a"
+      },
+      {
+        "bytes": 17296,
+        "path": "docs/RECEIVER_METHOD_IMPLEMENTATION_PLAN.md",
+        "sha256": "4436752a85d406256c791ced9d97a089eec399221ff8b39e0e58f5836c6efb46"
+      },
+      {
+        "bytes": 16588,
+        "path": "docs/RECEIVER_METHOD_SDD.md",
+        "sha256": "15689ed12cb5d3fb62d96e3fb6a23c386456c88fd01ca8986c5b60d93a69883e"
+      },
+      {
+        "bytes": 5491,
+        "path": "spec/frontend/fixtures/parser_source_span_receiver_method/class_path.json",
+        "sha256": "78e3936a2b19d48cf347a58c9043883ba848a16303ea3d096d515d75e756d927"
+      },
+      {
+        "bytes": 5143,
+        "path": "spec/frontend/fixtures/parser_source_span_receiver_method/class_self.json",
+        "sha256": "afb611731f9c576a79258fecc34302da4ec474e91c581a41109f623029ec6744"
+      },
+      {
+        "bytes": 5093,
+        "path": "spec/frontend/fixtures/parser_source_span_receiver_method/module_self.json",
+        "sha256": "932b27e27c23bf41e09b861362b8e4892fd3cf2d3554576d4379a8d992f07827"
+      },
+      {
+        "bytes": 5143,
+        "path": "spec/frontend/fixtures/parser_source_span_receiver_method/struct_self.json",
+        "sha256": "b1a32dddfd848f6f5f24f0c2a4339e53a80055aecbd398bd130a53c8aef4712e"
+      },
+      {
+        "bytes": 68856,
+        "path": "spec/frontend/parser_slice_spec.cr",
+        "sha256": "15ac2d7fe76599b32fdb67df502e068bb75b8508280a8d21523c6e358d9f9f6f"
+      },
+      {
+        "bytes": 12150,
+        "path": "spec/frontend/source_span_parser_spec.cr",
+        "sha256": "a7c29dd64ea39d4bb54c908da1b78244da05cc319a7cf7aacfa0f5a0f02ed9f8"
+      },
+      {
+        "bytes": 10989,
+        "path": "spec/native/source_span_guard_spec.cr",
+        "sha256": "373a22f556a9d0f1048f9c08e5d47ae7a92393d739898e82eb6a6d319079342e"
+      },
+      {
+        "bytes": 29097,
+        "path": "spec/semantic/nominal_index_spec.cr",
+        "sha256": "044a8e8117abad74667f860ac2f47de27e8b2470a4116494055052cb3c760f93"
+      },
+      {
+        "bytes": 34915,
+        "path": "src/adamas_v2/frontend/lexer.cr",
+        "sha256": "e42222685b065333334708557fb111c2c51ac67d4440144cb655dd886d50d853"
+      },
+      {
+        "bytes": 12617,
+        "path": "src/adamas_v2/frontend/method_parser.cr",
+        "sha256": "5244a6e24b9de4cda9c48af041152f15cf20291d9288042e93302f965a53669a"
+      },
+      {
+        "bytes": 6185,
+        "path": "src/adamas_v2/frontend/nominal_member_parser.cr",
+        "sha256": "5cfb110c56b4d5178d9035c6fe4ece50b1ec986ad04eba69b3d9805ea29dbf2f"
+      },
+      {
+        "bytes": 2100,
+        "path": "src/adamas_v2/frontend/syntax_node.cr",
+        "sha256": "e248e39db3d988a249bfdde4dfe96f16ace591fabf16a24e59802eeb3b3a9e7b"
+      },
+      {
+        "bytes": 13532,
+        "path": "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+        "sha256": "512d9c0531be0d5739b690c74137376bbf2db4a9a0b1395e1a17b174e3f4a202"
+      },
+      {
+        "bytes": 2218,
+        "path": "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+        "sha256": "9b5b3155b7a173fa4924ec1b7650a26a1e8dd09ac4a2b0c2b3fde5437690b0e2"
+      },
+      {
+        "bytes": 7772,
+        "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "sha256": "9c5802ab5bc9a20b2ba9601fd71a1b98c9c9054fa6d643d1c29e07d4041bb229"
+      },
+      {
+        "bytes": 39259,
+        "path": "tools/candidate/source_span_pin_normalizer.py",
+        "sha256": "640c029ca4244267c2d025658488f22579f2b7f5ee74835ea582a2a019b2060d"
+      }
+    ],
+    "ownership": "Receiver-bearing MethodDef must be a direct NominalBody child; that NominalBody is the final body child of its unique ModuleDef or ClassDef owner (ClassDef.is_struct=true is represented as ClassDef). The receiver is the unique first MethodDef child. SelfType is the sole final result beneath a receiver-bearing method. Receiver-free MethodDef layout is preserved.",
+    "publication_document_paths": [
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/RECEIVER_METHOD_IMPLEMENTATION_PLAN.md",
+      "docs/RECEIVER_METHOD_SDD.md"
+    ],
+    "unsupported_or_guard_only": [
+      "constant receiver A.issue",
+      "parameterized and parenthesized receiver methods",
+      "unqualified : self",
+      "body self",
+      "visibility-wrapped receiver methods",
+      "malformed self..issue has no tree and no prefix inference",
+      "standalone/native lowering of receiver methods and complete owner stay typed Unsupported with no artifacts"
+    ]
+  },
+  "claim": {
+    "level": "VERIFIED",
+    "not_claimed": [
+      "Whole source_revision.cr acceptance or prefix acceptance; full Crystal grammar/compiler/stdlib compatibility.",
+      "Method invocation, runtime semantics, type resolution, code generation/linking, ABI behavior, or S0-to-S3 bootstrap completion.",
+      "Owner-specific native artifact or nominal-index behavior for ModuleDef or struct-backed ClassDef.",
+      "All receiver-free typed methods: the neighboring no-parentheses `def issue : Int32` MethodSignature layout defect exists on clean base and candidate and remains open."
+    ],
+    "scope": "The frozen implementation closure based on bd4af32f1968bcc344bec89561a1c32ad360dafd, canonical pinned Crystal 1.21.1 S0, four complete SourceSpan fixtures, five parser profiles, the enumerated preservation matrix, focused parser/native/index specs, the full repository spec suite, and scoped structural/projection/raw-wire adversaries. Parser/SourceSpan covers class, module, and struct syntax. Native and nominal-index consumer evidence covers one ordinary ClassDef witness only.",
+    "source_state": "Root independently replayed the frozen 19-path implementation closure. The 17 nondocument paths remain byte-identical to that replay closure. Two receiver design documents, LANDMARKS.md, and docs/FRONTIER_SDD.md contain later publication-only edits; no implementation, spec, fixture, adapter, or comparator input changed after replay. The tree is not claimed clean or committed.",
+    "statement": "Admit direct nominal `def self.<existing supported identifier> : <existing Path | lowercase self>` methods with no parameters or parentheses and an existing supported body."
+  },
+  "inputs": {
+    "fixture_sha256": {
+      "class_path": "78e3936a2b19d48cf347a58c9043883ba848a16303ea3d096d515d75e756d927",
+      "class_self": "afb611731f9c576a79258fecc34302da4ec474e91c581a41109f623029ec6744",
+      "module_self": "932b27e27c23bf41e09b861362b8e4892fd3cf2d3554576d4379a8d992f07827",
+      "struct_self": "b1a32dddfd848f6f5f24f0c2a4339e53a80055aecbd398bd130a53c8aef4712e"
+    },
+    "post_replay_document_deltas": [
+      {
+        "path": "LANDMARKS.md",
+        "sha256": "bcc1c9fb14035a656cfd557a123e6c3c635460bdb86b23297a72bc22c40b300f"
+      },
+      {
+        "path": "docs/FRONTIER_SDD.md",
+        "sha256": "0a53c8b3b2149abb00cdd2551ac9f5006b5e3118625892f5c040c7adfa68308a"
+      },
+      {
+        "path": "docs/RECEIVER_METHOD_IMPLEMENTATION_PLAN.md",
+        "sha256": "4436752a85d406256c791ced9d97a089eec399221ff8b39e0e58f5836c6efb46"
+      },
+      {
+        "path": "docs/RECEIVER_METHOD_SDD.md",
+        "sha256": "15689ed12cb5d3fb62d96e3fb6a23c386456c88fd01ca8986c5b60d93a69883e"
+      }
+    ],
+    "receiver_free_control": {
+      "frozen_path": "/private/tmp/adamas-v2-receiver-method-adversary-prep/no_parens_baseline/FROZEN.json",
+      "frozen_sha256": "51c6a57d4483600218ba9473cddc13caf48767d64e36484965f00235b1c7b0e4",
+      "observed": "No-parentheses typed receiver-free method fails MethodSignature layout on clean base and candidate; parenthesized counterpart is Complete.",
+      "summary_path": "/private/tmp/adamas-v2-receiver-method-adversary-prep/no_parens_baseline/SUMMARY.json",
+      "summary_sha256": "7cb28746bbe049fbf91328eb47fac44fbe126cdedceede0702f7e1e69c01f389"
+    },
+    "source_revision_sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f"
+  },
+  "lineage": {
+    "accepted_contracts": [
+      {
+        "path": "/private/tmp/adamas-v2-receiver-method-design/RECEIVER_METHOD_SDD.md",
+        "sha256": "88a03cdeac7ec2a6b9d2616c10c6fe719c1df9f9799095e01fb90c05bafa4074"
+      },
+      {
+        "path": "/private/tmp/adamas-v2-receiver-method-design/RECEIVER_METHOD_IMPLEMENTATION_PLAN.md",
+        "sha256": "54ba72a8935e11da77f89510decc55b31d63af2954ed87df1aae671cef10d159"
+      },
+      {
+        "path": "/private/tmp/adamas-v2-receiver-method-design/FIXTURE_LINEAGE.json",
+        "sha256": "095ddaa201be0244cdbea1951fd731c69ba41710c94c15cc8a86a114337e71cb"
+      },
+      {
+        "path": "/private/tmp/adamas-v2-receiver-method-design/ENTRY_GATE.json",
+        "sha256": "a252b7994ea4d1f8bd9ea06c55697a8b606c11914c7a28a756548f5005e44e6d"
+      },
+      {
+        "path": "/private/tmp/adamas-v2-receiver-method-design/ENTRY_GATE_PRE_CORRECTION.json",
+        "sha256": "3d143aedd9c01eb64e63645fb8fbb4fcb81dd2653f64819fdd4f4e70e98cde82",
+        "status": "superseded and preserved"
+      }
+    ],
+    "base_revision": "bd4af32f1968bcc344bec89561a1c32ad360dafd",
+    "correction_sidecar": {
+      "corrections": [
+        {
+          "basis": "This is the unchanged source-span comparator control. The distinct whole-source baseline is root-receiver-post-u64-source-revision-baseline-result.json.",
+          "change": {
+            "case_from": "whole-source-unit-baseline",
+            "case_to": "source-span-control"
+          },
+          "path": "entry_evidence.clean_base_records",
+          "record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-pre-edit-source-span-control-result.json",
+          "record_sha256": "78b9cb2e76474ba7289ecff16f2cd9aefb714c3d171a06682fdbbc0554c514e5"
+        },
+        {
+          "basis": "The candidate AST has no StructDef kind; struct declarations are ClassDef nodes with is_struct=true.",
+          "change": {
+            "replace": "ModuleDef/ClassDef/StructDef",
+            "with": "ModuleDef or ClassDef (including ClassDef.is_struct=true)"
+          },
+          "path": "interpretation.ownership"
+        },
+        {
+          "failed_log": "/private/tmp/adamas-v2-source-unit-root/receiver-method-raw-wire-adversary-final.log",
+          "failed_log_sha256": "1722e7fe94d79c4213ab9942d6bc4f35a321bcf754bc2f466e87733f7385ace0",
+          "failed_record": "/private/tmp/adamas-v2-source-unit-root/receiver-method-raw-wire-adversary-final-result.json",
+          "failed_record_sha256": "9bee536deae051a7742b8df31044902170eaab5f1faeaf3f4e146541ca199675",
+          "observed_failure": "The saved traceback reaches driver line 92, where must_reject(root, \"non-trivia syntax between its name and result restriction\", source_with_gap) returned through an AssertionError: expected ProjectionError. This is the precise observed failure. The log does not fingerprint the driver source used at that run or establish a cause beyond the failed assertion.",
+          "path": "interpretation.adversary_attempt",
+          "successful_driver_current_sha256": "44d7e5b5e25c98a5119158519ec86347c948fdb086c66417465233107ac049cf",
+          "successful_log": "/private/tmp/adamas-v2-source-unit-root/receiver-method-raw-wire-adversary-final-2.log",
+          "successful_log_sha256": "f49e20f452eb3c1fe4a5f7e70103a06e4a4856cce011d3bc70d9e04e7f31adb5",
+          "successful_record": "/private/tmp/adamas-v2-source-unit-root/receiver-method-raw-wire-adversary-final-2-result.json",
+          "successful_record_sha256": "60b671a834de30121964a2c57ca06b9e77462986b108aee72ab7e11d8627a8d0",
+          "wording": "Do not characterize the failed attempt as a comment-trivia expectation error. Preserve it as an adversary assertion failure; the later run passed with the driver now frozen at the listed SHA. Do not attribute the difference to a particular driver edit unless a contemporaneous before/after driver blob is produced."
+        }
+      ],
+      "path": "/private/tmp/adamas-v2-source-unit-root/receiver-method-freeze-correction-sidecar.json",
+      "sha256": "7d1e40aec240471982b7a4e2b4a43c80a2e61e6df08727a1f52ad488d0177cdc"
+    },
+    "input_closure": {
+      "path": "/private/tmp/adamas-v2-source-unit-root/receiver-method-root-input-closure.json",
+      "sha256": "8b322542b13a38bab080f436739d7fd3a92f731579783d73cec60fc4cab3f0ec"
+    },
+    "owner_manifest": {
+      "frozen_paths": 19,
+      "path": "/private/tmp/adamas-v2-source-unit-root/receiver-method-final-manifest.json",
+      "record_pairs": 66,
+      "sha256": "dab67220de120135473c806897a9ca6c771fba024681c444fe02157d82c4d3e4"
+    },
+    "pin": {
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+      "project": "crystal-lang/crystal",
+      "runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "version": "1.21.1",
+      "wrapper_sha256": "e513cc1eb99ba2fb211d7ca47129691eb4de768c1cd8e686c845e352876f08c9"
+    },
+    "root_replay_index": {
+      "actual_exit_counts": {
+        "0": 35,
+        "1": 4
+      },
+      "path": "/private/tmp/adamas-v2-source-unit-root/receiver-method-root-results-index.json",
+      "records": 39,
+      "sha256": "177d787a05a05dca779d4454b5e89a98713fbb72a70c23f7deebd527292472b5"
+    },
+    "whole_source": {
+      "bytes": 2628,
+      "path": "src/adamas_v2/frontend/source_revision.cr",
+      "sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f"
+    }
+  },
+  "packet_id": "receiver-method-syntax",
+  "packet_type": "landmark-evidence",
+  "packet_validation": {
+    "limits": "A curated evidence index is not itself proof of command semantics, source correctness, whole-language compatibility, or bootstrap completion.",
+    "self_hash": "Recorded by the companion scratch publication manifest after this packet is written.",
+    "structural_check": "JSON parse, exact 22-path publication count, root index/closure hashes, and current repository file hashes in companion publication manifest."
+  },
+  "residual_risk_and_decay": {
+    "decay_triggers": [
+      "Any change to frozen nondocument source/spec/fixture/projection/comparator inputs, compiler, runner, or target source invalidates dependent evidence.",
+      "Changes to grammar, ordered AST edges/spans, owner topology, or native/index boundaries require affected differential, tests, and adversary replay.",
+      "Base revision, compiler pin, or host profile change requires refreshing command and input lineage."
+    ],
+    "failure_policy": "Any changed frozen input, failed required check, unexplained nonzero result, invalid owner path, projection repair, or claim expansion blocks VERIFIED status until replay.",
+    "refresh_operation": "Re-freeze exact closure and canonical S0; replay five parser profiles, four receiver fixtures, preservation matrix, focused/full specs, formatter, Python compilation, diff check, whole-source boundary, and scoped tree/raw-wire/projection guards.",
+    "residual": "Whole-file source remains unsupported at [502,503). The receiver-free no-parentheses MethodSignature defect remains. Native/index scope is a single ordinary ClassDef; module and struct-backed forms have syntax/SourceSpan fixtures and generic topology-guard coverage only. Full Crystal 1.21.1 source and standard-library S0-to-S3 goal remains open."
+  },
+  "schema_version": 1,
+  "title": "Receiver-qualified nominal method syntax",
+  "verification": {
+    "focused_specs": [
+      {
+        "errors": 0,
+        "examples": 68,
+        "failures": 0,
+        "log_sha256": "abe9d30e86ce07d050937dd46a463eb4f42391503b5382cc2adf6b194dda7455",
+        "pending": 0,
+        "result_path": "/private/tmp/adamas-v2-source-unit-root/receiver-method-focused-specs-final-3-result.json",
+        "result_sha256": "377df33c4374a87595f94cd15077424d6c6c6c988d6cd259c4463542b88403a2",
+        "scope": "parser and nominal index"
+      },
+      {
+        "errors": 0,
+        "examples": 12,
+        "failures": 0,
+        "log_sha256": "d937923b331bba7becfec1130f30e6823db2c65a5e1fc46ae352f411abbfa294",
+        "pending": 0,
+        "result_path": "/private/tmp/adamas-v2-source-unit-root/receiver-method-native-guard-final-2-result.json",
+        "result_sha256": "574eea43d44bbfb23668c4d59716246ab8178ecf3dc286fbcd79387daa53dd63",
+        "scope": "native fail-closed guard"
+      }
+    ],
+    "full_suite": {
+      "actual_exit_code": 0,
+      "command": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "spec"
+      ],
+      "errors": 0,
+      "examples": 195,
+      "failures": 0,
+      "log": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-full-suite.log",
+      "log_sha256": "1644f61f2fcc3c5c20d16945a45b19b87c965b47c40fb5fb2317875ae4a8de87",
+      "pending": 0,
+      "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-full-suite-result.json",
+      "result_sha256": "2a02c9dbe328dc251c0180d1da5061640099a268e0f0219b45ac17671a0008df"
+    },
+    "hygiene": [
+      {
+        "actual_exit_code": 0,
+        "command": [
+          "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "tool",
+          "format",
+          "--check",
+          "spec/frontend/parser_slice_spec.cr",
+          "spec/frontend/source_span_parser_spec.cr",
+          "spec/native/source_span_guard_spec.cr",
+          "spec/semantic/nominal_index_spec.cr",
+          "src/adamas_v2/frontend/lexer.cr",
+          "src/adamas_v2/frontend/method_parser.cr",
+          "src/adamas_v2/frontend/nominal_member_parser.cr",
+          "src/adamas_v2/frontend/syntax_node.cr",
+          "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+          "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+          "src/adamas_v2/frontend/syntax_tree_validator.cr"
+        ],
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-format.log",
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-format-result.json",
+        "result_sha256": "3ff1ff0b59499f1297c296b709b3e596d90ad3ad00071f8e913f0e38ca54e6c2"
+      },
+      {
+        "actual_exit_code": 0,
+        "command": [
+          "env",
+          "PYTHONPYCACHEPREFIX=/private/tmp/adamas-v2-root-receiver-pycache",
+          "python3",
+          "-m",
+          "py_compile",
+          "tools/candidate/source_span_pin_normalizer.py"
+        ],
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-python-compile.log",
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-python-compile-result.json",
+        "result_sha256": "7115e6c06f8252cbedeb4e886a4309a4a6ebdf1ac20f0fc72062caff94b37029"
+      },
+      {
+        "actual_exit_code": 0,
+        "command": [
+          "git",
+          "diff",
+          "--check"
+        ],
+        "log": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-diff-check.log",
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-diff-check-result.json",
+        "result_sha256": "d9d39300cdf637131e7b3cd4c4ef1c032c0096e39318540f910c6e996801abe4"
+      }
+    ],
+    "parser_profiles": {
+      "measured": {
+        "core": "158 rows; 117 AST comparisons",
+        "functions": "17 rows; 13 AST comparisons",
+        "nominal-declarations": "32 rows; 14 AST comparisons",
+        "source-span": "125 pin nodes; 147 candidate refs; 2 derived shorthand assignments",
+        "source-unit": "24 rows; 12 AST comparisons"
+      },
+      "records": [
+        {
+          "actual_exit_code": 0,
+          "fixture": "spec/frontend/fixtures/parser_slice.json",
+          "log_sha256": "00b3aaefa63100b20d73d667fcd99f194b41b633f63081851fbb657ea674d71a",
+          "profile": "core",
+          "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-profile-parser_slice-result.json",
+          "result_sha256": "b9f1f1e35ddb1fd24a6046c41ea4154e65500b62188b1ae7d38024968c9419e0"
+        },
+        {
+          "actual_exit_code": 0,
+          "fixture": "spec/frontend/fixtures/parser_functions.json",
+          "log_sha256": "87ccf37efca1748389e6ea07a91e28223158471061f633399b558b95ad081da6",
+          "profile": "functions",
+          "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-profile-parser_functions-result.json",
+          "result_sha256": "c63ba6fb3d128c968eea3d05a1fad8fe44bfb33272c6456edfb0e6ab258a2bea"
+        },
+        {
+          "actual_exit_code": 0,
+          "fixture": "spec/frontend/fixtures/parser_source_unit.json",
+          "log_sha256": "b573aea9dfe6e186f79b2d6ffce0fa1fcb11a0006e748e78c151eab7770b6835",
+          "profile": "source-unit",
+          "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-profile-parser_source_unit-result.json",
+          "result_sha256": "384fb499219bfb5196102fa4577f9523ab5dd751b355d47b1e283f77d8e5bfac"
+        },
+        {
+          "actual_exit_code": 0,
+          "fixture": "spec/frontend/fixtures/parser_nominal_declarations.json",
+          "log_sha256": "7fc2d4e415882e63fdadff98a6b77fa803d733aac4197b2cdfa1558176708a91",
+          "profile": "nominal-declarations",
+          "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-profile-parser_nominal_declarations-result.json",
+          "result_sha256": "a339c95e7d22ead005f35af6ceadc675997d2533753ef5361aec35031bc9b888"
+        },
+        {
+          "actual_exit_code": 0,
+          "fixture": "spec/frontend/fixtures/parser_source_span.json",
+          "log_sha256": "c2863f78052634cf5ef8235f71e3aa1f6a467c1a681bf89aafb3144ee090d7fb",
+          "profile": "source-span",
+          "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-profile-parser_source_span-result.json",
+          "result_sha256": "874e24ddd124806b59b7be42e0b0acbdb6dc2301378f0369a112017e17ba4023"
+        }
+      ]
+    },
+    "preservation": "Root replay passed 8 ClassVariable SourceSpan fixtures, 5 decimal _u64 SourceSpan fixtures, the 4-row direct-core fixture, and 2 unary-call guards; every record is in the root replay index.",
+    "receiver_fixtures": {
+      "count": 4,
+      "records": [
+        {
+          "actual_exit_code": 0,
+          "fixture": "class_path",
+          "log_sha256": "7137234097e506c164ce72c84d24a9367526c89882680f3666089deeb8d1a016",
+          "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-profile-parser_source_span_receiver_method-class_path-result.json",
+          "result_sha256": "4fab0ae78085b554d4d8676df62d9b1f8d7b2a47d136febc548363e66ae19062"
+        },
+        {
+          "actual_exit_code": 0,
+          "fixture": "class_self",
+          "log_sha256": "f1360d96dc9033714b7a4563896b42ff36cb5a8199bd4d4e66bf2c78c254efc1",
+          "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-profile-parser_source_span_receiver_method-class_self-result.json",
+          "result_sha256": "b65a022fc56fae804127037086f9b56c53f730b3348e8f9a409075842fadcfe3"
+        },
+        {
+          "actual_exit_code": 0,
+          "fixture": "module_self",
+          "log_sha256": "f1360d96dc9033714b7a4563896b42ff36cb5a8199bd4d4e66bf2c78c254efc1",
+          "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-profile-parser_source_span_receiver_method-module_self-result.json",
+          "result_sha256": "c1157df6592fa607e421e23ade89d51dada58cca2ac19ee9480fea722fb52843"
+        },
+        {
+          "actual_exit_code": 0,
+          "fixture": "struct_self",
+          "log_sha256": "f1360d96dc9033714b7a4563896b42ff36cb5a8199bd4d4e66bf2c78c254efc1",
+          "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-profile-parser_source_span_receiver_method-struct_self-result.json",
+          "result_sha256": "75ea959dad8837cdec22c9908c82e16f873895c1254317afc3547c4c3623411f"
+        }
+      ],
+      "unchanged_source_span_control": {
+        "path": "/private/tmp/adamas-v2-source-unit-root/root-receiver-pre-edit-source-span-control-result.json",
+        "sha256": "78b9cb2e76474ba7289ecff16f2cd9aefb714c3d171a06682fdbbc0554c514e5"
+      }
+    },
+    "root_replay": {
+      "exit_0": 35,
+      "exit_1_preserved_attempts": 4,
+      "index_path": "/private/tmp/adamas-v2-source-unit-root/receiver-method-root-results-index.json",
+      "index_sha256": "177d787a05a05dca779d4454b5e89a98713fbb72a70c23f7deebd527292472b5",
+      "note": "All actual result/log hashes and bounded command metadata are indexed; nonzero attempts are preserved and not counted as passes.",
+      "record_count": 39
+    },
+    "whole_source": {
+      "actual_exit_code": 0,
+      "command": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "run",
+        "/private/tmp/adamas-v2-class-variable-baseline/candidate_class_variable_status.cr",
+        "--",
+        "src/adamas_v2/frontend/source_revision.cr"
+      ],
+      "log": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-whole-source.log",
+      "log_sha256": "9b6834f8272a808deabae7e1bd60d1d708f820f3cc2d94934310991706837286",
+      "observed": "Unsupported/UnsupportedSyntax [502,503), no tree/root, prefix_acceptance_inferred=false; 218 normalized pin nodes remain the full-file target.",
+      "result_record": "/private/tmp/adamas-v2-source-unit-root/root-receiver-frozen-whole-source-result.json",
+      "result_sha256": "2ee102d39a3c5fb7dab9eee56c9dfabc33bee582dc16532ee68b52a0046d0d43"
+    }
+  }
+}
