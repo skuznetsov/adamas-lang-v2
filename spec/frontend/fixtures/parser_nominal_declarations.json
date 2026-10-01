@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "profile": "nominal-declarations",
+  "cases": [
+    {
+      "name": "module_only",
+      "source": "module A\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "nested_declaration_matrix",
+      "source": "module A::B\n  class C < Base\n  end\n  struct D\n  end\n  enum E : UInt8\n    X\n    Y\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "generic_class_header",
+      "source": "class GenericBox(T, U)\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "generic_module_header",
+      "source": "module GenericModule(T)\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "abstract_class",
+      "source": "abstract class AbstractProbe\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "private_protected_wrappers",
+      "source": "private class Hidden(T)\nend\nprotected module A::B(U)\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "reopened_module_contributions",
+      "source": "module A\nend\nmodule A\n  class C\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "absolute_declaration_and_super_paths",
+      "source": "module ::A::B\nend\nclass Child < ::A::Base\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "space_after_path_separator",
+      "source": "module A:: B\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "require_then_module",
+      "source": "require \"sync/mutex\"\nmodule Sync\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "same_name_class_struct_contributions",
+      "source": "class Name\nend\nstruct Name\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "nested_then_qualified_reopening",
+      "source": "module QualifiedNestedEquivalenceProbe\n  class Inner\n  end\nend\nclass QualifiedNestedEquivalenceProbe::Inner\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "public_enum",
+      "source": "public enum Flags : UInt8\n  X\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "space_before_path_separator",
+      "source": "module A :: B\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "generic_superclass_application",
+      "source": "class Child < Parent(Int32)\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "qualified_function_type",
+      "source": "def f(x : Foo::Bar) : Int32\n  1\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "generic_function_type",
+      "source": "def f(x : Array(Int32)) : Int32\n  1\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "union_function_type",
+      "source": "def f(x : Int32 | String) : Int32\n  1\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "qualified_expression",
+      "source": "Foo::Bar\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "method_in_nominal_body",
+      "source": "class A\n  def f\n    1\n  end\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "instance_variable_type_declaration",
+      "source": "class A\n  @value : Int32\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "class_variable_type_declaration",
+      "source": "class A\n  @@cache : Int32\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "enum_member_assigned_value",
+      "source": "enum Flags : UInt8\n  X = 1\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "missing_class_name",
+      "source": "class\nend\n",
+      "expectation": "rejected"
+    },
+    {
+      "name": "missing_superclass_path",
+      "source": "class Child <\nend\n",
+      "expectation": "rejected"
+    },
+    {
+      "name": "missing_enum_base_path",
+      "source": "enum Flags :\nend\n",
+      "expectation": "rejected"
+    },
+    {
+      "name": "missing_owned_end",
+      "source": "module A\n  class B\n  end\n",
+      "expectation": "rejected"
+    },
+    {
+      "name": "nested_require",
+      "source": "module A\n  require \"x\"\nend\n",
+      "expectation": "rejected"
+    }
+  ]
+}

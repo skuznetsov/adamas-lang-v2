@@ -16,6 +16,44 @@ PIN = "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
 MAX_FUNCTION_SOURCE_BYTES = 64 * 1024
 MAX_FUNCTION_FIXTURES = 100
 MAX_SOURCE_UNIT_FIXTURES = 100
+MAX_NOMINAL_SOURCE_BYTES = 64 * 1024
+MAX_NOMINAL_FIXTURES = 100
+NOMINAL_EXPECTATIONS = {
+    "oracle": {
+        "module_only",
+        "nested_declaration_matrix",
+        "generic_class_header",
+        "generic_module_header",
+        "abstract_class",
+        "private_protected_wrappers",
+        "reopened_module_contributions",
+        "absolute_declaration_and_super_paths",
+        "space_after_path_separator",
+        "require_then_module",
+        "same_name_class_struct_contributions",
+        "nested_then_qualified_reopening",
+    },
+    "unsupported": {
+        "public_enum",
+        "space_before_path_separator",
+        "generic_superclass_application",
+        "qualified_function_type",
+        "generic_function_type",
+        "union_function_type",
+        "qualified_expression",
+        "method_in_nominal_body",
+        "instance_variable_type_declaration",
+        "class_variable_type_declaration",
+        "enum_member_assigned_value",
+    },
+    "rejected": {
+        "missing_class_name",
+        "missing_superclass_path",
+        "missing_enum_base_path",
+        "missing_owned_end",
+        "nested_require",
+    },
+}
 
 ORACLE_ADAPTER = r'''require "json"
 require "compiler/crystal/syntax"
@@ -49,10 +87,97 @@ def emit_function_body(json : JSON::Builder, node : Crystal::ASTNode, profile : 
   end
 end
 
+def emit_nominal_path_fields(json : JSON::Builder, node : Crystal::Path) : Nil
+  json.field "kind", "Path"
+  json.field "absolute", node.global?
+  json.field "segments" do
+    json.array do
+      node.names.each do |name|
+        json.object do
+          json.field "kind", "PathSegment"
+          json.field "name", name
+        end
+      end
+    end
+  end
+end
+
+def emit_nominal_path(json : JSON::Builder, node : Crystal::Path) : Nil
+  json.object { emit_nominal_path_fields(json, node) }
+end
+
+def emit_nominal_type_parameters(json : JSON::Builder, names : Array(String)?, splat_index : Int32?) : Nil
+  raise "pinned generic splat parameter is outside the nominal adapter" if splat_index
+  unless names
+    json.null
+    return
+  end
+  parameters = names.not_nil!
+  raise "empty pinned generic parameter list is outside the nominal adapter" if parameters.empty?
+  json.object do
+    json.field "kind", "TypeParameterList"
+    json.field "parameters" do
+      json.array { parameters.each { |name| json.string(name) } }
+    end
+  end
+end
+
+def emit_nominal_body(json : JSON::Builder, node : Crystal::ASTNode, profile : String) : Nil
+  json.object do
+    json.field "kind", "NominalBody"
+    json.field "declarations" do
+      json.array do
+        case node
+        when Crystal::Nop
+        when Crystal::Expressions
+          unless node.keyword.none?
+            raise "pinned nominal body has a non-empty Expressions keyword"
+          end
+          node.expressions.each do |child|
+            unless child.is_a?(Crystal::ModuleDef) || child.is_a?(Crystal::ClassDef) ||
+                   child.is_a?(Crystal::EnumDef) || child.is_a?(Crystal::VisibilityModifier)
+              raise "pinned nominal body contains syntax outside the nominal adapter: #{child.class}"
+            end
+            emit_node(json, child, profile)
+          end
+        else
+          unless node.is_a?(Crystal::ModuleDef) || node.is_a?(Crystal::ClassDef) ||
+                 node.is_a?(Crystal::EnumDef) || node.is_a?(Crystal::VisibilityModifier)
+            raise "pinned nominal body contains syntax outside the nominal adapter: #{node.class}"
+          end
+          emit_node(json, node, profile)
+        end
+      end
+    end
+  end
+end
+
+def emit_enum_body(json : JSON::Builder, members : Array(Crystal::ASTNode)) : Nil
+  json.object do
+    json.field "kind", "EnumBody"
+    json.field "members" do
+      json.array do
+        members.each do |member_node|
+          member = member_node.as?(Crystal::Arg)
+          raise "pinned enum member is not a plain Arg" unless member
+          unless member.not_nil!.external_name == member.not_nil!.name &&
+                 member.not_nil!.default_value.nil? && member.not_nil!.restriction.nil? &&
+                 member.not_nil!.parsed_annotations.nil?
+            raise "pinned enum member has an initializer or metadata outside the nominal adapter"
+          end
+          json.string(member.not_nil!.name)
+        end
+      end
+    end
+  end
+end
+
 def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = "core") : Nil
   function_profile = profile == "functions"
   source_unit_profile = profile == "source-unit"
-  call_form_profile = function_profile || source_unit_profile
+  nominal_profile = profile == "nominal-declarations"
+  string_require_profile = source_unit_profile || nominal_profile
+  call_form_profile = function_profile || source_unit_profile || nominal_profile
   json.object do
     case node
     when Crystal::Nop
@@ -67,9 +192,9 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
         json.array { node.expressions.each { |child| emit_node(json, child, profile) } }
       end
     when Crystal::Def
-      unless function_profile && node.receiver.nil? && node.block_arg.nil? && node.double_splat.nil? &&
+      unless (function_profile || nominal_profile) && node.receiver.nil? && node.block_arg.nil? && node.double_splat.nil? &&
              !node.macro_def? && node.visibility == Crystal::Visibility::Public && !node.return_type.nil?
-        raise "oracle Def has syntax not represented by the function parser adapter"
+        raise "oracle Def has syntax not represented by the function/nominal parser adapter"
       end
       json.field "kind", "FunctionDef"
       json.field "name", node.name
@@ -99,13 +224,86 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       json.field "value", node.value
       json.field "numeric_kind", node.kind.to_s
     when Crystal::StringLiteral
-      raise "oracle StringLiteral is outside the source-unit adapter" unless source_unit_profile
+      raise "oracle StringLiteral is outside the source-unit/nominal adapter" unless string_require_profile
       json.field "kind", "StringLiteral"
       json.field "value", node.value
     when Crystal::Require
-      raise "oracle Require is outside the source-unit adapter" unless source_unit_profile
+      raise "oracle Require is outside the source-unit/nominal adapter" unless string_require_profile
       json.field "kind", "Require"
       json.field "value", node.string
+    when Crystal::Path
+      raise "oracle Path is outside the nominal adapter" unless nominal_profile
+      emit_nominal_path_fields(json, node)
+    when Crystal::ClassDef
+      raise "oracle ClassDef is outside the nominal adapter" unless nominal_profile
+      superclass = node.superclass
+      if superclass && !superclass.is_a?(Crystal::Path)
+        raise "oracle ClassDef superclass is outside the nominal adapter: #{superclass.class}"
+      end
+      json.field "kind", "ClassDef"
+      json.field "name" do
+        emit_nominal_path(json, node.name)
+      end
+      json.field "type_parameters" do
+        emit_nominal_type_parameters(json, node.type_vars, node.splat_index)
+      end
+      json.field "superclass" do
+        if parent = superclass
+          emit_nominal_path(json, parent.as(Crystal::Path))
+        else
+          json.null
+        end
+      end
+      json.field "is_struct", node.struct?
+      json.field "is_abstract", node.abstract?
+      json.field "body" do
+        emit_nominal_body(json, node.body, profile)
+      end
+    when Crystal::ModuleDef
+      raise "oracle ModuleDef is outside the nominal adapter" unless nominal_profile
+      json.field "kind", "ModuleDef"
+      json.field "name" do
+        emit_nominal_path(json, node.name)
+      end
+      json.field "type_parameters" do
+        emit_nominal_type_parameters(json, node.type_vars, node.splat_index)
+      end
+      json.field "body" do
+        emit_nominal_body(json, node.body, profile)
+      end
+    when Crystal::EnumDef
+      raise "oracle EnumDef is outside the nominal adapter" unless nominal_profile
+      base = node.base_type
+      if base && !base.is_a?(Crystal::Path)
+        raise "oracle EnumDef base is outside the nominal adapter: #{base.class}"
+      end
+      json.field "kind", "EnumDef"
+      json.field "name" do
+        emit_nominal_path(json, node.name)
+      end
+      json.field "base" do
+        if enum_base = base
+          emit_nominal_path(json, enum_base.as(Crystal::Path))
+        else
+          json.null
+        end
+      end
+      json.field "body" do
+        emit_enum_body(json, node.members)
+      end
+    when Crystal::VisibilityModifier
+      raise "oracle VisibilityModifier is outside the nominal adapter" unless nominal_profile
+      visibility = case node.modifier
+                   when Crystal::Visibility::Private   then "Private"
+                   when Crystal::Visibility::Protected then "Protected"
+                   else
+                     raise "oracle visibility is outside the nominal adapter: #{node.modifier}"
+                   end
+      json.field "kind", "VisibilityModifier"
+      json.field "visibility", visibility
+      json.field "declaration" do
+        emit_node(json, node.exp, profile)
+      end
     when Crystal::BoolLiteral
       json.field "kind", "BoolLiteral"
       json.field "value", node.value
@@ -304,7 +502,7 @@ def main() -> int:
     parser.add_argument("--fixture", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--crystal", type=Path, required=True)
-    parser.add_argument("--profile", choices=("core", "functions", "source-unit"))
+    parser.add_argument("--profile", choices=("core", "functions", "source-unit", "nominal-declarations"))
     args = parser.parse_args()
 
     fixture_path = args.fixture.resolve()
@@ -340,14 +538,27 @@ def main() -> int:
     elif fixture_profile != profile:
         if profile == "functions":
             raise RuntimeError("function parser fixture must declare profile functions")
-        raise RuntimeError("source-unit parser fixture must declare profile source-unit")
-    if profile not in {"core", "functions", "source-unit"}:
+        if profile == "source-unit":
+            raise RuntimeError("source-unit parser fixture must declare profile source-unit")
+        raise RuntimeError("nominal parser fixture must declare profile nominal-declarations")
+    if profile not in {"core", "functions", "source-unit", "nominal-declarations"}:
         raise RuntimeError(f"unknown parser fixture profile: {profile}")
     fixture_rows, fixture_cases = named_rows(fixture.get("cases"), "fixture cases")
     if profile == "functions" and not 1 <= len(fixture_rows) <= MAX_FUNCTION_FIXTURES:
         raise RuntimeError(f"function parser fixtures must contain 1..{MAX_FUNCTION_FIXTURES} rows")
     if profile == "source-unit" and not 1 <= len(fixture_rows) <= MAX_SOURCE_UNIT_FIXTURES:
         raise RuntimeError(f"source-unit parser fixtures must contain 1..{MAX_SOURCE_UNIT_FIXTURES} rows")
+    if profile == "nominal-declarations":
+        if set(fixture) != {"schema", "profile", "cases"}:
+            raise RuntimeError("nominal parser fixture must contain only schema, profile, and cases")
+        if not 1 <= len(fixture_rows) <= MAX_NOMINAL_FIXTURES:
+            raise RuntimeError(f"nominal parser fixtures must contain 1..{MAX_NOMINAL_FIXTURES} rows")
+        actual_by_expectation = {
+            expectation: {row["name"] for row in fixture_rows if row.get("expectation") == expectation}
+            for expectation in NOMINAL_EXPECTATIONS
+        }
+        if actual_by_expectation != NOMINAL_EXPECTATIONS:
+            raise RuntimeError("nominal parser fixture IDs and oracle/unsupported/rejected partition must match the admitted 28-row corpus")
     expected_status = {
         "oracle": "Complete",
         "rejected": "Rejected",
@@ -359,8 +570,10 @@ def main() -> int:
             valid_source = bool(function_source_parts(row, row["name"]))
         else:
             valid_source = isinstance(row.get("source"), str) and "source_parts" not in row
-            if valid_source and profile == "source-unit":
+            if valid_source and profile in {"source-unit", "nominal-declarations"}:
                 valid_source = set(row) == {"name", "source", "expectation"}
+            if valid_source and profile == "nominal-declarations":
+                valid_source = len(row["source"].encode("utf-8")) <= MAX_NOMINAL_SOURCE_BYTES
         if not valid_source or row.get("expectation") not in expected_status:
             raise RuntimeError(f"invalid fixture row: {row['name']}")
     oracle_names = {
@@ -422,7 +635,7 @@ def main() -> int:
             if not isinstance(issue_range, list) or len(issue_range) != 2:
                 failures.append(f"{name}: rejected result has no byte issue range")
                 continue
-            if profile == "source-unit":
+            if profile in {"source-unit", "nominal-declarations"}:
                 source_length = len(row["source"].encode("utf-8"))
                 if any(not isinstance(value, int) or isinstance(value, bool) for value in issue_range):
                     failures.append(f"{name}: rejected result has a non-integer byte issue range")
@@ -440,7 +653,7 @@ def main() -> int:
                 )
         if expectation in {"unsupported", "budget-exceeded"} and oracle_cases[name]["status"] != "Complete":
             failures.append(f"{name}: candidate marks unsupported syntax, but pinned parser rejected it")
-        if profile == "source-unit" and expectation == "unsupported":
+        if profile in {"source-unit", "nominal-declarations"} and expectation == "unsupported":
             issue_range = actual.get("issue_range")
             source_length = len(row["source"].encode("utf-8"))
             if not isinstance(issue_range, list) or len(issue_range) != 2:
@@ -457,7 +670,12 @@ def main() -> int:
         print("\n".join(f"- {failure}" for failure in failures))
         return 1
     ast_comparisons = sum(row["expectation"] == "oracle" for row in fixture_rows)
-    summary = "parser source-unit comparison passed" if profile == "source-unit" else "parser slice comparison passed"
+    if profile == "source-unit":
+        summary = "parser source-unit comparison passed"
+    elif profile == "nominal-declarations":
+        summary = "parser nominal-declarations comparison passed"
+    else:
+        summary = "parser slice comparison passed"
     print(
         f"{summary}: {len(fixture_rows)} rows; "
         f"{len(oracle_cases)} pinned parse checks; {ast_comparisons} AST comparisons"

@@ -95,7 +95,20 @@ module AdamasV2
       @depths = [] of Int32
     end
 
-    def append(kind : SyntaxNodeKind, span : SourceSpan, name : String? = nil, value : String? = nil, children : Array(NodeRef) = [] of NodeRef, call_form : CallForm? = nil, name_span : SourceSpan? = nil) : NodeRef
+    def append(
+      kind : SyntaxNodeKind,
+      span : SourceSpan,
+      name : String? = nil,
+      value : String? = nil,
+      children : Array(NodeRef) = [] of NodeRef,
+      call_form : CallForm? = nil,
+      name_span : SourceSpan? = nil,
+      path_is_absolute : Bool = false,
+      is_struct : Bool = false,
+      is_abstract : Bool = false,
+      visibility : DeclarationVisibility? = nil,
+      end_span : SourceSpan? = nil,
+    ) : NodeRef
       span.validate_for!(@revision)
       if @nodes.size >= @budget.max_nodes
         fail_budget(ParseIssueCode::NodeLimit, "syntax node budget exceeded", span)
@@ -111,7 +124,7 @@ module AdamasV2
       end
 
       ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
-      @nodes << SyntaxNode.new(ref, kind, span, name, value, children, call_form, name_span)
+      @nodes << SyntaxNode.new(ref, kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span)
       @depths << depth
       ref
     end
@@ -153,6 +166,7 @@ module AdamasV2
     @bindings : Hash(String, ParseBindingState)
     @arena : SyntaxArenaBuilder?
     @nesting : Int32
+    @function_depth : Int32
 
     def initialize(@revision : SourceRevision, @budget : ParseBudget = ParseBudget.new)
       @items = [] of LexItem
@@ -160,6 +174,7 @@ module AdamasV2
       @bindings = {} of String => ParseBindingState
       @arena = nil
       @nesting = 0
+      @function_depth = 0
     end
 
     def parse : ParseResult
@@ -176,6 +191,7 @@ module AdamasV2
         @cursor = 0
         @bindings.clear
         @nesting = 0
+        @function_depth = 0
 
         if error = @items.find(&.is_a?(LexError)).as?(LexError)
           code = error.diagnostic.code.leading_zero_integer? ? ParseIssueCode::LeadingZeroInteger : ParseIssueCode::LexicalError
@@ -293,6 +309,18 @@ module AdamasV2
         unsupported(token.span, "nested function definition is outside the parser slice")
       end
 
+      if token.kind.keyword? && token.value.in?("module", "class", "struct", "enum")
+        return parse_nominal_statement(token, top_level)
+      end
+
+      if token.kind.keyword? && token.value == "abstract"
+        return parse_abstract_class(token, top_level)
+      end
+
+      if token.kind.keyword? && token.value.in?("private", "protected")
+        return parse_visibility_modifier(token, top_level)
+      end
+
       if token.kind.keyword? && token.value == "require"
         return parse_require(token) if top_level
         unsupported(token.span, "nested require is outside the parser slice")
@@ -321,6 +349,408 @@ module AdamasV2
         source_span(keyword.span.start_byte, string.span.end_byte),
         value: string.value
       )
+    end
+
+    private def parse_nominal_statement(open : LexToken, top_level : Bool) : NodeRef
+      unless top_level
+        if @function_depth > 0
+          reject(open.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
+        end
+        unsupported(open.span, "nominal declarations inside control bodies are outside the parser slice")
+      end
+      parse_nominal_declaration(open)
+    end
+
+    private def parse_abstract_class(abstract_keyword : LexToken, top_level : Bool, in_nominal_body : Bool = false) : NodeRef
+      consume_item
+      skip_horizontal_and_comments
+      declaration = current_token
+      unless declaration && declaration.kind.keyword? && declaration.value == "class"
+        unsupported(abstract_keyword.span, "abstract declaration form is outside the parser slice")
+      end
+      unless top_level || in_nominal_body
+        if @function_depth > 0
+          reject(declaration.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
+        end
+        unsupported(abstract_keyword.span, "nominal declarations inside control bodies are outside the parser slice")
+      end
+      parse_nominal_declaration(declaration, abstract_keyword)
+    end
+
+    private def parse_visibility_modifier(keyword : LexToken, top_level : Bool, in_nominal_body : Bool = false) : NodeRef
+      visibility = keyword.value == "private" ? DeclarationVisibility::Private : DeclarationVisibility::Protected
+      consume_item
+      skip_horizontal_and_comments
+      declaration = current_token
+      unless declaration && declaration.kind.keyword? && declaration.value.in?("module", "class", "struct", "enum")
+        unsupported(keyword.span, "visibility declaration form is outside the parser slice")
+      end
+      unless top_level || in_nominal_body
+        if @function_depth > 0
+          reject(declaration.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
+        end
+        unsupported(keyword.span, "visibility declarations inside control bodies are outside the parser slice")
+      end
+      child = parse_nominal_declaration(declaration)
+      child_span = arena.span_for(child)
+      arena.append(
+        SyntaxNodeKind::VisibilityModifier,
+        source_span(keyword.span.start_byte, child_span.end_byte),
+        children: [child],
+        visibility: visibility
+      )
+    end
+
+    private def parse_nominal_declaration(open : LexToken, abstract_keyword : LexToken? = nil) : NodeRef
+      declaration_kind = open.value
+      unless open.kind.keyword? && declaration_kind.in?("module", "class", "struct", "enum")
+        unsupported(open.span, "nominal declaration form is outside the parser slice")
+      end
+      enter_control!(abstract_keyword || open, "nominal declaration")
+      consume_item
+      begin
+        start_byte = (abstract_keyword || open).span.start_byte
+        name_path = parse_path("#{declaration_kind} name")
+        children = [name_path]
+        skip_horizontal_and_comments
+
+        if current_token.try(&.kind.left_paren?)
+          if declaration_kind == "enum"
+            reject(current_token.not_nil!.span, ParseIssueCode::UnexpectedToken, "enum type parameters are not supported by Crystal")
+          end
+          children << parse_type_parameter_list
+          skip_horizontal_and_comments
+        end
+
+        is_struct = declaration_kind == "struct"
+        is_abstract = !abstract_keyword.nil?
+        if is_abstract && declaration_kind != "class"
+          unsupported(open.span, "abstract non-class declaration is outside the parser slice")
+        end
+
+        if declaration_kind.in?("class", "struct") && current_token.try(&.kind.less?)
+          consume_item
+          children << parse_path("superclass")
+          skip_horizontal_and_comments
+          if current_token.try(&.kind.left_paren?)
+            unsupported(current_token.not_nil!.span, "generic superclass application is outside the parser slice")
+          end
+        elsif declaration_kind == "enum" && current_token.try(&.kind.colon?)
+          consume_item
+          children << parse_path("enum base")
+          skip_horizontal_and_comments
+          if current_token.try(&.kind.left_paren?)
+            reject(current_token.not_nil!.span, ParseIssueCode::UnexpectedToken, "enum base paths cannot have type arguments")
+          end
+        end
+
+        next_item = current_item
+        if next_item.is_a?(LexToken) && next_item.kind.double_colon?
+          unsupported(next_item.span, "declaration path trivia form is outside the parser slice")
+        end
+        if next_item.is_a?(LexToken) && !next_item.kind.in?(LexTokenKind::Keyword, LexTokenKind::Semicolon)
+          unless next_item.kind.keyword? && next_item.value == "end"
+            unsupported(next_item.span, "same-line declaration header syntax is outside the parser slice")
+          end
+        end
+        if next_item.is_a?(LexToken) && next_item.kind.keyword? && next_item.value.in?("abstract", "module", "class", "struct", "enum", "private", "protected")
+          unsupported(next_item.span, "declaration header requires a statement separator")
+        end
+
+        separated = consume_declaration_separators
+        declaration_ref = if declaration_kind == "enum"
+                            body, terminator = parse_enum_body(separated)
+                            children << body
+                            arena.append(
+                              SyntaxNodeKind::EnumDef,
+                              source_span(start_byte, terminator.span.end_byte),
+                              children: children,
+                              end_span: terminator.span
+                            )
+                          else
+                            body, terminator = parse_nominal_body(separated)
+                            children << body
+                            if declaration_kind == "module"
+                              arena.append(
+                                SyntaxNodeKind::ModuleDef,
+                                source_span(start_byte, terminator.span.end_byte),
+                                children: children,
+                                end_span: terminator.span
+                              )
+                            else
+                              arena.append(
+                                SyntaxNodeKind::ClassDef,
+                                source_span(start_byte, terminator.span.end_byte),
+                                children: children,
+                                is_struct: is_struct,
+                                is_abstract: is_abstract,
+                                end_span: terminator.span
+                              )
+                            end
+                          end
+        declaration_ref
+      ensure
+        @nesting -= 1
+      end
+    end
+
+    private def parse_path(context : String) : NodeRef
+      skip_horizontal_and_comments
+      first = current_item
+      unless first
+        reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} path")
+      end
+
+      absolute = false
+      path_start = first.span.start_byte
+      if separator = first.as?(LexToken)
+        if separator.kind.double_colon?
+          absolute = true
+          consume_item
+          path_start = separator.span.start_byte
+          prepare_path_segment_after_separator
+        end
+      end
+
+      segments = [] of NodeRef
+      segment = current_item.as?(LexToken)
+      unless segment
+        item = current_item
+        reject(item ? item.span : eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} path segment")
+      end
+      unless segment.kind.constant?
+        reject(segment.span, ParseIssueCode::UnexpectedToken, "expected a constant path segment for #{context}")
+      end
+      loop do
+        segment = current_item.as?(LexToken)
+        unless segment && segment.kind.constant?
+          item = current_item
+          reject(item ? item.span : eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} path segment")
+        end
+        consume_item
+        segments << arena.append(SyntaxNodeKind::PathSegment, segment.span, name: segment.value)
+
+        next_item = @items[@cursor]?
+        separator = next_item.as?(LexToken?)
+        break unless separator && separator.kind.double_colon?
+        consume_item
+        prepare_path_segment_after_separator
+      end
+
+      last_span = arena.span_for(segments.last)
+      arena.append(
+        SyntaxNodeKind::Path,
+        source_span(path_start, last_span.end_byte),
+        children: segments,
+        path_is_absolute: absolute
+      )
+    end
+
+    private def parse_type_parameter_list : NodeRef
+      opening = current_token || reject(eof_span, ParseIssueCode::UnexpectedToken, "expected '(' before type parameters")
+      consume_item
+      parameters = [] of NodeRef
+      names = [] of String
+      skip_type_parameter_trivia
+      if current_token.try(&.kind.right_paren?)
+        reject(current_token.not_nil!.span, ParseIssueCode::UnexpectedToken, "expected a type parameter")
+      end
+
+      loop do
+        token = current_token
+        unless token
+          reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a type parameter or ')'")
+        end
+        if token.kind.star?
+          unsupported(token.span, "splat type parameters are outside the parser slice")
+        end
+        unless token.kind.constant?
+          reject(token.span, ParseIssueCode::UnexpectedToken, "type parameters must be constant identifiers")
+        end
+        if names.includes?(token.value)
+          reject(token.span, ParseIssueCode::UnexpectedToken, "duplicate type parameter #{token.value}")
+        end
+        consume_item
+        names << token.value
+        parameters << arena.append(SyntaxNodeKind::TypeParameter, token.span, name: token.value)
+        skip_type_parameter_trivia
+        case following = current_item
+        when LexToken
+          if following.kind.comma?
+            consume_item
+            skip_type_parameter_trivia
+            if current_token.try(&.kind.right_paren?)
+              consume_item
+              break
+            end
+          elsif following.kind.right_paren?
+            consume_item
+            break
+          else
+            reject(following.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after type parameter")
+          end
+        when nil
+          reject(eof_span, ParseIssueCode::UnexpectedToken, "expected ')' after type parameters")
+        else
+          reject(following.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after type parameter")
+        end
+      end
+
+      closing = @items[@cursor - 1].as(LexToken)
+      arena.append(
+        SyntaxNodeKind::TypeParameterList,
+        source_span(opening.span.start_byte, closing.span.end_byte),
+        children: parameters
+      )
+    end
+
+    private def skip_type_parameter_trivia : Nil
+      while item = @items[@cursor]?
+        case item
+        when LexTrivia
+          if item.kind.horizontal_space?
+            @cursor += 1
+          elsif item.kind.comment? || item.kind.newline?
+            unsupported(item.span, "commented or multiline type-parameter lists are outside the parser slice")
+          else
+            break
+          end
+        else
+          break
+        end
+      end
+    end
+
+    private def parse_nominal_body(separated : Bool) : Tuple(NodeRef, LexToken)
+      declarations = [] of NodeRef
+      loop do
+        item = current_item
+        unless item
+          reject(eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close nominal declaration")
+        end
+        if token = item.as?(LexToken)
+          if token.kind.keyword? && token.value == "end"
+            consume_item
+            span = if first = declarations.first?
+                     source_span(arena.span_for(first).start_byte, arena.span_for(declarations.last).end_byte)
+                   else
+                     source_span(token.span.start_byte, token.span.start_byte)
+                   end
+            return {arena.append(SyntaxNodeKind::NominalBody, span, children: declarations), token}
+          end
+          if token.kind.keyword? && token.value == "require"
+            reject(token.span, ParseIssueCode::UnexpectedToken, "require is not allowed in a nominal declaration body")
+          end
+          unless separated
+            unsupported(token.span, "nominal body declarations require a statement separator")
+          end
+          if token.kind.keyword? && token.value.in?("module", "class", "struct", "enum")
+            declarations << parse_nominal_declaration(token)
+          elsif token.kind.keyword? && token.value == "abstract"
+            declarations << parse_abstract_class(token, false, in_nominal_body: true)
+          elsif token.kind.keyword? && token.value.in?("private", "protected")
+            declarations << parse_visibility_modifier(token, false, in_nominal_body: true)
+          else
+            unsupported(token.span, "nominal body member syntax is outside the parser slice")
+          end
+        else
+          unsupported(item.span, "nominal body member syntax is outside the parser slice")
+        end
+        separated = consume_declaration_separators
+      end
+    end
+
+    private def parse_enum_body(separated : Bool) : Tuple(NodeRef, LexToken)
+      members = [] of NodeRef
+      loop do
+        item = current_item
+        unless item
+          reject(eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close enum declaration")
+        end
+        if token = item.as?(LexToken)
+          if token.kind.keyword? && token.value == "end"
+            consume_item
+            span = if first = members.first?
+                     source_span(arena.span_for(first).start_byte, arena.span_for(members.last).end_byte)
+                   else
+                     source_span(token.span.start_byte, token.span.start_byte)
+                   end
+            return {arena.append(SyntaxNodeKind::EnumBody, span, children: members), token}
+          end
+          if token.kind.keyword? && token.value == "require"
+            reject(token.span, ParseIssueCode::UnexpectedToken, "require is not allowed in an enum body")
+          end
+          unless separated
+            unsupported(token.span, "enum members require a statement separator")
+          end
+          unless token.kind.constant?
+            unsupported(token.span, "enum member syntax is outside the parser slice")
+          end
+          consume_item
+          members << arena.append(SyntaxNodeKind::EnumMember, token.span, name: token.value)
+          next_item = current_item
+          if next_item.is_a?(LexToken) && next_item.kind.assign?
+            unsupported(next_item.span, "assigned enum members are outside the parser slice")
+          end
+        else
+          unsupported(item.span, "enum member syntax is outside the parser slice")
+        end
+        separated = consume_declaration_separators
+      end
+    end
+
+    private def consume_declaration_separators : Bool
+      separated = false
+      loop do
+        skip_horizontal_and_comments
+        case item = current_item
+        when LexTrivia
+          if item.kind.newline?
+            consume_item
+            separated = true
+          else
+            break
+          end
+        when LexToken
+          if item.kind.semicolon?
+            consume_item
+            separated = true
+          else
+            break
+          end
+        else
+          break
+        end
+      end
+      separated
+    end
+
+    private def prepare_path_segment_after_separator : Nil
+      position = @cursor
+      first_deferred_trivia : LexTrivia? = nil
+      while item = @items[position]?
+        trivia = item.as?(LexTrivia)
+        break unless trivia
+
+        if trivia.kind.horizontal_space?
+          position += 1
+        else
+          first_deferred_trivia ||= trivia
+          position += 1
+        end
+      end
+
+      following = @items[position]?
+      following_token = following.as?(LexToken?)
+      unless following_token && following_token.kind.constant?
+        reject(following ? following.span : eof_span, ParseIssueCode::UnexpectedToken, "expected a path segment after '::'")
+      end
+
+      if deferred_trivia = first_deferred_trivia
+        unsupported(deferred_trivia.span, "newline or comment trivia after '::' is outside the parser slice")
+      end
+
+      @cursor = position
     end
 
     private def assignment_ahead?(target : LexToken) : Bool
@@ -819,6 +1249,7 @@ module AdamasV2
       outer_bindings = @bindings
       @bindings = {} of String => ParseBindingState
       parameter_names.each { |parameter| @bindings[parameter] = ParseBindingState::Bound }
+      @function_depth += 1
       begin
         consume_function_body_separator
         body_statements = parse_control_body(["end"] of String)
@@ -840,6 +1271,7 @@ module AdamasV2
           name_span: name.span
         )
       ensure
+        @function_depth -= 1
         @bindings = outer_bindings
       end
     end
@@ -856,6 +1288,11 @@ module AdamasV2
         unsupported(token.span, "#{context} type syntax is outside the parser slice")
       end
       consume_item
+      if following = current_item.as?(LexToken)
+        if following.kind.double_colon? || following.kind.left_paren?
+          unsupported(following.span, "qualified and generic #{context} types are outside the parser slice")
+        end
+      end
       arena.append(SyntaxNodeKind::TypeName, token.span, value: token.value)
     end
 

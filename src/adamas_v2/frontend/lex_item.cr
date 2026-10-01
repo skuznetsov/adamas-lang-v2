@@ -27,6 +27,7 @@ module AdamasV2
     RightParen
     Semicolon
     Colon
+    DoubleColon
     Comma
     StringLiteral
   end

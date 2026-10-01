@@ -29,10 +29,29 @@ private def emit_type_name(json : JSON::Builder, tree : AdamasV2::SyntaxTree, re
   end
 end
 
+private def emit_nominal_children(json : JSON::Builder, tree : AdamasV2::SyntaxTree, refs : Array(AdamasV2::NodeRef), profile : String) : Nil
+  json.array do
+    refs.each { |child| emit_node(json, tree, child, profile) }
+  end
+end
+
+private def validate_nominal_end_span!(tree : AdamasV2::SyntaxTree, node : AdamasV2::SyntaxNode) : Nil
+  span = node.end_span || raise "candidate nominal declaration omitted its owned end span"
+  unless span.end_byte - span.start_byte == 3 &&
+         tree.revision.byte_at(span.start_byte) == 'e'.ord.to_u8 &&
+         tree.revision.byte_at(span.start_byte + 1) == 'n'.ord.to_u8 &&
+         tree.revision.byte_at(span.start_byte + 2) == 'd'.ord.to_u8 &&
+         span.end_byte == node.span.end_byte
+    raise "candidate nominal declaration end span does not own its exact closing end token"
+  end
+end
+
 private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef, profile : String = "core") : Nil
   function_profile = profile == "functions"
   source_unit_profile = profile == "source-unit"
-  call_form_profile = function_profile || source_unit_profile
+  nominal_profile = profile == "nominal-declarations"
+  string_require_profile = source_unit_profile || nominal_profile
+  call_form_profile = function_profile || source_unit_profile || nominal_profile
   node = tree.resolve(ref)
   json.object do
     case node.kind
@@ -51,11 +70,11 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
         json.array { node.children.each { |child| emit_node(json, tree, child, profile) } }
       end
     when .string_literal?
-      raise "candidate StringLiteral is outside the source-unit profile" unless source_unit_profile
+      raise "candidate StringLiteral is outside the source-unit/nominal profile" unless string_require_profile
       json.field "kind", "StringLiteral"
       json.field "value", node.value.not_nil!
     when .require?
-      raise "candidate Require is outside the source-unit profile" unless source_unit_profile
+      raise "candidate Require is outside the source-unit/nominal profile" unless string_require_profile
       json.field "kind", "Require"
       json.field "value", node.value.not_nil!
     when .number_literal?
@@ -133,7 +152,7 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
         emit_node(json, tree, children[1], profile)
       end
     when .function_def?
-      raise "candidate FunctionDef is outside the functions profile" unless function_profile
+      raise "candidate FunctionDef is outside the functions/nominal profile" unless function_profile || nominal_profile
       signature = tree.resolve(node.children[0])
       signature_children = signature.children
       result_type = signature_children.last
@@ -163,6 +182,179 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
       json.field "return_type" do
         emit_type_name(json, tree, result_type)
       end
+    when .path?
+      raise "candidate Path is outside the nominal-declarations profile" unless nominal_profile
+      json.field "kind", "Path"
+      json.field "absolute", node.path_is_absolute
+      json.field "segments" do
+        json.array do
+          node.children.each do |segment_ref|
+            segment = tree.resolve(segment_ref)
+            raise "candidate Path contains a non-PathSegment child" unless segment.kind.path_segment?
+            json.object do
+              json.field "kind", "PathSegment"
+              json.field "name", segment.name.not_nil!
+            end
+          end
+        end
+      end
+    when .path_segment?
+      raise "candidate PathSegment is outside the nominal-declarations profile" unless nominal_profile
+      json.field "kind", "PathSegment"
+      json.field "name", node.name.not_nil!
+    when .type_parameter_list?
+      raise "candidate TypeParameterList is outside the nominal-declarations profile" unless nominal_profile
+      json.field "kind", "TypeParameterList"
+      json.field "parameters" do
+        json.array do
+          node.children.each do |parameter_ref|
+            parameter = tree.resolve(parameter_ref)
+            raise "candidate TypeParameterList contains a non-TypeParameter child" unless parameter.kind.type_parameter?
+            json.string(parameter.name.not_nil!)
+          end
+        end
+      end
+    when .type_parameter?
+      raise "candidate TypeParameter is outside the nominal-declarations profile" unless nominal_profile
+      json.field "kind", "TypeParameter"
+      json.field "name", node.name.not_nil!
+    when .nominal_body?
+      raise "candidate NominalBody is outside the nominal-declarations profile" unless nominal_profile
+      json.field "kind", "NominalBody"
+      json.field "declarations" do
+        emit_nominal_children(json, tree, node.children, profile)
+      end
+    when .enum_body?
+      raise "candidate EnumBody is outside the nominal-declarations profile" unless nominal_profile
+      json.field "kind", "EnumBody"
+      json.field "members" do
+        json.array do
+          node.children.each do |member_ref|
+            member = tree.resolve(member_ref)
+            raise "candidate EnumBody contains a non-EnumMember child" unless member.kind.enum_member?
+            json.string(member.name.not_nil!)
+          end
+        end
+      end
+    when .enum_member?
+      raise "candidate EnumMember is outside the nominal-declarations profile" unless nominal_profile
+      json.field "kind", "EnumMember"
+      json.field "name", node.name.not_nil!
+    when .module_def?
+      raise "candidate ModuleDef is outside the nominal-declarations profile" unless nominal_profile
+      children = node.children
+      raise "candidate ModuleDef has an invalid child layout" unless children.size.in?(2..3)
+      name_path = tree.resolve(children[0])
+      raise "candidate ModuleDef name is not a Path" unless name_path.kind.path?
+      cursor = 1
+      type_parameters = nil
+      if cursor < children.size && tree.resolve(children[cursor]).kind.type_parameter_list?
+        type_parameters = children[cursor]
+        cursor += 1
+      end
+      raise "candidate ModuleDef child layout has an unexpected role" unless cursor == children.size - 1
+      body = tree.resolve(children.last)
+      raise "candidate ModuleDef body is not a NominalBody" unless body.kind.nominal_body?
+      validate_nominal_end_span!(tree, node)
+      json.field "kind", "ModuleDef"
+      json.field "name" do
+        emit_node(json, tree, children[0], profile)
+      end
+      json.field "type_parameters" do
+        if parameters = type_parameters
+          emit_node(json, tree, parameters, profile)
+        else
+          json.null
+        end
+      end
+      json.field "body" do
+        emit_node(json, tree, children.last, profile)
+      end
+    when .class_def?
+      raise "candidate ClassDef is outside the nominal-declarations profile" unless nominal_profile
+      children = node.children
+      raise "candidate ClassDef has an invalid child layout" unless children.size.in?(2..4)
+      name_path = tree.resolve(children[0])
+      raise "candidate ClassDef name is not a Path" unless name_path.kind.path?
+      cursor = 1
+      type_parameters = nil
+      superclass = nil
+      if cursor < children.size && tree.resolve(children[cursor]).kind.type_parameter_list?
+        type_parameters = children[cursor]
+        cursor += 1
+      end
+      if cursor < children.size && tree.resolve(children[cursor]).kind.path?
+        superclass = children[cursor]
+        cursor += 1
+      end
+      raise "candidate ClassDef child layout has an unexpected role" unless cursor == children.size - 1
+      body = tree.resolve(children.last)
+      raise "candidate ClassDef body is not a NominalBody" unless body.kind.nominal_body?
+      validate_nominal_end_span!(tree, node)
+      json.field "kind", "ClassDef"
+      json.field "name" do
+        emit_node(json, tree, children[0], profile)
+      end
+      json.field "type_parameters" do
+        if parameters = type_parameters
+          emit_node(json, tree, parameters, profile)
+        else
+          json.null
+        end
+      end
+      json.field "superclass" do
+        if parent = superclass
+          emit_node(json, tree, parent, profile)
+        else
+          json.null
+        end
+      end
+      json.field "is_struct", node.is_struct
+      json.field "is_abstract", node.is_abstract
+      json.field "body" do
+        emit_node(json, tree, children.last, profile)
+      end
+    when .enum_def?
+      raise "candidate EnumDef is outside the nominal-declarations profile" unless nominal_profile
+      children = node.children
+      raise "candidate EnumDef has an invalid child layout" unless children.size.in?(2..3)
+      name_path = tree.resolve(children[0])
+      raise "candidate EnumDef name is not a Path" unless name_path.kind.path?
+      cursor = 1
+      base = nil
+      if cursor < children.size && tree.resolve(children[cursor]).kind.path?
+        base = children[cursor]
+        cursor += 1
+      end
+      raise "candidate EnumDef child layout has an unexpected role" unless cursor == children.size - 1
+      body = tree.resolve(children.last)
+      raise "candidate EnumDef body is not an EnumBody" unless body.kind.enum_body?
+      validate_nominal_end_span!(tree, node)
+      json.field "kind", "EnumDef"
+      json.field "name" do
+        emit_node(json, tree, children[0], profile)
+      end
+      json.field "base" do
+        if base_path = base
+          emit_node(json, tree, base_path, profile)
+        else
+          json.null
+        end
+      end
+      json.field "body" do
+        emit_node(json, tree, children.last, profile)
+      end
+    when .visibility_modifier?
+      raise "candidate VisibilityModifier is outside the nominal-declarations profile" unless nominal_profile
+      children = node.children
+      raise "candidate VisibilityModifier must wrap exactly one child" unless children.size == 1
+      visibility = node.visibility.not_nil!.to_s
+      raise "candidate VisibilityModifier has unsupported visibility #{visibility}" unless visibility.in?("Private", "Protected")
+      json.field "kind", "VisibilityModifier"
+      json.field "visibility", visibility
+      json.field "declaration" do
+        emit_node(json, tree, children.first, profile)
+      end
     else
       raise "candidate adapter encountered an unhandled syntax node kind: #{node.kind}"
     end
@@ -173,11 +365,11 @@ fixture_path = ARGV[0]? || "spec/frontend/fixtures/parser_slice.json"
 fixtures = JSON.parse(File.read(fixture_path))
 fixture_profile = fixtures["profile"]?.try(&.as_s)
 profile = ARGV[1]? || fixture_profile || "core"
-unless profile.in?("core", "functions", "source-unit")
+unless profile.in?("core", "functions", "source-unit", "nominal-declarations")
   raise ArgumentError.new("fixture profile does not match parser projection profile")
 end
 if profile_argument = ARGV[1]?
-  unless profile_argument.in?("core", "functions", "source-unit")
+  unless profile_argument.in?("core", "functions", "source-unit", "nominal-declarations")
     raise ArgumentError.new("fixture profile does not match parser projection profile")
   end
   raise ArgumentError.new("fixture profile does not match parser projection profile") if profile_argument != "core" && fixture_profile != profile_argument

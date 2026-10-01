@@ -1,0 +1,45 @@
+require "spec"
+require "file_utils"
+require "../../src/adamas_v2"
+
+private NOMINAL_GUARD_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private NOMINAL_GUARD_TARGET   = "aarch64-apple-darwin25.6.0"
+
+private def nominal_guard_revision(source : String, label : String) : AdamasV2::SourceRevision
+  AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("nominal-declaration-guard", "mem://nominal-declaration-guard/#{label}", "root"),
+    source.to_slice
+  )
+end
+
+private def nominal_guard_output(label : String) : String
+  "/private/tmp/adamas-v2-nominal-guard-#{Process.pid}-#{label}"
+end
+
+private def assert_nominal_guard(source : String, label : String) : Nil
+  output = nominal_guard_output(label)
+  FileUtils.rm_rf(output)
+  revision = nominal_guard_revision(source, label)
+  AdamasV2::Parser.new(revision).parse.status.should eq(AdamasV2::ParseStatus::Complete)
+
+  result = AdamasV2::NativeSliceCompiler.new(NOMINAL_GUARD_MANIFEST).compile(
+    revision, output, NOMINAL_GUARD_TARGET, "debug", true
+  )
+  result.success?.should be_false
+  result.executable_path.should be_nil
+  result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  File.exists?(output).should be_false
+  Dir.glob("/private/tmp/.#{File.basename(output)}.adamas-native-#{Process.pid}-*").should be_empty
+ensure
+  FileUtils.rm_rf(output) if output
+end
+
+describe AdamasV2::NativeSliceCompiler do
+  it "fails closed on a standalone nominal declaration without publishing artifacts" do
+    assert_nominal_guard("module A\nend\n", "standalone-module")
+  end
+
+  it "does not silently skip a nominal declaration before a scalar expression" do
+    assert_nominal_guard("module A\nend\n7", "module-before-scalar")
+  end
+end

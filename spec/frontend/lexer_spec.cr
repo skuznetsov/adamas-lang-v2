@@ -21,6 +21,27 @@ private def fixture_range(range : JSON::Any) : Tuple(Int64, Int64)
 end
 
 describe AdamasV2::Lexer do
+  it "classifies double-colon separators and retains whitespace spans" do
+    source = "Foo:: Bar"
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://qualified-path-tokens", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::Complete)
+    result.items.select(AdamasV2::LexToken).map do |token|
+      {token.kind.to_s, token.value, token.span.start_byte, token.span.end_byte}
+    end.should eq([
+      {"Constant", "Foo", 0_i64, 3_i64},
+      {"DoubleColon", "::", 3_i64, 5_i64},
+      {"Constant", "Bar", 6_i64, 9_i64},
+    ])
+    trivia = result.items.select(AdamasV2::LexTrivia).first
+    trivia.kind.should eq(AdamasV2::TriviaKind::HorizontalSpace)
+    trivia.span.start_byte.should eq(5_i64)
+    trivia.span.end_byte.should eq(6_i64)
+    result.reconstruct(revision).should eq(source.to_slice)
+  end
+
   it "keeps plain UTF-8 string bodies lossless with quote-inclusive byte spans" do
     {
       {"\"\"", ""},

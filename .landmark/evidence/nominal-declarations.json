@@ -1,0 +1,648 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "nominal-declaration-syntax-admission",
+  "title": "Bounded syntax-only nominal declaration profile",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Admit the enumerated syntax-only module, class, struct, enum, structured-path, plain generic-parameter, and private/protected wrapper forms.",
+    "scope": "The exact 28-row nominal-declarations profile under the canonical Crystal 1.21.1 source-built S0, the frozen candidate parser/projection/comparator inputs, and the recorded v2 repository checks. All 28 rows were pin-parsed; 12 normalized ASTs were compared; 11 pin-valid cases remained Unsupported; 5 pin-rejected cases remained Rejected. Nominal nodes preserve structure and source order but do not enter semantic resolution or native lowering.",
+    "not_claimed": [
+      "Complete Crystal grammar, general parser correctness, or parser acceptance of any prefix of the full compiler source file.",
+      "General name, type, or method resolution; require lookup/loading; semantic compilation; native lowering/code generation; full compiler or standard-library closure.",
+      "Any S1, S2, S3, self-compilation, or S0-to-S3 bootstrap result. Full Crystal 1.21.1 language and stdlib compatibility remains the goal.",
+      "General equality between pin diagnostic coordinates and candidate source-byte ranges; diagnostics are limited to the explicit profile checks."
+    ],
+    "source_state": "Root verified the v2 frozen input snapshot before publication edits. The 15 product sources, 21 specs/fixtures/oracle inputs, 5 candidate adapters/runners, build metadata, and 3 policy/toolchain manifests remain hash-identical. Two nominal design documents and six other docs changed only as the documented eight-file publication delta; no production, test, fixture, adapter, comparator, or toolchain input changed after verification. No clean-checkout or commit claim is made."
+  },
+  "lineage": {
+    "base_revision": "3f069dbe35c51b59eb2d658b0f2a91016fa6464c",
+    "tested_input_freeze": {
+      "path": "/private/tmp/adamas-v2-nominal-final-freeze/nominal-final-input-freeze-v2.json",
+      "sha256": "010b896272863c63533dcb14bd28e06146dec3fd44c5c66c2a0dea62a44a8efe",
+      "bytes": 28129,
+      "repo_input_count": 47,
+      "repo_input_digest_sha256": "c30c561b478e5156a22ef2fbffeab0b8aa84a0f5d4a90b038fb74ec08a2d180e",
+      "category_counts": {
+        "product_sources": 15,
+        "specs_fixtures_and_oracle_inputs": 21,
+        "candidate_adapters_and_runners": 5,
+        "build_metadata": 1,
+        "design_prerequisites": 2,
+        "repository_policy_and_toolchain_manifests": 3
+      },
+      "external_input_count": 19,
+      "external_input_digest_sha256": "864445b076b2e087fa62772e8e5732f0958e90893d1f787bcb9a6a8cbe1e2070",
+      "root_result_log_pair_count": 21,
+      "note": "The input freeze identifies tested inputs; it does not prove command semantics. Its two design-document hashes are their pre-publication hashes and are reconciled below."
+    },
+    "canonical_s0": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "binary_path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "binary_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+      "bounded_runner_path": "/private/tmp/adamas-v2-source-unit-root/run_check.py",
+      "bounded_runner_sha256": "e513cc1eb99ba2fb211d7ca47129691eb4de768c1cd8e686c845e352876f08c9"
+    },
+    "historical_packet_lineage_only": {
+      ".landmark/evidence/source-unit.json": {
+        "sha256": "72fe4dc6c554c2a6c30991e9c6f00d843c268af7e046fccf4257939d3ca74f01",
+        "purpose": "lineage_only_historical_packet_hash"
+      },
+      ".landmark/evidence/scalar-functions.json": {
+        "sha256": "94e3b5d27b6702a324cf919348102dcd894667768f5f12a8cb9a42370bb56f3f",
+        "purpose": "lineage_only_historical_packet_hash"
+      },
+      ".landmark/evidence/comparison-normalization.json": {
+        "sha256": "c93c8d342dae6cbabce66db23727bb079b01829d03245a16ea2303ad441e1d40",
+        "purpose": "lineage_only_historical_packet_hash"
+      },
+      ".landmark/evidence/source-foundation.json": {
+        "sha256": "94f162c3d105389b4288069568d02bfeb89ef3ddcfd084640a1f92a17f8af56a",
+        "purpose": "lineage_only_historical_packet_hash"
+      },
+      ".landmark/evidence/parser-slice.json": {
+        "sha256": "f0f9af92bd1ebf93cf42d2d64c2532912bf6c81c911fbdd79f7bb1af4b68bb5e",
+        "purpose": "lineage_only_historical_packet_hash"
+      },
+      ".landmark/evidence/oracle-slice.json": {
+        "sha256": "76cebc537d22fcbd4bf90c02100dfbe857fc1d63a73dee0e6a5c9494c4aa2412",
+        "purpose": "lineage_only_historical_packet_hash"
+      },
+      ".landmark/evidence/native-slice.json": {
+        "sha256": "3c1e499ee9449a2bb1fcddbfa25aaf93d9d429596b667047fbd6cae25712fc1a",
+        "purpose": "lineage_only_historical_packet_hash"
+      }
+    },
+    "publication_delta": {
+      "changed_document_count": 8,
+      "unchanged_frozen_nonpublication_input_count": 45,
+      "changed_documents": [
+        {
+          "path": "README.md",
+          "before_sha256": "c7ddb41654f2c9df468a7a13311c8259e735028a96c3726726176261f93b9d1d",
+          "after_sha256": "ef46a87d3c84a82364e0b0d2216d0053962d748d0d1d92bfd1948a1a36590859"
+        },
+        {
+          "path": "LANDMARKS.md",
+          "before_sha256": "b447357edc826e9bf482938a8ffd4b7e4c1a708bbb34ccee3473d4c4786ed3db",
+          "after_sha256": "8ab9619fce91112fed3a98c483c939d5c433dd59ade0df83607c46f8b96c79b9"
+        },
+        {
+          "path": "docs/FRONTIER_SDD.md",
+          "before_sha256": "cf7e376689854afa5a9b0139df67cb2353f0f094d01b3ab91b54e4a325149243",
+          "after_sha256": "3b466ed8ce28bfcd4340a7e79529537ddc69a64f2512d103fc6d6809395a3d67"
+        },
+        {
+          "path": "docs/PARSER_SDD.md",
+          "before_sha256": "ff8e0d095b8bf4610fca2d4d147b2b830d13517e72cf2af16c937f9ee60d5ea7",
+          "after_sha256": "d2bcc90eff196dd4a40493d1a5839c840dd62b70d057d010c8de339cbc81a49e"
+        },
+        {
+          "path": "docs/BOOTSTRAP_SDD.md",
+          "before_sha256": "4a71d60cec6f388cb0777887213456017bcb3eb87d5b70296357a20844a03456",
+          "after_sha256": "4132be6ebac0a845d28816a2a73079d49ea1382e03ed3374bf89938c0894ee18"
+        },
+        {
+          "path": "docs/FULL_SOURCE_FRONTEND_PLAN.md",
+          "before_sha256": "62118f52cbc16dd2faaccad6f6a4c52cc6363930c52d7ae1dddc1b4136ffe1e1",
+          "after_sha256": "b235321a1fcd5ce769d3000ee5606744f9b308efed014502ba9efcc91a1f14a6"
+        },
+        {
+          "path": "docs/NOMINAL_DECLARATIONS_SDD.md",
+          "before_sha256": "a4a9316a1abce310e477c5b5df0ea09cd88413dde6cab6167646872851a9e305",
+          "after_sha256": "713680d12c50efa58df5d154feb7e4efcb1a0b724a16be8392e40d491a35006c"
+        },
+        {
+          "path": "docs/NOMINAL_DECLARATIONS_PLAN.md",
+          "before_sha256": "d92f4e29fc6dc76fd3de489a5179be968525c290e48b47a846a9e0b4c90d984c",
+          "after_sha256": "92ba38d5a64a5ec7bd247f85e9516beb3dbd7eac3d19ea7e94ab943646e04445"
+        }
+      ],
+      "note": "Six docs are compared with the base revision; the nominal SDD and plan use their pre-publication hashes from the frozen v2 design-prerequisite inputs. The packet itself is the ninth changed path and is not self-hashed."
+    }
+  },
+  "boundaries": {
+    "allowed_paths": [
+      ".landmark/evidence/nominal-declarations.json",
+      "README.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/PARSER_SDD.md",
+      "docs/BOOTSTRAP_SDD.md",
+      "docs/FULL_SOURCE_FRONTEND_PLAN.md",
+      "docs/NOMINAL_DECLARATIONS_SDD.md",
+      "docs/NOMINAL_DECLARATIONS_PLAN.md"
+    ],
+    "changed_paths": [
+      ".landmark/evidence/nominal-declarations.json",
+      "README.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/PARSER_SDD.md",
+      "docs/BOOTSTRAP_SDD.md",
+      "docs/FULL_SOURCE_FRONTEND_PLAN.md",
+      "docs/NOMINAL_DECLARATIONS_SDD.md",
+      "docs/NOMINAL_DECLARATIONS_PLAN.md"
+    ],
+    "tested_nominal_inputs": {
+      "fixture": {
+        "path": "spec/frontend/fixtures/parser_nominal_declarations.json",
+        "sha256": "d9a56b9e2ee7ab7f035e053a3a0590422f5294e4da2e278553e9e563ad4ea4bb",
+        "rows": 28,
+        "partition": {
+          "oracle": 12,
+          "unsupported": 11,
+          "rejected": 5
+        }
+      },
+      "candidate_projection": {
+        "path": "tools/candidate/parser_slice_projection.cr",
+        "sha256": "b252dd8ce38f8db91a9f51b3338a422deab89f37b1fbc0649149b892597a1db2"
+      },
+      "production_comparator": {
+        "path": "tools/candidate/compare_parser_slice.py",
+        "sha256": "45f08b87774a0fe23d057a94d95c4569bbd6e6db53190d129c6e34b457b4d0b9",
+        "mutant_runs_used_unchanged_comparator": true
+      },
+      "frontend_spec": {
+        "path": "spec/frontend/nominal_declarations_spec.cr",
+        "sha256": "3e6ce36883843692ebd2a3a7f3fcad839c5ca278f4a92eb70896d618244af981"
+      },
+      "native_guard_spec": {
+        "path": "spec/native/nominal_declaration_guard_spec.cr",
+        "sha256": "792665161db366d5ac2fa31285ee3a72ecbfb5872c8b26a5a227d322ce87b1c8"
+      }
+    },
+    "ownership_note": "This publication changes only the eight named documentation files and this packet. The root-verified product/spec/fixture/adapter/comparator/native-guard snapshot remains unchanged. Historical packets remain untouched and are references for lineage only."
+  },
+  "documentation_hashes_sha256": {
+    "README.md": "ef46a87d3c84a82364e0b0d2216d0053962d748d0d1d92bfd1948a1a36590859",
+    "LANDMARKS.md": "8ab9619fce91112fed3a98c483c939d5c433dd59ade0df83607c46f8b96c79b9",
+    "docs/FRONTIER_SDD.md": "3b466ed8ce28bfcd4340a7e79529537ddc69a64f2512d103fc6d6809395a3d67",
+    "docs/PARSER_SDD.md": "d2bcc90eff196dd4a40493d1a5839c840dd62b70d057d010c8de339cbc81a49e",
+    "docs/BOOTSTRAP_SDD.md": "4132be6ebac0a845d28816a2a73079d49ea1382e03ed3374bf89938c0894ee18",
+    "docs/FULL_SOURCE_FRONTEND_PLAN.md": "b235321a1fcd5ce769d3000ee5606744f9b308efed014502ba9efcc91a1f14a6",
+    "docs/NOMINAL_DECLARATIONS_SDD.md": "713680d12c50efa58df5d154feb7e4efcb1a0b724a16be8392e40d491a35006c",
+    "docs/NOMINAL_DECLARATIONS_PLAN.md": "92ba38d5a64a5ec7bd247f85e9516beb3dbd7eac3d19ea7e94ab943646e04445"
+  },
+  "implementation_hashes_sha256": {
+    "product_sources": {
+      "src/adamas_v2.cr": "96aa54a3d63d5156980666db8ff681e496358e1efcb600db0548179e12bbaa0e",
+      "src/adamas_v2/frontend/lex_item.cr": "3f1460f1d206131bdf44042309c91bb3cf440f2cb88b9f2002c36c54e86a65e1",
+      "src/adamas_v2/frontend/lexer.cr": "4a0730c9be83dafdc43a3a1772928d8bbb278b94b14a05f1617f4d4b882489c8",
+      "src/adamas_v2/frontend/node_ref.cr": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
+      "src/adamas_v2/frontend/parser.cr": "5f231565bc124adf38bf979e74352c3f3172e7fd74efd49aa57cce1398d121bd",
+      "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
+      "src/adamas_v2/frontend/source_revision.cr": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+      "src/adamas_v2/frontend/source_span.cr": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
+      "src/adamas_v2/frontend/syntax_node.cr": "bb5124fea9f6ceb4809ac33978026758b23e25426c97421e1e9f768bd3f6e480",
+      "src/adamas_v2/native/llvm_scalar_backend.cr": "2d492dcbd2a7b720176c52a2cbf2e20285e921716e3db8f7566ebde0fbe0a803",
+      "src/adamas_v2/native/native_slice.cr": "f354cbfcab383af2c5c3c554f9167ba3c294da6d0dc65539a56d14d80d595269",
+      "src/adamas_v2/native/scalar_function_lowering.cr": "43bb1a3919ea2d07f0a8b7df7de09f20c32cdb20f61a5247b394dca49e1f5fc1",
+      "src/adamas_v2/native/scalar_ir.cr": "9465cd0bc522e56039d8e5fb062f79f017c6c6327141b6f69e9818cf0bcd7e95",
+      "src/adamas_v2/native/scalar_lowering.cr": "9388317c19e233779ec1a7aa365777321655abb1312ff1529f5377f3f3a37e36",
+      "src/adamas_v2/native/scalar_program.cr": "e04451495ca9036a7df1b7c79ee7dd6403b6f4d79eb1c798b76e6239b4bf2cfb"
+    },
+    "specs_fixtures_and_oracle_inputs": {
+      "spec/adamas_v2_spec.cr": "05f41ea8a18b51fecfc77a5f62a0f26b1d20a2e85a0115b46cdac00a93708c64",
+      "spec/frontend/fixtures/lexer_slice.json": "f0cbd3071428aceedb72eb43adbb813053dd2723548965a2074a57690a15bca0",
+      "spec/frontend/fixtures/parser_functions.json": "f8d91dc3e15b7381f5acfa46809c6d67e4ad3f38068e3127f9ee35ae44321926",
+      "spec/frontend/fixtures/parser_nominal_declarations.json": "d9a56b9e2ee7ab7f035e053a3a0590422f5294e4da2e278553e9e563ad4ea4bb",
+      "spec/frontend/fixtures/parser_slice.json": "eb1c9288ea9c8161b086e9aff84b92307205eb37355a366aa340ee2fd68a9124",
+      "spec/frontend/fixtures/parser_source_unit.json": "0c7d97dc041ac933d584620314231e5203cf20a780907740f9fe454dade98c77",
+      "spec/frontend/lexer_spec.cr": "dd93957ff1eb9d976359fcaf87682c5e90f1830e0d514601edd9cb77fbcaa121",
+      "spec/frontend/nominal_declarations_spec.cr": "3e6ce36883843692ebd2a3a7f3fcad839c5ca278f4a92eb70896d618244af981",
+      "spec/frontend/parser_slice_spec.cr": "67bd7d97f73eb3bdbe2193ae07b2d27f76165933569a6292cc1ec0f44f5772d7",
+      "spec/native/fixtures/function_slice.json": "ccf271f5b96cb06bd492b90a988d93c6cc75657ea2f8997294a0e6b9fec88de5",
+      "spec/native/fixtures/native_slice.json": "70daab7481f1fe1229c315d75c93ba16eb9c06f82c4920d39b1cd078f8c81a99",
+      "spec/native/function_slice_spec.cr": "c5ddead395138849382538e8edbc061c354216ca0c7da4bd12bf0307b0ebd1b0",
+      "spec/native/native_slice_spec.cr": "6e9c6ced51b2ea48be8565a40dcc73e19eac547aeefc0b1776f8c569e737773b",
+      "spec/native/nominal_declaration_guard_spec.cr": "792665161db366d5ac2fa31285ee3a72ecbfb5872c8b26a5a227d322ce87b1c8",
+      "spec/native/source_unit_guard_spec.cr": "334afcebda7523551edbfaf9c277fa597e84284691063531a3a56d19a127e239",
+      "spec/oracle/check_oracle.py": "2231a2b3ebd82b6d38fb1dde257c2d8047b406a3625db93b31f57b05fcc4cde3",
+      "spec/oracle/expected/lexer.jsonl": "7083538eaa6f65fdb1891a866d3970e684f117880beb8ebeedd4cbf6b9bba8ce",
+      "spec/oracle/expected/parser.jsonl": "0ecda124310b04aeb03497c5941e1f9f4191fa332190d4d1355da5ccd6c535f5",
+      "spec/oracle/fixtures/lexer.jsonl": "5b7a3f536bfe8b1f32889f3201589b8d4dcce78a155e14772d34036002e14646",
+      "spec/oracle/fixtures/parser.jsonl": "7a19d69d994134a148034083ef68e6c98345fcd7731e885cbe4fbd51ae312b9c",
+      "spec/spec_helper.cr": "5ff38cdb3158b448b950e10585155660ec30c7bc65904f5070adf15e64f21f23"
+    },
+    "candidate_adapters_and_runners": {
+      "tools/candidate/compare_native_slice.py": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+      "tools/candidate/compare_parser_slice.py": "45f08b87774a0fe23d057a94d95c4569bbd6e6db53190d129c6e34b457b4d0b9",
+      "tools/candidate/lexer_slice_projection.cr": "359389e9858836d0a24f1aaaafb041f472e3826fd5ac282032a6ee1c00bdb9db",
+      "tools/candidate/native_slice_cli.cr": "a5ddaf637a6f648d6824c9164e1b8542b315781a0cbf6e695edef888dc617001",
+      "tools/candidate/parser_slice_projection.cr": "b252dd8ce38f8db91a9f51b3338a422deab89f37b1fbc0649149b892597a1db2"
+    }
+  },
+  "prerequisite_hashes_sha256": {
+    "build_metadata": {
+      "shard.yml": "daa340ae7201da4a97c275605cd014c8a2ae3056b41fba4074b2366c06619059"
+    },
+    "repository_policy_and_toolchain_manifests": {
+      ".gitignore": "5f748d82b513d47c0a20bdd8bd8e714bfa3d976586d6e2dbee852bc430bd4dd6",
+      "tools/oracle/oracle-manifest.json": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+      "tools/native/toolchain-manifest.json": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a"
+    },
+    "external_inputs_in_tested_input_freeze": {
+      "freeze_path": "/private/tmp/adamas-v2-nominal-final-freeze/nominal-final-input-freeze-v2.json",
+      "freeze_sha256": "010b896272863c63533dcb14bd28e06146dec3fd44c5c66c2a0dea62a44a8efe",
+      "count": 19,
+      "digest_sha256": "864445b076b2e087fa62772e8e5732f0958e90893d1f787bcb9a6a8cbe1e2070",
+      "note": "The referenced freeze carries the full external-input path/hash/byte map."
+    }
+  },
+  "verification": {
+    "observed_at": "2026-09-30",
+    "summary": "Root-replayed nominal differential, repository suite, prior parser regressions, supplemental boundaries, path/function guard RED\u2192GREEN checks, format check, two semantic mutation falsifiers, and independent full-file diagnostic are indexed below. The v1 full-file harness setup error is explicitly excluded as semantic evidence.",
+    "diagnostic_limit": "The differential checks fixture status classes and profile-owned candidate ranges where specified; it does not claim universal pin/candidate diagnostic-coordinate equivalence. The full-source result is diagnostic only and does not infer prefix acceptance.",
+    "native_guard": {
+      "spec_path": "spec/native/nominal_declaration_guard_spec.cr",
+      "spec_sha256": "792665161db366d5ac2fa31285ee3a72ecbfb5872c8b26a5a227d322ce87b1c8",
+      "observed_cases": 2,
+      "observed": "Each real module input parses Complete; NativeSliceCompiler returns UnsupportedSyntax with no executable path and no output/staging artifact.",
+      "not_observed": [
+        "stdout capture",
+        "execution of generated code",
+        "native nominal lowering"
+      ],
+      "repository_suite_result_id": "full_v2_repository_spec_suite"
+    },
+    "root_result_log_pairs": [
+      {
+        "id": "nominal_final_differential",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-final-differential-result.json",
+          "sha256": "461ed8d6d4cae291de05713853ec35d03897a6f1cec59647e356ace890e28ac7",
+          "bytes": 838
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-final-differential.log",
+          "sha256": "748a6659012191aab9847c331d50f1b800d6bc1cafbe0e03b10e68a01b709ccf",
+          "bytes": 99
+        },
+        "purpose": "Canonical S0 parser differential: 28 rows, 28 pinned parse checks, 12 normalized AST comparisons; fixture partition is 12 oracle, 11 unsupported, 5 rejected."
+      },
+      {
+        "id": "full_v2_repository_spec_suite",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-final-full-specs-result.json",
+          "sha256": "859797c694f5514697e57c2f4bf78aac1ea3e590abd40e45c8b8aeb30ff0dd3e",
+          "bytes": 577
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-final-full-specs.log",
+          "sha256": "ba09e41219d0e141a753c0d70d8e9383e448fd71d402b8778f9bdc4adadf9586",
+          "bytes": 387
+        },
+        "purpose": "Complete v2 repository spec suite under canonical Crystal 1.21.1 S0: 129 examples, 0 failures, 0 errors, 0 pending."
+      },
+      {
+        "id": "final_crystal_format_check",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-final-format-result.json",
+          "sha256": "96f0c99a8787e2b4955d6f1cc285f51f69dcf0ef2778b23ec218435fe868034c",
+          "bytes": 997
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-final-format.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "bytes": 0
+        },
+        "purpose": "Exact-path Crystal formatter check for the nine production/spec/projection files in scope; exit 0 with empty output."
+      },
+      {
+        "id": "core_regression",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-regression-core-result.json",
+          "sha256": "c6ecbab5cc9345635365d3403259781dfad2034ab8e6e606c407c4fc4005ad39",
+          "bytes": 776
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-regression-core.log",
+          "sha256": "00b3aaefa63100b20d73d667fcd99f194b41b633f63081851fbb657ea674d71a",
+          "bytes": 87
+        },
+        "purpose": "Core parser regression: 158 rows, 158 pinned checks, 117 AST comparisons."
+      },
+      {
+        "id": "functions_regression",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-regression-functions-result.json",
+          "sha256": "93d5eeecdf286b36544f89ab7b418e16c0f7849eac747bef472d68628072629b",
+          "bytes": 819
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-regression-functions.log",
+          "sha256": "87ccf37efca1748389e6ea07a91e28223158471061f633399b558b95ad081da6",
+          "bytes": 84
+        },
+        "purpose": "Typed-function parser regression: 17 rows, 17 pinned checks, 13 AST comparisons."
+      },
+      {
+        "id": "source_unit_regression",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-regression-source-unit-result.json",
+          "sha256": "51a6f6b6249880d90fb051db39a73af8a5b56b3a8b2d5cc73bd18acf3af02498",
+          "bytes": 825
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-regression-source-unit.log",
+          "sha256": "b573aea9dfe6e186f79b2d6ffce0fa1fcb11a0006e748e78c151eab7770b6835",
+          "bytes": 90
+        },
+        "purpose": "Prior source-unit syntax regression: 24 rows, 24 pinned checks, 12 AST comparisons."
+      },
+      {
+        "id": "path_trivia_red",
+        "actual_exit_code": 1,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-path-trivia-red-result.json",
+          "sha256": "7ab56ae042a5b6f9ce75bfb28142d38150f6a13fbf890ebbc4611d8f4b0978f4",
+          "bytes": 840
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-path-trivia-red.log",
+          "sha256": "bc2c17f909797be82ebc406c3c481934dd10001b0f586efe257837dcfc6545b2",
+          "bytes": 585
+        },
+        "purpose": "Historical pre-guard RED: actual comparator exposed 7 path-trivia/status/range differences."
+      },
+      {
+        "id": "path_trivia_green",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-path-trivia-green-result.json",
+          "sha256": "cc50cedee754c0b66f36a7fdac6a62289454e2225766af3efae0ca7dc2ff1814",
+          "bytes": 842
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-path-trivia-green.log",
+          "sha256": "c8c50c28760fb2c083443ac9d3e3a4d835d19faf880a309ee6072c4dc42718f6",
+          "bytes": 81
+        },
+        "purpose": "Current path-trivia guard: 7 rows and 7 pinned checks passed."
+      },
+      {
+        "id": "module_behavioral_red",
+        "actual_exit_code": 1,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-module-behavioral-red-result.json",
+          "sha256": "6ebdfdc89f2c8fa88037078ade53bc481be1493ac76f2b37ddce3f16dd488fa8",
+          "bytes": 789
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-module-behavioral-red.log",
+          "sha256": "4b11cabde18ce1afd10085c0f2cd542e6d0015aa55ca06d4d40f2e0da8892bba",
+          "bytes": 340
+        },
+        "purpose": "Historical pre-increment module-only assertion observed Unsupported at [0,6) where Complete/ModuleDef was expected."
+      },
+      {
+        "id": "module_behavioral_green",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-module-green-result.json",
+          "sha256": "adff275008d54730873388b0a3fa70e05e7144768ceb2471f1fe68e81bc6b5fe",
+          "bytes": 740
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-module-green.log",
+          "sha256": "6475ef853109ab350c23022de8ab33fc334b6c77293ed1647c29e660cfec931f",
+          "bytes": 208
+        },
+        "purpose": "Post-increment module-only assertion passed Complete/non-nil tree/ModuleDef-root checks and printed the literal UNEXPECTED_MODULE_GREEN; it did not print an AST."
+      },
+      {
+        "id": "function_type_guard_red",
+        "actual_exit_code": 1,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-function-type-guard-red-result.json",
+          "sha256": "b2a43d0774eec8be62fea279f026b565ff804cfd946543281b1166d88acd04bf",
+          "bytes": 904
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-function-type-guard-red.log",
+          "sha256": "74c196777e1d906f282c1dbdf8b8fb3f61047d0ade6b3f3ebb80ed1dcd5f882a",
+          "bytes": 78
+        },
+        "purpose": "Historical candidate mismatch: the generic function-type case was Rejected rather than the pin-valid Unsupported expectation."
+      },
+      {
+        "id": "function_type_guard_green",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-function-type-guard-green-result.json",
+          "sha256": "027f2bc9563e9aac73c43d77388bc72656b9d0cc2d82135af09c389043e1547e",
+          "bytes": 867
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-function-type-guard-green.log",
+          "sha256": "32754abd632e5123f92f4003ba2ef90460d0ee1b93ffa7a93f6fa6af26856962",
+          "bytes": 81
+        },
+        "purpose": "Current cross-frontier function-type guard: 3 rows and 3 pin checks passed, all Unsupported/no-tree."
+      },
+      {
+        "id": "header_guards",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-header-guards-result.json",
+          "sha256": "10ae4ada3276b2f0bcf1d68ba8ba90c81b78feee4a70ea04db49eea8f231726b",
+          "bytes": 855
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-header-guards.log",
+          "sha256": "88d613854221abee9fb4060c8c8dc22bc36729ee9900ea65e728ac1e3a5ee50a",
+          "bytes": 81
+        },
+        "purpose": "Supplemental generic-header guards: 6 rows and 6 pinned checks passed."
+      },
+      {
+        "id": "function_context_rejections",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-function-contexts-result.json",
+          "sha256": "3d19355630611ed7adcc39142bd68a6279babbf9d7aa581f957d269272778d8b",
+          "bytes": 855
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-function-contexts.log",
+          "sha256": "aee787966d177a8f2f8e2ed3fa8d86b702c872c5daa87a32981cd525971e40f0",
+          "bytes": 81
+        },
+        "purpose": "Supplemental function-context guards: 2 rows and 2 pinned checks passed with pinned rejection behavior."
+      },
+      {
+        "id": "mixed_function_parenthesized_call",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-mixed-function-result.json",
+          "sha256": "1341796435b71f153844d9093e2aa1608c743df8afee86dcb901c73d8fe231ee",
+          "bytes": 867
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-mixed-function.log",
+          "sha256": "748a6659012191aab9847c331d50f1b800d6bc1cafbe0e03b10e68a01b709ccf",
+          "bytes": 99
+        },
+        "purpose": "Supplemental nominal + parenthesized direct-call fixture passed the full 28-row/12-AST differential."
+      },
+      {
+        "id": "mixed_nominal_operator_call",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-mixed-operator-result.json",
+          "sha256": "812395b8761d6833fbd9cff6c0d291945e5f8ae1e0b695135e34853b56b6d020",
+          "bytes": 861
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-mixed-operator.log",
+          "sha256": "748a6659012191aab9847c331d50f1b800d6bc1cafbe0e03b10e68a01b709ccf",
+          "bytes": 99
+        },
+        "purpose": "Supplemental nominal + scalar-operator fixture passed the full 28-row/12-AST differential."
+      },
+      {
+        "id": "nominal_trailing_comma",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-trailing-comma-result.json",
+          "sha256": "904d441b6edf6b6fef92675b2faec54fa934fb5a54cc1aacf19c64e6a599e7e8",
+          "bytes": 857
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-trailing-comma.log",
+          "sha256": "748a6659012191aab9847c331d50f1b800d6bc1cafbe0e03b10e68a01b709ccf",
+          "bytes": 99
+        },
+        "purpose": "Supplemental optional trailing generic-parameter comma fixture passed the full 28-row/12-AST differential."
+      },
+      {
+        "id": "path_global_semantic_mutant",
+        "actual_exit_code": 1,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-mutant-path-global-result.json",
+          "sha256": "1f4a2983240cad88163a75b61391288396a23863a6fe9e954274f5b8ccc2e20b",
+          "bytes": 900
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-mutant-path-global.log",
+          "sha256": "fd92ad39e26222d50b2170dc1882eac615e9796261f30b4481f54ca1af4e3df4",
+          "bytes": 13373
+        },
+        "purpose": "Candidate-only path-global metadata mutation was rejected by the unchanged comparator after 12 semantic AST mismatches."
+      },
+      {
+        "id": "expression_order_semantic_mutant",
+        "actual_exit_code": 1,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-mutant-expression-order-result.json",
+          "sha256": "d98171ee683ae3b6c67ca9a3f3679184025e1bb45dcae717dec90874a5361819",
+          "bytes": 910
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-mutant-expression-order.log",
+          "sha256": "6196263c6e3d540d23043e8eadd264aeb361c64a6d5d995b27e0a41107518765",
+          "bytes": 8285
+        },
+        "purpose": "Candidate-only one-line mutation reversing child emission for every non-parenthesized Expressions node was rejected after 6 semantic AST mismatches."
+      },
+      {
+        "id": "full_source_v1_harness_setup_failure",
+        "actual_exit_code": 1,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-full-source-independent-result.json",
+          "sha256": "5280e4b83dc4432a74f540dcc9f14e7a61c86ced84dc31e54a10ab8abb3e5663",
+          "bytes": 769
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-full-source-independent.log",
+          "sha256": "4d35d2359ac826ad75688309ace98f8a1375d0570edf6b2d66ab66a6fd681d53",
+          "bytes": 283
+        },
+        "purpose": "Excluded harness setup failure: the first full-file probe did not compile because the puts/JSON.build block bound incorrectly; it is not candidate semantic evidence."
+      },
+      {
+        "id": "full_source_v2_independent_diagnostic",
+        "actual_exit_code": 0,
+        "result_record": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-full-source-independent-v2-result.json",
+          "sha256": "2d5fd6c64d3984964cb6c045248d70be346998bf1afd4f179568cc579119cde5",
+          "bytes": 775
+        },
+        "output_log": {
+          "path": "/private/tmp/adamas-v2-source-unit-root/root-nominal-full-source-independent-v2.log",
+          "sha256": "9ed1fdc3c4a5aac9b1ca1611882e152e1619fdcf60c7294807be7d5dcf019031",
+          "bytes": 663
+        },
+        "purpose": "Repaired independent full-file diagnostic: Lexer and Parser both report UnsupportedSyntax [227,2628) on the same 2,628-byte revision; no tree/root; prefix_acceptance_inferred=false."
+      }
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The actual unchanged production comparator detects both tested semantic normalization corruptions against the nominal fixture. This is bounded differential-sensitivity evidence, not general parser correctness.",
+    "comparator": {
+      "path": "tools/candidate/compare_parser_slice.py",
+      "sha256": "45f08b87774a0fe23d057a94d95c4569bbd6e6db53190d129c6e34b457b4d0b9"
+    },
+    "cases": [
+      {
+        "mutation": "Candidate-only mutation changed global-path metadata normalization.",
+        "mutant_projection": {
+          "path": "/private/tmp/adamas-v2-nominal-adversary/mutants/path-global/tools/candidate/parser_slice_projection.cr",
+          "sha256": "cc26e51643f8b9f4b878e8f49b76c51b46db60129f4b3faf445f47c957e267f9"
+        },
+        "mutation_metadata": {
+          "path": "/private/tmp/adamas-v2-nominal-adversary/mutants/path-global/mutation.json",
+          "sha256": "87f0e8ec0a7778f8c70d9f260f6d7fdd4a30e06061fb276951a86f23b40cf6c4"
+        },
+        "root_replay_id": "path_global_semantic_mutant",
+        "semantic_ast_mismatches": 12,
+        "actual_exit_code": 1
+      },
+      {
+        "mutation": "One-line candidate-only mutation reversed child emission for every non-parenthesized Expressions node.",
+        "mutant_projection": {
+          "path": "/private/tmp/adamas-v2-nominal-adversary/mutants/expression-order/tools/candidate/parser_slice_projection.cr",
+          "sha256": "1d5edb97793264001c0afca6c9a7ac07aa997471028b7c8d94c8494d753f554f"
+        },
+        "mutation_metadata": {
+          "path": "/private/tmp/adamas-v2-nominal-adversary/mutants/expression-order/mutation.json",
+          "sha256": "f57757ff7b364d6a1bc772451892aebc98c495a8dafcce3153486ea35f672d97"
+        },
+        "root_replay_id": "expression_order_semantic_mutant",
+        "semantic_ast_mismatches": 6,
+        "actual_exit_code": 1
+      }
+    ],
+    "review": "Root independently replayed each candidate-only mutant. Each exited 1 after the reported AST mismatches; neither run failed in setup, build, schema, or import resolution."
+  },
+  "residual_risk_and_decay": {
+    "residual": "Only the enumerated syntax forms and fixture profile are admitted. Valid excluded Crystal syntax remains Unsupported; malformed recognized syntax is Rejected with candidate-owned spans. No general semantic resolver, require loading, native declaration lowering, full parser/source acceptance, S1/S2/S3 build, complete stdlib/compiler closure, or bootstrap is established. The independent source_revision.cr diagnostic still stops eagerly at @@mutex: Lexer and Parser report UnsupportedSyntax [227,2628) on the same 2,628-byte revision, with no tree/root and no prefix-acceptance inference. Wider project closure remains Unknown.",
+    "excluded_setup_attempt": {
+      "result_id": "full_source_v1_harness_setup_failure",
+      "note": "The first probe compilation failed in its scratch harness at puts JSON.build block binding. It is retained only as repair history; the repaired v2 probe supplies the diagnostic observation."
+    },
+    "decay_triggers": [
+      "Any change to a frozen product source, spec, fixture, adapter, comparator, source/compiler identity, toolchain manifest, or parse profile invalidates dependent evidence.",
+      "Changes to node normalization, path/global metadata, source order, context guards, diagnostic behavior, or native fail-closed handling require the affected differential/spec checks and semantic mutation replays.",
+      "A Crystal pin, host/target, SDK, or compiler artifact change requires refreshing oracle identity and affected compatibility checks before any wider closure claim.",
+      "Loss or unavailability of any referenced private input, result, or output-log file prevents dereferencing the evidence and requires refreshing the packet from an accessible replay."
+    ],
+    "refresh_operation": "Re-freeze current inputs; revalidate the canonical S0 binary and runner; rerun the nominal and affected legacy parser differentials, full v2 repository spec suite, exact formatter check and native fail-closed cases; replay both candidate-only mutations with the unmodified production comparator; rerun the full-source diagnostic only as diagnostic evidence. Broader compiler/stdlib and S0-to-S3 claims require their separately frozen end-to-end gates.",
+    "failure_policy": "Any code/spec/fixture/adapter/comparator/toolchain hash drift, unexplained command/result/log mismatch, mutant rejection caused by setup rather than AST mismatch, or claim expansion beyond this bounded syntax profile blocks this admission."
+  },
+  "packet_validation": {
+    "structural_check": "JSON parse, current documentation hashes, allowed-path/delta equality, tested input freeze reference, and all 21 root result/log hash pairs.",
+    "limits": "The packet is a curated index. Structure and hashes do not independently prove command semantics, source correctness outside the executed checks, complete Crystal compatibility, or bootstrap readiness."
+  }
+}

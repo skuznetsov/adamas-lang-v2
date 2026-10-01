@@ -78,7 +78,10 @@ module AdamasV2
       when 0x2f_u8
         scan_unsupported(LexUnsupportedKind::Context)
       when 0x3a_u8
-        if colon_annotation_context?
+        if @position + 1 < @bytes.size && @bytes[@position + 1] == 0x3a_u8
+          add_token(LexTokenKind::DoubleColon, "::", @position, @position + 2)
+          @position += 2
+        elsif colon_annotation_context?
           add_token(LexTokenKind::Colon, ":", @position, @position + 1)
           @position += 1
         else
@@ -128,7 +131,12 @@ module AdamasV2
     # form recorded by the standalone lexer fixtures.
     private def colon_annotation_context? : Bool
       previous = @items.reverse_each.find { |item| item.is_a?(LexToken) }.as?(LexToken)
-      return false unless previous && previous.kind.in?(LexTokenKind::Identifier, LexTokenKind::RightParen)
+      return false unless previous
+
+      if previous.kind.constant?
+        return enum_base_colon_context?
+      end
+      return false unless previous.kind.in?(LexTokenKind::Identifier, LexTokenKind::RightParen)
 
       cursor = @position + 1
       while cursor < @bytes.size
@@ -146,6 +154,20 @@ module AdamasV2
           codepoint = codepoint_at(cursor)[0]
           return constant_start?(codepoint)
         end
+      end
+      false
+    end
+
+    private def enum_base_colon_context? : Bool
+      @items.reverse_each do |item|
+        if trivia = item.as?(LexTrivia)
+          return false if trivia.kind.newline?
+          next
+        end
+        token = item.as?(LexToken)
+        next unless token
+        return true if token.kind.keyword? && token.value == "enum"
+        return false unless token.kind.constant? || token.kind.double_colon?
       end
       false
     end
