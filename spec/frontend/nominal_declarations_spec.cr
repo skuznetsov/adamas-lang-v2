@@ -491,7 +491,144 @@ private def nominal_parameter_tree_with_metadata(field : Symbol) : AdamasV2::Syn
   AdamasV2::SyntaxTree.new(revision, arena, parameter_ref, [type, parameter])
 end
 
+private class ForgedSelfParameterBuilder
+  getter revision : AdamasV2::SourceRevision
+
+  @source : String
+  @revision : AdamasV2::SourceRevision
+  @arena : AdamasV2::ArenaId
+  @nodes : Array(AdamasV2::SyntaxNode)
+
+  def initialize(@source : String, label : String)
+    @revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("forged-self-parameter-#{label}", "mem://forged-self-parameter", "root"),
+      @source.to_slice
+    )
+    @arena = AdamasV2::ArenaId.create(@revision, "syntax")
+    @nodes = [] of AdamasV2::SyntaxNode
+  end
+
+  def span(text : String, occurrence : Int32 = 0) : AdamasV2::SourceSpan
+    cursor = 0
+    occurrence.times do
+      cursor = @source.index(text, cursor).not_nil! + text.bytesize
+    end
+    start_byte = @source.index(text, cursor).not_nil!.to_i64
+    AdamasV2::SourceSpan.new(@revision, start_byte, start_byte + text.bytesize.to_i64)
+  end
+
+  def append(
+    kind : AdamasV2::SyntaxNodeKind,
+    node_span : AdamasV2::SourceSpan,
+    children : Array(AdamasV2::NodeRef) = [] of AdamasV2::NodeRef,
+    name : String? = nil,
+    value : String? = nil,
+    name_span : AdamasV2::SourceSpan? = nil,
+    visibility : AdamasV2::DeclarationVisibility? = nil,
+    end_span : AdamasV2::SourceSpan? = nil,
+  ) : AdamasV2::NodeRef
+    ref = AdamasV2::NodeRef.new(@arena, @nodes.size.to_i64)
+    @nodes << AdamasV2::SyntaxNode.new(
+      ref,
+      kind,
+      node_span,
+      name,
+      value,
+      children,
+      name_span: name_span,
+      visibility: visibility,
+      end_span: end_span
+    )
+    ref
+  end
+
+  def finish(root : AdamasV2::NodeRef) : AdamasV2::SyntaxTree
+    AdamasV2::SyntaxTree.new(@revision, @arena, root, @nodes)
+  end
+end
+
+private def forged_self_parameter_tree(owner_role : Symbol) : AdamasV2::SyntaxTree
+  visibility = owner_role == :visibility
+  clipped_comment = owner_role == :clipped_comment
+  restriction = clipped_comment ? "#self" : "self"
+  source = "class A\n  #{visibility ? "private " : ""}def f(other :#{restriction})\n    other\n  end\nend\n"
+  builder = ForgedSelfParameterBuilder.new(source, owner_role.to_s)
+
+  restriction = builder.append(
+    AdamasV2::SyntaxNodeKind::SelfType,
+    builder.span("self"),
+    value: "self"
+  )
+  parameter_name = builder.span("other")
+  parameter = builder.append(
+    AdamasV2::SyntaxNodeKind::MethodParameter,
+    AdamasV2::SourceSpan.new(builder.revision, parameter_name.start_byte, builder.span("self").end_byte),
+    [restriction],
+    name: "other",
+    name_span: parameter_name
+  )
+
+  signature = builder.append(
+    AdamasV2::SyntaxNodeKind::MethodSignature,
+    AdamasV2::SourceSpan.new(builder.revision, builder.span("(").start_byte, builder.span(")").end_byte),
+    [parameter]
+  )
+
+  body_name = builder.span("other", 1)
+  body_expression = builder.append(AdamasV2::SyntaxNodeKind::Var, body_name, name: "other")
+  method_body = builder.append(AdamasV2::SyntaxNodeKind::MethodBody, body_name, [body_expression])
+  method_end = builder.span("end")
+  method = builder.append(
+    AdamasV2::SyntaxNodeKind::MethodDef,
+    AdamasV2::SourceSpan.new(builder.revision, builder.span("def").start_byte, method_end.end_byte),
+    [signature, method_body],
+    name: "f",
+    name_span: builder.span("f", 1),
+    end_span: method_end
+  )
+
+  nominal_member = method
+  if visibility
+    nominal_member = builder.append(
+      AdamasV2::SyntaxNodeKind::VisibilityModifier,
+      AdamasV2::SourceSpan.new(builder.revision, builder.span("private").start_byte, method_end.end_byte),
+      [method],
+      visibility: AdamasV2::DeclarationVisibility::Private
+    )
+  end
+  nominal_body = builder.append(
+    AdamasV2::SyntaxNodeKind::NominalBody,
+    AdamasV2::SourceSpan.new(builder.revision, (visibility ? builder.span("private").start_byte : builder.span("def").start_byte), method_end.end_byte),
+    [nominal_member]
+  )
+  class_name = builder.span("A")
+  class_segment = builder.append(AdamasV2::SyntaxNodeKind::PathSegment, class_name, name: "A")
+  class_path = builder.append(AdamasV2::SyntaxNodeKind::Path, class_name, [class_segment])
+  class_end = builder.span("end", 1)
+  owner = builder.append(
+    AdamasV2::SyntaxNodeKind::ClassDef,
+    AdamasV2::SourceSpan.new(builder.revision, 0_i64, class_end.end_byte),
+    [class_path, nominal_body],
+    end_span: class_end
+  )
+  builder.finish(owner)
+end
+
 describe AdamasV2::Parser do
+  it "validates Self parameter ownership through the exact nominal method corridor" do
+    direct = forged_self_parameter_tree(:direct)
+    direct.resolve(direct.root).kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+
+    {
+      {:visibility, "SelfType parameter MethodDef must be a direct NominalBody member"},
+      {:clipped_comment, "method parameters require an exact name, type Path, and source layout"},
+    }.each do |owner_role, message|
+      expect_raises(ArgumentError, message) do
+        forged_self_parameter_tree(owner_role)
+      end
+    end
+  end
+
   it "admits ClassVariable reads and direct nominal-body initializers for module, class, and struct" do
     source = "module A\n  @@lock = Sync::Mutex.new\n  def value\n    @@lock\n  end\nend\n"
     result = nominal_parser_result(source)

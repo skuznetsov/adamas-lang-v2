@@ -179,6 +179,34 @@ describe AdamasV2::Lexer do
     result.reconstruct(revision).should eq(source.to_slice)
   end
 
+  it "recognizes only the existing comparison tokens in method-name header positions" do
+    {
+      "==" => AdamasV2::LexTokenKind::EqualEqual,
+      "!=" => AdamasV2::LexTokenKind::NotEqual,
+      "<"  => AdamasV2::LexTokenKind::Less,
+      "<=" => AdamasV2::LexTokenKind::LessEqual,
+      ">"  => AdamasV2::LexTokenKind::Greater,
+      ">=" => AdamasV2::LexTokenKind::GreaterEqual,
+    }.each do |spelling, expected_kind|
+      source = "def #{spelling}(other : self) : Bool"
+      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://operator-method-header", "root")
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::Complete), spelling
+      name = result.items.select(AdamasV2::LexToken).find { |token| token.value == spelling }.not_nil!
+      name.kind.should eq(expected_kind)
+      name.raw_bytes(revision).should eq(spelling.to_slice)
+      result.reconstruct(revision).should eq(source.to_slice)
+    end
+
+    expression_colon = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("lexer-spec", "mem://operator-expression-colon", "root"),
+      "1 < 2 : Bool".to_slice
+    )
+    AdamasV2::Lexer.new(expression_colon).lex.status.should eq(AdamasV2::LexStatus::UnsupportedContext)
+  end
+
   it "keeps longer and compound operator spellings opaque and unsupported" do
     ["===", "<=>", "<<", "+=", "-=", "*=", "/=", "**", "=>", "++", "--"].each do |operator|
       source = "1#{operator}2"

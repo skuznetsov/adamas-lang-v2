@@ -180,7 +180,6 @@ describe "SourceSpan whole-unit syntax contract" do
     sources = [
       "class Probe\n  def value(x : Array(Int32))\n    x\n  end\nend\n",
       "class Probe\n  def value : Array(Int32)\n    1\n  end\nend\n",
-      "class Probe\n  def value(x : self)\n    x\n  end\nend\n",
       "class Probe\n  def value : self\n    1\n  end\nend\n",
     ]
 
@@ -196,6 +195,83 @@ describe "SourceSpan whole-unit syntax contract" do
     tree = result.tree.not_nil!
     tree.nodes.count(&.kind.method_parameter?).should eq(1)
     tree.nodes.count(&.kind.method_signature?).should eq(1)
+  end
+
+  it "parses all frozen operator-name and Self-parameter SourceSpan witnesses" do
+    fixture_paths = Dir.glob("spec/frontend/fixtures/parser_source_span_operator_method/*.json").sort
+    fixture_paths.size.should eq(17)
+    observed_operators = Set(String).new
+    observed_self_parameters = 0
+    observed_receivers = 0
+
+    fixture_paths.each do |fixture_path|
+      fixture = JSON.parse(File.read(fixture_path))
+      source = fixture["source"].as_s
+      Digest::SHA256.hexdigest(source).should eq(fixture["source_sha256"].as_s), fixture_path
+
+      parsed = parse_source_span_probe(source)
+      parsed.status.should eq(AdamasV2::ParseStatus::Complete), fixture_path
+      tree = parsed.tree.not_nil!
+      method = tree.nodes.find(&.kind.method_def?).not_nil!
+      method.name_span.should_not be_nil
+      method_name = method.name.not_nil!
+      name_span = method.name_span.not_nil!
+      String.new(parsed.revision.bytes[name_span.start_byte.to_i...name_span.end_byte.to_i]).should eq(method.name)
+      observed_operators << method_name if method_name.in?("==", "!=", "<", "<=", ">", ">=")
+
+      signature_index = tree.resolve(method.children.first).kind.method_self_receiver? ? 1 : 0
+      observed_receivers += 1 if signature_index == 1
+      signature = tree.resolve(method.children[signature_index])
+      signature.children.each do |child_ref|
+        child = tree.resolve(child_ref)
+        next unless child.kind.method_parameter?
+        restriction = tree.resolve(child.children.first)
+        if restriction.kind.self_type?
+          observed_self_parameters += 1
+          restriction.value.should eq("self")
+          restriction.children.should be_empty
+          restriction.integer_literal.should be_nil
+          source_slice = String.new(parsed.revision.bytes[restriction.span.start_byte.to_i...restriction.span.end_byte.to_i])
+          source_slice.should eq("self")
+        else
+          restriction.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+        end
+        child.span.start_byte.should eq(child.name_span.not_nil!.start_byte)
+        child.span.end_byte.should eq(restriction.span.end_byte)
+      end
+
+      pin_ast = fixture["pin"]["ast"]
+      source_span_pin_node_count(pin_ast).should eq(fixture["pin"]["node_count"].as_i)
+    end
+
+    observed_operators.should eq(Set{"==", "!=", "<", "<=", ">", ">="})
+    observed_self_parameters.should eq(4)
+    observed_receivers.should eq(2)
+  end
+
+  it "keeps Self parameter admission to direct receiver-free nominal methods" do
+    admitted = parse_source_span_probe("class A\n  def value(other : self)\n    other\n  end\nend\n")
+    admitted.status.should eq(AdamasV2::ParseStatus::Complete)
+    admitted.tree.not_nil!.nodes.count(&.kind.self_type?).should eq(1)
+
+    unsupported_sources = [
+      "class A\n  def self.value(other : self) : Bool\n    true\n  end\nend\n",
+      "class A\n  def value(@other : self)\n    @other\n  end\nend\n",
+      "class A\n  def value : self\n    1\n  end\nend\n",
+      "class A\n  private def value(other : self)\n    other\n  end\nend\n",
+      "def value(other : self)\n  other\nend\n",
+      "class A\n  def value\n    self\n  end\nend\n",
+    ]
+    unsupported_sources.each do |source|
+      result = parse_source_span_probe(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), source
+      result.tree.should be_nil
+      result.root.should be_nil
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    end
+
+    private_path_control = parse_source_span_probe("class A\n  private def value(other : Int32)\n    other\n  end\nend\n")
+    private_path_control.status.should eq(AdamasV2::ParseStatus::Complete)
   end
 
   it "accepts no-parentheses method result paths with exact signature spans" do

@@ -8,7 +8,12 @@ module AdamasV2
     def initialize(@session : ParseSession, @expressions : ExpressionParser)
     end
 
-    def parse_definition(keyword : LexToken, statements : StatementContinuation, allow_self_receiver : Bool = false) : NodeRef
+    def parse_definition(
+      keyword : LexToken,
+      statements : StatementContinuation,
+      allow_self_receiver : Bool = false,
+      allow_self_parameter : Bool = false,
+    ) : NodeRef
       @session.consume_item
       receiver_ref : NodeRef? = nil
       name = @session.current_token
@@ -33,7 +38,7 @@ module AdamasV2
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after 'self.'")
         end
       end
-      unless name.kind.identifier?
+      unless method_name_token?(name.kind)
         if name.kind.integer_literal?
           @session.reject(name.span, ParseIssueCode::UnexpectedToken, "expected a method name after 'def'")
         end
@@ -52,7 +57,7 @@ module AdamasV2
           @session.unsupported(opening.span, "receiver-qualified method parameters are outside the SourceSpan slice") if receiver_ref
           has_parentheses = true
           signature_start = opening.span.start_byte
-          closing, parameters = parse_parameters(opening, names)
+          closing, parameters = parse_parameters(opening, names, allow_self_parameter)
           signature_end = closing.span.end_byte
           @session.skip_horizontal_and_comments
         end
@@ -107,7 +112,7 @@ module AdamasV2
       end
     end
 
-    private def parse_parameters(opening : LexToken, names : Set(String)) : Tuple(LexToken, Array(NodeRef))
+    private def parse_parameters(opening : LexToken, names : Set(String), allow_self_parameter : Bool) : Tuple(LexToken, Array(NodeRef))
       @session.consume_item
       @session.with_nesting(opening.span, "method signature") do
         parameters = [] of NodeRef
@@ -159,7 +164,14 @@ module AdamasV2
           if item = @session.current_item
             @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(LexTrivia) && item.kind.newline?
           end
-          type = @expressions.parse_path("method parameter type")
+          type_token = @session.current_token
+          type = if type_token && type_token.kind.keyword? && type_token.value == "self"
+                   @session.unsupported(type_token.span, "Self parameter requires a direct receiver-free nominal MethodDef") unless allow_self_parameter && !is_instance_variable
+                   @session.consume_item
+                   @session.append(SyntaxNodeKind::SelfType, type_token.span, value: "self")
+                 else
+                   @expressions.parse_path("method parameter type")
+                 end
           if following = @session.current_token
             if following.kind.left_paren?
               @session.unsupported(following.span, "generic method parameter types are outside the SourceSpan slice")
@@ -192,6 +204,11 @@ module AdamasV2
           end
         end
       end
+    end
+
+    private def method_name_token?(kind : LexTokenKind) : Bool
+      kind.identifier? || kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less,
+        LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
     end
 
     private def consume_body_separator!(keyword : LexToken) : Nil

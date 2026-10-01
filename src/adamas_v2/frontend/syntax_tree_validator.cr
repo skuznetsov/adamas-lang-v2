@@ -191,17 +191,23 @@ module AdamasV2
             raise ArgumentError.new("MethodSelfReceiver must be the first child of its MethodDef")
           end
         elsif node.kind.self_type?
-          signature_index = parent_index[index]
-          unless signature_index >= 0 && @nodes[signature_index].kind.method_signature? &&
-                 @nodes[signature_index].children.last? == node.ref
-            raise ArgumentError.new("SelfType must be the final result child of a MethodSignature")
-          end
-          method_index = parent_index[signature_index]
-          receiver_ref = method_index >= 0 ? @nodes[method_index].children.first? : nil
-          unless method_index >= 0 && @nodes[method_index].kind.method_def? &&
-                 receiver_ref && @nodes[receiver_ref.index.to_i32].kind.method_self_receiver? &&
-                 @nodes[method_index].children[1]? == @nodes[signature_index].ref
-            raise ArgumentError.new("SelfType requires a receiver-bearing MethodDef owner")
+          owner_index = parent_index[index]
+          owner_kind = owner_index >= 0 ? @nodes[owner_index].kind : nil
+          if owner_kind.try(&.method_parameter?)
+            validate_self_parameter_owner!(index, owner_index, parent_index)
+          else
+            signature_index = owner_index
+            unless signature_index >= 0 && @nodes[signature_index].kind.method_signature? &&
+                   @nodes[signature_index].children.last? == node.ref
+              raise ArgumentError.new("SelfType must be a MethodParameter restriction or final MethodSignature result")
+            end
+            method_index = parent_index[signature_index]
+            receiver_ref = method_index >= 0 ? @nodes[method_index].children.first? : nil
+            unless method_index >= 0 && @nodes[method_index].kind.method_def? &&
+                   receiver_ref && @nodes[receiver_ref.index.to_i32].kind.method_self_receiver? &&
+                   @nodes[method_index].children[1]? == @nodes[signature_index].ref
+              raise ArgumentError.new("SelfType result requires a receiver-bearing MethodDef owner")
+            end
           end
         elsif node.kind.method_def? && receiver_bearing_method?(node)
           body_index = parent_index[index]
@@ -215,6 +221,43 @@ module AdamasV2
             raise ArgumentError.new("receiver-bearing MethodDef requires the final NominalBody of a ModuleDef/ClassDef owner")
           end
         end
+      end
+    end
+
+    private def validate_self_parameter_owner!(self_index : Int32, parameter_index : Int32, parent_index : Array(Int32)) : Nil
+      parameter = @nodes[parameter_index]
+      unless parameter.kind.method_parameter? && parameter.children.size == 1 && parameter.children.first == @nodes[self_index].ref
+        raise ArgumentError.new("SelfType parameter must be the sole restriction child of MethodParameter")
+      end
+
+      signature_index = parent_index[parameter_index]
+      unless signature_index >= 0 && @nodes[signature_index].kind.method_signature?
+        raise ArgumentError.new("SelfType parameter requires a MethodSignature owner")
+      end
+      method_index = parent_index[signature_index]
+      unless method_index >= 0
+        raise ArgumentError.new("SelfType parameter requires a receiver-free MethodDef owner")
+      end
+      method = @nodes[method_index]
+      body_ref = method.children.last?
+      unless method.kind.method_def? && method.children.size == 2 &&
+             method.children.first == @nodes[signature_index].ref && body_ref &&
+             @nodes[body_ref.index.to_i32].kind.method_body?
+        raise ArgumentError.new("SelfType parameter requires a receiver-free MethodDef owner")
+      end
+
+      body_index = parent_index[method_index]
+      unless body_index >= 0 && @nodes[body_index].kind.nominal_body?
+        raise ArgumentError.new("SelfType parameter MethodDef must be a direct NominalBody member")
+      end
+      body = @nodes[body_index]
+      owner_index = parent_index[body_index]
+      unless owner_index >= 0
+        raise ArgumentError.new("SelfType parameter requires the final NominalBody of a ModuleDef/ClassDef owner")
+      end
+      owner = @nodes[owner_index]
+      unless owner.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) && owner.children.last? == body.ref
+        raise ArgumentError.new("SelfType parameter requires the final NominalBody of a ModuleDef/ClassDef owner")
       end
     end
 

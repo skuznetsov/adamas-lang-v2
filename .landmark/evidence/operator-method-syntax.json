@@ -1,0 +1,699 @@
+{
+  "adversary": {
+    "guards": [
+      "whole authored UTF-8 MethodDef spelling and name span",
+      "complete MethodParameter span and colon/trivia/source ownership",
+      "fixed SelfType owner chain and exact metadata",
+      "VisibilityModifier Self rejection with typed parser Unsupported",
+      "BoolLiteral exact bytes/value/span/default-metadata projection",
+      "native no-artifact behavior and explicit-only inventory"
+    ],
+    "independent_review": "Root independently rechecked current SourceSpan records, all focused/profile/full-suite logs and hashes, the raw-wire matrix, final formatter/Python checks, and the fresh whole-source output. No projection or topology bypass was reported in this bounded scope.",
+    "scope": "Only the admitted operator-name and ordinary method-parameter syntax placements, raw SourceSpan projection, and tested native/inventory rejection boundaries.",
+    "strongest_failure_mode": "Point-only pin locations could erase malformed candidate name/parameter spans or invalid Self metadata/ownership; method parameter trivia could incorrectly pass through a clipped comment or visibility wrapper.",
+    "verdict": "ROBUST"
+  },
+  "adversary_verdict": "ROBUST",
+  "changed_path_manifest_excluding_packet": [
+    {
+      "bytes": 1437,
+      "path": ".gitignore",
+      "sha256": "7d4a5733d87d270d01e357e076d155c6229672e87d6a9a6d7d0193f927768186"
+    },
+    {
+      "bytes": 8313,
+      "path": "LANDMARKS.md",
+      "sha256": "e351fb05c744f9435ce786b02dd82c3a23220784c58edf723dbca5700f47c1af"
+    },
+    {
+      "bytes": 36052,
+      "path": "docs/FRONTIER_SDD.md",
+      "sha256": "50523317f141bfa5c91916cc799a69bec6abc5bb6245d797bf95d8e6874c06b0"
+    },
+    {
+      "bytes": 6175,
+      "path": "docs/OPERATOR_METHOD_IMPLEMENTATION_PLAN.md",
+      "sha256": "65d3510af34a4064806b3391b6773bd10056ab0001458e82a51b431c07083f46"
+    },
+    {
+      "bytes": 15331,
+      "path": "docs/OPERATOR_METHOD_SDD.md",
+      "sha256": "9bc43a8bc8ea21f1d89ac396a6eae90c154b19c335b8dfc8028be4ce608ba52f"
+    },
+    {
+      "bytes": 13612,
+      "path": "spec/frontend/check_operator_method_wire_projection.py",
+      "sha256": "a834cf06a0c71df48b01ac7e7cad1a835a784da7f1e2740c881435083d9a2031"
+    },
+    {
+      "bytes": 6506,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/identifier_path.json",
+      "sha256": "8717fdd2b1998ddef11c42c9a885d9c52c55f55339443acbd5500b0e5b477923"
+    },
+    {
+      "bytes": 6508,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/identifier_path_false.json",
+      "sha256": "f9e63c6ac9b3402d79a0a47c530875f423c46dc9c5047074232e8b88bfb8cce1"
+    },
+    {
+      "bytes": 6548,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/identifier_path_numeric_control.json",
+      "sha256": "d3d9bfed5cd21a9268fb504d6bac195fa1023094f6a49ac5f35d8f212678d6bf"
+    },
+    {
+      "bytes": 6548,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/identifier_path_var_control.json",
+      "sha256": "3831f2253d1e2110b95e27b3c1e131caae74541266cba08dd53288a9543fef1d"
+    },
+    {
+      "bytes": 6092,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/identifier_self.json",
+      "sha256": "30452a725e5180af3aca483dc3df39d22223654affd6fc5d9923d733ee7978d8"
+    },
+    {
+      "bytes": 7948,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/mixed_path_self_parameters.json",
+      "sha256": "4493c8a56abd94752c72c7167218c2d66b3724df2e08b97e7a151efb1f55d02c"
+    },
+    {
+      "bytes": 4662,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/operator_eq_no_parens_path.json",
+      "sha256": "c95524ad84ae1790345539baf0815e6f142201e9bc03f2415aef754d14121802"
+    },
+    {
+      "bytes": 6509,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/operator_eq_path.json",
+      "sha256": "862278d70f801ca47b9853b8f963cb15024d0d3f7c81dd2bcbc17f9991292292"
+    },
+    {
+      "bytes": 6095,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/operator_eq_self.json",
+      "sha256": "4199277a861e7383a6bca5e3c161415b6d77958705e35776f8f8fa89376bdfa5"
+    },
+    {
+      "bytes": 6509,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/operator_ge_path.json",
+      "sha256": "6a8cffbb89beeae9cea486f66885cd33ac8370c36a721acfaf25c71324f26533"
+    },
+    {
+      "bytes": 6506,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/operator_gt_path.json",
+      "sha256": "30ab447512ea540b6406ba8894b419e12e485eb05959184a76352f8f823f030e"
+    },
+    {
+      "bytes": 6509,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/operator_le_path.json",
+      "sha256": "55ad10232390df90c9e114a1f49f2de54b67401df1e7dc02e4573d24c275e1b8"
+    },
+    {
+      "bytes": 6506,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/operator_lt_path.json",
+      "sha256": "e99c103e032a73e7edf0d3c13b43b7f34cc45128d3ff8e9f238cd3defc1c9884"
+    },
+    {
+      "bytes": 6509,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/operator_ne_path.json",
+      "sha256": "5c1d70d5332d95dc09a9205b8111c49671d379fde52e94d893543c3b1a3e09e8"
+    },
+    {
+      "bytes": 5450,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/receiver_operator_eq_path.json",
+      "sha256": "94829635541c2eefe4b654de24de2ccffeb50bab321120e8390d3da1870ec241"
+    },
+    {
+      "bytes": 5104,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/receiver_operator_eq_self.json",
+      "sha256": "c02735af5f40d46525d031ded5356c4d8be1ef0b2408874bf9e6c2fdef7f92de"
+    },
+    {
+      "bytes": 5244,
+      "path": "spec/frontend/fixtures/parser_source_span_operator_method/self_parameter_var_body.json",
+      "sha256": "8c13cba870f828405dd42eb35f9d55df15b553c4d35ab936265251517f3dfbde"
+    },
+    {
+      "bytes": 34738,
+      "path": "spec/frontend/lexer_spec.cr",
+      "sha256": "5acbd8924f731a2d40ef464ab2ea089a52269de17228b03b0e58fa0f72f935e7"
+    },
+    {
+      "bytes": 51703,
+      "path": "spec/frontend/nominal_declarations_spec.cr",
+      "sha256": "822dc3b3867f5afeac03ad80f3dcefdb82708f05712bc576fde54254b00e0dbf"
+    },
+    {
+      "bytes": 18410,
+      "path": "spec/frontend/source_span_parser_spec.cr",
+      "sha256": "5c7e3f711f62c9b936fd294a8b4dad6eac4034a1bb2d84cfe364312036af7a33"
+    },
+    {
+      "bytes": 2637,
+      "path": "spec/native/nominal_declaration_guard_spec.cr",
+      "sha256": "91ee0a412b326ac48889fe181b183b5b68d1c6a03c4e5733b8e370f46687fb66"
+    },
+    {
+      "bytes": 32216,
+      "path": "spec/semantic/nominal_index_spec.cr",
+      "sha256": "d0beeca8b34676542a64faa22f235ea3d9a6f60f0dbaf47183eb841aa7e03fdb"
+    },
+    {
+      "bytes": 37391,
+      "path": "src/adamas_v2/frontend/lexer.cr",
+      "sha256": "2c68b557032c0ef6b90263c3dfc0e70b779e314c8de70eb6967329255e246bd6"
+    },
+    {
+      "bytes": 13543,
+      "path": "src/adamas_v2/frontend/method_parser.cr",
+      "sha256": "fb5c2b3e1090eae2634bb31df0722b887d8d1c7a0d1a0887111a1307c0578abe"
+    },
+    {
+      "bytes": 7607,
+      "path": "src/adamas_v2/frontend/nominal_member_parser.cr",
+      "sha256": "c4853ec3fd05dc6016eea6fdb5443e553e1e194e208ed5924f6360d5b19eae53"
+    },
+    {
+      "bytes": 14999,
+      "path": "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+      "sha256": "6f410be0c536466a3f15b9fcb7a44070ad0105f68152362419821109ffdfc974"
+    },
+    {
+      "bytes": 13258,
+      "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "sha256": "50cb438e06895864a4c4ae0345d858c58e63cd1f70ae25a203d119b7debaac8e"
+    },
+    {
+      "bytes": 48844,
+      "path": "tools/candidate/source_span_pin_normalizer.py",
+      "sha256": "c1f27d1ded01ea4629fe1642baa31774c02f9b0b16502bdf4d4223ef3fc81fc2"
+    }
+  ],
+  "claim_scope": "The six pin-confirmed equality/relational MethodDef names and pin-confirmed ordinary named MethodParameter Path-or-exact-Self restrictions, with exact source ownership and SourceSpan projection, preserved parser profiles, and fail-closed native/inventory consumers. This does not admit method semantics, overload or Self resolution, complete Crystal parsing, LSP readiness, or bootstrap.",
+  "contract": {
+    "admitted": [
+      "==",
+      "!=",
+      "<",
+      "<=",
+      ">",
+      ">=",
+      "ordinary named method parameters with supported Path or exact self restriction in the pin-confirmed header forms"
+    ],
+    "consumer_boundary": "Scalar/native compilation does not admit a method-bearing nominal tree as an executable; nominal inventory retains only explicit declaration facts and does not recurse into method bodies.",
+    "guard_only_or_unsupported": [
+      "other operator-name grammar",
+      "VisibilityModifier-wrapped Self parameter",
+      "InstanceVariableParameter : self",
+      "receiver parameters",
+      "receiver-free Self result",
+      "top-level/function Self roles",
+      "Self expression roles",
+      "operator call-expression changes",
+      "method semantics and resolution"
+    ],
+    "plan": "docs/OPERATOR_METHOD_IMPLEMENTATION_PLAN.md",
+    "sdd": "docs/OPERATOR_METHOD_SDD.md",
+    "self_parameter_owner_chain": [
+      "SelfType",
+      "MethodParameter",
+      "MethodSignature",
+      "receiver-free MethodDef",
+      "direct NominalBody",
+      "ModuleDef or ClassDef"
+    ]
+  },
+  "current_whole_source_boundary": {
+    "frontier": "Eager whole-input lexical gate at && (byte 1550, line 62 column 44); this is not proof that the prefix parsed.",
+    "historical": "The earlier [1492,2628) colon result and the 218-node normalized walk are historical; the latter is unretained. Do not use them as current evidence.",
+    "issue_code": "UnsupportedSyntax",
+    "issue_range": [
+      1550,
+      2628
+    ],
+    "prefix_acceptance_inferred": false,
+    "root_present": false,
+    "status": "Unsupported",
+    "tree_present": false
+  },
+  "lineage": {
+    "entry_candidate_lineage": "Candidate HEAD 66cce5c711e9e5e15cb51652cafead94339cc08c; thirteen candidate cases were Unsupported/no-tree at entry. The original 180-second outer comparisons completed normally (maximum elapsed 4.071 seconds); they are entry observations, not current behavior.",
+    "entry_name_span_red": "The entry normalizer accepted a shortened MethodDef name span while yielding the same pin point location. The final normalizer now validates complete UTF-8 name width and source bytes.",
+    "harness_failures": "Early wrong-subcommand invocations and schema mismatches are classified as harness/setup failures, not candidate REDs. An initial true-body comparison reached candidate Complete and failed only because the read-only projector lacked BoolLiteral mapping; the final exact true/false mapping resolved that representation gap. These attempts are not counted as passing evidence.",
+    "pin_research_note": {
+      "path": ".cache/oracle/verification/operator-method-frontier/OPERATOR_METHOD_PROBE_20261001.md",
+      "sha256": "d02c2f2d8f622354f5cf49dbc11d9df183b3407e1fee8a23b1c51478bbf079ef",
+      "verified_groups": "40 source, 6 tool, and 5 pin inputs were independently rehashed at entry."
+    }
+  },
+  "packet_id": "operator-method-syntax-20261001",
+  "packet_type": "bounded_frontier_evidence",
+  "residual_risk_and_decay": {
+    "failure_policy": "If the input bytes or S0 identity differ, this packet no longer supports the changed implementation claim until affected checks are rerun. The packet is a curated index, not a substitute for executed command records.",
+    "refresh_on": "Re-run the affected pin comparisons and consumer guards if any lexer/parser/validator/normalizer/spec/fixture bytes or pinned S0 artifact changes; refresh whole-source status if source_revision.cr or its relevant parser/lexer bytes change. Across the final documentation-only publication and the resulting atomic slice commit, these checks remain applicable only if the verified implementation/compiler/spec/tool/fixture bytes and S0 artifact stay identical.",
+    "remaining": [
+      "full ordered SourceRevision pin-AST comparison",
+      "complete Crystal 1.21.1 language and standard-library syntax/semantics",
+      "method lookup and Self resolution",
+      "runtime/native method behavior",
+      "LSP lifecycle and project closure",
+      "S0 \u2192 S1 \u2192 S2 \u2192 S3 bootstrap"
+    ]
+  },
+  "schema_version": 1,
+  "status": "VERIFIED",
+  "title": "Operator-named nominal methods and Self method-parameter syntax",
+  "verification": {
+    "focused_specs": {
+      "capture_cap_bytes": 1048576,
+      "elapsed_seconds": 5.71,
+      "exit_code": 0,
+      "label": "op-method-focused-guards-20261001-c",
+      "observed": "82 examples, 0 failures, 0 errors, 0 pending; covers lexer, nominal/source-span parser, native nominal guard, and semantic nominal index specs.",
+      "outcome": "completed",
+      "outer_timeout_seconds": 120,
+      "record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-focused-guards-20261001-c.json",
+      "record_sha256": "0fbc4542710a518ebe011fcd471acd2da3cd0aeb6d7706c53213ea75e9556f3d",
+      "stderr_bytes": 184,
+      "stderr_capture": "ld64.lld: warning: directory not found for option -L/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/../lib/crystal\n",
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+      "stdout_bytes": 160,
+      "stdout_capture": "..................................................................................\n\nFinished in 40.53 milliseconds\n82 examples, 0 failures, 0 errors, 0 pending\n",
+      "stdout_sha256": "86a32b90e8b9ce1c66e6b3cc4c8cf0e72baee0f85e4d5dad03f5ecf1f9d15d7b"
+    },
+    "format": {
+      "capture_cap_bytes": 1048576,
+      "elapsed_seconds": 0.119,
+      "exit_code": 0,
+      "label": "op-method-format-final-20261001-a",
+      "outcome": "completed",
+      "outer_timeout_seconds": 120,
+      "record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-format-final-20261001-a.json",
+      "record_sha256": "0d0893e4c299566c33b4b691f7a91db901745614a84fe609c0f73d021bc83452",
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "full_suite": {
+      "capture_cap_bytes": 1048576,
+      "elapsed_seconds": 51.75,
+      "exit_code": 0,
+      "label": "op-method-full-spec-20261001-current",
+      "observed": "214 examples, 0 failures, 0 errors, 0 pending.",
+      "outcome": "completed",
+      "outer_timeout_seconds": 240,
+      "record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-full-spec-20261001-current.json",
+      "record_sha256": "fa4ab47a79fed6ff04df07b2bb9304391d523ba9447ed74e68dddb31e525e4f1",
+      "stderr_bytes": 184,
+      "stderr_capture": "ld64.lld: warning: directory not found for option -L/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/../lib/crystal\n",
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+      "stdout_bytes": 288,
+      "stdout_capture": "......................................................................................................................................................................................................................\n\nFinished in 45.84 seconds\n214 examples, 0 failures, 0 errors, 0 pending\n",
+      "stdout_sha256": "38b5cfa9c46fec006010d671d24a4e54aafb9dbdfb74d0ca593db2e592cb4de9"
+    },
+    "preservation_profiles": [
+      {
+        "capture_cap_bytes": 1048576,
+        "elapsed_seconds": 8.101,
+        "exit_code": 0,
+        "label": "op-method-preserve-core-current-20261001-a",
+        "observed": "158 rows / 117 AST comparisons",
+        "outcome": "completed",
+        "outer_timeout_seconds": 180,
+        "profile": "core",
+        "record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-preserve-core-current-20261001-a.json",
+        "record_sha256": "9a597fd7451f972bafacbb54128e346c9abc43c3eda67f6aa5e413aa97a916c7",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 87,
+        "stdout_sha256": "00b3aaefa63100b20d73d667fcd99f194b41b633f63081851fbb657ea674d71a"
+      },
+      {
+        "capture_cap_bytes": 1048576,
+        "elapsed_seconds": 8.169,
+        "exit_code": 0,
+        "label": "op-method-preserve-core-u64-current-20261001-a",
+        "observed": "4-row fixture passed",
+        "outcome": "completed",
+        "outer_timeout_seconds": 180,
+        "profile": "core UInt64 control",
+        "record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-preserve-core-u64-current-20261001-a.json",
+        "record_sha256": "4e78af1f932129e502953b8dbebbea670fd4b3b83d13d50afd3e8575b1698a3d",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 81,
+        "stdout_sha256": "f82e7d7d723556bffd1b1eddebfd768f9cd56f15d227c93efaa6fb3ba5e93fb6"
+      },
+      {
+        "capture_cap_bytes": 1048576,
+        "elapsed_seconds": 8.006,
+        "exit_code": 0,
+        "label": "op-method-preserve-functions-current-20261001-a",
+        "observed": "17 rows / 13 AST comparisons",
+        "outcome": "completed",
+        "outer_timeout_seconds": 180,
+        "profile": "functions",
+        "record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-preserve-functions-current-20261001-a.json",
+        "record_sha256": "9fb61e3113b84150cbb7924a1e8f1725b0f5091bb0246c408be6cc1816620093",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 84,
+        "stdout_sha256": "87ccf37efca1748389e6ea07a91e28223158471061f633399b558b95ad081da6"
+      },
+      {
+        "capture_cap_bytes": 1048576,
+        "elapsed_seconds": 7.99,
+        "exit_code": 0,
+        "label": "op-method-preserve-source-unit-current-20261001-a",
+        "observed": "24 rows / 12 AST comparisons",
+        "outcome": "completed",
+        "outer_timeout_seconds": 180,
+        "profile": "source-unit",
+        "record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-preserve-source-unit-current-20261001-a.json",
+        "record_sha256": "649a11340e46f816af3bccbdd819f03f4af6e8c6b42b956d6fc4e439c89f4119",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 90,
+        "stdout_sha256": "b573aea9dfe6e186f79b2d6ffce0fa1fcb11a0006e748e78c151eab7770b6835"
+      },
+      {
+        "capture_cap_bytes": 1048576,
+        "elapsed_seconds": 7.959,
+        "exit_code": 0,
+        "label": "op-method-preserve-nominal-current-20261001-a",
+        "observed": "34 rows / 17 AST comparisons",
+        "outcome": "completed",
+        "outer_timeout_seconds": 180,
+        "profile": "nominal-declarations",
+        "record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-preserve-nominal-current-20261001-a.json",
+        "record_sha256": "35fba648e20e8771691535364607f3601c5591e2445d03f90812d29723b8c929",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 99,
+        "stdout_sha256": "9dddcc00be45c95e28746394518ae7a859f897ccfd7edbb141709915c579d244"
+      },
+      {
+        "capture_cap_bytes": 1048576,
+        "elapsed_seconds": 4.163,
+        "exit_code": 0,
+        "label": "op-method-preserve-source-span-current-20261001-a",
+        "observed": "125 pin nodes / 147 references / 2 derived assignments",
+        "outcome": "completed",
+        "outer_timeout_seconds": 180,
+        "profile": "source-span preservation",
+        "record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-preserve-source-span-current-20261001-a.json",
+        "record_sha256": "6e08a85c382f534924b8071982526370c680a286647ee9e2fed0529480baffc3",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 105,
+        "stdout_sha256": "c2863f78052634cf5ef8235f71e3aa1f6a467c1a681bf89aafb3144ee090d7fb"
+      }
+    ],
+    "python_compile": {
+      "capture_cap_bytes": 1048576,
+      "elapsed_seconds": 0.128,
+      "exit_code": 0,
+      "label": "op-method-pycompile-final-20261001-a",
+      "outcome": "completed",
+      "outer_timeout_seconds": 120,
+      "record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-pycompile-final-20261001-a.json",
+      "record_sha256": "9f8b050d0816e6253da0b98b6ae48e3c9c6c8d2c50bfb92db55e979ceb13c15a",
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "raw_wire_adversary": {
+      "capture_cap_bytes": 1048576,
+      "elapsed_seconds": 0.195,
+      "exit_code": 0,
+      "label": "op-method-wire-matrix-20261001-final-b",
+      "observed": "10 exact control wire/fixture comparisons passed; all 106 metadata, role, spelling, width, source-span, and comment-gap mutations were rejected. The cases include all six operator spellings and Path/Self/Bool wire controls.",
+      "outcome": "completed",
+      "outer_timeout_seconds": 120,
+      "raw_stdout_summary": {
+        "controls": 10,
+        "rejected_mutants": 106,
+        "verdict": "PASS"
+      },
+      "record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-wire-matrix-20261001-final-b.json",
+      "record_sha256": "f6d4ec6cdf87d6ac7a01db438bfe92e5c6b6c89d9a19dcb865a6f4a280fe0790",
+      "script": "spec/frontend/check_operator_method_wire_projection.py",
+      "script_sha256": "a834cf06a0c71df48b01ac7e7cad1a835a784da7f1e2740c881435083d9a2031",
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 8499,
+      "stdout_sha256": "70a488df6a69824713c3603540412a9cd37f35fb8ccc54b9f1c6576f20deedd5"
+    },
+    "source_span_fixture_count": 17,
+    "source_span_fixture_records": [
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/identifier_path.json",
+        "fixture_sha256": "8717fdd2b1998ddef11c42c9a885d9c52c55f55339443acbd5500b0e5b477923",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-identifier_path.json",
+        "result_record_sha256": "fdcc121739efde04dbaea37df50fac791f51da2e41221e2bbd4611bb3acba788",
+        "source_bytes": 57,
+        "source_sha256": "d5f804a0bf058b353ebaf057ae857e01b498ea8b550f28cc62b09b56a32b6c1e",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "fe4b1b0cf8b79ff788a06680ea6f4f54e13bde551cb5e7dd836e7a645d1a67d5"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/identifier_path_false.json",
+        "fixture_sha256": "f9e63c6ac9b3402d79a0a47c530875f423c46dc9c5047074232e8b88bfb8cce1",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-identifier_path_false.json",
+        "result_record_sha256": "15c6ebb84059156a7cd8bbb64418f3c73c50311ed3b8905ed5f15bb7eabd8614",
+        "source_bytes": 58,
+        "source_sha256": "e90c3100962c587a5e4ad1d725e0885534207a9d42dc7949a2b59ec26f8a2a5f",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "fe4b1b0cf8b79ff788a06680ea6f4f54e13bde551cb5e7dd836e7a645d1a67d5"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/identifier_path_numeric_control.json",
+        "fixture_sha256": "d3d9bfed5cd21a9268fb504d6bac195fa1023094f6a49ac5f35d8f212678d6bf",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-identifier_path_numeric_control.json",
+        "result_record_sha256": "08a8a9b79cfb6a8a08835b97c9fd84d27a9e27ceb57a9315012b3d471046bb2a",
+        "source_bytes": 58,
+        "source_sha256": "5d3d506c590bb276c6f3bc13f17e512a8ad43e4cfc671184390eb5cc2b7cf7e8",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "fe4b1b0cf8b79ff788a06680ea6f4f54e13bde551cb5e7dd836e7a645d1a67d5"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/identifier_path_var_control.json",
+        "fixture_sha256": "3831f2253d1e2110b95e27b3c1e131caae74541266cba08dd53288a9543fef1d",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-identifier_path_var_control.json",
+        "result_record_sha256": "a2fe2eb4002fbd7a3e460110294d4cdce3a1d3bab5363aa87461d6f299476883",
+        "source_bytes": 62,
+        "source_sha256": "e36fae1f02ef6033bf76cf69c3f58610d0164c3a74f9f9ba1164c0b729481e69",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "fe4b1b0cf8b79ff788a06680ea6f4f54e13bde551cb5e7dd836e7a645d1a67d5"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/identifier_self.json",
+        "fixture_sha256": "30452a725e5180af3aca483dc3df39d22223654affd6fc5d9923d733ee7978d8",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-identifier_self.json",
+        "result_record_sha256": "ece1bf066dbdf392e63cff3ed62a43e762c6695c90e42ff304ff771840160228",
+        "source_bytes": 56,
+        "source_sha256": "5f5b0bc0f3c5a3a2d19185ef1ef9d5dabb57d5992bd921e4af6fe5e83bfe9d96",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "222710b1815f259491d6d8f2dacb36555dde95150b25686cfe7f6f79f7d24e51"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/mixed_path_self_parameters.json",
+        "fixture_sha256": "4493c8a56abd94752c72c7167218c2d66b3724df2e08b97e7a151efb1f55d02c",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-mixed_path_self_parameters.json",
+        "result_record_sha256": "0a9fc288763b4b5fe33b8648350f1b5a2ecf269293dd3ebfd082e17a141c27d0",
+        "source_bytes": 75,
+        "source_sha256": "dd95e698d5ac8fda1a92d4a63753b295aef8c4d819c6f58c3396db4451eeb7c5",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "0fcce592c58fd31082f1b407b76ff0689dcfca67b919fc4471d508cdf8e9b849"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/operator_eq_no_parens_path.json",
+        "fixture_sha256": "c95524ad84ae1790345539baf0815e6f142201e9bc03f2415aef754d14121802",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-operator_eq_no_parens_path.json",
+        "result_record_sha256": "a1f4b219ae6b1cd4d8d6a6b74ad991c10138cfcfe0d1811a14394f36b537e28a",
+        "source_bytes": 43,
+        "source_sha256": "73c525450f787b5f0198fb13fdea068c36955a188336d0472bae983f3ed5d66f",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "0ff691ef57eedbf94d24220f71bad7a2653d9bd80c3a4f896fbdf72556f49c05"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/operator_eq_path.json",
+        "fixture_sha256": "862278d70f801ca47b9853b8f963cb15024d0d3f7c81dd2bcbc17f9991292292",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-operator_eq_path.json",
+        "result_record_sha256": "1a089add5908c1722daeacf49f434bdb12518c6e611200d32b09ee44c283379f",
+        "source_bytes": 58,
+        "source_sha256": "f4a69fc0951b02f5167981ec6e0491ad4c9f5a1cf13e3875248f449b9c229812",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "fe4b1b0cf8b79ff788a06680ea6f4f54e13bde551cb5e7dd836e7a645d1a67d5"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/operator_eq_self.json",
+        "fixture_sha256": "4199277a861e7383a6bca5e3c161415b6d77958705e35776f8f8fa89376bdfa5",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-operator_eq_self.json",
+        "result_record_sha256": "637e61a2b664ecc6a52088d0276f2bf491af9e9437785c94a5f1846b35d05a38",
+        "source_bytes": 57,
+        "source_sha256": "ebd023937fe0506018fc1d9a14597a995f7de04e28fc435ecf5b7074f229fa49",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "222710b1815f259491d6d8f2dacb36555dde95150b25686cfe7f6f79f7d24e51"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/operator_ge_path.json",
+        "fixture_sha256": "6a8cffbb89beeae9cea486f66885cd33ac8370c36a721acfaf25c71324f26533",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-operator_ge_path.json",
+        "result_record_sha256": "0439c416dcaf6d047423f720e6ffc077e3f7e9eedb54528d55e4737f0861674d",
+        "source_bytes": 58,
+        "source_sha256": "1097deab91d8677372ac027aa3a7a083c6142d3e0d7c8e4955cf5ac472b1f780",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "fe4b1b0cf8b79ff788a06680ea6f4f54e13bde551cb5e7dd836e7a645d1a67d5"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/operator_gt_path.json",
+        "fixture_sha256": "30ab447512ea540b6406ba8894b419e12e485eb05959184a76352f8f823f030e",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-operator_gt_path.json",
+        "result_record_sha256": "8f6d839919bf1456566db2d0e5985ba43985204ef74176fe03f1f5ae20db86bc",
+        "source_bytes": 57,
+        "source_sha256": "ba56c6079c103686b8c7ac0bcc99c4e8a433548f61174859b1feadfb09ccdfbe",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "fe4b1b0cf8b79ff788a06680ea6f4f54e13bde551cb5e7dd836e7a645d1a67d5"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/operator_le_path.json",
+        "fixture_sha256": "55ad10232390df90c9e114a1f49f2de54b67401df1e7dc02e4573d24c275e1b8",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-operator_le_path.json",
+        "result_record_sha256": "26abfdef2d368a4bf15a3b8ef3220322d036e1f4d12f3029bc1a5c46bbbf847f",
+        "source_bytes": 58,
+        "source_sha256": "5078c7918fc958ce8eff1a8bf29d982a7346b996eedb7ff62019c3773dd92bc5",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "fe4b1b0cf8b79ff788a06680ea6f4f54e13bde551cb5e7dd836e7a645d1a67d5"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/operator_lt_path.json",
+        "fixture_sha256": "e99c103e032a73e7edf0d3c13b43b7f34cc45128d3ff8e9f238cd3defc1c9884",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-operator_lt_path.json",
+        "result_record_sha256": "1767db9ee59a42b03784f90286ad76599770b9394ce656e653eb601a19e9decf",
+        "source_bytes": 57,
+        "source_sha256": "95bc83aab97fb273d82bf54586db4251eafcb04b0b7b3a4cd10fa4201ddd4107",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "fe4b1b0cf8b79ff788a06680ea6f4f54e13bde551cb5e7dd836e7a645d1a67d5"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/operator_ne_path.json",
+        "fixture_sha256": "5c1d70d5332d95dc09a9205b8111c49671d379fde52e94d893543c3b1a3e09e8",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-operator_ne_path.json",
+        "result_record_sha256": "6434dde2cb3656e7b00fc20078e94bdc039bbbf74df57afe0945cd12939e4cfb",
+        "source_bytes": 58,
+        "source_sha256": "6eee9cb1622484862992355c4161218124cedfb49a6533610fb1536cf616a73a",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "fe4b1b0cf8b79ff788a06680ea6f4f54e13bde551cb5e7dd836e7a645d1a67d5"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/receiver_operator_eq_path.json",
+        "fixture_sha256": "94829635541c2eefe4b654de24de2ccffeb50bab321120e8390d3da1870ec241",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-receiver_operator_eq_path.json",
+        "result_record_sha256": "77b764e9b19ae27ec9a5bb1ccb59869e2674046fe9c033b5dbbe5c8bf8f1daa2",
+        "source_bytes": 48,
+        "source_sha256": "37c527bcf40bae3ff39cea03daf56490b7f9aca9a7c276f731f01af259e2658e",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "7137234097e506c164ce72c84d24a9367526c89882680f3666089deeb8d1a016"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/receiver_operator_eq_self.json",
+        "fixture_sha256": "c02735af5f40d46525d031ded5356c4d8be1ef0b2408874bf9e6c2fdef7f92de",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-receiver_operator_eq_self.json",
+        "result_record_sha256": "bba7b75854079cf82cceb881392a72bb61fbcad65631e67a63d22c2bca4b1560",
+        "source_bytes": 48,
+        "source_sha256": "32141e83a7c7a1ab8c4bc72e51240383b32041d1158822210a1cd1494ad88e72",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "f1360d96dc9033714b7a4563896b42ff36cb5a8199bd4d4e66bf2c78c254efc1"
+      },
+      {
+        "exit_code": 0,
+        "fixture": "spec/frontend/fixtures/parser_source_span_operator_method/self_parameter_var_body.json",
+        "fixture_sha256": "8c13cba870f828405dd42eb35f9d55df15b553c4d35ab936265251517f3dfbde",
+        "result_record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-span-final-20261001-self_parameter_var_body.json",
+        "result_record_sha256": "e868cf4a61b29def7862968bf6b1e3840e3797ce224fe3f064a5ffb0d631a3f7",
+        "source_bytes": 52,
+        "source_sha256": "fa60f97e6e01e32d4ed34227db6aa911d7292d17b9cb836c9b3ee3f48a8064c2",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "f1360d96dc9033714b7a4563896b42ff36cb5a8199bd4d4e66bf2c78c254efc1"
+      }
+    ],
+    "source_span_result": "All 17 whole-source pin fixtures produced Complete candidate trees and exact ordered AST parity; filename normalization only.",
+    "whole_source_classification": {
+      "capture_cap_bytes": 1048576,
+      "elapsed_seconds": 2.784,
+      "exit_code": 0,
+      "helper": ".cache/oracle/verification/class-variable-op-assignment/recovery-20261001/whole_source_status.cr",
+      "helper_sha256": "17fbd2a7d9a48ee99d4de09bbb2b8226c0f0cb19b9a764d157cfdc45c00c2a27",
+      "label": "op-method-whole-source-current-20261001-a",
+      "observed": {
+        "byte_1550": "&& at line 62, column 44",
+        "issue_code": "UnsupportedSyntax",
+        "prefix_acceptance_inferred": false,
+        "range_bytes": [
+          1550,
+          2628
+        ],
+        "root_present": false,
+        "status": "Unsupported",
+        "tree_present": false
+      },
+      "outcome": "completed",
+      "outer_timeout_seconds": 120,
+      "parser_stdout_capture": "{\"source_path\":\"src/adamas_v2/frontend/source_revision.cr\",\"source_sha256\":\"76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f\",\"source_bytes\":2628,\"status\":\"Unsupported\",\"issue_code\":\"UnsupportedSyntax\",\"issue_range\":[1550,2628],\"tree_present\":false,\"root_present\":false,\"prefix_acceptance_inferred\":false}\n",
+      "record": ".cache/oracle/verification/operator-method-frontier/runs/op-method-whole-source-current-20261001-a.json",
+      "record_sha256": "0e84f59bbb382e1a786f8043bff2e4eba423ca70c6cb9dd37ef152ef0e787903",
+      "stderr_bytes": 184,
+      "stderr_capture": "ld64.lld: warning: directory not found for option -L/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/../lib/crystal\n",
+      "stderr_note": "The actual 184-byte stderr is the configured LLD warning for a missing -L.../lib/crystal directory; see stderr_sha256 in the record. It is not an empty-stderr run.",
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+      "stdout_bytes": 322,
+      "stdout_capture": "{\"source_path\":\"src/adamas_v2/frontend/source_revision.cr\",\"source_sha256\":\"76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f\",\"source_bytes\":2628,\"status\":\"Unsupported\",\"issue_code\":\"UnsupportedSyntax\",\"issue_range\":[1550,2628],\"tree_present\":false,\"root_present\":false,\"prefix_acceptance_inferred\":false}\n",
+      "stdout_sha256": "c194b179e74769b857d6fbd5b3bb923e3cdd2f8ac87c5448d43400966b941bc8"
+    }
+  },
+  "verification_identity": {
+    "bounded_runner": {
+      "path": "tools/candidate/compare_native_slice.py",
+      "sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"
+    },
+    "bounds": {
+      "capture_cap_bytes": 1048576,
+      "focused_spec_timeout_seconds": 120,
+      "full_spec_timeout_seconds": 240,
+      "source_span_child_timeout_seconds": 120,
+      "source_span_outer_grace_seconds": 180
+    },
+    "closure_limit": "Run records contain per-command input hashes. They do not establish a hermetic process or full compiler/stdlib input closure; the bounded runner inherits the ambient environment.",
+    "implementation_base_commit": "6a9cac67982dad92613a0058e2264206c0ba6b67",
+    "pinned_crystal_binary": {
+      "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "pinned_crystal_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "source_revision_target": {
+      "bytes": 2628,
+      "path": "src/adamas_v2/frontend/source_revision.cr",
+      "sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f"
+    },
+    "wrapper": {
+      "path": ".cache/oracle/verification/operator-method-frontier/run_bounded.py",
+      "sha256": "925dd70346391a9f47ca709ee5bece6fac1e1e12984ae9a8aa926c5c74a7effd"
+    }
+  }
+}

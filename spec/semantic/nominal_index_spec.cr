@@ -82,6 +82,45 @@ describe "NominalIndexBuilder public behavioral contract" do
     expression_slot.kind.should eq(baseline_slot.kind)
   end
 
+  it "keeps operator methods and their Self parameter inside the existing owner inventory" do
+    parsed = nominal_index_parse(<<-CR, "mem://operator-method-owner-inventory")
+      class OperatorMethodInventoryProbe
+        def ==(other : self) : Bool
+          true
+        end
+        def !=(other : Int32) : Bool
+          false
+        end
+        def <(other : Int32) : Bool
+          true
+        end
+        def <=(other : Int32) : Bool
+          true
+        end
+        def >(other : Int32) : Bool
+          false
+        end
+        def >=(other : Int32) : Bool
+          false
+        end
+      end
+      CR
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = parsed.tree.not_nil!
+    owner = tree.nodes.find(&.kind.class_def?).not_nil!
+    methods = tree.nodes.select(&.kind.method_def?)
+    methods.size.should eq(6)
+    tree.nodes.count(&.kind.method_parameter?).should eq(6)
+    tree.nodes.count(&.kind.self_type?).should eq(1)
+
+    index = nominal_indexed(parsed).index
+    index.captured_nominal_inventory_complete?.should be_true
+    index.events.size.should eq(1)
+    index.events.first.source_node_ref.should eq(owner.ref)
+    index.slot_for_declaration(owner.ref).should_not be_nil
+    methods.each { |method| index.slot_for_declaration(method.ref).should be_nil }
+  end
+
   it "keeps receiver methods inside the explicit owner inventory without widening it" do
     parsed = nominal_index_parse(
       "class ReceiverMethodInventoryProbe\n  def self.issue : self\n  end\nend\n",

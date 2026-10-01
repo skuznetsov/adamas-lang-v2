@@ -54,4 +54,15 @@ describe AdamasV2::NativeSliceCompiler do
   it "fails closed on a nominal ClassVariable compound assignment without publishing artifacts" do
     assert_nominal_guard("class A\n  @@value += 1_u64\nend\n", "class-variable-opassign")
   end
+
+  it "fails closed on a nominal operator method with a Self parameter without publishing artifacts" do
+    source = <<-CR
+      class OperatorMethodNativeGuardProbe
+        def ==(other : self) : Bool
+          true
+        end
+      end
+      CR
+    assert_nominal_guard(source, "operator-method-self-parameter")
+  end
 end

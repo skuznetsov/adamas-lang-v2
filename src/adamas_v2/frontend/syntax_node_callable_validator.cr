@@ -52,7 +52,7 @@ module AdamasV2
         expected_size = has_receiver ? 3 : 2
         signature_index = has_receiver ? 1 : 0
         unless children.size == expected_size && node.value.nil? && node.call_form.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
-               name && @layout.valid_identifier_spelling?(name) && name_span && end_span && @layout.span_matches?(name_span, name) &&
+               name && valid_method_definition_name?(name) && name_span && end_span && @layout.span_matches?(name_span, name) &&
                children[signature_index].kind.method_signature? && children.last.kind.method_body? &&
                valid_method_definition_layout?(node, children, name_span, end_span, has_receiver)
           raise ArgumentError.new("MethodDef requires its exact name, signature, body, and owned end")
@@ -64,12 +64,14 @@ module AdamasV2
       when .method_parameter?, .instance_variable_parameter?
         name = node.name
         name_span = node.name_span
-        unless children.size == 1 && children.first.kind.path? && node.value.nil? && node.call_form.nil? &&
+        restriction = children.first?
+        valid_restriction = restriction && (node.kind.method_parameter? ? restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::SelfType) : restriction.kind.path?)
+        unless children.size == 1 && valid_restriction && node.value.nil? && node.call_form.nil? &&
                !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
                name && @layout.valid_identifier_spelling?(name) && name_span &&
                valid_method_parameter_name_span?(node.kind, name, name_span) &&
                node.span.start_byte == name_span.start_byte && node.span.end_byte == children.first.span.end_byte &&
-               @layout.valid_colon_gap?(name_span, children.first.span)
+               valid_method_parameter_colon_gap?(name_span, children.first.span)
           raise ArgumentError.new("method parameters require an exact name, type Path, and source layout")
         end
       when .method_body?
@@ -82,6 +84,10 @@ module AdamasV2
           raise ArgumentError.new("MethodSelfReceiver and SelfType must own one exact self token and no children")
         end
       end
+    end
+
+    private def valid_method_definition_name?(name : String) : Bool
+      name.in?("==", "!=", "<", "<=", ">", ">=") || @layout.valid_identifier_spelling?(name)
     end
 
     private def valid_method_definition_layout?(
@@ -200,6 +206,34 @@ module AdamasV2
       else
         @layout.span_matches?(span, name)
       end
+    end
+
+    private def valid_method_parameter_colon_gap?(name_span : SourceSpan, type_span : SourceSpan) : Bool
+      colon = skip_method_header_space_and_comments(name_span.end_byte, type_span.start_byte)
+      return false unless colon && colon < type_span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
+
+      skip_method_header_space_and_comments(colon + 1, type_span.start_byte) == type_span.start_byte
+    end
+
+    private def skip_method_header_space_and_comments(start_byte : Int64, end_byte : Int64) : Int64?
+      return nil if start_byte < 0 || start_byte > end_byte || end_byte > @revision.byte_size
+      cursor = start_byte
+      while cursor < end_byte
+        byte = @revision.byte_at(cursor)
+        case byte
+        when 0x20_u8, 0x09_u8
+          cursor += 1
+        when 0x23_u8
+          cursor += 1
+          while cursor < end_byte && @revision.byte_at(cursor) != 0x0a_u8
+            cursor += 1
+          end
+          return nil if cursor == end_byte && end_byte < @revision.byte_size
+        else
+          return cursor
+        end
+      end
+      cursor
     end
 
     private def valid_function_signature_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool

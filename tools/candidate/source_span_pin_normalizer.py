@@ -124,6 +124,27 @@ class SourceSpanProjector:
                 return cursor
         return cursor
 
+    def _skip_method_header_trivia(self, start: int, end: int) -> int | None:
+        """Skip only the horizontal space/comments accepted in a method header."""
+        if not 0 <= start <= end <= len(self.source):
+            return None
+        cursor = start
+        while cursor < end:
+            byte = self.source[cursor]
+            if byte in (0x20, 0x09):
+                cursor += 1
+            elif byte == 0x23:
+                cursor += 1
+                while cursor < end and self.source[cursor] != 0x0A:
+                    cursor += 1
+                if cursor < end and self.source[cursor] == 0x0A:
+                    return None
+                if cursor == end and end < len(self.source):
+                    return None
+            else:
+                return cursor
+        return cursor
+
     @staticmethod
     def _children(raw: dict[str, Any]) -> list[dict[str, Any]]:
         children = raw.get("children")
@@ -289,16 +310,31 @@ class SourceSpanProjector:
         kind = self._child_kind(raw)
         if kind not in {"MethodParameter", "InstanceVariableParameter"}:
             raise ProjectionError(f"method signature contains unsupported parameter kind {kind}")
+        if (set(raw) != {"ref", "kind", "span", "name", "name_span", "path_is_absolute", "is_struct", "is_abstract", "children"} or
+                raw.get("path_is_absolute") is not False or raw.get("is_struct") is not False or raw.get("is_abstract") is not False):
+            raise ProjectionError("typed method parameter carries unrelated metadata")
         name = raw.get("name")
         if not isinstance(name, str) or not name:
             raise ProjectionError("typed method parameter has no name")
         name_span = self._span(raw, "name_span")
         restriction = self._children(raw)
-        if len(restriction) != 1 or self._child_kind(restriction[0]) != "Path":
-            raise ProjectionError("typed method parameter must own exactly one Path restriction")
-        start, _ = self._span(raw)
+        if len(restriction) != 1:
+            raise ProjectionError("typed method parameter must own exactly one restriction")
+        restriction_kind = self._child_kind(restriction[0])
+        self_parameter = kind == "MethodParameter" and restriction_kind == "SelfType"
+        if restriction_kind != "Path" and not self_parameter:
+            raise ProjectionError("typed method parameter requires a Path restriction, or direct MethodParameter Self")
+        start, parameter_end = self._span(raw)
+        restriction_start, restriction_end = self._span(restriction[0])
         if name_span[0] != start:
             raise ProjectionError("method parameter location must start at its authored name token")
+        if parameter_end != restriction_end or name_span[1] > restriction_start:
+            raise ProjectionError("method parameter span must cover its complete name, colon, and restriction")
+        colon = self._skip_method_header_trivia(name_span[1], restriction_start)
+        if colon is None or colon >= restriction_start or self.source[colon : colon + 1] != b":":
+            raise ProjectionError("method parameter must have a source-owned colon before its restriction")
+        if self._skip_method_header_trivia(colon + 1, restriction_start) != restriction_start:
+            raise ProjectionError("method parameter colon must be followed only by existing header trivia")
         if kind == "InstanceVariableParameter":
             token = self.source[name_span[0] : name_span[1]].decode("utf-8")
             if token != "@" + name:
@@ -307,6 +343,7 @@ class SourceSpanProjector:
             token = self.source[name_span[0] : name_span[1]].decode("utf-8")
             if token != name:
                 raise ProjectionError("method parameter name does not match its authored token")
+        restriction_context = "self-parameter" if self_parameter else "type"
         return self._make(
             "Crystal::Arg",
             (start, start),
@@ -318,7 +355,7 @@ class SourceSpanProjector:
                 "has_restriction": True,
             },
             point=True,
-            children=[("restriction", lambda: self.emit(restriction[0], context="type"))],
+            children=[("restriction", lambda: self.emit(restriction[0], context=restriction_context))],
         )
 
     def _shorthand_assignment(self, raw: dict[str, Any]) -> Projected:
@@ -372,7 +409,7 @@ class SourceSpanProjector:
             # special calls or bound Vars.
         return any(self._sets_parser_special_flag(child, name) for child in self._children(raw))
 
-    def _method(self, raw: dict[str, Any]) -> Projected:
+    def _method(self, raw: dict[str, Any], *, allow_self_parameters: bool) -> Projected:
         children = self._children(raw)
         has_receiver = len(children) == 3 and self._child_kind(children[0]) == "MethodSelfReceiver"
         signature_index = 1 if has_receiver else 0
@@ -383,9 +420,17 @@ class SourceSpanProjector:
         signature = children[signature_index]
         self._claim_ref(signature)
         signature_children = self._children(signature)
+        name = raw.get("name")
+        name_span = self._span(raw, "name_span")
+        if not isinstance(name, str):
+            raise ProjectionError("MethodDef has no name")
+        name_start, name_end = name_span
+        method_start, _method_end = self._span(raw)
+        if (not self._valid_method_name(name) or name_start < method_start + 3 or name_end <= name_start or
+                name_end > self._span(signature)[0] or self.source[name_start:name_end] != name.encode("utf-8")):
+            raise ProjectionError("MethodDef name_span must cover its complete authored identifier or supported operator")
         if has_receiver:
             signature_start, signature_end = self._span(signature)
-            _, name_end = self._span(raw, "name_span")
             if self._skip_syntax_trivia(name_end, signature_start) != signature_start:
                 raise ProjectionError("receiver MethodDef has non-trivia syntax between its name and result restriction")
             if signature_start >= signature_end or self.source[signature_start : signature_start + 1] != b":":
@@ -410,11 +455,10 @@ class SourceSpanProjector:
         if has_receiver and return_type is not None and self._span(return_type)[1] != signature_end:
             raise ProjectionError("receiver MethodDef result must end at its signature boundary")
 
-        name = raw.get("name")
-        name_span = self._span(raw, "name_span")
-        if not isinstance(name, str):
-            raise ProjectionError("MethodDef has no name")
         param_emitters = [lambda parameter=parameter: self._method_arg(parameter) for parameter in params]
+        for parameter in params:
+            if any(self._child_kind(child) == "SelfType" for child in self._children(parameter)) and not allow_self_parameters:
+                raise ProjectionError("Self parameter requires a direct nominal MethodDef owner")
         edges: list[tuple[str, Callable[[], Projected]]] = []
         if receiver is not None:
             edges.append(("receiver", lambda: self.emit(receiver, context="method-receiver")))
@@ -452,6 +496,35 @@ class SourceSpanProjector:
             },
             name_span=name_span,
             children=edges,
+        )
+
+    @staticmethod
+    def _valid_method_name(name: str) -> bool:
+        if name in {"==", "!=", "<", "<=", ">", ">="}:
+            return True
+        chars = list(name)
+        if chars and chars[-1] in {"?", "!"}:
+            chars = chars[:-1]
+        if not chars:
+            return False
+        first = ord(chars[0])
+        if not (chars[0].islower() or chars[0] == "_" or first > 0x9F):
+            return False
+        return all(
+            ("A" <= char <= "Z") or ("a" <= char <= "z") or char == "_" or ("0" <= char <= "9") or ord(char) > 0x9F
+            for char in chars[1:]
+        )
+
+    @staticmethod
+    def _exact_leaf_metadata(raw: dict[str, Any], kind: str) -> bool:
+        return (
+            set(raw) == {"ref", "kind", "span", "value", "path_is_absolute", "is_struct", "is_abstract", "children"}
+            and raw.get("kind") == kind
+            and raw.get("path_is_absolute") is False
+            and raw.get("is_struct") is False
+            and raw.get("is_abstract") is False
+            and isinstance(raw.get("value"), str)
+            and not raw.get("children")
         )
 
     def _has_direct_class_variable_op_assignment(self, body: dict[str, Any]) -> bool:
@@ -560,19 +633,20 @@ class SourceSpanProjector:
                 raise ProjectionError("unsupported nominal visibility value")
             return self._make(
                 "Crystal::VisibilityModifier", span, {"modifier": visibility},
-                children=[("exp", lambda: self.emit(children[0], context="nominal"))],
+                children=[("exp", lambda: self.emit(children[0], context="visibility-method"))],
             )
         if kind == "MethodDef":
-            if context != "nominal":
+            if context not in {"nominal", "visibility-method"}:
                 raise ProjectionError("MethodDef is only projected within nominal-body context")
-            return self._method(raw)
+            return self._method(raw, allow_self_parameters=context == "nominal")
         if kind == "MethodSelfReceiver":
             if context != "method-receiver" or children or raw.get("value") != "self" or self.source[span[0] : span[1]] != b"self":
                 raise ProjectionError("MethodSelfReceiver is only admitted as an exact self receiver leaf")
             return self._make("Crystal::Var", span, {"has_doc": False, "name": "self"})
         if kind == "SelfType":
-            if context != "receiver-result" or children or raw.get("value") != "self" or self.source[span[0] : span[1]] != b"self":
-                raise ProjectionError("SelfType is only admitted as an exact self result type leaf")
+            if (context not in {"receiver-result", "self-parameter"} or not self._exact_leaf_metadata(raw, kind) or
+                    raw.get("value") != "self" or self.source[span[0] : span[1]] != b"self"):
+                raise ProjectionError("SelfType is only admitted as an exact receiver result or direct parameter restriction leaf")
             return self._make("Crystal::Self", span, {}, point=True)
         if kind in {"MethodSignature", "MethodBody", "MethodParameter", "InstanceVariableParameter"}:
             raise ProjectionError(f"{kind} may only be collapsed by its owning MethodDef")
@@ -714,6 +788,12 @@ class SourceSpanProjector:
             if children or not isinstance(value, str):
                 raise ProjectionError("StringLiteral requires decoded value and no children")
             return self._make("Crystal::StringLiteral", span, {"value": value})
+        if kind == "BoolLiteral":
+            value = raw.get("value")
+            if (not self._exact_leaf_metadata(raw, kind) or value not in {"true", "false"} or
+                    self.source[span[0] : span[1]] != value.encode("ascii")):
+                raise ProjectionError("BoolLiteral requires an exact source-owned true/false token and no metadata")
+            return self._make("Crystal::BoolLiteral", span, {"value": value == "true"})
         if kind == "NumberLiteral":
             payload = raw.get("integer_literal")
             if not isinstance(payload, dict) or type(payload.get("value")) is not int:

@@ -153,13 +153,22 @@ module AdamasV2
     # parser slice. A leading `:name` remains the unsupported symbol/context
     # form recorded by the standalone lexer fixtures.
     private def colon_annotation_context? : Bool
-      previous = @items.reverse_each.find { |item| item.is_a?(LexToken) }.as?(LexToken)
+      previous_index = @items.size.to_i32 - 1
+      previous : LexToken? = nil
+      while previous_index >= 0
+        if token = @items[previous_index].as?(LexToken)
+          previous = token
+          break
+        end
+        previous_index -= 1
+      end
       return false unless previous
 
       if previous.kind.constant?
         return enum_base_colon_context?
       end
-      return false unless previous.kind.in?(LexTokenKind::Identifier, LexTokenKind::InstanceVariable, LexTokenKind::ClassVariable, LexTokenKind::RightParen)
+      operator_method_name = method_operator_name_token?(previous.kind) && method_definition_name_before?(previous_index)
+      return false unless previous.kind.in?(LexTokenKind::Identifier, LexTokenKind::InstanceVariable, LexTokenKind::ClassVariable, LexTokenKind::RightParen) || operator_method_name
 
       cursor = @position + 1
       while cursor < @bytes.size
@@ -175,10 +184,10 @@ module AdamasV2
           end
         else
           codepoint = codepoint_at(cursor)[0]
-          return constant_start?(codepoint) || self_receiver_result_type_context?(cursor) || missing_method_type_path_context?(cursor)
+          return constant_start?(codepoint) || self_receiver_result_type_context?(cursor) || self_method_parameter_type_context?(cursor) || missing_method_type_path_context?(cursor)
         end
       end
-      self_receiver_result_type_context?(cursor) || missing_method_type_path_context?(cursor)
+      self_receiver_result_type_context?(cursor) || self_method_parameter_type_context?(cursor) || missing_method_type_path_context?(cursor)
     end
 
     private def self_receiver_result_type_context?(cursor : Int32) : Bool
@@ -187,7 +196,7 @@ module AdamasV2
       previous_index = previous_header_token_index(@items.size.to_i32 - 1)
       return false unless previous_index
       previous = @items[previous_index.not_nil!].as?(LexToken)
-      return false unless previous && previous.kind.identifier?
+      return false unless previous && method_name_token?(previous.kind)
 
       receiver_method_definition_name_before?(previous_index.not_nil!)
     end
@@ -195,7 +204,7 @@ module AdamasV2
     private def receiver_method_definition_name_before?(name_index : Int32) : Bool
       return false if name_index < 0 || name_index >= @items.size
       name = @items[name_index].as?(LexToken)
-      return false unless name && name.kind.identifier?
+      return false unless name && method_name_token?(name.kind)
       dot_index = previous_header_token_index(name_index - 1)
       return false unless dot_index
       dot = @items[dot_index.not_nil!].as?(LexToken)
@@ -212,6 +221,17 @@ module AdamasV2
       definition.kind.keyword? && definition.value == "def"
     end
 
+    private def self_method_parameter_type_context?(cursor : Int32) : Bool
+      return false unless matches_ascii?(cursor, "self") && !identifier_part_or_end_at?(cursor + 4)
+
+      parameter_index = previous_header_token_index(@items.size.to_i32 - 1)
+      return false unless parameter_index
+      parameter = @items[parameter_index.not_nil!].as?(LexToken)
+      return false unless parameter && parameter.kind.in?(LexTokenKind::Identifier, LexTokenKind::InstanceVariable)
+
+      !method_name_index_before_parameter_open(parameter_index.not_nil!).nil?
+    end
+
     private def missing_method_type_path_context?(following_byte : Int32) : Bool
       return false unless missing_type_boundary?(following_byte)
 
@@ -221,7 +241,7 @@ module AdamasV2
       previous = @items[index].as?(LexToken)
       return false unless previous
 
-      if previous.kind.identifier? && method_definition_name_before?(index)
+      if method_name_token?(previous.kind) && method_definition_name_before?(index)
         return true
       end
 
@@ -289,7 +309,7 @@ module AdamasV2
     private def method_definition_name_before?(name_index : Int32) : Bool
       return false if name_index < 0 || name_index >= @items.size
       name = @items[name_index].as?(LexToken)
-      return false unless name && name.kind.identifier?
+      return false unless name && method_name_token?(name.kind)
       keyword_index = previous_header_token_index(name_index - 1)
       return false unless keyword_index
       keyword = @items[keyword_index.not_nil!].as?(LexToken)
@@ -306,6 +326,15 @@ module AdamasV2
       definition = @items[definition_index.not_nil!].as?(LexToken)
       return false unless definition
       definition.kind.keyword? && definition.value == "def"
+    end
+
+    private def method_name_token?(kind : LexTokenKind) : Bool
+      kind.identifier? || method_operator_name_token?(kind)
+    end
+
+    private def method_operator_name_token?(kind : LexTokenKind) : Bool
+      kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less, LexTokenKind::LessEqual,
+        LexTokenKind::Greater, LexTokenKind::GreaterEqual)
     end
 
     private def previous_header_token_index(start_index : Int32) : Int32?
