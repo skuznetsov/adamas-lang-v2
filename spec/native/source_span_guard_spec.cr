@@ -1,0 +1,130 @@
+require "spec"
+require "file_utils"
+require "json"
+require "../../src/adamas_v2"
+
+private SOURCE_SPAN_GUARD_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private SOURCE_SPAN_GUARD_TARGET   = "aarch64-apple-darwin25.6.0"
+
+private def source_span_guard_revision(source : String, label : String) : AdamasV2::SourceRevision
+  AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("source-span-native-guard", "mem://source-span-native-guard/#{label}", "root"),
+    source.to_slice
+  )
+end
+
+private def source_span_guard_output(label : String) : String
+  File.join(ENV["TMPDIR"], "source-span-native-guard-#{Process.pid}-#{label}")
+end
+
+private def source_span_guard_parse(source : String, label : String)
+  revision = source_span_guard_revision(source, label)
+  parse = AdamasV2::Parser.new(revision).parse
+  parse.status.should eq(AdamasV2::ParseStatus::Complete)
+  {revision, parse.tree.not_nil!}
+end
+
+describe "SourceSpan lowering and native guard" do
+  it "keeps admitted hex UInt8 out of ScalarProgramLowerer with typed UnsupportedSyntax" do
+    source = "0xff_u8\n"
+    revision, tree = source_span_guard_parse(source, "u8-lowering")
+    literal = tree.nodes.find { |node| node.kind.number_literal? }.not_nil!
+    literal.integer_literal.not_nil!.kind.should eq(AdamasV2::IntegerLiteralKind::HexUInt8)
+    literal.integer_literal.not_nil!.value.should eq(255_i64)
+
+    lowering = AdamasV2::ScalarProgramLowerer.new(revision, tree).lower
+    lowering.success?.should be_false
+    lowering.program.should be_nil
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  end
+
+  it "rejects hex UInt8 before publishing native output or staging artifacts" do
+    source = "0xff_u8\n"
+    output = source_span_guard_output("u8-native")
+    FileUtils.rm_rf(output)
+    revision, _tree = source_span_guard_parse(source, "u8-native")
+
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
+  it "continues to lower decimal Int32 through the normal parser and program path" do
+    revision, tree = source_span_guard_parse("42\n", "decimal-int32")
+    literal = tree.nodes.find { |node| node.kind.number_literal? }.not_nil!
+    literal.integer_literal.not_nil!.kind.should eq(AdamasV2::IntegerLiteralKind::Decimal)
+
+    lowering = AdamasV2::ScalarProgramLowerer.new(revision, tree).lower
+    lowering.success?.should be_true
+    lowering.diagnostic.should be_nil
+    program = lowering.program.not_nil!
+    sequence = program.main.resolve(program.main.root)
+    sequence.children.size.should eq(1)
+    lowered_literal = program.main.resolve(sequence.children.first)
+    lowered_literal.kind.should eq(AdamasV2::ScalarNodeKind::Int32Literal)
+    lowered_literal.value.should eq(42)
+    program.main.value_type(lowered_literal.ref).should eq(AdamasV2::ScalarValueType::Int32)
+  end
+
+  it "keeps complete nominal methods outside the scalar lowering boundary" do
+    source = JSON.parse(File.read("#{__DIR__}/../frontend/fixtures/parser_source_span.json"))["source"].as_s
+    revision, tree = source_span_guard_parse(source, "method-lowering")
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [method.ref], method.span)
+    lowering.tree.should be_nil
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  end
+
+  it "keeps typed getter calls outside the scalar lowering boundary" do
+    source = JSON.parse(File.read("#{__DIR__}/../frontend/fixtures/parser_source_span.json"))["source"].as_s
+    revision, tree = source_span_guard_parse(source, "getter-lowering")
+    getter = tree.nodes.find { |node| node.kind.call? && node.name == "getter" }.not_nil!
+    type_declaration = tree.resolve(getter.children.first)
+    type_declaration.kind.should eq(AdamasV2::SyntaxNodeKind::TypeDeclaration)
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [getter.ref], getter.span)
+    lowering.tree.should be_nil
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  end
+
+  it "keeps calls on a Path receiver outside the scalar lowering boundary" do
+    source = JSON.parse(File.read("#{__DIR__}/../frontend/fixtures/parser_source_span.json"))["source"].as_s
+    revision, tree = source_span_guard_parse(source, "path-receiver-lowering")
+    receiver_call = tree.nodes.find do |node|
+      next false unless node.kind.call? && node.name == "new" && !node.children.empty?
+
+      tree.resolve(node.children.first).kind.path?
+    end.not_nil!
+    tree.resolve(receiver_call.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [receiver_call.ref], receiver_call.span)
+    lowering.tree.should be_nil
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  end
+
+  it "rejects the complete SourceSpan unit without publishing native artifacts" do
+    source = JSON.parse(File.read("#{__DIR__}/../frontend/fixtures/parser_source_span.json"))["source"].as_s
+    output = source_span_guard_output("whole-unit")
+    FileUtils.rm_rf(output)
+    revision, _tree = source_span_guard_parse(source, "whole-unit")
+
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+end

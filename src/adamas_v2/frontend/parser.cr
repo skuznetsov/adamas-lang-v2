@@ -20,7 +20,11 @@ module AdamasV2
 
         items = lexed.items
         if error = items.find(&.is_a?(LexError)).as?(LexError)
-          code = error.diagnostic.code.leading_zero_integer? ? ParseIssueCode::LeadingZeroInteger : ParseIssueCode::LexicalError
+          code = case error.diagnostic.code
+                 when .leading_zero_integer? then ParseIssueCode::LeadingZeroInteger
+                 when .integer_out_of_range? then ParseIssueCode::IntegerOutOfRange
+                 else                             ParseIssueCode::LexicalError
+                 end
           range = parse_diagnostic_range(error)
           raise ParserAbort.new(ParseStatus::Rejected, ParseIssue.new(code, error.diagnostic.message, range))
         end
@@ -85,8 +89,12 @@ module AdamasV2
   private class ParserRun
     @session : ParseSession
     @nominal_parser : NominalDeclarationParser
+    @expressions : ExpressionParser
+    @control_flow : ControlFlowParser
 
     def initialize(@session : ParseSession)
+      @expressions = ExpressionParser.new(@session)
+      @control_flow = ControlFlowParser.new(@session)
       @nominal_parser = NominalDeclarationParser.new(@session)
     end
 
@@ -157,21 +165,25 @@ module AdamasV2
         reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected token #{token.value}")
       end
 
+      if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless", "return")
+        return @control_flow.parse_statement(token, context, expression_continuation, statement_continuation)
+      end
+
       if token.kind.keyword? && token.value == "def"
         return parse_function_def(token) if context.top_level?
         unsupported(token.span, "nested function definition is outside the parser slice")
       end
 
       if token.kind.keyword? && token.value.in?("module", "class", "struct", "enum")
-        return @nominal_parser.parse_statement(token, context)
+        return @nominal_parser.parse_statement(token, context, statement_continuation)
       end
 
       if token.kind.keyword? && token.value == "abstract"
-        return @nominal_parser.parse_abstract_class(token, context)
+        return @nominal_parser.parse_abstract_class(token, context, statement_continuation)
       end
 
       if token.kind.keyword? && token.value.in?("private", "protected")
-        return @nominal_parser.parse_visibility_modifier(token, context)
+        return @nominal_parser.parse_visibility_modifier(token, context, statement_continuation)
       end
 
       if token.kind.keyword? && token.value == "require"
@@ -253,7 +265,22 @@ module AdamasV2
     end
 
     private def parse_expression(context : StatementContext) : NodeRef
+      if context.method_body?
+        return @control_flow.parse_expression(context, method_statement_expression_continuation)
+      end
       parse_relational(context)
+    end
+
+    private def expression_continuation : ExpressionContinuation
+      ->(context : StatementContext) { @expressions.parse(context) }
+    end
+
+    private def method_statement_expression_continuation : ExpressionContinuation
+      ->(context : StatementContext) { @expressions.parse_statement(context) }
+    end
+
+    private def statement_continuation : StatementContinuation
+      ->(context : StatementContext) { parse_statement(context) }
     end
 
     private def parse_equality(context : StatementContext) : NodeRef
@@ -444,8 +471,18 @@ module AdamasV2
 
     private def parse_integer(token : LexToken) : NodeRef
       spelling = token.value
-      unsupported(token.span, "integer is outside the admitted Int64 range") unless spelling.to_i64?
-      @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: spelling)
+      if spelling.starts_with?("0x") || spelling.starts_with?("0X")
+        digits = spelling.byte_slice(2, spelling.bytesize - 5)
+        value = digits.to_i64?(16)
+        unsupported(token.span, "hexadecimal integer is outside the admitted UInt8 range") unless value && value <= 255
+        payload = IntegerLiteralPayload.new(spelling, value.not_nil!, IntegerLiteralKind::HexUInt8)
+        @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: value.not_nil!.to_s, integer_literal: payload)
+      else
+        parsed_value = spelling.to_i64?
+        unsupported(token.span, "integer is outside the admitted Int64 range") unless parsed_value
+        payload = IntegerLiteralPayload.new(spelling, parsed_value.not_nil!, IntegerLiteralKind::Decimal)
+        @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: spelling, integer_literal: payload)
+      end
     end
 
     private def parse_unary(operator : LexToken, context : StatementContext) : NodeRef
@@ -473,8 +510,10 @@ module AdamasV2
     private def unsigned_signed_integer(token : LexToken) : NodeRef
       digits = token.value.byte_slice(1, token.value.bytesize - 1)
       span = source_span(token.span.start_byte + 1, token.span.end_byte)
-      unsupported(span, "integer is outside the admitted Int64 range") unless digits.to_i64?
-      @session.append(SyntaxNodeKind::NumberLiteral, span, value: digits)
+      parsed_value = digits.to_i64?
+      unsupported(span, "integer is outside the admitted Int64 range") unless parsed_value
+      payload = IntegerLiteralPayload.new(digits, parsed_value.not_nil!, IntegerLiteralKind::Decimal)
+      @session.append(SyntaxNodeKind::NumberLiteral, span, value: digits, integer_literal: payload)
     end
 
     private def append_binary_call(operator : String, left : NodeRef, right : NodeRef, left_span : SourceSpan, right_span : SourceSpan) : NodeRef

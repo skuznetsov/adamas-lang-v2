@@ -1,4 +1,15 @@
 module AdamasV2
+  private enum StatementContext
+    TopLevel
+    NominalBody
+    ControlBody
+    FunctionBody
+    MethodBody
+  end
+
+  private alias StatementContinuation = Proc(StatementContext, NodeRef)
+  private alias ExpressionContinuation = Proc(StatementContext, NodeRef)
+
   enum ParseStatus
     Complete
     Rejected
@@ -108,6 +119,7 @@ module AdamasV2
       is_abstract : Bool = false,
       visibility : DeclarationVisibility? = nil,
       end_span : SourceSpan? = nil,
+      integer_literal : IntegerLiteralPayload? = nil,
     ) : NodeRef
       span.validate_for!(@revision)
       if @nodes.size >= @budget.max_nodes
@@ -124,7 +136,7 @@ module AdamasV2
       end
 
       ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
-      @nodes << SyntaxNode.new(ref, kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span)
+      @nodes << SyntaxNode.new(ref, kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal)
       @depths << depth
       ref
     end

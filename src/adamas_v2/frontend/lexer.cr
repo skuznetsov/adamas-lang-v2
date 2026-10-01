@@ -75,6 +75,19 @@ module AdamasV2
         end
       when 0x22_u8
         scan_string_literal
+      when 0x40_u8
+        scan_instance_variable
+      when 0x2e_u8
+        if @position + 1 < @bytes.size && @bytes[@position + 1] == 0x2e_u8
+          scan_unsupported(LexUnsupportedKind::Syntax)
+        elsif @position + 1 < @bytes.size && decimal_digit?(@bytes[@position + 1].to_i32)
+          # Keep the pre-existing opaque decimal-fraction boundary. This dot is
+          # only a member-access token when it cannot continue a number.
+          scan_unsupported(LexUnsupportedKind::Syntax)
+        else
+          add_token(LexTokenKind::Dot, ".", @position, @position + 1)
+          @position += 1
+        end
       when 0x2f_u8
         scan_unsupported(LexUnsupportedKind::Context)
       when 0x3a_u8
@@ -98,6 +111,8 @@ module AdamasV2
         end
       when 0x3d_u8, 0x2a_u8, 0x3c_u8, 0x3e_u8, 0x21_u8
         scan_operator_run
+      when 0x26_u8, 0x7c_u8
+        scan_operator_run
       when 0x28_u8
         add_token(LexTokenKind::LeftParen, "(", @position, @position + 1)
         @position += 1
@@ -110,7 +125,9 @@ module AdamasV2
       when 0x00_u8
         scan_unsupported(LexUnsupportedKind::Syntax)
       else
-        if decimal_digit?(byte.to_i32)
+        if byte == 0x30_u8 && @position + 1 < @bytes.size && @bytes[@position + 1].in?(0x78_u8, 0x58_u8)
+          scan_hex_uint8_or_unsupported
+        elsif decimal_digit?(byte.to_i32)
           scan_integer_or_unsupported
         else
           scan_identifier_or_unsupported
@@ -136,7 +153,7 @@ module AdamasV2
       if previous.kind.constant?
         return enum_base_colon_context?
       end
-      return false unless previous.kind.in?(LexTokenKind::Identifier, LexTokenKind::RightParen)
+      return false unless previous.kind.in?(LexTokenKind::Identifier, LexTokenKind::InstanceVariable, LexTokenKind::RightParen)
 
       cursor = @position + 1
       while cursor < @bytes.size
@@ -152,10 +169,121 @@ module AdamasV2
           end
         else
           codepoint = codepoint_at(cursor)[0]
-          return constant_start?(codepoint)
+          return constant_start?(codepoint) || missing_method_type_path_context?(cursor)
         end
       end
-      false
+      missing_method_type_path_context?(cursor)
+    end
+
+    private def missing_method_type_path_context?(following_byte : Int32) : Bool
+      return false unless missing_type_boundary?(following_byte)
+
+      previous_index = previous_header_token_index(@items.size.to_i32 - 1)
+      return false unless previous_index
+      index = previous_index.not_nil!
+      previous = @items[index].as?(LexToken)
+      return false unless previous
+
+      if previous.kind.identifier? && method_definition_name_before?(index)
+        return true
+      end
+
+      if previous.kind.right_paren?
+        return !method_name_index_before_signature_paren(index).nil?
+      end
+
+      return false unless previous.kind.in?(LexTokenKind::Identifier, LexTokenKind::InstanceVariable)
+
+      !method_name_index_before_parameter_open(index).nil?
+    end
+
+    private def method_name_index_before_signature_paren(last_index : Int32) : Int32?
+      depth = 0
+      index = last_index
+      while index >= 0
+        item = @items[index]
+        if trivia = item.as?(LexTrivia)
+          return nil if trivia.kind.newline?
+        elsif token = item.as?(LexToken)
+          return nil if token.kind.semicolon?
+          if token.kind.right_paren?
+            depth += 1
+          elsif token.kind.left_paren?
+            return nil if depth == 0
+            depth -= 1
+            if depth == 0
+              name_index = previous_header_token_index(index - 1)
+              return name_index if name_index && method_definition_name_before?(name_index.not_nil!)
+              return nil
+            end
+          end
+        end
+        index -= 1
+      end
+      nil
+    end
+
+    private def method_name_index_before_parameter_open(last_index : Int32) : Int32?
+      depth = 0
+      index = last_index
+      while index >= 0
+        item = @items[index]
+        if trivia = item.as?(LexTrivia)
+          return nil if trivia.kind.newline?
+        elsif token = item.as?(LexToken)
+          return nil if token.kind.semicolon?
+          if token.kind.right_paren?
+            depth += 1
+          elsif token.kind.left_paren?
+            if depth == 0
+              name_index = previous_header_token_index(index - 1)
+              return name_index if name_index && method_definition_name_before?(name_index.not_nil!)
+              return nil
+            end
+            depth -= 1
+          end
+          return nil if depth == 0 && token.kind.keyword? && token.value == "def"
+        end
+        index -= 1
+      end
+      nil
+    end
+
+    private def method_definition_name_before?(name_index : Int32) : Bool
+      return false if name_index < 0 || name_index >= @items.size
+      name = @items[name_index].as?(LexToken)
+      return false unless name && name.kind.identifier?
+      keyword_index = previous_header_token_index(name_index - 1)
+      return false unless keyword_index
+      keyword = @items[keyword_index.not_nil!].as?(LexToken)
+      return false unless keyword
+      keyword.kind.keyword? && keyword.value == "def"
+    end
+
+    private def previous_header_token_index(start_index : Int32) : Int32?
+      index = start_index
+      while index >= 0
+        item = @items[index]
+        if token = item.as?(LexToken)
+          return nil if token.kind.semicolon?
+          return index
+        elsif trivia = item.as?(LexTrivia)
+          return nil if trivia.kind.newline?
+        else
+          return nil
+        end
+        index -= 1
+      end
+      nil
+    end
+
+    private def missing_type_boundary?(cursor : Int32) : Bool
+      return true if cursor >= @bytes.size
+      return true if @bytes[cursor].in?(0x29_u8, 0x2c_u8, 0x3b_u8)
+
+      {"end", "else", "elsif", "then"}.any? do |keyword|
+        matches_ascii?(cursor, keyword) && !identifier_part_or_end_at?(cursor + keyword.bytesize)
+      end
     end
 
     private def enum_base_colon_context? : Bool
@@ -208,6 +336,128 @@ module AdamasV2
       end
 
       add_unterminated_string_error(start, start)
+    end
+
+    private def scan_instance_variable : Nil
+      start = @position
+      if start + 1 >= @bytes.size || @bytes[start + 1] == 0x40_u8
+        scan_unsupported(LexUnsupportedKind::Syntax)
+        return
+      end
+      codepoint, width = codepoint_at(start + 1)
+      unless identifier_start?(codepoint) && codepoint != 0x5f
+        scan_unsupported(LexUnsupportedKind::Syntax)
+        return
+      end
+      @position += 1 + width
+      while @position < @bytes.size
+        current, current_width = codepoint_at(@position)
+        break unless identifier_part?(current)
+
+        @position += current_width
+      end
+      add_token(LexTokenKind::InstanceVariable, source_text(start, @position), start, @position)
+    end
+
+    private def scan_hex_uint8_or_unsupported : Nil
+      start = @position
+      cursor = start + 2
+      digit_start = cursor
+      body_has_separators = false
+      while cursor < @bytes.size
+        if hexadecimal_digit?(@bytes[cursor].to_i32)
+          cursor += 1
+        elsif @bytes[cursor] == 0x5f_u8 && cursor + 1 < @bytes.size &&
+              hexadecimal_digit?(@bytes[cursor + 1].to_i32)
+          body_has_separators = true
+          cursor += 1
+        else
+          break
+        end
+      end
+      if cursor == digit_start
+        add_integer_error(LexDiagnosticCode::MalformedInteger, "expected hexadecimal digits", start, start, cursor)
+        return
+      end
+
+      if cursor + 1 < @bytes.size && @bytes[cursor] == 0x5f_u8 &&
+         (ascii_letter?(@bytes[cursor + 1].to_i32) || @bytes[cursor + 1].in?(0x30_u8..0x39_u8))
+        suffix_end = cursor + 2
+        while suffix_end < @bytes.size && identifier_part?(codepoint_at(suffix_end)[0])
+          suffix_end += codepoint_at(suffix_end)[1]
+        end
+        suffix = source_text(cursor, suffix_end)
+        if suffix.in?("_u16", "_u32", "_u64", "_u128", "_i8", "_i16", "_i32", "_i64", "_i128", "_f32", "_f64")
+          @position = start
+          scan_unsupported(LexUnsupportedKind::Syntax)
+          return
+        elsif suffix == "_u8" && body_has_separators
+          @position = start
+          scan_unsupported(LexUnsupportedKind::Syntax)
+          return
+        elsif suffix.starts_with?("_u8")
+          # Crystal consumes the known suffix and leaves any adjacent name for
+          # the parser to diagnose as a separate token.
+          suffix_end = cursor + 3
+          spelling = source_text(start, suffix_end)
+          value = hexadecimal_uint8_value(start, cursor)
+          unless value
+            add_integer_error(LexDiagnosticCode::IntegerOutOfRange, "hexadecimal integer literal is out of range", start, start, suffix_end)
+            return
+          end
+          if value.not_nil! > 255
+            add_integer_error(LexDiagnosticCode::IntegerOutOfRange, "#{source_text(start, cursor)} doesn't fit in an UInt8", start, start, suffix_end)
+            return
+          end
+          @position = suffix_end
+          add_token(LexTokenKind::IntegerLiteral, spelling, start, suffix_end)
+          return
+        elsif suffix.starts_with?("_u") && suffix != "_u8" && suffix.byte_slice(2, suffix.bytesize - 2).chars.all?(&.ascii_number?)
+          add_integer_error(LexDiagnosticCode::InvalidIntegerSuffix, "invalid unsigned integer suffix", start, cursor, suffix_end)
+          return
+        elsif suffix != "_u8"
+          @position = start
+          scan_unsupported(LexUnsupportedKind::Syntax)
+          return
+        end
+
+        spelling = source_text(start, suffix_end)
+        value = hexadecimal_uint8_value(start, cursor)
+        unless value
+          add_integer_error(LexDiagnosticCode::IntegerOutOfRange, "hexadecimal integer literal is out of range", start, start, suffix_end)
+          return
+        end
+        if value.not_nil! > 255
+          add_integer_error(LexDiagnosticCode::IntegerOutOfRange, "#{spelling} doesn't fit in an UInt8", start, start, suffix_end)
+          return
+        end
+        @position = suffix_end
+        add_token(LexTokenKind::IntegerLiteral, spelling, start, suffix_end)
+      else
+        @position = start
+        scan_unsupported(LexUnsupportedKind::Syntax)
+      end
+    end
+
+    private def hexadecimal_uint8_value(start : Int32, digit_end : Int32) : Int32?
+      digit_start = start + 2
+      while digit_start < digit_end && @bytes[digit_start] == 0x30_u8
+        digit_start += 1
+      end
+      return 0 if digit_start == digit_end
+      return nil if digit_end - digit_start > 2
+
+      String.new(@bytes[digit_start...digit_end]).to_i32?(16)
+    end
+
+    private def add_integer_error(code : LexDiagnosticCode, message : String, span_start : Int32, offending_start : Int32, finish : Int32) : Nil
+      finish = Math.max(finish, span_start + 1)
+      @position = finish
+      span = SourceSpan.new(@revision, span_start.to_i64, finish.to_i64)
+      offending = RawByteRange.new(@revision, offending_start.to_i64, finish.to_i64)
+      diagnostic = LexDiagnostic.new(code, message, offending)
+      add_item(LexError.new(next_id, span, diagnostic))
+      @status = LexStatus::LexicalError if @status.complete?
     end
 
     private def add_unterminated_string_error(start : Int32, offending_start : Int32) : Nil
@@ -276,12 +526,15 @@ module AdamasV2
                          {"==", LexTokenKind::EqualEqual}
                        elsif matches_ascii?(start, "!=")
                          {"!=", LexTokenKind::NotEqual}
+                       elsif matches_ascii?(start, "||")
+                         {"||", LexTokenKind::Or}
                        else
                          case @bytes[start]
                          when 0x3d_u8 then {"=", LexTokenKind::Assign}
                          when 0x2b_u8 then {"+", LexTokenKind::Plus}
                          when 0x2d_u8 then {"-", LexTokenKind::Minus}
                          when 0x2a_u8 then {"*", LexTokenKind::Star}
+                         when 0x26_u8 then {"&", LexTokenKind::BitwiseAnd}
                          when 0x3c_u8 then {"<", LexTokenKind::Less}
                          when 0x3e_u8 then {">", LexTokenKind::Greater}
                          else
@@ -301,7 +554,8 @@ module AdamasV2
         matches_ascii?(position, "=~") || matches_ascii?(position, "!~") ||
         matches_ascii?(position, "+=") || matches_ascii?(position, "-=") ||
         matches_ascii?(position, "*=") || matches_ascii?(position, "**") ||
-        matches_ascii?(position, "++") || matches_ascii?(position, "--")
+        matches_ascii?(position, "++") || matches_ascii?(position, "--") ||
+        matches_ascii?(position, "&&") || matches_ascii?(position, "|||") || matches_ascii?(position, "&=")
     end
 
     private def scan_integer_or_unsupported(signed : Bool = false) : Nil
@@ -343,6 +597,10 @@ module AdamasV2
 
     private def decimal_digit?(codepoint : Int32) : Bool
       codepoint >= 0x30 && codepoint <= 0x39
+    end
+
+    private def hexadecimal_digit?(byte : Int32) : Bool
+      (byte >= 0x30 && byte <= 0x39) || (byte >= 0x41 && byte <= 0x46) || (byte >= 0x61 && byte <= 0x66)
     end
 
     private def scan_identifier(start : Int32) : Nil

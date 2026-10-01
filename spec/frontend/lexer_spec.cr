@@ -436,6 +436,65 @@ describe AdamasV2::Lexer do
     end
   end
 
+  it "keeps hexadecimal UInt8 literals bounded and preserves other numeric families as opaque input" do
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://hex-u8-boundary", "root")
+    {"0x00_u8" => 0_i64, "0x80_u8" => 128_i64, "0xc0_u8" => 192_i64, "0xff_u8" => 255_i64, "0x000000000000000000ff_u8" => 255_i64}.each do |source, _expected|
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::Complete)
+      result.items.size.should eq(1)
+      token = result.items.first.as(AdamasV2::LexToken)
+      token.kind.should eq(AdamasV2::LexTokenKind::IntegerLiteral)
+      token.value.should eq(source)
+      token.raw_bytes(revision).should eq(source.to_slice)
+      result.reconstruct(revision).should eq(source.to_slice)
+    end
+
+    ["0xff", "0xff_u16", "0xff_u128", "0xff_i32", "0xff_i128", "0xf_f_u8"].each do |source|
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax)
+      result.items.last.as(AdamasV2::LexUnsupported).raw_bytes(revision).should eq(source.to_slice)
+      result.reconstruct(revision).should eq(source.to_slice)
+    end
+
+    {"0x0_u9" => {3_i64, 6_i64}, "0x100_u8" => {0_i64, 8_i64}, "0x10000000000000000_u8" => {0_i64, 22_i64}}.each do |source, offending_range|
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::LexicalError)
+      error = result.items.last.as(AdamasV2::LexError)
+      error.diagnostic.offending_range.start_byte.should eq(offending_range[0])
+      error.diagnostic.offending_range.end_byte.should eq(offending_range[1])
+      result.reconstruct(revision).should eq(source.to_slice)
+    end
+
+    missing_digits = "0x"
+    revision = AdamasV2::SourceRevision.capture(unit, missing_digits.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+    result.status.should eq(AdamasV2::LexStatus::LexicalError)
+    malformed = result.items.last.as(AdamasV2::LexError)
+    malformed.diagnostic.code.should eq(AdamasV2::LexDiagnosticCode::MalformedInteger)
+    malformed.diagnostic.offending_range.start_byte.should eq(0_i64)
+    malformed.diagnostic.offending_range.end_byte.should eq(2_i64)
+    result.reconstruct(revision).should eq(missing_digits.to_slice)
+
+    ["0xff", "0xff_u16", "0xff_u128", "0xff_i32", "0xff_i128", "0xf_f_u8", "0x0_u9", "0x100_u8", "0x10000000000000000_u8", "0x"].each do |source|
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+      ledger = result.raw_ledger
+
+      ledger.first.start_byte.should eq(0_i64)
+      ledger.last.end_byte.should eq(revision.byte_size)
+      ledger.each_with_index do |range, index|
+        ledger[index - 1].end_byte.should eq(range.start_byte) if index > 0
+      end
+      result.reconstruct(revision).should eq(revision.bytes)
+    end
+  end
+
   it "matches hand-authored token/trivia classifications and byte ranges" do
     fixtures = JSON.parse(File.read("spec/frontend/fixtures/lexer_slice.json"))["cases"].as_a
     fixtures.each do |fixture|
@@ -573,6 +632,48 @@ describe AdamasV2::Lexer do
         eof
       )
     end
+  end
+
+  it "rejects forged invalid-suffix diagnostics over valid hexadecimal integer families" do
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://forged-integer-suffix", "root")
+    ["0xff_u8", "0xff_u16", "0xff_u32", "0xff_u64", "0xff_u128"].each do |source|
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      normal = AdamasV2::Lexer.new(revision).lex
+      if source.ends_with?("_u8")
+        normal.status.should eq(AdamasV2::LexStatus::Complete)
+      else
+        normal.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax)
+      end
+
+      arena = AdamasV2::ArenaId.create(revision, "lexer")
+      span = AdamasV2::SourceSpan.new(revision, 0, source.bytesize.to_i64)
+      suffix_start = source.index('_').not_nil!.to_i64
+      error = AdamasV2::LexError.new(
+        AdamasV2::LexItemId.new(AdamasV2::NodeRef.new(arena, 0)),
+        span,
+        AdamasV2::LexDiagnostic.new(
+          AdamasV2::LexDiagnosticCode::InvalidIntegerSuffix,
+          "invalid unsigned integer suffix",
+          AdamasV2::RawByteRange.new(revision, suffix_start, source.bytesize.to_i64)
+        )
+      )
+
+      expect_raises(ArgumentError) do
+        AdamasV2::LexedRevision.new(
+          revision,
+          AdamasV2::LexStatus::LexicalError,
+          arena,
+          [error] of AdamasV2::LexItem,
+          [AdamasV2::RawByteRange.new(revision, 0, source.bytesize.to_i64)],
+          AdamasV2::SourceSpan.new(revision, source.bytesize.to_i64, source.bytesize.to_i64)
+        )
+      end
+    end
+
+    malformed_revision = AdamasV2::SourceRevision.capture(unit, "0xff_u9".to_slice)
+    malformed = AdamasV2::Lexer.new(malformed_revision).lex
+    malformed.status.should eq(AdamasV2::LexStatus::LexicalError)
+    malformed.items.last.as(AdamasV2::LexError).diagnostic.code.should eq(AdamasV2::LexDiagnosticCode::InvalidIntegerSuffix)
   end
 
   it "rejects raw ranges and reconstructions from a different source revision" do

@@ -1,0 +1,435 @@
+module AdamasV2
+  # Expression grammar used by nominal method bodies. The pre-existing scalar
+  # expression parser stays on ParserRun so its bounded profile is unchanged.
+  private class ExpressionParser
+    @session : ParseSession
+
+    def initialize(@session : ParseSession)
+    end
+
+    def parse(context : StatementContext) : NodeRef
+      parse_or(context)
+    end
+
+    def parse_statement(context : StatementContext) : NodeRef
+      if target = @session.current_token
+        if target.kind.instance_variable? && assignment_ahead?
+          return parse_instance_variable_assignment(target, context)
+        end
+      end
+      parse(context)
+    end
+
+    # Shared by method/member grammar for syntax-only constant paths.
+    def parse_path(description : String) : NodeRef
+      @session.skip_horizontal_and_comments
+      first = @session.current_item
+      unless first
+        @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{description} path")
+      end
+
+      absolute = false
+      start_byte = first.span.start_byte
+      if separator = first.as?(LexToken)
+        if separator.kind.double_colon?
+          absolute = true
+          @session.consume_item
+          start_byte = separator.span.start_byte
+          require_path_segment!(description)
+        end
+      end
+
+      segments = [] of NodeRef
+      loop do
+        token = @session.current_token
+        unless token
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{description} path segment")
+        end
+        unless token.kind.constant?
+          @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected a constant path segment for #{description}")
+        end
+        @session.consume_item
+        segments << @session.append(SyntaxNodeKind::PathSegment, token.span, name: token.value)
+
+        separator = @session.current_token
+        break unless separator && separator.kind.double_colon?
+        @session.consume_item
+        require_path_segment!(description)
+      end
+
+      @session.append(
+        SyntaxNodeKind::Path,
+        @session.source_span(start_byte, @session.span_for(segments.last).end_byte),
+        children: segments,
+        path_is_absolute: absolute
+      )
+    end
+
+    private def parse_or(context : StatementContext) : NodeRef
+      expression = parse_relational(context)
+      while operator = @session.current_token
+        break unless operator.kind.or?
+        @session.consume_item
+        ensure_operand_after!(operator)
+        right = parse_relational(context)
+        left_span = @session.span_for(expression)
+        right_span = @session.span_for(right)
+        expression = @session.append(
+          SyntaxNodeKind::Or,
+          @session.source_span(left_span.start_byte, right_span.end_byte),
+          children: [expression, right]
+        )
+      end
+      expression
+    end
+
+    private def parse_relational(context : StatementContext) : NodeRef
+      expression = parse_equality(context)
+      while operator = @session.current_token
+        break unless operator.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
+        @session.consume_item
+        ensure_operand_after!(operator)
+        right = parse_equality(context)
+        expression = append_operator_call(operator, expression, right)
+      end
+      expression
+    end
+
+    private def parse_equality(context : StatementContext) : NodeRef
+      expression = parse_bitwise_and(context)
+      while operator = @session.current_token
+        break unless operator.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
+        @session.consume_item
+        ensure_operand_after!(operator)
+        right = parse_bitwise_and(context)
+        expression = append_operator_call(operator, expression, right)
+      end
+      expression
+    end
+
+    private def parse_bitwise_and(context : StatementContext) : NodeRef
+      expression = parse_atom(context)
+      expression = parse_receiver_postfix(expression, context)
+      while operator = @session.current_token
+        break unless operator.kind.bitwise_and?
+        @session.consume_item
+        ensure_operand_after!(operator)
+        right = parse_atom(context)
+        right = parse_receiver_postfix(right, context)
+        expression = append_operator_call(operator, expression, right)
+      end
+      expression
+    end
+
+    private def parse_atom(context : StatementContext) : NodeRef
+      @session.skip_horizontal_and_comments
+      item = @session.current_item
+      unless token = item.as?(LexToken)
+        if item
+          if item.is_a?(LexTrivia) && item.kind.newline?
+            @session.reject(item.span, ParseIssueCode::ExpectedExpression, "expected an expression before newline")
+          end
+          @session.unsupported(item.span, "method expression form is outside the SourceSpan slice")
+        end
+        @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression")
+      end
+
+      case token.kind
+      when .integer_literal?
+        @session.consume_item
+        parse_integer(token)
+      when .string_literal?
+        @session.consume_item
+        @session.append(SyntaxNodeKind::StringLiteral, token.span, value: token.value)
+      when .instance_variable?
+        @session.consume_item
+        @session.append(SyntaxNodeKind::InstanceVariable, token.span, name: token.value)
+      when .constant?
+        parse_path("expression")
+      when .identifier?, .underscore?
+        if parenthesized_call_ahead?
+          parse_direct_call(token, context)
+        elsif command_arguments_ahead?(token)
+          parse_command_call(token, context)
+        else
+          @session.consume_item
+          parse_name(token)
+        end
+      when .left_paren?
+        parse_parenthesized(token, context)
+      when .keyword?
+        case token.value
+        when "true", "false"
+          @session.consume_item
+          @session.append(SyntaxNodeKind::BoolLiteral, token.span, value: token.value)
+        else
+          @session.unsupported(token.span, "keyword expression is outside the method expression slice")
+        end
+      when .right_paren?
+        @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression before ')'")
+      else
+        @session.unsupported(token.span, "method expression token is outside the SourceSpan slice")
+      end
+    end
+
+    private def parse_receiver_postfix(initial : NodeRef, context : StatementContext) : NodeRef
+      expression = initial
+      loop do
+        dot = @session.current_token
+        break unless dot && dot.kind.dot?
+        @session.consume_item
+        name = @session.current_token
+        unless name && name.kind.identifier?
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after '.'")
+        end
+
+        @session.consume_item
+        if opening = @session.current_token
+          if opening.kind.left_paren?
+            arguments, closing = parse_arguments(opening, context)
+            receiver_span = @session.span_for(expression)
+            expression = @session.append(
+              SyntaxNodeKind::Call,
+              @session.source_span(receiver_span.start_byte, closing.span.end_byte),
+              name: name.value,
+              children: [expression] + arguments,
+              call_form: CallForm::ReceiverParenthesized,
+              name_span: name.span
+            )
+            next
+          end
+        end
+
+        receiver_span = @session.span_for(expression)
+        expression = @session.append(
+          SyntaxNodeKind::Call,
+          @session.source_span(receiver_span.start_byte, name.span.end_byte),
+          name: name.value,
+          children: [expression],
+          call_form: CallForm::Receiver,
+          name_span: name.span
+        )
+      end
+      expression
+    end
+
+    private def parse_direct_call(name : LexToken, context : StatementContext) : NodeRef
+      @session.consume_item
+      opening = @session.current_token || @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected '(' after method name")
+      arguments, closing = parse_arguments(opening, context)
+      @session.append(
+        SyntaxNodeKind::Call,
+        @session.source_span(name.span.start_byte, closing.span.end_byte),
+        name: name.value,
+        children: arguments,
+        call_form: CallForm::ParenthesizedDirect,
+        name_span: name.span
+      )
+    end
+
+    private def parse_command_call(name : LexToken, context : StatementContext) : NodeRef
+      @session.consume_item
+      @session.skip_horizontal_and_comments
+      argument = parse(context)
+      @session.append(
+        SyntaxNodeKind::Call,
+        @session.source_span(name.span.start_byte, @session.span_for(argument).end_byte),
+        name: name.value,
+        children: [argument],
+        call_form: CallForm::ImplicitArguments,
+        name_span: name.span
+      )
+    end
+
+    private def parse_arguments(opening : LexToken, context : StatementContext) : Tuple(Array(NodeRef), LexToken)
+      @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '(' before arguments") unless opening.kind.left_paren?
+      @session.consume_item
+      @session.with_nesting(opening.span, "call arguments") do
+        @session.skip_horizontal_and_comments
+        if item = @session.current_item
+          @session.unsupported(item.span, "multiline calls are outside the SourceSpan slice") if item.is_a?(LexTrivia) && item.kind.newline?
+        end
+        arguments = [] of NodeRef
+        unless @session.current_token.try(&.kind.right_paren?)
+          loop do
+            if token = @session.current_token
+              if token.kind.comma? || token.kind.right_paren?
+                @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected a call argument")
+              end
+            else
+              @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
+            end
+            arguments << parse(context)
+            @session.skip_horizontal_and_comments
+            item = @session.current_item
+            case item
+            when LexToken
+              if item.kind.comma?
+                @session.consume_item
+                @session.skip_horizontal_and_comments
+                if @session.current_token.try(&.kind.right_paren?)
+                  @session.unsupported(@session.current_token.not_nil!.span, "trailing call comma is outside the SourceSpan slice")
+                end
+              elsif item.kind.right_paren?
+                break
+              else
+                @session.unsupported(item.span, "call argument form is outside the SourceSpan slice")
+              end
+            when LexTrivia
+              @session.unsupported(item.span, "multiline calls are outside the SourceSpan slice") if item.kind.newline?
+              @session.unsupported(item.span, "call argument form is outside the SourceSpan slice")
+            when nil
+              @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
+            else
+              @session.unsupported(item.span, "call argument form is outside the SourceSpan slice")
+            end
+            break if @session.current_token.try(&.kind.right_paren?)
+          end
+        end
+
+        closing = @session.current_token
+        @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call") unless closing
+        @session.reject(closing.span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call") unless closing.kind.right_paren?
+        @session.consume_item
+        {arguments, closing}
+      end
+    end
+
+    private def parse_parenthesized(opening : LexToken, context : StatementContext) : NodeRef
+      @session.consume_item
+      @session.with_nesting(opening.span, "parenthesized expression") do
+        @session.skip_horizontal_and_comments
+        if item = @session.current_item
+          @session.unsupported(item.span, "multiline parentheses are outside the SourceSpan slice") if item.is_a?(LexTrivia) && item.kind.newline?
+        end
+        inner = parse(context)
+        @session.skip_horizontal_and_comments
+        closing = @session.current_token
+        unless closing && closing.kind.right_paren?
+          item = @session.current_item
+          if item
+            if item.is_a?(LexToken) && item.kind.semicolon?
+              @session.unsupported(item.span, "grouped statement sequences are outside the SourceSpan slice")
+            end
+            @session.unsupported(item.span, "parenthesized expression form is outside the SourceSpan slice")
+          end
+          @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close group")
+        end
+        @session.consume_item
+        @session.append(
+          SyntaxNodeKind::ExpressionsParen,
+          @session.source_span(opening.span.start_byte, closing.span.end_byte),
+          children: [inner]
+        )
+      end
+    end
+
+    private def parse_name(token : LexToken) : NodeRef
+      state = @session.binding_state(token.value)
+      if state.try(&.initializing?)
+        @session.reject(token.span, ParseIssueCode::SelfInitialization, "#{token.value} is read before initialization")
+      elsif state.try(&.bound?)
+        @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
+      else
+        @session.append(SyntaxNodeKind::Call, token.span, name: token.value, call_form: CallForm::Implicit, name_span: token.span)
+      end
+    end
+
+    private def parse_integer(token : LexToken) : NodeRef
+      spelling = token.value
+      if spelling.starts_with?("0x") || spelling.starts_with?("0X")
+        digits = spelling.byte_slice(2, spelling.bytesize - 5).delete('_').lstrip('0')
+        digits = "0" if digits.empty?
+        value = digits.to_i64?(16)
+        @session.unsupported(token.span, "hexadecimal integer is outside the admitted UInt8 range") unless value && value <= 255
+        payload = IntegerLiteralPayload.new(spelling, value.not_nil!, IntegerLiteralKind::HexUInt8)
+        @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: value.not_nil!.to_s, integer_literal: payload)
+      else
+        value = spelling.to_i64?
+        @session.unsupported(token.span, "integer is outside the admitted Int64 range") unless value
+        payload = IntegerLiteralPayload.new(spelling, value.not_nil!, IntegerLiteralKind::Decimal)
+        @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: spelling, integer_literal: payload)
+      end
+    end
+
+    private def append_operator_call(operator : LexToken, left : NodeRef, right : NodeRef) : NodeRef
+      left_span = @session.span_for(left)
+      right_span = @session.span_for(right)
+      @session.append(
+        SyntaxNodeKind::Call,
+        @session.source_span(left_span.start_byte, right_span.end_byte),
+        name: operator.value,
+        children: [left, right],
+        call_form: CallForm::Operator,
+        name_span: operator.span
+      )
+    end
+
+    private def ensure_operand_after!(operator : LexToken) : Nil
+      if item = @session.current_item
+        if item.is_a?(LexTrivia) && item.kind.newline?
+          @session.unsupported(item.span, "line continuation after #{operator.value} is outside the SourceSpan slice")
+        end
+        if token = item.as?(LexToken)
+          if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon, LexTokenKind::Or, LexTokenKind::BitwiseAnd,
+               LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
+            @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
+          end
+        end
+      else
+        @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
+      end
+    end
+
+    private def parse_instance_variable_assignment(target : LexToken, context : StatementContext) : NodeRef
+      @session.consume_item
+      assign = @session.current_token || @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected '=' after instance variable")
+      @session.reject(assign.span, ParseIssueCode::UnexpectedToken, "expected '=' after instance variable") unless assign.kind.assign?
+      @session.consume_item
+      @session.skip_horizontal_and_comments
+      if item = @session.current_item
+        @session.unsupported(item.span, "line continuation after '=' is outside the SourceSpan slice") if item.is_a?(LexTrivia) && item.kind.newline?
+      else
+        @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+      end
+      value = parse(context)
+      target_ref = @session.append(SyntaxNodeKind::InstanceVariable, target.span, name: target.value)
+      value_span = @session.span_for(value)
+      @session.append(SyntaxNodeKind::Assign, @session.source_span(target.span.start_byte, value_span.end_byte), children: [target_ref, value])
+    end
+
+    private def assignment_ahead? : Bool
+      item = @session.peek_after_ignored(1)
+      item.is_a?(LexToken) && item.kind.assign?
+    end
+
+    private def parenthesized_call_ahead? : Bool
+      item = @session.peek_after_ignored(1)
+      item.is_a?(LexToken) && item.kind.left_paren?
+    end
+
+    private def command_arguments_ahead?(name : LexToken) : Bool
+      return false if @session.binding_state(name.value).try(&.bound?)
+      return false unless @session.raw_item_at(1).try(&.as?(LexTrivia)).try(&.kind.horizontal_space?)
+
+      following = @session.peek_after_ignored(1).as?(LexToken)
+      if following
+        following.kind.in?(LexTokenKind::Identifier, LexTokenKind::Underscore, LexTokenKind::Constant,
+          LexTokenKind::IntegerLiteral, LexTokenKind::StringLiteral, LexTokenKind::InstanceVariable,
+          LexTokenKind::LeftParen)
+      else
+        false
+      end
+    end
+
+    private def require_path_segment!(description : String) : Nil
+      token = @session.current_token
+      unless token && token.kind.constant?
+        item = @session.current_item
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{description} path segment")
+      end
+    end
+  end
+end

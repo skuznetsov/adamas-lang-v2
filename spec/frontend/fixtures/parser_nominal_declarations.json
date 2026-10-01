@@ -100,12 +100,12 @@
     {
       "name": "method_in_nominal_body",
       "source": "class A\n  def f\n    1\n  end\nend\n",
-      "expectation": "unsupported"
+      "expectation": "oracle"
     },
     {
       "name": "instance_variable_type_declaration",
       "source": "class A\n  @value : Int32\nend\n",
-      "expectation": "unsupported"
+      "expectation": "oracle"
     },
     {
       "name": "class_variable_type_declaration",

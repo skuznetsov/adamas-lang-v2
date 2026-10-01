@@ -160,7 +160,6 @@ describe AdamasV2::Parser do
     unsupported_sources = [
       "Foo::Bar",
       "module A :: B\nend",
-      "module A\n  def run(x : Int32) : Int32\n    x\n  end\nend",
       "if true\n  module A\n  end\nelse\n  1\nend",
       "def qualified(x : Foo::Bar) : Int32\n  1\nend",
       "def generic(x : Array(Int32)) : Int32\n  1\nend",
@@ -171,6 +170,24 @@ describe AdamasV2::Parser do
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), source
       result.tree.should be_nil
     end
+
+    method_source = "module A\n  def run(x : Int32) : Int32\n    x\n  end\nend"
+    method_result = nominal_parser_result(method_source)
+    method_result.status.should eq(AdamasV2::ParseStatus::Complete)
+    method_tree = method_result.tree.not_nil!
+    module_node = method_tree.nodes.find(&.kind.module_def?).not_nil!
+    nominal_body = method_tree.resolve(module_node.children.last)
+    nominal_body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+    nominal_body.children.size.should eq(1)
+    method = method_tree.resolve(nominal_body.children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method.name.should eq("run")
+    signature = method_tree.resolve(method.children.first)
+    parameter = method_tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    method_tree.resolve(parameter.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    method_body = method_tree.resolve(method.children.last)
+    method_tree.resolve(method_body.children.first).name.should eq("x")
 
     function_class = nominal_parser_result("def f(x : Int32) : Int32\n  if true\n    class Nested\n    end\n  end\n  x\nend")
     function_class.status.should eq(AdamasV2::ParseStatus::Rejected)
@@ -245,7 +262,8 @@ describe AdamasV2::Parser do
       nil,
       "1",
       [] of AdamasV2::NodeRef,
-      path_is_absolute: true
+      path_is_absolute: true,
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
     )
     expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(revision, arena, ref, [malformed_legacy_node])

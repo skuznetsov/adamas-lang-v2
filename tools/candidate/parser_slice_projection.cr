@@ -29,6 +29,19 @@ private def emit_type_name(json : JSON::Builder, tree : AdamasV2::SyntaxTree, re
   end
 end
 
+private def emit_nominal_type_name(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef) : Nil
+  path = tree.resolve(ref)
+  unless path.kind.path? && !path.path_is_absolute && path.children.size == 1
+    raise "candidate nominal type must be a relative one-segment Path"
+  end
+  segment = tree.resolve(path.children.first)
+  raise "candidate nominal type Path must contain a PathSegment" unless segment.kind.path_segment?
+  json.object do
+    json.field "kind", "TypeName"
+    json.field "value", segment.name.not_nil!
+  end
+end
+
 private def emit_nominal_children(json : JSON::Builder, tree : AdamasV2::SyntaxTree, refs : Array(AdamasV2::NodeRef), profile : String) : Nil
   json.array do
     refs.each { |child| emit_node(json, tree, child, profile) }
@@ -88,6 +101,10 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
       json.field "value", node.value == "true"
     when .var?
       json.field "kind", "Var"
+      json.field "name", node.name.not_nil!
+    when .instance_variable?
+      raise "candidate InstanceVariable is outside the nominal profile" unless nominal_profile
+      json.field "kind", "InstanceVariable"
       json.field "name", node.name.not_nil!
     when .call?
       children = node.children
@@ -181,6 +198,64 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
       end
       json.field "return_type" do
         emit_type_name(json, tree, result_type)
+      end
+    when .method_def?
+      raise "candidate MethodDef is outside the nominal profile" unless nominal_profile
+      signature = tree.resolve(node.children[0])
+      signature_children = signature.children
+      result_type = if last = signature_children.last?
+                      last if tree.resolve(last).kind.path?
+                    end
+      parameter_count = result_type ? signature_children.size - 1 : signature_children.size
+      json.field "kind", "FunctionDef"
+      json.field "name", node.name.not_nil!
+      json.field "args" do
+        json.array do
+          signature_children[0...parameter_count].each do |parameter_ref|
+            parameter = tree.resolve(parameter_ref)
+            json.object do
+              json.field "name", parameter.name.not_nil!
+              json.field "restriction" do
+                emit_nominal_type_name(json, tree, parameter.children.first)
+              end
+            end
+          end
+        end
+      end
+      json.field "body" do
+        body = tree.resolve(node.children[1])
+        if child = body.children.first?
+          emit_node(json, tree, child, profile)
+        else
+          json.object { json.field "kind", "Nop" }
+        end
+      end
+      json.field "return_type" do
+        if result = result_type
+          emit_nominal_type_name(json, tree, result)
+        else
+          json.null
+        end
+      end
+    when .type_declaration?
+      raise "candidate TypeDeclaration is outside the nominal profile" unless nominal_profile
+      children = node.children
+      raise "candidate TypeDeclaration has an invalid child layout" unless children.size == 2
+      target = tree.resolve(children[0])
+      raise "candidate TypeDeclaration has an unsupported target" unless target.kind.var? || target.kind.instance_variable?
+      declared_type = tree.resolve(children[1])
+      raise "candidate TypeDeclaration type is not a simple Path" unless declared_type.kind.path? && declared_type.children.size == 1
+      type_segment = tree.resolve(declared_type.children.first)
+      raise "candidate TypeDeclaration type is not a PathSegment" unless type_segment.kind.path_segment?
+      json.field "kind", "TypeDeclaration"
+      json.field "var" do
+        json.object do
+          json.field "kind", target.kind.instance_variable? ? "InstanceVariable" : "Var"
+          json.field "name", target.name.not_nil!
+        end
+      end
+      json.field "declared_type" do
+        emit_nominal_type_name(json, tree, children.last)
       end
     when .path?
       raise "candidate Path is outside the nominal-declarations profile" unless nominal_profile

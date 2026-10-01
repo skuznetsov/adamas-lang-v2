@@ -58,8 +58,9 @@ module AdamasV2
       is_abstract : Bool = false,
       visibility : DeclarationVisibility? = nil,
       end_span : SourceSpan? = nil,
+      integer_literal : IntegerLiteralPayload? = nil,
     ) : NodeRef
-      @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span)
+      @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal)
     end
 
     def span_for(ref : NodeRef) : SourceSpan

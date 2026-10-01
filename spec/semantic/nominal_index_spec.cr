@@ -495,7 +495,9 @@ describe "NominalIndexBuilder public behavioral contract" do
   end
 
   it "does not fabricate an empty index when parsing exposes no tree" do
-    parsed = nominal_index_parse("module Outer\n def unsupported_here\n end\nend\n")
+    parsed = nominal_index_parse("module Outer\n def unsupported_here\n  if true\n   1\n  else\n   2\n  end\n end\nend\n")
+    parsed.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    parsed.tree.should be_nil
     rejected = nominal_index_parse("module MissingEnd\n", "mem://rejected")
     rejected.status.should eq(AdamasV2::ParseStatus::Rejected)
     budget_revision = AdamasV2::SourceRevision.capture(

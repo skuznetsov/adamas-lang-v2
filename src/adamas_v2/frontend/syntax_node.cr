@@ -28,12 +28,25 @@ module AdamasV2
     ClassDef
     EnumDef
     VisibilityModifier
+    InstanceVariable
+    TypeDeclaration
+    MethodDef
+    MethodSignature
+    MethodParameter
+    InstanceVariableParameter
+    MethodBody
+    Unless
+    Or
+    Return
   end
 
   enum CallForm
     Operator
     Implicit
     ParenthesizedDirect
+    ImplicitArguments
+    Receiver
+    ReceiverParenthesized
   end
 
   enum DeclarationVisibility
@@ -56,6 +69,7 @@ module AdamasV2
     getter is_abstract : Bool
     getter visibility : DeclarationVisibility?
     getter end_span : SourceSpan?
+    getter integer_literal : IntegerLiteralPayload?
 
     @children : Array(NodeRef)
 
@@ -73,6 +87,7 @@ module AdamasV2
       @is_abstract : Bool = false,
       @visibility : DeclarationVisibility? = nil,
       @end_span : SourceSpan? = nil,
+      @integer_literal : IntegerLiteralPayload? = nil,
     )
       @children = children.dup
     end
@@ -119,14 +134,16 @@ module AdamasV2
         node.end_span.try(&.validate_for!(@revision))
         raise ArgumentError.new("syntax node ref index must match its arena slot") unless node.ref.index == index.to_i64
 
+        node.children.each { |child| child.validate_for!(@arena_id, index.to_i64) }
+        postfix_control = postfix_control_node?(node)
+
         children = [] of SyntaxNode
         node.children.each do |child|
-          child.validate_for!(@arena_id, index.to_i64)
           child_node = @nodes[child.index.to_i32]
           unless child_node.span.start_byte >= node.span.start_byte && child_node.span.end_byte <= node.span.end_byte
             raise ArgumentError.new("syntax child span must be contained in its parent")
           end
-          if previous = children.last?
+          if !postfix_control && (previous = children.last?)
             if child_node.span.start_byte < previous.span.end_byte
               raise ArgumentError.new("syntax child spans must be ordered and non-overlapping")
             end
@@ -163,14 +180,224 @@ module AdamasV2
       raise ArgumentError.new("syntax tree contains unreachable nodes") unless reachable.all?
     end
 
+    private def validate_control_shape!(node : SyntaxNode, children : Array(SyntaxNode), keyword : String) : Nil
+      unless children.size == 3 && no_control_metadata?(node) && node.kind.if? == (keyword == "if")
+        raise ArgumentError.new("#{keyword.capitalize} requires condition, then, and else slots without unrelated metadata")
+      end
+
+      condition, then_body, else_body = children
+      if end_span = node.end_span
+        unless node.span.start_byte <= condition.span.start_byte && condition.span.end_byte <= then_body.span.start_byte &&
+               then_body.span.end_byte <= else_body.span.start_byte && else_body.span.end_byte <= end_span.start_byte &&
+               node.span.end_byte == end_span.end_byte && span_matches?(end_span, "end") &&
+               span_matches_at?(node.span.start_byte, keyword) &&
+               valid_block_control_layout?(node.span, condition.span, then_body.span, else_body.span, end_span, keyword)
+          raise ArgumentError.new("block #{keyword} requires ordered branches and its exact owned end; got #{node.span.start_byte}..#{node.span.end_byte}, condition #{condition.span.start_byte}..#{condition.span.end_byte}, then #{then_body.span.start_byte}..#{then_body.span.end_byte}, else #{else_body.span.start_byte}..#{else_body.span.end_byte}, end #{end_span.start_byte}..#{end_span.end_byte}")
+        end
+      else
+        unless valid_postfix_control_layout?(node.span, condition.span, then_body.span, else_body.span, keyword) ||
+               valid_legacy_block_control_layout?(node.span, condition.span, then_body.span, else_body.span, keyword)
+          raise ArgumentError.new("#{keyword} requires a validated postfix or legacy block layout")
+        end
+      end
+    end
+
+    private def postfix_control_node?(node : SyntaxNode) : Bool
+      return false unless (node.kind.if? || node.kind.unless?) && node.end_span.nil? && node.children.size == 3
+
+      condition = @nodes[node.children[0].index.to_i32]
+      then_body = @nodes[node.children[1].index.to_i32]
+      then_body.span.start_byte == node.span.start_byte && condition.span.start_byte > then_body.span.start_byte
+    end
+
+    private def valid_legacy_block_control_layout?(
+      span : SourceSpan,
+      condition : SourceSpan,
+      then_body : SourceSpan,
+      else_body : SourceSpan,
+      keyword : String,
+    ) : Bool
+      return false unless span.start_byte < condition.start_byte &&
+                          condition.end_byte <= then_body.start_byte &&
+                          then_body.end_byte <= else_body.start_byte
+      return false unless span_matches_at?(span.start_byte, keyword)
+      return false unless skip_syntax_trivia(span.start_byte + keyword.bytesize.to_i64, condition.start_byte) == condition.start_byte
+
+      ending_start = span.end_byte - "end".bytesize.to_i64
+      return false if ending_start < else_body.end_byte || !span_matches_at?(ending_start, "end")
+      return false unless skip_control_separators(condition.end_byte, then_body.start_byte) == then_body.start_byte
+
+      else_start = skip_control_separators(then_body.end_byte, ending_start)
+      return false unless else_start && span_matches_at?(else_start, "else")
+      return false unless skip_control_separators(else_start + "else".bytesize.to_i64, else_body.start_byte) == else_body.start_byte
+      skip_control_separators(else_body.end_byte, ending_start) == ending_start
+    end
+
+    private def no_control_metadata?(node : SyntaxNode) : Bool
+      node.name.nil? && node.value.nil? && node.call_form.nil? && node.name_span.nil? &&
+        !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil?
+    end
+
+    private def valid_block_control_layout?(
+      span : SourceSpan,
+      condition : SourceSpan,
+      then_body : SourceSpan,
+      else_body : SourceSpan,
+      ending : SourceSpan,
+      keyword : String,
+    ) : Bool
+      return false unless span_matches_at?(ending.start_byte, "end")
+      return false unless skip_syntax_trivia(span.start_byte + keyword.bytesize.to_i64, condition.start_byte) == condition.start_byte
+      return false unless skip_control_separators(condition.end_byte, then_body.start_byte) == then_body.start_byte
+      return false unless else_body.start_byte == ending.start_byte && else_body.end_byte == ending.start_byte
+      return false unless skip_control_separators(then_body.end_byte, ending.start_byte) == ending.start_byte
+
+      true
+    end
+
+    private def valid_postfix_control_layout?(
+      span : SourceSpan,
+      condition : SourceSpan,
+      then_body : SourceSpan,
+      else_body : SourceSpan,
+      keyword : String,
+    ) : Bool
+      return false unless else_body.start_byte == condition.end_byte && else_body.end_byte == condition.end_byte
+      return false unless then_body.start_byte == span.start_byte && condition.end_byte == span.end_byte
+
+      marker = skip_syntax_trivia(then_body.end_byte, condition.start_byte)
+      return false unless marker && marker > then_body.end_byte && span_matches_at?(marker, keyword)
+      marker_end = marker + keyword.bytesize.to_i64
+      skip_syntax_trivia(marker_end, condition.start_byte) == condition.start_byte
+    end
+
+    private def valid_assignment_layout?(span : SourceSpan, target : SourceSpan, value : SourceSpan) : Bool
+      return false unless span.start_byte == target.start_byte && span.end_byte == value.end_byte
+
+      equals = skip_syntax_trivia(target.end_byte, value.start_byte)
+      return false unless equals && equals < value.start_byte && @revision.byte_at(equals) == '='.ord.to_u8
+
+      skip_syntax_trivia(equals + 1, value.start_byte) == value.start_byte
+    end
+
+    private def valid_type_declaration_layout?(target : SourceSpan, type : SourceSpan) : Bool
+      colon = skip_syntax_trivia(target.end_byte, type.start_byte)
+      return false unless colon && colon < type.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
+
+      skip_syntax_trivia(colon + 1, type.start_byte) == type.start_byte
+    end
+
+    private def valid_method_definition_layout?(
+      node : SyntaxNode,
+      children : Array(SyntaxNode),
+      name_span : SourceSpan,
+      end_span : SourceSpan,
+    ) : Bool
+      return false unless span_matches_at?(node.span.start_byte, "def") && span_matches?(end_span, "end") &&
+                          node.span.end_byte == end_span.end_byte && span_matches_at?(node.span.end_byte - 3, "end")
+
+      method_name_start = skip_syntax_trivia(node.span.start_byte + 3, name_span.start_byte)
+      return false unless method_name_start == name_span.start_byte && name_span.end_byte <= children.first.span.start_byte
+      signature = children.first.span
+      body = children.last
+      return false unless signature.start_byte >= name_span.end_byte && signature.end_byte <= body.span.start_byte
+      return false unless skip_control_separators(signature.end_byte, body.span.start_byte) == body.span.start_byte
+
+      body_end = body.children.empty? ? body.span.end_byte : body.span.end_byte
+      return false unless body_end <= end_span.start_byte
+      skip_control_separators(body_end, end_span.start_byte) == end_span.start_byte
+    end
+
+    private def valid_method_signature_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool
+      has_result = children.last?.try(&.kind.path?) || false
+      parameters = has_result ? children[0...-1] : children
+      return false unless parameters.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter))
+      result = has_result ? children.last : nil
+
+      if span.start_byte == span.end_byte
+        return parameters.empty? && result.nil?
+      end
+
+      if @revision.byte_at(span.start_byte) == '('.ord.to_u8
+        closing = method_parameter_list_end(span, parameters)
+        return false unless closing
+        if result
+          colon = skip_syntax_trivia(closing.end_byte, result.span.start_byte)
+          return false unless colon && colon < result.span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
+          return skip_syntax_trivia(colon + 1, result.span.start_byte) == result.span.start_byte && result.span.end_byte == span.end_byte
+        end
+        return closing.end_byte == span.end_byte
+      end
+
+      return false unless parameters.empty? && result
+      return false unless @revision.byte_at(span.start_byte) == ':'.ord.to_u8 && result.span.end_byte == span.end_byte
+      skip_syntax_trivia(span.start_byte + 1, result.span.start_byte) == result.span.start_byte
+    end
+
+    private def method_parameter_list_end(span : SourceSpan, parameters : Array(SyntaxNode)) : SourceSpan?
+      cursor = span.start_byte + 1
+      parameters.each_with_index do |parameter, index|
+        start = skip_syntax_trivia(cursor, parameter.span.start_byte)
+        return nil unless start == parameter.span.start_byte
+        cursor = parameter.span.end_byte
+        if index < parameters.size - 1
+          comma = skip_syntax_trivia(cursor, span.end_byte)
+          return nil unless comma && comma < span.end_byte && @revision.byte_at(comma) == ','.ord.to_u8
+          cursor = comma + 1
+        end
+      end
+      close = skip_syntax_trivia(cursor, span.end_byte)
+      return nil unless close && close < span.end_byte && @revision.byte_at(close) == ')'.ord.to_u8
+
+      SourceSpan.new(@revision, close, close + 1)
+    end
+
+    private def valid_method_parameter_name_span?(kind : SyntaxNodeKind, name : String, span : SourceSpan) : Bool
+      if kind.instance_variable_parameter?
+        span_matches?(span, "@#{name}")
+      else
+        span_matches?(span, name)
+      end
+    end
+
+    private def valid_return_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool
+      keyword_end = span.start_byte + "return".bytesize
+      if children.empty?
+        return span.end_byte == keyword_end
+      end
+
+      value = children.first.span
+      return false unless value.start_byte >= keyword_end && value.end_byte == span.end_byte
+      skip_syntax_trivia(keyword_end, value.start_byte) == value.start_byte
+    end
+
+    private def valid_instance_variable_spelling?(name : String) : Bool
+      return false unless name.starts_with?('@') && name.bytesize > 1
+      valid_identifier_spelling?(name.byte_slice(1, name.bytesize - 1), allow_suffix: false)
+    end
+
+    private def valid_identifier_spelling?(name : String, allow_suffix : Bool = true) : Bool
+      chars = name.chars
+      return false if chars.empty?
+      suffix = allow_suffix && chars.last.in?('?', '!')
+      content = suffix ? chars[0...-1] : chars
+      return false if content.empty?
+      first = content.first
+      return false unless first.lowercase? || first == '_' || first.ord > 0x9f
+      content[1..].all? { |char| valid_identifier_part?(char.ord) }
+    end
+
     private def validate_shape!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
-      no_payload = node.name.nil? && node.value.nil?
+      if !node.kind.number_literal? && node.integer_literal
+        raise ArgumentError.new("only NumberLiteral nodes may carry integer spelling metadata")
+      end
+      no_payload = node.name.nil? && node.value.nil? && node.integer_literal.nil?
       no_declaration_metadata = !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil?
       no_call_metadata = node.call_form.nil? && node.name_span.nil? && no_declaration_metadata
       case node.kind
       when .nop?
-        unless children.empty? && no_payload && no_call_metadata && node.span.start_byte == 0 && node.span.end_byte == 0
-          raise ArgumentError.new("Nop nodes must be payload-free and have a zero-width origin span")
+        unless children.empty? && no_payload && no_call_metadata && node.span.start_byte == node.span.end_byte
+          raise ArgumentError.new("Nop nodes must be payload-free and have a zero-width anchor span")
         end
       when .expressions?
         unless children.size >= 2 && no_payload && no_call_metadata &&
@@ -186,8 +413,24 @@ module AdamasV2
           raise ArgumentError.new("parenthesized Expressions nodes require one child and no payload")
         end
       when .number_literal?
-        unless children.empty? && node.name.nil? && no_call_metadata && valid_int64_literal?(node.value) && span_matches?(node.span, node.value.not_nil!)
-          raise ArgumentError.new("NumberLiteral nodes require one source-matching signed decimal value and no children/name")
+        payload = node.integer_literal
+        spelling = payload.try(&.raw_spelling)
+        valid_literal = if payload && spelling
+                          case payload.kind
+                          when IntegerLiteralKind::Decimal
+                            valid_int64_literal?(node.value) && span_matches?(node.span, spelling) &&
+                              spelling == node.value && node.value.try(&.to_i64?) == payload.value
+                          when IntegerLiteralKind::HexUInt8
+                            node.value == payload.value.to_s && payload.value.in?(0_i64..255_i64) &&
+                              hex_uint8_value(spelling) == payload.value && span_matches?(node.span, spelling)
+                          else
+                            false
+                          end
+                        else
+                          false
+                        end
+        unless children.empty? && node.name.nil? && no_call_metadata && valid_literal
+          raise ArgumentError.new("NumberLiteral nodes require one typed source-matching integer payload and no children/name")
         end
       when .bool_literal?
         value = node.value
@@ -202,17 +445,14 @@ module AdamasV2
       when .call?
         validate_call_shape!(node, children)
       when .assign?
-        unless children.size == 2 && no_payload && no_call_metadata && children.first.kind.var? &&
-               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
-          raise ArgumentError.new("Assign nodes require a Var target, value, and no payload")
+        unless children.size == 2 && no_payload && no_call_metadata &&
+               children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable) &&
+               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
+               valid_assignment_layout?(node.span, children.first.span, children.last.span)
+          raise ArgumentError.new("Assign nodes require a source-owned variable target, value, and no payload")
         end
       when .if?
-        unless children.size == 3 && no_payload && no_call_metadata && span_matches_at?(node.span.start_byte, "if") &&
-               span_matches_at?(node.span.end_byte - 3, "end") &&
-               children.first.span.start_byte >= node.span.start_byte + 2 &&
-               children.last.span.end_byte <= node.span.end_byte - 3
-          raise ArgumentError.new("If nodes require condition/then/else children and complete keyword span")
-        end
+        validate_control_shape!(node, children, "if")
       when .while?
         unless children.size == 2 && no_payload && no_call_metadata && span_matches_at?(node.span.start_byte, "while") &&
                span_matches_at?(node.span.end_byte - 3, "end") &&
@@ -287,7 +527,7 @@ module AdamasV2
           raise ArgumentError.new("TypeParameterList requires ordered type-parameter leaves in parentheses")
         end
       when .nominal_body?
-        unless no_payload && no_call_metadata && children.all?(&.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier)) && valid_body_span?(node.span, children, nil)
+        unless no_payload && no_call_metadata && children.all?(&.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::Call)) && valid_body_span?(node.span, children, nil)
           raise ArgumentError.new("NominalBody requires ordered nominal declaration children")
         end
       when .enum_body?
@@ -317,10 +557,66 @@ module AdamasV2
       when .visibility_modifier?
         visibility = node.visibility
         unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.end_span.nil? && visibility && children.size == 1 &&
-               children.first.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef) &&
+               children.first.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::MethodDef) &&
                node.span.end_byte == children.first.span.end_byte && children.first.span.start_byte > node.span.start_byte &&
-               span_matches_at?(node.span.start_byte, visibility.private? ? "private" : "protected")
-          raise ArgumentError.new("VisibilityModifier requires one nominal declaration and exact private/protected metadata")
+               span_matches_at?(node.span.start_byte, visibility.private? ? "private" : "protected") &&
+               skip_syntax_trivia(node.span.start_byte + (visibility.private? ? "private" : "protected").bytesize, children.first.span.start_byte) == children.first.span.start_byte
+          raise ArgumentError.new("VisibilityModifier requires one supported declaration and exact private/protected metadata")
+        end
+      when .instance_variable?
+        name = node.name
+        unless children.empty? && node.value.nil? && no_call_metadata && name && valid_instance_variable_spelling?(name) && span_matches?(node.span, name)
+          raise ArgumentError.new("InstanceVariable requires one exact source-owned @name spelling and no children")
+        end
+      when .type_declaration?
+        unless children.size == 2 && no_payload && no_call_metadata &&
+               children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable) && children.last.kind.path? &&
+               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
+               valid_type_declaration_layout?(children.first.span, children.last.span)
+          raise ArgumentError.new("TypeDeclaration requires a variable target, type Path, and exact colon layout")
+        end
+      when .method_def?
+        name = node.name
+        name_span = node.name_span
+        end_span = node.end_span
+        unless children.size == 2 && node.value.nil? && node.call_form.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
+               name && valid_identifier_spelling?(name) && name_span && end_span && span_matches?(name_span, name) &&
+               children[0].kind.method_signature? && children[1].kind.method_body? &&
+               valid_method_definition_layout?(node, children, name_span, end_span)
+          raise ArgumentError.new("MethodDef requires its exact name, signature, body, and owned end")
+        end
+      when .method_signature?
+        unless no_payload && no_call_metadata && valid_method_signature_layout?(node.span, children)
+          raise ArgumentError.new("MethodSignature requires source-ordered typed parameters and an optional result Path")
+        end
+      when .method_parameter?, .instance_variable_parameter?
+        name = node.name
+        name_span = node.name_span
+        unless children.size == 1 && children.first.kind.path? && node.value.nil? && node.call_form.nil? &&
+               !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
+               name && valid_identifier_spelling?(name) && name_span &&
+               valid_method_parameter_name_span?(node.kind, name, name_span) &&
+               node.span.start_byte == name_span.start_byte && node.span.end_byte == children.first.span.end_byte &&
+               valid_type_declaration_layout?(name_span, children.first.span)
+          raise ArgumentError.new("method parameters require an exact name, type Path, and source layout")
+        end
+      when .method_body?
+        unless no_payload && no_call_metadata && children.size <= 1 &&
+               (children.empty? ? node.span.start_byte == node.span.end_byte : node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.first.span.end_byte)
+          raise ArgumentError.new("MethodBody must own zero or one exact body expression")
+        end
+      when .unless?
+        validate_control_shape!(node, children, "unless")
+      when .or?
+        unless children.size == 2 && no_payload && no_call_metadata &&
+               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
+               valid_binary_call_layout?("||", children.first.span, children.last.span)
+          raise ArgumentError.new("Or requires two source-ordered operands and an exact || operator")
+        end
+      when .return?
+        unless (children.empty? || children.size == 1) && no_payload && no_call_metadata &&
+               span_matches_at?(node.span.start_byte, "return") && valid_return_layout?(node.span, children)
+          raise ArgumentError.new("Return requires an optional value and exact return keyword span")
         end
       else
         raise ArgumentError.new("unknown syntax node kind")
@@ -473,9 +769,9 @@ module AdamasV2
       end
       raise ArgumentError.new("Call nodes cannot carry declaration metadata") unless !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil?
 
-      operator = name.in?("+", "-", "*", "<", "<=", ">", ">=", "==", "!=")
+      operator = name.in?("+", "-", "*", "&", "<", "<=", ">", ">=", "==", "!=")
       unary = name.in?("+", "-") && children.size == 1
-      valid_binary = operator && children.size == 2 && form.operator? && name_span.nil? &&
+      valid_binary = operator && children.size == 2 && form.operator? && valid_operator_span?(name, name_span, children.first.span, children.last.span) &&
                      node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
                      valid_binary_call_layout?(name, children.first.span, children.last.span)
       valid_unary = unary && form.operator? && name_span.nil? && node.span.start_byte < children.first.span.start_byte &&
@@ -490,9 +786,55 @@ module AdamasV2
       valid_implicit = !operator && valid_named && form.implicit? && children.empty? &&
                        node.span.start_byte == name_span.not_nil!.start_byte && node.span.end_byte == name_span.not_nil!.end_byte
       valid_direct = !operator && valid_named && form.parenthesized_direct? && valid_direct_call_span?(node.span, name_span.not_nil!, children)
-      unless valid_binary || valid_unary || valid_implicit || valid_direct
+      valid_implicit_arguments = !operator && valid_named && form.implicit_arguments? && children.size == 1 &&
+                                 node.span.start_byte == name_span.not_nil!.start_byte &&
+                                 valid_implicit_arguments_layout?(node.span, name_span.not_nil!, children.first.span)
+      valid_receiver = !operator && valid_named && form.receiver? && children.size == 1 &&
+                       node.span.start_byte == children.first.span.start_byte && node.span.end_byte == name_span.not_nil!.end_byte &&
+                       valid_receiver_name_layout?(children.first.span, name_span.not_nil!)
+      valid_receiver_parenthesized = !operator && valid_named && form.receiver_parenthesized? && children.size >= 1 &&
+                                     node.span.start_byte == children.first.span.start_byte &&
+                                     valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
+                                     valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..])
+      unless valid_binary || valid_unary || valid_implicit || valid_direct || valid_implicit_arguments || valid_receiver || valid_receiver_parenthesized
         raise ArgumentError.new("Call form or arity does not match the bounded grammar")
       end
+    end
+
+    private def valid_operator_span?(operator : String, name_span : SourceSpan?, left_span : SourceSpan, right_span : SourceSpan) : Bool
+      return true unless name_span
+      operator_start = skip_syntax_trivia(left_span.end_byte, right_span.start_byte)
+      operator_start == name_span.start_byte && span_matches?(name_span, operator) && name_span.end_byte <= right_span.start_byte
+    end
+
+    private def valid_implicit_arguments_layout?(span : SourceSpan, name_span : SourceSpan, argument_span : SourceSpan) : Bool
+      return false unless span.start_byte == name_span.start_byte && span.end_byte == argument_span.end_byte &&
+                          argument_span.start_byte > name_span.end_byte
+
+      valid_horizontal_gap?(name_span.end_byte, argument_span.start_byte)
+    end
+
+    private def valid_horizontal_gap?(start : Int64, finish : Int64) : Bool
+      return false if start >= finish
+      cursor = start
+      while cursor < finish
+        return false unless @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      true
+    end
+
+    private def valid_receiver_name_layout?(receiver_span : SourceSpan, name_span : SourceSpan) : Bool
+      return false unless receiver_span.end_byte < name_span.start_byte
+
+      dot = skip_syntax_trivia(receiver_span.end_byte, name_span.start_byte)
+      return false unless dot && @revision.byte_at(dot) == '.'.ord.to_u8
+      skip_syntax_trivia(dot + 1, name_span.start_byte) == name_span.start_byte
+    end
+
+    private def valid_direct_call_tail?(span : SourceSpan, name_span : SourceSpan, arguments : Array(SyntaxNode)) : Bool
+      call_span = SourceSpan.new(@revision, name_span.start_byte, span.end_byte)
+      valid_direct_call_span?(call_span, name_span, arguments)
     end
 
     private def valid_direct_call_span?(span : SourceSpan, name_span : SourceSpan, children : Array(SyntaxNode)) : Bool
@@ -607,6 +949,31 @@ module AdamasV2
       cursor
     end
 
+    # Control and method statement boundaries admit semicolons as separators;
+    # expression, type, and call layouts continue to use syntax trivia only.
+    private def skip_control_separators(start : Int64, finish : Int64) : Int64?
+      return nil if start > finish
+      cursor = start
+      while cursor < finish
+        byte = @revision.byte_at(cursor)
+        case byte
+        when 0x20_u8, 0x09_u8, 0x0a_u8, ';'.ord.to_u8
+          cursor += 1
+        when 0x0d_u8
+          return nil if cursor + 1 >= finish || @revision.byte_at(cursor + 1) != 0x0a_u8
+          cursor += 2
+        when 0x23_u8
+          cursor += 1
+          while cursor < finish && @revision.byte_at(cursor) != 0x0a_u8
+            cursor += 1
+          end
+        else
+          return cursor
+        end
+      end
+      cursor
+    end
+
     private def span_matches?(span : SourceSpan, spelling : String) : Bool
       span.end_byte - span.start_byte == spelling.bytesize && span_matches_at?(span.start_byte, spelling)
     end
@@ -654,6 +1021,23 @@ module AdamasV2
       return false unless value.byte_slice(start, value.bytesize - start).each_byte.all? { |byte| byte >= 0x30_u8 && byte <= 0x39_u8 }
 
       !value.to_i64?.nil?
+    end
+
+    private def hex_uint8_value(spelling : String) : Int64?
+      return nil unless spelling.starts_with?("0x") || spelling.starts_with?("0X")
+      return nil unless spelling.ends_with?("_u8")
+
+      digits = spelling.byte_slice(2, spelling.bytesize - 5)
+      return nil if digits.empty?
+      return nil unless digits.each_byte.all? do |byte|
+                          (byte >= 0x30_u8 && byte <= 0x39_u8) ||
+                          (byte >= 0x41_u8 && byte <= 0x46_u8) ||
+                          (byte >= 0x61_u8 && byte <= 0x66_u8)
+                        end
+
+      normalized = digits.lstrip('0')
+      normalized = "0" if normalized.empty?
+      normalized.to_i64?(16)
     end
   end
 end

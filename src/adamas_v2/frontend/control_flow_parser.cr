@@ -1,0 +1,224 @@
+module AdamasV2
+  # Method-local control grammar. Expression and statement recursion is passed
+  # only for the duration of the current parse call.
+  private class ControlFlowParser
+    @session : ParseSession
+
+    def initialize(@session : ParseSession)
+    end
+
+    def parse_statement(
+      keyword : LexToken,
+      context : StatementContext,
+      expressions : ExpressionContinuation,
+      statements : StatementContinuation,
+    ) : NodeRef
+      unless context.method_body?
+        @session.unsupported(keyword.span, "method control form is outside its admitted context")
+      end
+
+      if keyword.kind.keyword?
+        case keyword.value
+        when "if", "unless"
+          return parse_block(keyword, expressions, statements)
+        when "return"
+          return parse_return(keyword, context, expressions)
+        when "elsif"
+          @session.unsupported(keyword.span, "elsif is outside the SourceSpan control slice")
+        end
+      end
+
+      @session.unsupported(keyword.span, "method control form is outside the SourceSpan slice")
+    end
+
+    def parse_expression(
+      context : StatementContext,
+      expressions : ExpressionContinuation,
+    ) : NodeRef
+      expression = expressions.call(context)
+      parse_postfix(expression, context, expressions)
+    end
+
+    private def parse_return(
+      keyword : LexToken,
+      context : StatementContext,
+      expressions : ExpressionContinuation,
+    ) : NodeRef
+      @session.consume_item
+      value = if return_has_value?
+                expressions.call(context)
+              else
+                nil
+              end
+      finish = value ? @session.span_for(value.not_nil!).end_byte : keyword.span.end_byte
+      result = @session.append(
+        SyntaxNodeKind::Return,
+        @session.source_span(keyword.span.start_byte, finish),
+        children: value ? [value.not_nil!] : [] of NodeRef
+      )
+      parse_postfix(result, context, expressions)
+    end
+
+    private def return_has_value? : Bool
+      item = @session.current_item
+      return false unless item
+      return false if item.is_a?(LexTrivia) && item.kind.newline?
+      return false if item.is_a?(LexToken) && item.kind.semicolon?
+      return false if item.is_a?(LexToken) && item.kind.keyword? && item.value.in?("if", "unless", "else", "elsif", "end")
+
+      true
+    end
+
+    private def parse_block(
+      keyword : LexToken,
+      expressions : ExpressionContinuation,
+      statements : StatementContinuation,
+    ) : NodeRef
+      @session.consume_item
+      @session.with_nesting(keyword.span, keyword.value) do
+        condition = expressions.call(StatementContext::MethodBody)
+        unless consume_separators
+          item = @session.current_item
+          @session.unsupported(item ? item.span : @session.eof_span, "single-line #{keyword.value} bodies are outside the SourceSpan slice")
+        end
+
+        then_statements = parse_body(["else", "elsif", "end"], statements)
+        if control_keyword?("elsif")
+          @session.unsupported(@session.current_token.not_nil!.span, "elsif is outside the SourceSpan control slice")
+        end
+
+        if control_keyword?("else")
+          @session.unsupported(@session.current_token.not_nil!.span, "explicit else branches are outside the SourceSpan slice")
+        end
+
+        ending = consume_end!(keyword.value)
+        then_body = body_node(then_statements, ending.span.start_byte)
+        else_body = body_node([] of NodeRef, ending.span.start_byte)
+        kind = keyword.value == "unless" ? SyntaxNodeKind::Unless : SyntaxNodeKind::If
+        @session.append(
+          kind,
+          @session.source_span(keyword.span.start_byte, ending.span.end_byte),
+          children: [condition, then_body, else_body],
+          end_span: ending.span
+        )
+      end
+    end
+
+    private def parse_postfix(
+      expression : NodeRef,
+      context : StatementContext,
+      expressions : ExpressionContinuation,
+    ) : NodeRef
+      keyword = @session.current_token
+      return expression unless keyword && keyword.kind.keyword? && keyword.value.in?("if", "unless")
+
+      @session.consume_item
+      condition = expressions.call(context)
+      expression_span = @session.span_for(expression)
+      condition_span = @session.span_for(condition)
+      nop = @session.append(SyntaxNodeKind::Nop, @session.source_span(condition_span.end_byte, condition_span.end_byte))
+      kind = keyword.value == "unless" ? SyntaxNodeKind::Unless : SyntaxNodeKind::If
+      @session.append(
+        kind,
+        @session.source_span(expression_span.start_byte, condition_span.end_byte),
+        children: [condition, expression, nop]
+      )
+    end
+
+    private def parse_body(stop_words : Array(String), statements : StatementContinuation) : Array(NodeRef)
+      result = [] of NodeRef
+      loop do
+        item = @session.current_item
+        break unless item
+        if token = item.as?(LexToken)
+          break if token.kind.keyword? && stop_words.includes?(token.value)
+          if token.kind.keyword? && token.value.in?("then", "else", "elsif", "end")
+            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{token.value}")
+          end
+        end
+
+        result << statements.call(StatementContext::MethodBody)
+        @session.skip_horizontal_and_comments
+        case item = @session.current_item
+        when nil
+          break
+        when LexTrivia
+          if item.kind.newline?
+            consume_separators
+          else
+            @session.unsupported(item.span, "unexpected trivia after method control statement")
+          end
+        when LexToken
+          if item.kind.semicolon?
+            consume_separators
+          elsif item.kind.keyword? && stop_words.includes?(item.value)
+            break
+          elsif item.kind.keyword? && item.value.in?("else", "elsif", "end", "then")
+            @session.reject(item.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{item.value}")
+          else
+            @session.unsupported(item.span, "same-line method control body is outside the SourceSpan slice")
+          end
+        else
+          @session.unsupported(item.span, "method control body form is outside the SourceSpan slice")
+        end
+      end
+      result
+    end
+
+    private def consume_separators : Bool
+      separated = false
+      loop do
+        @session.skip_horizontal_and_comments
+        case item = @session.current_item
+        when LexTrivia
+          if item.kind.newline?
+            @session.consume_item
+            separated = true
+          else
+            break
+          end
+        when LexToken
+          if item.kind.semicolon?
+            @session.consume_item
+            separated = true
+          else
+            break
+          end
+        else
+          break
+        end
+      end
+      separated
+    end
+
+    private def body_node(statements : Array(NodeRef), empty_anchor : Int64) : NodeRef
+      return statements.first if statements.size == 1
+      if statements.size > 1
+        first_span = @session.span_for(statements.first)
+        last_span = @session.span_for(statements.last)
+        return @session.append(
+          SyntaxNodeKind::Expressions,
+          @session.source_span(first_span.start_byte, last_span.end_byte),
+          children: statements
+        )
+      end
+      @session.append(SyntaxNodeKind::Nop, @session.source_span(empty_anchor, empty_anchor))
+    end
+
+    private def consume_end!(construct : String) : LexToken
+      token = @session.current_token
+      if token && token.kind.keyword? && token.value == "end"
+        @session.consume_item.as(LexToken)
+      elsif token
+        @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected 'end' to close #{construct}")
+      else
+        @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close #{construct}")
+      end
+    end
+
+    private def control_keyword?(word : String) : Bool
+      token = @session.current_token
+      !!(token && token.kind.keyword? && token.value == word)
+    end
+  end
+end

@@ -1,0 +1,269 @@
+module AdamasV2
+  # Owns nominal method headers and the source-owned body/end boundary. The
+  # caller supplies body statement dispatch for this invocation only.
+  private class MethodParser
+    @session : ParseSession
+    @expressions : ExpressionParser
+
+    def initialize(@session : ParseSession, @expressions : ExpressionParser)
+    end
+
+    def parse_definition(keyword : LexToken, statements : StatementContinuation) : NodeRef
+      @session.consume_item
+      name = @session.current_token
+      unless name
+        item = @session.current_item
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after 'def'")
+      end
+      unless name.kind.identifier?
+        if name.kind.integer_literal?
+          @session.reject(name.span, ParseIssueCode::UnexpectedToken, "expected a method name after 'def'")
+        end
+        @session.unsupported(name.span, "method name form is outside the SourceSpan slice")
+      end
+      @session.consume_item
+
+      parameters = [] of NodeRef
+      names = Set(String).new
+      signature_start = name.span.end_byte
+      signature_end = name.span.end_byte
+      @session.skip_horizontal_and_comments
+      if opening = @session.current_token
+        if opening.kind.left_paren?
+          signature_start = opening.span.start_byte
+          closing, parameters = parse_parameters(opening, names)
+          signature_end = closing.span.end_byte
+          @session.skip_horizontal_and_comments
+        end
+      end
+
+      signature_children = parameters
+      if colon = @session.current_token
+        if colon.kind.colon?
+          @session.consume_item
+          return_type = @expressions.parse_path("method result type")
+          signature_children << return_type
+          signature_end = @session.span_for(return_type).end_byte
+          signature_start = colon.span.start_byte if parameters.empty? && signature_start == name.span.end_byte
+        end
+      end
+
+      signature_span = @session.source_span(signature_start, signature_end)
+      signature = @session.append(SyntaxNodeKind::MethodSignature, signature_span, children: signature_children)
+      consume_body_separator!(keyword)
+
+      @session.with_bindings(names) do
+        body_statements = parse_method_body(statements)
+        ending = consume_end!("method definition")
+        body_ref = body_node(body_statements)
+        body_span = body_ref ? @session.span_for(body_ref.not_nil!) : @session.source_span(ending.span.start_byte, ending.span.start_byte)
+        body = @session.append(SyntaxNodeKind::MethodBody, body_span, children: body_ref ? [body_ref.not_nil!] : [] of NodeRef)
+        @session.append(
+          SyntaxNodeKind::MethodDef,
+          @session.source_span(keyword.span.start_byte, ending.span.end_byte),
+          name: name.value,
+          children: [signature, body],
+          name_span: name.span,
+          end_span: ending.span
+        )
+      end
+    end
+
+    private def parse_parameters(opening : LexToken, names : Set(String)) : Tuple(LexToken, Array(NodeRef))
+      @session.consume_item
+      @session.with_nesting(opening.span, "method signature") do
+        parameters = [] of NodeRef
+        @session.skip_horizontal_and_comments
+        if item = @session.current_item
+          @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(LexTrivia) && item.kind.newline?
+        end
+        if closing = @session.current_token
+          if closing.kind.right_paren?
+            @session.consume_item
+            return {closing, parameters}
+          end
+        end
+
+        loop do
+          token = @session.current_token
+          unless token
+            item = @session.current_item
+            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a typed method parameter")
+          end
+          if token.kind.star?
+            @session.unsupported(token.span, "splat method parameters are outside the SourceSpan slice")
+          end
+          if token.kind.comma?
+            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected a method parameter after ','")
+          end
+          is_instance_variable = token.kind.instance_variable?
+          unless is_instance_variable || token.kind.identifier?
+            @session.unsupported(token.span, "method parameter form is outside the SourceSpan slice")
+          end
+          parameter_name = if is_instance_variable
+                             token.value.byte_slice(1, token.value.bytesize - 1)
+                           else
+                             token.value
+                           end
+          if names.includes?(parameter_name)
+            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "duplicate method parameter #{parameter_name}")
+          end
+          names << parameter_name
+          @session.consume_item
+          @session.skip_horizontal_and_comments
+          colon = @session.current_token
+          unless colon && colon.kind.colon?
+            item = @session.current_item
+            @session.unsupported(item ? item.span : @session.eof_span, "untyped method parameters are outside the SourceSpan slice")
+          end
+          @session.consume_item
+          @session.skip_horizontal_and_comments
+          if item = @session.current_item
+            @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(LexTrivia) && item.kind.newline?
+          end
+          type = @expressions.parse_path("method parameter type")
+          if following = @session.current_token
+            if following.kind.left_paren?
+              @session.unsupported(following.span, "generic method parameter types are outside the SourceSpan slice")
+            end
+          end
+          type_span = @session.span_for(type)
+          parameter_span = @session.source_span(token.span.start_byte, type_span.end_byte)
+          kind = is_instance_variable ? SyntaxNodeKind::InstanceVariableParameter : SyntaxNodeKind::MethodParameter
+          parameters << @session.append(kind, parameter_span, name: parameter_name, children: [type], name_span: token.span)
+          @session.skip_horizontal_and_comments
+
+          following = @session.current_token
+          unless following
+            item = @session.current_item
+            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after method parameter")
+          end
+          if following.kind.comma?
+            @session.consume_item
+            @session.skip_horizontal_and_comments
+            if closing = @session.current_token
+              if closing.kind.right_paren?
+                @session.unsupported(closing.span, "trailing method parameter comma is outside the SourceSpan slice")
+              end
+            end
+          elsif following.kind.right_paren?
+            @session.consume_item
+            return {following, parameters}
+          else
+            @session.reject(following.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after method parameter")
+          end
+        end
+      end
+    end
+
+    private def consume_body_separator!(keyword : LexToken) : Nil
+      separated = false
+      loop do
+        item = @session.current_item
+        case item
+        when LexTrivia
+          if item.kind.newline?
+            @session.consume_item
+            separated = true
+          else
+            break
+          end
+        when LexToken
+          if item.kind.semicolon?
+            @session.consume_item
+            separated = true
+          else
+            break
+          end
+        else
+          break
+        end
+        @session.skip_horizontal_and_comments
+      end
+      @session.unsupported(keyword.span, "method header requires a statement separator") unless separated
+    end
+
+    private def parse_method_body(statements : StatementContinuation) : Array(NodeRef)
+      result = [] of NodeRef
+      loop do
+        @session.skip_horizontal_and_comments
+        item = @session.current_item
+        break unless item
+        if token = item.as?(LexToken)
+          break if token.kind.keyword? && token.value == "end"
+          if token.kind.keyword? && token.value.in?("else", "elsif", "then")
+            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{token.value}")
+          end
+        end
+        result << statements.call(StatementContext::MethodBody)
+        @session.skip_horizontal_and_comments
+        case item = @session.current_item
+        when nil
+          break
+        when LexTrivia
+          if item.kind.newline?
+            consume_body_separators
+          else
+            @session.unsupported(item.span, "unexpected trivia after method statement")
+          end
+        when LexToken
+          if item.kind.semicolon?
+            consume_body_separators
+          elsif item.kind.keyword? && item.value == "end"
+            break
+          else
+            @session.unsupported(item.span, "same-line method body syntax is outside the SourceSpan slice")
+          end
+        else
+          @session.unsupported(item.span, "method body syntax is outside the SourceSpan slice")
+        end
+      end
+      result
+    end
+
+    private def consume_body_separators : Nil
+      loop do
+        @session.skip_horizontal_and_comments
+        item = @session.current_item
+        case item
+        when LexTrivia
+          if item.kind.newline?
+            @session.consume_item
+          else
+            break
+          end
+        when LexToken
+          if item.kind.semicolon?
+            @session.consume_item
+          else
+            break
+          end
+        else
+          break
+        end
+      end
+    end
+
+    private def consume_end!(construct : String) : LexToken
+      token = @session.current_token
+      if token && token.kind.keyword? && token.value == "end"
+        @session.consume_item.as(LexToken)
+      elsif token
+        @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected 'end' to close #{construct}")
+      else
+        @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close #{construct}")
+      end
+    end
+
+    private def body_node(statements : Array(NodeRef)) : NodeRef?
+      return nil if statements.empty?
+      return statements.first if statements.size == 1
+
+      @session.append(
+        SyntaxNodeKind::Expressions,
+        @session.source_span(@session.span_for(statements.first).start_byte, @session.span_for(statements.last).end_byte),
+        children: statements
+      )
+    end
+  end
+end

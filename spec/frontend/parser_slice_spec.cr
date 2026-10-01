@@ -226,6 +226,18 @@ describe AdamasV2::Parser do
     tree.resolve(root.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
     tree.resolve(root.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
 
+    semicolon_source = "if true; 1; else; 2; end"
+    semicolon_result = parser_slice_result(semicolon_source)
+    semicolon_result.status.should eq(AdamasV2::ParseStatus::Complete)
+    semicolon_tree = semicolon_result.tree.not_nil!
+    semicolon_root = semicolon_tree.resolve(semicolon_tree.root)
+    semicolon_root.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    semicolon_root.children.map { |child| semicolon_tree.resolve(child).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::BoolLiteral,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+    ])
+
     loop_source = "i = 0; while i < 2; i = i + 1; end"
     loop_result = parser_slice_result(loop_source)
     loop_result.status.should eq(AdamasV2::ParseStatus::Complete)
@@ -735,7 +747,8 @@ describe AdamasV2::Parser do
       AdamasV2::SourceSpan.new(revision, 6_i64, 7_i64),
       nil,
       "1",
-      [] of AdamasV2::NodeRef
+      [] of AdamasV2::NodeRef,
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
     )
     one_argument_call = AdamasV2::SyntaxNode.new(
       call_ref,
@@ -749,46 +762,103 @@ describe AdamasV2::Parser do
       AdamasV2::SyntaxTree.new(revision, arena, call_ref, [number, one_argument_call])
     end
 
-    malformed_number = AdamasV2::SyntaxNode.new(
-      call_ref,
+    named_number_revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("named-number", "mem://named-number", "root"),
+      "1".to_slice
+    )
+    named_number_arena = AdamasV2::ArenaId.create(named_number_revision, "syntax")
+    named_number_ref = AdamasV2::NodeRef.new(named_number_arena, 0_i64)
+    named_number = AdamasV2::SyntaxNode.new(
+      named_number_ref,
       AdamasV2::SyntaxNodeKind::NumberLiteral,
-      AdamasV2::SourceSpan.new(revision, 0_i64, 3_i64),
+      AdamasV2::SourceSpan.new(named_number_revision, 0_i64, 1_i64),
       "foo",
       "1",
-      [] of AdamasV2::NodeRef
+      [] of AdamasV2::NodeRef,
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
     )
     expect_raises(ArgumentError) do
-      AdamasV2::SyntaxTree.new(revision, arena, call_ref, [number, malformed_number])
+      AdamasV2::SyntaxTree.new(named_number_revision, named_number_arena, named_number_ref, [named_number])
     end
 
-    left_ref = AdamasV2::NodeRef.new(arena, 0_i64)
-    right_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+    hex_revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("forged-hex-payload", "mem://forged-hex-payload", "root"),
+      "0xff_u8".to_slice
+    )
+    hex_arena = AdamasV2::ArenaId.create(hex_revision, "syntax")
+    hex_ref = AdamasV2::NodeRef.new(hex_arena, 0_i64)
+    matching_hex_payload = AdamasV2::IntegerLiteralPayload.new(
+      "0xff_u8",
+      255_i64,
+      AdamasV2::IntegerLiteralKind::HexUInt8
+    )
+    matching_hex = AdamasV2::SyntaxNode.new(
+      hex_ref,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SourceSpan.new(hex_revision, 0_i64, 7_i64),
+      nil,
+      "255",
+      [] of AdamasV2::NodeRef,
+      integer_literal: matching_hex_payload
+    )
+    matching_hex_tree = AdamasV2::SyntaxTree.new(hex_revision, hex_arena, hex_ref, [matching_hex])
+    matching_hex_tree.resolve(hex_ref).integer_literal.not_nil!.value.should eq(255_i64)
+
+    forged_hex_arena = AdamasV2::ArenaId.create(hex_revision, "forged-syntax")
+    forged_hex_ref = AdamasV2::NodeRef.new(forged_hex_arena, 0_i64)
+    forged_hex_payload = AdamasV2::IntegerLiteralPayload.new(
+      "0xff_u8",
+      0_i64,
+      AdamasV2::IntegerLiteralKind::HexUInt8
+    )
+    forged_hex = AdamasV2::SyntaxNode.new(
+      forged_hex_ref,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SourceSpan.new(hex_revision, 0_i64, 7_i64),
+      nil,
+      "0",
+      [] of AdamasV2::NodeRef,
+      integer_literal: forged_hex_payload
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(hex_revision, forged_hex_arena, forged_hex_ref, [forged_hex])
+    end
+
+    outside_revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("outside-child", "mem://outside-child", "root"),
+      "1 + 1".to_slice
+    )
+    outside_arena = AdamasV2::ArenaId.create(outside_revision, "syntax")
+    left_ref = AdamasV2::NodeRef.new(outside_arena, 0_i64)
+    right_ref = AdamasV2::NodeRef.new(outside_arena, 1_i64)
     left = AdamasV2::SyntaxNode.new(
       left_ref,
       AdamasV2::SyntaxNodeKind::NumberLiteral,
-      AdamasV2::SourceSpan.new(revision, 0_i64, 1_i64),
+      AdamasV2::SourceSpan.new(outside_revision, 0_i64, 1_i64),
       nil,
       "1",
-      [] of AdamasV2::NodeRef
+      [] of AdamasV2::NodeRef,
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
     )
     right = AdamasV2::SyntaxNode.new(
       right_ref,
       AdamasV2::SyntaxNodeKind::NumberLiteral,
-      AdamasV2::SourceSpan.new(revision, 6_i64, 7_i64),
+      AdamasV2::SourceSpan.new(outside_revision, 4_i64, 5_i64),
       nil,
       "1",
-      [] of AdamasV2::NodeRef
+      [] of AdamasV2::NodeRef,
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
     )
     outside_parent = AdamasV2::SyntaxNode.new(
-      AdamasV2::NodeRef.new(arena, 2_i64),
+      AdamasV2::NodeRef.new(outside_arena, 2_i64),
       AdamasV2::SyntaxNodeKind::Call,
-      AdamasV2::SourceSpan.new(revision, 0_i64, 5_i64),
+      AdamasV2::SourceSpan.new(outside_revision, 0_i64, 3_i64),
       "+",
       nil,
       [left_ref, right_ref]
     )
     expect_raises(ArgumentError) do
-      AdamasV2::SyntaxTree.new(revision, arena, outside_parent.ref, [left, right, outside_parent])
+      AdamasV2::SyntaxTree.new(outside_revision, outside_arena, outside_parent.ref, [left, right, outside_parent])
     end
 
     malformed_nop = AdamasV2::SyntaxNode.new(
@@ -803,24 +873,31 @@ describe AdamasV2::Parser do
       AdamasV2::SyntaxTree.new(revision, arena, malformed_nop.ref, [malformed_nop])
     end
 
+    paren_revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("wrong-wrapper", "mem://wrong-wrapper", "root"),
+      "(1".to_slice
+    )
+    paren_arena = AdamasV2::ArenaId.create(paren_revision, "syntax")
+    paren_number_ref = AdamasV2::NodeRef.new(paren_arena, 0_i64)
     wrong_wrapper = AdamasV2::SyntaxNode.new(
-      AdamasV2::NodeRef.new(arena, 1_i64),
+      AdamasV2::NodeRef.new(paren_arena, 1_i64),
       AdamasV2::SyntaxNodeKind::ExpressionsParen,
-      AdamasV2::SourceSpan.new(revision, 0_i64, 3_i64),
+      AdamasV2::SourceSpan.new(paren_revision, 0_i64, 2_i64),
       nil,
       nil,
-      [AdamasV2::NodeRef.new(arena, 0_i64)]
+      [paren_number_ref]
     )
     middle_number = AdamasV2::SyntaxNode.new(
-      AdamasV2::NodeRef.new(arena, 0_i64),
+      paren_number_ref,
       AdamasV2::SyntaxNodeKind::NumberLiteral,
-      AdamasV2::SourceSpan.new(revision, 1_i64, 2_i64),
+      AdamasV2::SourceSpan.new(paren_revision, 1_i64, 2_i64),
       nil,
       "1",
-      [] of AdamasV2::NodeRef
+      [] of AdamasV2::NodeRef,
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
     )
     expect_raises(ArgumentError) do
-      AdamasV2::SyntaxTree.new(revision, arena, wrong_wrapper.ref, [middle_number, wrong_wrapper])
+      AdamasV2::SyntaxTree.new(paren_revision, paren_arena, wrong_wrapper.ref, [middle_number, wrong_wrapper])
     end
 
     wrong_expressions = AdamasV2::SyntaxNode.new(

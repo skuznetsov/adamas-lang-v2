@@ -121,6 +121,11 @@ module AdamasV2
         child = lower_node(syntax_tree, syntax_node.children.first)
         append(ScalarNodeKind::Group, syntax_node.span, nil, nil, nil, [child])
       when .number_literal?
+        integer_literal = syntax_node.integer_literal ||
+                          fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "number literal has no typed integer payload", syntax_node.span)
+        unless integer_literal.kind.decimal?
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only signed Int32 literals are admitted", syntax_node.span)
+        end
         spelling = syntax_node.value || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "number literal has no spelling", syntax_node.span)
         value = spelling.to_i32?
         unless value

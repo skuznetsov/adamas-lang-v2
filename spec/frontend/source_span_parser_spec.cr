@@ -1,0 +1,193 @@
+require "../spec_helper"
+require "json"
+require "digest/sha256"
+
+private def source_span_pin_node_count(node : JSON::Any) : Int32
+  count = 1
+  if children = node["children"]?
+    children.as_a.each do |child|
+      count += source_span_pin_node_count(child["node"])
+    end
+  end
+  count
+end
+
+private def parse_source_span_probe(source : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("source-span-parser-boundary", "mem://source-span/parser-boundary", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def parse_source_span_method_expression(expression : String) : {AdamasV2::SyntaxTree, AdamasV2::SyntaxNode}
+  source = "class Probe\n  def value\n    #{expression}\n  end\nend\n"
+  parsed = parse_source_span_probe(source)
+  parsed.status.should eq(AdamasV2::ParseStatus::Complete)
+  tree = parsed.tree.not_nil!
+  method = tree.nodes.find(&.kind.method_def?).not_nil!
+  method_body = tree.resolve(method.children.last)
+  {tree, tree.resolve(method_body.children.first)}
+end
+
+describe "SourceSpan whole-unit syntax contract" do
+  it "completes the exact source and checks frozen pin metadata" do
+    fixture = JSON.parse(File.read("spec/frontend/fixtures/parser_source_span.json"))
+    source = fixture["source"].as_s
+    source.bytesize.should eq(1_299)
+    Digest::SHA256.hexdigest(source).should eq(fixture["source_sha256"].as_s)
+
+    pin = fixture["pin"]
+    pin["commit"].as_s.should eq("73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef")
+    pin["node_count"].as_i.should eq(125)
+    source_span_pin_node_count(pin["ast"]).should eq(125)
+
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("source-span-parser-spec", "mem://source-span", "root"),
+      source.to_slice
+    )
+    lexed = AdamasV2::Lexer.new(revision).lex
+    lexed.status.should eq(AdamasV2::LexStatus::Complete)
+    lexed.reconstruct(revision).should eq(source.to_slice)
+
+    cursor = 0_i64
+    lexed.raw_ledger.each do |entry|
+      entry.start_byte.should eq(cursor)
+      entry.end_byte.should be >= entry.start_byte
+      cursor = entry.end_byte
+    end
+    cursor.should eq(revision.byte_size)
+
+    result = AdamasV2::Parser.new(revision).parse
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    result.tree.should_not be_nil
+  end
+
+  it "rejects malformed receiver-call punctuation without publishing a tree" do
+    [
+      "obj.foo(,)",
+      "obj.foo(1,,2)",
+      "obj.(1)",
+      "obj. .",
+    ].each do |expression|
+      source = "class Probe\n  def call\n    #{expression}\n  end\nend\n"
+      result = parse_source_span_probe(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected)
+      result.tree.should be_nil
+    end
+  end
+
+  it "preserves pin-valid Unicode method and typed-parameter identifiers" do
+    method_source = "class Probe\n  def 名\n    1\n  end\nend\n"
+    method_result = parse_source_span_probe(method_source)
+    method_result.status.should eq(AdamasV2::ParseStatus::Complete)
+    method_tree = method_result.tree.not_nil!
+    method = method_tree.nodes.find(&.kind.method_def?).not_nil!
+    method.name.should eq("名")
+    method.name_span.should_not be_nil
+    name_span = method.name_span.not_nil!
+    (name_span.end_byte - name_span.start_byte).should eq("名".bytesize.to_i64)
+
+    parameter_source = "class Probe\n  def value(名 : Int32)\n    名\n  end\nend\n"
+    parameter_result = parse_source_span_probe(parameter_source)
+    parameter_result.status.should eq(AdamasV2::ParseStatus::Complete)
+    parameter_tree = parameter_result.tree.not_nil!
+    parameter = parameter_tree.nodes.find(&.kind.method_parameter?).not_nil!
+    parameter.name.should eq("名")
+    body_var = parameter_tree.nodes.find { |node| node.kind.var? && node.name == "名" }.not_nil!
+    body_var.span.start_byte.should be > parameter.span.start_byte
+  end
+
+  it "rejects empty and repeated method-parameter slots without publishing a tree" do
+    [
+      "class Probe\n  def value(,)\n    1\n  end\nend\n",
+      "class Probe\n  def value(x : Int32,, y : Int32)\n    1\n  end\nend\n",
+    ].each do |source|
+      result = parse_source_span_probe(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected)
+      result.tree.should be_nil
+    end
+  end
+
+  it "rejects malformed method names and missing type paths" do
+    sources = [
+      "class Probe\n  def 1\n  end\nend\n",
+      "class Probe\n  def value(x :)\n  end\nend\n",
+      "class Probe\n  def value :\n  end\nend\n",
+      "class Probe\n  def value() :\n  end\nend\n",
+    ]
+
+    results = sources.map { |source| parse_source_span_probe(source) }
+    results.map(&.status).should eq(Array.new(sources.size, AdamasV2::ParseStatus::Rejected))
+    results.each { |result| result.tree.should be_nil }
+  end
+
+  it "keeps generic and self method types valid-but-unsupported" do
+    sources = [
+      "class Probe\n  def value(x : Array(Int32))\n    x\n  end\nend\n",
+      "class Probe\n  def value : Array(Int32)\n    1\n  end\nend\n",
+      "class Probe\n  def value(x : self)\n    x\n  end\nend\n",
+      "class Probe\n  def value : self\n    1\n  end\nend\n",
+    ]
+
+    results = sources.map { |source| parse_source_span_probe(source) }
+    results.map(&.status).should eq(Array.new(sources.size, AdamasV2::ParseStatus::Unsupported))
+    results.each { |result| result.tree.should be_nil }
+  end
+
+  it "continues to accept method annotations with simple constant paths" do
+    source = "class Probe\n  def value(x : Int32) : Int32\n    x\n  end\nend\n"
+    result = parse_source_span_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    tree.nodes.count(&.kind.method_parameter?).should eq(1)
+    tree.nodes.count(&.kind.method_signature?).should eq(1)
+  end
+
+  it "validates semicolon separators in populated and empty nominal methods" do
+    source = "class Probe\n  def value; 1; end\n  def empty; end\nend\n"
+    result = parse_source_span_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    tree.nodes.count(&.kind.method_def?).should eq(2)
+  end
+
+  it "keeps valid call forms outside this slice unsupported and tree-free" do
+    sources = [
+      "class Probe\n  def call\n    obj.foo(1,)\n  end\nend\n",
+      "class Probe\n  def call\n    if true\n      1\n    else\n      2\n    end\n  end\nend\n",
+    ]
+
+    sources.each do |source|
+      result = parse_source_span_probe(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+    end
+  end
+
+  it "preserves pinned equality-over-relational precedence in nominal methods" do
+    tree, root = parse_source_span_method_expression("1 < 2 == true")
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    root.name.should eq("<")
+    right = tree.resolve(root.children.last)
+    right.name.should eq("==")
+
+    tree, root = parse_source_span_method_expression("1 == 2 < 3")
+    root.name.should eq("<")
+    left = tree.resolve(root.children.first)
+    left.name.should eq("==")
+  end
+
+  it "validates semicolon-separated block controls in nominal methods" do
+    source = "class Probe\n  def value\n    if true; 1; end\n  end\nend\n"
+    parsed = parse_source_span_probe(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = parsed.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    control.end_span.should_not be_nil
+    control.span.end_byte.should eq(control.end_span.not_nil!.end_byte)
+    tree.resolve(control.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    tree.resolve(control.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    tree.resolve(control.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+  end
+end

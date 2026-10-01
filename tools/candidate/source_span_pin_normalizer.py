@@ -1,0 +1,723 @@
+#!/usr/bin/env python3
+"""Normalize a SourceSpan candidate wire tree to the frozen Crystal AST shape.
+
+The wire format is intentionally parser-facing and source-byte based. This
+module projects candidate-owned syntax trees; it does not parse or execute Crystal.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+from bisect import bisect_left
+import json
+from pathlib import Path
+from typing import Any, Callable
+
+
+class ProjectionError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class SourcePosition:
+    line: int
+    column: int
+    byte_offset: int
+
+
+@dataclass(frozen=True)
+class Projected:
+    node: dict[str, Any]
+    start_byte: int | None
+    end_byte: int | None
+
+
+class PositionMap:
+    """Map UTF-8 byte boundaries to Crystal's 1-based scalar coordinates."""
+
+    def __init__(self, source: bytes):
+        try:
+            text = source.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise ProjectionError(f"source is not UTF-8: {error}") from error
+        self.source = source
+        self._positions: dict[int, SourcePosition] = {}
+        self._scalar_starts: list[int] = []
+        byte_offset = 0
+        line = 1
+        column = 1
+        for scalar in text:
+            self._positions[byte_offset] = SourcePosition(line, column, byte_offset)
+            self._scalar_starts.append(byte_offset)
+            encoded = scalar.encode("utf-8")
+            byte_offset += len(encoded)
+            if scalar == "\n":
+                line += 1
+                column = 1
+            else:
+                column += 1
+        self._positions[len(source)] = SourcePosition(line, column, len(source))
+
+    def at(self, byte_offset: int) -> dict[str, Any]:
+        try:
+            position = self._positions[byte_offset]
+        except KeyError as error:
+            raise ProjectionError(f"byte offset {byte_offset} is not a UTF-8 scalar boundary") from error
+        return {
+            "filename": "<source>",
+            "line": position.line,
+            "column": position.column,
+            "byte_offset": position.byte_offset,
+        }
+
+    def end_at(self, start_byte: int, end_byte: int) -> dict[str, Any]:
+        if not 0 <= start_byte < end_byte <= len(self.source):
+            raise ProjectionError(f"invalid non-empty source span [{start_byte}, {end_byte})")
+        # end_location is anchored at the final scalar's start, but the raw
+        # candidate range must still end on a valid UTF-8 boundary.
+        self.at(end_byte)
+        index = bisect_left(self._scalar_starts, end_byte) - 1
+        final_scalar = self._scalar_starts[index] if index >= 0 else None
+        if final_scalar is None or final_scalar < start_byte:
+            raise ProjectionError(f"span [{start_byte}, {end_byte}) has no final scalar")
+        return self.at(final_scalar)
+
+
+class SourceSpanProjector:
+    """Project one Complete candidate raw tree into the pinned AST schema."""
+
+    def __init__(self, source: bytes):
+        self.source = source
+        self.positions = PositionMap(source)
+        self.next_id = 0
+        self.derived: list[dict[str, Any]] = []
+        self.seen_refs: set[int] = set()
+
+    @staticmethod
+    def _span(raw: dict[str, Any], field: str = "span") -> tuple[int, int]:
+        span = raw.get(field)
+        if not isinstance(span, list) or len(span) != 2 or any(type(part) is not int for part in span):
+            raise ProjectionError(f"{raw.get('kind')} has no valid {field}")
+        return span[0], span[1]
+
+    @staticmethod
+    def _children(raw: dict[str, Any]) -> list[dict[str, Any]]:
+        children = raw.get("children")
+        if not isinstance(children, list) or any(not isinstance(item, dict) for item in children):
+            raise ProjectionError(f"{raw.get('kind')} children must be an ordered list")
+        return children
+
+    @staticmethod
+    def _child_kind(raw: dict[str, Any]) -> str:
+        kind = raw.get("kind")
+        if not isinstance(kind, str):
+            raise ProjectionError("candidate child is missing its syntax kind")
+        return kind
+
+    def _claim_ref(self, raw: dict[str, Any]) -> None:
+        ref = raw.get("ref")
+        if type(ref) is not int or ref < 0:
+            raise ProjectionError(f"{raw.get('kind')} is missing a non-negative arena ref")
+        if ref in self.seen_refs:
+            raise ProjectionError(f"candidate node ref {ref} is repeated in the tree")
+        start, end = self._span(raw)
+        if not 0 <= start <= end <= len(self.source):
+            raise ProjectionError(f"{raw.get('kind')} span [{start}, {end}) is outside the source revision")
+        # Candidate spans are half-open byte ranges; validate both endpoints
+        # against UTF-8 scalar boundaries even for collapsed adapter nodes.
+        self.positions.at(start)
+        if start < end:
+            self.positions.end_at(start, end)
+        self.seen_refs.add(ref)
+
+    def _locs(
+        self,
+        span: tuple[int, int] | None,
+        *,
+        point: bool = False,
+        name_span: tuple[int, int] | None = None,
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]:
+        if span is None:
+            return None, None, None
+        start, end = span
+        if not (0 <= start <= end <= len(self.source)):
+            raise ProjectionError(f"source span [{start}, {end}) is outside its revision")
+        location = self.positions.at(start)
+        end_location = None if point or start == end else self.positions.end_at(start, end)
+        name_location = self.positions.at(name_span[0]) if name_span else None
+        if name_span:
+            name_start, name_end = name_span
+            if not (start <= name_start <= name_end <= end):
+                raise ProjectionError("name span is outside its owning node")
+        return location, end_location, name_location
+
+    def _make(
+        self,
+        kind: str,
+        span: tuple[int, int] | None,
+        fields: dict[str, Any] | None = None,
+        *,
+        name_span: tuple[int, int] | None = None,
+        point: bool = False,
+        children: list[tuple[str, Callable[[], Projected]]] | None = None,
+    ) -> Projected:
+        node_id = self.next_id
+        self.next_id += 1
+        emitted_children = []
+        for edge, emit in children or []:
+            emitted_children.append({"edge": edge, "node": emit().node})
+        location, end_location, name_location = self._locs(span, point=point, name_span=name_span)
+        node = {
+            "id": node_id,
+            "kind": kind,
+            "location": location,
+            "end_location": end_location,
+            "name_location": name_location,
+            "fields": fields or {},
+            "children": emitted_children,
+        }
+        return Projected(node, None if span is None else span[0], None if span is None else span[1])
+
+    def _nop(self) -> Projected:
+        return self._make("Crystal::Nop", None)
+
+    def _expressions(
+        self,
+        children: list[Callable[[], Projected]],
+        *,
+        location_start_index: int = 0,
+    ) -> Projected:
+        if len(children) == 0:
+            return self._nop()
+        if len(children) == 1:
+            return children[0]()
+        # Reserve the parent id before traversing children: the pin AST fixture
+        # uses pre-order IDs. Its location is derived from the first/last child.
+        node_id = self.next_id
+        self.next_id += 1
+        projected = [child() for child in children]
+        if not 0 <= location_start_index < len(projected):
+            raise ProjectionError("Expressions location anchor is outside its children")
+        # Crystal's ivar-parameter shorthand assignments precede authored body
+        # children in the AST, but the enclosing Expressions span still starts
+        # at the authored body, not at the derived assignments.
+        first = projected[location_start_index]
+        last = projected[-1]
+        if first.start_byte is None or last.end_byte is None:
+            raise ProjectionError("non-empty Expressions has an unlocated edge")
+        span = (first.start_byte, last.end_byte)
+        location, end_location, name_location = self._locs(span)
+        node = {
+            "id": node_id,
+            "kind": "Crystal::Expressions",
+            "location": location,
+            "end_location": end_location,
+            "name_location": name_location,
+            "fields": {"keyword": "None"},
+            "children": [
+                {"edge": f"expressions[{index}]", "node": child.node}
+                for index, child in enumerate(projected)
+            ],
+        }
+        return Projected(node, span[0], span[1])
+
+    def _expressions_paren(self, raw: dict[str, Any]) -> Projected:
+        children = self._children(raw)
+        if len(children) != 1:
+            raise ProjectionError("parenthesized Expressions requires exactly one expression")
+        span = self._span(raw)
+        return self._make(
+            "Crystal::Expressions",
+            span,
+            {"keyword": "Paren"},
+            children=[("expressions[0]", lambda: self.emit(children[0], context="expression"))],
+        )
+
+    def _body_node(self, body: dict[str, Any], *, prefix: list[Callable[[], Projected]] | None = None) -> Projected:
+        self._claim_ref(body)
+        children = self._children(body)
+        if len(children) > 1:
+            raise ProjectionError("MethodBody must contain at most one body expression")
+        expressions: list[Callable[[], Projected]] = list(prefix or [])
+        authored_count = 0
+        if children:
+            authored = children[0]
+            authored_kind = self._child_kind(authored)
+            if authored_kind == "Nop":
+                # The candidate uses an explicit empty-body sentinel; Crystal's
+                # AST body is Nop unless shorthand parameters synthesize writes.
+                self._claim_ref(authored)
+            elif authored_kind == "Expressions":
+                self._claim_ref(authored)
+                nested = self._children(authored)
+                expressions.extend(lambda child=child: self.emit(child, context="expression") for child in nested)
+                authored_count = len(nested)
+            else:
+                expressions.append(lambda: self.emit(authored, context="expression"))
+                authored_count = 1
+        if authored_count == 0:
+            if not expressions:
+                return self._nop()
+            return self._expressions(expressions)
+        return self._expressions(expressions, location_start_index=len(prefix or []))
+
+    def _method_arg(self, raw: dict[str, Any]) -> Projected:
+        kind = self._child_kind(raw)
+        if kind not in {"MethodParameter", "InstanceVariableParameter"}:
+            raise ProjectionError(f"method signature contains unsupported parameter kind {kind}")
+        name = raw.get("name")
+        if not isinstance(name, str) or not name:
+            raise ProjectionError("typed method parameter has no name")
+        name_span = self._span(raw, "name_span")
+        restriction = self._children(raw)
+        if len(restriction) != 1 or self._child_kind(restriction[0]) != "Path":
+            raise ProjectionError("typed method parameter must own exactly one Path restriction")
+        start, _ = self._span(raw)
+        if name_span[0] != start:
+            raise ProjectionError("method parameter location must start at its authored name token")
+        if kind == "InstanceVariableParameter":
+            token = self.source[name_span[0] : name_span[1]].decode("utf-8")
+            if token != "@" + name:
+                raise ProjectionError("instance-variable parameter name does not match its authored token")
+        else:
+            token = self.source[name_span[0] : name_span[1]].decode("utf-8")
+            if token != name:
+                raise ProjectionError("method parameter name does not match its authored token")
+        return self._make(
+            "Crystal::Arg",
+            (start, start),
+            {
+                "name": name,
+                "external_name": name,
+                "has_annotations": False,
+                "has_default_value": False,
+                "has_restriction": True,
+            },
+            point=True,
+            children=[("restriction", lambda: self.emit(restriction[0], context="type"))],
+        )
+
+    def _shorthand_assignment(self, raw: dict[str, Any]) -> Projected:
+        name = raw.get("name")
+        if not isinstance(name, str) or not name:
+            raise ProjectionError("instance-variable parameter has no name")
+        start, _ = self._span(raw)
+        anchor = self._span(raw, "name_span")[0]
+        if anchor != start:
+            raise ProjectionError("shorthand assignment anchor must be its parameter's authored start")
+        target_name = "@" + name
+        projected = self._make(
+            "Crystal::Assign",
+            (anchor, anchor),
+            {"has_doc": False},
+            point=True,
+            children=[
+                ("target", lambda: self._make("Crystal::InstanceVar", (anchor, anchor), {"name": target_name}, point=True)),
+                ("value", lambda: self._make("Crystal::Var", (anchor, anchor), {"name": name, "has_doc": False}, point=True)),
+            ],
+        )
+        children = projected.node["children"]
+        self.derived.append({
+            "kind": "instance-variable-parameter-assignment",
+            "parameter_ref": raw["ref"],
+            "authored_name_span": list(self._span(raw, "name_span")),
+            "byte_anchor": anchor,
+            "point_locations": True,
+            "pin_node_ids": {
+                "assign": projected.node["id"],
+                "instance_variable": children[0]["node"]["id"],
+                "value_var": children[1]["node"]["id"],
+            },
+        })
+        return projected
+
+    def _sets_parser_special_flag(self, raw: dict[str, Any], name: str) -> bool:
+        kind = self._child_kind(raw)
+        if kind == "Var" and raw.get("name") == name:
+            # Crystal sets these flags in parse_var_or_call before deciding
+            # whether the identifier is a local Var or a zero-argument Call.
+            return True
+        if kind == "Call" and raw.get("name") == name:
+            form = raw.get("call_form")
+            if form in {"Implicit", "ParenthesizedDirect", "ImplicitArguments"}:
+                return True
+            if form not in {"Receiver", "ReceiverParenthesized", "Operator"}:
+                raise ProjectionError(f"special-name Call has unsupported call form {form!r}")
+            # Receiver method names do not pass through parse_var_or_call;
+            # still inspect their receiver/arguments for independent direct
+            # special calls or bound Vars.
+        return any(self._sets_parser_special_flag(child, name) for child in self._children(raw))
+
+    def _method(self, raw: dict[str, Any]) -> Projected:
+        children = self._children(raw)
+        if len(children) != 2 or self._child_kind(children[0]) != "MethodSignature" or self._child_kind(children[1]) != "MethodBody":
+            raise ProjectionError("MethodDef requires [MethodSignature, MethodBody]")
+        signature = children[0]
+        self._claim_ref(signature)
+        signature_children = self._children(signature)
+        params: list[dict[str, Any]] = []
+        return_type: dict[str, Any] | None = None
+        for item in signature_children:
+            kind = self._child_kind(item)
+            if kind in {"MethodParameter", "InstanceVariableParameter"}:
+                if return_type is not None:
+                    raise ProjectionError("method parameter follows its result Path")
+                self._claim_ref(item)
+                params.append(item)
+            elif kind == "Path" and return_type is None:
+                return_type = item
+            else:
+                raise ProjectionError(f"unsupported method signature child {kind}")
+
+        name = raw.get("name")
+        name_span = self._span(raw, "name_span")
+        if not isinstance(name, str):
+            raise ProjectionError("MethodDef has no name")
+        param_emitters = [lambda parameter=parameter: self._method_arg(parameter) for parameter in params]
+        edges: list[tuple[str, Callable[[], Projected]]] = []
+        edges.extend((f"args[{index}]", emitter) for index, emitter in enumerate(param_emitters))
+        if return_type is not None:
+            edges.append(("return_type", lambda: self.emit(return_type, context="type")))
+        synthetic = [
+            lambda parameter=parameter: self._shorthand_assignment(parameter)
+            for parameter in params
+            if self._child_kind(parameter) == "InstanceVariableParameter"
+        ]
+        method_body = children[1]
+        special_call_flags = {
+            "calls_super": self._sets_parser_special_flag(method_body, "super"),
+            "calls_initialize": self._sets_parser_special_flag(method_body, "initialize"),
+            "calls_previous_def": self._sets_parser_special_flag(method_body, "previous_def"),
+        }
+        edges.append(("body", lambda: self._body_node(children[1], prefix=synthetic)))
+        return self._make(
+            "Crystal::Def",
+            self._span(raw),
+            {
+                "name": name,
+                **special_call_flags,
+                "has_receiver": False,
+                "visibility": "Public",
+                "macro_def": False,
+                "abstract": False,
+                "uses_block_arg": False,
+                "assigns_special_var": False,
+                "block_arity": None,
+                "splat_index": None,
+                "free_vars": None,
+            },
+            name_span=name_span,
+            children=edges,
+        )
+
+    def emit(self, raw: dict[str, Any], *, context: str = "expression") -> Projected:
+        if not isinstance(raw, dict):
+            raise ProjectionError("candidate node must be an object")
+        self._claim_ref(raw)
+        kind = self._child_kind(raw)
+        children = self._children(raw)
+        span = self._span(raw)
+
+        if kind == "Nop":
+            if children:
+                raise ProjectionError("Nop cannot own children")
+            return self._nop()
+        if kind == "Expressions":
+            return self._expressions([lambda child=child: self.emit(child, context=context) for child in children])
+        if kind == "ExpressionsParen":
+            return self._expressions_paren(raw)
+        if kind == "ModuleDef":
+            if context != "nominal" or len(children) != 2 or [self._child_kind(c) for c in children] != ["Path", "NominalBody"]:
+                raise ProjectionError("ModuleDef outside supported nominal slot or with unsupported layout")
+            return self._make(
+                "Crystal::ModuleDef", span,
+                {"type_vars": None, "splat_index": None, "visibility": "Public"},
+                name_span=self._span(children[0]),
+                children=[
+                    ("name", lambda: self.emit(children[0], context="type")),
+                    ("body", lambda: self._nominal_body(children[1])),
+                ],
+            )
+        if kind == "ClassDef":
+            if context != "nominal" or not children or self._child_kind(children[0]) != "Path" or self._child_kind(children[-1]) != "NominalBody":
+                raise ProjectionError("ClassDef outside supported nominal slot or with unsupported layout")
+            if len(children) != 2:
+                raise ProjectionError("generic/superclass ClassDef is outside this exact SourceSpan grammar")
+            return self._make(
+                "Crystal::ClassDef", span,
+                {"type_vars": None, "splat_index": None, "abstract": bool(raw.get("is_abstract")),
+                 "struct": bool(raw.get("is_struct")), "visibility": "Public"},
+                name_span=self._span(children[0]),
+                children=[
+                    ("name", lambda: self.emit(children[0], context="type")),
+                    ("body", lambda: self._nominal_body(children[-1])),
+                ],
+            )
+        if kind == "NominalBody":
+            raise ProjectionError("NominalBody may only be collapsed by its owning ModuleDef/ClassDef")
+        if kind == "Path":
+            segments = children
+            if not segments or any(self._child_kind(child) != "PathSegment" for child in segments):
+                raise ProjectionError("Path must contain only ordered PathSegment children")
+            for segment in segments:
+                self._claim_ref(segment)
+                if self._children(segment):
+                    raise ProjectionError("PathSegment cannot own children")
+            names = [child.get("name") for child in segments]
+            if any(not isinstance(name, str) or not name for name in names):
+                raise ProjectionError("PathSegment has no name")
+            return self._make(
+                "Crystal::Path", span,
+                {"names": names, "global": bool(raw.get("path_is_absolute")), "visibility": "Public"},
+            )
+        if kind == "PathSegment":
+            raise ProjectionError("PathSegment may only be collapsed into its owning Path")
+        if kind == "TypeDeclaration":
+            if len(children) != 2 or self._child_kind(children[0]) not in {"Var", "InstanceVariable"} or self._child_kind(children[1]) != "Path":
+                raise ProjectionError("TypeDeclaration requires a variable target and Path")
+            return self._make(
+                "Crystal::TypeDeclaration", span, {"has_value": False},
+                children=[
+                    ("var", lambda: self.emit(children[0], context="expression")),
+                    ("declared_type", lambda: self.emit(children[1], context="type")),
+                ],
+            )
+        if kind == "VisibilityModifier":
+            if context != "nominal" or len(children) != 1 or self._child_kind(children[0]) != "MethodDef":
+                raise ProjectionError("visibility wrapper outside supported method declaration")
+            visibility = raw.get("visibility")
+            if visibility not in {"Private", "Protected"}:
+                raise ProjectionError("unsupported nominal visibility value")
+            return self._make(
+                "Crystal::VisibilityModifier", span, {"modifier": visibility},
+                children=[("exp", lambda: self.emit(children[0], context="nominal"))],
+            )
+        if kind == "MethodDef":
+            if context != "nominal":
+                raise ProjectionError("MethodDef is only projected within nominal-body context")
+            return self._method(raw)
+        if kind in {"MethodSignature", "MethodBody", "MethodParameter", "InstanceVariableParameter"}:
+            raise ProjectionError(f"{kind} may only be collapsed by its owning MethodDef")
+        if kind == "Call":
+            call_form = raw.get("call_form")
+            name = raw.get("name")
+            name_span = self._span(raw, "name_span")
+            if not isinstance(name, str) or call_form not in {
+                "Operator", "Implicit", "ParenthesizedDirect", "ImplicitArguments", "Receiver", "ReceiverParenthesized"
+            }:
+                raise ProjectionError("Call has unsupported name or call form")
+            has_receiver = call_form in {"Operator", "Receiver", "ReceiverParenthesized"}
+            if has_receiver and not children:
+                raise ProjectionError("receiver Call is missing its receiver")
+            receiver = children[0] if has_receiver else None
+            arguments = children[1:] if has_receiver else children
+            if call_form == "Operator" and len(arguments) != 1:
+                raise ProjectionError("binary operator Call must have exactly one right operand")
+            edges: list[tuple[str, Callable[[], Projected]]] = []
+            if receiver is not None:
+                edges.append(("obj", lambda: self.emit(receiver, context="expression")))
+            edges.extend((f"args[{index}]", lambda arg=arg: self.emit(arg, context="expression")) for index, arg in enumerate(arguments))
+            return self._make(
+                "Crystal::Call", span,
+                {"name": name, "has_obj": has_receiver, "visibility": "Public", "global": False,
+                 "expansion": False, "args_in_brackets": False,
+                 "has_parentheses": call_form in {"ParenthesizedDirect", "ReceiverParenthesized"},
+                 "has_named_args": False, "has_block": False, "has_block_arg": False, "has_doc": False},
+                name_span=name_span,
+                children=edges,
+            )
+        if kind == "Var":
+            name = raw.get("name")
+            if children or not isinstance(name, str):
+                raise ProjectionError("Var requires a name and no children")
+            return self._make("Crystal::Var", span, {"name": name, "has_doc": False})
+        if kind == "InstanceVariable":
+            name = raw.get("name")
+            if children or not isinstance(name, str):
+                raise ProjectionError("InstanceVariable requires a name and no children")
+            return self._make("Crystal::InstanceVar", span, {"name": name})
+        if kind == "Assign":
+            if len(children) != 2:
+                raise ProjectionError("Assign requires target and value")
+            return self._make(
+                "Crystal::Assign", span, {"has_doc": False},
+                children=[
+                    ("target", lambda: self.emit(children[0], context="expression")),
+                    ("value", lambda: self.emit(children[1], context="expression")),
+                ],
+            )
+        if kind in {"If", "Unless"}:
+            if len(children) != 3:
+                raise ProjectionError(f"{kind} requires condition, then, and absent-else slots")
+            if self._child_kind(children[2]) != "Nop":
+                raise ProjectionError(f"{kind} explicit else branch is outside this nominal-method projection")
+            self._claim_ref(children[2])
+            fields = {"has_else_location": False}
+            if kind == "If":
+                fields = {"ternary": False, "has_else_location": False}
+            return self._make(
+                "Crystal::" + kind, span, fields,
+                children=[
+                    ("cond", lambda: self.emit(children[0], context="expression")),
+                    ("then", lambda: self.emit(children[1], context="expression")),
+                    ("else", self._nop),
+                ],
+            )
+        if kind == "Or":
+            if len(children) != 2:
+                raise ProjectionError("Or requires exactly two operands")
+            return self._make(
+                "Crystal::Or", span, {},
+                children=[
+                    ("left", lambda: self.emit(children[0], context="expression")),
+                    ("right", lambda: self.emit(children[1], context="expression")),
+                ],
+            )
+        if kind == "Return":
+            if len(children) > 1:
+                raise ProjectionError("Return accepts at most one value")
+            return self._make(
+                "Crystal::Return", span, {},
+                children=[("exp", lambda: self.emit(children[0], context="expression"))] if children else [],
+            )
+        if kind == "StringLiteral":
+            value = raw.get("value")
+            if children or not isinstance(value, str):
+                raise ProjectionError("StringLiteral requires decoded value and no children")
+            return self._make("Crystal::StringLiteral", span, {"value": value})
+        if kind == "NumberLiteral":
+            payload = raw.get("integer_literal")
+            if not isinstance(payload, dict) or type(payload.get("value")) is not int:
+                raise ProjectionError("NumberLiteral requires a typed integer payload")
+            raw_spelling = payload.get("raw_spelling")
+            if not isinstance(raw_spelling, str) or self.source[span[0] : span[1]].decode("utf-8") != raw_spelling:
+                raise ProjectionError("NumberLiteral raw spelling does not match its owned source span")
+            literal_kind = payload.get("kind")
+            value = payload["value"]
+            if literal_kind == "HexUInt8":
+                kind_name = "u8"
+                if not 0 <= value <= 255:
+                    raise ProjectionError("HexUInt8 value is outside 0..255")
+            elif literal_kind == "Decimal":
+                if not -(2**31) <= value < 2**31:
+                    raise ProjectionError("decimal literal outside Int32 is not admitted by this profile")
+                kind_name = "i32"
+            else:
+                raise ProjectionError("unknown integer literal kind")
+            return self._make("Crystal::NumberLiteral", span, {"value": str(value), "kind": kind_name})
+        raise ProjectionError(f"candidate syntax kind {kind} is outside SourceSpan projection")
+
+    def _nominal_body(self, raw: dict[str, Any]) -> Projected:
+        self._claim_ref(raw)
+        declarations = self._children(raw)
+        if any(self._child_kind(child) == "Require" for child in declarations):
+            raise ProjectionError("Require is outside the exact SourceSpan AST projection")
+        return self._expressions([
+            lambda child=child: self.emit(child, context="nominal")
+            for child in declarations
+        ])
+
+    def project(self, root: dict[str, Any]) -> dict[str, Any]:
+        if self._child_kind(root) != "ModuleDef":
+            raise ProjectionError("SourceSpan root must be a ModuleDef")
+        result = self.emit(root, context="nominal")
+        return {
+            "ast": result.node,
+            "projected_node_count": self.next_id,
+            "derived": self.derived,
+            "candidate_refs_seen": len(self.seen_refs),
+            "candidate_ref_ids": sorted(self.seen_refs),
+        }
+
+
+def first_difference(left: Any, right: Any, path: str = "$") -> str | None:
+    if type(left) is not type(right):
+        return f"{path}: type differs ({type(left).__name__} vs {type(right).__name__})"
+    if isinstance(left, dict):
+        if set(left) != set(right):
+            return f"{path}: keys differ ({sorted(left)} vs {sorted(right)})"
+        for key in sorted(left):
+            difference = first_difference(left[key], right[key], f"{path}.{key}")
+            if difference:
+                return difference
+        return None
+    if isinstance(left, list):
+        if len(left) != len(right):
+            return f"{path}: list lengths differ ({len(left)} vs {len(right)})"
+        for index, (a, b) in enumerate(zip(left, right)):
+            difference = first_difference(a, b, f"{path}[{index}]")
+            if difference:
+                return difference
+        return None
+    if left != right:
+        return f"{path}: {left!r} != {right!r}"
+    return None
+
+
+def compare_files(candidate_path: Path, fixture_path: Path) -> dict[str, Any]:
+    fixture = json.loads(fixture_path.read_text())
+    candidate = json.loads(candidate_path.read_text())
+    if fixture.get("profile") != "source-span":
+        raise ProjectionError("expected the frozen source-span pin fixture")
+    source = fixture["source"].encode("utf-8")
+    if hashlib.sha256(source).hexdigest() != fixture["source_sha256"]:
+        raise ProjectionError("fixture source SHA does not match its declared digest")
+    if fixture["pin"].get("commit") != "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef" or fixture["pin"].get("parse_mode") != "Normal":
+        raise ProjectionError("fixture pin lineage does not match the admitted S0 oracle")
+    if candidate.get("schema") != 1 or candidate.get("candidate") != "AdamasV2":
+        raise ProjectionError("candidate wire document has an unsupported schema")
+    rows = candidate.get("cases")
+    if not isinstance(rows, list) or len(rows) != 1 or rows[0].get("name") != "source-span":
+        raise ProjectionError("candidate must return exactly the SourceSpan fixture row")
+    row = rows[0]
+    if row.get("status") != "Complete" or not isinstance(row.get("tree"), dict):
+        raise ProjectionError("the projection applies only to a real Complete candidate tree")
+    if row["tree"].get("source_sha256") != fixture["source_sha256"]:
+        raise ProjectionError("candidate tree source identity differs from the frozen fixture")
+    projector = SourceSpanProjector(source)
+    result = projector.project(row["tree"]["root"])
+    expected_candidate_nodes = row["tree"].get("node_count")
+    if type(expected_candidate_nodes) is not int or result["candidate_refs_seen"] != expected_candidate_nodes:
+        raise ProjectionError(
+            f"candidate structural accounting saw {result['candidate_refs_seen']} refs; tree reports {expected_candidate_nodes}"
+        )
+    expected_ref_ids = set(range(expected_candidate_nodes))
+    observed_ref_ids = set(result["candidate_ref_ids"])
+    if observed_ref_ids != expected_ref_ids:
+        missing = sorted(expected_ref_ids - observed_ref_ids)
+        extra = sorted(observed_ref_ids - expected_ref_ids)
+        raise ProjectionError(f"candidate ref accounting mismatch: missing={missing} extra={extra}")
+    expected = fixture["pin"]["ast"]
+    difference = first_difference(result["ast"], expected)
+    if difference:
+        raise ProjectionError(difference)
+    expected_count = fixture["pin"]["node_count"]
+    if result["projected_node_count"] != expected_count:
+        raise ProjectionError(f"projected {result['projected_node_count']} pin nodes; fixture requires {expected_count}")
+    return result
+
+
+def main() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("candidate", type=Path)
+    parser.add_argument("fixture", type=Path)
+    args = parser.parse_args()
+    try:
+        result = compare_files(args.candidate, args.fixture)
+    except (ProjectionError, KeyError, TypeError) as error:
+        print(f"source-span projection failed: {error}")
+        return 1
+    print(
+        "source-span projection passed: "
+        f"{result['projected_node_count']} pin nodes; "
+        f"{result['candidate_refs_seen']} candidate refs; "
+        f"{len(result['derived'])} shorthand-derived assignments"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

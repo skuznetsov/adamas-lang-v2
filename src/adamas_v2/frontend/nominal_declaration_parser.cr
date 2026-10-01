@@ -1,28 +1,23 @@
 module AdamasV2
-  private enum StatementContext
-    TopLevel
-    NominalBody
-    ControlBody
-    FunctionBody
-  end
-
   private class NominalDeclarationParser
     @session : ParseSession
+    @members : NominalMemberParser
 
     def initialize(@session : ParseSession)
+      @members = NominalMemberParser.new(@session)
     end
 
-    def parse_statement(open : LexToken, context : StatementContext) : NodeRef
+    def parse_statement(open : LexToken, context : StatementContext, statements : StatementContinuation) : NodeRef
       unless context.top_level? || context.nominal_body?
         if context.function_body?
           @session.reject(open.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
         end
         @session.unsupported(open.span, "nominal declarations inside control bodies are outside the parser slice")
       end
-      parse_nominal_declaration(open)
+      parse_nominal_declaration(open, nil, statements)
     end
 
-    def parse_abstract_class(abstract_keyword : LexToken, context : StatementContext) : NodeRef
+    def parse_abstract_class(abstract_keyword : LexToken, context : StatementContext, statements : StatementContinuation) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
       declaration = @session.current_token
@@ -35,10 +30,23 @@ module AdamasV2
         end
         @session.unsupported(abstract_keyword.span, "nominal declarations inside control bodies are outside the parser slice")
       end
-      parse_nominal_declaration(declaration, abstract_keyword)
+      parse_nominal_declaration(declaration, abstract_keyword, statements)
     end
 
-    def parse_visibility_modifier(keyword : LexToken, context : StatementContext) : NodeRef
+    def parse_visibility_modifier(keyword : LexToken, context : StatementContext, statements : StatementContinuation) : NodeRef
+      declaration = @session.peek_after_ignored(1).as?(LexToken)
+      unless declaration
+        item = @session.current_item
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a declaration after visibility modifier")
+      end
+
+      if declaration.kind.keyword? && declaration.value == "def"
+        unless context.nominal_body?
+          @session.unsupported(keyword.span, "visible method wrappers are supported only in nominal bodies")
+        end
+        return @members.parse_visibility_modifier(keyword, statements)
+      end
+
       visibility = keyword.value == "private" ? DeclarationVisibility::Private : DeclarationVisibility::Protected
       @session.consume_item
       @session.skip_horizontal_and_comments
@@ -52,7 +60,7 @@ module AdamasV2
         end
         @session.unsupported(keyword.span, "visibility declarations inside control bodies are outside the parser slice")
       end
-      child = parse_nominal_declaration(declaration)
+      child = parse_nominal_declaration(declaration, nil, statements)
       child_span = @session.span_for(child)
       @session.append(
         SyntaxNodeKind::VisibilityModifier,
@@ -62,7 +70,7 @@ module AdamasV2
       )
     end
 
-    private def parse_nominal_declaration(open : LexToken, abstract_keyword : LexToken? = nil) : NodeRef
+    private def parse_nominal_declaration(open : LexToken, abstract_keyword : LexToken?, statements : StatementContinuation) : NodeRef
       declaration_kind = open.value
       unless open.kind.keyword? && declaration_kind.in?("module", "class", "struct", "enum")
         @session.unsupported(open.span, "nominal declaration form is outside the parser slice")
@@ -128,7 +136,7 @@ module AdamasV2
                               end_span: terminator.span
                             )
                           else
-                            body, terminator = parse_nominal_body(separated)
+                            body, terminator = parse_nominal_body(separated, statements)
                             children << body
                             if declaration_kind == "module"
                               @session.append(
@@ -284,7 +292,7 @@ module AdamasV2
       end
     end
 
-    private def parse_nominal_body(separated : Bool) : Tuple(NodeRef, LexToken)
+    private def parse_nominal_body(separated : Bool, statements : StatementContinuation) : Tuple(NodeRef, LexToken)
       declarations = [] of NodeRef
       loop do
         item = @session.current_item
@@ -308,13 +316,13 @@ module AdamasV2
             @session.unsupported(token.span, "nominal body declarations require a statement separator")
           end
           if token.kind.keyword? && token.value.in?("module", "class", "struct", "enum")
-            declarations << parse_nominal_declaration(token)
+            declarations << parse_nominal_declaration(token, nil, statements)
           elsif token.kind.keyword? && token.value == "abstract"
-            declarations << parse_abstract_class(token, StatementContext::NominalBody)
+            declarations << parse_abstract_class(token, StatementContext::NominalBody, statements)
           elsif token.kind.keyword? && token.value.in?("private", "protected")
-            declarations << parse_visibility_modifier(token, StatementContext::NominalBody)
+            declarations << parse_visibility_modifier(token, StatementContext::NominalBody, statements)
           else
-            @session.unsupported(token.span, "nominal body member syntax is outside the parser slice")
+            declarations << @members.parse_statement(token, statements)
           end
         else
           @session.unsupported(item.span, "nominal body member syntax is outside the parser slice")

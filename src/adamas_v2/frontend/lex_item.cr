@@ -13,6 +13,7 @@ module AdamasV2
     Constant
     Underscore
     IntegerLiteral
+    InstanceVariable
     Assign
     Plus
     Minus
@@ -28,6 +29,9 @@ module AdamasV2
     Semicolon
     Colon
     DoubleColon
+    Dot
+    Or
+    BitwiseAnd
     Comma
     StringLiteral
   end
@@ -48,6 +52,9 @@ module AdamasV2
     InvalidEncoding
     LeadingZeroInteger
     UnterminatedString
+    MalformedInteger
+    InvalidIntegerSuffix
+    IntegerOutOfRange
   end
 
   # A public handle binds an item slot to the specific lexer arena that owns it.
@@ -247,6 +254,18 @@ module AdamasV2
                    bytes[digit_offset..].all? { |byte| byte >= 0x30_u8 && byte <= 0x39_u8 }
               raise ArgumentError.new("leading-zero error item must cover a multi-digit decimal spelling")
             end
+          when .invalid_integer_suffix?
+            unless valid_invalid_hex_suffix_error?(error, revision)
+              raise ArgumentError.new("invalid-integer-suffix diagnostic must identify a malformed hexadecimal unsigned suffix")
+            end
+          when .malformed_integer?
+            unless valid_missing_hex_digits_error?(error, revision)
+              raise ArgumentError.new("malformed-integer diagnostic must identify a hexadecimal prefix without digits")
+            end
+          when .integer_out_of_range?
+            unless valid_hex_uint8_range_error?(error, revision)
+              raise ArgumentError.new("integer-out-of-range diagnostic must cover an out-of-range hexadecimal UInt8 literal")
+            end
           when .unterminated_string?
             diagnostic_range = error.diagnostic.offending_range
             at_opening_quote = diagnostic_range.start_byte == error.span.start_byte &&
@@ -311,6 +330,75 @@ module AdamasV2
       unless expected_start == revision.byte_size
         raise ArgumentError.new("raw ledger must cover the entire source revision")
       end
+    end
+
+    private def valid_invalid_hex_suffix_error?(error : LexError, revision : SourceRevision) : Bool
+      bytes = error.raw_bytes(revision)
+      range = error.diagnostic.offending_range
+      suffix_start = (range.start_byte - error.span.start_byte).to_i32
+      return false unless bytes.size >= 6 && bytes[0] == 0x30_u8 && bytes[1].in?(0x78_u8, 0x58_u8)
+      return false unless suffix_start >= 3 && suffix_start < bytes.size && bytes[suffix_start] == 0x5f_u8
+      return false unless range.end_byte == error.span.end_byte
+
+      has_digit = false
+      index = 2
+      while index < suffix_start
+        byte = bytes[index]
+        if hexadecimal_digit?(byte.to_i32)
+          has_digit = true
+        elsif byte == 0x5f_u8 && index + 1 < suffix_start && hexadecimal_digit?(bytes[index + 1].to_i32)
+          # The pin permits underscore-separated hex digits; validate their
+          # placement without widening which suffixes this lexer diagnoses.
+        else
+          return false
+        end
+        index += 1
+      end
+      return false unless has_digit
+
+      suffix = String.new(bytes[suffix_start...bytes.size])
+      return false unless suffix.starts_with?("_u") && suffix.size > 2
+      return false if suffix.in?("_u8", "_u16", "_u32", "_u64", "_u128")
+
+      suffix.byte_slice(2, suffix.bytesize - 2).to_slice.all? { |byte| byte >= 0x30_u8 && byte <= 0x39_u8 }
+    end
+
+    private def valid_missing_hex_digits_error?(error : LexError, revision : SourceRevision) : Bool
+      bytes = error.raw_bytes(revision)
+      range = error.diagnostic.offending_range
+      (bytes == Bytes[0x30_u8, 0x78_u8] || bytes == Bytes[0x30_u8, 0x58_u8]) &&
+        range.start_byte == error.span.start_byte && range.end_byte == error.span.end_byte
+    end
+
+    private def valid_hex_uint8_range_error?(error : LexError, revision : SourceRevision) : Bool
+      bytes = error.raw_bytes(revision)
+      range = error.diagnostic.offending_range
+      return false unless range.start_byte == error.span.start_byte && range.end_byte == error.span.end_byte
+      return false unless bytes.size >= 7 && bytes[0] == 0x30_u8 && bytes[1].in?(0x78_u8, 0x58_u8)
+      return false unless String.new(bytes[bytes.size - 3...bytes.size]) == "_u8"
+
+      digits = String.new(bytes[2...bytes.size - 3])
+      return false if digits.empty? || digits.bytes.any? { |byte| !hexadecimal_digit?(byte.to_i32) }
+
+      first_significant = 0
+      while first_significant < digits.bytesize && digits.byte_at(first_significant) == 0x30_u8
+        first_significant += 1
+      end
+      return false if first_significant == digits.bytesize
+
+      significant = digits.byte_slice(first_significant, digits.bytesize - first_significant)
+      return true if significant.bytesize > 2
+
+      value = significant.to_i32?(16)
+      if value
+        value > 255
+      else
+        false
+      end
+    end
+
+    private def hexadecimal_digit?(byte : Int32) : Bool
+      (byte >= 0x30 && byte <= 0x39) || (byte >= 0x41 && byte <= 0x46) || (byte >= 0x61 && byte <= 0x66)
     end
   end
 end

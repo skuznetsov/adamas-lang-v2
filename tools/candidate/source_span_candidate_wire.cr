@@ -1,0 +1,107 @@
+require "json"
+require "digest/sha256"
+require "../../src/adamas_v2"
+
+private def emit_span(json : JSON::Builder, span : AdamasV2::SourceSpan) : Nil
+  json.array do
+    json.number(span.start_byte)
+    json.number(span.end_byte)
+  end
+end
+
+private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef) : Nil
+  node = tree.resolve(ref)
+  json.object do
+    json.field "ref", ref.index
+    json.field "kind", node.kind.to_s
+    json.field "span" { emit_span(json, node.span) }
+
+    if name = node.name
+      json.field "name", name
+    end
+    if value = node.value
+      json.field "value", value
+    end
+    if call_form = node.call_form
+      json.field "call_form", call_form.to_s
+    end
+    if name_span = node.name_span
+      json.field "name_span" { emit_span(json, name_span) }
+    end
+    json.field "path_is_absolute", node.path_is_absolute
+    json.field "is_struct", node.is_struct
+    json.field "is_abstract", node.is_abstract
+    if visibility = node.visibility
+      json.field "visibility", visibility.to_s
+    end
+    if end_span = node.end_span
+      json.field "end_span" { emit_span(json, end_span) }
+    end
+    if literal = node.integer_literal
+      json.field "integer_literal" do
+        json.object do
+          json.field "kind", literal.kind.to_s
+          json.field "raw_spelling", literal.raw_spelling
+          json.field "value", literal.value
+        end
+      end
+    end
+
+    json.field "children" do
+      json.array do
+        node.children.each do |child|
+          emit_node(json, tree, child)
+        end
+      end
+    end
+  end
+end
+
+fixture_path = ARGV[0]? || raise "expected frozen SourceSpan fixture path"
+output_path = ARGV[1]? || raise "expected candidate wire output path"
+fixture = JSON.parse(File.read(fixture_path))
+source = fixture["source"].as_s
+source_hash = Digest::SHA256.hexdigest(source)
+unless source_hash == fixture["source_sha256"].as_s
+  raise "fixture source digest does not match its declared identity"
+end
+
+revision = AdamasV2::SourceRevision.capture(
+  AdamasV2::SourceUnitKey.new("source-span-projection", "mem://source-span/fixture", "root"),
+  source.to_slice
+)
+result = AdamasV2::Parser.new(revision).parse
+unless result.status.complete?
+  issue = result.issue
+  raise "candidate parse status #{result.status}: #{issue.try(&.message)}"
+end
+tree = result.tree || raise "Complete parser result omitted its tree"
+unless tree.revision.id == result.revision.id
+  raise "candidate tree revision differs from ParseResult revision"
+end
+
+File.write(output_path, JSON.build do |json|
+  json.object do
+    json.field "schema", 1
+    json.field "candidate", "AdamasV2"
+    json.field "cases" do
+      json.array do
+        json.object do
+          json.field "name", "source-span"
+          json.field "status", result.status.to_s
+          json.field "tree" do
+            json.object do
+              json.field "source_sha256", source_hash
+              json.field "node_count", tree.nodes.size
+              json.field "root" do
+                emit_node(json, tree, tree.root)
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end)
+
+puts "serialized Complete candidate tree: #{tree.nodes.size} syntax nodes"

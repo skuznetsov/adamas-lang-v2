@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ MAX_FUNCTION_FIXTURES = 100
 MAX_SOURCE_UNIT_FIXTURES = 100
 MAX_NOMINAL_SOURCE_BYTES = 64 * 1024
 MAX_NOMINAL_FIXTURES = 100
+MAX_SOURCE_SPAN_BYTES = 64 * 1024
 NOMINAL_EXPECTATIONS = {
     "oracle": {
         "module_only",
@@ -32,6 +34,8 @@ NOMINAL_EXPECTATIONS = {
         "require_then_module",
         "same_name_class_struct_contributions",
         "nested_then_qualified_reopening",
+        "method_in_nominal_body",
+        "instance_variable_type_declaration",
     },
     "unsupported": {
         "public_enum",
@@ -41,8 +45,6 @@ NOMINAL_EXPECTATIONS = {
         "generic_function_type",
         "union_function_type",
         "qualified_expression",
-        "method_in_nominal_body",
-        "instance_variable_type_declaration",
         "class_variable_type_declaration",
         "enum_member_assigned_value",
     },
@@ -135,14 +137,18 @@ def emit_nominal_body(json : JSON::Builder, node : Crystal::ASTNode, profile : S
           end
           node.expressions.each do |child|
             unless child.is_a?(Crystal::ModuleDef) || child.is_a?(Crystal::ClassDef) ||
-                   child.is_a?(Crystal::EnumDef) || child.is_a?(Crystal::VisibilityModifier)
+                   child.is_a?(Crystal::EnumDef) || child.is_a?(Crystal::VisibilityModifier) ||
+                   (profile == "nominal-declarations" &&
+                    (child.is_a?(Crystal::Def) || child.is_a?(Crystal::TypeDeclaration)))
               raise "pinned nominal body contains syntax outside the nominal adapter: #{child.class}"
             end
             emit_node(json, child, profile)
           end
         else
           unless node.is_a?(Crystal::ModuleDef) || node.is_a?(Crystal::ClassDef) ||
-                 node.is_a?(Crystal::EnumDef) || node.is_a?(Crystal::VisibilityModifier)
+                 node.is_a?(Crystal::EnumDef) || node.is_a?(Crystal::VisibilityModifier) ||
+                 (profile == "nominal-declarations" &&
+                  (node.is_a?(Crystal::Def) || node.is_a?(Crystal::TypeDeclaration)))
             raise "pinned nominal body contains syntax outside the nominal adapter: #{node.class}"
           end
           emit_node(json, node, profile)
@@ -193,7 +199,8 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       end
     when Crystal::Def
       unless (function_profile || nominal_profile) && node.receiver.nil? && node.block_arg.nil? && node.double_splat.nil? &&
-             !node.macro_def? && node.visibility == Crystal::Visibility::Public && !node.return_type.nil?
+             !node.macro_def? && node.visibility == Crystal::Visibility::Public &&
+             (nominal_profile || !node.return_type.nil?)
         raise "oracle Def has syntax not represented by the function/nominal parser adapter"
       end
       json.field "kind", "FunctionDef"
@@ -217,7 +224,11 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
         emit_function_body(json, node.body, profile)
       end
       json.field "return_type" do
-        emit_type_name(json, node.return_type.not_nil!)
+        if return_type = node.return_type
+          emit_type_name(json, return_type)
+        else
+          json.null
+        end
       end
     when Crystal::NumberLiteral
       json.field "kind", "NumberLiteral"
@@ -234,6 +245,24 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
     when Crystal::Path
       raise "oracle Path is outside the nominal adapter" unless nominal_profile
       emit_nominal_path_fields(json, node)
+    when Crystal::TypeDeclaration
+      raise "oracle TypeDeclaration is outside the nominal adapter" unless nominal_profile
+      unless node.doc.nil? && node.value.nil? &&
+             (node.var.is_a?(Crystal::Var) || node.var.is_a?(Crystal::InstanceVar)) &&
+             node.declared_type.is_a?(Crystal::Path) && node.declared_type.as(Crystal::Path).single_name?
+        raise "oracle TypeDeclaration has syntax outside the nominal adapter"
+      end
+      json.field "kind", "TypeDeclaration"
+      json.field "var" do
+        emit_node(json, node.var, profile)
+      end
+      json.field "declared_type" do
+        emit_type_name(json, node.declared_type)
+      end
+    when Crystal::InstanceVar
+      raise "oracle InstanceVar is outside the nominal adapter" unless nominal_profile
+      json.field "kind", "InstanceVariable"
+      json.field "name", node.name
     when Crystal::ClassDef
       raise "oracle ClassDef is outside the nominal adapter" unless nominal_profile
       superclass = node.superclass
@@ -497,12 +526,70 @@ def function_source_parts(row: dict, label: str) -> str:
     return source
 
 
+def compare_source_span_fixture(
+    *, fixture_path: Path, candidate_path: Path, crystal: Path, repository: Path, env: dict[str, str]
+) -> int:
+    fixture = json.loads(fixture_path.read_text())
+    if not isinstance(fixture, dict) or fixture.get("schema") != 1 or fixture.get("profile") != "source-span":
+        raise RuntimeError("source-span fixture must use schema 1 and profile source-span")
+    if set(fixture) != {"schema", "profile", "source_sha256", "source", "pin"}:
+        raise RuntimeError("source-span fixture contains unexpected top-level fields")
+    if not isinstance(fixture.get("source"), str) or len(fixture["source"].encode("utf-8")) > MAX_SOURCE_SPAN_BYTES:
+        raise RuntimeError(f"source-span source must be UTF-8 text of at most {MAX_SOURCE_SPAN_BYTES} bytes")
+
+    runner_path = Path(__file__).resolve().with_name("compare_native_slice.py")
+    runner_spec = importlib.util.spec_from_file_location("source_span_bounded_runner", runner_path)
+    if runner_spec is None or runner_spec.loader is None:
+        raise RuntimeError("could not load the bounded subprocess runner")
+    runner = importlib.util.module_from_spec(runner_spec)
+    runner_spec.loader.exec_module(runner)
+
+    normalizer_path = Path(__file__).resolve().with_name("source_span_pin_normalizer.py")
+    normalizer_spec = importlib.util.spec_from_file_location("source_span_pin_normalizer", normalizer_path)
+    if normalizer_spec is None or normalizer_spec.loader is None:
+        raise RuntimeError("could not load the source-span normalizer")
+    normalizer = importlib.util.module_from_spec(normalizer_spec)
+    sys.modules[normalizer_spec.name] = normalizer
+    normalizer_spec.loader.exec_module(normalizer)
+
+    toolchain_manifest = json.loads((repository / "tools/native/toolchain-manifest.json").read_text())
+    with tempfile.TemporaryDirectory(prefix="adamas-source-span-", dir="/private/tmp") as temporary:
+        private_root = Path(temporary)
+        cache = private_root / "cache"
+        private_tmp = private_root / "tmp"
+        cache.mkdir()
+        private_tmp.mkdir()
+        candidate_env = env.copy()
+        candidate_env["CRYSTAL_PATH"] = f"{repository / 'src'}:{Path(__file__).resolve().parents[2] / '.cache' / 'oracle' / f'crystal-{PIN}' / 'source' / 'lib'}:{Path(__file__).resolve().parents[2] / '.cache' / 'oracle' / f'crystal-{PIN}' / 'source' / 'src'}"
+        candidate_env["CRYSTAL_CACHE_DIR"] = str(cache)
+        candidate_env["TMPDIR"] = str(private_tmp)
+        candidate_env["SDKROOT"] = toolchain_manifest["sdk"]["path"]
+        candidate_env["DEVELOPER_DIR"] = toolchain_manifest["sdk"]["developer_dir"]
+        wire_path = private_root / "candidate-wire.json"
+        command = [str(crystal), "run", str(candidate_path), "--", str(fixture_path), str(wire_path)]
+        result = runner.run_bounded(command, cwd=repository, env=candidate_env, timeout=120, label="source-span-candidate-wire")
+        if result.returncode:
+            raise RuntimeError(
+                f"source-span candidate serializer failed ({result.returncode})\n"
+                f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+            )
+        comparison = normalizer.compare_files(wire_path, fixture_path)
+
+    print(
+        "parser source-span comparison passed: "
+        f"{comparison['projected_node_count']} pin nodes; "
+        f"{comparison['candidate_refs_seen']} candidate refs; "
+        f"{len(comparison['derived'])} shorthand-derived assignments"
+    )
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--fixture", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--crystal", type=Path, required=True)
-    parser.add_argument("--profile", choices=("core", "functions", "source-unit", "nominal-declarations"))
+    parser.add_argument("--profile", choices=("core", "functions", "source-unit", "nominal-declarations", "source-span"))
     args = parser.parse_args()
 
     fixture_path = args.fixture.resolve()
@@ -540,8 +627,18 @@ def main() -> int:
             raise RuntimeError("function parser fixture must declare profile functions")
         if profile == "source-unit":
             raise RuntimeError("source-unit parser fixture must declare profile source-unit")
-        raise RuntimeError("nominal parser fixture must declare profile nominal-declarations")
-    if profile not in {"core", "functions", "source-unit", "nominal-declarations"}:
+        if profile == "nominal-declarations":
+            raise RuntimeError("nominal parser fixture must declare profile nominal-declarations")
+        raise RuntimeError("source-span parser fixture must declare profile source-span")
+    if profile == "source-span":
+        return compare_source_span_fixture(
+            fixture_path=fixture_path,
+            candidate_path=candidate_path,
+            crystal=crystal,
+            repository=repository,
+            env=env,
+        )
+    if profile not in {"core", "functions", "source-unit", "nominal-declarations", "source-span"}:
         raise RuntimeError(f"unknown parser fixture profile: {profile}")
     fixture_rows, fixture_cases = named_rows(fixture.get("cases"), "fixture cases")
     if profile == "functions" and not 1 <= len(fixture_rows) <= MAX_FUNCTION_FIXTURES:
