@@ -7,6 +7,13 @@ module AdamasV2
     def initialize(@session : ParseSession)
     end
 
+    def validated_class_variable_name(token : LexToken) : String
+      unless token.kind.class_variable? && SyntaxSourceLayout.new(@session.revision).valid_class_variable_spelling?(token.value)
+        @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected a class-variable identifier")
+      end
+      token.value
+    end
+
     def parse(context : StatementContext) : NodeRef
       parse_or(context)
     end
@@ -145,6 +152,10 @@ module AdamasV2
       when .instance_variable?
         @session.consume_item
         @session.append(SyntaxNodeKind::InstanceVariable, token.span, name: token.value)
+      when .class_variable?
+        name = validated_class_variable_name(token)
+        @session.consume_item
+        @session.append(SyntaxNodeKind::ClassVariable, token.span, name: name)
       when .constant?
         parse_path("expression")
       when .identifier?, .underscore?

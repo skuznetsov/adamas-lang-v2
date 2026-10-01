@@ -14,6 +14,7 @@ module AdamasV2
     Underscore
     IntegerLiteral
     InstanceVariable
+    ClassVariable
     Assign
     Plus
     Minus
@@ -51,6 +52,7 @@ module AdamasV2
     BareCarriageReturn
     InvalidEncoding
     LeadingZeroInteger
+    MalformedClassVariable
     UnterminatedString
     MalformedInteger
     InvalidIntegerSuffix
@@ -266,6 +268,10 @@ module AdamasV2
             unless valid_hex_uint8_range_error?(error, revision)
               raise ArgumentError.new("integer-out-of-range diagnostic must cover an out-of-range hexadecimal UInt8 literal")
             end
+          when .malformed_class_variable?
+            unless valid_malformed_class_variable_error?(error, revision)
+              raise ArgumentError.new("malformed-class-variable diagnostic must cover bare @@ or a digit-start @@ identifier")
+            end
           when .unterminated_string?
             diagnostic_range = error.diagnostic.offending_range
             at_opening_quote = diagnostic_range.start_byte == error.span.start_byte &&
@@ -395,6 +401,31 @@ module AdamasV2
       else
         false
       end
+    end
+
+    private def valid_malformed_class_variable_error?(error : LexError, revision : SourceRevision) : Bool
+      bytes = error.raw_bytes(revision)
+      range = error.diagnostic.offending_range
+      return false unless bytes.size >= 2 && bytes[0] == 0x40_u8 && bytes[1] == 0x40_u8
+
+      if bytes.size == 2
+        return range.start_byte == error.span.start_byte && range.end_byte == error.span.end_byte
+      end
+
+      return false if bytes.size < 3
+      return false unless decimal_digit?(bytes[2].to_i32)
+      return false unless range.start_byte == error.span.start_byte + 2 && range.end_byte == range.start_byte + 1
+
+      String.new(bytes[3..]).each_char.all? { |character| class_variable_identifier_part?(character.ord) }
+    end
+
+    private def class_variable_identifier_part?(codepoint : Int32) : Bool
+      (codepoint >= 0x41 && codepoint <= 0x5a) || (codepoint >= 0x61 && codepoint <= 0x7a) ||
+        codepoint == 0x5f || codepoint > 0x9f || (codepoint >= 0x30 && codepoint <= 0x39)
+    end
+
+    private def decimal_digit?(codepoint : Int32) : Bool
+      codepoint >= 0x30 && codepoint <= 0x39
     end
 
     private def hexadecimal_digit?(byte : Int32) : Bool

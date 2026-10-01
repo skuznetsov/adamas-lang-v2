@@ -118,6 +118,11 @@
       "expectation": "unsupported"
     },
     {
+      "name": "class_variable_compound_assignment",
+      "source": "class A\n  @@lock += 1\nend\n",
+      "expectation": "unsupported"
+    },
+    {
       "name": "missing_class_name",
       "source": "class\nend\n",
       "expectation": "rejected"
@@ -140,6 +145,21 @@
     {
       "name": "nested_require",
       "source": "module A\n  require \"x\"\nend\n",
+      "expectation": "rejected"
+    },
+    {
+      "name": "bare_class_variable",
+      "source": "class A\n  @@\nend\n",
+      "expectation": "rejected"
+    },
+    {
+      "name": "missing_class_variable_initializer",
+      "source": "class A\n  @@value =\nend\n",
+      "expectation": "rejected"
+    },
+    {
+      "name": "digit_start_class_variable",
+      "source": "class A\n  @@9bad = 1\nend\n",
       "expectation": "rejected"
     }
   ]

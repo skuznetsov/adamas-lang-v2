@@ -34,6 +34,13 @@ module AdamasV2
             message = operator == "--" ? "postfix decrement is not supported, use `exp -= 1`" : "postfix increment is not supported, use `exp += 1`"
             reject(source_span(byte_offset, byte_offset), ParseIssueCode::UnexpectedToken, message)
           end
+          if operator_span = class_variable_compound_operator_span(items, unsupported)
+            range = RawByteRange.new(@revision, operator_span.start_byte, operator_span.end_byte)
+            raise ParserAbort.new(
+              ParseStatus::Unsupported,
+              ParseIssue.new(ParseIssueCode::UnsupportedSyntax, "class-variable compound assignment is outside the parser slice", range)
+            )
+          end
           raise ParserAbort.new(
             ParseStatus::Unsupported,
             ParseIssue.new(ParseIssueCode::UnsupportedSyntax, "source suffix is outside the parser slice", unsupported.span)
@@ -83,6 +90,30 @@ module AdamasV2
       return "++" if first == 0x2b_u8 && second == 0x2b_u8
 
       nil
+    end
+
+    # Preserve the eager lexer gate for opaque operators while reporting the
+    # exact operator byte for the narrow @@name += form in the frozen slice.
+    private def class_variable_compound_operator_span(items : Array(LexItem), unsupported : LexUnsupported) : SourceSpan?
+      start_byte = unsupported.span.start_byte
+      return nil if start_byte + 1 >= @revision.byte_size
+      return nil unless @revision.byte_at(start_byte) == 0x2b_u8 && @revision.byte_at(start_byte + 1) == 0x3d_u8
+
+      previous = nil.as(LexToken?)
+      items.reverse_each do |item|
+        next if item.span.end_byte > start_byte
+
+        if trivia = item.as?(LexTrivia)
+          return nil unless trivia.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Comment)
+          next
+        end
+
+        previous = item.as?(LexToken)
+        break
+      end
+      return nil unless previous && previous.kind.class_variable?
+
+      SourceSpan.new(@revision, start_byte, start_byte + 1)
     end
   end
 
@@ -435,6 +466,10 @@ module AdamasV2
       when .string_literal?
         consume_item
         @session.append(SyntaxNodeKind::StringLiteral, token.span, value: token.value)
+      when .class_variable?
+        name = @expressions.validated_class_variable_name(token)
+        consume_item
+        @session.append(SyntaxNodeKind::ClassVariable, token.span, name: name)
       when .identifier?
         if parenthesized_call_ahead?
           parse_direct_call(token, context)

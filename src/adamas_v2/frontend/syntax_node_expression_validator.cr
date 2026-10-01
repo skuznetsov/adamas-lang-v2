@@ -69,7 +69,7 @@ module AdamasV2
         validate_call_shape!(node, children)
       when .assign?
         unless children.size == 2 && no_payload && no_call_metadata &&
-               children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable) &&
+               children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ClassVariable) &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
                valid_assignment_layout?(node.span, children.first.span, children.last.span)
           raise ArgumentError.new("Assign nodes require a source-owned variable target, value, and no payload")
@@ -97,6 +97,12 @@ module AdamasV2
         name = node.name
         unless children.empty? && node.value.nil? && no_call_metadata && name && @layout.valid_instance_variable_spelling?(name) && @layout.span_matches?(node.span, name)
           raise ArgumentError.new("InstanceVariable requires one exact source-owned @name spelling and no children")
+        end
+      when .class_variable?
+        name = node.name
+        unless children.empty? && node.value.nil? && node.integer_literal.nil? && no_call_metadata &&
+               name && @layout.valid_class_variable_spelling?(name) && @layout.span_matches?(node.span, name)
+          raise ArgumentError.new("ClassVariable requires one exact source-owned @@name spelling, no children, and no integer spelling metadata")
         end
       when .unless?
         validate_control_shape!(node, children, "unless")

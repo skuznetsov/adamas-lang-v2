@@ -8,6 +8,15 @@ module AdamasV2
       valid_identifier_spelling?(name.byte_slice(1, name.bytesize - 1), allow_suffix: false)
     end
 
+    def valid_class_variable_spelling?(name : String) : Bool
+      return false unless name.starts_with?("@@") && name.bytesize > 2
+
+      characters = name.byte_slice(2, name.bytesize - 2).chars
+      return false if characters.empty? || !valid_identifier_start?(characters.first.ord)
+
+      characters[1...characters.size].all? { |character| valid_identifier_part?(character.ord) }
+    end
+
     def valid_identifier_spelling?(name : String, allow_suffix : Bool = true) : Bool
       chars = name.chars
       return false if chars.empty?

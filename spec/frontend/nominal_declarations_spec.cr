@@ -10,6 +10,60 @@ private def nominal_source_text(span : AdamasV2::SourceSpan, revision : AdamasV2
   String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+private def forged_assignment_tree(source : String, target_kind : AdamasV2::SyntaxNodeKind, target_name : String, root_kind : AdamasV2::SyntaxNodeKind) : AdamasV2::SyntaxTree
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-class-variable-#{root_kind}-#{target_kind}", "mem://forged-class-variable", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "syntax")
+  target_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+  number_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+  assign_ref = AdamasV2::NodeRef.new(arena, 2_i64)
+  target_span = AdamasV2::SourceSpan.new(revision, 0_i64, target_name.bytesize.to_i64)
+  number_span = AdamasV2::SourceSpan.new(revision, (source.bytesize - 1).to_i64, source.bytesize.to_i64)
+  target = AdamasV2::SyntaxNode.new(
+    target_ref,
+    target_kind,
+    target_span,
+    target_name,
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  number = AdamasV2::SyntaxNode.new(
+    number_ref,
+    AdamasV2::SyntaxNodeKind::NumberLiteral,
+    number_span,
+    nil,
+    "1",
+    [] of AdamasV2::NodeRef,
+    integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
+  )
+  assignment = AdamasV2::SyntaxNode.new(
+    assign_ref,
+    AdamasV2::SyntaxNodeKind::Assign,
+    AdamasV2::SourceSpan.new(revision, 0_i64, source.bytesize.to_i64),
+    nil,
+    nil,
+    [target_ref, number_ref]
+  )
+  nodes = [target, number, assignment]
+  root = assignment.ref
+  unless root_kind.assign?
+    wrapper_ref = AdamasV2::NodeRef.new(arena, 3_i64)
+    wrapper = AdamasV2::SyntaxNode.new(
+      wrapper_ref,
+      root_kind,
+      assignment.span,
+      nil,
+      nil,
+      [assignment.ref]
+    )
+    nodes << wrapper
+    root = wrapper_ref
+  end
+  AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+end
+
 private def nominal_parameter_tree_with_metadata(field : Symbol) : AdamasV2::SyntaxTree
   source = "x : Int32"
   revision = AdamasV2::SourceRevision.capture(
@@ -47,6 +101,201 @@ private def nominal_parameter_tree_with_metadata(field : Symbol) : AdamasV2::Syn
 end
 
 describe AdamasV2::Parser do
+  it "admits ClassVariable reads and direct nominal-body initializers for module, class, and struct" do
+    source = "module A\n  @@lock = Sync::Mutex.new\n  def value\n    @@lock\n  end\nend\n"
+    result = nominal_parser_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    module_node = tree.resolve(tree.root)
+    module_node.kind.should eq(AdamasV2::SyntaxNodeKind::ModuleDef)
+    body = tree.resolve(module_node.children.last)
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    target = tree.resolve(assignment.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    target.name.should eq("@@lock")
+    nominal_source_text(target.span, result.revision).should eq("@@lock")
+    target.children.should be_empty
+    target.integer_literal.should be_nil
+
+    method = tree.resolve(body.children.last)
+    method_body = tree.resolve(method.children.last)
+    read = tree.resolve(method_body.children.first)
+    read.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    read.name.should eq("@@lock")
+
+    ["class", "struct"].each do |owner|
+      owned = nominal_parser_result("#{owner} A\n  @@value = 1\nend\n")
+      owned.status.should eq(AdamasV2::ParseStatus::Complete)
+      owner_node = owned.tree.not_nil!.resolve(owned.tree.not_nil!.root)
+      owner_node.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+      body_node = owned.tree.not_nil!.resolve(owner_node.children.last)
+      owned.tree.not_nil!.resolve(body_node.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    end
+
+    standalone = nominal_parser_result("@@standalone\n")
+    standalone.status.should eq(AdamasV2::ParseStatus::Complete)
+    standalone_node = standalone.tree.not_nil!.resolve(standalone.tree.not_nil!.root)
+    standalone_node.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    nominal_source_text(standalone_node.span, standalone.revision).should eq("@@standalone")
+  end
+
+  it "continues class-variable initializer expressions across newline trivia after equals" do
+    sources = [
+      "class A\n  @@x =\n    1\nend\n",
+      "class A\n  @@x =\n\n    1\nend\n",
+      "class A\n  @@x =\n  # between\n    1\nend\n",
+    ]
+
+    sources.each do |source|
+      result = nominal_parser_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), source
+      tree = result.tree.not_nil!
+      owner = tree.resolve(tree.root)
+      owner.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+      body = tree.resolve(owner.children.last)
+      assignment = tree.resolve(body.children.first)
+      assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+      target = tree.resolve(assignment.children.first)
+      target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+      target.name.should eq("@@x")
+      nominal_source_text(target.span, result.revision).should eq("@@x")
+      value = tree.resolve(assignment.children.last)
+      value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      nominal_source_text(value.span, result.revision).should eq("1")
+    end
+
+    # A body terminator after continuation trivia is still a missing RHS.
+    missing = nominal_parser_result("class A\n  @@value =\nend\n")
+    missing.status.should eq(AdamasV2::ParseStatus::Rejected)
+    missing.tree.should be_nil
+    missing_issue = missing.issue.not_nil!
+    missing_issue.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+    missing_range = missing_issue.range.as(AdamasV2::SourceSpan)
+    missing_range.start_byte.should eq(18_i64)
+    missing_range.end_byte.should eq(19_i64)
+
+    exhausted = nominal_parser_result("class A\n  @@value =\n")
+    exhausted.status.should eq(AdamasV2::ParseStatus::Rejected)
+    exhausted.tree.should be_nil
+    exhausted_issue = exhausted.issue.not_nil!
+    exhausted_issue.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+    exhausted_range = exhausted_issue.range.as(AdamasV2::SourceSpan)
+    exhausted_range.start_byte.should eq(18_i64)
+    exhausted_range.end_byte.should eq(19_i64)
+  end
+
+  it "rejects malformed class variables and keeps writes outside nominal members unsupported" do
+    {
+      "class A\n  @@\nend\n"                               => AdamasV2::ParseStatus::Rejected,
+      "class A\n  @@9bad = 1\nend\n"                       => AdamasV2::ParseStatus::Rejected,
+      "class A\n  @@value =\nend\n"                        => AdamasV2::ParseStatus::Rejected,
+      "class A\n  @@lock += 1\nend\n"                      => AdamasV2::ParseStatus::Unsupported,
+      "class A\n  @@lock : Int32\nend\n"                   => AdamasV2::ParseStatus::Unsupported,
+      "class A\n  def value\n    @@lock = 1\n  end\nend\n" => AdamasV2::ParseStatus::Unsupported,
+    }.each do |source, status|
+      result = nominal_parser_result(source)
+      result.status.should eq(status), source
+      result.tree.should be_nil
+    end
+
+    suffix = nominal_parser_result("@@name? = 1\n")
+    suffix.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    suffix.tree.should be_nil
+
+    {
+      {"class A\n  @@\nend\n", 10_i64, 12_i64},
+      {"class A\n  @@9bad = 1\nend\n", 12_i64, 13_i64},
+    }.each do |source, start_byte, end_byte|
+      result = nominal_parser_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected)
+      result.tree.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::LexicalError)
+      range = issue.range.as(AdamasV2::RawByteRange)
+      range.start_byte.should eq(start_byte)
+      range.end_byte.should eq(end_byte)
+    end
+
+    {
+      {"class A\n  @@lock += 1\nend\n", 17_i64, 18_i64},
+      {"class A\n  @@lock : Int32\nend\n", 17_i64, 18_i64},
+    }.each do |source, start_byte, end_byte|
+      result = nominal_parser_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      case range = issue.range
+      when AdamasV2::SourceSpan
+        range.start_byte.should eq(start_byte)
+        range.end_byte.should eq(end_byte)
+      when AdamasV2::RawByteRange
+        range.start_byte.should eq(start_byte)
+        range.end_byte.should eq(end_byte)
+      end
+    end
+
+    separated_operator = "class A\n  @@lock\n  += 1\nend\n"
+    separated = nominal_parser_result(separated_operator)
+    separated.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    separated.tree.should be_nil
+    separated_issue = separated.issue.not_nil!
+    separated_issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    separated_range = separated_issue.range.as(AdamasV2::SourceSpan)
+    separated_range.start_byte.should eq(19_i64)
+    separated_range.end_byte.should eq(separated_operator.bytesize.to_i64)
+  end
+
+  it "rejects ClassVariable assignments outside a uniquely owned nominal body after valid local shapes" do
+    context_error = "ClassVariable Assign must be a direct member of a uniquely owned ModuleDef/ClassDef NominalBody"
+    [
+      {"@@value = 1", AdamasV2::SyntaxNodeKind::ClassVariable, "@@value", AdamasV2::SyntaxNodeKind::Assign},
+      {"@@value = 1", AdamasV2::SyntaxNodeKind::ClassVariable, "@@value", AdamasV2::SyntaxNodeKind::MethodBody},
+      {"@@value = 1", AdamasV2::SyntaxNodeKind::ClassVariable, "@@value", AdamasV2::SyntaxNodeKind::NominalBody},
+    ].each do |source, target_kind, target_name, root_kind|
+      error = expect_raises(ArgumentError) do
+        forged_assignment_tree(source, target_kind, target_name, root_kind)
+      end
+      error.message.should eq(context_error)
+    end
+  end
+
+  it "rejects nominal Assign targets other than a ClassVariable" do
+    {
+      {"value = 1", AdamasV2::SyntaxNodeKind::Var, "value"},
+      {"@value = 1", AdamasV2::SyntaxNodeKind::InstanceVariable, "@value"},
+    }.each do |source, target_kind, target_name|
+      error = expect_raises(ArgumentError) do
+        forged_assignment_tree(source, target_kind, target_name, AdamasV2::SyntaxNodeKind::NominalBody)
+      end
+      error.message.should eq("NominalBody requires ordered nominal declaration children")
+    end
+  end
+
+  it "validates the ClassVariable integer payload on its expression leaf" do
+    source = "@@value"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("forged-class-variable-payload", "mem://forged-class-variable-payload", "root"),
+      source.to_slice
+    )
+    arena = AdamasV2::ArenaId.create(revision, "syntax")
+    ref = AdamasV2::NodeRef.new(arena, 0_i64)
+    leaf = AdamasV2::SyntaxNode.new(
+      ref,
+      AdamasV2::SyntaxNodeKind::ClassVariable,
+      AdamasV2::SourceSpan.new(revision, 0_i64, source.bytesize.to_i64),
+      source,
+      nil,
+      [] of AdamasV2::NodeRef,
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
+    )
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, ref, [leaf])
+    end
+    error.message.should eq("ClassVariable requires one exact source-owned @@name spelling, no children, and no integer spelling metadata")
+  end
+
   it "retains ordered nominal declarations, structured paths, and owned end spans" do
     source = "module Outer\n  class ::Types::Box(T) < Base::Root\n    private module Inner\n    end\n    enum State : UInt8\n      Ready\n    end\n  end\nend\nmodule Outer\nend"
     result = nominal_parser_result(source)

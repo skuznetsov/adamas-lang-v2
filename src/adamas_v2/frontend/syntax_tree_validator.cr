@@ -38,15 +38,18 @@ module AdamasV2
         end
 
         members = nominal_body_members(node, children)
-        @shape_validator.validate!(SyntaxNodeShapeInput.new(@revision, node, children, members))
+        assignments = nominal_body_assignment_facts(node, children)
+        @shape_validator.validate!(SyntaxNodeShapeInput.new(@revision, node, children, members, assignments))
       end
 
       parent_count = Array(Int32).new(@nodes.size, 0)
-      @nodes.each do |node|
+      parent_index = Array(Int32).new(@nodes.size, -1)
+      @nodes.each_with_index do |node, parent|
         node.children.each do |child|
           child_index = child.index.to_i32
           parent_count[child_index] += 1
           raise ArgumentError.new("syntax nodes cannot have multiple parents") if parent_count[child_index] > 1
+          parent_index[child_index] = parent.to_i32
         end
       end
       raise ArgumentError.new("syntax tree root cannot have a parent") unless parent_count[@root.index.to_i32] == 0
@@ -66,6 +69,8 @@ module AdamasV2
         @nodes[index].children.each { |child| pending << child.index.to_i32 }
       end
       raise ArgumentError.new("syntax tree contains unreachable nodes") unless reachable.all?
+
+      validate_class_variable_assignment_ownership!(parent_index)
     end
 
     private def nominal_body_members(node : SyntaxNode, children : Array(SyntaxNode)) : Array(SyntaxNode)
@@ -74,6 +79,38 @@ module AdamasV2
       return [] of SyntaxNode unless body.kind.in?(SyntaxNodeKind::NominalBody, SyntaxNodeKind::EnumBody)
 
       body.children.map { |ref| @nodes[ref.index.to_i32] }
+    end
+
+    private def nominal_body_assignment_facts(node : SyntaxNode, children : Array(SyntaxNode)) : Array(NominalBodyAssignmentFact)
+      return [] of NominalBodyAssignmentFact unless node.kind.nominal_body?
+
+      children.compact_map do |member|
+        next unless member.kind.assign?
+
+        target_ref = member.children.first?
+        target = target_ref ? @nodes[target_ref.index.to_i32] : nil
+        NominalBodyAssignmentFact.new(member, target)
+      end
+    end
+
+    private def validate_class_variable_assignment_ownership!(parent_index : Array(Int32)) : Nil
+      @nodes.each_with_index do |node, index|
+        next unless node.kind.assign?
+        target_ref = node.children.first?
+        next unless target_ref && @nodes[target_ref.index.to_i32].kind.class_variable?
+
+        parent = parent_index[index]
+        unless parent >= 0 && @nodes[parent].kind.nominal_body?
+          raise ArgumentError.new("ClassVariable Assign must be a direct member of a uniquely owned ModuleDef/ClassDef NominalBody")
+        end
+
+        body = @nodes[parent]
+        owner = parent_index[parent]
+        unless owner >= 0 && @nodes[owner].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
+               @nodes[owner].children.last? == body.ref
+          raise ArgumentError.new("ClassVariable Assign must be a direct member of a uniquely owned ModuleDef/ClassDef NominalBody")
+        end
+      end
     end
   end
 end

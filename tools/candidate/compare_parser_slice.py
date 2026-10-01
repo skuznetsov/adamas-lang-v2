@@ -47,6 +47,7 @@ NOMINAL_EXPECTATIONS = {
         "qualified_expression",
         "class_variable_type_declaration",
         "enum_member_assigned_value",
+        "class_variable_compound_assignment",
     },
     "rejected": {
         "missing_class_name",
@@ -54,6 +55,9 @@ NOMINAL_EXPECTATIONS = {
         "missing_enum_base_path",
         "missing_owned_end",
         "nested_require",
+        "bare_class_variable",
+        "missing_class_variable_initializer",
+        "digit_start_class_variable",
     },
 }
 
@@ -655,7 +659,7 @@ def main() -> int:
             for expectation in NOMINAL_EXPECTATIONS
         }
         if actual_by_expectation != NOMINAL_EXPECTATIONS:
-            raise RuntimeError("nominal parser fixture IDs and oracle/unsupported/rejected partition must match the admitted 28-row corpus")
+            raise RuntimeError("nominal parser fixture IDs and oracle/unsupported/rejected partition must match the admitted 32-row corpus")
     expected_status = {
         "oracle": "Complete",
         "rejected": "Rejected",

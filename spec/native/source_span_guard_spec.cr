@@ -110,6 +110,30 @@ describe "SourceSpan lowering and native guard" do
     lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
   end
 
+  it "keeps a ClassVariable leaf outside ScalarLowerer with typed UnsupportedSyntax" do
+    revision, tree = source_span_guard_parse("@@value\n", "class-variable-lowering")
+    variable = tree.resolve(tree.root)
+    variable.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [variable.ref], variable.span)
+    lowering.tree.should be_nil
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  end
+
+  it "rejects direct ScalarLowerer ClassVariable Assign roots as InvalidScalarTree" do
+    source = "class A\n  @@value = 1\nend\n"
+    revision, tree = source_span_guard_parse(source, "class-variable-assignment-lowering")
+    assignment = tree.nodes.find do |node|
+      next false unless node.kind.assign?
+
+      tree.resolve(node.children.first).kind.class_variable?
+    end.not_nil!
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [assignment.ref], assignment.span)
+    lowering.tree.should be_nil
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidScalarTree)
+  end
+
   it "rejects the complete SourceSpan unit without publishing native artifacts" do
     source = JSON.parse(File.read("#{__DIR__}/../frontend/fixtures/parser_source_span.json"))["source"].as_s
     output = source_span_guard_output("whole-unit")

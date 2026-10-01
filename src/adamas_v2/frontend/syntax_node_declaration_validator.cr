@@ -33,7 +33,7 @@ module AdamasV2
           raise ArgumentError.new("TypeParameterList requires ordered type-parameter leaves in parentheses")
         end
       when .nominal_body?
-        unless no_payload && no_call_metadata && children.all?(&.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::Call)) && valid_body_span?(node.span, children, nil)
+        unless no_payload && no_call_metadata && valid_nominal_body_members?(input, children) && valid_body_span?(node.span, children, nil)
           raise ArgumentError.new("NominalBody requires ordered nominal declaration children")
         end
       when .enum_body?
@@ -77,6 +77,21 @@ module AdamasV2
           raise ArgumentError.new("TypeDeclaration requires a variable target, type Path, and exact colon layout")
         end
       end
+    end
+
+    private def valid_nominal_body_members?(input : SyntaxNodeShapeInput, children : Array(SyntaxNode)) : Bool
+      assignments = input.nominal_body_assignments
+      assignment_index = 0
+      children.each do |child|
+        if child.kind.assign?
+          fact = assignments[assignment_index]?
+          return false unless fact && fact.member.ref == child.ref && fact.target.try(&.kind.class_variable?)
+          assignment_index += 1
+        else
+          return false unless child.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::Call)
+        end
+      end
+      assignment_index == assignments.size
     end
 
     private def valid_class_child_roles?(children : Array(SyntaxNode)) : Bool

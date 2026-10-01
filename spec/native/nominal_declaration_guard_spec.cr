@@ -42,4 +42,12 @@ describe AdamasV2::NativeSliceCompiler do
   it "does not silently skip a nominal declaration before a scalar expression" do
     assert_nominal_guard("module A\nend\n7", "module-before-scalar")
   end
+
+  it "fails closed on a standalone ClassVariable read without publishing artifacts" do
+    assert_nominal_guard("@@value\n", "standalone-class-variable")
+  end
+
+  it "fails closed on a nominal ClassVariable initializer without publishing artifacts" do
+    assert_nominal_guard("class A\n  @@value = 1\nend\n", "class-variable-initializer")
+  end
 end

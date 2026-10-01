@@ -24,6 +24,10 @@ module AdamasV2
         return parse_instance_variable_declaration(token)
       end
 
+      if token.kind.class_variable?
+        return parse_class_variable_assignment(token)
+      end
+
       if token.kind.identifier? && token.value == "getter"
         return parse_getter(token)
       end
@@ -64,6 +68,47 @@ module AdamasV2
         @session.source_span(variable.span.start_byte, @session.span_for(path).end_byte),
         children: [target, path]
       )
+    end
+
+    private def parse_class_variable_assignment(variable : LexToken) : NodeRef
+      name = @expressions.validated_class_variable_name(variable)
+      following = @session.peek_after_ignored(1).as?(LexToken)
+      unless following && following.kind.assign?
+        range = following && following.kind.colon? ? following.span : variable.span
+        @session.unsupported(range, "nominal class-variable members require an initializer")
+      end
+
+      @session.consume_item
+      assign = @session.current_token || @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected '=' after class variable")
+      @session.reject(assign.span, ParseIssueCode::UnexpectedToken, "expected '=' after class variable") unless assign.kind.assign?
+      @session.consume_item
+      skip_class_variable_initializer_trivia
+      if item = @session.current_item
+        if token = item.as?(LexToken)
+          if token.kind.keyword? && token.value == "end"
+            @session.reject(assign.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+          end
+        end
+      else
+        @session.reject(assign.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+      end
+
+      value = @expressions.parse(StatementContext::NominalBody)
+      target = @session.append(SyntaxNodeKind::ClassVariable, variable.span, name: name)
+      value_span = @session.span_for(value)
+      @session.append(
+        SyntaxNodeKind::Assign,
+        @session.source_span(variable.span.start_byte, value_span.end_byte),
+        children: [target, value]
+      )
+    end
+
+    private def skip_class_variable_initializer_trivia : Nil
+      loop do
+        item = @session.current_item
+        break unless item.is_a?(LexTrivia) && item.kind.newline?
+        @session.advance_raw(1)
+      end
     end
 
     private def parse_getter(keyword : LexToken) : NodeRef

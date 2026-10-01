@@ -1,0 +1,237 @@
+{
+  "schema": 1,
+  "profile": "source-span",
+  "source_sha256": "9e4b345d2e78d946fe3d736afc3d51cf82924a6253e0ea5234d015575e82b1b1",
+  "source": "struct StructClassVariableOwnerWitness\n  @@value = 2\n\n  def value\n    @@value\n  end\nend\n",
+  "pin": {
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "parse_mode": "Normal",
+    "compiler_sha256": "5f590888d9d47b135afb1c3947c143b29ba3c10f89baabd6596bf215e1e44b88",
+    "projection_sha256": "c60a0d78ed4476bbe6287cc000e043173cf7d6efeebe83cef7aa16a19c728752",
+    "node_count": 8,
+    "ast": {
+      "id": 0,
+      "kind": "Crystal::ClassDef",
+      "location": {
+        "filename": "<source>",
+        "line": 1,
+        "column": 1,
+        "byte_offset": 0
+      },
+      "end_location": {
+        "filename": "<source>",
+        "line": 7,
+        "column": 3,
+        "byte_offset": 86
+      },
+      "name_location": {
+        "filename": "<source>",
+        "line": 1,
+        "column": 8,
+        "byte_offset": 7
+      },
+      "fields": {
+        "type_vars": null,
+        "splat_index": null,
+        "abstract": false,
+        "struct": true,
+        "visibility": "Public"
+      },
+      "children": [
+        {
+          "edge": "name",
+          "node": {
+            "id": 1,
+            "kind": "Crystal::Path",
+            "location": {
+              "filename": "<source>",
+              "line": 1,
+              "column": 8,
+              "byte_offset": 7
+            },
+            "end_location": {
+              "filename": "<source>",
+              "line": 1,
+              "column": 38,
+              "byte_offset": 37
+            },
+            "name_location": null,
+            "fields": {
+              "names": [
+                "StructClassVariableOwnerWitness"
+              ],
+              "global": false,
+              "visibility": "Public"
+            },
+            "children": []
+          }
+        },
+        {
+          "edge": "body",
+          "node": {
+            "id": 2,
+            "kind": "Crystal::Expressions",
+            "location": {
+              "filename": "<source>",
+              "line": 2,
+              "column": 3,
+              "byte_offset": 41
+            },
+            "end_location": {
+              "filename": "<source>",
+              "line": 6,
+              "column": 5,
+              "byte_offset": 82
+            },
+            "name_location": null,
+            "fields": {
+              "keyword": "None"
+            },
+            "children": [
+              {
+                "edge": "expressions[0]",
+                "node": {
+                  "id": 3,
+                  "kind": "Crystal::Assign",
+                  "location": {
+                    "filename": "<source>",
+                    "line": 2,
+                    "column": 3,
+                    "byte_offset": 41
+                  },
+                  "end_location": {
+                    "filename": "<source>",
+                    "line": 2,
+                    "column": 13,
+                    "byte_offset": 51
+                  },
+                  "name_location": null,
+                  "fields": {
+                    "has_doc": false
+                  },
+                  "children": [
+                    {
+                      "edge": "target",
+                      "node": {
+                        "id": 4,
+                        "kind": "Crystal::ClassVar",
+                        "location": {
+                          "filename": "<source>",
+                          "line": 2,
+                          "column": 3,
+                          "byte_offset": 41
+                        },
+                        "end_location": {
+                          "filename": "<source>",
+                          "line": 2,
+                          "column": 9,
+                          "byte_offset": 47
+                        },
+                        "name_location": null,
+                        "fields": {
+                          "name": "@@value"
+                        },
+                        "children": []
+                      }
+                    },
+                    {
+                      "edge": "value",
+                      "node": {
+                        "id": 5,
+                        "kind": "Crystal::NumberLiteral",
+                        "location": {
+                          "filename": "<source>",
+                          "line": 2,
+                          "column": 13,
+                          "byte_offset": 51
+                        },
+                        "end_location": {
+                          "filename": "<source>",
+                          "line": 2,
+                          "column": 13,
+                          "byte_offset": 51
+                        },
+                        "name_location": null,
+                        "fields": {
+                          "value": "2",
+                          "kind": "i32"
+                        },
+                        "children": []
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "edge": "expressions[1]",
+                "node": {
+                  "id": 6,
+                  "kind": "Crystal::Def",
+                  "location": {
+                    "filename": "<source>",
+                    "line": 4,
+                    "column": 3,
+                    "byte_offset": 56
+                  },
+                  "end_location": {
+                    "filename": "<source>",
+                    "line": 6,
+                    "column": 5,
+                    "byte_offset": 82
+                  },
+                  "name_location": {
+                    "filename": "<source>",
+                    "line": 4,
+                    "column": 7,
+                    "byte_offset": 60
+                  },
+                  "fields": {
+                    "name": "value",
+                    "has_receiver": false,
+                    "visibility": "Public",
+                    "macro_def": false,
+                    "abstract": false,
+                    "calls_super": false,
+                    "calls_initialize": false,
+                    "calls_previous_def": false,
+                    "uses_block_arg": false,
+                    "assigns_special_var": false,
+                    "block_arity": null,
+                    "splat_index": null,
+                    "free_vars": null
+                  },
+                  "children": [
+                    {
+                      "edge": "body",
+                      "node": {
+                        "id": 7,
+                        "kind": "Crystal::ClassVar",
+                        "location": {
+                          "filename": "<source>",
+                          "line": 5,
+                          "column": 5,
+                          "byte_offset": 70
+                        },
+                        "end_location": {
+                          "filename": "<source>",
+                          "line": 5,
+                          "column": 11,
+                          "byte_offset": 76
+                        },
+                        "name_location": null,
+                        "fields": {
+                          "name": "@@value"
+                        },
+                        "children": []
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

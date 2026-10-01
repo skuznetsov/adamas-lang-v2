@@ -76,7 +76,11 @@ module AdamasV2
       when 0x22_u8
         scan_string_literal
       when 0x40_u8
-        scan_instance_variable
+        if @position + 1 < @bytes.size && @bytes[@position + 1] == 0x40_u8
+          scan_class_variable
+        else
+          scan_instance_variable
+        end
       when 0x2e_u8
         if @position + 1 < @bytes.size && @bytes[@position + 1] == 0x2e_u8
           scan_unsupported(LexUnsupportedKind::Syntax)
@@ -153,7 +157,7 @@ module AdamasV2
       if previous.kind.constant?
         return enum_base_colon_context?
       end
-      return false unless previous.kind.in?(LexTokenKind::Identifier, LexTokenKind::InstanceVariable, LexTokenKind::RightParen)
+      return false unless previous.kind.in?(LexTokenKind::Identifier, LexTokenKind::InstanceVariable, LexTokenKind::ClassVariable, LexTokenKind::RightParen)
 
       cursor = @position + 1
       while cursor < @bytes.size
@@ -359,6 +363,43 @@ module AdamasV2
       add_token(LexTokenKind::InstanceVariable, source_text(start, @position), start, @position)
     end
 
+    private def scan_class_variable : Nil
+      start = @position
+      cursor = start + 2
+      if cursor >= @bytes.size
+        add_class_variable_error("bare @@ is not a class-variable identifier", start, start, cursor, cursor)
+        return
+      end
+
+      codepoint, width = codepoint_at(cursor)
+      unless identifier_start?(codepoint)
+        if decimal_digit?(codepoint)
+          invalid_start = cursor
+          cursor += width
+          while cursor < @bytes.size
+            current, current_width = codepoint_at(cursor)
+            break unless identifier_part?(current)
+
+            cursor += current_width
+          end
+          add_class_variable_error("class-variable identifiers cannot start with a digit", start, invalid_start, invalid_start + 1, cursor)
+        else
+          add_class_variable_error("bare @@ is not a class-variable identifier", start, start, cursor, cursor)
+        end
+        return
+      end
+
+      cursor += width
+      while cursor < @bytes.size
+        current, current_width = codepoint_at(cursor)
+        break unless identifier_part?(current)
+
+        cursor += current_width
+      end
+      @position = cursor
+      add_token(LexTokenKind::ClassVariable, source_text(start, @position), start, @position)
+    end
+
     private def scan_hex_uint8_or_unsupported : Nil
       start = @position
       cursor = start + 2
@@ -456,6 +497,15 @@ module AdamasV2
       span = SourceSpan.new(@revision, span_start.to_i64, finish.to_i64)
       offending = RawByteRange.new(@revision, offending_start.to_i64, finish.to_i64)
       diagnostic = LexDiagnostic.new(code, message, offending)
+      add_item(LexError.new(next_id, span, diagnostic))
+      @status = LexStatus::LexicalError if @status.complete?
+    end
+
+    private def add_class_variable_error(message : String, span_start : Int32, offending_start : Int32, offending_finish : Int32, finish : Int32) : Nil
+      @position = finish
+      span = SourceSpan.new(@revision, span_start.to_i64, finish.to_i64)
+      offending = RawByteRange.new(@revision, offending_start.to_i64, offending_finish.to_i64)
+      diagnostic = LexDiagnostic.new(LexDiagnosticCode::MalformedClassVariable, message, offending)
       add_item(LexError.new(next_id, span, diagnostic))
       @status = LexStatus::LexicalError if @status.complete?
     end

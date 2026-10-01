@@ -537,9 +537,16 @@ class SourceSpanProjector:
             if children or not isinstance(name, str):
                 raise ProjectionError("InstanceVariable requires a name and no children")
             return self._make("Crystal::InstanceVar", span, {"name": name})
+        if kind == "ClassVariable":
+            name = raw.get("name")
+            if children or not isinstance(name, str) or not name.startswith("@@") or len(name) <= 2:
+                raise ProjectionError("ClassVariable requires an @@name and no children")
+            return self._make("Crystal::ClassVar", span, {"name": name})
         if kind == "Assign":
             if len(children) != 2:
                 raise ProjectionError("Assign requires target and value")
+            if self._child_kind(children[0]) == "ClassVariable" and context != "nominal":
+                raise ProjectionError("ClassVariable Assign is only admitted as a direct nominal-body member")
             return self._make(
                 "Crystal::Assign", span, {"has_doc": False},
                 children=[
@@ -619,8 +626,8 @@ class SourceSpanProjector:
         ])
 
     def project(self, root: dict[str, Any]) -> dict[str, Any]:
-        if self._child_kind(root) != "ModuleDef":
-            raise ProjectionError("SourceSpan root must be a ModuleDef")
+        if self._child_kind(root) not in {"ModuleDef", "ClassDef"}:
+            raise ProjectionError("SourceSpan root must be a ModuleDef or ClassDef")
         result = self.emit(root, context="nominal")
         return {
             "ast": result.node,
