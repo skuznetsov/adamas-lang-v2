@@ -22,11 +22,11 @@ from typing import Any
 
 PIN = "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
 PIN_TREE = "730a7bb495489de56f9d9681e2f6fbcf86d64794"
-EXPECTED_MEMBERS = 47
-EXPECTED_LOCAL_EDGES = 51
+EXPECTED_MEMBERS = 48
+EXPECTED_LOCAL_EDGES = 52
 EXPECTED_EXTERNAL_EDGES = 7
 EXPECTED_EXTERNAL_NAMES = 5
-MAX_MEMBERS = 47
+MAX_MEMBERS = 48
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_CLOSURE_BYTES = 512 * 1024
 MAX_CAPTURE_BYTES = 1024 * 1024
@@ -66,7 +66,10 @@ BASELINE_INPUT_PATHS = (
     "tools/candidate/compare_native_slice.py",
     "scripts/prepare_oracle.py",
     "tools/oracle/oracle-manifest.json",
+    "spec/frontend/check_source_closure_harness.py",
+    "spec/frontend/nil_predicate_spec.cr",
 )
+BASELINE_INPUT_GLOBS = ("spec/frontend/fixtures/parser_nil_predicate_*.json",)
 PERCENT_LITERAL_START = re.compile(r"%(?:[qQwWrRiIxXsS])?[^\w\s%=;:,\.]", re.ASCII)
 ROOT_PRELUDE = (
     re.compile(r"^module AdamasV2\s*$"),
@@ -85,7 +88,15 @@ def sha256_bytes(data: bytes) -> str:
 
 def _baseline_input_identity(root: Path) -> list[dict[str, Any]]:
     identities = []
-    for relative in BASELINE_INPUT_PATHS:
+    relative_paths = list(BASELINE_INPUT_PATHS)
+    for pattern in BASELINE_INPUT_GLOBS:
+        matches = sorted(path.relative_to(root).as_posix() for path in root.glob(pattern) if path.is_file())
+        if not matches:
+            raise ClosureError(f"baseline input pattern matched no files: {pattern}")
+        relative_paths.extend(matches)
+    if len(relative_paths) != len(set(relative_paths)):
+        raise ClosureError("baseline input paths contain duplicates")
+    for relative in relative_paths:
         path = root / relative
         try:
             data = path.read_bytes()
@@ -405,7 +416,7 @@ def validate_manifest_document(manifest: dict[str, Any]) -> None:
         raise ClosureError("unsupported source-closure manifest schema")
     if manifest.get("pin") != {"version": "1.21.1", "commit": PIN, "tree": PIN_TREE}:
         raise ClosureError("manifest pin identity is not the accepted Crystal S0")
-    if manifest.get("limits", {}).get("members") != EXPECTED_MEMBERS:
+    if manifest.get("limits", {}).get("members") != MAX_MEMBERS:
         raise ClosureError("manifest may not change the immutable source denominator")
     observed = manifest.get("manifest_sha256")
     without_hash = dict(manifest)
@@ -892,10 +903,13 @@ def run_baseline(manifest_path: Path, output_dir: Path, repo_root: Path | None =
     manifest = _load_json(manifest_path)
     validate_manifest_document(manifest)
     verify_current_inputs(manifest, root)
-    allowed_output = (root / ".cache/oracle/verification/bootstrap-source-inventory").resolve()
     resolved_output = output_dir.resolve()
-    if resolved_output != allowed_output and allowed_output not in resolved_output.parents:
-        raise ClosureError("baseline outputs must remain in the ignored source-inventory scratch directory")
+    allowed_output_roots = (
+        (root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
+        (root / ".cache/oracle/verification/nil-predicate-integration").resolve(),
+    )
+    if not any(resolved_output == allowed or allowed in resolved_output.parents for allowed in allowed_output_roots):
+        raise ClosureError("baseline outputs must remain in an approved ignored source-inventory scratch directory")
     output_dir.mkdir(parents=True, exist_ok=True)
 
     oracle_manifest_path = root / "tools" / "oracle" / "oracle-manifest.json"
@@ -1078,10 +1092,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.manifest_only:
             if args.run or args.manifest is not None or args.output is None:
                 raise ClosureError("--manifest-only requires only --output")
-            allowed_output = (root / ".cache/oracle/verification/bootstrap-source-inventory").resolve()
             resolved_output = args.output.resolve()
-            if resolved_output != allowed_output and allowed_output not in resolved_output.parents:
-                raise ClosureError("manifest output must remain in the ignored source-inventory scratch directory")
+            allowed_output_roots = (
+                (root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
+                (root / ".cache/oracle/verification/nil-predicate-integration").resolve(),
+            )
+            if not any(resolved_output == allowed or allowed in resolved_output.parents for allowed in allowed_output_roots):
+                raise ClosureError("manifest output must remain in an approved ignored source-inventory scratch directory")
             manifest = enumerate_closure(root)
             _atomic_write(args.output, canonical_json(manifest) + b"\n")
             print(json.dumps({"manifest_sha256": manifest["manifest_sha256"], "members": EXPECTED_MEMBERS}, sort_keys=True))

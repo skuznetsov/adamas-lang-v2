@@ -69,6 +69,14 @@ module AdamasV2
                @layout.keyword_span_matches?(node.span, "nil")
           raise ArgumentError.new("NilLiteral requires one exact source-owned nil keyword and no payload or children")
         end
+      when .nil_predicate?
+        receiver = children.first?
+        unless children.size == 1 && receiver && and_expression_operand?(receiver) &&
+               receiver.span.start_byte < receiver.span.end_byte && no_payload && no_call_metadata &&
+               node.span.start_byte == receiver.span.start_byte &&
+               @layout.valid_nil_predicate_layout?(receiver.span, node.span)
+          raise ArgumentError.new("NilPredicate requires one source-owned expression receiver and exact nil? suffix with no metadata")
+        end
       when .var?
         name = node.name
         unless children.empty? && node.value.nil? && no_call_metadata && name && !name.empty?
@@ -474,7 +482,7 @@ module AdamasV2
 
     private def and_expression_operand?(node : SyntaxNode) : Bool
       node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
-        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::Assign,
+        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::Assign,
         SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While,
         SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And)

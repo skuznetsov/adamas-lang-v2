@@ -168,6 +168,17 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
     when .nil_literal?
       raise "candidate NilLiteral is outside the nominal expression adapter" unless nominal_profile
       json.field "kind", "NilLiteral"
+    when .nil_predicate?
+      raise "candidate NilPredicate is outside the nominal expression adapter" unless nominal_profile
+      unless node.children.size == 1 && node.name.nil? && node.value.nil? && node.call_form.nil? &&
+             node.name_span.nil? && node.end_span.nil? && node.integer_literal.nil? && node.visibility.nil? &&
+             !node.path_is_absolute && !node.is_struct && !node.is_abstract
+        raise "candidate NilPredicate must be a metadata-free node with exactly one receiver"
+      end
+      json.field "kind", "NilPredicate"
+      json.field "receiver" do
+        emit_node(json, tree, node.children.first, profile)
+      end
     when .var?
       json.field "kind", "Var"
       json.field "name", node.name.not_nil!
@@ -286,6 +297,17 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
       end
       json.field "else" do
         emit_node(json, tree, children[2], profile)
+      end
+    when .and?
+      raise "candidate And is outside the nominal profile" unless nominal_profile
+      children = node.children
+      raise "candidate And requires exactly two operands" unless children.size == 2
+      json.field "kind", "And"
+      json.field "left" do
+        emit_node(json, tree, children[0], profile)
+      end
+      json.field "right" do
+        emit_node(json, tree, children[1], profile)
       end
     when .while?
       children = node.children

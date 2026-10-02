@@ -53,6 +53,36 @@ module AdamasV2
       skip_horizontal_only(dot + 1, name_span.start_byte) == name_span.start_byte
     end
 
+    def valid_nil_predicate_layout?(receiver_span : SourceSpan, node_span : SourceSpan) : Bool
+      return false unless node_span.start_byte == receiver_span.start_byte &&
+                          receiver_span.end_byte < node_span.end_byte
+
+      dot = skip_complete_syntax_trivia(receiver_span.end_byte, node_span.end_byte)
+      return false unless dot && dot < node_span.end_byte && @revision.byte_at(dot) == '.'.ord.to_u8
+
+      keyword = skip_complete_syntax_trivia(dot + 1, node_span.end_byte)
+      return false unless keyword && keyword + 4 <= node_span.end_byte && keyword_matches_at?(keyword, "nil?")
+
+      suffix_end = keyword + 4
+      if suffix_end == node_span.end_byte
+        return false if horizontal_call_opener_after?(suffix_end)
+        return true
+      end
+      return false unless suffix_end < node_span.end_byte && @revision.byte_at(suffix_end) == '('.ord.to_u8 &&
+                          @revision.byte_at(node_span.end_byte - 1) == ')'.ord.to_u8
+
+      close = skip_complete_syntax_trivia(suffix_end + 1, node_span.end_byte - 1)
+      close == node_span.end_byte - 1
+    end
+
+    private def horizontal_call_opener_after?(offset : Int64) : Bool
+      cursor = offset
+      while cursor < @revision.byte_size && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      cursor < @revision.byte_size && @revision.byte_at(cursor) == '('.ord.to_u8
+    end
+
     def valid_nilable_type_layout?(child_span : SourceSpan, node_span : SourceSpan) : Bool
       return false unless node_span.start_byte == child_span.start_byte && node_span.end_byte > child_span.end_byte
       question = node_span.end_byte - 1
@@ -150,6 +180,12 @@ module AdamasV2
 
     def keyword_span_matches?(span : SourceSpan, spelling : String) : Bool
       span.end_byte - span.start_byte == spelling.bytesize && keyword_matches_at?(span.start_byte, spelling)
+    end
+
+    def nil_predicate_identifier_extension?(span : SourceSpan) : Bool
+      continuation = span.start_byte + "nil?".bytesize
+      return false unless span.end_byte >= continuation && span_matches_at?(span.start_byte, "nil?")
+      continuation < @revision.byte_size && identifier_boundary_byte?(@revision.byte_at(continuation))
     end
 
     def keyword_matches_at?(offset : Int64, spelling : String) : Bool

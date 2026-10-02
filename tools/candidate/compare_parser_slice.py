@@ -154,6 +154,20 @@ def emit_nominal_path(json : JSON::Builder, node : Crystal::Path) : Nil
   json.object { emit_nominal_path_fields(json, node) }
 end
 
+def emit_nominal_nil_predicate(json : JSON::Builder, node : Crystal::IsA, profile : String, source : String) : Nil
+  raise "oracle IsA is outside the nominal expression adapter" unless profile == "nominal-declarations"
+  nil_path = node.const.as?(Crystal::Path)
+  unless node.nil_check? && nil_path && nil_path.global? && nil_path.names == ["Nil"] &&
+         nil_path.visibility == Crystal::Visibility::Public && nil_path.location.nil? &&
+         nil_path.end_location.nil? && nil_path.name_location.nil?
+    raise "oracle IsA is not the source-free global Nil predicate form"
+  end
+  json.field "kind", "NilPredicate"
+  json.field "receiver" do
+    emit_node(json, node.obj, profile, source)
+  end
+end
+
 def emit_nominal_type_parameters(json : JSON::Builder, names : Array(String)?, splat_index : Int32?) : Nil
   raise "pinned generic splat parameter is outside the nominal adapter" if splat_index
   unless names
@@ -540,6 +554,8 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
     when Crystal::Path
       raise "oracle Path is outside the nominal adapter" unless nominal_profile
       emit_nominal_path_fields(json, node)
+    when Crystal::IsA
+      emit_nominal_nil_predicate(json, node, profile, source)
     when Crystal::TypeDeclaration
       raise "oracle TypeDeclaration is outside the nominal adapter" unless nominal_profile
       unless node.doc.nil? && node.value.nil? &&
@@ -684,6 +700,15 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       json.field "body" do
         emit_node(json, node.body, profile, source)
       end
+    when Crystal::And
+      raise "oracle And is outside the nominal expression adapter" unless nominal_profile
+      json.field "kind", "And"
+      json.field "left" do
+        emit_node(json, node.left, profile, source)
+      end
+      json.field "right" do
+        emit_node(json, node.right, profile, source)
+      end
     else
       raise "oracle adapter encountered an unhandled AST node: #{node.class}"
     end
@@ -815,7 +840,7 @@ def function_source_parts(row: dict, label: str) -> str:
 
 def compare_source_span_fixture(
     *, fixture_path: Path, candidate_path: Path, crystal: Path, repository: Path, env: dict[str, str],
-    def_field_schema: str,
+    def_field_schema: str, ast_field_schema: str,
 ) -> int:
     fixture = json.loads(fixture_path.read_text())
     if not isinstance(fixture, dict) or fixture.get("schema") != 1 or fixture.get("profile") != "source-span":
@@ -862,7 +887,10 @@ def compare_source_span_fixture(
                 f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
             )
         comparison = normalizer.compare_files(
-            wire_path, fixture_path, def_field_schema=def_field_schema
+            wire_path,
+            fixture_path,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
         )
 
     print(
@@ -885,6 +913,12 @@ def main() -> int:
         choices=("legacy-v1", "shared-types-v1"),
         default="legacy-v1",
         help="explicit Crystal::Def field contract for source-span pin fixtures",
+    )
+    parser.add_argument(
+        "--source-span-ast-schema",
+        choices=("legacy-v1", "shared-types-v1"),
+        default="legacy-v1",
+        help="explicit non-Def AST field contract for source-span pin fixtures",
     )
     args = parser.parse_args()
 
@@ -934,9 +968,10 @@ def main() -> int:
             repository=repository,
             env=env,
             def_field_schema=args.source_span_def_schema,
+            ast_field_schema=args.source_span_ast_schema,
         )
-    if args.source_span_def_schema != "legacy-v1":
-        raise RuntimeError("--source-span-def-schema is only valid for the source-span profile")
+    if args.source_span_def_schema != "legacy-v1" or args.source_span_ast_schema != "legacy-v1":
+        raise RuntimeError("source-span schema selectors are only valid for the source-span profile")
     if profile not in {"core", "functions", "source-unit", "nominal-declarations", "source-span"}:
         raise RuntimeError(f"unknown parser fixture profile: {profile}")
     fixture_rows, fixture_cases = named_rows(fixture.get("cases"), "fixture cases")

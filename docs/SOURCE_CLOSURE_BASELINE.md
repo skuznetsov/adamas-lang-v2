@@ -1,14 +1,40 @@
 # Bounded source-closure baseline
 
-This records bounded inventories for the literal local production `require` closure rooted at `src/adamas_v2.cr`. It establishes captured membership and bounded Parser/pin classifications, not full-source AST parity or Crystal compatibility. The current typed-default candidate capture is indexed by the [typed-default evidence packet](../.landmark/evidence/typed-parameter-defaults.json); the shared-type, receiver-read, and earlier Gate A captures below are historical at their own scopes.
+This records bounded inventories for the literal local production `require` closure rooted at `src/adamas_v2.cr`. It establishes captured membership and bounded Parser/pin classifications, not full-source AST parity or Crystal compatibility. The current NilPredicate candidate capture is indexed by the [NilPredicate evidence packet](../.landmark/evidence/nil-predicate-syntax.json); the typed-default, shared-type, receiver-read, and earlier Gate A captures below are historical at their own scopes.
 
-## Current typed-default candidate capture
+## Current NilPredicate candidate capture
+
+The fresh guarded run `nil-predicate-final-source-closure-20261002-01` is a
+dirty candidate snapshot at predecessor HEAD
+`429e76c3a9b45642744a99f872ec282e06042061`. The literal local production
+`require` closure contains 48 members / 480,885 bytes / 52 local edges / 7
+external edges across 5 names (closure SHA-256
+`d9208370e6991768e86bf7d973e0859201a73364533c9c60c15f75db69809d5e`). The pin
+accepts all 48; candidate status is 1 `Complete`, 46 `Unsupported`, and 1
+`Rejected`. The result record is
+`.cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-source-closure-run-20261002-01/record.json`
+(SHA-256 `c26e9b67f8d6c2772dfd7b42260aa983583f314daaf96cf1c45c72ee31b38afd`);
+its manifest is
+`.cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-source-closure-20261002-01/source-closure-manifest.json`
+(SHA-256 `928b49492e5f84a8ef9ba42ca0f4b3bfbb7a909cbc97c773a416c83d8c3d46ad`).
+This is a bounded membership/status capture, not full-closure AST parity. The
+separate NilPredicate packet establishes exact projection only for its 24
+eligible fixtures and does not promote the remaining closure rows.
+
+The cap harness accepts 48 members and rejects 49; all other limits remain
+unchanged: per-file 65,536 bytes, aggregate 524,288 bytes, timeout 120 seconds,
+capture 1,048,576 bytes, 32 pin samples, nesting 128, 100,000 parser nodes, and
+AST depth 256. The harness record is
+`.cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-closure-harness-20261002-01/record.json`
+(SHA-256 `17beff8b234c594914649a110a0a615fd234f0aed7df6f4b2cd0250d1f781125`).
+
+## Historical typed-default candidate capture
 
 The fresh guarded run is `typed-defaults-closure-status-20261002-01`, a dirty candidate snapshot based on predecessor HEAD `355daab47d221545af2928c997e9efeb520d8202`. The literal local production `require` closure contains 47 members / 472,489 bytes, 51 local edges, and 7 external edges across 5 names. Closure SHA-256 is `137e1f60715eb31b18a169c1776ec94e78c41d85b8fb649e04cbd63162461c0a`. The candidate reports 1 `Complete`, 43 `Unsupported`, and 3 `Rejected`; the pin accepts all 47. This is a bounded closure/status capture, not whole-closure AST parity. The result file is `.cache/oracle/verification/bootstrap-source-inventory/typed-defaults-frontier-20261002-01/closure-run/source-closure-result.json` (file SHA-256 `1d17cefc57bcc5155d229b855ab9716dcffa6f988afdd424b808f569cf34eaa0`); the saved manifest file SHA-256 is `e26b418720cd7860ad31041ae51123a01c2c688c87110fd9fd7ad473193af57d`, distinct from embedded manifest identity `9c8de1ab174820a343fe4c10dfa2aa373361d45f38417f52f59393e1066cd646`. Closure status record: `.cache/oracle/verification/typed-parameter-defaults-frontier/runs/typed-defaults-closure-status-20261002-01/record.json` (SHA-256 `6c5799c349ad1d5188d21f783376683e5dcce462548e8288a64d6061edc65c62`).
 
-The three current pin-accepted/candidate-rejected first-demand sites are `nominal_declaration_parser.cr` `as?` `[1969,1972)`, `scalar_lowering.cr` `.nil?` `[276,280)`, and `native_slice.cr` `.nil?` `[476,480)`. This capture does not establish whether those behaviors changed from an earlier candidate. Limits remain per-file bytes 65,536; aggregate source bytes 524,288; adapter timeout 120 seconds; captured output 1,048,576 bytes; pin kind samples 32; parser nesting 128, nodes 100,000, and AST depth 256. Only the member ceiling moved from 45 to 47. The 32-test source-closure cap harness, including 47-member acceptance and 48-member rejection, is `.cache/oracle/verification/typed-parameter-defaults-frontier/runs/typed-defaults-closure-harness-20261002-01/record.json` (SHA-256 `979686f022f2204bfb0510612f4a2dbf8d9dcf6d7182350c7077aed7bc5beb22`).
+The three then-observed pin-accepted/candidate-rejected first-demand sites were `nominal_declaration_parser.cr` `as?` `[1969,1972)`, `scalar_lowering.cr` `.nil?` `[276,280)`, and `native_slice.cr` `.nil?` `[476,480)`. This historical capture does not establish whether those behaviors changed from an earlier candidate. Limits were per-file bytes 65,536; aggregate source bytes 524,288; adapter timeout 120 seconds; captured output 1,048,576 bytes; pin kind samples 32; parser nesting 128, nodes 100,000, and AST depth 256. At that snapshot the member ceiling had moved from 45 to 47. The 32-test source-closure cap harness, including 47-member acceptance and 48-member rejection, is `.cache/oracle/verification/typed-parameter-defaults-frontier/runs/typed-defaults-closure-harness-20261002-01/record.json` (SHA-256 `979686f022f2204bfb0510612f4a2dbf8d9dcf6d7182350c7077aed7bc5beb22`).
 
-The closure represents the whole current pin/source status profile, not the typed-default AST projection claim. The 21 fixture projection and parser/consumer gates are recorded in the [typed-default SDD](TYPED_PARAMETER_DEFAULTS_SDD.md) and [evidence packet](../.landmark/evidence/typed-parameter-defaults.json). Full Crystal/stdlib behavior, arbitrary-source AST parity, runtime default evaluation, and S0–S3 remain open.
+That historical closure represented a whole pin/source status profile, not the typed-default AST projection claim. The 21 fixture projection and parser/consumer gates are recorded in the [typed-default SDD](TYPED_PARAMETER_DEFAULTS_SDD.md) and [evidence packet](../.landmark/evidence/typed-parameter-defaults.json). Full Crystal/stdlib behavior, arbitrary-source AST parity, runtime default evaluation, and S0–S3 remain open.
 
 ## Historical shared-type candidate capture
 

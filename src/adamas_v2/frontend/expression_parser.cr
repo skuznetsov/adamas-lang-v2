@@ -5,10 +5,12 @@ module AdamasV2
     @session : ParseSession
     @paths : PathParser
     @types : TypeParser
+    @nil_predicates : NilPredicateParser
 
     def initialize(@session : ParseSession)
       @paths = PathParser.new(@session)
       @types = TypeParser.new(@session, @paths)
+      @nil_predicates = NilPredicateParser.new(@session)
     end
 
     def validated_class_variable_name(token : ParseToken) : String
@@ -226,6 +228,11 @@ module AdamasV2
     private def parse_receiver_postfix(initial : NodeRef, context : StatementContext) : NodeRef
       expression = initial
       loop do
+        if predicate = @nil_predicates.parse_after(expression, @session.number_literal?(expression))
+          expression = predicate
+          next
+        end
+
         dot = @session.current_token
         break unless dot && dot.kind.dot?
         @session.consume_item

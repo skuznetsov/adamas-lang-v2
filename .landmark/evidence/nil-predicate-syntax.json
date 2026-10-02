@@ -1,0 +1,265 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "nil-predicate-syntax",
+  "title": "Explicit receiver nil-predicate syntax",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded explicit-receiver NilPredicate parser admits the recorded suffix grammar, projects exact pinned ASTs for 24 eligible fixtures, passes parser, malformed-input, schema, consumer, suite, and source-closure-bound checks, and leaves native lowering fail-closed.",
+    "scope": "Dirty candidate source/spec/tool snapshot at HEAD 429e76c3a9b45642744a99f872ec282e06042061. Verification covers 24 eligible fixture projections (206 pin nodes), three pin-accepted out-of-slice contexts retained tree-free Unsupported, the 34-row boundary matrix, source-layout mutations, schema contracts, direct/native consumer guards, the 292-example suite, and the measured 48-source/52-edge closure. The one nonzero nominal-declarations legacy comparison is a stale expected status: a stable probe bound to exact HEAD 429e76c3a9b45642744a99f872ec282e06042061 independently records the same fixture row as Complete, matching the current candidate. The immutable failing comparison remains visible and is excluded from the 10 passing legacy comparisons.",
+    "not_claimed": [
+      "General Crystal or standard-library compatibility, whole-closure AST parity, semantic resolution, Nil type checking, code generation, or runtime predicate behavior.",
+      "Naked or ternary second-question-mark syntax; both remain tree-free Unsupported.",
+      "Direct ScalarLowerer support for NilPredicate; the consumer guard requires fail-closed UnsupportedSyntax.",
+      "S0-to-S3 bootstrap completion."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty candidate source/spec/tool snapshot",
+    "head": "429e76c3a9b45642744a99f872ec282e06042061",
+    "production_sources": 48,
+    "pin": {
+      "crystal_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    }
+  },
+  "bounded_source_closure": {
+    "members": 48,
+    "source_bytes": 480885,
+    "local_edges": 52,
+    "external_edges": 7,
+    "external_names": 5,
+    "closure_sha256": "d9208370e6991768e86bf7d973e0859201a73364533c9c60c15f75db69809d5e",
+    "pin_status": {
+      "accepted": 48
+    },
+    "candidate_status": {
+      "complete": 1,
+      "unsupported": 46,
+      "rejected": 1
+    },
+    "result_file": ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-source-closure-run-20261002-01/result/source-closure-result.json",
+    "result_file_sha256": "6603765a562dca0c75fa1282f8f0d1d7eb731c7adda28d3f97bb04328a7540eb",
+    "manifest_file": ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-source-closure-20261002-01/source-closure-manifest.json",
+    "manifest_sha256": "928b49492e5f84a8ef9ba42ca0f4b3bfbb7a909cbc97c773a416c83d8c3d46ad",
+    "bounded_run_record": ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-source-closure-run-20261002-01/record.json",
+    "bounded_run_record_sha256": "c26e9b67f8d6c2772dfd7b42260aa983583f314daaf96cf1c45c72ee31b38afd",
+    "parity": "open for the whole closure"
+  },
+  "verification": {
+    "pin_ast_captures": {
+      "distinct_fixtures": 27,
+      "pin_nodes": 234,
+      "nil_check_is_a_nodes": 27,
+      "records": [
+        {
+          "record": ".cache/oracle/verification/nil-predicate-full-ast/runs/nil-predicate-full-ast-20261002-01/record.json",
+          "record_sha256": "a1e6dda25057b05a4bf20e18f2311f8abdd5a7b6b846b27806d79dbf1fd5f684",
+          "fixtures": 18,
+          "pin_nodes": 159,
+          "nil_check_is_a_nodes": 18
+        },
+        {
+          "record": ".cache/oracle/verification/nil-predicate-full-ast/runs/nil-predicate-trivia-full-ast-20261002-01/record.json",
+          "record_sha256": "710088c29225192df053137b6a2559d06813d7a05e38344b2c6e31d3e42129d9",
+          "fixtures": 8,
+          "pin_nodes": 64,
+          "nil_check_is_a_nodes": 8
+        },
+        {
+          "record": ".cache/oracle/verification/nil-predicate-full-ast/runs/nil-predicate-if-no-else-full-ast-20261002-01/record.json",
+          "record_sha256": "66721724d6738c140c443a07c2ffbb138111e1a936957e2fd7e1a5a6a15fc95d",
+          "fixtures": 1,
+          "pin_nodes": 11,
+          "nil_check_is_a_nodes": 1
+        }
+      ]
+    },
+    "candidate_full_ast": {
+      "eligible_fixtures": 24,
+      "pin_nodes": 206,
+      "result": "all 24 complete candidate ASTs exactly match the pin",
+      "record_directory": ".cache/oracle/verification/nil-predicate-full-ast/runs/",
+      "record_label_pattern": "nil-predicate-source-span-parser_nil_predicate_<label>-20261002-10/record.json",
+      "record_sha256_by_label": {
+        "comment_after_dot": "8bbc42906863e341bdb7a5b096325aac6c90087e347fe6f5eb242963752a6d6c",
+        "comment_before_dot": "50282ffdc631baa00274932309a6c7e7c2b3aafbc637159f7759ba7b328934ce",
+        "empty_parens_crlf": "c69782ac7ce037cf190cb97bd89e054183ac401457844cc0311fbbc1ddce610f",
+        "empty_parens_fake_close_in_comment": "f89da6ade35a7eba9334ce3bcd3226f20c9a008688424b56e23157925baefddb",
+        "empty_parens_line_comment": "7e7cb444b7d4cb8628fd029fb9d72f2087fdbb061f547531f74b53ef39936a6e",
+        "method_call_argument": "bfaef33c0f4854b0a61044b0131dafed65375adb17bf400487e94b34667742c6",
+        "method_empty_parentheses": "71b5173db69014d60bebcb398eb43df9ce875081451da1e26aa774efc5eb4202",
+        "method_grouped_receiver": "af62021d1e2c435ae695ceef89e0c492f4335439e4d32b886974d971fd0d0d56",
+        "method_if_condition_without_else": "dac1ad66b06a0d4a1807102ed06fbc696045f9019aa27bd8de4177cd302fd66c",
+        "method_initialize_assignment": "a69faf2d2e735f74f75479345dff5846dd1ea08b54e57f7ed36efc1404e39406",
+        "method_ivar_receiver": "6c286aa06bef9d0fa1112e59e809079283f5ff3c1c9a74a6f52606bf08bebab8",
+        "method_local_assignment_rhs": "1a2bf02ce68347760e8761fdbed2bb1f44b711d034ca5c77022357eb7ad67515",
+        "method_logical_and": "540e2c77fb5d4b2ec75528267af6791dfe8ee6e6b7f356756d39dace6dfc2bd0",
+        "method_nil_literal_receiver": "faaa7e1ede1c979cb2719cf4ea591cfad9b9a42c19888277e6147eba98c53e11",
+        "method_ordinary_call_control": "068e92863a65137e2dfc8b49132ea100b4b7a360c0c8bb7b38b43c90e92f7791",
+        "method_ordinary_call_receiver": "94dff4b3cce60f4d8c8f99d03140a92e9de0d8fa020ff596f509fc0ea2597b93",
+        "method_predicate_chain": "c2f5748bca6be19ad66277100181080770fb066ea9f8eacd806266e10fbc8256",
+        "method_predicate_then_ordinary_call": "ca7de22bc18b8e04aeec0ec390bb15aa999d44374eb7ed75dd889db423ac962c",
+        "method_return_value": "49426f3998b0001e1af436da2369f6aa496a14c5d335fd7f1aba62dc2a066aad",
+        "method_typed_default_rhs": "9221ba85c2c3ffccb92e5f46aad9458d914b4676ef802161593bb8474b110d80",
+        "method_value_nil_predicate": "dbd84d598b017e64d4c13183d161d98f7559fad0f33f4f6a697e534b947f67cb",
+        "newline_after_dot": "a3bd951d8792b80cbd6027040a02a43453c2e4e3d7469153c42203d84cf7c3d0",
+        "newline_before_dot": "2990a8de524c0af4831c9765b4872deab42dc2426b2b1745be04abaadcac511b",
+        "tab_after_dot": "5514da19f3c16518e4041377b8185c87b6b9f93a0b1be93ff6561c5d83d1654c"
+      }
+    },
+    "out_of_slice_contexts": {
+      "count": 3,
+      "result": "all tree-free Unsupported",
+      "record": ".cache/oracle/verification/nil-predicate-full-ast/runs/nil-predicate-excluded-status-20261002-12/record.json",
+      "record_sha256": "04d11eedc6dec332ca3204298d38ddf12c583c9b9835c667780c2823ab06266b",
+      "contexts": [
+        "method if with explicit else",
+        "method while condition",
+        "nominal body assignment guarded by typed-ivar-colon Unsupported"
+      ]
+    },
+    "boundary_matrix": {
+      "rows": 34,
+      "candidate_counts": {
+        "accepted_complete": 23,
+        "accepted_unsupported": 6,
+        "rejected_rejected": 4,
+        "rejected_unsupported": 1
+      },
+      "record": ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-boundary-candidate-20261002-04/record.json",
+      "record_sha256": "0a4c093a0b1c431222975d5d1c405860117c285c0d3031ec7e2cfbbafc566951"
+    },
+    "focused_and_consumer_guards": {
+      "focused_spec": {
+        "result": "10 examples, 0 failures, 0 errors",
+        "record": ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-producer-focused-20261002-07/record.json",
+        "record_sha256": "12d1f34f019f0b6601b2d9861c8786fc59d3b8c6320de1a7c043a1a1aad3c50a"
+      },
+      "native_consumer_spec": {
+        "result": "18 examples, 0 failures, 0 errors",
+        "record": ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-native-guard-20261002-03/record.json",
+        "record_sha256": "6236dd9cc55536b286fe13f3485284512f729e4de7e7526ec49d3d772ef496ee",
+        "guard": "direct tree-extracted ScalarLowerer.lower_roots returns UnsupportedSyntax; same-source NativeSliceCompiler produces no executable, output, or staging artifact"
+      },
+      "mutation_gate": {
+        "result": "44 malformed wire variants rejected; 4 positive trees and 2 source-layout positives accepted",
+        "record": ".cache/oracle/verification/nil-predicate-full-ast/runs/nil-predicate-mutation-gate-20261002-13/record.json",
+        "record_sha256": "290a49a46102a2e89b5162df53df8665382c213ce0d79fe1c930450bd1d5c7d5",
+        "qualification": "Wire mutations do not prove source-revision ownership; that is checked by the source-owned tree validator."
+      },
+      "compact_adapter": {
+        "result": "6 of 6 compact ASTs exactly match the retained pin structures, including an ordinary-call control with zero NilPredicate nodes",
+        "record": ".cache/oracle/verification/nil-predicate-full-ast/runs/nil-predicate-compact-candidate-20261002-09/record.json",
+        "record_sha256": "8bd9bb3b4ff4ab08c7b14a31fcd230d636266e3ff6c7075343b379b19b482ed9"
+      }
+    },
+    "schema_contracts": {
+      "source_span_selectors": {
+        "result": "legacy defaults/imported defaults preserved; explicit shared-types-v1 accepted; unknown, mismatched, one-sided, and non-SourceSpan selectors fail closed",
+        "record": ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-schema-contract-20261002-02/record.json",
+        "record_sha256": "fdcce9cdb6068fcb872282638d857e98d0cc3525ac48fed362c9dfaad90a8473"
+      },
+      "shared_def_schema_preservation": {
+        "result": "two established shared-types fixtures accepted with shared-types-v1 and rejected by legacy-v1",
+        "records": [
+          ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-shared-def-wire-top_level_nullable-20261002-01/record.json",
+          ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-shared-def-wire-nominal_nullable-20261002-01/record.json",
+          ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-shared-def-contract-20261002-01/record.json"
+        ],
+        "record_sha256": [
+          "2c108e9ac3d6eb3684a83485a039225a44be233b271c7aa045f1e411654cc933",
+          "c2616488df45c46b06fd231a377c8c584d652c3a39df2e093c4840e53a02a377",
+          "e9c85f777bce6444be6adf09630a742d17ca47389a51a8e2276643555bec911c"
+        ]
+      },
+      "default_vs_explicit_legacy_source_span": {
+        "result": "CLI stdout is byte-identical with both selectors omitted versus both explicitly legacy-v1 on the standard 125-node fixture",
+        "records": [
+          ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-legacy-source-span-20261002-01/record.json",
+          ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-source-span-explicit-legacy-20261002-01/record.json"
+        ],
+        "record_sha256": [
+          "8132d014c76c584822c67244214907f4b408235612428e473583c9adec6b76e2",
+          "5bb0c2dc959c78cca616085664b0edea3619144ebfbd7ed5bc12f88072af69d6"
+        ],
+        "equal_stdout_sha256": "c2863f78052634cf5ef8235f71e3aa1f6a467c1a681bf89aafb3144ee090d7fb"
+      }
+    },
+    "whole_suite_and_limits": {
+      "full_specs": {
+        "result": "292 examples, 0 failures, 0 errors, 0 pending",
+        "record": ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-full-spec-20261002-01/record.json",
+        "record_sha256": "50daa4c9836738f10d0f7697ee048da8c29ce71e969ea2a363009456ba315de8",
+        "binding": "all regular files under spec plus the 48-source closure and exact tools/fixtures"
+      },
+      "format_check": {
+        "result": "exit 0; no files mutated",
+        "record": ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-format-check-20261002-01/record.json",
+        "record_sha256": "d9a0cb860bffb953c9dc4d8d70aad6dcc80b447c990561fbd17d682f464d2035"
+      },
+      "python_checks": {
+        "result": "py_compile exit 0 for all listed Python adapters, harnesses, and bounded helpers",
+        "record": ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-python-checks-20261002-01/record.json",
+        "record_sha256": "46606f5ecc5a7eed9e8157fc1012c2b5c9a6fae5f53cec682d3677b26e6bd18f"
+      },
+      "closure_harness": {
+        "result": "32 tests passed; positive ceiling 48 members, negative 49 members; other limits unchanged",
+        "record": ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-closure-harness-20261002-01/record.json",
+        "record_sha256": "17beff8b234c594914649a110a0a615fd234f0aed7df6f4b2cd0250d1f781125"
+      },
+      "unchanged_limits": {
+        "per_file_bytes": 65536,
+        "aggregate_source_bytes": 524288,
+        "timeout_seconds": 120,
+        "capture_bytes": 1048576,
+        "pin_samples": 32,
+        "parser_nesting": 128,
+        "parser_nodes": 100000,
+        "ast_depth": 256
+      }
+    },
+    "legacy_preservation": {
+      "checks": 11,
+      "passed": 10,
+      "failed": 1,
+      "failure": "The nominal-declarations command exits 1: qualified_function_type expected Unsupported, got Complete.",
+      "failure_record": ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-final-legacy-nominal-20261002-01/record.json",
+      "failure_record_sha256": "097788f60df607121fb2c22e651989c8ff6b29573e2e3f8ceb97a088c9075f5e",
+      "baseline_adjudication": "The exact-HEAD probe records this same fixture row as Complete against all 47 production sources from HEAD 429e76c3a9b45642744a99f872ec282e06042061; the current candidate also records Complete. The stale Unsupported expectation predates this NilPredicate change. Keep the failed immutable comparison visible; do not count it as a pass or alter its fixture expectation in this feature change.",
+      "exact_head_probe": ".cache/oracle/verification/nil-predicate-integration/runs/nil-predicate-head429e-qualified-type-20261002-01/record.json",
+      "exact_head_probe_sha256": "54f87f5a0e253ec2db2ef43deb330036385a717e688cc2d5a6041818f3535752",
+      "exact_head_probe_result": "Stable 61-input run, all 47 predecessor source files byte-equal to Git objects at HEAD 429e76c3a9b45642744a99f872ec282e06042061, exit 0; qualified_function_type is Complete with the same FunctionDef/Path(Foo, Bar) tree.",
+      "passed_records_directory": ".cache/oracle/verification/nil-predicate-integration/runs/",
+      "passed_record_labels": [
+        "nil-predicate-final-legacy-core-20261002-01",
+        "nil-predicate-final-legacy-functions-20261002-01",
+        "nil-predicate-final-legacy-source-unit-20261002-01",
+        "nil-predicate-final-legacy-source-span-20261002-01",
+        "nil-predicate-final-legacy-u64-core-20261002-01",
+        "nil-predicate-final-legacy-u64-grouped-20261002-01",
+        "nil-predicate-final-legacy-u64-int64-boundary-20261002-01",
+        "nil-predicate-final-legacy-u64-max-20261002-01",
+        "nil-predicate-final-legacy-u64-one-20261002-01",
+        "nil-predicate-final-legacy-u64-zero-20261002-01"
+      ]
+    }
+  },
+  "review": {
+    "verdict": "ROBUST within the explicit-receiver NilPredicate syntax, exact eligible fixture projection, boundary/mutation guards, schema controls, direct/native consumer guards, bounded suite, and source-closure classification scopes.",
+    "qualification": "Root authenticated source and run bindings, including the exact-HEAD nominal status probe. The legacy nominal comparison remains a visible failed tooling expectation and is excluded from the 10 passing comparisons; this does not weaken the bounded syntax claim. Whole-closure parity, semantic/runtime behavior, full Crystal compatibility, and bootstrap remain open."
+  },
+  "remaining_frontier": {
+    "required": [
+      "Repair or explicitly reclassify the stale nominal-declarations expected status as a separate tooling follow-up; retain both the failed immutable comparison and exact-HEAD preservation record.",
+      "Close whole-source AST parity and broader Crystal/stdlib compatibility through their own bounded frontiers; do not infer them from this syntax packet."
+    ],
+    "scope_limits": "Pin-valid explicit receiver postfix syntax only; source trivia does not include semicolons or standalone carriage returns. Native lowering and runtime behavior remain unsupported; full closure parity, compatibility, and bootstrap remain open."
+  },
+  "refresh": {
+    "when": "Any reachable production source, spec, fixture, adapter, pin, compiler, runner, resource limit, or claim scope changes.",
+    "how": "Repeat exact bounded parser, pin-AST, schema, consumer, mutation, suite, legacy preservation, and source-closure checks with fresh labels and complete transitive input bindings.",
+    "failure_policy": "Keep status IN_PROGRESS and retain failing records until the discrepancy is independently explained and revalidated.",
+    "reproduction_plan": "docs/NIL_PREDICATE_IMPLEMENTATION_PLAN.md"
+  }
+}

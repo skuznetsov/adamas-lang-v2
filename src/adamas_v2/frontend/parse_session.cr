@@ -93,6 +93,10 @@ module AdamasV2
       @arena.local_variable?(ref)
     end
 
+    def number_literal?(ref : NodeRef) : Bool
+      @arena.number_literal?(ref)
+    end
+
     def receiver_call?(ref : NodeRef) : Bool
       @arena.receiver_call?(ref)
     end

@@ -97,22 +97,32 @@ class SourceSpanProjector:
         "legacy-v1": _DEF_BASE_FIELDS | {"free_vars"},
         "shared-types-v1": _DEF_BASE_FIELDS,
     }
+    _AST_FIELD_SCHEMAS = frozenset({"legacy-v1", "shared-types-v1"})
 
     _AND_OPERAND_KINDS = frozenset({
         "Expressions", "ExpressionsParen", "NumberLiteral", "BoolLiteral", "Var", "Path", "Call", "Assign",
         "OpAssign", "ClassVariable", "If", "While", "StringLiteral", "Require", "InstanceVariable", "ReadInstanceVar",
-        "Unless", "Or", "Return", "And", "NilLiteral",
+        "Unless", "Or", "Return", "And", "NilLiteral", "NilPredicate",
     })
     _BINARY_OPERATOR_NAMES = frozenset({
         "+", "-", "*", "/", "%", "**", "==", "!=", "<", "<=", ">", ">=", "===", "=~", "!~",
         "<<", ">>", "&", "|", "^", "&&", "||",
     })
 
-    def __init__(self, source: bytes, *, def_field_schema: str = "legacy-v1"):
+    def __init__(
+        self,
+        source: bytes,
+        *,
+        def_field_schema: str = "legacy-v1",
+        ast_field_schema: str = "legacy-v1",
+    ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
+        if ast_field_schema not in self._AST_FIELD_SCHEMAS:
+            raise ProjectionError(f"unknown AST field schema: {ast_field_schema}")
         self.source = source
         self.def_field_schema = def_field_schema
+        self.ast_field_schema = ast_field_schema
         self.positions = PositionMap(source)
         self.next_id = 0
         self.derived: list[dict[str, Any]] = []
@@ -141,6 +151,44 @@ class SourceSpanProjector:
                         )
                     if schema == "legacy-v1" and fields["free_vars"] is not None:
                         raise ProjectionError("legacy-v1 Crystal::Def free_vars must be null")
+                pending.extend(value.values())
+            elif isinstance(value, list):
+                pending.extend(value)
+
+    @classmethod
+    def validate_pin_ast_field_schema(cls, ast: Any, schema: str) -> None:
+        """Validate the selected explicit If/Unless field contract in a pin AST."""
+        if schema not in cls._AST_FIELD_SCHEMAS:
+            raise ProjectionError(f"unknown AST field schema: {schema}")
+        pending = [ast]
+        while pending:
+            value = pending.pop()
+            if isinstance(value, dict):
+                kind = value.get("kind")
+                if kind in {"Crystal::If", "Crystal::Unless"}:
+                    fields = value.get("fields")
+                    if not isinstance(fields, dict):
+                        raise ProjectionError(f"{kind} has no field object")
+                    if schema == "legacy-v1":
+                        expected = {"has_else_location"}
+                        if kind == "Crystal::If":
+                            expected.add("ternary")
+                        if set(fields) != expected or fields.get("has_else_location") is not False:
+                            raise ProjectionError(
+                                f"{kind} fields do not match the legacy-v1 no-else contract"
+                            )
+                        if kind == "Crystal::If" and type(fields.get("ternary")) is not bool:
+                            raise ProjectionError("legacy-v1 Crystal::If ternary field must be boolean")
+                    else:
+                        expected = {"else_location"}
+                        if kind == "Crystal::If":
+                            expected.add("ternary")
+                        if set(fields) != expected or fields.get("else_location") is not None:
+                            raise ProjectionError(
+                                f"{kind} fields do not match the shared-types-v1 no-else contract"
+                            )
+                        if kind == "Crystal::If" and type(fields.get("ternary")) is not bool:
+                            raise ProjectionError("shared-types-v1 Crystal::If ternary field must be boolean")
                 pending.extend(value.values())
             elif isinstance(value, list):
                 pending.extend(value)
@@ -212,6 +260,75 @@ class SourceSpanProjector:
             else:
                 return False
         return cursor == right_start
+
+    def _skip_nil_predicate_trivia(self, start: int, end: int) -> int | None:
+        """Skip the measured trivia accepted around a receiver nil? suffix."""
+        if not 0 <= start <= end <= len(self.source):
+            return None
+        cursor = start
+        while cursor < end:
+            byte = self.source[cursor]
+            if byte in (0x20, 0x09, 0x0A):
+                cursor += 1
+            elif byte == 0x0D:
+                if cursor + 1 >= end or self.source[cursor + 1] != 0x0A:
+                    return None
+                cursor += 2
+            elif byte == 0x23:
+                newline = self.source.find(b"\n", cursor + 1, end)
+                if newline < 0:
+                    return None
+                cursor = newline + 1
+            else:
+                return cursor
+        return cursor
+
+    def _valid_nil_predicate_layout(
+        self, receiver_span: tuple[int, int], predicate_span: tuple[int, int]
+    ) -> bool:
+        receiver_start, receiver_end = receiver_span
+        predicate_start, predicate_end = predicate_span
+        if (receiver_start >= receiver_end or predicate_start != receiver_start or
+                not receiver_end < predicate_end <= len(self.source)):
+            return False
+
+        dot = self._skip_nil_predicate_trivia(receiver_end, predicate_end)
+        if dot is None or dot >= predicate_end or self.source[dot] != 0x2E:
+            return False
+        keyword = self._skip_nil_predicate_trivia(dot + 1, predicate_end)
+        if keyword is None or self.source[keyword : keyword + 4] != b"nil?":
+            return False
+        suffix_end = keyword + 4
+
+        if suffix_end < predicate_end and self.source[suffix_end] == 0x28:
+            closing = self._skip_nil_predicate_trivia(suffix_end + 1, predicate_end)
+            if closing is None or closing >= predicate_end or self.source[closing] != 0x29:
+                return False
+            suffix_end = closing + 1
+        elif suffix_end < len(self.source) and self.source[suffix_end] in (0x20, 0x09):
+            # The optional empty call is pinned only when its opening paren is
+            # adjacent to '?'. Do not accept a clipped predicate before ` ()`.
+            cursor = suffix_end
+            while cursor < len(self.source) and self.source[cursor] in (0x20, 0x09):
+                cursor += 1
+            if cursor < len(self.source) and self.source[cursor] == 0x28:
+                return False
+
+        if suffix_end != predicate_end:
+            return False
+
+        # A keyword boundary is part of this exact production. In particular,
+        # `nil?x` and a second `?` cannot be normalized as a complete predicate.
+        if suffix_end < len(self.source):
+            following = self.source[suffix_end]
+            if (following == 0x28 or
+                    following in b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_?!" or
+                    following >= 0x80):
+                # An adjacent opening paren belongs to this suffix only when
+                # its complete empty pair was consumed above. Do not normalize
+                # a clipped `nil?` span for a source that contains `nil?()`.
+                return False
+        return True
 
     def _operator_name_span(
         self,
@@ -353,6 +470,13 @@ class SourceSpanProjector:
             "children": [],
         }
         return Projected(node, wrapped.start_byte, wrapped.end_byte)
+
+    def _synthetic_unlocated_global_nil_path(self) -> Projected:
+        """Build the pin's source-free global Nil constant for Crystal::IsA."""
+        return self._make(
+            "Crystal::Path", None,
+            {"names": ["Nil"], "global": True, "visibility": "Public"},
+        )
 
     def _nop(self) -> Projected:
         return self._make("Crystal::Nop", None)
@@ -1105,6 +1229,23 @@ class SourceSpanProjector:
                 name_span=name_span,
                 children=edges,
             )
+        if kind == "NilPredicate":
+            expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
+            if (context not in {"expression", "method-statement"} or set(raw) != expected_fields or
+                    raw.get("path_is_absolute") is not False or raw.get("is_struct") is not False or
+                    raw.get("is_abstract") is not False or len(children) != 1 or
+                    self._child_kind(children[0]) not in self._AND_OPERAND_KINDS):
+                raise ProjectionError("NilPredicate requires one admitted expression receiver and no unrelated metadata")
+            receiver_span = self._span(children[0])
+            if not self._valid_nil_predicate_layout(receiver_span, span):
+                raise ProjectionError("NilPredicate must own its exact receiver, dot/trivia, nil? token, and optional adjacent empty parentheses")
+            return self._make(
+                "Crystal::IsA", span, {"nil_check": True},
+                children=[
+                    ("obj", lambda: self.emit(children[0], context="expression")),
+                    ("const", self._synthetic_unlocated_global_nil_path),
+                ],
+            )
         if kind == "Var":
             name = raw.get("name")
             if children or not isinstance(name, str):
@@ -1200,9 +1341,14 @@ class SourceSpanProjector:
             if self._child_kind(children[2]) != "Nop":
                 raise ProjectionError(f"{kind} explicit else branch is outside this nominal-method projection")
             self._claim_ref(children[2])
-            fields = {"has_else_location": False}
-            if kind == "If":
-                fields = {"ternary": False, "has_else_location": False}
+            if self.ast_field_schema == "legacy-v1":
+                fields = {"has_else_location": False}
+                if kind == "If":
+                    fields = {"ternary": False, "has_else_location": False}
+            else:
+                fields = {"else_location": None}
+                if kind == "If":
+                    fields = {"ternary": False, "else_location": None}
             return self._make(
                 "Crystal::" + kind, span, fields,
                 children=[
@@ -1363,7 +1509,11 @@ def first_difference(left: Any, right: Any, path: str = "$") -> str | None:
 
 
 def compare_files(
-    candidate_path: Path, fixture_path: Path, *, def_field_schema: str = "legacy-v1"
+    candidate_path: Path,
+    fixture_path: Path,
+    *,
+    def_field_schema: str = "legacy-v1",
+    ast_field_schema: str = "legacy-v1",
 ) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
@@ -1375,6 +1525,7 @@ def compare_files(
     if fixture["pin"].get("commit") != "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef" or fixture["pin"].get("parse_mode") != "Normal":
         raise ProjectionError("fixture pin lineage does not match the admitted S0 oracle")
     SourceSpanProjector.validate_pin_def_field_schema(fixture["pin"].get("ast"), def_field_schema)
+    SourceSpanProjector.validate_pin_ast_field_schema(fixture["pin"].get("ast"), ast_field_schema)
     if candidate.get("schema") != 1 or candidate.get("candidate") != "AdamasV2":
         raise ProjectionError("candidate wire document has an unsupported schema")
     rows = candidate.get("cases")
@@ -1385,7 +1536,11 @@ def compare_files(
         raise ProjectionError("the projection applies only to a real Complete candidate tree")
     if row["tree"].get("source_sha256") != fixture["source_sha256"]:
         raise ProjectionError("candidate tree source identity differs from the frozen fixture")
-    projector = SourceSpanProjector(source, def_field_schema=def_field_schema)
+    projector = SourceSpanProjector(
+        source,
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+    )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
     if type(expected_candidate_nodes) is not int or result["candidate_refs_seen"] != expected_candidate_nodes:
@@ -1419,9 +1574,19 @@ def main() -> int:
         choices=tuple(SourceSpanProjector._DEF_FIELD_SCHEMAS),
         default="legacy-v1",
     )
+    parser.add_argument(
+        "--ast-field-schema",
+        choices=tuple(SourceSpanProjector._AST_FIELD_SCHEMAS),
+        default="legacy-v1",
+    )
     args = parser.parse_args()
     try:
-        result = compare_files(args.candidate, args.fixture, def_field_schema=args.def_field_schema)
+        result = compare_files(
+            args.candidate,
+            args.fixture,
+            def_field_schema=args.def_field_schema,
+            ast_field_schema=args.ast_field_schema,
+        )
     except (ProjectionError, KeyError, TypeError) as error:
         print(f"source-span projection failed: {error}")
         return 1

@@ -157,6 +157,11 @@ module AdamasV2
       @nodes[ref.index.to_i32].kind.var?
     end
 
+    def number_literal?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @nodes[ref.index.to_i32].kind.number_literal?
+    end
+
     def receiver_call?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       node = @nodes[ref.index.to_i32]

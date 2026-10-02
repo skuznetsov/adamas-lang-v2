@@ -49,6 +49,7 @@ module AdamasV2
     NilableType
     NilLiteral
     ParameterDefault
+    NilPredicate
   end
 
   enum CallForm
