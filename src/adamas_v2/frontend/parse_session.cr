@@ -9,12 +9,14 @@ module AdamasV2
     @arena : SyntaxArenaBuilder
     @bindings : Hash(String, ParseBindingState)
     @nesting : Int32
+    @call_block_depth : Int32
 
     def initialize(@revision : SourceRevision, @budget : ParseBudget)
       @cursor = TokenCursor.new(@revision)
       @arena = SyntaxArenaBuilder.new(@revision, @budget)
       @bindings = {} of String => ParseBindingState
       @nesting = 0
+      @call_block_depth = 0
     end
 
     def current_item : ParseEvent?
@@ -83,6 +85,18 @@ module AdamasV2
 
     def local_variable?(ref : NodeRef) : Bool
       @arena.local_variable?(ref)
+    end
+
+    def receiver_call?(ref : NodeRef) : Bool
+      @arena.receiver_call?(ref)
+    end
+
+    def call_with_block?(ref : NodeRef) : Bool
+      @arena.call_with_block?(ref)
+    end
+
+    def in_call_block_scope? : Bool
+      @call_block_depth > 0
     end
 
     def parenthesized_expression?(ref : NodeRef) : Bool
@@ -175,6 +189,18 @@ module AdamasV2
         yield
       ensure
         @bindings = outer_bindings
+      end
+    end
+
+    def with_call_block_binding_scope(&block : -> T) : T forall T
+      outer_bindings = @bindings
+      @bindings = @bindings.dup
+      @call_block_depth += 1
+      begin
+        yield
+      ensure
+        @bindings = outer_bindings
+        @call_block_depth -= 1
       end
     end
 

@@ -157,6 +157,17 @@ module AdamasV2
       @nodes[ref.index.to_i32].kind.var?
     end
 
+    def receiver_call?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      node = @nodes[ref.index.to_i32]
+      node.kind.call? && node.call_form.try(&.receiver?) == true
+    end
+
+    def call_with_block?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @nodes[ref.index.to_i32].kind.call_with_block?
+    end
+
     def parenthesized_expression?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       @nodes[ref.index.to_i32].kind.expressions_paren?

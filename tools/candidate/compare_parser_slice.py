@@ -39,6 +39,12 @@ NOMINAL_EXPECTATIONS = {
         "class_variable_compound_assignment",
         "class_variable_minus_compound_assignment",
         "class_variable_star_compound_assignment",
+        "method_receiver_block_assignment_rhs",
+        "method_block_empty_body",
+        "method_block_same_line_body",
+        "method_block_nested_scope_matrix",
+        "method_block_chained_receiver_body",
+        "method_block_parenthesized_body",
     },
     "unsupported": {
         "public_enum",
@@ -50,6 +56,9 @@ NOMINAL_EXPECTATIONS = {
         "qualified_expression",
         "class_variable_type_declaration",
         "enum_member_assigned_value",
+        "method_block_postfix_continuation",
+        "method_block_operator_continuation",
+        "method_block_class_variable_compound_assignment",
     },
     "rejected": {
         "missing_class_name",
@@ -77,21 +86,21 @@ def emit_type_name(json : JSON::Builder, node : Crystal::ASTNode) : Nil
   end
 end
 
-def emit_function_body(json : JSON::Builder, node : Crystal::ASTNode, profile : String) : Nil
+def emit_function_body(json : JSON::Builder, node : Crystal::ASTNode, profile : String, source : String) : Nil
   case node
   when Crystal::Nop
-    emit_node(json, node, profile)
+    emit_node(json, node, profile, source)
   when Crystal::Expressions
     case node.expressions.size
     when 0
       json.object { json.field "kind", "Nop" }
     when 1
-      emit_node(json, node.expressions.first, profile)
+      emit_node(json, node.expressions.first, profile, source)
     else
-      emit_node(json, node, profile)
+      emit_node(json, node, profile, source)
     end
   else
-    emit_node(json, node, profile)
+    emit_node(json, node, profile, source)
   end
 end
 
@@ -130,7 +139,7 @@ def emit_nominal_type_parameters(json : JSON::Builder, names : Array(String)?, s
   end
 end
 
-def emit_nominal_body(json : JSON::Builder, node : Crystal::ASTNode, profile : String) : Nil
+def emit_nominal_body(json : JSON::Builder, node : Crystal::ASTNode, profile : String, source : String) : Nil
   json.object do
     json.field "kind", "NominalBody"
     json.field "declarations" do
@@ -148,7 +157,7 @@ def emit_nominal_body(json : JSON::Builder, node : Crystal::ASTNode, profile : S
                     (child.is_a?(Crystal::Def) || child.is_a?(Crystal::TypeDeclaration) || child.is_a?(Crystal::OpAssign)))
               raise "pinned nominal body contains syntax outside the nominal adapter: #{child.class}"
             end
-            emit_node(json, child, profile)
+            emit_node(json, child, profile, source)
           end
         else
           unless node.is_a?(Crystal::ModuleDef) || node.is_a?(Crystal::ClassDef) ||
@@ -157,7 +166,7 @@ def emit_nominal_body(json : JSON::Builder, node : Crystal::ASTNode, profile : S
                   (node.is_a?(Crystal::Def) || node.is_a?(Crystal::TypeDeclaration) || node.is_a?(Crystal::OpAssign)))
             raise "pinned nominal body contains syntax outside the nominal adapter: #{node.class}"
           end
-          emit_node(json, node, profile)
+          emit_node(json, node, profile, source)
         end
       end
     end
@@ -184,12 +193,253 @@ def emit_enum_body(json : JSON::Builder, members : Array(Crystal::ASTNode)) : Ni
   end
 end
 
-def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = "core") : Nil
+def emit_source_range(json : JSON::Builder, start_byte : Int32, end_byte : Int32) : Nil
+  json.array do
+    json.number(start_byte)
+    json.number(end_byte)
+  end
+end
+
+def source_has_bytes?(source : String, start_byte : Int32, expected : String) : Bool
+  bytes = source.to_slice
+  expected_bytes = expected.to_slice
+  return false if start_byte < 0 || start_byte + expected_bytes.size > bytes.size
+  expected_bytes.each_with_index do |byte, index|
+    return false unless bytes[start_byte + index] == byte
+  end
+  true
+end
+
+def required_location_byte_offset(source : String, location : Crystal::Location?) : Int32
+  location = location || raise "pinned block projection omitted a source location"
+  diagnostic_byte_offset(source, location.line_number, location.column_number)
+end
+
+def required_end_byte_offset(source : String, location : Crystal::Location?) : Int32
+  last_byte = required_location_byte_offset(source, location)
+  bytes = source.to_slice
+  raise "pinned AST end location is outside fixture source" if last_byte >= bytes.size
+  first = bytes[last_byte]
+  width = if first < 0x80_u8
+            1
+          elsif (first & 0xe0_u8) == 0xc0_u8
+            2
+          elsif (first & 0xf0_u8) == 0xe0_u8
+            3
+          elsif (first & 0xf8_u8) == 0xf0_u8
+            4
+          else
+            raise "pinned AST end location is not at a UTF-8 leading byte"
+          end
+  raise "pinned AST end location splits a UTF-8 scalar" if last_byte + width > bytes.size
+  (1...width).each do |index|
+    raise "pinned AST end location splits a UTF-8 scalar" unless (bytes[last_byte + index] & 0xc0_u8) == 0x80_u8
+  end
+  last_byte + width
+end
+
+def source_syntax_trivia_only?(source : String, start_byte : Int32, end_byte : Int32) : Bool
+  return false if start_byte > end_byte
+  bytes = source.to_slice
+  return false if start_byte < 0 || end_byte > bytes.size
+  cursor = start_byte
+  while cursor < end_byte
+    case bytes[cursor]
+    when 0x20_u8, 0x09_u8, 0x0a_u8
+      cursor += 1
+    when 0x0d_u8
+      return false if cursor + 1 >= end_byte || bytes[cursor + 1] != 0x0a_u8
+      cursor += 2
+    when 0x23_u8
+      cursor += 1
+      while cursor < end_byte && bytes[cursor] != 0x0a_u8
+        cursor += 1
+      end
+    else
+      return false
+    end
+  end
+  true
+end
+
+def supported_operator_call?(node : Crystal::Call, source : String) : Bool
+  name = node.name
+  return false unless name.in?("+", "-", "*", "&", "<", "<=", ">", ">=", "==", "!=")
+  operator_location = node.name_location
+  return false unless operator_location
+  operator_start = required_location_byte_offset(source, operator_location)
+  operator_end = operator_start + name.bytesize
+  return false unless source_has_bytes?(source, operator_start, name)
+  receiver = node.obj
+  return false unless receiver
+  receiver_start = required_location_byte_offset(source, receiver.location)
+
+  if node.args.empty?
+    return false unless name.in?("+", "-")
+    call_start = required_location_byte_offset(source, node.location)
+    return call_start == operator_start && operator_end <= receiver_start &&
+           source_syntax_trivia_only?(source, operator_end, receiver_start)
+  end
+
+  return false unless node.args.size == 1 && !node.has_parentheses?
+  argument_start = required_location_byte_offset(source, node.args.first.location)
+  receiver_end = required_end_byte_offset(source, receiver.end_location)
+  receiver_end <= operator_start && operator_end <= argument_start &&
+    source_syntax_trivia_only?(source, receiver_end, operator_start) &&
+    source_syntax_trivia_only?(source, operator_end, argument_start)
+end
+
+def call_form_name(node : Crystal::Call, source : String, block_receiver : Bool = false) : String
+  return "Receiver" if block_receiver
+  if node.name.in?("+", "-", "*", "&", "<", "<=", ">", ">=", "==", "!=")
+    raise "oracle operator Call is outside the candidate's supported source forms" unless supported_operator_call?(node, source)
+    return "Operator"
+  end
+  if node.obj
+    if node.has_parentheses?
+      "ReceiverParenthesized"
+    else
+      raise "oracle receiver Call has unsupported unparenthesized arguments" unless node.args.empty?
+      "Receiver"
+    end
+  elsif node.has_parentheses?
+    "ParenthesizedDirect"
+  else
+    "Implicit"
+  end
+end
+
+def block_end_source_range(source : String, block : Crystal::Block) : Tuple(Int32, Int32)
+  last_byte = required_location_byte_offset(source, block.end_location)
+  start_byte = last_byte - 2
+  unless source_has_bytes?(source, start_byte, "end")
+    raise "pinned Crystal::Block end location does not identify its exact end keyword"
+  end
+  {start_byte, last_byte + 1}
+end
+
+def emit_block_body_children(json : JSON::Builder, block : Crystal::Block, profile : String, source : String) : Nil
+  raise "pinned Crystal::Block parameters are outside the parser adapter" unless block.args.empty? && block.splat_index.nil? && block.unpacks.nil?
+  body = block.body
+  children = case body
+             when Crystal::Nop
+               [] of Crystal::ASTNode
+             when Crystal::Expressions
+               if body.keyword.paren?
+                 unless body.expressions.size == 1
+                   raise "pinned Crystal::Block parenthesized Expressions body must contain one expression"
+                 end
+                 [body] of Crystal::ASTNode
+               elsif body.keyword.none? && body.expressions.size >= 2
+                 body.expressions
+               else
+                 raise "pinned Crystal::Block Expressions body has an unsupported keyword or cardinality"
+               end
+             else
+               [body] of Crystal::ASTNode
+             end
+  json.array { children.each { |child| emit_node(json, child, profile, source) } }
+end
+
+def emit_call_shape(json : JSON::Builder, node : Crystal::Call, profile : String, source : String, span : Tuple(Int32, Int32)? = nil, block_receiver : Bool = false) : Nil
+  function_profile = profile == "functions"
+  source_unit_profile = profile == "source-unit"
+  nominal_profile = profile == "nominal-declarations"
+  call_form_profile = function_profile || source_unit_profile || nominal_profile
+  valid_block_state = block_receiver ? !node.block.nil? : node.block.nil?
+  unless valid_block_state && node.block_arg.nil? && node.named_args.nil? &&
+         !node.global? && !node.expansion? && !node.args_in_brackets? &&
+         node.doc.nil? && node.visibility == Crystal::Visibility::Public &&
+         (call_form_profile || !node.has_parentheses?)
+    raise "oracle Call has syntax not represented by the parser adapter"
+  end
+  json.object do
+    json.field "kind", "Call"
+    json.field "name", node.name
+    if call_form_profile
+      json.field "form", call_form_name(node, source, block_receiver)
+    end
+    json.field "receiver" do
+      if receiver = node.obj
+        emit_node(json, receiver, profile, source)
+      else
+        json.null
+      end
+    end
+    json.field "args" do
+      json.array { node.args.each { |argument| emit_node(json, argument, profile, source) } }
+    end
+    if source_span = span
+      json.field "span" do
+        emit_source_range(json, source_span[0], source_span[1])
+      end
+    end
+  end
+end
+
+def emit_call_with_block(json : JSON::Builder, node : Crystal::Call, profile : String, source : String) : Nil
+  raise "pinned Call.block is outside the nominal-declarations profile" unless profile == "nominal-declarations"
+  block = node.block || raise "pinned CallWithBlock projection lost its Crystal::Call.block"
+  receiver = node.obj || raise "pinned block call must have a receiver"
+  unless node.args.empty? && node.block_arg.nil? && node.named_args.nil? &&
+         !node.global? && !node.expansion? && !node.args_in_brackets? &&
+         node.doc.nil? && node.visibility == Crystal::Visibility::Public &&
+         !node.has_parentheses? && node.name_location
+    raise "pinned block call has syntax outside the receiver/no-argument adapter"
+  end
+
+  receiver_start = required_location_byte_offset(source, receiver.location)
+  name_start = required_location_byte_offset(source, node.name_location)
+  call_end = name_start + node.name.bytesize
+  block_start = required_location_byte_offset(source, block.location)
+  end_start, end_end = block_end_source_range(source, block)
+  unless call_end <= block_start && block_start < end_start &&
+         source_has_bytes?(source, name_start, node.name) &&
+         source_has_bytes?(source, block_start, "do")
+    raise "pinned receiver call, do, and end spans do not match source bytes"
+  end
+  call_span = {receiver_start, call_end}
+  block_span = {block_start, end_end}
+  wrapper_span = {receiver_start, end_end}
+  json.object do
+    json.field "kind", "CallWithBlock"
+    json.field "span" do
+      emit_source_range(json, wrapper_span[0], wrapper_span[1])
+    end
+    json.field "children" do
+      json.array do
+        emit_call_shape(json, node, profile, source, call_span, block_receiver: true)
+        json.object do
+          json.field "kind", "Block"
+          json.field "span" do
+            emit_source_range(json, block_span[0], block_span[1])
+          end
+          json.field "end_span" do
+            emit_source_range(json, end_start, end_end)
+          end
+          json.field "children" do
+            emit_block_body_children(json, block, profile, source)
+          end
+        end
+      end
+    end
+  end
+end
+
+def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = "core", source : String = "") : Nil
   function_profile = profile == "functions"
   source_unit_profile = profile == "source-unit"
   nominal_profile = profile == "nominal-declarations"
   string_require_profile = source_unit_profile || nominal_profile
   call_form_profile = function_profile || source_unit_profile || nominal_profile
+  if call = node.as?(Crystal::Call)
+    if call.block
+      emit_call_with_block(json, call, profile, source)
+    else
+      emit_call_shape(json, call, profile, source)
+    end
+    return
+  end
   json.object do
     case node
     when Crystal::Nop
@@ -201,7 +451,7 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       json.field "kind", "Expressions"
       json.field "paren", node.keyword.paren?
       json.field "children" do
-        json.array { node.expressions.each { |child| emit_node(json, child, profile) } }
+        json.array { node.expressions.each { |child| emit_node(json, child, profile, source) } }
       end
     when Crystal::Def
       unless (function_profile || nominal_profile) && node.receiver.nil? && node.block_arg.nil? && node.double_splat.nil? &&
@@ -227,7 +477,7 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
         end
       end
       json.field "body" do
-        emit_function_body(json, node.body, profile)
+        emit_function_body(json, node.body, profile, source)
       end
       json.field "return_type" do
         if return_type = node.return_type
@@ -260,7 +510,7 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       end
       json.field "kind", "TypeDeclaration"
       json.field "var" do
-        emit_node(json, node.var, profile)
+        emit_node(json, node.var, profile, source)
       end
       json.field "declared_type" do
         emit_type_name(json, node.declared_type)
@@ -296,7 +546,7 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       json.field "is_struct", node.struct?
       json.field "is_abstract", node.abstract?
       json.field "body" do
-        emit_nominal_body(json, node.body, profile)
+        emit_nominal_body(json, node.body, profile, source)
       end
     when Crystal::ModuleDef
       raise "oracle ModuleDef is outside the nominal adapter" unless nominal_profile
@@ -308,7 +558,7 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
         emit_nominal_type_parameters(json, node.type_vars, node.splat_index)
       end
       json.field "body" do
-        emit_nominal_body(json, node.body, profile)
+        emit_nominal_body(json, node.body, profile, source)
       end
     when Crystal::EnumDef
       raise "oracle EnumDef is outside the nominal adapter" unless nominal_profile
@@ -341,7 +591,7 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       json.field "kind", "VisibilityModifier"
       json.field "visibility", visibility
       json.field "declaration" do
-        emit_node(json, node.exp, profile)
+        emit_node(json, node.exp, profile, source)
       end
     when Crystal::BoolLiteral
       json.field "kind", "BoolLiteral"
@@ -349,41 +599,13 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
     when Crystal::Var
       json.field "kind", "Var"
       json.field "name", node.name
-    when Crystal::Call
-      unless node.block.nil? && node.block_arg.nil? && node.named_args.nil? &&
-             !node.global? && !node.expansion? && !node.args_in_brackets? &&
-             node.doc.nil? && node.visibility == Crystal::Visibility::Public &&
-             (call_form_profile || !node.has_parentheses?)
-        raise "oracle Call has syntax not represented by the parser adapter"
-      end
-      json.field "kind", "Call"
-      json.field "name", node.name
-      if call_form_profile
-        json.field "form", if node.obj
-          "Operator"
-        elsif node.has_parentheses?
-          "ParenthesizedDirect"
-        else
-          "Implicit"
-        end
-      end
-      json.field "receiver" do
-        if receiver = node.obj
-          emit_node(json, receiver, profile)
-        else
-          json.null
-        end
-      end
-      json.field "args" do
-        json.array { node.args.each { |argument| emit_node(json, argument, profile) } }
-      end
     when Crystal::Assign
       json.field "kind", "Assign"
       json.field "target" do
-        emit_node(json, node.target, profile)
+        emit_node(json, node.target, profile, source)
       end
       json.field "value" do
-        emit_node(json, node.value, profile)
+        emit_node(json, node.value, profile, source)
       end
     when Crystal::OpAssign
       raise "oracle OpAssign is outside the nominal profile" unless nominal_profile
@@ -393,10 +615,10 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       json.field "kind", "OpAssign"
       json.field "op", node.op
       json.field "target" do
-        emit_node(json, node.target, profile)
+        emit_node(json, node.target, profile, source)
       end
       json.field "value" do
-        emit_node(json, node.value, profile)
+        emit_node(json, node.value, profile, source)
       end
     when Crystal::If
       unless !node.ternary?
@@ -404,21 +626,21 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       end
       json.field "kind", "If"
       json.field "condition" do
-        emit_node(json, node.cond, profile)
+        emit_node(json, node.cond, profile, source)
       end
       json.field "then" do
-        emit_node(json, node.then, profile)
+        emit_node(json, node.then, profile, source)
       end
       json.field "else" do
-        emit_node(json, node.else, profile)
+        emit_node(json, node.else, profile, source)
       end
     when Crystal::While
       json.field "kind", "While"
       json.field "condition" do
-        emit_node(json, node.cond, profile)
+        emit_node(json, node.cond, profile, source)
       end
       json.field "body" do
-        emit_node(json, node.body, profile)
+        emit_node(json, node.body, profile, source)
       end
     else
       raise "oracle adapter encountered an unhandled AST node: #{node.class}"
@@ -476,7 +698,7 @@ output = JSON.build do |json|
               json.field "status", "Complete"
               json.field "ast" do
                 if expectation == "oracle"
-                  emit_node(json, node, profile)
+                  emit_node(json, node, profile, source)
                 else
                   json.null
                 end
@@ -678,7 +900,7 @@ def main() -> int:
             for expectation in NOMINAL_EXPECTATIONS
         }
         if actual_by_expectation != NOMINAL_EXPECTATIONS:
-            raise RuntimeError("nominal parser fixture IDs and oracle/unsupported/rejected partition must match the admitted 34-row corpus")
+            raise RuntimeError("nominal parser fixture IDs and labeled partition must match the admitted 43-row corpus: 23 oracle, 12 unsupported, 8 rejected")
     expected_status = {
         "oracle": "Complete",
         "rejected": "Rejected",

@@ -18,16 +18,30 @@ module AdamasV2
       parse_or(context)
     end
 
-    def parse_statement(context : StatementContext) : NodeRef
+    def parse_statement(
+      context : StatementContext,
+      statements : StatementContinuation,
+      allow_specialized_assignments : Bool = true,
+    ) : NodeRef
       if target = @session.current_token
-        if target.kind.class_variable? && (operator = class_variable_compound_assignment_ahead?)
+        if allow_specialized_assignments && target.kind.class_variable? && (operator = class_variable_compound_assignment_ahead?)
           return parse_class_variable_op_assignment(target, operator, context)
         end
-        if target.kind.instance_variable? && assignment_ahead?
+        if allow_specialized_assignments && target.kind.instance_variable? && assignment_ahead?
           return parse_instance_variable_assignment(target, context)
         end
       end
-      parse(context)
+      expression = parse(context)
+      return expression unless context.method_body?
+
+      @session.skip_horizontal_and_comments
+      opening = @session.current_token
+      return expression unless opening && opening.kind.keyword? && opening.value == "do"
+      unless @session.receiver_call?(expression)
+        @session.unsupported(opening.span, "do block requires a receiver call expression")
+      end
+
+      parse_call_block(expression, opening, statements)
     end
 
     # Shared by method/member grammar for syntax-only constant paths.
@@ -483,6 +497,9 @@ module AdamasV2
     end
 
     private def parse_class_variable_op_assignment(target : ParseToken, operator : ParseToken, context : StatementContext) : NodeRef
+      if @session.in_call_block_scope?
+        @session.unsupported(operator.span, "ClassVariable OpAssign is outside an admitted call-block statement")
+      end
       unless context.method_body?
         @session.unsupported(operator.span, "ClassVariable OpAssign is outside an admitted method statement")
       end
@@ -518,6 +535,41 @@ module AdamasV2
         children: [target_ref, value],
         name_span: operator.span
       )
+    end
+
+    private def parse_call_block(call_ref : NodeRef, opening : ParseToken, statements : StatementContinuation) : NodeRef
+      @session.consume_item
+      @session.with_nesting(opening.span, "call block") do
+        body_parser = StatementBodyParser.new(@session)
+        body_parser.consume_opening_separators
+        body_refs = @session.with_call_block_binding_scope do
+          body_parser.parse_until_end(statements, "call block")
+        end
+        ending = consume_call_block_end!
+        block = @session.append(
+          SyntaxNodeKind::Block,
+          @session.source_span(opening.span.start_byte, ending.span.end_byte),
+          children: body_refs,
+          end_span: ending.span
+        )
+        call_span = @session.span_for(call_ref)
+        @session.append(
+          SyntaxNodeKind::CallWithBlock,
+          @session.source_span(call_span.start_byte, ending.span.end_byte),
+          children: [call_ref, block]
+        )
+      end
+    end
+
+    private def consume_call_block_end! : ParseToken
+      token = @session.current_token
+      if token && token.kind.keyword? && token.value == "end"
+        @session.consume_item.as(ParseToken)
+      elsif token
+        @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected 'end' to close call block")
+      else
+        @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close call block")
+      end
     end
 
     private def missing_compound_operand_after_newlines? : Bool

@@ -10,6 +10,63 @@ private def parser_span_text(span : AdamasV2::SourceSpan, revision : AdamasV2::S
   String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+private def reject_forged_call_block_keyword(
+  source : String,
+  do_start : Int64,
+  end_start : Int64,
+  end_finish : Int64,
+) : Nil
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-block-keyword", "mem://parser-slice/forged-block-keyword", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "forged-block-keyword-tree")
+  span = ->(start_byte : Int64, finish_byte : Int64) { AdamasV2::SourceSpan.new(revision, start_byte, finish_byte) }
+  receiver_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+  call_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+  block_ref = AdamasV2::NodeRef.new(arena, 2_i64)
+  wrapper_ref = AdamasV2::NodeRef.new(arena, 3_i64)
+  receiver = AdamasV2::SyntaxNode.new(
+    receiver_ref,
+    AdamasV2::SyntaxNodeKind::Var,
+    span.call(0_i64, 1_i64),
+    "x",
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  call = AdamasV2::SyntaxNode.new(
+    call_ref,
+    AdamasV2::SyntaxNodeKind::Call,
+    span.call(0_i64, 5_i64),
+    "foo",
+    nil,
+    [receiver_ref],
+    AdamasV2::CallForm::Receiver,
+    span.call(2_i64, 5_i64)
+  )
+  block = AdamasV2::SyntaxNode.new(
+    block_ref,
+    AdamasV2::SyntaxNodeKind::Block,
+    span.call(do_start, end_finish),
+    nil,
+    nil,
+    [] of AdamasV2::NodeRef,
+    end_span: span.call(end_start, end_finish)
+  )
+  wrapper = AdamasV2::SyntaxNode.new(
+    wrapper_ref,
+    AdamasV2::SyntaxNodeKind::CallWithBlock,
+    span.call(0_i64, end_finish),
+    nil,
+    nil,
+    [call_ref, block_ref]
+  )
+
+  expect_raises(ArgumentError) do
+    AdamasV2::SyntaxTree.new(revision, arena, wrapper_ref, [receiver, call, block, wrapper])
+  end
+end
+
 private def reject_forged_number_literal(
   source : String,
   node_value : String,
@@ -1755,5 +1812,202 @@ describe AdamasV2::Parser do
       AdamasV2::SyntaxTree.new(revision, arena, and_ref, [left, right, root])
     end
     error.message.should eq("And requires two nonempty expression operands in source order and an exact && operator with valid trivia")
+  end
+
+  it "attaches a do block to a receiver call in a method assignment RHS" do
+    source = "class A\n  def f\n    result = @@mutex.synchronize do\n      1\n    end\n  end\nend\n"
+    result = parser_slice_result(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    class_def = tree.resolve(tree.root)
+    class_def.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    class_def.children.size.should eq(2)
+    nominal_body = tree.resolve(class_def.children.last)
+    nominal_body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+    nominal_body.children.size.should eq(1)
+    method = tree.resolve(nominal_body.children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method.children.size.should eq(2)
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    method_body.children.size.should eq(1)
+    assignment = tree.resolve(method_body.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    assignment.children.size.should eq(2)
+
+    call_with_block = tree.resolve(assignment.children.last)
+    call_with_block.kind.to_s.should eq("CallWithBlock")
+    call_with_block.children.size.should eq(2)
+    parser_span_text(call_with_block.span, result.revision).should eq("@@mutex.synchronize do\n      1\n    end")
+
+    call = tree.resolve(call_with_block.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    call.name.should eq("synchronize")
+    call.children.size.should eq(1)
+    parser_span_text(call.span, result.revision).should eq("@@mutex.synchronize")
+
+    block = tree.resolve(call_with_block.children.last)
+    block.kind.to_s.should eq("Block")
+    block.children.size.should eq(1)
+    parser_span_text(block.span, result.revision).should eq("do\n      1\n    end")
+    parser_span_text(block.end_span.not_nil!, result.revision).should eq("end")
+    body = tree.resolve(block.children.first)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    body.value.should eq("1")
+  end
+
+  it "attaches blocks to statements nested in if bodies without opening their write corridor" do
+    source = "class A\n  def f\n    result = @@mutex.synchronize do\n      if true\n        @@mutex.synchronize do\n          1\n        end\n      end\n    end\n  end\nend\n"
+    result = parser_slice_result(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    tree.nodes.count(&.kind.call_with_block?).should eq(2)
+
+    [
+      "class A\n  def f\n    if true\n      @@counter += 1\n    end\n  end\nend\n",
+      "class A\n  def f\n    if true\n      @counter = 1\n    end\n  end\nend\n",
+    ].each do |excluded_write|
+      rejected = parser_slice_result(excluded_write)
+      rejected.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      rejected.tree.should be_nil
+    end
+  end
+
+  it "preserves the specialized-assignment policy of the block's enclosing statement context" do
+    direct_method_block = "class A\n  def f\n    result = @@mutex.synchronize do\n      @counter = 1\n    end\n  end\nend\n"
+    direct = parser_slice_result(direct_method_block)
+    direct.status.should eq(AdamasV2::ParseStatus::Complete)
+    direct.tree.should_not be_nil
+
+    nested_control_block = "class A\n  def f\n    if true\n      @@mutex.synchronize do\n        @counter = 1\n      end\n    end\n  end\nend\n"
+    nested = parser_slice_result(nested_control_block)
+    nested.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    nested.tree.should be_nil
+    nested.root.should be_nil
+  end
+
+  it "keeps postfix control after a call block tree-free" do
+    ["if true", "unless false"].each do |postfix|
+      source = "class A\n  def f\n    result = @@mutex.synchronize do 1 end #{postfix}\n  end\nend\n"
+      result = parser_slice_result(source)
+
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      suffix_start = source.index(postfix).not_nil!.to_i64
+      range = issue.range.as(AdamasV2::SourceSpan)
+      range.start_byte.should eq(suffix_start)
+      range.end_byte.should eq(suffix_start + postfix.split(' ').first.bytesize.to_i64)
+    end
+  end
+
+  it "preserves self-initialization through a block's inherited binding state" do
+    source = "class A\n  def f\n    value = @@mutex.synchronize do\n      value\n    end\n  end\nend\n"
+    result = parser_slice_result(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization)
+    result.tree.should be_nil
+    result.root.should be_nil
+  end
+
+  it "rejects a missing block terminator and enforces nested block budgets without a tree" do
+    missing_end = parser_slice_result("class A\n  def f\n    result = @@mutex.synchronize do\n      1\n")
+    missing_end.status.should eq(AdamasV2::ParseStatus::Rejected)
+    missing_end.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+    missing_end.tree.should be_nil
+    missing_end.root.should be_nil
+
+    nested = "class A\n  def f\n    result = @@mutex.synchronize do\n      @@mutex.synchronize do\n        1\n      end\n    end\n  end\nend\n"
+    limited = parser_slice_result(nested, AdamasV2::ParseBudget.new(max_nesting: 1))
+    limited.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    limited.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
+    limited.tree.should be_nil
+    limited.root.should be_nil
+  end
+
+  it "rejects a forged call block whose do spelling is part of one identifier" do
+    source = "x.foo doend"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("forged-block-keyword", "mem://parser-slice/forged-block-keyword", "root"),
+      source.to_slice
+    )
+    arena = AdamasV2::ArenaId.create(revision, "forged-block")
+    span = ->(start_byte : Int64, end_byte : Int64) { AdamasV2::SourceSpan.new(revision, start_byte, end_byte) }
+    receiver_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+    call_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+    block_ref = AdamasV2::NodeRef.new(arena, 2_i64)
+    wrapper_ref = AdamasV2::NodeRef.new(arena, 3_i64)
+    receiver = AdamasV2::SyntaxNode.new(
+      receiver_ref,
+      AdamasV2::SyntaxNodeKind::Var,
+      span.call(0_i64, 1_i64),
+      "x",
+      nil,
+      [] of AdamasV2::NodeRef
+    )
+    call = AdamasV2::SyntaxNode.new(
+      call_ref,
+      AdamasV2::SyntaxNodeKind::Call,
+      span.call(0_i64, 5_i64),
+      "foo",
+      nil,
+      [receiver_ref],
+      AdamasV2::CallForm::Receiver,
+      span.call(2_i64, 5_i64)
+    )
+    block = AdamasV2::SyntaxNode.new(
+      block_ref,
+      AdamasV2::SyntaxNodeKind::Block,
+      span.call(6_i64, 11_i64),
+      nil,
+      nil,
+      [] of AdamasV2::NodeRef,
+      end_span: span.call(8_i64, 11_i64)
+    )
+    wrapper = AdamasV2::SyntaxNode.new(
+      wrapper_ref,
+      AdamasV2::SyntaxNodeKind::CallWithBlock,
+      span.call(0_i64, 11_i64),
+      nil,
+      nil,
+      [call_ref, block_ref]
+    )
+
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, wrapper_ref, [receiver, call, block, wrapper])
+    end
+  end
+
+  it "rejects a forged call block when end is followed by the identifier suffix ?" do
+    reject_forged_call_block_keyword("x.foo do end?", 6_i64, 9_i64, 12_i64)
+  end
+
+  it "rejects a forged call block when end is followed by the identifier suffix !" do
+    reject_forged_call_block_keyword("x.foo do end!", 6_i64, 9_i64, 12_i64)
+  end
+
+  it "rejects a forged call block whose end spelling is inside a trailing comment" do
+    reject_forged_call_block_keyword("x.foo do #end", 6_i64, 10_i64, 13_i64)
+  end
+
+  it "rejects a forged call block whose do spelling is inside a leading comment" do
+    reject_forged_call_block_keyword("x.foo #do end", 7_i64, 10_i64, 13_i64)
+  end
+
+  it "accepts complete multibyte comments around block body statements with LF and CRLF" do
+    sources = [
+      "class A\n  def f\n    result = @@mutex.synchronize do # opening λ\n      1 # body λ\n    end\n  end\nend\n",
+      "class A\r\n  def f\r\n    result = @@mutex.synchronize do # opening λ\r\n      1 # body λ\r\n    end\r\n  end\r\nend\r\n",
+    ]
+    sources.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      result.tree.should_not be_nil
+    end
   end
 end

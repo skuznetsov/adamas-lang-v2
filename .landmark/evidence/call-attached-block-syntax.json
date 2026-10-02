@@ -1,0 +1,225 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "call-attached-block-syntax",
+  "title": "Bounded call-attached do/end block syntax",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Adamas parses the admitted receiver-call do/end block forms in ordinary method-body statements and local assignment RHS, projects their ordered CallWithBlock[Call, Block] structure and spans, preserves prior rows and lexer behavior, and fails closed at guarded downstream consumers.",
+    "scope": "Bounded parser, normalized projection, preservation, and consumer behavior for the dirty source/fixture snapshot at HEAD a507c8aac37cf92675dc203d26f8becfd40a2474, using the pinned Crystal 1.21.1 parser and the recorded commands below.",
+    "not_claimed": [
+      "Full Crystal grammar, complete source-revision parsing, or full candidate-to-pin AST parity.",
+      "Block parameters, curly blocks, general capture/effect semantics, native block lowering or execution, or general block compatibility.",
+      "Full standard-library resolution, LSP readiness, or any S0-to-S3 bootstrap stage."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty source/spec/tool snapshot",
+    "head": "a507c8aac37cf92675dc203d26f8becfd40a2474",
+    "dirty_production_source_paths": 13,
+    "source_closure": {
+      "run": ".cache/oracle/verification/bootstrap-source-inventory/run-call-block-45-20261002",
+      "manifest_path": ".cache/oracle/verification/bootstrap-source-inventory/run-call-block-45-20261002/source-closure-manifest.json",
+      "manifest_file_sha256": "da4ad251690cdaa86041fea9e71899945b6c9567243856797253760b11c6b1da",
+      "manifest_canonical_sha256": "b1a06780c0f7e4051f1dd5262e071468850223635c4ff0355376bfb04dbb8818",
+      "closure_sha256": "08423ca9a6ce92a2bfb720e2ce4397def387ccf09a080a6b1851bfd0cff3db7f",
+      "members": 45,
+      "source_bytes": 453111,
+      "local_edges": 49,
+      "external_edges": 7,
+      "external_names": 5
+    },
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "s0_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "current_source_revision_result": {
+      "path": "src/adamas_v2/frontend/source_revision.cr",
+      "sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+      "parser_status": "Unsupported",
+      "issue": "UnsupportedSyntax [502,504): ClassVariable OpAssign is outside an admitted call-block statement",
+      "tree_present": false,
+      "pin_accepted": true,
+      "prefix_acceptance_inferred": false,
+      "historical_gate_a_parser_frontier": "UnsupportedSyntax [366,368) at do",
+      "separate_eager_lexer_observation": "UnsupportedSyntax [2594,2628)"
+    }
+  },
+  "contract": {
+    "admitted": "One do/end suffix may attach to an existing receiver-call root in ordinary method-body statements and local assignment RHS, including the guarded nested control/body cases. CallWithBlock has ordered children [Call, Block]; Block children retain statement order and exact source-owned delimiter/end spans. Ordinary local binding classification is inherited, extended within each block, and restored after end or abort.",
+    "excluded": "No block parameters, curly blocks, implicit/direct or command-call roots, Operator or ReceiverParenthesized roots, instance-variable assignment RHS attachment, postfix/operator continuation after end, or ClassVariable compound assignment inside a block. Excluded valid syntax remains tree-free Unsupported. Invalid UTF-8 retains global priority. Scalar lowering rejects the new nodes; nominal indexing does not register method-body descendants.",
+    "source_closure_limits": "The member maximum is 45 and the measured local-edge inventory is asserted exactly at 49; 49 is not a separate edge ceiling. Per-file bytes 64 KiB, total bytes 512 KiB, adapter timeout 120 seconds, captured output 1 MiB, pin samples 32, and parser budgets nesting 128, nodes 100000, AST depth 256 are unchanged."
+  },
+  "verification": {
+    "exact_pin_fixture": {
+      "path": ".cache/oracle/verification/call-attached-block/runs/nominal43-differential-repaired-20261002/record.json",
+      "record_sha256": "c43cb1b59f5310f33dcd8c715d889e2ef6cc83479bb1e50701e7f09cf0e51e52",
+      "signal": "43 parse checks; 23 oracle AST rows matched. The 12 Unsupported and 8 Rejected partitions remain tree-free."
+    },
+    "previous_rows": {
+      "path": ".cache/oracle/verification/call-attached-block/runs/old41-preservation-verified-20261002/record.json",
+      "record_sha256": "fe20945f4ffb641dd1cc9d750444d1057e99fc7f65ebc1127ae6bdb99c33f0ce",
+      "fixture_sha256": "12f1fa8b79ce7af6570b5823ad8b114f461052dcc1b87ab87cfe813dacfd0076",
+      "signal": "All 41 candidate outputs and all 41 pin outputs are byte-identical to their frozen captures; no prior row was dropped. The record bound 142 source/spec/fixture inputs and root independently confirmed their recorded bytes remain current."
+    },
+    "diagnostic_only": {
+      "path": ".cache/oracle/verification/call-attached-block/runs/block-diagnostics-lf-crlf-20261002/record.json",
+      "record_sha256": "55e98a6cddddde7d5407f552ea1db0cc6bbe43c7ae355d22deadd68278a83b25",
+      "signal": "Five admitted ASTs matched and three pin-accepted excluded forms remained Unsupported without a tree; LF/CRLF, UTF-8 comment spans, receiver shape, and excluded postfixes were diagnostic probes, not fixture admissions."
+    },
+    "focused_and_full_specs": {
+      "focused_path": ".cache/oracle/verification/call-attached-block/runs/focused-consumers-green-20261002/record.json",
+      "focused_record_sha256": "231551e73d3d74751f88e040c94750527ac06e398f3ef060b9acaebe28ca4ed8",
+      "focused_signal": "177 examples passed, including parser, direct scalar-lowering, and nominal-index guards.",
+      "full_path": ".cache/oracle/verification/call-attached-block/runs/full-spec-final-20261002/record.json",
+      "full_record_sha256": "2b71d6b1cf6e1f5a30a81bbc43f1603aa92447e73e6f9d34b4c0939e2f10332d",
+      "full_signal": "247 examples passed; all 137 recorded source/spec/manifest inputs match the current bytes."
+    },
+    "preserved_profiles": {
+      "directory": ".cache/oracle/verification/call-attached-block/runs/",
+      "record_prefix": "final-profile-",
+      "count": 11,
+      "profiles": [
+        "core",
+        "functions",
+        "nominal",
+        "source-span",
+        "source-unit",
+        "u64-core",
+        "u64-grouped",
+        "u64-int64-boundary",
+        "u64-max",
+        "u64-one",
+        "u64-zero"
+      ],
+      "signal": "All 11 existing differential preservation profiles passed."
+    },
+    "format": {
+      "path": ".cache/oracle/verification/call-attached-block/runs/final-format-check/record.json",
+      "record_sha256": "e4ec538b58a0ea527f6845dd33c251e882d576e7595aeafd44da339a175e577a",
+      "signal": "Pinned Crystal format --check passed."
+    },
+    "eager_lexer": {
+      "path": ".cache/oracle/verification/call-attached-block/runs/final-eager-lexer-projection/record.json",
+      "record_sha256": "3530ac07eb67fe00bcd8440d02ed43605eaa7a1e2f8a2fec09718a21fdb7ec58",
+      "bytes": 40717,
+      "stdout_sha256": "2e1cddce353d028ea0439beda1ce63733c97c63c0898df839fe1efa5c7fa96c2",
+      "signal": "Standalone eager Lexer output is byte-identical to the pre-migration baseline."
+    },
+    "fresh_closure": {
+      "path": ".cache/oracle/verification/bootstrap-source-inventory/run-call-block-45-20261002/source-closure-result.json",
+      "record_sha256": "88722ffca02feddbfdd1c696120d148d97c2890bb041b8ae21bf9caf998bba74",
+      "signal": "The pin accepted all 45 closure members; the candidate produced 1 Complete, 3 Rejected, and 41 Unsupported. This is a dirty-snapshot capture and does not establish full AST parity.",
+      "stderr_note": "The 184-byte known LLD warning was retained; no hermetic-execution claim is made."
+    },
+    "closure_guard": {
+      "command": "python3 spec/frontend/check_source_closure_harness.py",
+      "path": ".cache/oracle/verification/bootstrap-source-inventory/call-block-45-20261002/closure-harness/record.json",
+      "record_sha256": "dd24ef1f3b264d83d482f9485d970dc3246a212557b74e6715f7d5005b2cb6db",
+      "stderr_path": ".cache/oracle/verification/bootstrap-source-inventory/call-block-45-20261002/closure-harness/stderr.log",
+      "stderr_sha256": "1f65d9fe764b57ee8ab446e0d1b531fe8c5bbbbe8d042bc8cf901091d4d773d1",
+      "signal": "32 Python harness tests passed with before/after inputs stable."
+    },
+    "profile_tool_scope": "The older profile, format, and eager-Lexer wrappers also observed and hashed compare_source_closure.py, whose count-only constants changed afterward; those commands did not execute that tool. Their executed parser/spec/fixture inputs remain unchanged. The current closure tool is bound by the fresh closure run and current count harness above; no claim is made that every historical wrapper-observed tool hash still matches."
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The admitted block syntax, source-owned topology/spans, prior-row and eager-Lexer preservation, bounded malformed-boundary guards, fail-closed scalar lowering, nominal-index non-registration, and measured dirty closure only.",
+    "review": "Independent root review checked the production boundary, normalized pin adapter, exact 43-row partition, byte-identical old 41-row captures, diagnostics, full-suite and preservation records, and the measured 45-member closure. This does not establish broad block semantics or full-language compatibility."
+  },
+  "residual_risk_and_refresh": {
+    "open": [
+      "Full parser and standard-library compatibility, full 45-row candidate AST projection, and post-commit clean publication.",
+      "Block parameters, curly blocks, general capture/effects, semantic resolution, and native lowering or execution of blocks.",
+      "LSP readiness and the complete S0-to-S1-to-S2-to-S3 bootstrap."
+    ],
+    "refresh_when": "Refresh this packet and the affected pin/candidate/closure evidence after any bound source, spec, fixture, adapter, tool, compiler, environment, target, or path-resolution change. The current full-source record is a dirty-snapshot execution; a later manifest-only publication check cannot replace that execution record."
+  },
+  "reproduction": {
+    "verify_pin": "python3 scripts/prepare_oracle.py --verify",
+    "closure_harness": "python3 spec/frontend/check_source_closure_harness.py",
+    "closure_manifest": "python3 tools/candidate/compare_source_closure.py --manifest-only --output <new-run-dir>/source-closure-manifest.json",
+    "closure_run": "python3 tools/candidate/compare_source_closure.py --run --manifest <new-run-dir>/source-closure-manifest.json --output <new-run-dir>",
+    "note": "The recorded S0 run already completed under its bounded runner. Use a fresh ignored run directory for any refresh and retain full candidate AST parity as open."
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/control_flow_parser.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/parse_session.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/parser_types.cr",
+      "src/adamas_v2/frontend/statement_body_parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_source_layout.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "spec/frontend/parser_slice_spec.cr",
+      "spec/frontend/fixtures/parser_nominal_declarations.json",
+      "spec/frontend/check_source_closure_harness.py",
+      "spec/native/native_slice_spec.cr",
+      "spec/semantic/nominal_index_spec.cr",
+      "tools/candidate/compare_parser_slice.py",
+      "tools/candidate/compare_source_closure.py",
+      "tools/candidate/parser_slice_projection.cr",
+      ".gitignore",
+      "docs/CALL_ATTACHED_BLOCK_SDD.md",
+      "docs/CALL_ATTACHED_BLOCK_IMPLEMENTATION_PLAN.md",
+      "docs/FULL_SOURCE_FRONTEND_PLAN.md",
+      "docs/FRONTIER_SDD.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/call-attached-block-syntax.json"
+    ],
+    "changed_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/control_flow_parser.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/parse_session.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/parser_types.cr",
+      "src/adamas_v2/frontend/statement_body_parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_source_layout.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "spec/frontend/parser_slice_spec.cr",
+      "spec/frontend/fixtures/parser_nominal_declarations.json",
+      "spec/frontend/check_source_closure_harness.py",
+      "spec/native/native_slice_spec.cr",
+      "spec/semantic/nominal_index_spec.cr",
+      "tools/candidate/compare_parser_slice.py",
+      "tools/candidate/compare_source_closure.py",
+      "tools/candidate/parser_slice_projection.cr",
+      ".gitignore",
+      "docs/CALL_ATTACHED_BLOCK_SDD.md",
+      "docs/CALL_ATTACHED_BLOCK_IMPLEMENTATION_PLAN.md",
+      "docs/FULL_SOURCE_FRONTEND_PLAN.md",
+      "docs/FRONTIER_SDD.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/call-attached-block-syntax.json"
+    ]
+  },
+  "links": {
+    "sdd": "docs/CALL_ATTACHED_BLOCK_SDD.md",
+    "implementation_plan": "docs/CALL_ATTACHED_BLOCK_IMPLEMENTATION_PLAN.md",
+    "full_source_plan": "docs/FULL_SOURCE_FRONTEND_PLAN.md",
+    "features_inventory": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "gate_a_packet": ".landmark/evidence/contextual-cursor-gate-a.json",
+    "source_closure_baseline": "docs/SOURCE_CLOSURE_BASELINE.md",
+    "frontier_sdd": "docs/FRONTIER_SDD.md"
+  },
+  "packet_validation": {
+    "structural_check": "JSON syntax and packet-relative repository links were checked after writing. The repository's documented scripts/validate-landmark-graph.sh validator is absent in this checkout; this packet therefore claims no graph-validator execution.",
+    "limits": "This packet indexes bounded execution records and independently reviewed evidence; it is not itself proof of execution or full Crystal compatibility."
+  }
+}

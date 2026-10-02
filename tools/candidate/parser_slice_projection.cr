@@ -59,7 +59,35 @@ private def validate_nominal_end_span!(tree : AdamasV2::SyntaxTree, node : Adama
   end
 end
 
-private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef, profile : String = "core") : Nil
+private def emit_span(json : JSON::Builder, span : AdamasV2::SourceSpan) : Nil
+  emit_range(json, span.start_byte, span.end_byte)
+end
+
+private def validate_call_with_block!(tree : AdamasV2::SyntaxTree, wrapper : AdamasV2::SyntaxNode, call : AdamasV2::SyntaxNode, block : AdamasV2::SyntaxNode) : Nil
+  unless wrapper.kind.call_with_block? && call.kind.call? && block.kind.block? &&
+         call.call_form.try(&.receiver?) && call.children.size == 1 &&
+         wrapper.children == [call.ref, block.ref]
+    raise "candidate CallWithBlock has an unsupported child layout or call form"
+  end
+  unless call.span.start_byte == wrapper.span.start_byte &&
+         call.span.end_byte <= block.span.start_byte &&
+         block.span.end_byte == wrapper.span.end_byte
+    raise "candidate CallWithBlock spans do not contain the call and block in source order"
+  end
+
+  end_span = block.end_span || raise "candidate Block omitted its exact closing end span"
+  unless end_span.end_byte - end_span.start_byte == 3 &&
+         tree.revision.byte_at(block.span.start_byte) == 'd'.ord.to_u8 &&
+         tree.revision.byte_at(block.span.start_byte + 1) == 'o'.ord.to_u8 &&
+         tree.revision.byte_at(end_span.start_byte) == 'e'.ord.to_u8 &&
+         tree.revision.byte_at(end_span.start_byte + 1) == 'n'.ord.to_u8 &&
+         tree.revision.byte_at(end_span.start_byte + 2) == 'd'.ord.to_u8 &&
+         block.span.end_byte == end_span.end_byte
+    raise "candidate Block spans do not own exact do/end keywords"
+  end
+end
+
+private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef, profile : String = "core", include_call_span : Bool = false) : Nil
   function_profile = profile == "functions"
   source_unit_profile = profile == "source-unit"
   nominal_profile = profile == "nominal-declarations"
@@ -115,15 +143,51 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
       raise "candidate ClassVariable is outside the nominal profile" unless nominal_profile
       json.field "kind", "ClassVariable"
       json.field "name", node.name.not_nil!
+    when .call_with_block?
+      raise "candidate CallWithBlock is outside the nominal profile" unless nominal_profile
+      children = node.children
+      raise "candidate CallWithBlock must contain exactly a Call and Block" unless children.size == 2
+      call = tree.resolve(children[0])
+      block = tree.resolve(children[1])
+      validate_call_with_block!(tree, node, call, block)
+      json.field "kind", "CallWithBlock"
+      json.field "span" do
+        emit_span(json, node.span)
+      end
+      json.field "children" do
+        json.array do
+          emit_node(json, tree, call.ref, profile, include_call_span: true)
+          emit_node(json, tree, block.ref, profile)
+        end
+      end
+    when .block?
+      raise "candidate Block is outside the nominal profile" unless nominal_profile
+      end_span = node.end_span || raise "candidate Block omitted its exact closing end span"
+      json.field "kind", "Block"
+      json.field "span" do
+        emit_span(json, node.span)
+      end
+      json.field "end_span" do
+        emit_span(json, end_span)
+      end
+      json.field "children" do
+        json.array { node.children.each { |child| emit_node(json, tree, child, profile) } }
+      end
     when .call?
       children = node.children
       json.field "kind", "Call"
       json.field "name", node.name.not_nil!
+      if include_call_span
+        json.field "span" do
+          emit_span(json, node.span)
+        end
+      end
       if call_form_profile
         json.field "form", node.call_form.not_nil!.to_s
       end
+      receiver_call = node.call_form.try(&.receiver?) == true || node.call_form.try(&.receiver_parenthesized?) == true
       receiver = if call_form_profile
-                   children.first if node.call_form.try(&.operator?) && !children.empty?
+                   children.first if (node.call_form.try(&.operator?) || receiver_call) && !children.empty?
                  else
                    children.first if children.size.in?(1, 2)
                  end
@@ -139,6 +203,10 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
           if call_form_profile
             if node.call_form.try(&.operator?)
               emit_node(json, tree, children[1], profile) if children.size == 2
+            elsif receiver_call
+              children.each_with_index do |child, index|
+                emit_node(json, tree, child, profile) unless index == 0
+              end
             else
               children.each { |child| emit_node(json, tree, child, profile) }
             end

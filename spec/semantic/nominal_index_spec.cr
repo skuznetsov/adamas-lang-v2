@@ -610,4 +610,61 @@ describe "NominalIndexBuilder public behavioral contract" do
       unavailable.as(AdamasV2::NominalIndexUnavailable).parse_status.should eq(no_tree.status)
     end
   end
+
+  it "keeps call-attached block syntax outside ordered nominal contributions" do
+    parsed = nominal_index_parse(<<-CR, "mem://call-block-nominal-inventory")
+      class CallBlockNominalInventoryProbe
+        def run
+          result = @@mutex.synchronize do
+            1
+          end
+        end
+      end
+      class CallBlockNominalInventoryProbe(T)
+      end
+      CR
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete)
+
+    tree = parsed.tree.not_nil!
+    class_refs = nominal_decl_refs(
+      tree,
+      AdamasV2::SyntaxNodeKind::ClassDef,
+      ["CallBlockNominalInventoryProbe"],
+      expected_struct: false
+    )
+    class_refs.size.should eq(2)
+
+    method_ref = tree.nodes.find(&.kind.method_def?).not_nil!.ref
+    call_with_block_ref = tree.nodes.find(&.kind.call_with_block?).not_nil!.ref
+    block_ref = tree.nodes.find(&.kind.block?).not_nil!.ref
+    call_ref = tree.nodes.find { |node| node.kind.call? && node.name == "synchronize" }.not_nil!.ref
+
+    index = nominal_indexed(parsed).index
+    index.captured_nominal_inventory_complete?.should be_true
+    index.events.map(&.source_node_ref).should eq(class_refs)
+    index.events.size.should eq(2)
+    [method_ref, call_with_block_ref, block_ref, call_ref].each do |non_declaration_ref|
+      index.slot_for_declaration(non_declaration_ref).should be_nil
+    end
+
+    first_slot = index.slot_for_declaration(class_refs.first).not_nil!
+    reopened_slot = index.slot_for_declaration(class_refs.last).not_nil!
+    first_slot.kind.should eq(AdamasV2::NominalKind::Class)
+    reopened_slot.id.should eq(first_slot.id)
+    contributions = reopened_slot.contributions
+    contributions.map(&.node_ref).should eq(class_refs)
+    contributions.map(&.event_ordinal).should eq([0, 1])
+
+    second_path = tree.resolve(class_refs.last).children.first
+    compatibility = index.query_nominal_path(
+      second_path,
+      index.root_namespace_ref,
+      AdamasV2::NominalLookupMode::ExactDirectNamespace
+    )
+    compatibility.should be_a(AdamasV2::NominalPathUnknown)
+    compatibility.as(AdamasV2::NominalPathUnknown).reasons.should contain(
+      AdamasV2::NominalUnknownReason::GenericHeaderCompatibilityNotClosed
+    )
+    compatibility.as(AdamasV2::NominalPathUnknown).event_node_refs.should contain(class_refs.last)
+  end
 end

@@ -71,6 +71,10 @@ module AdamasV2
         end
       when .call?
         validate_call_shape!(node, children)
+      when .call_with_block?
+        validate_call_with_block_shape!(node, children)
+      when .block?
+        validate_call_block_shape!(node, children)
       when .assign?
         unless children.size == 2 && no_payload && no_call_metadata &&
                children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ClassVariable) &&
@@ -297,6 +301,42 @@ module AdamasV2
       unless valid_binary || valid_unary || valid_implicit || valid_direct || valid_implicit_arguments || valid_receiver || valid_receiver_parenthesized
         raise ArgumentError.new("Call form or arity does not match the bounded grammar")
       end
+    end
+
+    private def validate_call_with_block_shape!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
+      call = children[0]?
+      block = children[1]?
+      unless children.size == 2 && node.name.nil? && node.value.nil? && node.integer_literal.nil? &&
+             node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct &&
+             !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
+             call && call.kind.call? && call.call_form.try(&.receiver?) == true &&
+             block && block.kind.block? && node.span.start_byte == call.span.start_byte &&
+             node.span.end_byte == block.span.end_byte && call.span.end_byte <= block.span.start_byte &&
+             @layout.skip_complete_syntax_trivia(call.span.end_byte, block.span.start_byte) == block.span.start_byte
+        raise ArgumentError.new("CallWithBlock requires a receiver Call followed by one source-owned Block and no metadata")
+      end
+    end
+
+    private def validate_call_block_shape!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
+      ending = node.end_span
+      unless ending && children.all? { |child| child.span.end_byte <= ending.start_byte } &&
+             node.name.nil? && node.value.nil? && node.integer_literal.nil? && node.call_form.nil? &&
+             node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract &&
+             node.visibility.nil? && @layout.keyword_matches_at?(node.span.start_byte, "do") &&
+             @layout.keyword_span_matches?(ending, "end") && node.span.end_byte == ending.end_byte &&
+             ending.start_byte >= node.span.start_byte + 2 && valid_call_block_body_layout?(children, node.span.start_byte + 2, ending.start_byte)
+        raise ArgumentError.new("Block requires ordered body statements and exact source-owned do/end spans")
+      end
+    end
+
+    private def valid_call_block_body_layout?(children : Array(SyntaxNode), opening_end : Int64, ending_start : Int64) : Bool
+      cursor = opening_end
+      children.each do |child|
+        return false unless child.span.start_byte >= cursor &&
+                            @layout.skip_complete_control_separators(cursor, child.span.start_byte) == child.span.start_byte
+        cursor = child.span.end_byte
+      end
+      @layout.skip_complete_control_separators(cursor, ending_start) == ending_start
     end
 
     private def valid_operator_span?(operator : String, name_span : SourceSpan?, left_span : SourceSpan, right_span : SourceSpan) : Bool

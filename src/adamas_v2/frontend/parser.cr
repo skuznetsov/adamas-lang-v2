@@ -98,7 +98,7 @@ module AdamasV2
       end
     end
 
-    private def parse_statement(context : StatementContext, allow_class_variable_op_assignment : Bool = true) : NodeRef
+    private def parse_statement(context : StatementContext, allow_specialized_assignments : Bool = true) : NodeRef
       skip_horizontal_and_comments
       item = current_item
       unless token = item.as?(ParseToken)
@@ -143,9 +143,9 @@ module AdamasV2
       end
 
       if assignment_ahead?(token)
-        parse_assignment(token, context, allow_class_variable_op_assignment)
+        parse_assignment(token, context, allow_specialized_assignments)
       else
-        parse_expression(context, allow_class_variable_op_assignment)
+        parse_expression(context, allow_specialized_assignments)
       end
     end
 
@@ -174,7 +174,7 @@ module AdamasV2
       following_item.is_a?(ParseToken) && following_item.kind.assign?
     end
 
-    private def parse_assignment(target : ParseToken, context : StatementContext, allow_class_variable_op_assignment : Bool) : NodeRef
+    private def parse_assignment(target : ParseToken, context : StatementContext, allow_specialized_assignments : Bool) : NodeRef
       assign = @session.peek_after_ignored(1).as?(ParseToken) || reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
       unless assign.kind.assign?
         reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
@@ -207,7 +207,7 @@ module AdamasV2
         reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
       end
 
-      value = parse_expression(context, allow_class_variable_op_assignment)
+      value = parse_expression(context, allow_specialized_assignments)
       @session.bind(target.value)
       target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
       value_span = @session.span_for(value)
@@ -215,10 +215,13 @@ module AdamasV2
       @session.append(SyntaxNodeKind::Assign, span, children: [target_ref, value])
     end
 
-    private def parse_expression(context : StatementContext, allow_class_variable_op_assignment : Bool = true) : NodeRef
+    private def parse_expression(context : StatementContext, allow_specialized_assignments : Bool = true) : NodeRef
       if context.method_body?
-        statement_expression = allow_class_variable_op_assignment ? method_statement_expression_continuation : expression_continuation
-        return @control_flow.parse_expression(context, statement_expression, expression_continuation)
+        return @control_flow.parse_expression(
+          context,
+          method_statement_expression_continuation(allow_specialized_assignments),
+          expression_continuation
+        )
       end
       parse_relational(context)
     end
@@ -227,8 +230,13 @@ module AdamasV2
       ->(context : StatementContext) { @expressions.parse(context) }
     end
 
-    private def method_statement_expression_continuation : ExpressionContinuation
-      ->(context : StatementContext) { @expressions.parse_statement(context) }
+    private def method_statement_expression_continuation(allow_specialized_assignments : Bool = true) : ExpressionContinuation
+      statements = method_statement_continuation(allow_specialized_assignments)
+      ->(context : StatementContext) { @expressions.parse_statement(context, statements, allow_specialized_assignments) }
+    end
+
+    private def method_statement_continuation(allow_specialized_assignments : Bool) : StatementContinuation
+      ->(context : StatementContext) { parse_statement(context, allow_specialized_assignments) }
     end
 
     private def statement_continuation : StatementContinuation

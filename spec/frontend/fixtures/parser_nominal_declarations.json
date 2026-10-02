@@ -133,6 +133,51 @@
       "expectation": "oracle"
     },
     {
+      "name": "method_receiver_block_assignment_rhs",
+      "source": "class A\n  def f\n    result = @@mutex.synchronize do\n      1\n    end\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "method_block_chained_receiver_body",
+      "source": "class A\n  def f\n    result = @@mutex.first.second do\n      @@state.read\n    end\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "method_block_parenthesized_body",
+      "source": "class A\n  def f\n    result = @@mutex.synchronize do (1) end\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "method_block_empty_body",
+      "source": "class A\n  def f\n    result = @@mutex.synchronize do\n    end\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "method_block_same_line_body",
+      "source": "class A\n  def f\n    result = @@mutex.synchronize do 1 end\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "method_block_nested_scope_matrix",
+      "source": "class A\n  def f\n    outer = 1\n    result = @@mutex.synchronize do\n      outer\n      fresh = 2\n      fresh\n      nested_result = @@mutex.synchronize do\n        outer\n        fresh\n        nested = 3\n        nested\n      end\n      outer\n      fresh\n    end\n    fresh\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "method_block_postfix_continuation",
+      "source": "class A\n  def f\n    result = @@mutex.synchronize do 1 end.other\n  end\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "method_block_operator_continuation",
+      "source": "class A\n  def f\n    result = @@mutex.synchronize do 1 end + 2\n  end\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "method_block_class_variable_compound_assignment",
+      "source": "class A\n  def f\n    result = @@mutex.synchronize do\n      @@counter += 1\n    end\n  end\nend\n",
+      "expectation": "unsupported"
+    },
+    {
       "name": "missing_class_name",
       "source": "class\nend\n",
       "expectation": "rejected"

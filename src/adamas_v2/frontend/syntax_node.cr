@@ -6,6 +6,8 @@ module AdamasV2
     NumberLiteral
     Var
     Call
+    CallWithBlock
+    Block
     Assign
     OpAssign
     ClassVariable

@@ -46,6 +46,27 @@ module AdamasV2
     end
 
     def skip_syntax_trivia(start : Int64, finish : Int64) : Int64?
+      skip_bounded_trivia(start, finish, allow_semicolon: false, require_complete_comments: false)
+    end
+
+    def skip_complete_syntax_trivia(start : Int64, finish : Int64) : Int64?
+      skip_bounded_trivia(start, finish, allow_semicolon: false, require_complete_comments: true)
+    end
+
+    def skip_control_separators(start : Int64, finish : Int64) : Int64?
+      skip_bounded_trivia(start, finish, allow_semicolon: true, require_complete_comments: false)
+    end
+
+    def skip_complete_control_separators(start : Int64, finish : Int64) : Int64?
+      skip_bounded_trivia(start, finish, allow_semicolon: true, require_complete_comments: true)
+    end
+
+    private def skip_bounded_trivia(
+      start : Int64,
+      finish : Int64,
+      allow_semicolon : Bool,
+      require_complete_comments : Bool,
+    ) : Int64?
       return nil if start > finish
       cursor = start
       while cursor < finish
@@ -53,28 +74,8 @@ module AdamasV2
         case byte
         when 0x20_u8, 0x09_u8, 0x0a_u8
           cursor += 1
-        when 0x0d_u8
-          return nil if cursor + 1 >= finish || @revision.byte_at(cursor + 1) != 0x0a_u8
-          cursor += 2
-        when 0x23_u8
-          cursor += 1
-          while cursor < finish && @revision.byte_at(cursor) != 0x0a_u8
-            cursor += 1
-          end
-        else
-          return cursor
-        end
-      end
-      cursor
-    end
-
-    def skip_control_separators(start : Int64, finish : Int64) : Int64?
-      return nil if start > finish
-      cursor = start
-      while cursor < finish
-        byte = @revision.byte_at(cursor)
-        case byte
-        when 0x20_u8, 0x09_u8, 0x0a_u8, ';'.ord.to_u8
+        when ';'.ord.to_u8
+          return cursor unless allow_semicolon
           cursor += 1
         when 0x0d_u8
           return nil if cursor + 1 >= finish || @revision.byte_at(cursor + 1) != 0x0a_u8
@@ -84,6 +85,7 @@ module AdamasV2
           while cursor < finish && @revision.byte_at(cursor) != 0x0a_u8
             cursor += 1
           end
+          return nil if require_complete_comments && cursor == finish
         else
           return cursor
         end
@@ -93,6 +95,19 @@ module AdamasV2
 
     def span_matches?(span : SourceSpan, spelling : String) : Bool
       span.end_byte - span.start_byte == spelling.bytesize && span_matches_at?(span.start_byte, spelling)
+    end
+
+    def keyword_span_matches?(span : SourceSpan, spelling : String) : Bool
+      span.end_byte - span.start_byte == spelling.bytesize && keyword_matches_at?(span.start_byte, spelling)
+    end
+
+    def keyword_matches_at?(offset : Int64, spelling : String) : Bool
+      return false unless span_matches_at?(offset, spelling)
+
+      finish = offset + spelling.bytesize.to_i64
+      before_is_identifier_part = offset > 0 && identifier_boundary_byte?(@revision.byte_at(offset - 1))
+      after_is_identifier_continuation = finish < @revision.byte_size && identifier_part_or_suffix_byte?(@revision.byte_at(finish))
+      !before_is_identifier_part && !after_is_identifier_continuation
     end
 
     def valid_plain_string_span?(span : SourceSpan, value : String) : Bool
@@ -127,6 +142,17 @@ module AdamasV2
       spelling.to_slice.each_with_index.all? do |byte, index|
         @revision.byte_at(offset + index.to_i64) == byte
       end
+    end
+
+    private def identifier_boundary_byte?(byte : UInt8) : Bool
+      byte >= 0x80_u8 || byte == 0x5f_u8 ||
+        (byte >= 0x41_u8 && byte <= 0x5a_u8) ||
+        (byte >= 0x61_u8 && byte <= 0x7a_u8) ||
+        (byte >= 0x30_u8 && byte <= 0x39_u8)
+    end
+
+    private def identifier_part_or_suffix_byte?(byte : UInt8) : Bool
+      identifier_boundary_byte?(byte) || byte.in?(0x3f_u8, 0x21_u8)
     end
 
     def valid_int64_literal?(value : String?) : Bool

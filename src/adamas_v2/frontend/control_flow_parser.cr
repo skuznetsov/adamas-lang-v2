@@ -43,6 +43,13 @@ module AdamasV2
       if compound_statement && @session.current_token.try(&.kind.keyword?) && @session.current_token.try(&.value.in?("if", "unless"))
         @session.unsupported(@session.current_token.not_nil!.span, "postfix control cannot wrap a ClassVariable OpAssign")
       end
+      if @session.call_with_block?(expression)
+        if keyword = @session.current_token
+          if keyword.kind.keyword? && keyword.value.in?("if", "unless")
+            @session.unsupported(keyword.span, "postfix control after a call-attached block is outside the SourceSpan slice")
+          end
+        end
+      end
       parse_postfix(expression, context, expressions)
     end
 

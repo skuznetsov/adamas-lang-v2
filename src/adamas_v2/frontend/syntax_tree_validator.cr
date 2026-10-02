@@ -71,7 +71,20 @@ module AdamasV2
       raise ArgumentError.new("syntax tree contains unreachable nodes") unless reachable.all?
 
       validate_receiver_method_ownership!(parent_index)
+      validate_call_block_ownership!(parent_index)
       validate_class_variable_assignment_ownership!(parent_index)
+    end
+
+    private def validate_call_block_ownership!(parent_index : Array(Int32)) : Nil
+      @nodes.each_with_index do |node, index|
+        next unless node.kind.block?
+
+        parent = parent_index[index]
+        unless parent >= 0 && @nodes[parent].kind.call_with_block? &&
+               @nodes[parent].children.last? == node.ref
+          raise ArgumentError.new("Block must be the second child of one CallWithBlock owner")
+        end
+      end
     end
 
     private def nominal_body_members(node : SyntaxNode, children : Array(SyntaxNode)) : Array(SyntaxNode)
