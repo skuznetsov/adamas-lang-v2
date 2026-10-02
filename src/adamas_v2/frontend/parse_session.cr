@@ -45,6 +45,12 @@ module AdamasV2
       @cursor.skip_horizontal_and_comments
     end
 
+    def with_scan_decision(decision : LexScanDecision, &block : -> T) : T forall T
+      @cursor.with_decision(decision) do
+        yield
+      end
+    end
+
     def advance_raw(count : Int32) : Nil
       raise ArgumentError.new("raw cursor advancement must be nonnegative") if count < 0
       count.times do |offset|

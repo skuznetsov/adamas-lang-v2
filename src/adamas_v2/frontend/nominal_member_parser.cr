@@ -55,13 +55,15 @@ module AdamasV2
     private def parse_instance_variable_declaration(variable : ParseToken) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
-      colon = @session.current_token
-      unless colon && colon.kind.colon?
-        item = @session.current_item
-        @session.unsupported(item ? item.span : @session.eof_span, "typed instance-variable declaration requires ':'")
+      @session.with_scan_decision(LexScanDecision::TypeColon) do
+        colon = @session.current_token
+        unless colon && colon.kind.colon?
+          item = @session.current_item
+          @session.unsupported(item ? item.span : @session.eof_span, "typed instance-variable declaration requires ':'")
+        end
+        @session.consume_item
       end
-      @session.consume_item
-      path = @expressions.parse_path("instance-variable type")
+      path = @expressions.parse_type("instance-variable")
       target = @session.append(SyntaxNodeKind::InstanceVariable, variable.span, name: variable.value)
       @session.append(
         SyntaxNodeKind::TypeDeclaration,
@@ -153,13 +155,15 @@ module AdamasV2
       end
       @session.consume_item
       @session.skip_horizontal_and_comments
-      colon = @session.current_token
-      unless colon && colon.kind.colon?
-        item = @session.current_item
-        @session.unsupported(item ? item.span : @session.eof_span, "typed getter requires ':'")
+      @session.with_scan_decision(LexScanDecision::TypeColon) do
+        colon = @session.current_token
+        unless colon && colon.kind.colon?
+          item = @session.current_item
+          @session.unsupported(item ? item.span : @session.eof_span, "typed getter requires ':'")
+        end
+        @session.consume_item
       end
-      @session.consume_item
-      type = @expressions.parse_path("getter type")
+      type = @expressions.parse_type("getter")
       type_span = @session.span_for(type)
       target = @session.append(SyntaxNodeKind::Var, name.span, name: name.value)
       declaration = @session.append(

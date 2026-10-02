@@ -39,6 +39,7 @@ module AdamasV2
     Comma
     StringLiteral
     And
+    Question
   end
 
   enum TriviaKind
@@ -93,6 +94,7 @@ module AdamasV2
     Legacy
     TypeColon
     NotTypeColon
+    TypeSyntax
   end
 
   private enum LexScanCandidateKind

@@ -164,6 +164,29 @@ describe "SourceSpan lowering and native guard" do
     lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
   end
 
+  it "keeps valid nilable function types outside scalar lowering and native publication" do
+    source = "def maybe(value : Int32?) : Int32?\n  value\nend\nmaybe(1)\n"
+    revision, tree = source_span_guard_parse(source, "nilable-function-type")
+    nilable_type = tree.nodes.find(&.kind.nilable_type?).not_nil!
+
+    direct = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [nilable_type.ref], nilable_type.span)
+    direct.tree.should be_nil
+    direct.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+
+    output = source_span_guard_output("nilable-function-type")
+    FileUtils.rm_rf(output)
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
   it "keeps calls on a Path receiver outside the scalar lowering boundary" do
     source = JSON.parse(File.read("#{__DIR__}/../frontend/fixtures/parser_source_span.json"))["source"].as_s
     revision, tree = source_span_guard_parse(source, "path-receiver-lowering")

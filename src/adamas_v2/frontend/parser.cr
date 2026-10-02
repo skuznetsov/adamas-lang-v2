@@ -630,17 +630,21 @@ module AdamasV2
           parameter_names << parameter_name.value
           consume_item
           skip_horizontal_and_comments
-          colon = current_item.as?(ParseToken)
-          unless colon
-            if current_item.nil?
-              reject(eof_span, ParseIssueCode::UnexpectedToken, "expected ':' and a parameter type")
+          colon = @session.with_scan_decision(LexScanDecision::TypeColon) do
+            current = current_item
+            token = current.as?(ParseToken)
+            unless token
+              if current.nil?
+                reject(eof_span, ParseIssueCode::UnexpectedToken, "expected ':' and a parameter type")
+              end
+              unsupported(current.not_nil!.span, "untyped function parameters are outside the parser slice")
             end
-            unsupported(current_item.not_nil!.span, "untyped function parameters are outside the parser slice")
+            unsupported(token.span, "expected ':' before parameter type") unless token.kind.colon?
+            consume_item
+            token
           end
-          unsupported(colon.span, "expected ':' before parameter type") unless colon.kind.colon?
-          consume_item
           skip_signature_trivia
-          parameter_type = parse_type_name("parameter")
+          parameter_type = @expressions.parse_type("parameter")
           parameter_type_span = @session.span_for(parameter_type)
           parameter_span = source_span(parameter_name.span.start_byte, parameter_type_span.end_byte)
           parameters << @session.append(
@@ -678,17 +682,21 @@ module AdamasV2
       reject(closing.span, ParseIssueCode::UnexpectedToken, "expected ')' after function parameters") unless closing.kind.right_paren?
       consume_item
       skip_horizontal_and_comments
-      return_colon = current_item.as?(ParseToken)
-      unless return_colon
-        if current_item.nil?
-          reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a result type after function signature")
+      return_colon = @session.with_scan_decision(LexScanDecision::TypeColon) do
+        current = current_item
+        token = current.as?(ParseToken)
+        unless token
+          if current.nil?
+            reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a result type after function signature")
+          end
+          unsupported(current.not_nil!.span, "inferred function return types are outside the parser slice")
         end
-        unsupported(current_item.not_nil!.span, "inferred function return types are outside the parser slice")
+        unsupported(token.span, "expected ':' before function result type") unless token.kind.colon?
+        consume_item
+        token
       end
-      unsupported(return_colon.span, "expected ':' before function result type") unless return_colon.kind.colon?
-      consume_item
       skip_signature_trivia
-      return_type = parse_type_name("result")
+      return_type = @expressions.parse_type("result")
       return_span = @session.span_for(return_type)
       signature_span = source_span(opening.span.start_byte, return_span.end_byte)
       signature_children = parameters + [return_type]
@@ -715,26 +723,6 @@ module AdamasV2
           name_span: name.span
         )
       end
-    end
-
-    private def parse_type_name(context : String) : NodeRef
-      token = current_item.as?(ParseToken)
-      unless token
-        if current_item.nil?
-          reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} type name")
-        end
-        unsupported(current_item.not_nil!.span, "#{context} type syntax is outside the parser slice")
-      end
-      unless token.kind.constant?
-        unsupported(token.span, "#{context} type syntax is outside the parser slice")
-      end
-      consume_item
-      if following = current_item.as?(ParseToken)
-        if following.kind.double_colon? || following.kind.left_paren?
-          unsupported(following.span, "qualified and generic #{context} types are outside the parser slice")
-        end
-      end
-      @session.append(SyntaxNodeKind::TypeName, token.span, value: token.value)
     end
 
     private def skip_signature_trivia : Nil

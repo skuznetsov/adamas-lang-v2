@@ -75,14 +75,45 @@ NOMINAL_EXPECTATIONS = {
 ORACLE_ADAPTER = r'''require "json"
 require "compiler/crystal/syntax"
 
-def emit_type_name(json : JSON::Builder, node : Crystal::ASTNode) : Nil
-  path = node.as?(Crystal::Path)
-  raise "oracle function type is outside the parser adapter" unless path
-  name = path.not_nil!.single_name?
-  raise "oracle function type is outside the parser adapter" unless name
-  json.object do
-    json.field "kind", "TypeName"
-    json.field "value", name.not_nil!
+def same_source_location?(left : Crystal::Location?, right : Crystal::Location?) : Bool
+  return false unless left && right
+  left.line_number == right.line_number && left.column_number == right.column_number && left.filename.to_s == right.filename.to_s
+end
+
+def nilable_type_operand(node : Crystal::ASTNode) : Crystal::ASTNode?
+  union = node.as?(Crystal::Union)
+  return nil unless union && !union.parens? && !union.singleton? && union.types.size == 2
+  operand, nil_node = union.types
+  nil_path = nil_node.as?(Crystal::Path)
+  return nil unless nil_path && nil_path.global? && nil_path.names == ["Nil"]
+  return nil unless same_source_location?(nil_path.location, operand.location) &&
+                     same_source_location?(nil_path.end_location, operand.end_location)
+  operand
+end
+
+def emit_type_name(json : JSON::Builder, node : Crystal::ASTNode, profile : String) : Nil
+  if path = node.as?(Crystal::Path)
+    if name = path.single_name?
+      unless path.global?
+        json.object do
+          json.field "kind", "TypeName"
+          json.field "value", name
+        end
+        return
+      end
+    end
+    json.object { emit_nominal_path_fields(json, path) }
+  elsif operand = nilable_type_operand(node)
+    json.object do
+      json.field "kind", "NilableType"
+      json.field "child" do
+        emit_type_name(json, operand, profile)
+      end
+    end
+  elsif node.is_a?(Crystal::Self) && profile == "nominal-declarations"
+    json.object { json.field "kind", "SelfType" }
+  else
+    raise "oracle function type is outside the Path/NilableType parser adapter"
   end
 end
 
@@ -470,7 +501,7 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
             json.object do
               json.field "name", argument.name
               json.field "restriction" do
-                emit_type_name(json, argument.restriction.not_nil!)
+                emit_type_name(json, argument.restriction.not_nil!, profile)
               end
             end
           end
@@ -481,7 +512,7 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       end
       json.field "return_type" do
         if return_type = node.return_type
-          emit_type_name(json, return_type)
+          emit_type_name(json, return_type, profile)
         else
           json.null
         end
@@ -505,7 +536,7 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       raise "oracle TypeDeclaration is outside the nominal adapter" unless nominal_profile
       unless node.doc.nil? && node.value.nil? &&
              (node.var.is_a?(Crystal::Var) || node.var.is_a?(Crystal::InstanceVar)) &&
-             node.declared_type.is_a?(Crystal::Path) && node.declared_type.as(Crystal::Path).single_name?
+             (node.declared_type.is_a?(Crystal::Path) || nilable_type_operand(node.declared_type))
         raise "oracle TypeDeclaration has syntax outside the nominal adapter"
       end
       json.field "kind", "TypeDeclaration"
@@ -513,7 +544,7 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
         emit_node(json, node.var, profile, source)
       end
       json.field "declared_type" do
-        emit_type_name(json, node.declared_type)
+        emit_type_name(json, node.declared_type, profile)
       end
     when Crystal::InstanceVar
       raise "oracle InstanceVar is outside the nominal adapter" unless nominal_profile
@@ -772,7 +803,8 @@ def function_source_parts(row: dict, label: str) -> str:
 
 
 def compare_source_span_fixture(
-    *, fixture_path: Path, candidate_path: Path, crystal: Path, repository: Path, env: dict[str, str]
+    *, fixture_path: Path, candidate_path: Path, crystal: Path, repository: Path, env: dict[str, str],
+    def_field_schema: str,
 ) -> int:
     fixture = json.loads(fixture_path.read_text())
     if not isinstance(fixture, dict) or fixture.get("schema") != 1 or fixture.get("profile") != "source-span":
@@ -818,7 +850,9 @@ def compare_source_span_fixture(
                 f"source-span candidate serializer failed ({result.returncode})\n"
                 f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
             )
-        comparison = normalizer.compare_files(wire_path, fixture_path)
+        comparison = normalizer.compare_files(
+            wire_path, fixture_path, def_field_schema=def_field_schema
+        )
 
     print(
         "parser source-span comparison passed: "
@@ -835,6 +869,12 @@ def main() -> int:
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--crystal", type=Path, required=True)
     parser.add_argument("--profile", choices=("core", "functions", "source-unit", "nominal-declarations", "source-span"))
+    parser.add_argument(
+        "--source-span-def-schema",
+        choices=("legacy-v1", "shared-types-v1"),
+        default="legacy-v1",
+        help="explicit Crystal::Def field contract for source-span pin fixtures",
+    )
     args = parser.parse_args()
 
     fixture_path = args.fixture.resolve()
@@ -882,7 +922,10 @@ def main() -> int:
             crystal=crystal,
             repository=repository,
             env=env,
+            def_field_schema=args.source_span_def_schema,
         )
+    if args.source_span_def_schema != "legacy-v1":
+        raise RuntimeError("--source-span-def-schema is only valid for the source-span profile")
     if profile not in {"core", "functions", "source-unit", "nominal-declarations", "source-span"}:
         raise RuntimeError(f"unknown parser fixture profile: {profile}")
     fixture_rows, fixture_cases = named_rows(fixture.get("cases"), "fixture cases")

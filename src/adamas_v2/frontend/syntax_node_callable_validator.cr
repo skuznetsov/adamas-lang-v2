@@ -23,18 +23,18 @@ module AdamasV2
           raise ArgumentError.new("FunctionDef requires its exact name, signature, body, and complete def/end span")
         end
       when .function_signature?
-        unless children.size >= 1 && no_payload && no_call_metadata && children.last.kind.type_name? &&
+        unless children.size >= 1 && no_payload && no_call_metadata && type_node?(children.last.kind) &&
                children[0...-1].all?(&.kind.parameter?) &&
                @revision.byte_at(node.span.start_byte) == '('.ord.to_u8 &&
                node.span.end_byte == children.last.span.end_byte && valid_function_signature_layout?(node.span, children)
-          raise ArgumentError.new("FunctionSignature requires ordered parameters followed by one result TypeName")
+          raise ArgumentError.new("FunctionSignature requires ordered parameters followed by one result type")
         end
         names = children[0...-1].map(&.name.not_nil!)
         raise ArgumentError.new("function parameter names must be unique") unless names.uniq.size == names.size
       when .parameter?
         name = node.name
         name_span = node.name_span
-        unless children.size == 1 && children.first.kind.type_name? && node.value.nil? && node.call_form.nil? && no_declaration_metadata &&
+        unless children.size == 1 && type_node?(children.first.kind) && node.value.nil? && node.call_form.nil? && no_declaration_metadata &&
                name && !name.empty? && name_span && @layout.span_matches?(name_span, name) &&
                node.span.start_byte == name_span.start_byte && name_span.end_byte <= children.first.span.start_byte &&
                node.span.end_byte == children.first.span.end_byte && valid_parameter_layout?(name_span, children.first.span)
@@ -65,7 +65,7 @@ module AdamasV2
         name = node.name
         name_span = node.name_span
         restriction = children.first?
-        valid_restriction = restriction && (node.kind.method_parameter? ? restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::SelfType) : restriction.kind.path?)
+        valid_restriction = restriction && (node.kind.method_parameter? ? restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType) : type_node?(restriction.kind))
         unless children.size == 1 && valid_restriction && node.value.nil? && node.call_form.nil? &&
                !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
                name && @layout.valid_identifier_spelling?(name) && name_span &&
@@ -88,6 +88,10 @@ module AdamasV2
 
     private def valid_method_definition_name?(name : String) : Bool
       name.in?("==", "!=", "<", "<=", ">", ">=") || @layout.valid_identifier_spelling?(name)
+    end
+
+    private def type_node?(kind : SyntaxNodeKind) : Bool
+      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType)
     end
 
     private def valid_method_definition_layout?(
@@ -156,7 +160,7 @@ module AdamasV2
     end
 
     private def valid_method_signature_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool
-      has_result = children.last?.try(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::SelfType)) || false
+      has_result = children.last?.try(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType)) || false
       parameters = has_result ? children[0...-1] : children
       return false unless parameters.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter))
       result = has_result ? children.last : nil

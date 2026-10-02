@@ -1065,7 +1065,6 @@ describe AdamasV2::Parser do
       "Foo::Bar",
       "module A :: B\nend",
       "if true\n  module A\n  end\nelse\n  1\nend",
-      "def qualified(x : Foo::Bar) : Int32\n  1\nend",
       "def generic(x : Array(Int32)) : Int32\n  1\nend",
       "def union(x : Int32 | String) : Int32\n  1\nend",
     ]
@@ -1074,6 +1073,17 @@ describe AdamasV2::Parser do
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), source
       result.tree.should be_nil
     end
+
+    qualified_type = nominal_parser_result("def qualified(x : Foo::Bar) : Int32\n  1\nend")
+    qualified_type.status.should eq(AdamasV2::ParseStatus::Complete)
+    qualified_tree = qualified_type.tree.not_nil!
+    qualified_def = qualified_tree.resolve(qualified_tree.root)
+    qualified_signature = qualified_tree.resolve(qualified_def.children.first)
+    qualified_parameter = qualified_tree.resolve(qualified_signature.children.first)
+    qualified_path = qualified_tree.resolve(qualified_parameter.children.first)
+    qualified_path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    qualified_path.path_is_absolute.should be_false
+    qualified_path.children.map { |ref| qualified_tree.resolve(ref).name }.should eq(["Foo", "Bar"] of String?)
 
     method_source = "module A\n  def run(x : Int32) : Int32\n    x\n  end\nend"
     method_result = nominal_parser_result(method_source)

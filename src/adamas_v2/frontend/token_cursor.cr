@@ -62,12 +62,36 @@ module AdamasV2
     @buffer : Array(ParseBufferedEvent)
     @head : Int32
     @committed : LexScanCheckpoint
+    @decision : LexScanDecision
 
     def initialize(@revision : SourceRevision)
       @scan = LexScanCursor.new(@revision)
       @buffer = [] of ParseBufferedEvent
       @head = 0
       @committed = @scan.checkpoint
+      @decision = LexScanDecision::Legacy
+    end
+
+    def decision : LexScanDecision
+      @decision
+    end
+
+    def committed_checkpoint : LexScanCheckpoint
+      @committed
+    end
+
+    def buffer_head : Int32
+      @head
+    end
+
+    def with_decision(decision : LexScanDecision, &block : -> T) : T forall T
+      previous = @decision
+      switch_decision(decision)
+      begin
+        yield
+      ensure
+        switch_decision(previous)
+      end
     end
 
     def current_item : ParseEvent?
@@ -128,7 +152,7 @@ module AdamasV2
       return nil if index < @head
       while @buffer.size <= index
         before = @scan.checkpoint
-        candidate = @scan.consume(LexScanDecision::Legacy)
+        candidate = @scan.consume(@decision)
         return nil unless candidate
         after = @scan.checkpoint
         @buffer << ParseBufferedEvent.new(to_event(candidate), before, after)
@@ -150,6 +174,20 @@ module AdamasV2
       else
         raise ArgumentError.new("unknown private scan candidate kind")
       end
+    end
+
+    private def switch_decision(decision : LexScanDecision) : Nil
+      if entry = @buffer[@head]?
+        raise ArgumentError.new("unconsumed scan suffix does not begin at the committed checkpoint") unless entry.before.same?(@committed)
+      else
+        raise ArgumentError.new("scanner checkpoint differs from committed cursor state") unless @scan.checkpoint.same?(@committed)
+      end
+
+      while @buffer.size > @head
+        @buffer.pop
+      end
+      @scan.restore(@committed)
+      @decision = decision
     end
 
     private def ignored_trivia?(item : ParseEvent) : Bool

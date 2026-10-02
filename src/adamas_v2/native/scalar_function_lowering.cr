@@ -215,14 +215,29 @@ module AdamasV2
     end
 
     private def resolve_type(type_syntax : SyntaxNode) : ScalarValueType
-      unless type_syntax.kind.type_name?
-        raise ScalarCallResolutionError.new(NativeDiagnostic.new(
-          NativeDiagnosticCode::InvalidScalarTree,
-          "function signature contains a non-TypeName node",
-          type_syntax.span
-        ))
-      end
-      case type_syntax.value
+      spelling = case type_syntax.kind
+                 when .type_name?
+                   type_syntax.value || invalid_type_tree!(type_syntax)
+                 when .path?
+                   unless !type_syntax.path_is_absolute && type_syntax.children.size == 1
+                     raise ScalarCallResolutionError.new(NativeDiagnostic.new(
+                       NativeDiagnosticCode::UnsupportedSyntax,
+                       "qualified function types are outside the scalar slice",
+                       type_syntax.span
+                     ))
+                   end
+                   segment = @syntax_tree.resolve(type_syntax.children.first)
+                   segment.name || invalid_type_tree!(segment)
+                 when .nilable_type?
+                   raise ScalarCallResolutionError.new(NativeDiagnostic.new(
+                     NativeDiagnosticCode::UnsupportedSyntax,
+                     "nilable function types are outside the scalar slice",
+                     type_syntax.span
+                   ))
+                 else
+                   invalid_type_tree!(type_syntax)
+                 end
+      case spelling
       when "Int32"
         ScalarValueType::Int32
       when "Bool"
@@ -230,10 +245,18 @@ module AdamasV2
       else
         raise ScalarCallResolutionError.new(NativeDiagnostic.new(
           NativeDiagnosticCode::UnsupportedSyntax,
-          "function type #{type_syntax.value} is outside the scalar slice",
+          "function type #{spelling} is outside the scalar slice",
           type_syntax.span
         ))
       end
+    end
+
+    private def invalid_type_tree!(type_syntax : SyntaxNode) : NoReturn
+      raise ScalarCallResolutionError.new(NativeDiagnostic.new(
+        NativeDiagnosticCode::InvalidScalarTree,
+        "function signature contains an invalid type node",
+        type_syntax.span
+      ))
     end
 
     private def top_level_refs : Array(NodeRef)

@@ -87,6 +87,13 @@ module AdamasV2
       when 0x2c_u8
         add_token(LexTokenKind::Comma, ",", @position, @position + 1)
         @position += 1
+      when 0x3f_u8
+        if @decision.type_syntax?
+          add_token(LexTokenKind::Question, "?", @position, @position + 1)
+          @position += 1
+        else
+          scan_unsupported(LexUnsupportedKind::Syntax)
+        end
       when 0x2b_u8, 0x2d_u8
         if @position + 1 < @bytes.size && decimal_digit?(@bytes[@position + 1].to_i32)
           scan_integer_or_unsupported(signed: true)

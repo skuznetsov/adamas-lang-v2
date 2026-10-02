@@ -20,6 +20,13 @@ module AdamasV2
                children.size >= 1 && children.all?(&.kind.path_segment?) && valid_path_layout?(node, children)
           raise ArgumentError.new("Path requires ordered source-owned segments and valid absolute-path metadata")
         end
+      when .nilable_type?
+        child = children.first?
+        unless children.size == 1 && no_payload && no_declaration_metadata && no_call_metadata &&
+               child && child.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType) &&
+               @layout.valid_nilable_type_layout?(child.span, node.span)
+          raise ArgumentError.new("NilableType requires one Path or NilableType child and an exact horizontal-gap/question span")
+        end
       when .path_segment?, .type_parameter?, .enum_member?
         name = node.name
         valid_spelling = name ? valid_path_segment_spelling?(name) : false
@@ -71,12 +78,16 @@ module AdamasV2
         end
       when .type_declaration?
         unless children.size == 2 && no_payload && no_call_metadata &&
-               children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable) && children.last.kind.path? &&
+               children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable) && type_node?(children.last.kind) &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
                @layout.valid_colon_gap?(children.first.span, children.last.span)
-          raise ArgumentError.new("TypeDeclaration requires a variable target, type Path, and exact colon layout")
+          raise ArgumentError.new("TypeDeclaration requires a variable target, type path, and exact colon layout")
         end
       end
+    end
+
+    private def type_node?(kind : SyntaxNodeKind) : Bool
+      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType)
     end
 
     private def valid_nominal_body_members?(input : SyntaxNodeShapeInput, children : Array(SyntaxNode)) : Bool

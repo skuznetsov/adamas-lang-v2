@@ -60,6 +60,164 @@ module AdamasV2
       lexed.reconstruct(revision).should eq(revision.bytes)
     end
 
+    it "rescans a buffered Legacy question only inside a scoped TypeSyntax decision" do
+      revision = LexScanCursorSpecHelpers.revision("T?;")
+      cursor = TokenCursor.new(revision)
+      cursor.current_token.not_nil!.value.should eq("T")
+      cursor.advance_raw(1)
+      committed = cursor.committed_checkpoint
+      legacy = cursor.raw_item_at(0).as(ParseUnsupported)
+      legacy.span.start_byte.should eq(1_i64)
+      legacy.kind.should eq(LexUnsupportedKind::Syntax)
+
+      delimiter = cursor.with_decision(LexScanDecision::TypeSyntax) do
+        cursor.decision.should eq(LexScanDecision::TypeSyntax)
+        question = cursor.current_token.not_nil!
+        question.kind.should eq(LexTokenKind::Question)
+        question.span.start_byte.should eq(1_i64)
+        cursor.advance_raw(1)
+        buffered_delimiter = cursor.current_token.not_nil!
+        buffered_delimiter.kind.should eq(LexTokenKind::Semicolon)
+        buffered_delimiter
+      end
+
+      cursor.decision.should eq(LexScanDecision::Legacy)
+      cursor.committed_checkpoint.position.should eq(2)
+      cursor.buffer_head.should eq(2)
+      cursor.committed_checkpoint.same?(committed).should be_false
+      rescanned_delimiter = cursor.current_token.not_nil!
+      rescanned_delimiter.same_occurrence?(delimiter).should be_true
+      rescanned_delimiter.kind.should eq(LexTokenKind::Semicolon)
+    end
+
+    it "restores nested scan decisions and the committed checkpoint after ParserAbort" do
+      revision = LexScanCursorSpecHelpers.revision("T?;")
+      cursor = TokenCursor.new(revision)
+      cursor.current_token.not_nil!.value.should eq("T")
+      cursor.advance_raw(1)
+      question_span = SourceSpan.new(revision, 1_i64, 2_i64)
+
+      expect_raises(ParserAbort) do
+        cursor.with_decision(LexScanDecision::TypeSyntax) do
+          cursor.current_token.not_nil!.kind.should eq(LexTokenKind::Question)
+          cursor.advance_raw(1)
+          cursor.current_token.not_nil!.kind.should eq(LexTokenKind::Semicolon)
+          cursor.with_decision(LexScanDecision::TypeSyntax) do
+            cursor.current_token.not_nil!.kind.should eq(LexTokenKind::Semicolon)
+          end
+          raise ParserAbort.new(ParseStatus::Unsupported, ParseIssue.new(ParseIssueCode::UnsupportedSyntax, "scope abort probe", question_span))
+        end
+      end
+
+      cursor.decision.should eq(LexScanDecision::Legacy)
+      cursor.committed_checkpoint.position.should eq(2)
+      cursor.current_token.not_nil!.kind.should eq(LexTokenKind::Semicolon)
+    end
+
+    it "rescans a buffered TypeColon across nested TypeSyntax and restores both decisions" do
+      revision = LexScanCursorSpecHelpers.revision("x : ::T?;")
+      cursor = TokenCursor.new(revision)
+      cursor.current_token.not_nil!.value.should eq("x")
+      cursor.advance_raw(1)
+      cursor.advance_raw(1)
+
+      legacy_colon = cursor.raw_item_at(0).as(ParseUnsupported)
+      legacy_colon.span.start_byte.should eq(2_i64)
+      cursor.with_decision(LexScanDecision::TypeColon) do
+        colon = cursor.current_token.not_nil!
+        colon.kind.should eq(LexTokenKind::Colon)
+        cursor.advance_raw(1)
+        cursor.current_token.not_nil!.kind.should eq(LexTokenKind::DoubleColon)
+        cursor.advance_raw(1)
+        cursor.current_token.not_nil!.value.should eq("T")
+        cursor.advance_raw(1)
+
+        type_colon_question = cursor.raw_item_at(0).as(ParseUnsupported)
+        type_colon_question.span.start_byte.should eq(7_i64)
+        cursor.with_decision(LexScanDecision::TypeSyntax) do
+          question = cursor.current_token.not_nil!
+          question.kind.should eq(LexTokenKind::Question)
+          question.span.start_byte.should eq(7_i64)
+        end
+
+        cursor.decision.should eq(LexScanDecision::TypeColon)
+        restored_type_colon_question = cursor.raw_item_at(0).as(ParseUnsupported)
+        restored_type_colon_question.span.start_byte.should eq(7_i64)
+      end
+
+      cursor.decision.should eq(LexScanDecision::Legacy)
+      cursor.committed_checkpoint.position.should eq(7)
+      restored_legacy_question = cursor.raw_item_at(0).as(ParseUnsupported)
+      restored_legacy_question.span.start_byte.should eq(7_i64)
+    end
+
+    it "restores parent TypeColon when a nested ParseSession demand abort is caught locally" do
+      revision = LexScanCursorSpecHelpers.revision("x : ::T?: U")
+      session = ParseSession.new(revision, ParseBudget.new)
+      session.current_token.not_nil!.value.should eq("x")
+      session.advance_raw(1)
+      session.advance_raw(1)
+      session.raw_item_at(0).as(ParseUnsupported).span.start_byte.should eq(2_i64)
+
+      session.with_scan_decision(LexScanDecision::TypeColon) do
+        session.current_token.not_nil!.kind.should eq(LexTokenKind::Colon)
+        session.consume_item
+        session.current_token.not_nil!.kind.should eq(LexTokenKind::DoubleColon)
+        session.consume_item
+        session.current_token.not_nil!.value.should eq("T")
+        session.consume_item
+
+        failure = expect_raises(ParserAbort) do
+          session.with_scan_decision(LexScanDecision::TypeSyntax) do
+            session.current_token.not_nil!.kind.should eq(LexTokenKind::Question)
+            session.consume_item
+            session.current_item
+          end
+        end
+        failure.status.should eq(ParseStatus::Unsupported)
+        failure.issue.code.should eq(ParseIssueCode::UnsupportedSyntax)
+
+        restored_type_colon = session.current_token.not_nil!
+        restored_type_colon.kind.should eq(LexTokenKind::Colon)
+        restored_type_colon.span.start_byte.should eq(8_i64)
+      end
+
+      restored_legacy_colon = session.raw_item_at(0).as(ParseUnsupported)
+      restored_legacy_colon.span.start_byte.should eq(8_i64)
+      restored_legacy_colon.kind.should eq(LexUnsupportedKind::Context)
+    end
+
+    it "restores Legacy after a real ParseSession demand abort with a compacted consumed prefix" do
+      source = (";" * 1_100) + "T?\r"
+      revision = LexScanCursorSpecHelpers.revision(source)
+
+      cursor = TokenCursor.new(revision)
+      cursor.raw_item_at(1_101).as(ParseUnsupported).span.start_byte.should eq(1_101_i64)
+      cursor.advance_raw(1_101)
+      cursor.committed_checkpoint.position.should eq(1_101)
+      cursor.buffer_head.should eq(0)
+      cursor.with_decision(LexScanDecision::TypeSyntax) do
+        cursor.current_token.not_nil!.kind.should eq(LexTokenKind::Question)
+      end
+      cursor.committed_checkpoint.position.should eq(1_101)
+      cursor.buffer_head.should eq(0)
+      cursor.raw_item_at(0).as(ParseUnsupported).span.start_byte.should eq(1_101_i64)
+
+      session = ParseSession.new(revision, ParseBudget.new)
+      session.advance_raw(1_101)
+      failure = expect_raises(ParserAbort) do
+        session.with_scan_decision(LexScanDecision::TypeSyntax) do
+          session.advance_raw(2)
+        end
+      end
+      failure.status.should eq(ParseStatus::Rejected)
+      failure.issue.code.should eq(ParseIssueCode::LexicalError)
+
+      restored_legacy_question = session.raw_item_at(0).as(ParseUnsupported)
+      restored_legacy_question.span.start_byte.should eq(1_101_i64)
+      restored_legacy_question.kind.should eq(LexUnsupportedKind::Syntax)
+    end
+
     it "retains legacy history and rejects premature publication" do
       standalone = LexScanCursorSpecHelpers.revision("x : self")
       partial = LexScanCursor.new(standalone)

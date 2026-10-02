@@ -88,18 +88,66 @@ class PositionMap:
 class SourceSpanProjector:
     """Project one Complete candidate raw tree into the pinned AST schema."""
 
+    _DEF_BASE_FIELDS = frozenset({
+        "name", "calls_super", "calls_initialize", "calls_previous_def", "has_receiver",
+        "visibility", "macro_def", "abstract", "uses_block_arg", "assigns_special_var",
+        "block_arity", "splat_index",
+    })
+    _DEF_FIELD_SCHEMAS = {
+        "legacy-v1": _DEF_BASE_FIELDS | {"free_vars"},
+        "shared-types-v1": _DEF_BASE_FIELDS,
+    }
+
     _AND_OPERAND_KINDS = frozenset({
         "Expressions", "ExpressionsParen", "NumberLiteral", "BoolLiteral", "Var", "Path", "Call", "Assign",
         "OpAssign", "ClassVariable", "If", "While", "StringLiteral", "Require", "InstanceVariable", "ReadInstanceVar",
         "Unless", "Or", "Return", "And",
     })
 
-    def __init__(self, source: bytes):
+    def __init__(self, source: bytes, *, def_field_schema: str = "legacy-v1"):
+        if def_field_schema not in self._DEF_FIELD_SCHEMAS:
+            raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
         self.source = source
+        self.def_field_schema = def_field_schema
         self.positions = PositionMap(source)
         self.next_id = 0
         self.derived: list[dict[str, Any]] = []
         self.seen_refs: set[int] = set()
+
+    @classmethod
+    def validate_pin_def_field_schema(cls, ast: Any, schema: str) -> None:
+        """Require the selected, explicit Def field contract throughout a pin AST."""
+        if schema not in cls._DEF_FIELD_SCHEMAS:
+            raise ProjectionError(f"unknown Def field schema: {schema}")
+        expected = cls._DEF_FIELD_SCHEMAS[schema]
+        pending = [ast]
+        while pending:
+            value = pending.pop()
+            if isinstance(value, dict):
+                if value.get("kind") == "Crystal::Def":
+                    fields = value.get("fields")
+                    if not isinstance(fields, dict):
+                        raise ProjectionError("Crystal::Def has no field object")
+                    observed = set(fields)
+                    if observed != expected:
+                        missing = sorted(expected - observed)
+                        extra = sorted(observed - expected)
+                        raise ProjectionError(
+                            f"Crystal::Def fields do not match {schema}: missing={missing} extra={extra}"
+                        )
+                    if schema == "legacy-v1" and fields["free_vars"] is not None:
+                        raise ProjectionError("legacy-v1 Crystal::Def free_vars must be null")
+                pending.extend(value.values())
+            elif isinstance(value, list):
+                pending.extend(value)
+
+    def _def_fields(self, fields: dict[str, Any]) -> dict[str, Any]:
+        if set(fields) != self._DEF_BASE_FIELDS:
+            raise ProjectionError("internal Crystal::Def fields do not match the projector contract")
+        result = dict(fields)
+        if self.def_field_schema == "legacy-v1":
+            result["free_vars"] = None
+        return result
 
     @staticmethod
     def _span(raw: dict[str, Any], field: str = "span") -> tuple[int, int]:
@@ -260,6 +308,23 @@ class SourceSpanProjector:
         }
         return Projected(node, None if span is None else span[0], None if span is None else span[1])
 
+    def _synthetic_nil(self, wrapped: Projected) -> Projected:
+        if (wrapped.start_byte is None or wrapped.end_byte is None or wrapped.start_byte >= wrapped.end_byte or
+                wrapped.node.get("location") is None or wrapped.node.get("end_location") is None):
+            raise ProjectionError("synthetic Nil requires a nonempty located type operand")
+        node_id = self.next_id
+        self.next_id += 1
+        node = {
+            "id": node_id,
+            "kind": "Crystal::Path",
+            "location": dict(wrapped.node["location"]),
+            "end_location": dict(wrapped.node["end_location"]),
+            "name_location": dict(wrapped.node["name_location"]) if wrapped.node["name_location"] is not None else None,
+            "fields": {"names": ["Nil"], "global": True, "visibility": "Public"},
+            "children": [],
+        }
+        return Projected(node, wrapped.start_byte, wrapped.end_byte)
+
     def _nop(self) -> Projected:
         return self._make("Crystal::Nop", None)
 
@@ -359,8 +424,8 @@ class SourceSpanProjector:
             raise ProjectionError("typed method parameter must own exactly one restriction")
         restriction_kind = self._child_kind(restriction[0])
         self_parameter = kind == "MethodParameter" and restriction_kind == "SelfType"
-        if restriction_kind != "Path" and not self_parameter:
-            raise ProjectionError("typed method parameter requires a Path restriction, or direct MethodParameter Self")
+        if restriction_kind not in {"Path", "NilableType"} and not self_parameter:
+            raise ProjectionError("typed method parameter requires a Path/NilableType restriction, or direct MethodParameter Self")
         start, parameter_end = self._span(raw)
         restriction_start, restriction_end = self._span(restriction[0])
         if name_span[0] != start:
@@ -393,6 +458,44 @@ class SourceSpanProjector:
             },
             point=True,
             children=[("restriction", lambda: self.emit(restriction[0], context=restriction_context))],
+        )
+
+    def _function_arg(self, raw: dict[str, Any]) -> Projected:
+        if self._child_kind(raw) != "Parameter":
+            raise ProjectionError("function signature contains a non-Parameter before its result type")
+        if (set(raw) != {"ref", "kind", "span", "name", "name_span", "path_is_absolute", "is_struct", "is_abstract", "children"} or
+                raw.get("path_is_absolute") is not False or raw.get("is_struct") is not False or raw.get("is_abstract") is not False):
+            raise ProjectionError("function Parameter carries unrelated metadata")
+        name = raw.get("name")
+        if not isinstance(name, str) or not name:
+            raise ProjectionError("function Parameter has no name")
+        name_span = self._span(raw, "name_span")
+        restriction = self._children(raw)
+        if len(restriction) != 1 or self._child_kind(restriction[0]) not in {"Path", "NilableType"}:
+            raise ProjectionError("function Parameter must own exactly one Path/NilableType restriction")
+        start, parameter_end = self._span(raw)
+        restriction_start, restriction_end = self._span(restriction[0])
+        if name_span[0] != start or parameter_end != restriction_end or name_span[1] > restriction_start:
+            raise ProjectionError("function Parameter span must cover its name, colon, and complete restriction")
+        if self.source[name_span[0] : name_span[1]] != name.encode("utf-8"):
+            raise ProjectionError("function Parameter name does not match its authored token")
+        colon = self._skip_method_header_trivia(name_span[1], restriction_start)
+        if colon is None or colon >= restriction_start or self.source[colon : colon + 1] != b":":
+            raise ProjectionError("function Parameter must have a source-owned colon before its restriction")
+        if self._skip_syntax_trivia(colon + 1, restriction_start) != restriction_start:
+            raise ProjectionError("function Parameter colon must be followed only by admitted signature trivia")
+        return self._make(
+            "Crystal::Arg",
+            (start, start),
+            {
+                "name": name,
+                "external_name": name,
+                "has_annotations": False,
+                "has_default_value": False,
+                "has_restriction": True,
+            },
+            point=True,
+            children=[("restriction", lambda: self.emit(restriction[0], context="type"))],
         )
 
     def _shorthand_assignment(self, raw: dict[str, Any]) -> Projected:
@@ -481,7 +584,7 @@ class SourceSpanProjector:
                     raise ProjectionError("method parameter follows its result Path")
                 self._claim_ref(item)
                 params.append(item)
-            elif kind in {"Path", "SelfType"} and return_type is None:
+            elif kind in {"Path", "NilableType", "SelfType"} and return_type is None:
                 if kind == "SelfType" and not has_receiver:
                     raise ProjectionError("SelfType requires a receiver-bearing MethodDef")
                 return_type = item
@@ -518,7 +621,7 @@ class SourceSpanProjector:
         return self._make(
             "Crystal::Def",
             self._span(raw),
-            {
+            self._def_fields({
                 "name": name,
                 **special_call_flags,
                 "has_receiver": has_receiver,
@@ -529,8 +632,82 @@ class SourceSpanProjector:
                 "assigns_special_var": False,
                 "block_arity": None,
                 "splat_index": None,
-                "free_vars": None,
-            },
+            }),
+            name_span=name_span,
+            children=edges,
+        )
+
+    def _function(self, raw: dict[str, Any]) -> Projected:
+        if (set(raw) != {"ref", "kind", "span", "name", "name_span", "path_is_absolute", "is_struct", "is_abstract", "children"} or
+                raw.get("kind") != "FunctionDef" or raw.get("path_is_absolute") is not False or
+                raw.get("is_struct") is not False or raw.get("is_abstract") is not False):
+            raise ProjectionError("FunctionDef carries unrelated metadata or declaration flags")
+        children = self._children(raw)
+        if len(children) != 2 or [self._child_kind(child) for child in children] != ["FunctionSignature", "FunctionBody"]:
+            raise ProjectionError("FunctionDef requires [FunctionSignature, FunctionBody]")
+        signature, body = children
+        common_owned_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
+        if (set(signature) != common_owned_fields or self._child_kind(signature) != "FunctionSignature" or
+                signature.get("path_is_absolute") is not False or signature.get("is_struct") is not False or
+                signature.get("is_abstract") is not False):
+            raise ProjectionError("FunctionSignature carries unrelated metadata or declaration flags")
+        if (set(body) != common_owned_fields or self._child_kind(body) != "FunctionBody" or
+                body.get("path_is_absolute") is not False or body.get("is_struct") is not False or
+                body.get("is_abstract") is not False):
+            raise ProjectionError("FunctionBody carries unrelated metadata or declaration flags")
+        self._claim_ref(signature)
+        signature_children = self._children(signature)
+        if not signature_children or self._child_kind(signature_children[-1]) not in {"Path", "NilableType"}:
+            raise ProjectionError("FunctionSignature requires one final Path/NilableType result")
+        if any(self._child_kind(parameter) != "Parameter" for parameter in signature_children[:-1]):
+            raise ProjectionError("FunctionSignature requires ordered Parameters before its result type")
+        name = raw.get("name")
+        name_span = self._span(raw, "name_span")
+        function_start, function_end = self._span(raw)
+        signature_start, signature_end = self._span(signature)
+        result_type = signature_children[-1]
+        result_start, result_end = self._span(result_type)
+        if (not isinstance(name, str) or not self._valid_method_name(name) or name.endswith(("?", "!")) or
+                name in {"==", "!=", "<", "<=", ">", ">="} or
+                name_span[0] < function_start + 3 or name_span[1] <= name_span[0] or
+                self.source[name_span[0] : name_span[1]] != name.encode("utf-8") or
+                self.source[function_start : function_start + 3] != b"def" or
+                name_span[1] > signature_start or self._skip_method_header_trivia(name_span[1], signature_start) != signature_start or
+                signature_start >= signature_end or self.source[signature_start : signature_start + 1] != b"(" or
+                result_end != signature_end or function_end < 3 or self.source[function_end - 3 : function_end] != b"end" or
+                result_start < signature_start):
+            raise ProjectionError("FunctionDef name/signature/result/end spans do not match its owned source layout")
+
+        parameters = signature_children[:-1]
+        parameter_emitters = []
+        for parameter in parameters:
+            self._claim_ref(parameter)
+            parameter_emitters.append(lambda parameter=parameter: self._function_arg(parameter))
+        edges: list[tuple[str, Callable[[], Projected]]] = [
+            (f"args[{index}]", emitter) for index, emitter in enumerate(parameter_emitters)
+        ]
+        edges.append(("return_type", lambda: self.emit(result_type, context="type")))
+        body_flags = {
+            "calls_super": self._sets_parser_special_flag(body, "super"),
+            "calls_initialize": self._sets_parser_special_flag(body, "initialize"),
+            "calls_previous_def": self._sets_parser_special_flag(body, "previous_def"),
+        }
+        edges.append(("body", lambda: self._body_node(body)))
+        return self._make(
+            "Crystal::Def",
+            (function_start, function_end),
+            self._def_fields({
+                "name": name,
+                **body_flags,
+                "has_receiver": False,
+                "visibility": "Public",
+                "macro_def": False,
+                "abstract": False,
+                "uses_block_arg": False,
+                "assigns_special_var": False,
+                "block_arity": None,
+                "splat_index": None,
+            }),
             name_span=name_span,
             children=edges,
         )
@@ -662,13 +839,20 @@ class SourceSpanProjector:
         if kind == "NominalBody":
             raise ProjectionError("NominalBody may only be collapsed by its owning ModuleDef/ClassDef")
         if kind == "Path":
+            if (set(raw) != {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"} or
+                    type(raw.get("path_is_absolute")) is not bool or
+                    raw.get("is_struct") is not False or raw.get("is_abstract") is not False):
+                raise ProjectionError("Path carries unrelated metadata or declaration flags")
             segments = children
             if not segments or any(self._child_kind(child) != "PathSegment" for child in segments):
                 raise ProjectionError("Path must contain only ordered PathSegment children")
             for segment in segments:
                 self._claim_ref(segment)
-                if self._children(segment):
-                    raise ProjectionError("PathSegment cannot own children")
+                if (set(segment) != {"ref", "kind", "span", "name", "path_is_absolute", "is_struct", "is_abstract", "children"} or
+                        self._child_kind(segment) != "PathSegment" or segment.get("path_is_absolute") is not False or
+                        segment.get("is_struct") is not False or segment.get("is_abstract") is not False or
+                        self._children(segment)):
+                    raise ProjectionError("PathSegment carries unrelated metadata or children")
             names = [child.get("name") for child in segments]
             if any(not isinstance(name, str) or not name for name in names):
                 raise ProjectionError("PathSegment has no name")
@@ -676,11 +860,40 @@ class SourceSpanProjector:
                 "Crystal::Path", span,
                 {"names": names, "global": bool(raw.get("path_is_absolute")), "visibility": "Public"},
             )
+        if kind == "NilableType":
+            expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
+            if (context != "type" or set(raw) != expected_fields or raw.get("path_is_absolute") is not False or
+                    raw.get("is_struct") is not False or raw.get("is_abstract") is not False or len(children) != 1 or
+                    self._child_kind(children[0]) not in {"Path", "NilableType"}):
+                raise ProjectionError("NilableType requires one Path/NilableType child and no unrelated metadata in type context")
+            child_start, child_end = self._span(children[0])
+            if (span[0] != child_start or span[1] <= child_end or span[1] > len(self.source) or
+                    self.source[span[1] - 1 : span[1]] != b"?" or
+                    any(byte not in (0x20, 0x09) for byte in self.source[child_end : span[1] - 1])):
+                raise ProjectionError("NilableType must own its child's exact start, horizontal suffix gap, and one final ? byte")
+
+            wrapped: Projected | None = None
+
+            def emit_wrapped() -> Projected:
+                nonlocal wrapped
+                wrapped = self.emit(children[0], context="type")
+                return wrapped
+
+            def emit_synthetic_nil() -> Projected:
+                if wrapped is None:
+                    raise ProjectionError("NilableType synthetic Nil was requested before its wrapped operand")
+                return self._synthetic_nil(wrapped)
+
+            return self._make(
+                "Crystal::Union", span, {"parens": False, "singleton": False},
+                children=[("types[0]", emit_wrapped), ("types[1]", emit_synthetic_nil)],
+            )
         if kind == "PathSegment":
             raise ProjectionError("PathSegment may only be collapsed into its owning Path")
         if kind == "TypeDeclaration":
-            if len(children) != 2 or self._child_kind(children[0]) not in {"Var", "InstanceVariable"} or self._child_kind(children[1]) != "Path":
-                raise ProjectionError("TypeDeclaration requires a variable target and Path")
+            if (len(children) != 2 or self._child_kind(children[0]) not in {"Var", "InstanceVariable"} or
+                    self._child_kind(children[1]) not in {"Path", "NilableType"}):
+                raise ProjectionError("TypeDeclaration requires a variable target and Path/NilableType")
             return self._make(
                 "Crystal::TypeDeclaration", span, {"has_value": False},
                 children=[
@@ -707,6 +920,10 @@ class SourceSpanProjector:
             if context not in {"nominal", "visibility-method"}:
                 raise ProjectionError("MethodDef is only projected within nominal-body context")
             return self._method(raw, allow_self_parameters=context == "nominal")
+        if kind == "FunctionDef":
+            if context != "function-root":
+                raise ProjectionError("FunctionDef is only projected as the SourceSpan root")
+            return self._function(raw)
         if kind == "MethodSelfReceiver":
             if context != "method-receiver" or children or raw.get("value") != "self" or self.source[span[0] : span[1]] != b"self":
                 raise ProjectionError("MethodSelfReceiver is only admitted as an exact self receiver leaf")
@@ -716,6 +933,8 @@ class SourceSpanProjector:
                     raw.get("value") != "self" or self.source[span[0] : span[1]] != b"self"):
                 raise ProjectionError("SelfType is only admitted as an exact receiver result or direct parameter restriction leaf")
             return self._make("Crystal::Self", span, {}, point=True)
+        if kind == "NilableType":
+            raise ProjectionError("NilableType may only be projected from a type slot")
         if kind in {"MethodSignature", "MethodBody", "MethodParameter", "InstanceVariableParameter"}:
             raise ProjectionError(f"{kind} may only be collapsed by its owning MethodDef")
         if kind == "Call":
@@ -943,9 +1162,13 @@ class SourceSpanProjector:
         ])
 
     def project(self, root: dict[str, Any]) -> dict[str, Any]:
-        if self._child_kind(root) not in {"ModuleDef", "ClassDef"}:
-            raise ProjectionError("SourceSpan root must be a ModuleDef or ClassDef")
-        result = self.emit(root, context="nominal")
+        root_kind = self._child_kind(root)
+        if root_kind == "FunctionDef":
+            result = self.emit(root, context="function-root")
+        elif root_kind in {"ModuleDef", "ClassDef"}:
+            result = self.emit(root, context="nominal")
+        else:
+            raise ProjectionError("SourceSpan root must be a FunctionDef, ModuleDef, or ClassDef")
         return {
             "ast": result.node,
             "projected_node_count": self.next_id,
@@ -953,6 +1176,11 @@ class SourceSpanProjector:
             "candidate_refs_seen": len(self.seen_refs),
             "candidate_ref_ids": sorted(self.seen_refs),
         }
+
+
+def validate_pin_def_field_schema(ast: Any, schema: str) -> None:
+    """Validate an explicitly selected pin Def field schema."""
+    SourceSpanProjector.validate_pin_def_field_schema(ast, schema)
 
 
 def first_difference(left: Any, right: Any, path: str = "$") -> str | None:
@@ -979,7 +1207,9 @@ def first_difference(left: Any, right: Any, path: str = "$") -> str | None:
     return None
 
 
-def compare_files(candidate_path: Path, fixture_path: Path) -> dict[str, Any]:
+def compare_files(
+    candidate_path: Path, fixture_path: Path, *, def_field_schema: str = "legacy-v1"
+) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
     if fixture.get("profile") != "source-span":
@@ -989,6 +1219,7 @@ def compare_files(candidate_path: Path, fixture_path: Path) -> dict[str, Any]:
         raise ProjectionError("fixture source SHA does not match its declared digest")
     if fixture["pin"].get("commit") != "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef" or fixture["pin"].get("parse_mode") != "Normal":
         raise ProjectionError("fixture pin lineage does not match the admitted S0 oracle")
+    SourceSpanProjector.validate_pin_def_field_schema(fixture["pin"].get("ast"), def_field_schema)
     if candidate.get("schema") != 1 or candidate.get("candidate") != "AdamasV2":
         raise ProjectionError("candidate wire document has an unsupported schema")
     rows = candidate.get("cases")
@@ -999,7 +1230,7 @@ def compare_files(candidate_path: Path, fixture_path: Path) -> dict[str, Any]:
         raise ProjectionError("the projection applies only to a real Complete candidate tree")
     if row["tree"].get("source_sha256") != fixture["source_sha256"]:
         raise ProjectionError("candidate tree source identity differs from the frozen fixture")
-    projector = SourceSpanProjector(source)
+    projector = SourceSpanProjector(source, def_field_schema=def_field_schema)
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
     if type(expected_candidate_nodes) is not int or result["candidate_refs_seen"] != expected_candidate_nodes:
@@ -1028,9 +1259,14 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("candidate", type=Path)
     parser.add_argument("fixture", type=Path)
+    parser.add_argument(
+        "--def-field-schema",
+        choices=tuple(SourceSpanProjector._DEF_FIELD_SCHEMAS),
+        default="legacy-v1",
+    )
     args = parser.parse_args()
     try:
-        result = compare_files(args.candidate, args.fixture)
+        result = compare_files(args.candidate, args.fixture, def_field_schema=args.def_field_schema)
     except (ProjectionError, KeyError, TypeError) as error:
         print(f"source-span projection failed: {error}")
         return 1

@@ -1,0 +1,62 @@
+module AdamasV2
+  # Shared source-owned constant-path grammar for expressions and types.
+  private class PathParser
+    @session : ParseSession
+
+    def initialize(@session : ParseSession)
+    end
+
+    def parse(description : String) : NodeRef
+      @session.skip_horizontal_and_comments
+      first = @session.current_item
+      unless first
+        @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{description} path")
+      end
+
+      absolute = false
+      start_byte = first.span.start_byte
+      if separator = first.as?(ParseToken)
+        if separator.kind.double_colon?
+          absolute = true
+          @session.consume_item
+          start_byte = separator.span.start_byte
+          require_path_segment!(description)
+        end
+      end
+
+      segments = [] of NodeRef
+      loop do
+        token = @session.current_token
+        unless token
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{description} path segment")
+        end
+        unless token.kind.constant?
+          @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected a constant path segment for #{description}")
+        end
+        @session.consume_item
+        segments << @session.append(SyntaxNodeKind::PathSegment, token.span, name: token.value)
+
+        separator = @session.current_token
+        break unless separator && separator.kind.double_colon?
+        @session.consume_item
+        require_path_segment!(description)
+      end
+
+      @session.append(
+        SyntaxNodeKind::Path,
+        @session.source_span(start_byte, @session.span_for(segments.last).end_byte),
+        children: segments,
+        path_is_absolute: absolute
+      )
+    end
+
+    private def require_path_segment!(description : String) : Nil
+      token = @session.current_token
+      unless token && token.kind.constant?
+        item = @session.current_item
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{description} path segment")
+      end
+    end
+  end
+end

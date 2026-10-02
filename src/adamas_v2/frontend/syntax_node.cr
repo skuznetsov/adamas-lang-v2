@@ -46,6 +46,7 @@ module AdamasV2
     MethodSelfReceiver
     SelfType
     And
+    NilableType
   end
 
   enum CallForm

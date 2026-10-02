@@ -1,0 +1,181 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "shared-type-parser",
+  "title": "Bounded shared Path and nilable annotation syntax",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The parser admits the recorded Path and repeated nilable forms in existing typed annotation slots, preserves the captured Crystal 1.21.1 AST for two frozen fixtures, and keeps existing consumers fail-closed outside their supported subset.",
+    "scope": "Dirty candidate source/spec/tool snapshot based on predecessor HEAD 13d648d80e1b621850dbef41353006f290b1c00f. Verification covers the 32-case status matrix, two dedicated full-AST fixtures, scanner/parser preservation, direct scalar/nominal guards, the full 268-example Crystal suite, bounded format checks, the 47-member closure cap, and exercised adapter mutations.",
+    "not_claimed": [
+      "Whole-closure AST parity, full Crystal grammar, or full standard-library compatibility.",
+      "General type resolution, inference, generic specialization, or runtime support for qualified, global, or nilable types.",
+      "Arbitrary untrusted-wire authentication, LSP readiness, or any S0-to-S3 bootstrap stage."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty candidate source/spec/tool snapshot",
+    "predecessor_head": "13d648d80e1b621850dbef41353006f290b1c00f",
+    "candidate_source_closure": {
+      "members": 47,
+      "bytes": 463919,
+      "local_edges": 51,
+      "external_edges": 7,
+      "external_names": 5,
+      "closure_sha256": "8106fe4317173e5d760d29397d373022de0c9ec76dcae8ffe4b083d1ddbb0444",
+      "pin_status": {
+        "accepted": 47
+      },
+      "candidate_status": {
+        "complete": 1,
+        "unsupported": 42,
+        "rejected": 4
+      },
+      "record": ".cache/oracle/verification/shared-type-parser-phase1/runs/shared-type-fresh-closure-20261002-01/record.json",
+      "record_sha256": "79d2d8d49711f9286cd1e325b90c7a8a276448a3f79e765348c40a7a35264768"
+    },
+    "pin": {
+      "crystal_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    }
+  },
+  "verification": {
+    "status_matrix": {
+      "cases": 32,
+      "candidate": {
+        "complete": 8,
+        "unsupported_tree_free": 24
+      },
+      "record": ".cache/oracle/verification/shared-type-final-adversary/runs/shared-type-final-context-matrix-20261002-02/record.json",
+      "record_sha256": "fc490a87a853f0e3579032d95efac991918d056789462b0e532120aa417954dd",
+      "stdout_sha256": "055ab147bae46c9d0c756b37d9b1b29b1a84c24e4509b169ed237182f882115c"
+    },
+    "full_ast_fixtures": [
+      {
+        "fixture": "spec/frontend/fixtures/parser_source_span_types/top_level_nullable.json",
+        "pin_nodes": 9,
+        "candidate_references": 11,
+        "record": ".cache/oracle/verification/shared-type-adapter-phase2/runs/cli-top-nullable-shared-20261002-01/record.json",
+        "record_sha256": "f994ff2031ec862da8c1906b54bbddb85c619e7d1034600875033d30f172fabb"
+      },
+      {
+        "fixture": "spec/frontend/fixtures/parser_source_span_types/nominal_nullable.json",
+        "pin_nodes": 21,
+        "candidate_references": 25,
+        "record": ".cache/oracle/verification/shared-type-adapter-phase2/runs/cli-nominal-nullable-shared-20261002-01/record.json",
+        "record_sha256": "9c55de80961ebec827b29b82d98d1e83e4d4994aa1587faf7213dbfce63e2514"
+      }
+    ],
+    "schema_controls": {
+      "raw_wire_producer_records": [
+        {
+          "schema": "top-level shared-type fixture",
+          "record": ".cache/oracle/verification/shared-type-adapter-phase2/runs/wire-top-nullable-20261002-01/record.json",
+          "record_sha256": "cf399bc36aa677ffd1d84cb2241db15f0cc8254f14c0c4ee647cdceb87d862ea",
+          "wire_sha256": "35c012094884c9ad3422b93f2297f6f46abd058ea3a27c6cc5b28fcf9e544400"
+        },
+        {
+          "schema": "nominal shared-type fixture",
+          "record": ".cache/oracle/verification/shared-type-adapter-phase2/runs/wire-nominal-nullable-20261002-01/record.json",
+          "record_sha256": "13bfb34f9d296c28a6e40c3983be1a67bd45c08ec2cbca5562c6ed888bcd49e0",
+          "wire_sha256": "aecf703d3e3ad8be324375e06032a4ad09537e016c1408fa7d7f662f5f07a143"
+        }
+      ],
+      "shared_types_v1_same_wires_pass": [
+        {
+          "record": ".cache/oracle/verification/shared-type-adapter-phase2/runs/wire-top-shared-20261002-01/record.json",
+          "record_sha256": "eebf1a80d55eacba647ff3247aa375ea4e76f3cf3784b80e65f74a94501e4b46"
+        },
+        {
+          "record": ".cache/oracle/verification/shared-type-adapter-phase2/runs/wire-nominal-shared-20261002-01/record.json",
+          "record_sha256": "8a8a5f03e0fa3d882c109cfe4ceba4e3c44eacf5d26172f1ec1233749e2ba760"
+        }
+      ],
+      "legacy_v1_same_wires_reject": [
+        {
+          "record": ".cache/oracle/verification/shared-type-adapter-phase2/runs/wire-top-legacy-reject-20261002-01/record.json",
+          "record_sha256": "54322632ac37acf049e657a0a17293feeafeaa42e0cc86acee8398a6bd88c4d1"
+        },
+        {
+          "record": ".cache/oracle/verification/shared-type-adapter-phase2/runs/wire-nominal-legacy-reject-20261002-01/record.json",
+          "record_sha256": "eb47dc0f985f8a3abb5154d5f2a6dceec5c928f42577450dc2d218ffc9e15fe4"
+        }
+      ],
+      "historical_preservation": [
+        {
+          "label": "cli-legacy125-20261002-01",
+          "record": ".cache/oracle/verification/shared-type-adapter-phase2/runs/cli-legacy125-20261002-01/record.json",
+          "record_sha256": "cc8f6de20f1d4799fedf399d939ba78e770fad5c9e29e6fba7357ebe49a4c3ea",
+          "result": "125 pin nodes, 147 candidate references, 2 shorthand-derived assignments"
+        },
+        {
+          "label": "cli-receiver16-20261002-01",
+          "record": ".cache/oracle/verification/shared-type-adapter-phase2/runs/cli-receiver16-20261002-01/record.json",
+          "record_sha256": "fc27b080f411086e12e747e659312bd157e7ef84cdd2f1dc0365373fb193e14d",
+          "result": "16 pin nodes, 21 candidate references, 0 shorthand-derived assignments"
+        }
+      ],
+      "note": "Explicit shared-types-v1 accepts the retained wires; legacy-v1 remains the default and rejects the new Def field schema. Historical fixtures retain their existing schemas."
+    },
+    "consumer_and_suite_gates": {
+      "crystal_specs": {
+        "result": "268 examples, 0 failures, 0 errors, 0 pending",
+        "record": ".cache/oracle/verification/shared-type-parser-phase1/runs/shared-type-full-spec-recheck-20261002-01/record.json",
+        "record_sha256": "c04abd555d9ef973918867053a3022987f8545f9b0fc950316f332e6702deba3"
+      },
+      "native_nominal_specs": {
+        "result": "35 examples passed",
+        "record": ".cache/oracle/verification/shared-type-parser-phase1/runs/shared-type-native-nominal-recheck-20261002-01/record.json",
+        "record_sha256": "c1e7f52d2a9657e0b2332498ea1366819957a957d083096592df2b874f23a7c9"
+      },
+      "format_checks": [
+        {
+          "scope": "all src",
+          "record": ".cache/oracle/verification/shared-type-parser-phase1/runs/shared-type-all-source-format-20261002-01/record.json",
+          "record_sha256": "ddedd391b7ddb57f44ad2f6b179db4c858b077653ae67376260b5dba6d5744f2"
+        },
+        {
+          "scope": "owned src/spec files",
+          "record": ".cache/oracle/verification/shared-type-parser-phase1/runs/shared-type-owned-format-20261002-01/record.json",
+          "record_sha256": "3ff0eb8d41b8cbf5a7b05b0e6133d2d7c9898ec3913a10b6aba6da40570871f9"
+        }
+      ],
+      "closure_harness": {
+        "result": "32 tests passed; 47-member positive and 48-member rejection; remaining caps unchanged",
+        "record": ".cache/oracle/verification/shared-type-parser-phase1/runs/shared-type-closure-harness-final-20261002-02/record.json",
+        "record_sha256": "d51ff7a8ae07a0afb8592442839afab37d97e4588e82a045965f5266aebc2922"
+      }
+    },
+    "adapter_attacks": {
+      "mutation_probe": {
+        "label": "adapter-mutations-final-20261002-01",
+        "record": ".cache/oracle/verification/shared-type-adapter-phase2/runs/adapter-mutations-final-20261002-01/record.json",
+        "record_sha256": "6a6833806bc6f78323de081a512d23d5a2192573fbd545714954cbe45f696deb"
+      },
+      "depth_and_first_difference": {
+        "label": "schema-depth-compare-20261002-01",
+        "record": ".cache/oracle/verification/shared-type-adapter-phase2/runs/schema-depth-compare-20261002-01/record.json",
+        "record_sha256": "30e8c469011673521a2f00f4e4d50e40109b0231380339aa74a51d8cf442ffc3"
+      },
+      "review_report": ".cache/oracle/verification/shared-type-final-adversary/FINAL_REPORT.md",
+      "review_report_sha256": "a126f1e3877a6c2d55aaca60ab131d0ff205a37c558165a6a80455fa721ac19b",
+      "verdict": "ROBUST within declared projection and validated Parser-to-SyntaxTree producer route; reviewer is correlated with implementation lineage, and root independently authenticated records and source bindings"
+    }
+  },
+  "limits_and_open_rows": {
+    "unchanged_limits": "Per-file 65,536 bytes; aggregate 524,288 bytes; 120 seconds; 1,048,576 captured bytes; 32 pin kind samples; nesting 128; nodes 100,000; AST depth 256.",
+    "changed_limit": "Only closure member ceiling 45 to 47; measured local edges 51.",
+    "current_pin_accepted_candidate_rejected": [
+      "decimal_uint64_literal.cr typed default `= nil` at [298,299)",
+      "parser.cr typed default `= ParseBudget.new` at [311,312)",
+      "scalar_lowering.cr keyword-postfix `.nil?` at [276,280)",
+      "native_slice.cr keyword-postfix `.nil?` at [476,480)"
+    ],
+    "qualification": "These four rows are current pin-accepted/candidate-rejected observations; no before/after evidence here establishes whether they are regressions. Typed defaults and broader keyword-postfix classification remain open."
+  },
+  "refresh": {
+    "when": "Any bound source, spec, fixture, adapter, pin, runner, closure limit, or claim scope changes.",
+    "how": "Repeat the bounded focused/full-spec, pin AST, schema-control, consumer, format, closure, and mutation records using fresh labels and explicit transitive inputs.",
+    "failure_policy": "Keep the claim scoped or downgrade it until the changed inputs have fresh records and review."
+  }
+}

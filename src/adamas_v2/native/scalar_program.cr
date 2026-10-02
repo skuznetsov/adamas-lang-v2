@@ -213,16 +213,28 @@ module AdamasV2
         syntax_type = @syntax_tree.resolve(syntax_parameter.children.first)
         unless syntax_parameter.kind.parameter? && syntax_parameter.name == parameter.name &&
                same_span?(syntax_parameter.name_span.not_nil!, parameter.name_span) &&
-               syntax_type.kind.type_name? && syntax_type.value == parameter.value_type.to_s &&
+               scalar_source_type_matches?(syntax_type, parameter.value_type) &&
                syntax_parameter.ref == parameter.syntax_ref
           raise ArgumentError.new("typed parameter does not match its source signature")
         end
       end
 
       result_syntax = @syntax_tree.resolve(signature_children.last)
-      unless result_syntax.kind.type_name? && result_syntax.value == function.result_type.to_s
+      unless scalar_source_type_matches?(result_syntax, function.result_type)
         raise ArgumentError.new("typed result does not match its source signature")
       end
+    end
+
+    private def scalar_source_type_matches?(syntax_type : SyntaxNode, expected : ScalarValueType) : Bool
+      expected_name = expected.to_s
+      return syntax_type.value == expected_name if syntax_type.kind.type_name?
+      return false unless syntax_type.kind.path? && !syntax_type.path_is_absolute
+
+      segments = syntax_type.children
+      return false unless segments.size == 1
+
+      segment = @syntax_tree.resolve(segments.first)
+      segment.kind.path_segment? && segment.name == expected_name
     end
 
     private def validate_parameter_prefix!(function : ScalarFunction) : Nil

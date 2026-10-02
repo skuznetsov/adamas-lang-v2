@@ -10,8 +10,8 @@ represent the listed form, not resolve or execute it.
 | Capability | Implemented level | Evidence |
 | --- | --- | --- |
 | Source ownership | Captures caller bytes in a source revision; UTF-8 `SourceSpan`s are half-open and revision-owned. `ArenaId`/`NodeRef` check reference ownership and bounds; they are not a custom region allocator or incremental-LSP facility. | [Source foundation](.landmark/evidence/source-foundation.json), [tree validator](.landmark/evidence/syntax-tree-validator.json) |
-| Lexer and cursor | Lossless byte coverage for the admitted token/trivia subset. The eager `Lexer` facade and private cursor share one scanner; the cursor can reclassify an uncommitted colon as `TypeColon` or `NotTypeColon`, and public IDs are assigned only on complete publication. | [Lexer slice](.landmark/evidence/lexer-slice.json), [cursor precursor](.landmark/evidence/contextual-cursor-precursor.json) |
-| Parser and tree ownership | Bounded `Parser` facade consumes private ID-free scanner events on demand for valid UTF-8; invalid UTF-8 keeps global priority. Events publish no public IDs or partial `LexedRevision`; complete parses demand EOF, and tree publication remains all-or-nothing. The standalone `Lexer.lex` facade stays eager. This changes diagnostic selection only; it adds no grammar. | [Parser slice](.landmark/evidence/parser-slice.json), [parser extraction](.landmark/evidence/parser-modularity.json), [tree validator](.landmark/evidence/syntax-tree-validator.json), [Gate A](.landmark/evidence/contextual-cursor-gate-a.json) |
+| Lexer and cursor | Lossless byte coverage for the admitted token/trivia subset. The eager `Lexer` facade and private cursor share one scanner; scoped private parser decisions can rescan uncommitted annotation colons as `TypeColon` and `?` only as `Question` under `TypeSyntax`. The public Legacy/eager token stream stays unchanged, and public IDs are assigned only on complete publication. | [Lexer slice](.landmark/evidence/lexer-slice.json), [cursor precursor](.landmark/evidence/contextual-cursor-precursor.json), [shared type parser status](.landmark/evidence/shared-type-parser.json) |
+| Parser and tree ownership | Bounded `Parser` facade consumes private ID-free scanner events on demand for valid UTF-8; invalid UTF-8 keeps global priority. Events publish no public IDs or partial `LexedRevision`; complete parses demand EOF, and tree publication remains all-or-nothing. The standalone `Lexer.lex` facade stays eager. At the historical Gate A boundary this changed diagnostic selection without adding grammar; later syntax slices add grammar under their own evidence scopes. | [Parser slice](.landmark/evidence/parser-slice.json), [parser extraction](.landmark/evidence/parser-modularity.json), [tree validator](.landmark/evidence/syntax-tree-validator.json), [Gate A](.landmark/evidence/contextual-cursor-gate-a.json) |
 | Differential infrastructure | Pinned Crystal 1.21.1 oracle and bounded native-toolchain manifests support scoped comparisons and native checks. These tools do not establish full-source AST parity or bootstrap. | [Oracle slice](.landmark/evidence/oracle-slice.json), [oracle manifest](tools/oracle/oracle-manifest.json), [native toolchain manifest](tools/native/toolchain-manifest.json) |
 
 ## Frontend syntax
@@ -24,6 +24,7 @@ represent the listed form, not resolve or execute it.
 | Receiver-qualified instance-variable reads | Syntax-only postfix reads in admitted nominal method-body expression corridors, including repeated reads and existing method suffixes, with exact receiver and source-span projection. Field lookup/access, scalar lowering, and runtime behavior remain unsupported. | [Receiver-read SDD](docs/RECEIVER_IVAR_READ_SDD.md), [implementation plan](docs/RECEIVER_IVAR_READ_IMPLEMENTATION_PLAN.md), [evidence](.landmark/evidence/receiver-ivar-read-syntax.json) |
 | Nominal declarations | Enumerated module/class/struct/enum forms, structured paths, plain generic-parameter syntax, and private/protected wrappers. Generic specialization, type resolution, and general declaration semantics are not implemented. | [Nominal syntax](.landmark/evidence/nominal-declarations.json) |
 | Nominal methods | Bounded operator-named methods, receiver-qualified methods, receiver-free no-parentheses typed signatures, and selected parameter restrictions. These are syntax admissions, not method dispatch, overload resolution, or execution. | [Operator methods](.landmark/evidence/operator-method-syntax.json), [receiver methods](.landmark/evidence/receiver-method-syntax.json), [typed signature](.landmark/evidence/method-signature-no-parentheses.json) |
+| Shared Path and nilable annotation syntax | **VERIFIED** syntax-only parsing of relative, qualified, and global Path type roots, caller-gated `self`, and repeated nullable wrappers in the existing typed annotation slots. The 32-case status matrix, two exact full-AST fixtures, preservation gates, and fail-closed consumers pass within the packet scope. This adds no type resolution, inference, or general runtime type support; qualified/global/nilable annotations remain outside the native scalar subset. | [Shared type SDD](docs/SHARED_TYPE_PARSER_SDD.md), [implementation plan](docs/SHARED_TYPE_PARSER_IMPLEMENTATION_PLAN.md), [evidence](.landmark/evidence/shared-type-parser.json) |
 | Class variables | `@@name` expressions, direct nominal initializers, and bounded `+=`, `-=`, `*=` placements. These forms have no update semantics or native lowering. | [Class-variable syntax](.landmark/evidence/class-variable-syntax.json), [compound assignments](.landmark/evidence/class-variable-op-assignment.json) |
 | Logical `&&` | Recognized in the recorded nominal/method syntax profile; consumers outside admitted slices remain fail-closed. | [Logical-And syntax](.landmark/evidence/logical-and-syntax.json) |
 | Decimal `_u64` literal | Bounded decimal `UInt64` literal syntax with range and source spelling preserved. It is not part of the native scalar subset. | [Decimal `_u64` syntax](.landmark/evidence/decimal-uint64-syntax.json) |
@@ -50,16 +51,19 @@ The admitted runtime slices include bounded signed `Int32` arithmetic and
 checked overflow; `Bool` and `Int32` comparisons; selected `if`/`else` and
 `while` behavior; mutation of prebound locals; and top-level explicitly typed
 `Int32`/`Bool` functions with direct parenthesized calls. Comparison chains are
-limited to the recorded primitive `Int32`/`Bool` profile. This does not provide
-general type inference, method dispatch, exception unwinding, or general LLVM
-correctness.
+limited to the recorded primitive `Int32`/`Bool` profile. The shared-type
+candidate preserves existing `Int32`/`Bool` scalar function behavior while
+qualified, global, and nilable annotations remain outside the native slice.
+This does not provide general type resolution or inference,
+method dispatch, exception unwinding, or general LLVM correctness.
 
 [Native slice](.landmark/evidence/native-slice.json), [scalar control](.landmark/evidence/scalar-control.json), [signed arithmetic](.landmark/evidence/signed-arithmetic.json), [comparison chains](.landmark/evidence/comparison-normalization.json), [typed functions](.landmark/evidence/scalar-functions.json), [toolchain manifest](tools/native/toolchain-manifest.json)
 
 ## Planned or open
 
-- Contextual symbol/colon and slash-versus-division/regex classification remain
-  open; Gate A keeps the existing `Legacy` scanner decision. See the
+- General contextual symbol-versus-colon classification remains open beyond the
+  caller-scoped private `TypeColon` annotation sites; slash-versus-division/regex
+  classification also remains open. Gate A keeps the existing `Legacy` scanner decision. See the
   [parser SDD](docs/PARSER_SDD.md) and [Gate A evidence](.landmark/evidence/contextual-cursor-gate-a.json).
 - General semantic resolution, generic specialization, and method/overload
   resolution remain open; plain generic-parameter syntax does not imply them.

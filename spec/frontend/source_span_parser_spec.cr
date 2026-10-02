@@ -12,12 +12,87 @@ private def source_span_pin_node_count(node : JSON::Any) : Int32
   count
 end
 
-private def parse_source_span_probe(source : String) : AdamasV2::ParseResult
+private def parse_source_span_probe(
+  source : String,
+  budget : AdamasV2::ParseBudget = AdamasV2::ParseBudget.new,
+) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("source-span-parser-boundary", "mem://source-span/parser-boundary", "root"),
     source.to_slice
   )
-  AdamasV2::Parser.new(revision).parse
+  AdamasV2::Parser.new(revision, budget).parse
+end
+
+private def reject_forged_nilable_type(
+  source : String,
+  child_kind : AdamasV2::SyntaxNodeKind = AdamasV2::SyntaxNodeKind::Path,
+  child_start : Int64 = 0_i64,
+  child_end : Int64 = 1_i64,
+  node_start : Int64 = 0_i64,
+  node_end : Int64 = source.bytesize.to_i64,
+  include_child : Bool = true,
+  name : String? = nil,
+  value : String? = nil,
+  call_form : AdamasV2::CallForm? = nil,
+) : Nil
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-nilable-type", "mem://source-span/forged-nilable-type", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "forged-nilable-type-tree")
+  span = ->(start_byte : Int64, end_byte : Int64) { AdamasV2::SourceSpan.new(revision, start_byte, end_byte) }
+  nodes = [] of AdamasV2::SyntaxNode
+  children = [] of AdamasV2::NodeRef
+
+  if include_child
+    if child_kind.path?
+      segment_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+      nodes << AdamasV2::SyntaxNode.new(
+        segment_ref,
+        AdamasV2::SyntaxNodeKind::PathSegment,
+        span.call(child_start, child_end),
+        "A",
+        nil,
+        [] of AdamasV2::NodeRef
+      )
+      path_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+      nodes << AdamasV2::SyntaxNode.new(
+        path_ref,
+        AdamasV2::SyntaxNodeKind::Path,
+        span.call(child_start, child_end),
+        nil,
+        nil,
+        [segment_ref]
+      )
+      children << path_ref
+    else
+      child_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+      nodes << AdamasV2::SyntaxNode.new(
+        child_ref,
+        child_kind,
+        span.call(child_start, child_end),
+        "A",
+        nil,
+        [] of AdamasV2::NodeRef
+      )
+      children << child_ref
+    end
+  end
+
+  node_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+  nodes << AdamasV2::SyntaxNode.new(
+    node_ref,
+    AdamasV2::SyntaxNodeKind::NilableType,
+    span.call(node_start, node_end),
+    name,
+    value,
+    children,
+    call_form
+  )
+
+  expect_raises(ArgumentError) do
+    AdamasV2::SyntaxTree.new(revision, arena, node_ref, nodes)
+  end
 end
 
 private def parse_source_span_method_expression(expression : String) : {AdamasV2::SyntaxTree, AdamasV2::SyntaxNode}
@@ -155,6 +230,130 @@ describe "SourceSpan whole-unit syntax contract" do
     first_column = prefix.split('\n').last.not_nil!.size + 1
     first_line.should eq(3)
     first_column.should eq(5)
+  end
+
+  it "admits shared nilable paths with byte-exact repeated and horizontal suffix spans" do
+    source = "# π\r\ndef f(value : String ?) : T\t?\r\n  value\r\nend\r\n"
+    result = parse_source_span_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    signature = tree.resolve(tree.resolve(tree.root).children.first)
+    parameter = tree.resolve(signature.children.first)
+    parameter_type = tree.resolve(parameter.children.first)
+    parameter_type.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    parameter_start = source[0...source.index("String ?").not_nil!].bytesize.to_i64
+    parameter_type.span.start_byte.should eq(parameter_start)
+    parameter_type.span.end_byte.should eq(parameter_start + "String ?".bytesize.to_i64)
+    String.new(result.revision.bytes[parameter_type.span.start_byte.to_i...parameter_type.span.end_byte.to_i]).should eq("String ?")
+
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    result_start = source[0...source.index("T\t?").not_nil!].bytesize.to_i64
+    result_type.span.start_byte.should eq(result_start)
+    result_type.span.end_byte.should eq(result_start + "T\t?".bytesize.to_i64)
+    String.new(result.revision.bytes[result_type.span.start_byte.to_i...result_type.span.end_byte.to_i]).should eq("T\t?")
+
+    nominal_source = "class Box\n  @value : String\n  @global : ::Root::Cell??\n  def read(value : Foo::Bar??) : ::Root::Cell?\n    value\n  end\n  def get : ::Root::Cell?\n    1\n  end\nend\n"
+    nominal = parse_source_span_probe(nominal_source)
+    nominal.status.should eq(AdamasV2::ParseStatus::Complete), nominal.issue.try(&.message)
+    nominal_tree = nominal.tree.not_nil!
+    nominal_type_declaration = nominal_tree.nodes.find do |node|
+      node.kind.type_declaration? && nominal_tree.resolve(node.children.last).kind.nilable_type?
+    end.not_nil!
+    nominal_tree.resolve(nominal_type_declaration.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    nominal_method = nominal_tree.nodes.find { |node| node.kind.method_def? && node.name == "read" }.not_nil!
+    method_signature = nominal_tree.resolve(nominal_method.children.first)
+    method_parameter = nominal_tree.resolve(method_signature.children.first)
+    method_parameter_type = nominal_tree.resolve(method_parameter.children.first)
+    method_parameter_type.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    method_result_type = nominal_tree.resolve(method_signature.children.last)
+    method_result_type.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    no_parens = nominal_tree.nodes.find { |node| node.kind.method_def? && node.name == "get" }.not_nil!
+    no_parens_signature = nominal_tree.resolve(no_parens.children.first)
+    nominal_tree.resolve(no_parens_signature.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    nominal_tree.nodes.each { |node| node.span.validate_for!(nominal.revision) }
+  end
+
+  it "keeps type suffix decisions out of Legacy method bodies" do
+    legacy_question_source = "class Box\n  def value : T?\n    Foo?; 1\n  end\nend\n"
+    legacy_question = parse_source_span_probe(legacy_question_source)
+    legacy_question.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    legacy_question.tree.should be_nil
+    legacy_question.root.should be_nil
+    legacy_question_issue = legacy_question.issue.not_nil!
+    legacy_question_issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    question_start = legacy_question_source.bytesize - "  end\nend\n".bytesize - "Foo?; 1\n".bytesize + 3
+    legacy_question_issue.range.start_byte.should eq(question_start.to_i64)
+    legacy_question_issue.range.end_byte.should eq(legacy_question_source.bytesize.to_i64)
+
+    legacy_colon_source = "def value() : ::Root::Cell?\n  :foo\nend\n"
+    legacy_colon = parse_source_span_probe(legacy_colon_source)
+    legacy_colon.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    legacy_colon.tree.should be_nil
+    legacy_colon.root.should be_nil
+    legacy_colon_issue = legacy_colon.issue.not_nil!
+    legacy_colon_issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    colon_start = legacy_colon_source.bytesize - "end\n".bytesize - ":foo\n".bytesize
+    legacy_colon_issue.range.start_byte.should eq(colon_start.to_i64)
+    legacy_colon_issue.range.end_byte.should eq(legacy_colon_source.bytesize.to_i64)
+  end
+
+  it "does not admit nullable suffixes across newline or comment-newline gaps" do
+    sources = [
+      "def f(value : String\n?) : String\n  value\nend\n",
+      "def f(value : String # gap\n?) : String\n  value\nend\n",
+    ]
+    sources.each do |source|
+      result = parse_source_span_probe(source)
+      result.status.should_not eq(AdamasV2::ParseStatus::Complete), source
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+  end
+
+  it "admits the deepest typed-function nullable chain below the default AST depth limit" do
+    AdamasV2::ParseBudget.new.max_ast_depth.should eq(256)
+    source_for = ->(count : Int32) do
+      "def f(value : T#{"?" * count}) : Int32\n  value\nend\n"
+    end
+    lower = 0
+    upper = 257
+    while upper - lower > 1
+      middle = (lower + upper) // 2
+      result = parse_source_span_probe(source_for.call(middle))
+      if result.status.complete?
+        lower = middle
+      else
+        result.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+        result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::AstDepthLimit)
+        result.tree.should be_nil
+        upper = middle
+      end
+    end
+
+    legal = parse_source_span_probe(source_for.call(lower))
+    legal.status.should eq(AdamasV2::ParseStatus::Complete)
+    legal.tree.not_nil!.nodes.count(&.kind.nilable_type?).should eq(lower)
+    lower.should eq(251)
+
+    first_over = parse_source_span_probe(source_for.call(upper))
+    first_over.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    first_over.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::AstDepthLimit)
+    first_over.tree.should be_nil
+    upper.should eq(lower + 1)
+    upper.should eq(252)
+  end
+
+  it "rejects forged nilable nodes with wrong child, suffix, gap, span, or metadata" do
+    reject_forged_nilable_type("A ?", child_kind: AdamasV2::SyntaxNodeKind::Var)
+    reject_forged_nilable_type("A ", node_end: 2_i64)
+    reject_forged_nilable_type("A\n?", node_end: 3_i64)
+    reject_forged_nilable_type("A #comment\n?", node_end: 12_i64)
+    reject_forged_nilable_type(" A?", child_start: 1_i64, child_end: 2_i64, node_start: 0_i64, node_end: 3_i64)
+    reject_forged_nilable_type("A ?", include_child: false)
+    reject_forged_nilable_type("A ?", call_form: AdamasV2::CallForm::Receiver)
+    reject_forged_nilable_type("A ?", name: "bad")
+    reject_forged_nilable_type("A ?", value: "bad")
   end
 
   it "keeps valid-but-excluded spellings and malformed postfix forms tree-free" do

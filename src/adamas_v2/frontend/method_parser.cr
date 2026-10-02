@@ -51,8 +51,22 @@ module AdamasV2
       signature_start = name.span.end_byte
       signature_end = name.span.end_byte
       has_parentheses = false
+      result_colon : ParseToken? = nil
       @session.skip_horizontal_and_comments
-      if opening = @session.current_token
+      opening = @session.with_scan_decision(LexScanDecision::TypeColon) do
+        token = @session.current_token
+        if token && token.kind.left_paren?
+          @session.consume_item
+          token
+        elsif token && token.kind.colon?
+          @session.consume_item
+          result_colon = token
+          nil
+        else
+          nil
+        end
+      end
+      if opening
         if opening.kind.left_paren?
           @session.unsupported(opening.span, "receiver-qualified method parameters are outside the SourceSpan slice") if receiver_ref
           has_parentheses = true
@@ -64,20 +78,35 @@ module AdamasV2
       end
 
       signature_children = parameters.dup
-      if colon = @session.current_token
-        if colon.kind.colon?
-          @session.consume_item
-          return_type = if receiver_ref && (self_type = @session.current_token) && self_type.kind.keyword? && self_type.value == "self"
+      unless result_colon
+        result_colon = @session.with_scan_decision(LexScanDecision::TypeColon) do
+          token = @session.current_token
+          if token && token.kind.colon?
+            @session.consume_item
+            token
+          else
+            nil
+          end
+        end
+      end
+      if colon = result_colon
+        return_type = if self_type = @session.current_token
+                        if self_type.kind.keyword? && self_type.value == "self"
+                          unless receiver_ref
+                            @session.unsupported(self_type.span, "self method result requires the existing receiver-qualified policy")
+                          end
                           @session.consume_item
                           @session.append(SyntaxNodeKind::SelfType, self_type.span, value: "self")
                         else
-                          @expressions.parse_path("method result type")
+                          @expressions.parse_type("method result")
                         end
-          signature_children << return_type
-          signature_end = @session.span_for(return_type).end_byte
-          if receiver_ref || (parameters.empty? && !has_parentheses)
-            signature_start = colon.span.start_byte
-          end
+                      else
+                        @expressions.parse_type("method result")
+                      end
+        signature_children << return_type
+        signature_end = @session.span_for(return_type).end_byte
+        if receiver_ref || (parameters.empty? && !has_parentheses)
+          signature_start = colon.span.start_byte
         end
       end
 
@@ -113,7 +142,6 @@ module AdamasV2
     end
 
     private def parse_parameters(opening : ParseToken, names : Set(String), allow_self_parameter : Bool) : Tuple(ParseToken, Array(NodeRef))
-      @session.consume_item
       @session.with_nesting(opening.span, "method signature") do
         parameters = [] of NodeRef
         @session.skip_horizontal_and_comments
@@ -154,12 +182,14 @@ module AdamasV2
           names << parameter_name
           @session.consume_item
           @session.skip_horizontal_and_comments
-          colon = @session.current_token
-          unless colon && colon.kind.colon?
-            item = @session.current_item
-            @session.unsupported(item ? item.span : @session.eof_span, "untyped method parameters are outside the SourceSpan slice")
+          @session.with_scan_decision(LexScanDecision::TypeColon) do
+            colon = @session.current_token
+            unless colon && colon.kind.colon?
+              item = @session.current_item
+              @session.unsupported(item ? item.span : @session.eof_span, "untyped method parameters are outside the SourceSpan slice")
+            end
+            @session.consume_item
           end
-          @session.consume_item
           @session.skip_horizontal_and_comments
           if item = @session.current_item
             @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
@@ -170,7 +200,7 @@ module AdamasV2
                    @session.consume_item
                    @session.append(SyntaxNodeKind::SelfType, type_token.span, value: "self")
                  else
-                   @expressions.parse_path("method parameter type")
+                   @expressions.parse_type("method parameter")
                  end
           if following = @session.current_token
             if following.kind.left_paren?

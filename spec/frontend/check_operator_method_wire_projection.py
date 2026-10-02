@@ -95,18 +95,19 @@ def check_pair(wire_path: Path, fixture_path: Path) -> dict:
         )
         mutations.append("shortened_method_parameter_span")
 
-        restriction = parameters[0]["children"][0]
-        restriction_start = restriction["span"][0]
-        comment_offset = restriction_start - 1
-        if source[comment_offset : comment_offset + 1] != b" ":
-            raise AssertionError("frozen parameter has no horizontal-space clipped-comment mutation site")
-        clipped_source = source[:comment_offset] + b"#" + source[comment_offset + 1 :]
-        must_reject(
-            clipped_source,
-            copy.deepcopy(root),
-            "method parameter colon must be followed only by existing header trivia",
-        )
-        mutations.append(f"{restriction['kind']}_clipped_comment")
+        for parameter in parameters:
+            restriction = parameter["children"][0]
+            restriction_start = restriction["span"][0]
+            comment_offset = restriction_start - 1
+            if source[comment_offset : comment_offset + 1] != b" ":
+                raise AssertionError("frozen parameter has no horizontal-space clipped-comment mutation site")
+            clipped_source = source[:comment_offset] + b"#" + source[comment_offset + 1 :]
+            must_reject(
+                clipped_source,
+                copy.deepcopy(root),
+                "method parameter colon must be followed only by existing header trivia",
+            )
+            mutations.append(f"{restriction['kind']}_clipped_comment")
 
     self_nodes = find_nodes(root, "SelfType")
     self_parameter_nodes = [
@@ -164,11 +165,22 @@ def check_pair(wire_path: Path, fixture_path: Path) -> dict:
             mutations.append("Self_parameter_wrong_method_owner_context")
 
             mutant = copy.deepcopy(root)
-            find_nodes(mutant, "MethodParameter")[0]["kind"] = "InstanceVariableParameter"
+            self_parameter = next(
+                (
+                    parameter
+                    for parameter in find_nodes(mutant, "MethodParameter")
+                    if len(parameter.get("children", [])) == 1
+                    and parameter["children"][0].get("kind") == "SelfType"
+                ),
+                None,
+            )
+            if self_parameter is None:
+                raise AssertionError("expected a direct Self MethodParameter mutation target")
+            self_parameter["kind"] = "InstanceVariableParameter"
             must_reject(
                 source,
                 mutant,
-                "typed method parameter requires a Path restriction, or direct MethodParameter Self",
+                "typed method parameter requires a Path/NilableType restriction, or direct MethodParameter Self",
             )
             mutations.append("Self_parameter_instance_variable_role")
 

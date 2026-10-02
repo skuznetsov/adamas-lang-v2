@@ -515,11 +515,12 @@ describe AdamasV2::Parser do
     parameter.kind.should eq(AdamasV2::SyntaxNodeKind::Parameter)
     parameter.name.should eq("f")
     parser_span_text(parameter.name_span.not_nil!, result.revision).should eq("f")
-    type_name = tree.resolve(parameter.children.first)
-    type_name.kind.should eq(AdamasV2::SyntaxNodeKind::TypeName)
-    type_name.value.should eq("Int32")
-    parser_span_text(type_name.span, result.revision).should eq("Int32")
-    tree.resolve(signature.children.last).value.should eq("Int32")
+    type_path = tree.resolve(parameter.children.first)
+    type_path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    type_path.children.size.should eq(1)
+    tree.resolve(type_path.children.first).name.should eq("Int32")
+    parser_span_text(type_path.span, result.revision).should eq("Int32")
+    tree.resolve(signature.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
 
     body = tree.resolve(definition.children[1])
     body.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionBody)
@@ -537,6 +538,75 @@ describe AdamasV2::Parser do
     parser_span_text(main_call.name_span.not_nil!, result.revision).should eq("use")
     main_call.children.size.should eq(1)
     tree.nodes.each { |node| node.span.validate_for!(result.revision) }
+  end
+
+  it "parses nilable path types in function parameter and result slots" do
+    source = "def f(x : String?) : String?\n  x\nend\n"
+    result = parser_slice_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+
+    tree = result.tree.not_nil!
+    function = tree.resolve(tree.root)
+    function.kind.to_s.should eq("FunctionDef")
+    signature = tree.resolve(function.children.first)
+    signature.kind.to_s.should eq("FunctionSignature")
+    signature.children.size.should eq(2)
+
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.to_s.should eq("Parameter")
+    parameter_type = tree.resolve(parameter.children.first)
+    parameter_type.kind.to_s.should eq("NilableType")
+    parameter_path = tree.resolve(parameter_type.children.first)
+    parameter_path.kind.to_s.should eq("Path")
+
+    parameter_start = source.index("String?").not_nil!.to_i64
+    parameter_type.span.start_byte.should eq(parameter_start)
+    parameter_type.span.end_byte.should eq(parameter_start + "String?".bytesize.to_i64)
+    parser_span_text(parameter_type.span, result.revision).should eq("String?")
+    parser_span_text(parameter_path.span, result.revision).should eq("String")
+
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.to_s.should eq("NilableType")
+    result_path = tree.resolve(result_type.children.first)
+    result_path.kind.to_s.should eq("Path")
+    result_start = source.index("String?", parameter_start.to_i + 1).not_nil!.to_i64
+    result_type.span.start_byte.should eq(result_start)
+    result_type.span.end_byte.should eq(result_start + "String?".bytesize.to_i64)
+    parser_span_text(result_type.span, result.revision).should eq("String?")
+    parser_span_text(result_path.span, result.revision).should eq("String")
+
+    tree.nodes.each { |node| node.span.validate_for!(result.revision) }
+  end
+
+  it "keeps deferred union, generic, and grouped type syntax tree-free" do
+    sources = {
+      "def union_case(x : A | B) : A | B\n  x\nend\n",
+      "def generic_case(x : Array(A?)) : Array(A?)\n  x\nend\n",
+      "def grouped_case(x : (A)) : (A)\n  x\nend\n",
+    }
+
+    sources.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    end
+  end
+
+  it "keeps valid but unadmitted typeof, self?, and underscore types tree-free" do
+    sources = {
+      "def deferred(value : typeof(1)) : Int32\n  value\nend\n",
+      "def deferred(value : self?) : Int32\n  value\nend\n",
+      "def deferred(value : _) : Int32\n  value\nend\n",
+    }
+
+    sources.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+      result.root.should be_nil
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    end
   end
 
   it "admits zero-arity and same-line definitions, and represents empty bodies without placeholders" do
@@ -1126,6 +1196,30 @@ describe AdamasV2::Parser do
     range.end_byte.should eq(4_i64)
   end
 
+  it "preserves A::? precedence over a later lexical terminal and invalid UTF-8 remains whole-source" do
+    source = "A::?\n\"unterminated"
+    result = parser_slice_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    range = issue.range.as(AdamasV2::SourceSpan)
+    range.start_byte.should eq(0_i64)
+    range.end_byte.should eq(1_i64)
+
+    invalid_bytes = Bytes['A'.ord.to_u8, ':'.ord.to_u8, ':'.ord.to_u8, '?'.ord.to_u8, '\n'.ord.to_u8, 0xff_u8]
+    unit = AdamasV2::SourceUnitKey.new("parser-spec", "mem://parser-slice/a-double-colon-question", "root")
+    invalid_revision = AdamasV2::SourceRevision.capture(unit, invalid_bytes)
+    invalid = AdamasV2::Parser.new(invalid_revision).parse
+    invalid.status.should eq(AdamasV2::ParseStatus::Rejected)
+    invalid.tree.should be_nil
+    invalid_issue = invalid.issue.not_nil!
+    invalid_issue.code.should eq(AdamasV2::ParseIssueCode::InvalidEncoding)
+    invalid_range = invalid_issue.range.as(AdamasV2::RawByteRange)
+    invalid_range.start_byte.should eq(5_i64)
+    invalid_range.end_byte.should eq(6_i64)
+  end
+
   it "keeps a demanded leading-zero error ahead of a later grammar error" do
     result = parser_slice_result("01\n)")
     result.status.should eq(AdamasV2::ParseStatus::Rejected)
@@ -1226,9 +1320,9 @@ describe AdamasV2::Parser do
 
   it "bounds nesting, node allocation, and published AST depth" do
     defaults = AdamasV2::ParseBudget.new
-    defaults.max_nesting.should be > 0
-    defaults.max_nodes.should be > 0
-    defaults.max_ast_depth.should be > 0
+    defaults.max_nesting.should eq(128)
+    defaults.max_nodes.should eq(100_000)
+    defaults.max_ast_depth.should eq(256)
 
     control_budget = AdamasV2::ParseBudget.new(max_nesting: 1)
     nested_control = parser_slice_result("while true; while true; 1; end; end", control_budget)

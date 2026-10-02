@@ -53,6 +53,19 @@ module AdamasV2
       skip_horizontal_only(dot + 1, name_span.start_byte) == name_span.start_byte
     end
 
+    def valid_nilable_type_layout?(child_span : SourceSpan, node_span : SourceSpan) : Bool
+      return false unless node_span.start_byte == child_span.start_byte && node_span.end_byte > child_span.end_byte
+      question = node_span.end_byte - 1
+      return false unless @revision.byte_at(question) == '?'.ord.to_u8
+
+      cursor = child_span.end_byte
+      while cursor < question
+        return false unless @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      cursor == question
+    end
+
     def skip_syntax_trivia(start : Int64, finish : Int64) : Int64?
       skip_bounded_trivia(start, finish, allow_semicolon: false, require_complete_comments: false)
     end

@@ -21,25 +21,58 @@ private def emit_range(json : JSON::Builder, start_byte : Int64, end_byte : Int6
   end
 end
 
-private def emit_type_name(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef) : Nil
+private def emit_type_name(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef, allow_self : Bool = false) : Nil
   node = tree.resolve(ref)
-  json.object do
-    json.field "kind", "TypeName"
-    json.field "value", node.value.not_nil!
+  case node.kind
+  when .path?
+    segments = node.children.map { |child| tree.resolve(child) }
+    raise "candidate type Path must contain only PathSegments" unless !segments.empty? && segments.all?(&.kind.path_segment?)
+    if !node.path_is_absolute && segments.size == 1
+      json.object do
+        json.field "kind", "TypeName"
+        json.field "value", segments.first.name.not_nil!
+      end
+    else
+      json.object do
+        json.field "kind", "Path"
+        json.field "absolute", node.path_is_absolute
+        json.field "segments" do
+          json.array do
+            segments.each do |segment|
+              json.object do
+                json.field "kind", "PathSegment"
+                json.field "name", segment.name.not_nil!
+              end
+            end
+          end
+        end
+      end
+    end
+  when .nilable_type?
+    raise "candidate NilableType must have exactly one Path/NilableType child" unless node.children.size == 1
+    child = tree.resolve(node.children.first)
+    raise "candidate NilableType child must be Path or NilableType" unless child.kind.path? || child.kind.nilable_type?
+    json.object do
+      json.field "kind", "NilableType"
+      json.field "child" do
+        emit_type_name(json, tree, child.ref)
+      end
+    end
+  when .self_type?
+    raise "candidate SelfType is outside its caller-gated nominal slot" unless allow_self && node.value == "self" && node.children.empty?
+    json.object { json.field "kind", "SelfType" }
+  else
+    raise "candidate type root must be Path or NilableType"
   end
 end
 
 private def emit_nominal_type_name(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef) : Nil
-  path = tree.resolve(ref)
-  unless path.kind.path? && !path.path_is_absolute && path.children.size == 1
-    raise "candidate nominal type must be a relative one-segment Path"
-  end
-  segment = tree.resolve(path.children.first)
-  raise "candidate nominal type Path must contain a PathSegment" unless segment.kind.path_segment?
-  json.object do
-    json.field "kind", "TypeName"
-    json.field "value", segment.name.not_nil!
-  end
+  emit_type_name(json, tree, ref, allow_self: true)
+end
+
+private def type_node?(tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef) : Bool
+  node = tree.resolve(ref)
+  node.kind.path? || node.kind.nilable_type? || node.kind.self_type?
 end
 
 private def emit_nominal_children(json : JSON::Builder, tree : AdamasV2::SyntaxTree, refs : Array(AdamasV2::NodeRef), profile : String) : Nil
@@ -296,7 +329,7 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
       signature = tree.resolve(node.children[0])
       signature_children = signature.children
       result_type = if last = signature_children.last?
-                      last if tree.resolve(last).kind.path?
+                      last if type_node?(tree, last)
                     end
       parameter_count = result_type ? signature_children.size - 1 : signature_children.size
       json.field "kind", "FunctionDef"
@@ -336,9 +369,7 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
       target = tree.resolve(children[0])
       raise "candidate TypeDeclaration has an unsupported target" unless target.kind.var? || target.kind.instance_variable?
       declared_type = tree.resolve(children[1])
-      raise "candidate TypeDeclaration type is not a simple Path" unless declared_type.kind.path? && declared_type.children.size == 1
-      type_segment = tree.resolve(declared_type.children.first)
-      raise "candidate TypeDeclaration type is not a PathSegment" unless type_segment.kind.path_segment?
+      raise "candidate TypeDeclaration type must be Path or NilableType" unless declared_type.kind.path? || declared_type.kind.nilable_type?
       json.field "kind", "TypeDeclaration"
       json.field "var" do
         json.object do
@@ -346,9 +377,7 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
           json.field "name", target.name.not_nil!
         end
       end
-      json.field "declared_type" do
-        emit_nominal_type_name(json, tree, children.last)
-      end
+      json.field "declared_type" { emit_nominal_type_name(json, tree, children.last) }
     when .path?
       raise "candidate Path is outside the nominal-declarations profile" unless nominal_profile
       json.field "kind", "Path"
