@@ -71,6 +71,7 @@ module AdamasV2
       raise ArgumentError.new("syntax tree contains unreachable nodes") unless reachable.all?
 
       validate_receiver_method_ownership!(parent_index)
+      validate_parameter_default_ownership!(parent_index)
       validate_call_block_ownership!(parent_index)
       validate_class_variable_assignment_ownership!(parent_index)
     end
@@ -83,6 +84,22 @@ module AdamasV2
         unless parent >= 0 && @nodes[parent].kind.call_with_block? &&
                @nodes[parent].children.last? == node.ref
           raise ArgumentError.new("Block must be the second child of one CallWithBlock owner")
+        end
+      end
+    end
+
+    private def validate_parameter_default_ownership!(parent_index : Array(Int32)) : Nil
+      @nodes.each_with_index do |node, index|
+        next unless node.kind.parameter_default?
+
+        parent_index_for_default = parent_index[index]
+        unless parent_index_for_default >= 0
+          raise ArgumentError.new("ParameterDefault must be child slot 1 of a typed method parameter")
+        end
+        parameter = @nodes[parent_index_for_default]
+        unless parameter.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter) &&
+               parameter.children.size == 2 && parameter.children[1]? == node.ref
+          raise ArgumentError.new("ParameterDefault must be child slot 1 of a typed method parameter")
         end
       end
     end
@@ -239,8 +256,9 @@ module AdamasV2
 
     private def validate_self_parameter_owner!(self_index : Int32, parameter_index : Int32, parent_index : Array(Int32)) : Nil
       parameter = @nodes[parameter_index]
-      unless parameter.kind.method_parameter? && parameter.children.size == 1 && parameter.children.first == @nodes[self_index].ref
-        raise ArgumentError.new("SelfType parameter must be the sole restriction child of MethodParameter")
+      has_optional_default = parameter.children.size == 2 && @nodes[parameter.children[1].index.to_i32].kind.parameter_default?
+      unless parameter.kind.method_parameter? && (parameter.children.size == 1 || has_optional_default) && parameter.children.first == @nodes[self_index].ref
+        raise ArgumentError.new("SelfType parameter must be the restriction child of MethodParameter, optionally followed by a default")
       end
 
       signature_index = parent_index[parameter_index]

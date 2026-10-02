@@ -47,6 +47,8 @@ module AdamasV2
     SelfType
     And
     NilableType
+    NilLiteral
+    ParameterDefault
   end
 
   enum CallForm

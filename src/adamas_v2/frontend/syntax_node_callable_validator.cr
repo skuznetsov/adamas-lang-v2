@@ -65,14 +65,24 @@ module AdamasV2
         name = node.name
         name_span = node.name_span
         restriction = children.first?
+        default = children[1]?
         valid_restriction = restriction && (node.kind.method_parameter? ? restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType) : type_node?(restriction.kind))
-        unless children.size == 1 && valid_restriction && node.value.nil? && node.call_form.nil? &&
+        valid_default = children.size == 1 ? default.nil? : children.size == 2 && default.try(&.kind.parameter_default?)
+        parameter_end = default ? default.span.end_byte : restriction.try(&.span.end_byte)
+        unless (children.size == 1 || children.size == 2) && valid_restriction && valid_default && node.value.nil? && node.call_form.nil? &&
                !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
                name && @layout.valid_identifier_spelling?(name) && name_span &&
                valid_method_parameter_name_span?(node.kind, name, name_span) &&
-               node.span.start_byte == name_span.start_byte && node.span.end_byte == children.first.span.end_byte &&
-               valid_method_parameter_colon_gap?(name_span, children.first.span)
-          raise ArgumentError.new("method parameters require an exact name, type Path, and source layout")
+               node.span.start_byte == name_span.start_byte && parameter_end == node.span.end_byte &&
+               valid_method_parameter_colon_gap?(name_span, restriction.not_nil!.span) &&
+               (!default || valid_parameter_default_gap?(restriction.not_nil!.span, default.not_nil!.span))
+          raise ArgumentError.new("method parameters require an exact name, restriction, optional source-owned default, and source layout")
+        end
+      when .parameter_default?
+        expression = children.first?
+        unless children.size == 1 && expression && expression_kind?(expression.kind) && no_payload && no_call_metadata &&
+               @layout.valid_parameter_default_layout?(node.span, expression.span)
+          raise ArgumentError.new("ParameterDefault requires one exact same-line source-owned expression and no payload")
         end
       when .method_body?
         unless no_payload && no_call_metadata && children.size <= 1 &&
@@ -163,6 +173,9 @@ module AdamasV2
       has_result = children.last?.try(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType)) || false
       parameters = has_result ? children[0...-1] : children
       return false unless parameters.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter))
+      return false unless valid_required_default_order?(parameters)
+      has_default = parameters.any? { |parameter| parameter.children.size == 2 }
+      return false if has_default && !@layout.line_terminator_free?(span.start_byte, span.end_byte)
       result = has_result ? children.last : nil
       return false if result && result.kind.self_type? && !parameters.empty?
 
@@ -184,6 +197,39 @@ module AdamasV2
       return false unless parameters.empty? && result
       return false unless @revision.byte_at(span.start_byte) == ':'.ord.to_u8 && result.span.end_byte == span.end_byte
       @layout.skip_syntax_trivia(span.start_byte + 1, result.span.start_byte) == result.span.start_byte
+    end
+
+    private def valid_required_default_order?(parameters : Array(SyntaxNode)) : Bool
+      seen_default = false
+      parameters.each do |parameter|
+        has_default = parameter.children.size == 2
+        return false if seen_default && !has_default
+        seen_default ||= has_default
+      end
+      true
+    end
+
+    private def valid_parameter_default_gap?(restriction_span : SourceSpan, default_span : SourceSpan) : Bool
+      restriction_span.end_byte <= default_span.start_byte && horizontal_only?(restriction_span.end_byte, default_span.start_byte)
+    end
+
+    private def horizontal_only?(start_byte : Int64, end_byte : Int64) : Bool
+      return false if start_byte > end_byte
+      cursor = start_byte
+      while cursor < end_byte
+        return false unless @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      true
+    end
+
+    private def expression_kind?(kind : SyntaxNodeKind) : Bool
+      kind.in?(SyntaxNodeKind::Nop, SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen,
+        SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock,
+        SyntaxNodeKind::Block, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable,
+        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::If, SyntaxNodeKind::While,
+        SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable,
+        SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And)
     end
 
     private def method_parameter_list_end(span : SourceSpan, parameters : Array(SyntaxNode)) : SourceSpan?

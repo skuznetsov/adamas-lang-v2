@@ -165,6 +165,9 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
     when .bool_literal?
       json.field "kind", "BoolLiteral"
       json.field "value", node.value == "true"
+    when .nil_literal?
+      raise "candidate NilLiteral is outside the nominal expression adapter" unless nominal_profile
+      json.field "kind", "NilLiteral"
     when .var?
       json.field "kind", "Var"
       json.field "name", node.name.not_nil!
@@ -304,6 +307,7 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
         json.array do
           signature_children[0...-1].each do |parameter_ref|
             parameter = tree.resolve(parameter_ref)
+            raise "candidate FunctionDef parameter default is outside the functions adapter" unless parameter.children.size == 1
             json.object do
               json.field "name", parameter.name.not_nil!
               json.field "restriction" do
@@ -338,8 +342,20 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
         json.array do
           signature_children[0...parameter_count].each do |parameter_ref|
             parameter = tree.resolve(parameter_ref)
+            unless parameter.children.size.in?(1..2)
+              raise "candidate MethodDef parameter requires one restriction and at most one default wrapper"
+            end
             json.object do
               json.field "name", parameter.name.not_nil!
+              if parameter.children.size == 2
+                wrapper = tree.resolve(parameter.children[1])
+                unless wrapper.kind.parameter_default? && wrapper.children.size == 1
+                  raise "candidate MethodDef parameter has an invalid default wrapper"
+                end
+                json.field "default_value" do
+                  emit_node(json, tree, wrapper.children.first, profile)
+                end
+              end
               json.field "restriction" do
                 emit_nominal_type_name(json, tree, parameter.children.first)
               end

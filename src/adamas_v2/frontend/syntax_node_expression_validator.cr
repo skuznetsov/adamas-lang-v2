@@ -64,6 +64,11 @@ module AdamasV2
         unless children.empty? && node.name.nil? && no_call_metadata && value && value.in?("true", "false") && @layout.span_matches?(node.span, value)
           raise ArgumentError.new("BoolLiteral nodes require a source-matching true/false value and no children/name")
         end
+      when .nil_literal?
+        unless children.empty? && node.name.nil? && no_call_metadata && node.value.nil? && node.integer_literal.nil? &&
+               @layout.keyword_span_matches?(node.span, "nil")
+          raise ArgumentError.new("NilLiteral requires one exact source-owned nil keyword and no payload or children")
+        end
       when .var?
         name = node.name
         unless children.empty? && node.value.nil? && no_call_metadata && name && !name.empty?
@@ -469,7 +474,7 @@ module AdamasV2
 
     private def and_expression_operand?(node : SyntaxNode) : Bool
       node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
-        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::Assign,
+        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::Assign,
         SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While,
         SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And)

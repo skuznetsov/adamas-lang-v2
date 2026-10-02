@@ -621,7 +621,7 @@ describe AdamasV2::Parser do
 
     {
       {:visibility, "SelfType parameter MethodDef must be a direct NominalBody member"},
-      {:clipped_comment, "method parameters require an exact name, type Path, and source layout"},
+      {:clipped_comment, "method parameters require an exact name, restriction, optional source-owned default, and source layout"},
     }.each do |owner_role, message|
       expect_raises(ArgumentError, message) do
         forged_self_parameter_tree(owner_role)

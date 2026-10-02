@@ -1,0 +1,203 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "typed-parameter-defaults",
+  "title": "Same-line nominal typed parameter default syntax",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded parser admits the captured same-line defaults in existing parenthesized nominal typed method and instance-variable parameter slots, preserves the pinned Crystal AST for 21 captured fixtures, and passes the recorded preservation and fail-closed consumer checks.",
+    "scope": "Dirty candidate source/spec/tool snapshot based on predecessor HEAD 355daab47d221545af2928c997e9efeb520d8202. Evidence covers 21 full pin-AST fixture comparisons, a 36-case pin/candidate status crosswalk, focused and full pinned Crystal specs, native consumer guards, schema and mutation controls, format checks, and the 47-member source-closure/status and cap-harness records.",
+    "not_claimed": [
+      "Evaluation, type checking, binding semantics, or runtime behavior for defaults.",
+      "Top-level typed scalar parameter defaults, multiline default headers, or general Crystal grammar/standard-library compatibility.",
+      "Whole-closure AST parity, arbitrary untrusted-wire authentication, LSP readiness, or any S0-to-S3 bootstrap stage."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty candidate source/spec/tool snapshot",
+    "predecessor_head": "355daab47d221545af2928c997e9efeb520d8202",
+    "production_sources": 47,
+    "pin": {
+      "crystal_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    }
+  },
+  "bounded_source_closure": {
+    "members": 47,
+    "bytes": 472489,
+    "local_edges": 51,
+    "external_edges": 7,
+    "external_names": 5,
+    "closure_sha256": "137e1f60715eb31b18a169c1776ec94e78c41d85b8fb649e04cbd63162461c0a",
+    "pin_status": {
+      "accepted": 47
+    },
+    "candidate_status": {
+      "complete": 1,
+      "unsupported": 43,
+      "rejected": 3
+    },
+    "status_record": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/typed-defaults-closure-status-20261002-01/record.json",
+    "status_record_sha256": "6c5799c349ad1d5188d21f783376683e5dcce462548e8288a64d6061edc65c62",
+    "result_file": ".cache/oracle/verification/bootstrap-source-inventory/typed-defaults-frontier-20261002-01/closure-run/source-closure-result.json",
+    "result_file_sha256": "1d17cefc57bcc5155d229b855ab9716dcffa6f988afdd424b808f569cf34eaa0",
+    "manifest_file": ".cache/oracle/verification/bootstrap-source-inventory/typed-defaults-frontier-20261002-01/source-closure-manifest.json",
+    "manifest_file_sha256": "e26b418720cd7860ad31041ae51123a01c2c688c87110fd9fd7ad473193af57d",
+    "embedded_manifest_identity_sha256": "9c8de1ab174820a343fe4c10dfa2aa373361d45f38417f52f59393e1066cd646",
+    "cap_harness": {
+      "result": "32 tests passed; 47-member positive and 48-member rejection; all other caps unchanged",
+      "record": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/typed-defaults-closure-harness-20261002-01/record.json",
+      "record_sha256": "979686f022f2204bfb0510612f4a2dbf8d9dcf6d7182350c7077aed7bc5beb22"
+    }
+  },
+  "verification": {
+    "status_matrix": {
+      "cases": 36,
+      "candidate": {
+        "complete": 19,
+        "unsupported_tree_free": 13,
+        "rejected": 4
+      },
+      "record": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/typed-defaults-final-status-matrix-20261002-01/record.json",
+      "record_sha256": "b45068b2d023f95ef2a21d7eeb2d7e3dab78a7ca798d383244d61c8c6c7817ba",
+      "crosswalk_record": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/typed-defaults-final-status-crosswalk-20261002-01/record.json",
+      "crosswalk_record_sha256": "8f47ca6e1bc620050fa24d78c4b4825c5d5aff9c058c964e428d31629a721f14",
+      "crosswalk_result": "19 pin-accepted Complete, 13 pin-accepted tree-free Unsupported, 4 pin-rejected Rejected; zero mismatches"
+    },
+    "full_ast_projection": {
+      "fixture_directory": "spec/fixtures/oracle/typed_parameter_defaults/",
+      "fixtures": 21,
+      "pin_nodes": 174,
+      "candidate_references": 282,
+      "shorthand_derived_assignments": 5,
+      "pin_capture_records": [
+        {
+          "record": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/pin-full-ast-typed-defaults-20261002-02/record.json",
+          "record_sha256": "bcd59831a036a69ba6fde2106143c09ddeb03511391406ef647d5acc97756d8a",
+          "fixtures": 19
+        },
+        {
+          "record": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/pin-ivar-synthetic-assignment-controls-20261002-01/record.json",
+          "record_sha256": "9f3d9956ba948b99033889b5a4db6b0427a153ea879aa5e2b1d1ba6a18659c58",
+          "fixtures": 2
+        }
+      ],
+      "comparison_profile": "source-span; shared-types-v1; exact full pin AST and node_count comparison",
+      "comparison_record_directory": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/",
+      "comparison_record_sha256_by_label": {
+        "typed-defaults-cli-shared-types-v1-20261002-01-absent_default_control": "66c8255cd50a0203efb078453cffe7a9a9f46eca245b29fdc55f1cc94497c4e9",
+        "typed-defaults-cli-shared-types-v1-20261002-01-bound_initialize_default": "c397ba04e2d6bd4744d267d3c4aea343ea2030c0625b6ce804ec7684ecdfa133",
+        "typed-defaults-cli-shared-types-v1-20261002-01-bound_previous_def_default": "a2b84f26212b8c7ba5f88bf78f0ac4443ebc9c938ed854a1312d5562f0acde0c",
+        "typed-defaults-cli-shared-types-v1-20261002-01-direct_initialize_default": "7abfed82c4f6fcde8acb1c55f65adcb82560664afa7db177e51afc42357fa2a1",
+        "typed-defaults-cli-shared-types-v1-20261002-01-direct_previous_def_default": "25c8efe87e155a68ca18479e18c7383c840cc49cb9d49d33e3c28fbf0931dc7b",
+        "typed-defaults-cli-shared-types-v1-20261002-01-ivar_constructor_default": "c37f9a2a6c524a852086abf873595ac7329eeae7e915e8a667cd065f27160669",
+        "typed-defaults-cli-shared-types-v1-20261002-01-ivar_default_nonempty_authored_body": "e186c94d65e7849f160bb706c74cada144f86676ef3b49419c1c8cb934c27497",
+        "typed-defaults-cli-shared-types-v1-20261002-01-ivar_nullable_nil": "1e44d37f5457dcefe27f8dc5ea8fe9573d68f092808ea6a13721724bc6302943",
+        "typed-defaults-cli-shared-types-v1-20261002-01-ivar_two_defaults_empty_body": "663a85fd31facee6b0e0fe15a8d3cda68c3a90d377521e58ef463da14e10677b",
+        "typed-defaults-cli-shared-types-v1-20261002-01-nil_non_default_expression": "fda426e19b17b7d7c18ee0294879c3a05ed79ee8c6e2ff5e866d2c007019cecb",
+        "typed-defaults-cli-shared-types-v1-20261002-01-ordinary_parameter_default": "283e8b7f4c15d13f0404a03e096a5b88b2cc4af9c9855a61474605b63747140b",
+        "typed-defaults-cli-shared-types-v1-20261002-01-outer_local_shadowing": "54c19dce8a1cf4e8d7febf126be078714d417425c3c3dffa05c4445074bcff17",
+        "typed-defaults-cli-shared-types-v1-20261002-01-prior_parameter_reference": "0969111b5894684a209438864ddf540c7f9f8a93f332f6bb3df24c65666362a6",
+        "typed-defaults-cli-shared-types-v1-20261002-01-receiver_initialize_default": "0dcf55c5f6c058f7c8944530c395088069438b0a359b278ef55294ed55fe33ea",
+        "typed-defaults-cli-shared-types-v1-20261002-01-same_parameter_reference": "2f71ed56e389adb6ade653e43a051422171aa94a6896446f40b4fccaaf29115f",
+        "typed-defaults-cli-shared-types-v1-20261002-01-self_type_parameter_default": "c7c185b09d5f73f302ba24bfb0b33da460ba441635f8383a11c66eb0aaabcdfd",
+        "typed-defaults-cli-shared-types-v1-20261002-01-top_level_initialize_arithmetic_control": "d4e17118d152dac726a15d97e2ea742045a38375d394752e80c6ad3c01e14811",
+        "typed-defaults-cli-shared-types-v1-20261002-01-top_level_initialize_bare_control": "a14c54d4147066b61fb6b661f5173d55e93ab73c2adfb59c33f9d1f199f29e8a",
+        "typed-defaults-cli-shared-types-v1-20261002-01-top_level_previous_def_arithmetic_control": "64776a3208c9cc1769073a4eb83efe98bc4e977599a04f27b8ae230a8125d0d4",
+        "typed-defaults-cli-shared-types-v1-20261002-01-top_level_previous_def_bare_control": "082fb323fce74dbc905be9e74d25af7ab50137a56143b0063703f02323adfc27",
+        "typed-defaults-cli-shared-types-v1-20261002-01-typed_result_control": "92472f16b36d514099d325134fe9e4a04dd3719c2954b63ba0ada766bd87b1fa"
+      }
+    },
+    "schema_controls": {
+      "new_fixture_schema": "All 21 new full-AST comparisons explicitly use shared-types-v1; the historical legacy-v1 default remains unchanged.",
+      "mutation_record": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/typed-defaults-full-ast-mutations-20261002-02/record.json",
+      "mutation_record_sha256": "fc72436b68870a49c1a327467408b10f1ae45f4b61dd479639a9370fc552e404",
+      "mutation_result": "21 fixture pairs checked; 205 malformed/wrong-shape mutations rejected; 14 tab-after-equals positive controls accepted; legacy schema rejection checked",
+      "note": "These checks exercise the captured validated-producer and adapter paths; they do not establish general authentication of arbitrary untrusted wire data."
+    },
+    "historical_preservation": [
+      {
+        "label": "typed-defaults-legacy-fullast-preservation-20261002-02",
+        "record": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/typed-defaults-legacy-fullast-preservation-20261002-02/record.json",
+        "record_sha256": "115887cf9981fe8790b9cf5041472e10be815d95e6652f09a83f7364898d6b1d",
+        "result": "125 pin nodes, 147 candidate references, 2 shorthand-derived assignments; legacy-v1"
+      },
+      {
+        "label": "typed-defaults-legacy-receiver-preservation-20261002-02",
+        "record": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/typed-defaults-legacy-receiver-preservation-20261002-02/record.json",
+        "record_sha256": "b5e8e01e4e7edd6555c87365be6379fad760a92dc947e23b21b3cd292e4b81f4",
+        "result": "16 pin nodes, 21 candidate references, 0 shorthand-derived assignments; legacy-v1"
+      }
+    ],
+    "consumer_and_suite_gates": {
+      "focused_specs": {
+        "result": "12 examples passed",
+        "record": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/typed-defaults-multiline-controls-20261002-01/record.json",
+        "record_sha256": "0c0e20e9d88167142b96a4ae1c204beeeb3845d8a15a809af536614b9c7cdb5f"
+      },
+      "native_guard_specs": {
+        "result": "17 examples passed",
+        "record": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/typed-defaults-native-guard-20261002-01/record.json",
+        "record_sha256": "cb7b0156433d3571e8993402da5abd0e8ddffd11e71b94d9bb9d4297834f45aa"
+      },
+      "full_specs": {
+        "result": "281 examples, 0 failures, 0 errors, 0 pending",
+        "record": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/typed-defaults-final-full-spec-20261002-01/record.json",
+        "record_sha256": "8fa1ad03cc1f2c6bb8204a30012b4d7178470378b0c5ce2b900fef2d8dce81d4"
+      },
+      "format": {
+        "result": "exit 0",
+        "record": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/typed-defaults-final-adapter-format-20261002-02/record.json",
+        "record_sha256": "58cb81d6fa0ca5f347a0d746114432b47eae7e6e0824de9af810c9e3beb54952"
+      }
+    },
+    "adjacent_preservation_harnesses": [
+      {
+        "label": "typed-defaults-adjacent-operator-harness-20261002-02",
+        "record_sha256": "a517b4fb52c860ea81ae8d5a2866eba7ccf61e445bce7697ba38fb75c9179db5",
+        "record_directory": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/"
+      },
+      {
+        "label": "typed-defaults-adjacent-classvar-harness-20261002-02",
+        "record_sha256": "22559feed56ff2bc319be8545db1de086c50dc36bb5e3b62f4ae692168234930",
+        "record_directory": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/"
+      },
+      {
+        "label": "typed-defaults-adjacent-logical-harness-20261002-02",
+        "record_sha256": "7de48abe2c89f7f41b380d0d195fdd9026479e63b5c2eb00840697be226c23e2",
+        "record_directory": ".cache/oracle/verification/typed-parameter-defaults-frontier/runs/"
+      }
+    ]
+  },
+  "remaining_frontier": {
+    "pin_accepted_candidate_rejected": [
+      {
+        "source": "src/adamas_v2/native/scalar_lowering.cr",
+        "bytes": "nil?",
+        "span": "[276,280)"
+      },
+      {
+        "source": "src/adamas_v2/native/native_slice.cr",
+        "bytes": "nil?",
+        "span": "[476,480)"
+      },
+      {
+        "source": "src/adamas_v2/frontend/nominal_declaration_parser.cr",
+        "bytes": "as?",
+        "span": "[1969,1972)"
+      }
+    ],
+    "qualification": "These are current bounded source-closure observations only; no pre/post evidence here proves regression or pre-existing behavior.",
+    "limits": "Member ceiling 47; per-file bytes 65,536; aggregate source bytes 524,288; timeout 120 seconds; captured output 1,048,576 bytes; pin samples 32; parser nesting 128, nodes 100,000, AST depth 256."
+  },
+  "review": {
+    "verdict": "ROBUST within the typed-default syntax, captured projection, and exercised validated-producer guard scope.",
+    "qualification": "The adversarial review is correlated with implementation lineage; root separately authenticated source bindings and final records. This verdict is not whole-source, runtime, or bootstrap evidence."
+  },
+  "refresh": {
+    "when": "Any bound source, spec, fixture, adapter, pin, runner, closure limit, or claim scope changes.",
+    "how": "Repeat the bounded status crosswalk, full-AST fixtures, schema/mutation, consumer, full-spec, formatting, and source-closure gates with fresh labels and explicit transitive inputs.",
+    "failure_policy": "Keep the claim scoped or downgrade it until changed inputs have fresh records and review.",
+    "reproduction_plan": "docs/TYPED_PARAMETER_DEFAULTS_IMPLEMENTATION_PLAN.md"
+  }
+}

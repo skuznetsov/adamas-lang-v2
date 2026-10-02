@@ -495,11 +495,19 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       json.field "args" do
         json.array do
           node.args.each do |argument|
-            unless argument.default_value.nil? && argument.parsed_annotations.nil? && !argument.restriction.nil?
-              raise "oracle Arg has syntax not represented by the function parser adapter"
+            unless argument.parsed_annotations.nil? && !argument.restriction.nil?
+              raise "oracle Arg has syntax not represented by the parser adapter"
+            end
+            if argument.default_value && !nominal_profile
+              raise "oracle function Arg default is outside the nominal typed-default adapter"
             end
             json.object do
               json.field "name", argument.name
+              if default_value = argument.default_value
+                json.field "default_value" do
+                  emit_node(json, default_value, profile, source)
+                end
+              end
               json.field "restriction" do
                 emit_type_name(json, argument.restriction.not_nil!, profile)
               end
@@ -627,6 +635,9 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
     when Crystal::BoolLiteral
       json.field "kind", "BoolLiteral"
       json.field "value", node.value
+    when Crystal::NilLiteral
+      raise "oracle NilLiteral is outside the nominal expression adapter" unless nominal_profile
+      json.field "kind", "NilLiteral"
     when Crystal::Var
       json.field "kind", "Var"
       json.field "name", node.name

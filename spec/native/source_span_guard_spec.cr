@@ -187,6 +187,30 @@ describe "SourceSpan lowering and native guard" do
     FileUtils.rm_rf(output) if output
   end
 
+  it "keeps a NilLiteral parameter default outside scalar lowering and native publication" do
+    source = "class NilDefaultNativeGuard\n  def initialize(value : Int32 = nil)\n  end\nend\n"
+    revision, tree = source_span_guard_parse(source, "nil-parameter-default")
+    nil_literal = tree.nodes.find(&.kind.nil_literal?).not_nil!
+    tree.nodes.find(&.kind.parameter_default?).should_not be_nil
+
+    direct = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [nil_literal.ref], nil_literal.span)
+    direct.tree.should be_nil
+    direct.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+
+    output = source_span_guard_output("nil-parameter-default")
+    FileUtils.rm_rf(output)
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
   it "keeps calls on a Path receiver outside the scalar lowering boundary" do
     source = JSON.parse(File.read("#{__DIR__}/../frontend/fixtures/parser_source_span.json"))["source"].as_s
     revision, tree = source_span_guard_parse(source, "path-receiver-lowering")

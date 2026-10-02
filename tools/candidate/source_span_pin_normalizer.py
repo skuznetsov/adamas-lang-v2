@@ -101,7 +101,11 @@ class SourceSpanProjector:
     _AND_OPERAND_KINDS = frozenset({
         "Expressions", "ExpressionsParen", "NumberLiteral", "BoolLiteral", "Var", "Path", "Call", "Assign",
         "OpAssign", "ClassVariable", "If", "While", "StringLiteral", "Require", "InstanceVariable", "ReadInstanceVar",
-        "Unless", "Or", "Return", "And",
+        "Unless", "Or", "Return", "And", "NilLiteral",
+    })
+    _BINARY_OPERATOR_NAMES = frozenset({
+        "+", "-", "*", "/", "%", "**", "==", "!=", "<", "<=", ">", ">=", "===", "=~", "!~",
+        "<<", ">>", "&", "|", "^", "&&", "||",
     })
 
     def __init__(self, source: bytes, *, def_field_schema: str = "legacy-v1"):
@@ -208,6 +212,31 @@ class SourceSpanProjector:
             else:
                 return False
         return cursor == right_start
+
+    def _operator_name_span(
+        self,
+        name: str,
+        call_span: tuple[int, int],
+        receiver_span: tuple[int, int],
+        right_span: tuple[int, int],
+    ) -> tuple[int, int]:
+        """Recover the exact binary operator token between source-owned operands."""
+        token = name.encode("ascii", errors="strict") if name in self._BINARY_OPERATOR_NAMES else b""
+        if (not token or call_span != (receiver_span[0], right_span[1]) or
+                receiver_span[1] > right_span[0]):
+            raise ProjectionError("Operator Call has an unsupported name or operand corridor")
+        candidates: list[tuple[int, int]] = []
+        last_start = right_span[0] - len(token)
+        for start in range(receiver_span[1], last_start + 1):
+            end = start + len(token)
+            if self.source[start:end] != token:
+                continue
+            if (self._skip_syntax_trivia(receiver_span[1], start) == start and
+                    self._skip_syntax_trivia(end, right_span[0]) == right_span[0]):
+                candidates.append((start, end))
+        if len(candidates) != 1:
+            raise ProjectionError("Operator Call must own one exact source token between its operands")
+        return candidates[0]
 
     def _skip_method_header_trivia(self, start: int, end: int) -> int | None:
         """Skip only the horizontal space/comments accepted in a method header."""
@@ -368,6 +397,29 @@ class SourceSpanProjector:
         }
         return Projected(node, span[0], span[1])
 
+    def _relocated_expressions(
+        self, children: list[Callable[[], Projected]], point: int
+    ) -> Projected:
+        """Project the empty-body IVAR shorthand wrapper relocated by Crystal's parser."""
+        if not children or not 0 <= point <= len(self.source):
+            raise ProjectionError("relocated Expressions requires children and an in-revision point")
+        node_id = self.next_id
+        self.next_id += 1
+        projected = [child() for child in children]
+        node = {
+            "id": node_id,
+            "kind": "Crystal::Expressions",
+            "location": self.positions.at(point),
+            "end_location": None,
+            "name_location": None,
+            "fields": {"keyword": "None"},
+            "children": [
+                {"edge": f"expressions[{index}]", "node": child.node}
+                for index, child in enumerate(projected)
+            ],
+        }
+        return Projected(node, point, point)
+
     def _expressions_paren(self, raw: dict[str, Any]) -> Projected:
         children = self._children(raw)
         if len(children) != 1:
@@ -405,6 +457,8 @@ class SourceSpanProjector:
         if authored_count == 0:
             if not expressions:
                 return self._nop()
+            if len(prefix or []) > 1:
+                return self._relocated_expressions(expressions, self._span(body)[0])
             return self._expressions(expressions)
         return self._expressions(expressions, location_start_index=len(prefix or []))
 
@@ -419,19 +473,44 @@ class SourceSpanProjector:
         if not isinstance(name, str) or not name:
             raise ProjectionError("typed method parameter has no name")
         name_span = self._span(raw, "name_span")
-        restriction = self._children(raw)
-        if len(restriction) != 1:
-            raise ProjectionError("typed method parameter must own exactly one restriction")
-        restriction_kind = self._child_kind(restriction[0])
+        parameter_children = self._children(raw)
+        if len(parameter_children) not in {1, 2}:
+            raise ProjectionError("typed method parameter must own one restriction and at most one default wrapper")
+        restriction = parameter_children[0]
+        default_wrapper = parameter_children[1] if len(parameter_children) == 2 else None
+        restriction_kind = self._child_kind(restriction)
         self_parameter = kind == "MethodParameter" and restriction_kind == "SelfType"
         if restriction_kind not in {"Path", "NilableType"} and not self_parameter:
             raise ProjectionError("typed method parameter requires a Path/NilableType restriction, or direct MethodParameter Self")
         start, parameter_end = self._span(raw)
-        restriction_start, restriction_end = self._span(restriction[0])
+        restriction_start, restriction_end = self._span(restriction)
         if name_span[0] != start:
             raise ProjectionError("method parameter location must start at its authored name token")
-        if parameter_end != restriction_end or name_span[1] > restriction_start:
-            raise ProjectionError("method parameter span must cover its complete name, colon, and restriction")
+        expected_parameter_end = restriction_end
+        default_rhs: dict[str, Any] | None = None
+        if default_wrapper is not None:
+            self._claim_ref(default_wrapper)
+            wrapper_children = self._children(default_wrapper)
+            common_wrapper_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
+            if (set(default_wrapper) != common_wrapper_fields or self._child_kind(default_wrapper) != "ParameterDefault" or
+                    default_wrapper.get("path_is_absolute") is not False or default_wrapper.get("is_struct") is not False or
+                    default_wrapper.get("is_abstract") is not False or len(wrapper_children) != 1):
+                raise ProjectionError("ParameterDefault must be a payload-free one-expression wrapper")
+            default_rhs = wrapper_children[0]
+            default_start, default_end = self._span(default_wrapper)
+            rhs_start, rhs_end = self._span(default_rhs)
+            if (default_start < restriction_end or default_end != rhs_end or rhs_start <= default_start or
+                    default_start >= default_end or self.source[default_start : default_start + 1] != b"=" or
+                    any(byte not in (0x20, 0x09) for byte in self.source[default_start + 1 : rhs_start]) or
+                    b"\n" in self.source[default_start:default_end] or b"\r" in self.source[default_start:default_end]):
+                raise ProjectionError("ParameterDefault must own one same-line RHS after its exact equals and horizontal gap")
+            if self._skip_method_header_trivia(restriction_end, default_start) != default_start:
+                raise ProjectionError("ParameterDefault equals must follow only existing method-header trivia")
+            expected_parameter_end = default_end
+        if parameter_end != expected_parameter_end or name_span[1] > restriction_start:
+            if default_wrapper is None:
+                raise ProjectionError("method parameter span must cover its complete name, colon, and restriction")
+            raise ProjectionError("method parameter span must cover its complete name, colon, restriction, and optional default")
         colon = self._skip_method_header_trivia(name_span[1], restriction_start)
         if colon is None or colon >= restriction_start or self.source[colon : colon + 1] != b":":
             raise ProjectionError("method parameter must have a source-owned colon before its restriction")
@@ -446,6 +525,12 @@ class SourceSpanProjector:
             if token != name:
                 raise ProjectionError("method parameter name does not match its authored token")
         restriction_context = "self-parameter" if self_parameter else "type"
+        arg_children: list[tuple[str, Callable[[], Projected]]] = []
+        if default_wrapper is not None:
+            if default_rhs is None:
+                raise ProjectionError("ParameterDefault omitted its expression")
+            arg_children.append(("default_value", lambda: self.emit(default_rhs, context="expression")))
+        arg_children.append(("restriction", lambda: self.emit(restriction, context=restriction_context)))
         return self._make(
             "Crystal::Arg",
             (start, start),
@@ -453,11 +538,11 @@ class SourceSpanProjector:
                 "name": name,
                 "external_name": name,
                 "has_annotations": False,
-                "has_default_value": False,
+                "has_default_value": default_wrapper is not None,
                 "has_restriction": True,
             },
             point=True,
-            children=[("restriction", lambda: self.emit(restriction[0], context=restriction_context))],
+            children=arg_children,
         )
 
     def _function_arg(self, raw: dict[str, Any]) -> Projected:
@@ -498,7 +583,7 @@ class SourceSpanProjector:
             children=[("restriction", lambda: self.emit(restriction[0], context="type"))],
         )
 
-    def _shorthand_assignment(self, raw: dict[str, Any]) -> Projected:
+    def _shorthand_assignment(self, raw: dict[str, Any], *, assignment_point: int | None = None) -> Projected:
         name = raw.get("name")
         if not isinstance(name, str) or not name:
             raise ProjectionError("instance-variable parameter has no name")
@@ -506,10 +591,13 @@ class SourceSpanProjector:
         anchor = self._span(raw, "name_span")[0]
         if anchor != start:
             raise ProjectionError("shorthand assignment anchor must be its parameter's authored start")
+        point = anchor if assignment_point is None else assignment_point
+        if not 0 <= point <= len(self.source):
+            raise ProjectionError("shorthand assignment point is outside its source revision")
         target_name = "@" + name
         projected = self._make(
             "Crystal::Assign",
-            (anchor, anchor),
+            (point, point),
             {"has_doc": False},
             point=True,
             children=[
@@ -536,8 +624,14 @@ class SourceSpanProjector:
         kind = self._child_kind(raw)
         if kind == "Var" and raw.get("name") == name:
             # Crystal sets these flags in parse_var_or_call before deciding
-            # whether the identifier is a local Var or a zero-argument Call.
-            return True
+            # whether the identifier is a local Var or a zero-argument Call,
+            # except when the identifier is immediately used as the left side
+            # of a unary/binary +/- expression.
+            _, end = self._span(raw)
+            cursor = end
+            while cursor < len(self.source) and self.source[cursor] in b" \t\n\r\v\f":
+                cursor += 1
+            return cursor >= len(self.source) or self.source[cursor] not in (ord("+"), ord("-"))
         if kind == "Call" and raw.get("name") == name:
             form = raw.get("call_form")
             if form in {"Implicit", "ParenthesizedDirect", "ImplicitArguments"}:
@@ -595,6 +689,23 @@ class SourceSpanProjector:
         if has_receiver and return_type is not None and self._span(return_type)[1] != signature_end:
             raise ProjectionError("receiver MethodDef result must end at its signature boundary")
 
+        has_parameter_default = any(
+            len(self._children(parameter)) == 2 and self._child_kind(self._children(parameter)[1]) == "ParameterDefault"
+            for parameter in params
+        )
+        if has_parameter_default:
+            signature_start, signature_end = self._span(signature)
+            if b"\n" in self.source[signature_start:signature_end] or b"\r" in self.source[signature_start:signature_end]:
+                raise ProjectionError("a default-containing method signature cannot contain CR or LF")
+
+        saw_default = False
+        for parameter in params:
+            parameter_children = self._children(parameter)
+            has_default = len(parameter_children) == 2 and self._child_kind(parameter_children[1]) == "ParameterDefault"
+            if saw_default and not has_default:
+                raise ProjectionError("a required method parameter cannot follow a parameter default")
+            saw_default = saw_default or has_default
+
         param_emitters = [lambda parameter=parameter: self._method_arg(parameter) for parameter in params]
         for parameter in params:
             if any(self._child_kind(child) == "SelfType" for child in self._children(parameter)) and not allow_self_parameters:
@@ -612,10 +723,30 @@ class SourceSpanProjector:
             if self._child_kind(parameter) == "InstanceVariableParameter"
         ]
         method_body = children[body_index]
+        body_children = self._children(method_body)
+        empty_body = not body_children or (len(body_children) == 1 and self._child_kind(body_children[0]) == "Nop")
+        if empty_body and len(synthetic) == 1:
+            body_point = self._span(method_body)[0]
+            synthetic = [
+                lambda parameter=parameter, body_point=body_point: self._shorthand_assignment(
+                    parameter, assignment_point=body_point
+                )
+                for parameter in params
+                if self._child_kind(parameter) == "InstanceVariableParameter"
+            ]
+        def default_sets_flag(name: str) -> bool:
+            for parameter in params:
+                parameter_children = self._children(parameter)
+                if len(parameter_children) == 2:
+                    wrapper_children = self._children(parameter_children[1])
+                    if len(wrapper_children) == 1 and self._sets_parser_special_flag(wrapper_children[0], name):
+                        return True
+            return False
+
         special_call_flags = {
-            "calls_super": self._sets_parser_special_flag(method_body, "super"),
-            "calls_initialize": self._sets_parser_special_flag(method_body, "initialize"),
-            "calls_previous_def": self._sets_parser_special_flag(method_body, "previous_def"),
+            "calls_super": default_sets_flag("super") or self._sets_parser_special_flag(method_body, "super"),
+            "calls_initialize": default_sets_flag("initialize") or self._sets_parser_special_flag(method_body, "initialize"),
+            "calls_previous_def": default_sets_flag("previous_def") or self._sets_parser_special_flag(method_body, "previous_def"),
         }
         edges.append(("body", lambda: self._body_node(children[body_index], prefix=synthetic)))
         return self._make(
@@ -935,12 +1066,11 @@ class SourceSpanProjector:
             return self._make("Crystal::Self", span, {}, point=True)
         if kind == "NilableType":
             raise ProjectionError("NilableType may only be projected from a type slot")
-        if kind in {"MethodSignature", "MethodBody", "MethodParameter", "InstanceVariableParameter"}:
+        if kind in {"MethodSignature", "MethodBody", "MethodParameter", "InstanceVariableParameter", "ParameterDefault"}:
             raise ProjectionError(f"{kind} may only be collapsed by its owning MethodDef")
         if kind == "Call":
             call_form = raw.get("call_form")
             name = raw.get("name")
-            name_span = self._span(raw, "name_span")
             if not isinstance(name, str) or call_form not in {
                 "Operator", "Implicit", "ParenthesizedDirect", "ImplicitArguments", "Receiver", "ReceiverParenthesized"
             }:
@@ -952,6 +1082,16 @@ class SourceSpanProjector:
             arguments = children[1:] if has_receiver else children
             if call_form == "Operator" and len(arguments) != 1:
                 raise ProjectionError("binary operator Call must have exactly one right operand")
+            if call_form == "Operator":
+                if receiver is None:
+                    raise ProjectionError("binary operator Call is missing its receiver")
+                name_span = self._operator_name_span(
+                    name, span, self._span(receiver), self._span(arguments[0])
+                )
+                if raw.get("name_span") is not None and self._span(raw, "name_span") != name_span:
+                    raise ProjectionError("Operator Call name_span disagrees with its source-owned operator token")
+            else:
+                name_span = self._span(raw, "name_span")
             edges: list[tuple[str, Callable[[], Projected]]] = []
             if receiver is not None:
                 edges.append(("obj", lambda: self.emit(receiver, context="expression")))
@@ -1120,6 +1260,21 @@ class SourceSpanProjector:
                     self.source[span[0] : span[1]] != value.encode("ascii")):
                 raise ProjectionError("BoolLiteral requires an exact source-owned true/false token and no metadata")
             return self._make("Crystal::BoolLiteral", span, {"value": value == "true"})
+        if kind == "NilLiteral":
+            expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
+            start, end = span
+            preceding = self.source[start - 1] if start > 0 else None
+            following = self.source[end] if end < len(self.source) else None
+            identifier_bytes = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+            token_boundary_ok = (
+                (preceding is None or (preceding not in identifier_bytes and preceding < 0x80 and preceding not in b".:@$")) and
+                (following is None or (following not in identifier_bytes and following < 0x80 and following not in b"?!"))
+            )
+            if (context not in {"expression", "method-statement"} or set(raw) != expected_fields or raw.get("path_is_absolute") is not False or
+                    raw.get("is_struct") is not False or raw.get("is_abstract") is not False or children or
+                    self.source[span[0] : span[1]] != b"nil" or not token_boundary_ok):
+                raise ProjectionError("NilLiteral requires an exact source-owned nil token in method expression context and no payload or children")
+            return self._make("Crystal::NilLiteral", span, {})
         if kind == "NumberLiteral":
             payload = raw.get("integer_literal")
             if not isinstance(payload, dict) or type(payload.get("value")) is not int:

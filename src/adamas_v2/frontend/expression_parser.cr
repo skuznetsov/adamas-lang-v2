@@ -208,6 +208,9 @@ module AdamasV2
         when "true", "false"
           @session.consume_item
           @session.append(SyntaxNodeKind::BoolLiteral, token.span, value: token.value)
+        when "nil"
+          @session.consume_item
+          @session.append(SyntaxNodeKind::NilLiteral, token.span)
         else
           @session.unsupported(token.span, "keyword expression is outside the method expression slice")
         end

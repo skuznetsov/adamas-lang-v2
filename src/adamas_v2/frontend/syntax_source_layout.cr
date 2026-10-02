@@ -66,6 +66,36 @@ module AdamasV2
       cursor == question
     end
 
+    def valid_parameter_default_layout?(wrapper_span : SourceSpan, expression_span : SourceSpan) : Bool
+      return false unless wrapper_span.start_byte < expression_span.start_byte &&
+                          wrapper_span.end_byte == expression_span.end_byte &&
+                          @revision.byte_at(wrapper_span.start_byte) == '='.ord.to_u8 &&
+                          horizontal_gap_only?(wrapper_span.start_byte + 1, expression_span.start_byte) &&
+                          line_terminator_free?(wrapper_span.start_byte, wrapper_span.end_byte)
+
+      expression_span.start_byte < expression_span.end_byte
+    end
+
+    def line_terminator_free?(start : Int64, finish : Int64) : Bool
+      return false if start < 0 || start > finish || finish > @revision.byte_size
+      cursor = start
+      while cursor < finish
+        return false if @revision.byte_at(cursor).in?(0x0a_u8, 0x0d_u8)
+        cursor += 1
+      end
+      true
+    end
+
+    private def horizontal_gap_only?(start : Int64, finish : Int64) : Bool
+      return false if start > finish
+      cursor = start
+      while cursor < finish
+        return false unless @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      true
+    end
+
     def skip_syntax_trivia(start : Int64, finish : Int64) : Int64?
       skip_bounded_trivia(start, finish, allow_semicolon: false, require_complete_comments: false)
     end

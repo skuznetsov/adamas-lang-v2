@@ -71,7 +71,9 @@ module AdamasV2
           @session.unsupported(opening.span, "receiver-qualified method parameters are outside the SourceSpan slice") if receiver_ref
           has_parentheses = true
           signature_start = opening.span.start_byte
-          closing, parameters = parse_parameters(opening, names, allow_self_parameter)
+          closing, parameters = @session.with_bindings(Set(String).new) do
+            parse_parameters(opening, names, allow_self_parameter)
+          end
           signature_end = closing.span.end_byte
           @session.skip_horizontal_and_comments
         end
@@ -144,6 +146,7 @@ module AdamasV2
     private def parse_parameters(opening : ParseToken, names : Set(String), allow_self_parameter : Bool) : Tuple(ParseToken, Array(NodeRef))
       @session.with_nesting(opening.span, "method signature") do
         parameters = [] of NodeRef
+        has_default = false
         @session.skip_horizontal_and_comments
         if item = @session.current_item
           @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
@@ -208,9 +211,45 @@ module AdamasV2
             end
           end
           type_span = @session.span_for(type)
-          parameter_span = @session.source_span(token.span.start_byte, type_span.end_byte)
+          default_ref : NodeRef? = nil
+          if equals = @session.current_token
+            if equals.kind.assign?
+              @session.consume_item
+              @session.skip_horizontal_and_comments
+              if item = @session.current_item
+                @session.unsupported(item.span, "multiline method parameter defaults are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
+                if rhs_start = item.as?(ParseToken)
+                  @session.reject(rhs_start.span, ParseIssueCode::ExpectedExpression, "expected one expression after method parameter default '='") if rhs_start.kind.assign?
+                end
+              else
+                @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected one expression after method parameter default '='")
+              end
+              expression = @expressions.parse(StatementContext::MethodBody)
+              expression_span = @session.span_for(expression)
+              layout = SyntaxSourceLayout.new(@session.revision)
+              default_span = @session.source_span(equals.span.start_byte, expression_span.end_byte)
+              unless layout.valid_parameter_default_layout?(default_span, expression_span)
+                @session.unsupported(default_span, "multiline or unsupported method parameter default layout")
+              end
+              default_ref = @session.append(SyntaxNodeKind::ParameterDefault, default_span, children: [expression])
+              has_default = true
+              @session.skip_horizontal_and_comments
+              if item = @session.current_item
+                @session.unsupported(item.span, "multiline method signatures with defaults are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
+              end
+            end
+          elsif has_default
+            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method parameter following a default must also have a default")
+          end
+          if has_default && default_ref.nil?
+            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method parameter following a default must also have a default")
+          end
+
+          parameter_end = default_ref ? @session.span_for(default_ref.not_nil!).end_byte : type_span.end_byte
+          parameter_span = @session.source_span(token.span.start_byte, parameter_end)
           kind = is_instance_variable ? SyntaxNodeKind::InstanceVariableParameter : SyntaxNodeKind::MethodParameter
-          parameters << @session.append(kind, parameter_span, name: parameter_name, children: [type], name_span: token.span)
+          parameter_children = default_ref ? [type, default_ref.not_nil!] : [type]
+          parameters << @session.append(kind, parameter_span, name: parameter_name, children: parameter_children, name_span: token.span)
           @session.skip_horizontal_and_comments
 
           following = @session.current_token
@@ -221,6 +260,12 @@ module AdamasV2
           if following.kind.comma?
             @session.consume_item
             @session.skip_horizontal_and_comments
+            if has_default
+              if item = @session.current_item
+                @session.unsupported(item.span, "multiline method signatures with defaults are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
+              end
+            end
+            @session.bind(parameter_name)
             if closing = @session.current_token
               if closing.kind.right_paren?
                 @session.unsupported(closing.span, "trailing method parameter comma is outside the SourceSpan slice")
@@ -228,7 +273,10 @@ module AdamasV2
             end
           elsif following.kind.right_paren?
             @session.consume_item
+            @session.bind(parameter_name)
             return {following, parameters}
+          elsif default_ref
+            @session.unsupported(following.span, "method parameter default expression form is outside the SourceSpan slice")
           else
             @session.reject(following.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after method parameter")
           end
