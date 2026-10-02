@@ -102,7 +102,7 @@ class SourceSpanProjector:
     _AND_OPERAND_KINDS = frozenset({
         "Expressions", "ExpressionsParen", "NumberLiteral", "BoolLiteral", "Var", "Path", "Call", "Assign",
         "OpAssign", "ClassVariable", "If", "While", "StringLiteral", "Require", "InstanceVariable", "ReadInstanceVar",
-        "Unless", "Or", "Return", "And", "NilLiteral", "NilPredicate",
+        "Unless", "Or", "Return", "And", "NilLiteral", "NilPredicate", "NilableCast",
     })
     _BINARY_OPERATOR_NAMES = frozenset({
         "+", "-", "*", "/", "%", "**", "==", "!=", "<", "<=", ">", ">=", "===", "=~", "!~",
@@ -328,6 +328,44 @@ class SourceSpanProjector:
                 # its complete empty pair was consumed above. Do not normalize
                 # a clipped `nil?` span for a source that contains `nil?()`.
                 return False
+        return True
+
+    def _valid_nilable_cast_layout(
+        self,
+        receiver_span: tuple[int, int],
+        target_span: tuple[int, int],
+        cast_span: tuple[int, int],
+    ) -> bool:
+        receiver_start, receiver_end = receiver_span
+        target_start, target_end = target_span
+        cast_start, cast_end = cast_span
+        if (receiver_start >= receiver_end or cast_start != receiver_start or
+                not 0 <= cast_start < cast_end <= len(self.source) or
+                not receiver_end < target_start < target_end < cast_end):
+            return False
+
+        # Match the measured receiver-dot-keyword corridor. Complete comments,
+        # CRLF, and newlines are accepted around the dot, but only horizontal
+        # whitespace may separate `as?` from the opening parenthesis.
+        dot = self._skip_nil_predicate_trivia(receiver_end, cast_end)
+        if dot is None or dot >= cast_end or self.source[dot] != 0x2E:
+            return False
+        keyword = self._skip_nil_predicate_trivia(dot + 1, cast_end)
+        if keyword is None or self.source[keyword : keyword + 3] != b"as?":
+            return False
+        opener = keyword + 3
+        while opener < cast_end and self.source[opener] in (0x20, 0x09):
+            opener += 1
+        if opener >= cast_end or self.source[opener] != 0x28:
+            return False
+
+        if (self._skip_syntax_trivia(opener + 1, target_start) != target_start or
+                self._skip_syntax_trivia(target_end, cast_end) is None):
+            return False
+        closing = self._skip_syntax_trivia(target_end, cast_end)
+        if (closing is None or closing >= cast_end or self.source[closing] != 0x29 or
+                closing + 1 != cast_end):
+            return False
         return True
 
     def _operator_name_span(
@@ -1244,6 +1282,25 @@ class SourceSpanProjector:
                 children=[
                     ("obj", lambda: self.emit(children[0], context="expression")),
                     ("const", self._synthetic_unlocated_global_nil_path),
+                ],
+            )
+        if kind == "NilableCast":
+            expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
+            if (context not in {"expression", "method-statement"} or set(raw) != expected_fields or
+                    raw.get("path_is_absolute") is not False or raw.get("is_struct") is not False or
+                    raw.get("is_abstract") is not False or len(children) != 2 or
+                    self._child_kind(children[0]) not in self._AND_OPERAND_KINDS or
+                    self._child_kind(children[1]) not in {"Path", "NilableType"}):
+                raise ProjectionError("NilableCast requires one admitted expression receiver, one Path/NilableType target, and no unrelated metadata")
+            receiver_span = self._span(children[0])
+            target_span = self._span(children[1])
+            if not self._valid_nilable_cast_layout(receiver_span, target_span, span):
+                raise ProjectionError("NilableCast must own its exact receiver, dot/trivia, as? token, target, and closing parenthesis")
+            return self._make(
+                "Crystal::NilableCast", span, {},
+                children=[
+                    ("obj", lambda: self.emit(children[0], context="expression")),
+                    ("to", lambda: self.emit(children[1], context="type")),
                 ],
             )
         if kind == "Var":

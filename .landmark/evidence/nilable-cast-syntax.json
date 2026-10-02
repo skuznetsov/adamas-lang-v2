@@ -1,0 +1,192 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "nilable-cast-syntax",
+  "title": "Bounded receiver nilable-cast syntax",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The parser admits the measured receiver `as?` syntax subset, matches the complete pinned AST for its eligible immutable fixtures, preserves the listed historical profiles, and keeps unimplemented/native consumers fail-closed.",
+    "scope": "Dirty candidate source/spec/tool snapshot based on HEAD cacf913d8e9d8d8ee7f044621189dc4a46a50d3d; all recorded executions used the pinned Crystal 1.21.1 artifact and bounded 120-second/1 MiB runner. The claim is restricted to the captured fixture, guard, preservation, suite, and closure-cap gates below.",
+    "not_claimed": [
+      "NilableCast (`as?`) typing or execution, ordinary-cast (`as`) typing or execution, general runtime type support, or general Crystal/stdlib compatibility.",
+      "Whole-closure AST parity, arbitrary untrusted-wire authentication, generic branch coverage, or bootstrap completion.",
+      "LSP readiness, HIR/MIR integration, escape analysis, or hybrid-memory support."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty candidate source/spec/tool snapshot",
+    "head": "cacf913d8e9d8d8ee7f044621189dc4a46a50d3d",
+    "production_sources": 49,
+    "pin": {
+      "crystal_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    }
+  },
+  "admitted_syntax": {
+    "form": "receiver.as?(Type)",
+    "targets": "Existing Path or NilableType forms in the measured nominal receiver-postfix corridor.",
+    "projection": "19 cast fixtures plus 2 controls match the pinned full AST; ordinary casts, generic targets, runtime behavior, and unmeasured corridors remain outside the claim."
+  },
+  "verification": {
+    "full_ast": {
+      "fixture_count": 21,
+      "cast_cases": 19,
+      "controls": 2,
+      "pin_nodes": 182,
+      "candidate_references": 301,
+      "shorthand_assignments": 0,
+      "fixture_matrix": ".cache/oracle/verification/nilable-cast-adapter-phase1/runs/candidate-source-span-matrix-20261002-01/matrix.json",
+      "fixture_matrix_sha256": "937298a7f8ff9e193b63881e9db827bdf6ae073838d47021d85836d3dadce793",
+      "pin_capture_record": ".cache/oracle/verification/nilable-cast-adapter-phase1/runs/nilable-cast-pin-full-ast-20261002-01/record.json",
+      "pin_capture_record_sha256": "c0cb13769630bc572f4a4fd8611471450be03ec09db5dc34fdf2b6140eae0e1a"
+    },
+    "status_crosswalk": {
+      "rows": 34,
+      "counts": {
+        "accepted_complete": 22,
+        "accepted_unsupported": 5,
+        "rejected_rejected": 7
+      },
+      "record": ".cache/oracle/verification/nilable-cast-adapter-phase1/runs/nilcast-candidate-status-34-20261002-02/record.json",
+      "record_sha256": "301a7e15f72af31abba2b938321b7bbc374855b2e701ba04ebb9ebf19bd3c21a"
+    },
+    "producer_guards": {
+      "result": "14 source/tree-layout negatives rejected; 2 positives accepted; 6 scoped public-status controls recorded.",
+      "record": ".cache/oracle/verification/nilable-cast-design/runs/nilable-cast-adversary-20261002-02/record.json",
+      "record_sha256": "3db3873d2c405d1c86a71a3b0e4aedfc1805fc9cf009b94ad7f3b5560297492c"
+    },
+    "wire_mutations": {
+      "result": "Five malformed raw-wire forms rejected and the positive baseline accepted; this does not certify arbitrary wire authenticity.",
+      "record": ".cache/oracle/verification/nilable-cast-adapter-phase1/runs/nilcast-adapter-malformed-wire-20261002-01/record.json",
+      "record_sha256": "f66d59b01bc47dbba8aa5c1a03398b15e46541dfb92962f6c682de97155656e1",
+      "positive_record": ".cache/oracle/verification/nilable-cast-adapter-phase1/runs/nilcast-adapter-positive-20261002-01/record.json",
+      "positive_record_sha256": "e714e0ae86f51991944d08519aba82cbc979dc5b6bc521f9d48450b05c0dbbb4"
+    },
+    "specs": {
+      "focused": {
+        "result": "8 passed",
+        "record": ".cache/oracle/verification/nilable-cast-design/runs/nilable-cast-focused-20261002-01/record.json",
+        "record_sha256": "b2dba7150ba212db3cf5509f07346807a69d8814d9535ffa35c0e051534c79c3"
+      },
+      "native_guard": {
+        "result": "19 passed; direct lowering fails closed",
+        "record": ".cache/oracle/verification/nilable-cast-design/runs/nilable-cast-native-guard-20261002-01/record.json",
+        "record_sha256": "c099c1c38f64f179efd786509f2e414b08dc0aebf075cf3a5739ce733dee656b"
+      },
+      "full_suite": {
+        "result": "301 examples, 0 failures, 0 errors, 0 pending",
+        "record": ".cache/oracle/verification/nilable-cast-integration/runs/nilable-cast-full-spec-20261002-01/record.json",
+        "record_sha256": "d58fc453803ec8d3d4ca5c9c2e17d8ff651b863c2fca1c5b968d44520406be12"
+      }
+    },
+    "preservation_and_schema": {
+      "historical_profiles": {
+        "result": "11 profiles passed",
+        "record": ".cache/oracle/verification/nilable-cast-integration/runs/nilable-cast-historical-11-preservation-20261002-01/record.json",
+        "record_sha256": "de70ce8780b274d9eb4334c06972f0ed4a11afa501ed0d4a3993754bba70ef3d"
+      },
+      "legacy_default_cli": {
+        "result": "125 pin nodes / 147 candidate refs / 2 shorthand",
+        "record": ".cache/oracle/verification/nilable-cast-integration/runs/nilable-cast-cli-legacy-default-20261002-01/record.json",
+        "record_sha256": "12bce33cb5d6a55066d1b905945e69ef8ea0d241d7e62084c8e03305bac49011"
+      },
+      "explicit_shared_schema_cli": {
+        "result": "10 pin nodes / 15 candidate refs / 0 shorthand",
+        "record": ".cache/oracle/verification/nilable-cast-integration/runs/nilable-cast-cli-shared-schema-20261002-01/record.json",
+        "record_sha256": "746930f4dead7282ef683e596c0c2074c636f99c9371ace7ddc3f2e1a3a0f780"
+      }
+    },
+    "closure": {
+      "members": 49,
+      "source_bytes": 490956,
+      "local_edges": 53,
+      "external_edges": 7,
+      "external_names": 5,
+      "closure_sha256": "7437a441a66a1c8d715a2bf87d0c088bdb33e0556ead55b56c3148076cae95c6",
+      "pin_status": {
+        "accepted": 49
+      },
+      "candidate_status": {
+        "complete": 1,
+        "unsupported": 48
+      },
+      "parity": "open",
+      "status_record": ".cache/oracle/verification/nilable-cast-integration/runs/nilable-cast-source-closure-status-20261002-01/record.json",
+      "status_record_sha256": "6c96b49b6055ddcd22b1335c7b240bd2c96855c27cb1c084776be0d576afbfe6",
+      "manifest_file": ".cache/oracle/verification/nilable-cast-integration/manifests/source-closure-manifest-49-20261002-01.json",
+      "manifest_file_sha256": "132ab57d6f5c6312cac118072e595fa69e9c8361b08cae87cdc3252bf62b9b57",
+      "embedded_canonical_manifest_sha256": "5031968b36cff2f275624458ed503f10a4524d8f5fb8c2fe95737fe67eab73d2",
+      "manifest_generation_record": ".cache/oracle/verification/nilable-cast-integration/runs/nilable-cast-closure-manifest-20261002-01/record.json",
+      "manifest_generation_record_sha256": "ef2d7aed7abfc0916c87a6018555851118c6bdd196384e98c2da339f17cf55b5",
+      "baseline_result_file": ".cache/oracle/verification/nilable-cast-integration/baselines/source-closure-baseline-49-20261002-01/source-closure-result.json",
+      "baseline_result_file_sha256": "484b0425d50d6cc1ef9775a6f3ce25daa3e6eef077af4ac037c6cc285bb4b8ba",
+      "cap_harness": {
+        "result": "32 tests passed; 49 accepted, 50 rejected; all other caps unchanged",
+        "record": ".cache/oracle/verification/nilable-cast-integration/runs/nilable-cast-closure-harness-49-20261002-02/record.json",
+        "record_sha256": "77e9ba0fd09352a822c071006f3040968a3bf7af58b5b3ab44592f6613c53601"
+      }
+    },
+    "format": {
+      "whole_source": {
+        "result": "failed only on two inherited unchanged semantic fixtures",
+        "record": ".cache/oracle/verification/nilable-cast-integration/runs/nilable-cast-format-check-20261002-01/record.json",
+        "record_sha256": "a9ad8b898a69534d03d0a144106bb103bbb78928e1ec9c524eaf67b14280ac04",
+        "files": [
+          "spec/semantic/fixtures/relative_prefix_root_only.cr",
+          "spec/semantic/fixtures/relative_vs_absolute_namespace_parent.cr"
+        ]
+      },
+      "scoped_source_and_specs": {
+        "result": "passed, excluding the two inherited fixtures above",
+        "record": ".cache/oracle/verification/nilable-cast-integration/runs/nilable-cast-format-except-inherited-fixtures-20261002-01/record.json",
+        "record_sha256": "d067736aac5e21471780124dc0054b2bc6af77079692bc89d9ebd047c48e515c"
+      }
+    },
+    "reproduction": {
+      "full_suite_record": ".cache/oracle/verification/nilable-cast-integration/runs/nilable-cast-full-spec-20261002-01/record.json",
+      "full_suite_record_sha256": "d58fc453803ec8d3d4ca5c9c2e17d8ff651b863c2fca1c5b968d44520406be12",
+      "full_suite_argv_field": "argv",
+      "closure_status_record": ".cache/oracle/verification/nilable-cast-integration/runs/nilable-cast-source-closure-status-20261002-01/record.json",
+      "closure_status_record_sha256": "6c96b49b6055ddcd22b1335c7b240bd2c96855c27cb1c084776be0d576afbfe6",
+      "closure_argv_field": "argv",
+      "input_binding_fields": [
+        "input_hashes_before",
+        "input_hashes_after"
+      ],
+      "replay_rule": "Use the recorded argv and bound inputs with a fresh no-clobber label; do not substitute an ambient Crystal executable."
+    }
+  },
+  "review": {
+    "verdict": "ROBUST within the declared syntax, fixture projection, guard, preservation, and current-input binding scope.",
+    "qualification": "Root independently authenticated bounded records and inputs; adversarial model review is correlated. Producer validation does not imply arbitrary raw-wire authenticity.",
+    "remaining_frontier": "The current 49-member closure has 49 pin-accepted rows and candidate status 1 Complete / 48 Unsupported; full-closure AST projection remains open. A separate read-only inventory proposes a bounded falsifier for direct ClassVariable += inside the recognized CallWithBlock \u2192 Block corridor, at source_revision.cr:16 [502,504) and scalar_ir.cr:44 [795,797). This is a proposed research slice requiring its own SDD and discriminating probe before implementation, not an admitted feature.",
+    "next_frontier_inventory": {
+      "path": ".cache/oracle/verification/next-frontier-after-nilable-cast/result.json",
+      "sha256": "dbfe52cc743f0e01c0c5b7195bfb88ffbb737fdb0fd69e51e9a94a26d7e1fd5f"
+    }
+  },
+  "refresh": {
+    "stale_when": [
+      "Pinned Crystal source/compiler or toolchain changes",
+      "Any bound production/spec/fixture/adapter input changes",
+      "Closure membership or parser budgets change"
+    ],
+    "operation": "Recreate bounded records with fresh no-clobber labels, exact expanded input bindings, cached pinned executable, and unchanged 120-second/1 MiB limits; rerun affected projections and preservation controls.",
+    "failure_policy": "Reopen dependent verified claims if source identities or relevant tool/pin inputs drift."
+  },
+  "lineage": {
+    "preimplementation_red": {
+      "record": ".cache/oracle/verification/nilable-cast-design/runs/nilable-cast-minimal-red-20261002-02/record.json",
+      "record_sha256": "d3ab12f760f52a56f976b3815ea6712f2bf67a7c4260e2fd41af5dca4893f111",
+      "source_state": "Historical 48-source preimplementation candidate state based on HEAD cacf913d8e9d8d8ee7f044621189dc4a46a50d3d.",
+      "argv": [
+        ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "spec",
+        "spec/frontend/nilable_cast_spec.cr"
+      ],
+      "observed": "1 example, 1 expected Complete-status failure, 0 errors; diagnostic: expected a method name after '.'.",
+      "root_cause": "Before this slice, the receiver-postfix parser admitted identifier method names only; the scanner emitted as? as a Keyword, so parsing failed before the parenthesized target."
+    }
+  },
+  "rollback": "Revert the bounded NilableCast implementation and its owned docs/evidence as one local change; retain the immutable pin fixtures and historical run captures."
+}

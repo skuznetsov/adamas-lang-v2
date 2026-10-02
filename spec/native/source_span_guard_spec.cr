@@ -274,6 +274,31 @@ describe "SourceSpan lowering and native guard" do
     FileUtils.rm_rf(output) if output
   end
 
+  it "keeps a published NilableCast outside scalar lowering and native artifact publication" do
+    source = "class NilableCastNativeGuard\n  def value(value : Int32)\n    value.as?(Int32)\n  end\nend\n"
+    revision, tree = source_span_guard_parse(source, "nilable-cast-native-guard")
+    cast = tree.nodes.find { |node| node.kind.to_s == "NilableCast" }.not_nil!
+    tree.resolve(cast.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    tree.resolve(cast.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [cast.ref], cast.span)
+    lowering.tree.should be_nil
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+
+    output = source_span_guard_output("nilable-cast-native-guard")
+    FileUtils.rm_rf(output)
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
   it "keeps a ClassVariable leaf outside ScalarLowerer with typed UnsupportedSyntax" do
     revision, tree = source_span_guard_parse("@@value\n", "class-variable-lowering")
     variable = tree.resolve(tree.root)

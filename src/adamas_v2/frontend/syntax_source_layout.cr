@@ -75,6 +75,27 @@ module AdamasV2
       close == node_span.end_byte - 1
     end
 
+    def valid_nilable_cast_layout?(receiver_span : SourceSpan, target_span : SourceSpan, node_span : SourceSpan) : Bool
+      return false unless node_span.start_byte == receiver_span.start_byte &&
+                          receiver_span.end_byte < target_span.start_byte &&
+                          target_span.end_byte < node_span.end_byte &&
+                          @revision.byte_at(node_span.end_byte - 1) == ')'.ord.to_u8
+
+      dot = skip_complete_syntax_trivia(receiver_span.end_byte, node_span.end_byte)
+      return false unless dot && dot < node_span.end_byte && @revision.byte_at(dot) == '.'.ord.to_u8
+
+      keyword = skip_complete_syntax_trivia(dot + 1, node_span.end_byte)
+      return false unless keyword && keyword + 3 < node_span.end_byte && keyword_matches_at?(keyword, "as?")
+
+      opening = skip_horizontal_only(keyword + 3, target_span.start_byte)
+      return false unless opening && opening < target_span.start_byte && @revision.byte_at(opening) == '('.ord.to_u8
+
+      closing = node_span.end_byte - 1
+      target_start = skip_complete_syntax_trivia(opening + 1, target_span.start_byte)
+      target_end = skip_complete_syntax_trivia(target_span.end_byte, closing)
+      target_start == target_span.start_byte && target_end == closing
+    end
+
     private def horizontal_call_opener_after?(offset : Int64) : Bool
       cursor = offset
       while cursor < @revision.byte_size && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)

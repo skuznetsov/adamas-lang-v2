@@ -6,11 +6,13 @@ module AdamasV2
     @paths : PathParser
     @types : TypeParser
     @nil_predicates : NilPredicateParser
+    @nilable_casts : NilableCastParser
 
     def initialize(@session : ParseSession)
       @paths = PathParser.new(@session)
       @types = TypeParser.new(@session, @paths)
       @nil_predicates = NilPredicateParser.new(@session)
+      @nilable_casts = NilableCastParser.new(@session, @types)
     end
 
     def validated_class_variable_name(token : ParseToken) : String
@@ -230,6 +232,11 @@ module AdamasV2
       loop do
         if predicate = @nil_predicates.parse_after(expression, @session.number_literal?(expression))
           expression = predicate
+          next
+        end
+
+        if cast = @nilable_casts.parse_after(expression)
+          expression = cast
           next
         end
 

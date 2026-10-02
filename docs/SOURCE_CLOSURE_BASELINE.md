@@ -1,8 +1,16 @@
 # Bounded source-closure baseline
 
-This records bounded inventories for the literal local production `require` closure rooted at `src/adamas_v2.cr`. It establishes captured membership and bounded Parser/pin classifications, not full-source AST parity or Crystal compatibility. The current NilPredicate candidate capture is indexed by the [NilPredicate evidence packet](../.landmark/evidence/nil-predicate-syntax.json); the typed-default, shared-type, receiver-read, and earlier Gate A captures below are historical at their own scopes.
+This records bounded inventories for the literal local production `require` closure rooted at `src/adamas_v2.cr`. It establishes captured membership and bounded Parser/pin classifications, not full-source AST parity or Crystal compatibility. The current NilableCast capture is indexed by the [NilableCast evidence packet](../.landmark/evidence/nilable-cast-syntax.json). The NilPredicate, typed-default, shared-type, receiver-read, and earlier Gate A captures below are historical at their own scopes.
 
-## Current NilPredicate candidate capture
+## Current NilableCast candidate capture
+
+The dirty candidate snapshot based on HEAD `cacf913d8e9d8d8ee7f044621189dc4a46a50d3d` has a 49-member literal production `require` closure: 490,956 source bytes, 53 local edges, 7 external edges across 5 names, closure SHA-256 `7437a441a66a1c8d715a2bf87d0c088bdb33e0556ead55b56c3148076cae95c6`. The pinned parser accepts all 49 rows; the candidate reports 1 `Complete` and 48 `Unsupported`. Full-closure projection remains open. The current status record is `.cache/oracle/verification/nilable-cast-integration/runs/nilable-cast-source-closure-status-20261002-01/record.json` (SHA-256 `6c96b49b6055ddcd22b1335c7b240bd2c96855c27cb1c084776be0d576afbfe6`).
+
+The captured manifest file SHA-256 is `132ab57d6f5c6312cac118072e595fa69e9c8361b08cae87cdc3252bf62b9b57`; its embedded canonical manifest identity is `5031968b36cff2f275624458ed503f10a4524d8f5fb8c2fe95737fe67eab73d2`. Closure-baseline result file SHA-256 is `484b0425d50d6cc1ef9775a6f3ce25daa3e6eef077af4ac037c6cc285bb4b8ba`. The 32-test cap harness accepts 49 members and rejects 50 with other limits unchanged (`.cache/oracle/verification/nilable-cast-integration/runs/nilable-cast-closure-harness-49-20261002-02/record.json`, SHA-256 `77e9ba0fd09352a822c071006f3040968a3bf7af58b5b3ab44592f6613c53601`).
+
+The measured local-edge inventory increased from 52 to 53 with the added require edge, and the configured member ceiling increased from 48 to 49. Per-file/aggregate bytes, timeout, capture, sample, nesting, parser-node, and AST-depth limits remain unchanged. The closure packet covers membership and status only; it does not imply full pin-AST projection.
+
+## Historical NilPredicate candidate capture
 
 The fresh guarded run `nil-predicate-final-source-closure-20261002-01` is a
 dirty candidate snapshot at predecessor HEAD

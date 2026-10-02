@@ -22,11 +22,11 @@ from typing import Any
 
 PIN = "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
 PIN_TREE = "730a7bb495489de56f9d9681e2f6fbcf86d64794"
-EXPECTED_MEMBERS = 48
-EXPECTED_LOCAL_EDGES = 52
+EXPECTED_MEMBERS = 49
+EXPECTED_LOCAL_EDGES = 53
 EXPECTED_EXTERNAL_EDGES = 7
 EXPECTED_EXTERNAL_NAMES = 5
-MAX_MEMBERS = 48
+MAX_MEMBERS = 49
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_CLOSURE_BYTES = 512 * 1024
 MAX_CAPTURE_BYTES = 1024 * 1024
@@ -907,6 +907,7 @@ def run_baseline(manifest_path: Path, output_dir: Path, repo_root: Path | None =
     allowed_output_roots = (
         (root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
         (root / ".cache/oracle/verification/nil-predicate-integration").resolve(),
+        (root / ".cache/oracle/verification/nilable-cast-integration").resolve(),
     )
     if not any(resolved_output == allowed or allowed in resolved_output.parents for allowed in allowed_output_roots):
         raise ClosureError("baseline outputs must remain in an approved ignored source-inventory scratch directory")
@@ -1096,6 +1097,7 @@ def main(argv: list[str] | None = None) -> int:
             allowed_output_roots = (
                 (root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
                 (root / ".cache/oracle/verification/nil-predicate-integration").resolve(),
+                (root / ".cache/oracle/verification/nilable-cast-integration").resolve(),
             )
             if not any(resolved_output == allowed or allowed in resolved_output.parents for allowed in allowed_output_roots):
                 raise ClosureError("manifest output must remain in an approved ignored source-inventory scratch directory")

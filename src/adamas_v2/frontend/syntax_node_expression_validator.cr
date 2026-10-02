@@ -77,6 +77,17 @@ module AdamasV2
                @layout.valid_nil_predicate_layout?(receiver.span, node.span)
           raise ArgumentError.new("NilPredicate requires one source-owned expression receiver and exact nil? suffix with no metadata")
         end
+      when .nilable_cast?
+        receiver = children[0]?
+        target = children[1]?
+        unless children.size == 2 && receiver && target && and_expression_operand?(receiver) &&
+               target.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType) &&
+               receiver.span.start_byte < receiver.span.end_byte &&
+               target.span.start_byte < target.span.end_byte && no_payload && no_call_metadata &&
+               node.span.start_byte == receiver.span.start_byte &&
+               @layout.valid_nilable_cast_layout?(receiver.span, target.span, node.span)
+          raise ArgumentError.new("NilableCast requires one expression receiver, one Path/NilableType target, exact source delimiters, and no metadata")
+        end
       when .var?
         name = node.name
         unless children.empty? && node.value.nil? && no_call_metadata && name && !name.empty?
@@ -482,7 +493,7 @@ module AdamasV2
 
     private def and_expression_operand?(node : SyntaxNode) : Bool
       node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
-        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::Assign,
+        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::Assign,
         SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While,
         SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And)

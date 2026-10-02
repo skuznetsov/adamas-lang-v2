@@ -50,6 +50,7 @@ module AdamasV2
     NilLiteral
     ParameterDefault
     NilPredicate
+    NilableCast
   end
 
   enum CallForm
