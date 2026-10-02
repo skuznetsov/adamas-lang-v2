@@ -880,16 +880,37 @@ describe AdamasV2::Parser do
   end
 
   it "rejects Crystal's forbidden prefix and postfix increment/decrement spellings" do
-    {"1--2" => 2_i64, "--1" => 1_i64, "1++2" => 2_i64, "++1" => 1_i64}.each do |source, byte_offset|
+    {
+      "1--2" => {2_i64, "postfix decrement is not supported, use `exp -= 1`"},
+      "--1"  => {1_i64, "postfix decrement is not supported, use `exp -= 1`"},
+      "1++2" => {2_i64, "postfix increment is not supported, use `exp += 1`"},
+      "++1"  => {1_i64, "postfix increment is not supported, use `exp += 1`"},
+    }.each do |source, expected|
       result = parser_slice_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Rejected)
       result.tree.should be_nil
       issue = result.issue.not_nil!
       issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
       range = issue.range.as(AdamasV2::SourceSpan)
-      range.start_byte.should eq(byte_offset)
-      range.end_byte.should eq(byte_offset)
+      range.start_byte.should eq(expected[0])
+      range.end_byte.should eq(expected[0])
+      issue.message.should eq(expected[1])
     end
+  end
+
+  it "preserves the unsupported top-level class-variable compound-assignment mapping" do
+    source = "@@x += 1"
+    result = parser_slice_result(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("ClassVariable OpAssign is outside an admitted nominal or method statement")
+    operator = source.index("+=").not_nil!.to_i64
+    range = issue.range.as(AdamasV2::SourceSpan)
+    range.start_byte.should eq(operator)
+    range.end_byte.should eq(operator + 2)
   end
 
   it "matches Crystal's name-sensitive signed and splat argument spacing" do
@@ -1024,6 +1045,67 @@ describe AdamasV2::Parser do
     offending = leading_zero.range.as(AdamasV2::RawByteRange)
     offending.start_byte.should eq(0_i64)
     offending.end_byte.should eq(1_i64)
+  end
+
+  it "reports a byte-zero grammar error before an unread lexical terminal" do
+    result = parser_slice_result(")\n\"unterminated")
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.tree.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+    range = issue.range.as(AdamasV2::SourceSpan)
+    range.start_byte.should eq(0_i64)
+    range.end_byte.should eq(1_i64)
+  end
+
+  it "reports a later grammar error before an unread lexical terminal" do
+    result = parser_slice_result("1; )\n\"unterminated")
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.tree.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+    range = issue.range.as(AdamasV2::SourceSpan)
+    range.start_byte.should eq(3_i64)
+    range.end_byte.should eq(4_i64)
+  end
+
+  it "keeps a demanded leading-zero error ahead of a later grammar error" do
+    result = parser_slice_result("01\n)")
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::LeadingZeroInteger)
+    range = issue.range.as(AdamasV2::RawByteRange)
+    range.start_byte.should eq(0_i64)
+    range.end_byte.should eq(1_i64)
+  end
+
+  it "does not surface a terminal buffered by compound-operand lookahead" do
+    source = "class A\n  def f\n    @@x +=\n      \"unterminated"
+    result = parser_slice_result(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("line continuation after a compound operator is outside the SourceSpan slice")
+    operator = source.index("@@x +=").not_nil!.to_i64
+    newline = operator + "@@x +=".bytesize.to_i64
+    range = issue.range.as(AdamasV2::SourceSpan)
+    range.start_byte.should eq(newline)
+    range.end_byte.should eq(newline + 1)
+  end
+
+  it "maps a lexical terminal demanded through current-token access" do
+    result = parser_slice_result("class A(\"unterminated")
+
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.tree.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::LexicalError)
+    issue.message.should eq("Unterminated string literal")
+    range = issue.range.as(AdamasV2::RawByteRange)
+    range.start_byte.should eq(8_i64)
+    range.end_byte.should eq(9_i64)
   end
 
   it "includes an adjacent signed-literal sign in a leading-zero parse diagnostic" do
@@ -1398,10 +1480,14 @@ describe AdamasV2::Parser do
     first_revision.id.should_not eq(second_revision.id)
     expect_raises(AdamasV2::NodeRef::OwnerMismatchError) { second_tree.resolve(first_tree.root) }
 
-    invalid_revision = AdamasV2::SourceRevision.capture(unit, Bytes[0x61_u8, 0xff_u8, 0x62_u8])
+    invalid_revision = AdamasV2::SourceRevision.capture(unit, Bytes[0x29_u8, 0x0a_u8, 0xff_u8])
     invalid = AdamasV2::Parser.new(invalid_revision).parse
     invalid.status.should eq(AdamasV2::ParseStatus::Rejected)
-    invalid.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::InvalidEncoding)
+    invalid_issue = invalid.issue.not_nil!
+    invalid_issue.code.should eq(AdamasV2::ParseIssueCode::InvalidEncoding)
+    invalid_range = invalid_issue.range.as(AdamasV2::RawByteRange)
+    invalid_range.start_byte.should eq(2_i64)
+    invalid_range.end_byte.should eq(3_i64)
     invalid.tree.should be_nil
     invalid.root.should be_nil
   end
@@ -1468,6 +1554,22 @@ describe AdamasV2::Parser do
     range = result.issue.not_nil!.range.as(AdamasV2::RawByteRange)
     range.start_byte.should eq(2_i64)
     range.end_byte.should eq(3_i64)
+    range.validate_for!(revision)
+  end
+
+  it "reports a malformed literal when it is demanded after a valid prefix" do
+    source = Bytes[0x31_u8, 0x3b_u8, 0x20_u8, 0x22_u8, 0x61_u8, 0x00_u8, 0x62_u8, 0x22_u8]
+    unit = AdamasV2::SourceUnitKey.new("parser-spec", "mem://demanded-nul-string", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source)
+    result = AdamasV2::Parser.new(revision).parse
+
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::LexicalError)
+    result.tree.should be_nil
+    result.root.should be_nil
+    range = result.issue.not_nil!.range.as(AdamasV2::RawByteRange)
+    range.start_byte.should eq(5_i64)
+    range.end_byte.should eq(6_i64)
     range.validate_for!(revision)
   end
 

@@ -1,6 +1,6 @@
 module AdamasV2
-  # Stable public parser facade. Every call performs the eager whole-file
-  # lexical gate and constructs a fresh parser run only after admission.
+  # Stable public parser facade. Invalid UTF-8 remains a whole-source gate;
+  # valid input is scanned on demand through a private ID-free event cursor.
   class Parser
     @revision : SourceRevision
     @budget : ParseBudget
@@ -10,110 +10,27 @@ module AdamasV2
 
     def parse : ParseResult
       begin
-        lexed = Lexer.new(@revision).lex
-        if invalid = lexed.invalid_encoding
-          raise ParserAbort.new(
-            ParseStatus::Rejected,
-            ParseIssue.new(ParseIssueCode::InvalidEncoding, invalid.diagnostic.message, invalid.diagnostic.offending_range)
-          )
-        end
-
-        items = lexed.items
-        if error = items.find(&.is_a?(LexError)).as?(LexError)
-          code = case error.diagnostic.code
-                 when .leading_zero_integer? then ParseIssueCode::LeadingZeroInteger
-                 when .integer_out_of_range? then ParseIssueCode::IntegerOutOfRange
-                 else                             ParseIssueCode::LexicalError
-                 end
-          range = parse_diagnostic_range(error)
-          raise ParserAbort.new(ParseStatus::Rejected, ParseIssue.new(code, error.diagnostic.message, range))
-        end
-        if unsupported = items.find(&.is_a?(LexUnsupported)).as?(LexUnsupported)
-          if operator = invalid_increment_decrement_prefix(unsupported.span)
-            byte_offset = unsupported.span.start_byte + 1
-            message = operator == "--" ? "postfix decrement is not supported, use `exp -= 1`" : "postfix increment is not supported, use `exp += 1`"
-            reject(source_span(byte_offset, byte_offset), ParseIssueCode::UnexpectedToken, message)
-          end
-          if operator_span = class_variable_compound_operator_span(items, unsupported)
-            range = RawByteRange.new(@revision, operator_span.start_byte, operator_span.end_byte)
+        unless @revision.valid_utf8?
+          invalid = Lexer.new(@revision).lex.invalid_encoding
+          if invalid
             raise ParserAbort.new(
-              ParseStatus::Unsupported,
-              ParseIssue.new(ParseIssueCode::UnsupportedSyntax, "class-variable compound assignment is outside the parser slice", range)
+              ParseStatus::Rejected,
+              ParseIssue.new(ParseIssueCode::InvalidEncoding, invalid.diagnostic.message, invalid.diagnostic.offending_range)
+            )
+          else
+            raise ParserAbort.new(
+              ParseStatus::Rejected,
+              ParseIssue.new(ParseIssueCode::InvalidEncoding, "source is not valid UTF-8", RawByteRange.new(@revision, 0_i64, @revision.byte_size))
             )
           end
-          raise ParserAbort.new(
-            ParseStatus::Unsupported,
-            ParseIssue.new(ParseIssueCode::UnsupportedSyntax, "source suffix is outside the parser slice", unsupported.span)
-          )
         end
 
-        unless @revision.valid_utf8?
-          raise ParserAbort.new(
-            ParseStatus::Rejected,
-            ParseIssue.new(ParseIssueCode::InvalidEncoding, "source is not valid UTF-8", RawByteRange.new(@revision, 0_i64, @revision.byte_size))
-          )
-        end
-
-        session = ParseSession.new(@revision, @budget, items)
+        session = ParseSession.new(@revision, @budget)
         tree = ParserRun.new(session).parse
         ParseResult.new(@revision, ParseStatus::Complete, nil, tree)
       rescue abort : ParserAbort
         ParseResult.new(@revision, abort.status, abort.issue, nil)
       end
-    end
-
-    private def parse_diagnostic_range(error : LexError) : RawByteRange
-      range = error.diagnostic.offending_range
-      return range unless error.diagnostic.code.leading_zero_integer?
-      return range unless range.start_byte == error.span.start_byte + 1 && range.end_byte == range.start_byte + 1
-
-      sign = @revision.byte_at(error.span.start_byte)
-      return range unless sign.in?(0x2b_u8, 0x2d_u8) && @revision.byte_at(range.start_byte) == 0x30_u8
-
-      RawByteRange.new(@revision, error.span.start_byte, range.end_byte)
-    end
-
-    private def source_span(start_byte : Int64, end_byte : Int64) : SourceSpan
-      SourceSpan.new(@revision, start_byte, end_byte)
-    end
-
-    private def reject(range : SourceSpan | RawByteRange, code : ParseIssueCode, message : String) : NoReturn
-      raise ParserAbort.new(ParseStatus::Rejected, ParseIssue.new(code, message, range))
-    end
-
-    private def invalid_increment_decrement_prefix(span : SourceSpan) : String?
-      return nil if span.end_byte - span.start_byte < 2
-
-      first = @revision.byte_at(span.start_byte)
-      second = @revision.byte_at(span.start_byte + 1)
-      return "--" if first == 0x2d_u8 && second == 0x2d_u8
-      return "++" if first == 0x2b_u8 && second == 0x2b_u8
-
-      nil
-    end
-
-    # Preserve the eager lexer gate for opaque operators while reporting the
-    # exact operator byte for the narrow @@name += form in the frozen slice.
-    private def class_variable_compound_operator_span(items : Array(LexItem), unsupported : LexUnsupported) : SourceSpan?
-      start_byte = unsupported.span.start_byte
-      return nil if start_byte + 1 >= @revision.byte_size
-      return nil unless @revision.byte_at(start_byte) == 0x2b_u8 && @revision.byte_at(start_byte + 1) == 0x3d_u8
-
-      previous = nil.as(LexToken?)
-      items.reverse_each do |item|
-        next if item.span.end_byte > start_byte
-
-        if trivia = item.as?(LexTrivia)
-          return nil unless trivia.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Comment)
-          next
-        end
-
-        previous = item.as?(LexToken)
-        break
-      end
-      return nil unless previous && previous.kind.class_variable?
-
-      SourceSpan.new(@revision, start_byte, start_byte + 1)
     end
   end
 
@@ -146,13 +63,13 @@ module AdamasV2
         case item = current_item
         when nil
           break
-        when LexTrivia
+        when ParseTrivia
           if item.kind.newline?
             skip_separators
           else
             unsupported(item.span, "unexpected trivia after expression")
           end
-        when LexToken
+        when ParseToken
           if item.kind.semicolon?
             consume_item
             skip_separators
@@ -184,9 +101,9 @@ module AdamasV2
     private def parse_statement(context : StatementContext, allow_class_variable_op_assignment : Bool = true) : NodeRef
       skip_horizontal_and_comments
       item = current_item
-      unless token = item.as?(LexToken)
+      unless token = item.as?(ParseToken)
         if item
-          if item.is_a?(LexTrivia) && item.kind.newline?
+          if item.is_a?(ParseTrivia) && item.kind.newline?
             reject(item.span, ParseIssueCode::ExpectedExpression, "expected an expression")
           else
             unsupported(item.span, "statement form is outside the parser slice")
@@ -232,13 +149,13 @@ module AdamasV2
       end
     end
 
-    private def parse_require(keyword : LexToken) : NodeRef
+    private def parse_require(keyword : ParseToken) : NodeRef
       consume_item
       item = current_item
       unless item
         reject(eof_span, ParseIssueCode::ExpectedExpression, "expected a plain string after require")
       end
-      string = item.as?(LexToken)
+      string = item.as?(ParseToken)
       unless string && string.kind.string_literal?
         reject(item.span, ParseIssueCode::UnexpectedToken, "expected a plain string after require")
       end
@@ -250,15 +167,15 @@ module AdamasV2
       )
     end
 
-    private def assignment_ahead?(target : LexToken) : Bool
+    private def assignment_ahead?(target : ParseToken) : Bool
       return false unless target.kind.in?(LexTokenKind::Identifier, LexTokenKind::Underscore)
 
       following_item = @session.peek_after_ignored(1)
-      following_item.is_a?(LexToken) && following_item.kind.assign?
+      following_item.is_a?(ParseToken) && following_item.kind.assign?
     end
 
-    private def parse_assignment(target : LexToken, context : StatementContext, allow_class_variable_op_assignment : Bool) : NodeRef
-      assign = @session.peek_after_ignored(1).as?(LexToken) || reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
+    private def parse_assignment(target : ParseToken, context : StatementContext, allow_class_variable_op_assignment : Bool) : NodeRef
+      assign = @session.peek_after_ignored(1).as?(ParseToken) || reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
       unless assign.kind.assign?
         reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
       end
@@ -282,8 +199,8 @@ module AdamasV2
       end
 
       skip_horizontal_and_comments
-      if current_item.as?(LexTrivia).try(&.kind.newline?)
-        item = current_item.as(LexTrivia)
+      if current_item.as?(ParseTrivia).try(&.kind.newline?)
+        item = current_item.as(ParseTrivia)
         unsupported(item.span, "line continuation after '=' is outside the parser slice")
       end
       if current_item.nil?
@@ -439,10 +356,10 @@ module AdamasV2
 
     private def ensure_operand_after_operator(operator : String) : Nil
       if item = current_item
-        if item.is_a?(LexTrivia) && item.kind.newline?
+        if item.is_a?(ParseTrivia) && item.kind.newline?
           unsupported(item.span, "valid line continuation after #{operator} is outside the parser slice")
         end
-        if token = item.as?(LexToken)
+        if token = item.as?(ParseToken)
           if token.kind.in?(LexTokenKind::Star,
                LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater,
                LexTokenKind::GreaterEqual, LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
@@ -457,9 +374,9 @@ module AdamasV2
     private def parse_atom(context : StatementContext) : NodeRef
       skip_horizontal_and_comments
       item = current_item
-      unless token = item.as?(LexToken)
+      unless token = item.as?(ParseToken)
         if item
-          if item.is_a?(LexTrivia) && item.kind.newline?
+          if item.is_a?(ParseTrivia) && item.kind.newline?
             reject(item.span, ParseIssueCode::ExpectedExpression, "expected an expression before newline")
           end
           unsupported(item.span, "expression form is outside the parser slice")
@@ -476,7 +393,7 @@ module AdamasV2
         @session.append(SyntaxNodeKind::StringLiteral, token.span, value: token.value)
       when .class_variable?
         name = @expressions.validated_class_variable_name(token)
-        if operator = @session.peek_after_ignored(1).as?(LexToken)
+        if operator = @session.peek_after_ignored(1).as?(ParseToken)
           if operator.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign)
             unsupported(operator.span, "ClassVariable OpAssign is outside an admitted nominal or method statement")
           end
@@ -517,7 +434,7 @@ module AdamasV2
       end
     end
 
-    private def parse_integer(token : LexToken) : NodeRef
+    private def parse_integer(token : ParseToken) : NodeRef
       spelling = token.value
       if uint64 = DecimalUInt64Literal.decode(spelling)
         payload = IntegerLiteralPayload.new(spelling, uint64, IntegerLiteralKind::DecimalUInt64)
@@ -538,7 +455,7 @@ module AdamasV2
       end
     end
 
-    private def parse_unary(operator : LexToken, context : StatementContext) : NodeRef
+    private def parse_unary(operator : ParseToken, context : StatementContext) : NodeRef
       @session.with_nesting(operator.span, "unary") do
         consume_item
         skip_horizontal_and_comments
@@ -555,12 +472,12 @@ module AdamasV2
       end
     end
 
-    private def signed_integer_token?(token : LexToken) : Bool
+    private def signed_integer_token?(token : ParseToken) : Bool
       token.kind.integer_literal? && token.value.bytesize > 1 &&
         token.value.byte_at(0).in?(0x2b_u8, 0x2d_u8)
     end
 
-    private def unsigned_signed_integer(token : LexToken) : NodeRef
+    private def unsigned_signed_integer(token : ParseToken) : NodeRef
       digits = token.value.byte_slice(1, token.value.bytesize - 1)
       span = source_span(token.span.start_byte + 1, token.span.end_byte)
       parsed_value = digits.to_i64?
@@ -579,7 +496,7 @@ module AdamasV2
       )
     end
 
-    private def parse_name(token : LexToken) : NodeRef
+    private def parse_name(token : ParseToken) : NodeRef
       state = @session.binding_state(token.value)
       if state.try(&.initializing?)
         reject(token.span, ParseIssueCode::SelfInitialization, "#{token.value} is read before initialization")
@@ -592,23 +509,23 @@ module AdamasV2
 
     private def parenthesized_call_ahead? : Bool
       item = @session.peek_after_ignored(1)
-      item.is_a?(LexToken) && item.kind.left_paren?
+      item.is_a?(ParseToken) && item.kind.left_paren?
     end
 
-    private def parse_direct_call(name : LexToken, context : StatementContext) : NodeRef
+    private def parse_direct_call(name : ParseToken, context : StatementContext) : NodeRef
       consume_item
       skip_horizontal_and_comments
-      opening = current_item.as?(LexToken) || reject(name.span, ParseIssueCode::UnexpectedToken, "expected '(' after method name")
+      opening = current_item.as?(ParseToken) || reject(name.span, ParseIssueCode::UnexpectedToken, "expected '(' after method name")
       reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '(' after method name") unless opening.kind.left_paren?
       consume_item
       @session.with_nesting(name.span, "call") do
         arguments = [] of NodeRef
         skip_horizontal_and_comments
         if item = current_item
-          unsupported(item.span, "multiline parenthesized calls are outside the parser slice") if item.is_a?(LexTrivia) && item.kind.newline?
+          unsupported(item.span, "multiline parenthesized calls are outside the parser slice") if item.is_a?(ParseTrivia) && item.kind.newline?
         end
 
-        unless current_item.as?(LexToken).try(&.kind.right_paren?)
+        unless current_item.as?(ParseToken).try(&.kind.right_paren?)
           if current_item.nil?
             reject(eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
           end
@@ -618,20 +535,20 @@ module AdamasV2
             skip_horizontal_and_comments
             item = current_item
             case item
-            when LexToken
+            when ParseToken
               if item.kind.comma?
                 consume_item
                 skip_horizontal_and_comments
-                if newline = current_item.as?(LexTrivia)
+                if newline = current_item.as?(ParseTrivia)
                   unsupported(newline.span, "multiline parenthesized calls are outside the parser slice") if newline.kind.newline?
                 end
-                break if current_item.as?(LexToken).try(&.kind.right_paren?)
+                break if current_item.as?(ParseToken).try(&.kind.right_paren?)
               elsif item.kind.right_paren?
                 break
               else
                 unsupported(item.span, "direct-call argument syntax is outside the parser slice")
               end
-            when LexTrivia
+            when ParseTrivia
               unsupported(item.span, "multiline parenthesized calls are outside the parser slice") if item.kind.newline?
               unsupported(item.span, "direct-call argument syntax is outside the parser slice")
             when nil
@@ -640,11 +557,11 @@ module AdamasV2
               unsupported(item.span, "direct-call argument syntax is outside the parser slice")
             end
 
-            break if current_item.as?(LexToken).try(&.kind.right_paren?)
+            break if current_item.as?(ParseToken).try(&.kind.right_paren?)
           end
         end
 
-        closing = current_item.as?(LexToken)
+        closing = current_item.as?(ParseToken)
         reject(eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call") unless closing
         reject(closing.span, ParseIssueCode::UnexpectedToken, "expected ')' to close call") unless closing.kind.right_paren?
         consume_item
@@ -659,9 +576,9 @@ module AdamasV2
       end
     end
 
-    private def parse_function_def(open : LexToken) : NodeRef
+    private def parse_function_def(open : ParseToken) : NodeRef
       consume_item
-      name = current_item.as?(LexToken)
+      name = current_item.as?(ParseToken)
       unless name
         reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a function name after 'def'")
       end
@@ -674,7 +591,7 @@ module AdamasV2
       consume_item
       skip_horizontal_and_comments
 
-      opening = current_item.as?(LexToken)
+      opening = current_item.as?(ParseToken)
       unless opening
         if current_item.nil?
           reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a parenthesized function signature")
@@ -687,9 +604,9 @@ module AdamasV2
       parameters = [] of NodeRef
       parameter_names = Set(String).new
       skip_signature_trivia
-      unless current_item.as?(LexToken).try(&.kind.right_paren?)
+      unless current_item.as?(ParseToken).try(&.kind.right_paren?)
         loop do
-          parameter_name = current_item.as?(LexToken)
+          parameter_name = current_item.as?(ParseToken)
           unless parameter_name
             if current_item.nil?
               reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a function parameter or ')'")
@@ -705,7 +622,7 @@ module AdamasV2
           parameter_names << parameter_name.value
           consume_item
           skip_horizontal_and_comments
-          colon = current_item.as?(LexToken)
+          colon = current_item.as?(ParseToken)
           unless colon
             if current_item.nil?
               reject(eof_span, ParseIssueCode::UnexpectedToken, "expected ':' and a parameter type")
@@ -728,17 +645,17 @@ module AdamasV2
           skip_signature_trivia
           item = current_item
           case item
-          when LexToken
+          when ParseToken
             if item.kind.comma?
               consume_item
               skip_signature_trivia
-              break if current_item.as?(LexToken).try(&.kind.right_paren?)
+              break if current_item.as?(ParseToken).try(&.kind.right_paren?)
             elsif item.kind.right_paren?
               break
             else
               reject(item.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after parameter")
             end
-          when LexTrivia
+          when ParseTrivia
             reject(item.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after parameter")
           when nil
             reject(eof_span, ParseIssueCode::UnexpectedToken, "expected ')' after function parameters")
@@ -748,12 +665,12 @@ module AdamasV2
         end
       end
 
-      closing = current_item.as?(LexToken)
+      closing = current_item.as?(ParseToken)
       reject(eof_span, ParseIssueCode::UnexpectedToken, "expected ')' after function parameters") unless closing
       reject(closing.span, ParseIssueCode::UnexpectedToken, "expected ')' after function parameters") unless closing.kind.right_paren?
       consume_item
       skip_horizontal_and_comments
-      return_colon = current_item.as?(LexToken)
+      return_colon = current_item.as?(ParseToken)
       unless return_colon
         if current_item.nil?
           reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a result type after function signature")
@@ -793,7 +710,7 @@ module AdamasV2
     end
 
     private def parse_type_name(context : String) : NodeRef
-      token = current_item.as?(LexToken)
+      token = current_item.as?(ParseToken)
       unless token
         if current_item.nil?
           reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} type name")
@@ -804,7 +721,7 @@ module AdamasV2
         unsupported(token.span, "#{context} type syntax is outside the parser slice")
       end
       consume_item
-      if following = current_item.as?(LexToken)
+      if following = current_item.as?(ParseToken)
         if following.kind.double_colon? || following.kind.left_paren?
           unsupported(following.span, "qualified and generic #{context} types are outside the parser slice")
         end
@@ -815,7 +732,7 @@ module AdamasV2
     private def skip_signature_trivia : Nil
       loop do
         item = @session.raw_item_at(0)
-        if item.is_a?(LexTrivia) && (item.kind.horizontal_space? || item.kind.comment? || item.kind.newline?)
+        if item.is_a?(ParseTrivia) && (item.kind.horizontal_space? || item.kind.comment? || item.kind.newline?)
           @session.advance_raw(1)
         else
           break
@@ -827,13 +744,13 @@ module AdamasV2
       loop do
         item = current_item
         case item
-        when LexTrivia
+        when ParseTrivia
           if item.kind.newline?
             consume_item
           else
             break
           end
-        when LexToken
+        when ParseToken
           if item.kind.semicolon?
             consume_item
           else
@@ -846,19 +763,19 @@ module AdamasV2
       end
     end
 
-    private def parse_parenthesized(open : LexToken, context : StatementContext) : NodeRef
+    private def parse_parenthesized(open : ParseToken, context : StatementContext) : NodeRef
       consume_item
       @session.with_nesting(open.span, "parenthesis") do
         skip_horizontal_and_comments
         if item = current_item
-          if item.is_a?(LexTrivia) && item.kind.newline?
+          if item.is_a?(ParseTrivia) && item.kind.newline?
             unsupported(item.span, "multiline parentheses are outside the parser slice")
           end
         end
         inner = parse_expression(context)
         skip_horizontal_and_comments
         case item = current_item
-        when LexToken
+        when ParseToken
           if item.kind.right_paren?
             consume_item
             inner_span = @session.span_for(inner)
@@ -872,7 +789,7 @@ module AdamasV2
           else
             unsupported(item.span, "parenthesized expression form is outside the parser slice")
           end
-        when LexTrivia
+        when ParseTrivia
           if item.kind.newline?
             unsupported(item.span, "multiline parentheses are outside the parser slice")
           else
@@ -886,7 +803,7 @@ module AdamasV2
       end
     end
 
-    private def parse_if(open : LexToken, context : StatementContext) : NodeRef
+    private def parse_if(open : ParseToken, context : StatementContext) : NodeRef
       consume_item
       @session.with_nesting(open.span, "if") do
         condition = parse_expression(context)
@@ -934,7 +851,7 @@ module AdamasV2
       end
     end
 
-    private def parse_while(open : LexToken, context : StatementContext) : NodeRef
+    private def parse_while(open : ParseToken, context : StatementContext) : NodeRef
       consume_item
       @session.with_nesting(open.span, "while") do
         condition = parse_expression(context)
@@ -958,14 +875,14 @@ module AdamasV2
         skip_horizontal_and_comments
         item = current_item
         case item
-        when LexTrivia
+        when ParseTrivia
           if item.kind.newline?
             consume_item
             separated = true
           else
             break
           end
-        when LexToken
+        when ParseToken
           if item.kind.semicolon?
             consume_item
             separated = true
@@ -992,7 +909,7 @@ module AdamasV2
         item = current_item
         break unless item
 
-        if token = item.as?(LexToken)
+        if token = item.as?(ParseToken)
           break if token.kind.keyword? && stop_words.includes?(token.value)
           if token.kind.keyword? && token.value.in?("else", "elsif", "end", "then")
             reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{token.value}")
@@ -1004,13 +921,13 @@ module AdamasV2
         case item = current_item
         when nil
           break
-        when LexTrivia
+        when ParseTrivia
           if item.kind.newline?
             skip_separators
           else
             unsupported(item.span, "unexpected trivia after control expression")
           end
-        when LexToken
+        when ParseToken
           if item.kind.semicolon?
             consume_item
             skip_separators
@@ -1036,10 +953,10 @@ module AdamasV2
       end
     end
 
-    private def consume_control_end!(construct : String) : LexToken
+    private def consume_control_end!(construct : String) : ParseToken
       token = current_token
       if token && token.kind.keyword? && token.value == "end"
-        consume_item.as(LexToken)
+        consume_item.as(ParseToken)
       elsif token
         reject(token.span, ParseIssueCode::UnexpectedToken, "expected 'end' to close #{construct}")
       else
@@ -1065,13 +982,13 @@ module AdamasV2
         skip_horizontal_and_comments
         item = current_item
         case item
-        when LexTrivia
+        when ParseTrivia
           if item.kind.newline?
             consume_item
           else
             break
           end
-        when LexToken
+        when ParseToken
           if item.kind.semicolon?
             consume_item
           else
@@ -1084,15 +1001,15 @@ module AdamasV2
       skip_horizontal_and_comments
     end
 
-    private def current_item : LexItem?
+    private def current_item : ParseEvent?
       @session.current_item
     end
 
-    private def current_token : LexToken?
+    private def current_token : ParseToken?
       @session.current_token
     end
 
-    private def consume_item : LexItem
+    private def consume_item : ParseEvent
       @session.consume_item
     end
 

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -67,6 +68,58 @@ def pin_row(*, status: str = "accepted") -> dict:
             "sample_truncated": False,
         } if accepted else None,
     }
+
+
+def schema2_candidate_row(source: bytes) -> dict:
+    return {
+        "path": "src/a.cr",
+        "source_sha256": hashlib.sha256(source).hexdigest(),
+        "status": "Rejected",
+        "phase": "parser_result",
+        "diagnostic": {
+            "code": "UnexpectedToken",
+            "message": "unexpected token )",
+            "range": {"start_byte": 0, "end_byte": 1},
+        },
+        "tree_present": False,
+        "root_present": False,
+        "prefix_acceptance_inferred": False,
+        "eager_lexer_inventory": {
+            "invalid_encoding": None,
+            "first_error": {
+                "kind": "LexError",
+                "code": "UnterminatedString",
+                "message": "Unterminated string literal",
+                "range": {"start_byte": 2, "end_byte": 3},
+            },
+            "first_unsupported": None,
+        },
+        "node_kinds": {
+            "node_count": 0,
+            "counts": {},
+            "ordered_sample": [],
+            "sample_truncated": False,
+        },
+    }
+
+
+def schema2_document(source: bytes, row: dict) -> tuple[dict, dict]:
+    manifest = {
+        "manifest_sha256": "m" * 64,
+        "closure": {
+            "members": [{
+                "path": "src/a.cr",
+                "bytes": len(source),
+                "sha256": hashlib.sha256(source).hexdigest(),
+            }],
+        },
+    }
+    document = {
+        "schema": 2,
+        "manifest_sha256": manifest["manifest_sha256"],
+        "members": [row],
+    }
+    return manifest, document
 
 
 class GitMetadataPatch:
@@ -455,6 +508,204 @@ class AdapterDocumentTests(unittest.TestCase):
             record = json.loads((output_dir / "malformed.run.json").read_text())
             self.assertEqual(record["exit_code"], 0)
             self.assertEqual(record["argv"], ["fake"])
+
+
+class SchemaTwoAdapterDocumentTests(unittest.TestCase):
+    parser_witness = b')\n"unterminated'
+
+    def validate(self, source: bytes, row: dict) -> None:
+        manifest, document = schema2_document(source, row)
+        harness.validate_candidate_document(manifest, document)
+
+    def invalid_encoding_row(self) -> tuple[bytes, dict]:
+        source = b"\xff"
+        row = schema2_candidate_row(source)
+        row["status"] = "Rejected"
+        row["phase"] = "invalid_encoding"
+        row["diagnostic"] = {
+            "code": "InvalidEncoding",
+            "message": "invalid UTF-8 byte sequence",
+            "range": {"start_byte": 0, "end_byte": 1},
+        }
+        row["eager_lexer_inventory"] = {
+            "invalid_encoding": {
+                "code": "InvalidEncoding",
+                "message": "invalid UTF-8 byte sequence",
+                "range": {"start_byte": 0, "end_byte": 1},
+            },
+            "first_error": None,
+            "first_unsupported": None,
+        }
+        return source, row
+
+    def complete_row(self) -> tuple[bytes, dict]:
+        source = b"1"
+        row = schema2_candidate_row(source)
+        row["status"] = "Complete"
+        row["phase"] = "complete"
+        row["diagnostic"] = None
+        row["tree_present"] = True
+        row["root_present"] = True
+        row["eager_lexer_inventory"] = {
+            "invalid_encoding": None,
+            "first_error": None,
+            "first_unsupported": None,
+        }
+        row["node_kinds"] = {
+            "node_count": 1,
+            "counts": {"IntegerLiteral": 1},
+            "ordered_sample": ["IntegerLiteral"],
+            "sample_truncated": False,
+        }
+        return source, row
+
+    def test_parser_witness_keeps_parser_result_separate_from_eager_error(self):
+        source = self.parser_witness
+        row = schema2_candidate_row(source)
+        self.assertEqual(len(source), 15)
+        self.assertEqual(row["diagnostic"]["code"], "UnexpectedToken")
+        self.assertEqual(row["diagnostic"]["range"], {"start_byte": 0, "end_byte": 1})
+        self.assertEqual(
+            row["eager_lexer_inventory"]["first_error"]["range"],
+            {"start_byte": 2, "end_byte": 3},
+        )
+        self.validate(source, row)
+
+    def test_complete_and_invalid_encoding_rows_use_distinct_valid_shapes(self):
+        complete_source, complete = self.complete_row()
+        self.validate(complete_source, complete)
+        invalid_source, invalid = self.invalid_encoding_row()
+        self.validate(invalid_source, invalid)
+
+    def test_invalid_encoding_requires_matching_parser_status_code_and_exclusive_inventory(self):
+        source, _valid = self.invalid_encoding_row()
+
+        attacks = []
+        row = self.invalid_encoding_row()[1]
+        row["diagnostic"]["code"] = "UnexpectedToken"
+        attacks.append(row)
+        row = self.invalid_encoding_row()[1]
+        row["status"] = "Unsupported"
+        attacks.append(row)
+        row = self.invalid_encoding_row()[1]
+        row["eager_lexer_inventory"]["first_error"] = {
+            "kind": "LexError", "code": "MalformedInteger", "message": "malformed integer",
+            "range": {"start_byte": 0, "end_byte": 1},
+        }
+        attacks.append(row)
+        row = self.invalid_encoding_row()[1]
+        row["eager_lexer_inventory"]["first_unsupported"] = {
+            "kind": "LexUnsupported", "code": "Syntax", "message": "unsupported",
+            "range": {"start_byte": 0, "end_byte": 1},
+        }
+        attacks.append(row)
+
+        reasons = (
+            "invalid_encoding phase disagrees",
+            "invalid_encoding phase disagrees",
+            "invalid_encoding inventory is not exclusive",
+            "invalid_encoding inventory is not exclusive",
+        )
+        for attacked, reason in zip(attacks, reasons):
+            with self.subTest(row=attacked), self.assertRaisesRegex(harness.ClosureError, reason):
+                self.validate(source, attacked)
+
+        # A Parser result labeled parser_result cannot hide global UTF-8
+        # priority in its observational eager inventory either.
+        row = self.invalid_encoding_row()[1]
+        row["phase"] = "parser_result"
+        with self.assertRaisesRegex(harness.ClosureError, "hides global invalid-encoding priority"):
+            self.validate(source, row)
+
+    def test_complete_rows_have_no_eager_terminal_inventory(self):
+        source, valid = self.complete_row()
+        self.validate(source, valid)
+        for key, value in (
+            ("invalid_encoding", {"code": "InvalidEncoding", "message": "bad bytes", "range": {"start_byte": 0, "end_byte": 1}}),
+            ("first_error", {"kind": "LexError", "code": "MalformedInteger", "message": "malformed integer", "range": {"start_byte": 0, "end_byte": 1}}),
+            ("first_unsupported", {"kind": "LexUnsupported", "code": "Syntax", "message": "unsupported", "range": {"start_byte": 0, "end_byte": 1}}),
+        ):
+            row = self.complete_row()[1]
+            row["eager_lexer_inventory"][key] = value
+            with self.subTest(key=key), self.assertRaisesRegex(harness.ClosureError, "complete candidate row has an eager terminal inventory"):
+                self.validate(source, row)
+
+    def test_schema2_rejects_legacy_phases_and_selected_gate_fields(self):
+        source = self.parser_witness
+        attacks = []
+        row = schema2_candidate_row(source)
+        row["phase"] = "eager_lexer"
+        attacks.append(row)
+        row = schema2_candidate_row(source)
+        row["phase"] = "parser"
+        attacks.append(row)
+        row = schema2_candidate_row(source)
+        row["lexical_gate"] = {"selected": "lex_error"}
+        attacks.append(row)
+        row = schema2_candidate_row(source)
+        row["eager_lexer_inventory"]["selected"] = "lex_error"
+        attacks.append(row)
+        row = schema2_candidate_row(source)
+        row["eager_lexer_inventory"]["first_error"]["selected"] = "lex_error"
+        attacks.append(row)
+        reasons = (
+            "schema-2 phase is invalid",
+            "schema-2 phase is invalid",
+            "legacy lexical_gate",
+            "legacy selected field",
+            "legacy selected field",
+        )
+        for attacked, reason in zip(attacks, reasons):
+            with self.subTest(row=attacked), self.assertRaisesRegex(harness.ClosureError, reason):
+                self.validate(source, attacked)
+
+    def test_eager_error_and_unsupported_observations_may_coexist(self):
+        source = b")\n01\n["
+        row = schema2_candidate_row(source)
+        row["eager_lexer_inventory"] = {
+            "invalid_encoding": None,
+            "first_error": {
+                "kind": "LexError",
+                "code": "LeadingZeroInteger",
+                "message": "octal constants should be prefixed with 0o",
+                "range": {"start_byte": 2, "end_byte": 3},
+            },
+            "first_unsupported": {
+                "kind": "LexUnsupported",
+                "code": "Syntax",
+                "message": "unsupported lexical item",
+                "range": {"start_byte": 5, "end_byte": 6},
+            },
+        }
+        self.validate(source, row)
+
+    def test_eager_observation_counts_are_nonexclusive(self):
+        mixed = schema2_candidate_row(b")\n01\n[")
+        mixed["eager_lexer_inventory"] = {
+            "invalid_encoding": None,
+            "first_error": {
+                "kind": "LexError", "code": "LeadingZeroInteger",
+                "message": "octal constants should be prefixed with 0o",
+                "range": {"start_byte": 2, "end_byte": 3},
+            },
+            "first_unsupported": {
+                "kind": "LexUnsupported", "code": "Syntax",
+                "message": "unsupported lexical item",
+                "range": {"start_byte": 5, "end_byte": 6},
+            },
+        }
+        invalid = self.invalid_encoding_row()[1]
+        self.assertEqual(
+            harness.candidate_eager_lexer_observation_counts([mixed, invalid]),
+            {"invalid_encoding": 1, "lex_error_observed": 1, "lex_unsupported_observed": 1},
+        )
+
+    def test_invalid_encoding_cannot_be_misreported_as_a_lex_error(self):
+        source = self.parser_witness
+        row = schema2_candidate_row(source)
+        row["eager_lexer_inventory"]["first_error"]["code"] = "InvalidEncoding"
+        with self.assertRaisesRegex(harness.ClosureError, "eager first_error code is invalid"):
+            self.validate(source, row)
 
 
 if __name__ == "__main__":

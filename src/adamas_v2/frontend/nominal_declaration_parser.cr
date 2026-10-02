@@ -8,7 +8,7 @@ module AdamasV2
       @members = NominalMemberParser.new(@session)
     end
 
-    def parse_statement(open : LexToken, context : StatementContext, statements : StatementContinuation) : NodeRef
+    def parse_statement(open : ParseToken, context : StatementContext, statements : StatementContinuation) : NodeRef
       unless context.top_level? || context.nominal_body?
         if context.function_body?
           @session.reject(open.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
@@ -18,7 +18,7 @@ module AdamasV2
       parse_nominal_declaration(open, nil, statements)
     end
 
-    def parse_abstract_class(abstract_keyword : LexToken, context : StatementContext, statements : StatementContinuation) : NodeRef
+    def parse_abstract_class(abstract_keyword : ParseToken, context : StatementContext, statements : StatementContinuation) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
       declaration = @session.current_token
@@ -34,8 +34,8 @@ module AdamasV2
       parse_nominal_declaration(declaration, abstract_keyword, statements)
     end
 
-    def parse_visibility_modifier(keyword : LexToken, context : StatementContext, statements : StatementContinuation) : NodeRef
-      declaration = @session.peek_after_ignored(1).as?(LexToken)
+    def parse_visibility_modifier(keyword : ParseToken, context : StatementContext, statements : StatementContinuation) : NodeRef
+      declaration = @session.peek_after_ignored(1).as?(ParseToken)
       unless declaration
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a declaration after visibility modifier")
@@ -71,7 +71,7 @@ module AdamasV2
       )
     end
 
-    private def parse_nominal_declaration(open : LexToken, abstract_keyword : LexToken?, statements : StatementContinuation) : NodeRef
+    private def parse_nominal_declaration(open : ParseToken, abstract_keyword : ParseToken?, statements : StatementContinuation) : NodeRef
       declaration_kind = open.value
       unless open.kind.keyword? && declaration_kind.in?("module", "class", "struct", "enum")
         @session.unsupported(open.span, "nominal declaration form is outside the parser slice")
@@ -114,15 +114,15 @@ module AdamasV2
         end
 
         next_item = @session.current_item
-        if next_item.is_a?(LexToken) && next_item.kind.double_colon?
+        if next_item.is_a?(ParseToken) && next_item.kind.double_colon?
           @session.unsupported(next_item.span, "declaration path trivia form is outside the parser slice")
         end
-        if next_item.is_a?(LexToken) && !next_item.kind.in?(LexTokenKind::Keyword, LexTokenKind::Semicolon)
+        if next_item.is_a?(ParseToken) && !next_item.kind.in?(LexTokenKind::Keyword, LexTokenKind::Semicolon)
           unless next_item.kind.keyword? && next_item.value == "end"
             @session.unsupported(next_item.span, "same-line declaration header syntax is outside the parser slice")
           end
         end
-        if next_item.is_a?(LexToken) && next_item.kind.keyword? && next_item.value.in?("abstract", "module", "class", "struct", "enum", "private", "protected")
+        if next_item.is_a?(ParseToken) && next_item.kind.keyword? && next_item.value.in?("abstract", "module", "class", "struct", "enum", "private", "protected")
           @session.unsupported(next_item.span, "declaration header requires a statement separator")
         end
 
@@ -170,7 +170,7 @@ module AdamasV2
 
       absolute = false
       path_start = first.span.start_byte
-      if separator = first.as?(LexToken)
+      if separator = first.as?(ParseToken)
         if separator.kind.double_colon?
           absolute = true
           @session.consume_item
@@ -180,7 +180,7 @@ module AdamasV2
       end
 
       segments = [] of NodeRef
-      segment = @session.current_item.as?(LexToken)
+      segment = @session.current_item.as?(ParseToken)
       unless segment
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} path segment")
@@ -189,7 +189,7 @@ module AdamasV2
         @session.reject(segment.span, ParseIssueCode::UnexpectedToken, "expected a constant path segment for #{context}")
       end
       loop do
-        segment = @session.current_item.as?(LexToken)
+        segment = @session.current_item.as?(ParseToken)
         unless segment && segment.kind.constant?
           item = @session.current_item
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} path segment")
@@ -198,7 +198,7 @@ module AdamasV2
         segments << @session.append(SyntaxNodeKind::PathSegment, segment.span, name: segment.value)
 
         next_item = @session.raw_item_at(0)
-        separator = next_item.as?(LexToken?)
+        separator = next_item.as?(ParseToken?)
         break unless separator && separator.kind.double_colon?
         @session.consume_item
         prepare_path_segment_after_separator
@@ -223,7 +223,7 @@ module AdamasV2
         @session.reject(@session.current_token.not_nil!.span, ParseIssueCode::UnexpectedToken, "expected a type parameter")
       end
 
-      closing : LexToken? = nil
+      closing : ParseToken? = nil
       loop do
         token = @session.current_token
         unless token
@@ -243,7 +243,7 @@ module AdamasV2
         parameters << @session.append(SyntaxNodeKind::TypeParameter, token.span, name: token.value)
         skip_type_parameter_trivia
         case following = @session.current_item
-        when LexToken
+        when ParseToken
           if following.kind.comma?
             @session.consume_item
             skip_type_parameter_trivia
@@ -279,7 +279,7 @@ module AdamasV2
     private def skip_type_parameter_trivia : Nil
       while item = @session.raw_item_at(0)
         case item
-        when LexTrivia
+        when ParseTrivia
           if item.kind.horizontal_space?
             @session.advance_raw(1)
           elsif item.kind.comment? || item.kind.newline?
@@ -293,14 +293,14 @@ module AdamasV2
       end
     end
 
-    private def parse_nominal_body(separated : Bool, statements : StatementContinuation) : Tuple(NodeRef, LexToken)
+    private def parse_nominal_body(separated : Bool, statements : StatementContinuation) : Tuple(NodeRef, ParseToken)
       declarations = [] of NodeRef
       loop do
         item = @session.current_item
         unless item
           @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close nominal declaration")
         end
-        if token = item.as?(LexToken)
+        if token = item.as?(ParseToken)
           if token.kind.keyword? && token.value == "end"
             @session.consume_item
             span = if first = declarations.first?
@@ -332,14 +332,14 @@ module AdamasV2
       end
     end
 
-    private def parse_enum_body(separated : Bool) : Tuple(NodeRef, LexToken)
+    private def parse_enum_body(separated : Bool) : Tuple(NodeRef, ParseToken)
       members = [] of NodeRef
       loop do
         item = @session.current_item
         unless item
           @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close enum declaration")
         end
-        if token = item.as?(LexToken)
+        if token = item.as?(ParseToken)
           if token.kind.keyword? && token.value == "end"
             @session.consume_item
             span = if first = members.first?
@@ -361,7 +361,7 @@ module AdamasV2
           @session.consume_item
           members << @session.append(SyntaxNodeKind::EnumMember, token.span, name: token.value)
           next_item = @session.current_item
-          if next_item.is_a?(LexToken) && next_item.kind.assign?
+          if next_item.is_a?(ParseToken) && next_item.kind.assign?
             @session.unsupported(next_item.span, "assigned enum members are outside the parser slice")
           end
         else
@@ -376,14 +376,14 @@ module AdamasV2
       loop do
         @session.skip_horizontal_and_comments
         case item = @session.current_item
-        when LexTrivia
+        when ParseTrivia
           if item.kind.newline?
             @session.consume_item
             separated = true
           else
             break
           end
-        when LexToken
+        when ParseToken
           if item.kind.semicolon?
             @session.consume_item
             separated = true
@@ -399,9 +399,9 @@ module AdamasV2
 
     private def prepare_path_segment_after_separator : Nil
       position = 0
-      first_deferred_trivia : LexTrivia? = nil
+      first_deferred_trivia : ParseTrivia? = nil
       while item = @session.raw_item_at(position)
-        trivia = item.as?(LexTrivia)
+        trivia = item.as?(ParseTrivia)
         break unless trivia
 
         if trivia.kind.horizontal_space?
@@ -413,7 +413,7 @@ module AdamasV2
       end
 
       following = @session.raw_item_at(position)
-      following_token = following.as?(LexToken?)
+      following_token = following.as?(ParseToken?)
       unless following_token && following_token.kind.constant?
         @session.reject(following ? following.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a path segment after '::'")
       end

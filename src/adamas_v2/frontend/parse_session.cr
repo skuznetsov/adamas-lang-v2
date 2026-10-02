@@ -10,30 +10,32 @@ module AdamasV2
     @bindings : Hash(String, ParseBindingState)
     @nesting : Int32
 
-    def initialize(@revision : SourceRevision, @budget : ParseBudget, items : Array(LexItem))
-      @cursor = TokenCursor.new(items)
+    def initialize(@revision : SourceRevision, @budget : ParseBudget)
+      @cursor = TokenCursor.new(@revision)
       @arena = SyntaxArenaBuilder.new(@revision, @budget)
       @bindings = {} of String => ParseBindingState
       @nesting = 0
     end
 
-    def current_item : LexItem?
-      @cursor.current_item
+    def current_item : ParseEvent?
+      demand(@cursor.current_item)
     end
 
-    def current_token : LexToken?
-      @cursor.current_token
+    def current_token : ParseToken?
+      current_item.as?(ParseToken)
     end
 
-    def consume_item : LexItem
-      @cursor.consume_item
+    def consume_item : ParseEvent
+      item = current_item || raise ArgumentError.new("cannot consume at end of input")
+      @cursor.advance_raw(1)
+      item
     end
 
-    def raw_item_at(offset : Int32) : LexItem?
+    def raw_item_at(offset : Int32) : ParseEvent?
       @cursor.raw_item_at(offset)
     end
 
-    def peek_after_ignored(offset : Int32) : LexItem?
+    def peek_after_ignored(offset : Int32) : ParseEvent?
       @cursor.peek_after_ignored(offset)
     end
 
@@ -42,6 +44,14 @@ module AdamasV2
     end
 
     def advance_raw(count : Int32) : Nil
+      raise ArgumentError.new("raw cursor advancement must be nonnegative") if count < 0
+      count.times do |offset|
+        if item = @cursor.raw_item_at(offset.to_i32)
+          demand(item)
+        else
+          break
+        end
+      end
       @cursor.advance_raw(count)
     end
 
@@ -93,6 +103,52 @@ module AdamasV2
 
     def reject(range : SourceSpan | RawByteRange, code : ParseIssueCode, message : String) : NoReturn
       raise ParserAbort.new(ParseStatus::Rejected, ParseIssue.new(code, message, range))
+    end
+
+    private def demand(item : ParseEvent?) : ParseEvent?
+      return nil unless item
+      if error = item.as?(ParseLexError)
+        code = case error.diagnostic.code
+               when .leading_zero_integer? then ParseIssueCode::LeadingZeroInteger
+               when .integer_out_of_range? then ParseIssueCode::IntegerOutOfRange
+               else                             ParseIssueCode::LexicalError
+               end
+        raise ParserAbort.new(ParseStatus::Rejected, ParseIssue.new(code, error.diagnostic.message, parse_diagnostic_range(error)))
+      end
+      if unsupported = item.as?(ParseUnsupported)
+        if operator = invalid_increment_decrement_prefix(unsupported.span)
+          byte_offset = unsupported.span.start_byte + 1
+          message = operator == "--" ? "postfix decrement is not supported, use `exp -= 1`" : "postfix increment is not supported, use `exp += 1`"
+          reject(source_span(byte_offset, byte_offset), ParseIssueCode::UnexpectedToken, message)
+        end
+        raise ParserAbort.new(
+          ParseStatus::Unsupported,
+          ParseIssue.new(ParseIssueCode::UnsupportedSyntax, "source suffix is outside the parser slice", unsupported.span)
+        )
+      end
+      item
+    end
+
+    private def parse_diagnostic_range(error : ParseLexError) : RawByteRange
+      range = error.diagnostic.offending_range
+      return range unless error.diagnostic.code.leading_zero_integer?
+      return range unless range.start_byte == error.span.start_byte + 1 && range.end_byte == range.start_byte + 1
+
+      sign = @revision.byte_at(error.span.start_byte)
+      return range unless sign.in?(0x2b_u8, 0x2d_u8) && @revision.byte_at(range.start_byte) == 0x30_u8
+
+      RawByteRange.new(@revision, error.span.start_byte, range.end_byte)
+    end
+
+    private def invalid_increment_decrement_prefix(span : SourceSpan) : String?
+      return nil if span.end_byte - span.start_byte < 2
+
+      first = @revision.byte_at(span.start_byte)
+      second = @revision.byte_at(span.start_byte + 1)
+      return "--" if first == 0x2d_u8 && second == 0x2d_u8
+      return "++" if first == 0x2b_u8 && second == 0x2b_u8
+
+      nil
     end
 
     def unsupported(range : SourceSpan | RawByteRange, message : String) : NoReturn

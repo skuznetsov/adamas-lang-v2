@@ -9,7 +9,7 @@ module AdamasV2
     end
 
     def parse_definition(
-      keyword : LexToken,
+      keyword : ParseToken,
       statements : StatementContinuation,
       allow_self_receiver : Bool = false,
       allow_self_parameter : Bool = false,
@@ -112,13 +112,13 @@ module AdamasV2
       end
     end
 
-    private def parse_parameters(opening : LexToken, names : Set(String), allow_self_parameter : Bool) : Tuple(LexToken, Array(NodeRef))
+    private def parse_parameters(opening : ParseToken, names : Set(String), allow_self_parameter : Bool) : Tuple(ParseToken, Array(NodeRef))
       @session.consume_item
       @session.with_nesting(opening.span, "method signature") do
         parameters = [] of NodeRef
         @session.skip_horizontal_and_comments
         if item = @session.current_item
-          @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(LexTrivia) && item.kind.newline?
+          @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
         end
         if closing = @session.current_token
           if closing.kind.right_paren?
@@ -162,7 +162,7 @@ module AdamasV2
           @session.consume_item
           @session.skip_horizontal_and_comments
           if item = @session.current_item
-            @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(LexTrivia) && item.kind.newline?
+            @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
           end
           type_token = @session.current_token
           type = if type_token && type_token.kind.keyword? && type_token.value == "self"
@@ -211,19 +211,19 @@ module AdamasV2
         LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
     end
 
-    private def consume_body_separator!(keyword : LexToken) : Nil
+    private def consume_body_separator!(keyword : ParseToken) : Nil
       separated = false
       loop do
         item = @session.current_item
         case item
-        when LexTrivia
+        when ParseTrivia
           if item.kind.newline?
             @session.consume_item
             separated = true
           else
             break
           end
-        when LexToken
+        when ParseToken
           if item.kind.semicolon?
             @session.consume_item
             separated = true
@@ -244,7 +244,7 @@ module AdamasV2
         @session.skip_horizontal_and_comments
         item = @session.current_item
         break unless item
-        if token = item.as?(LexToken)
+        if token = item.as?(ParseToken)
           break if token.kind.keyword? && token.value == "end"
           if token.kind.keyword? && token.value.in?("else", "elsif", "then")
             @session.reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{token.value}")
@@ -255,13 +255,13 @@ module AdamasV2
         case item = @session.current_item
         when nil
           break
-        when LexTrivia
+        when ParseTrivia
           if item.kind.newline?
             consume_body_separators
           else
             @session.unsupported(item.span, "unexpected trivia after method statement")
           end
-        when LexToken
+        when ParseToken
           if item.kind.semicolon?
             consume_body_separators
           elsif item.kind.keyword? && item.value == "end"
@@ -281,13 +281,13 @@ module AdamasV2
         @session.skip_horizontal_and_comments
         item = @session.current_item
         case item
-        when LexTrivia
+        when ParseTrivia
           if item.kind.newline?
             @session.consume_item
           else
             break
           end
-        when LexToken
+        when ParseToken
           if item.kind.semicolon?
             @session.consume_item
           else
@@ -299,10 +299,10 @@ module AdamasV2
       end
     end
 
-    private def consume_end!(construct : String) : LexToken
+    private def consume_end!(construct : String) : ParseToken
       token = @session.current_token
       if token && token.kind.keyword? && token.value == "end"
-        @session.consume_item.as(LexToken)
+        @session.consume_item.as(ParseToken)
       elsif token
         @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected 'end' to close #{construct}")
       else

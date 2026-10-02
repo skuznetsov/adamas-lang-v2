@@ -1,0 +1,255 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "contextual-cursor-gate-a",
+  "title": "Legacy-demand parser diagnostics with eager standalone lexer preservation",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded default Parser now consumes private Legacy scanner events on demand, so valid-UTF-8 diagnostic selection follows parser demand. The standalone Lexer.lex facade remains eager.",
+    "scope": "Gate A parser implementation and its recorded source/spec inputs at dirty HEAD ec9fcb35bae14aa2380ff186541d1250e880b8ba; existing grammar only, with no published partial LexedRevision.",
+    "not_claimed": [
+      "New grammar productions, symbol/colon classification, or slash-versus-division/regex classification.",
+      "Full-source candidate acceptance, candidate-to-pin AST parity, or complete AST projection; these remain open for all 44 closure rows.",
+      "Complete Crystal or standard-library compatibility, LSP readiness, semantic/runtime completion, or any S0-S3 bootstrap stage."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty source/spec snapshot",
+    "head": "ec9fcb35bae14aa2380ff186541d1250e880b8ba",
+    "dirty_source_paths": [
+      "src/adamas_v2/frontend/control_flow_parser.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/nominal_declaration_parser.cr",
+      "src/adamas_v2/frontend/nominal_member_parser.cr",
+      "src/adamas_v2/frontend/parse_session.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/token_cursor.cr"
+    ],
+    "gate_input_snapshot": {
+      "path": ".cache/oracle/verification/contextual-cursor-transition/gate-a-green-ec9fcb3-20261001/inputs-after-full-spec.json",
+      "sha256": "cda3cfc8823a8aacbe57a398fc66b280ad4311ee556abfc24fb126c2d31cc279",
+      "rows": 146,
+      "coverage_note": "Of 139 tracked frontend/spec inputs, 138 match the parser/full-suite snapshot; the Python harness row reflects later schema-2 edits and is bound separately by final GREEN. The snapshot omits src/adamas_v2.cr; that unchanged 1,886-byte require root is bound by the same HEAD and fresh closure manifest."
+    },
+    "require_root": {
+      "path": "src/adamas_v2.cr",
+      "bytes": 1886,
+      "sha256": "255e0f6ad699e11dacf8e77000b7f5f2f05ba93ea3b4a918c83f8c34d78d6271"
+    }
+  },
+  "contract": {
+    "parser": "For valid UTF-8, grammar rejection or a terminal lexical/unsupported event is selected when reached by parser demand. Buffered lookahead does not surface a terminal before demand. Successful parsing demands EOF; abort drops private event state and does not publish a partial LexedRevision.",
+    "invalid_encoding": "Whole-revision invalid UTF-8 remains prior to grammar demand.",
+    "lexer": "Lexer.lex still drains the Legacy scanner and publishes the dense eager stream, status, IDs, and exact raw-byte ledger.",
+    "schema_two": "Candidate phase is complete, invalid_encoding, or neutral parser_result. Only the public Parser InvalidEncoding issue selects invalid_encoding. Standalone eager observations are separate and non-exclusive. Schema-1 captures remain historical and unchanged."
+  },
+  "verification": {
+    "parser_and_lexer_gates": {
+      "focused": {
+        "path": ".cache/oracle/verification/logical-and-frontier/runs/gate-a-focused-green-final-ec9fcb3-20261001.json",
+        "record_sha256": "c3192940421861ea4f4b9c05e25c41aafe761a8ea226abcf769f2905b4486a80",
+        "exit_code": 0,
+        "signal": "124 examples; 0 failures, errors, or pending."
+      },
+      "full_suite": {
+        "path": ".cache/oracle/verification/logical-and-frontier/runs/gate-a-full-spec-ec9fcb3-20261001.json",
+        "record_sha256": "e930a4ce725bd59315e69828826f2dd5ba9f92b183033d2c9da4033c5cef50be",
+        "exit_code": 0,
+        "signal": "233 examples; 0 failures, errors, or pending."
+      },
+      "demand_order_red": {
+        "path": ".cache/oracle/verification/logical-and-frontier/runs/gate-a-parser-red-ec9fcb3-20261001.json",
+        "record_sha256": "a423a1bd4e5e256e9ff999facfa0548e36b0e7ab2cf6854b691bb6af0c5bd9fb",
+        "stdout_path": ".cache/oracle/verification/logical-and-frontier/runs/gate-a-parser-red-ec9fcb3-20261001.stdout.log",
+        "stdout_bytes": 1567,
+        "stdout_sha256": "ba85406d215a116e6c6bf996b9d7c878644bf31ee0c6e0e2a515253ed04c3153",
+        "exit_code": 1,
+        "signal": "Primary pre-implementation demand-order RED: 50 examples, with 3 expected failures showing eager LexicalError or buffered terminal selection. A later current_token guard was added after this run; this is not the final 51-example suite."
+      },
+      "format_check": {
+        "path": ".cache/oracle/verification/logical-and-frontier/runs/gate-a-format-check-ec9fcb3-20261001.json",
+        "record_sha256": "af845e375c9c245ff4283ee846f9c3cde5acf72a4d68b888ef46aa99858dc81a",
+        "exit_code": 0,
+        "signal": "Pinned Crystal format --check passed for the changed parser sources and spec."
+      },
+      "preserved_profiles": {
+        "record_directory": ".cache/oracle/verification/logical-and-frontier/runs/",
+        "record_prefix": "gate-a-profile-",
+        "count": 11,
+        "profiles": [
+          "core",
+          "functions",
+          "nominal",
+          "source-span",
+          "source-unit",
+          "u64-direct-core",
+          "u64-grouped",
+          "u64-int64-boundary",
+          "u64-max",
+          "u64-one",
+          "u64-zero"
+        ],
+        "signal": "All 11 captured differential profile commands exited 0."
+      },
+      "eager_lexer_preservation": {
+        "baseline_record": ".cache/oracle/verification/logical-and-frontier/runs/gate-a-eager-lexer-baseline-ec9fcb3-20261001.json",
+        "after_record": ".cache/oracle/verification/logical-and-frontier/runs/gate-a-eager-lexer-after-ec9fcb3-20261001.json",
+        "both_stdout_bytes": 40717,
+        "both_stdout_sha256": "2e1cddce353d028ea0439beda1ce63733c97c63c0898df839fe1efa5c7fa96c2",
+        "signal": "Standalone eager-Lexer JSON projection is byte-identical before and after Gate A."
+      },
+      "buffer_scale_probe": {
+        "path": ".cache/oracle/verification/logical-and-frontier/runs/gate-a-buffer-scale-1100-ec9fcb3-20261001.json",
+        "record_sha256": "cf7f7fa342f47edf792229e637839bc8d5664ee7a9e166c718990b66907ab9a4",
+        "exit_code": 0,
+        "signal": "1,100 statements completed in source order; terminal span [4388,4392) matched the 4,392-byte input."
+      }
+    },
+    "schema_two_validator": {
+      "metadata_red": {
+        "record": ".cache/oracle/verification/contextual-cursor-transition/schema2-metadata-red-20261001.json",
+        "record_sha256": "a6e065c0aefd54426c82dd9d900464624b5502537453620caaf733dd4746408c",
+        "log": ".cache/oracle/verification/contextual-cursor-transition/runs/schema2-metadata-red-20261001.stdout.log",
+        "log_bytes": 9108,
+        "log_sha256": "56a6d96690826f3a51b347f81bd2cf37f8e6d92a09059d62ad16a5a71619a3c2",
+        "signal": "Expected pre-implementation RED: 30 tests, 4 schema-2 acceptance errors."
+      },
+      "invalid_encoding_guard_red": {
+        "record": ".cache/oracle/verification/contextual-cursor-transition/schema2-invalid-encoding-red-20261001.json",
+        "record_sha256": "ce73ab42f50bcb40f769b42c263432de702979eac24b02f448a1e63f51032c8d",
+        "log": ".cache/oracle/verification/contextual-cursor-transition/runs/schema2-invalid-encoding-red-20261001.stdout.log",
+        "log_bytes": 5869,
+        "log_sha256": "54d9b2ef4bd0f6ea6835e77b9f8fb3022b9eb9c0a9844317bf1b7a04d2563be4",
+        "signal": "Expected one failing regression: LexError/InvalidEncoding could incorrectly pass as parser_result."
+      },
+      "green": {
+        "record": ".cache/oracle/verification/contextual-cursor-transition/schema2-invalid-encoding-green-20261001.json",
+        "record_sha256": "a7f4b76780295b8064c7a6cb8832421669af3f80f3626f33416b96924c8bc9f6",
+        "stderr_log_bytes": 5207,
+        "stderr_log_sha256": "5e646479abdf9c6320243ea02ad388ab2e3275393d7b34dd927a61d0a65ba47c",
+        "exit_code": 0,
+        "signal": "32 Python harness tests passed, including the reason-specific invalid-encoding rejection."
+      },
+      "frozen_inputs": {
+        "tools/candidate/compare_source_closure.py": "da69e5da3676bb11dfecd776d82ddaa579347928599918787472951c6fcf3327",
+        "tools/candidate/source_closure_candidate.cr": "48cc15298aef94b3482a135337493fb4226f0122130db6395e73cd07fd0052c0",
+        "spec/frontend/check_source_closure_harness.py": "be3343681dc2507509f2c06f5991231042eacf9290479469fbdc94f23e6ca9c3"
+      }
+    },
+    "source_closure": {
+      "directory": ".cache/oracle/verification/bootstrap-source-inventory/run-gate-a-schema2-guarded-20261001-01",
+      "manifest": {
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-gate-a-schema2-guarded-20261001-01/source-closure-manifest.json",
+        "bytes": 15914,
+        "file_sha256": "55b77a39c2e95e3a232f6b33c66fe5ac4227a70e36220ece173bbd760838a7e2",
+        "canonical_sha256": "2971df9934ed028a3a563990d2e2d0bbcad621450aa5a350a8fa0fa12ba5337d",
+        "closure_sha256": "1de2ce71a01415b4ceb0c4ce2b387540f8bbe50ac4480c5223532fd9e8e990b3"
+      },
+      "result": {
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-gate-a-schema2-guarded-20261001-01/source-closure-result.json",
+        "bytes": 24529,
+        "sha256": "5747ad708fe4650dd396e0ec10fff3b28b93599123694ba9bf27798271801a0f",
+        "runner_status": "completed",
+        "input_tools_before_after_equal": true,
+        "candidate_status_counts": {
+          "Complete": 1,
+          "Rejected": 3,
+          "Unsupported": 40
+        },
+        "candidate_phase_counts": {
+          "complete": 1,
+          "parser_result": 43
+        },
+        "eager_lexer_observation_counts": {
+          "invalid_encoding": 0,
+          "lex_error_observed": 0,
+          "lex_unsupported_observed": 40
+        },
+        "pin_parse_status_counts": {
+          "accepted": 44
+        },
+        "parity_and_full_projection": "open for all 44 rows"
+      },
+      "counts": {
+        "members": 44,
+        "source_bytes": 444120,
+        "local_edges": 48,
+        "external_edges": 7,
+        "external_names": 5
+      },
+      "limits": {
+        "source_bytes_each": 65536,
+        "source_bytes_total": 524288,
+        "adapter_timeout_seconds": 120,
+        "captured_output_bytes": 1048576,
+        "pin_kind_sample_each": 32,
+        "parser_nesting": 128,
+        "parser_nodes": 100000,
+        "parser_ast_depth": 256
+      },
+      "pin": {
+        "version": "1.21.1",
+        "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+        "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+        "compiler_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+      },
+      "unchanged_row_check": {
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-gate-a-schema2-guarded-20261001-01/gate-a-eager-inventory-preservation.json",
+        "sha256": "56a7cb8caa5f3a7b91f5b7d39a5d88edf5dfd04ff8896792c304cb710440c361",
+        "historical_capture": ".cache/oracle/verification/bootstrap-source-inventory/run-cursor-dirty-20261001-lease-02",
+        "same_path_byte_identical_members": 36,
+        "candidate_eager_inventory_equal": true,
+        "pin_rows_equal": true,
+        "parser_diagnostic_row_equality": "not asserted; Gate A intentionally changes selected Parser diagnostics"
+      },
+      "source_revision_witness": {
+        "path": "src/adamas_v2/frontend/source_revision.cr",
+        "sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+        "candidate_status": "Unsupported",
+        "phase": "parser_result",
+        "issue": "UnsupportedSyntax [366,368): same-line method body syntax is outside the SourceSpan slice",
+        "tree_present": false,
+        "root_present": false,
+        "prefix_acceptance_inferred": false,
+        "eager_inventory_first_unsupported": "Syntax [2594,2628)"
+      }
+    },
+    "non_results": [
+      "run-gate-a-schema2-review-01 is pre-guard history and is superseded by the guarded capture above.",
+      "Expected Python RED runs and the retained invalid lease-01 manifest failed before adapter execution; none is a compiler or Parser failure.",
+      "The guarded capture is dirty at its recorded HEAD; post-commit manifest-only publication has not been run."
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Gate A diagnostic-demand boundary, global invalid-UTF-8 priority, eager standalone lexer preservation, schema-2 phase/inventory separation, and bounded classification inventory only.",
+    "review": "Root independently reviewed the guarded capture, current input hashes, both 44-row adapters, schema validators, and exact same-hash eager-inventory comparison. This does not establish full-source AST parity or language compatibility."
+  },
+  "residual_risk_and_refresh": {
+    "open": [
+      "Full closure AST parity/projection, broader grammar, symbol/colon, slash-versus-division/regex, full standard-library support, LSP, semantics/runtime, and S0-S3 bootstrap.",
+      "Post-commit manifest-only capture and clean publication binding.",
+      "Scanner history remains retained; no RSS, latency, or LSP performance claim is established."
+    ],
+    "refresh_when": "Refresh parser/profile/closure evidence when any bound source, spec, adapter, runner, compiler, or membership changes. A post-commit manifest-only capture may bind the same source bytes to the committed HEAD, but does not replace the dirty execution record."
+  },
+  "reproduction": {
+    "verify_pin": "python3 scripts/prepare_oracle.py --verify",
+    "manifest": "python3 tools/candidate/compare_source_closure.py --manifest-only --output $RUN_DIR/source-closure-manifest.json",
+    "run": "python3 tools/candidate/compare_source_closure.py --run --manifest $RUN_DIR/source-closure-manifest.json --output $RUN_DIR",
+    "note": "Use a new ignored RUN_DIR. Preserve the recorded source/tool hash maps and keep full-closure AST parity explicitly open."
+  },
+  "links": {
+    "parser_sdd": "docs/PARSER_SDD.md",
+    "frontend_plan": "docs/FULL_SOURCE_FRONTEND_PLAN.md",
+    "frontier_sdd": "docs/FRONTIER_SDD.md",
+    "source_closure_baseline": "docs/SOURCE_CLOSURE_BASELINE.md",
+    "historical_cursor_baseline_packet": ".landmark/evidence/source-closure-baseline.json",
+    "cursor_precursor_packet": ".landmark/evidence/contextual-cursor-precursor.json"
+  },
+  "packet_validation": {
+    "structural_check": "After writing, JSON syntax and six repository-relative packet links were checked; root independently dereferenced 17 capture/record/log digests, three frozen tool hashes, and the 138 matching parser/full-suite input rows. The changed Python harness is bound by the final schema-2 GREEN record.",
+    "limits": "This packet indexes recorded runs; it does not itself execute commands or prove compatibility beyond its declared scope."
+  }
+}

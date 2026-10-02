@@ -11,7 +11,7 @@ module AdamasV2
       @methods = MethodParser.new(@session, @expressions)
     end
 
-    def parse_statement(token : LexToken, statements : StatementContinuation) : NodeRef
+    def parse_statement(token : ParseToken, statements : StatementContinuation) : NodeRef
       if token.kind.keyword? && token.value == "def"
         return @methods.parse_definition(token, statements, allow_self_receiver: true, allow_self_parameter: true)
       end
@@ -35,7 +35,7 @@ module AdamasV2
       @session.unsupported(token.span, "nominal member form is outside the SourceSpan slice")
     end
 
-    def parse_visibility_modifier(keyword : LexToken, statements : StatementContinuation) : NodeRef
+    def parse_visibility_modifier(keyword : ParseToken, statements : StatementContinuation) : NodeRef
       visibility = keyword.value == "private" ? DeclarationVisibility::Private : DeclarationVisibility::Protected
       @session.consume_item
       @session.skip_horizontal_and_comments
@@ -52,7 +52,7 @@ module AdamasV2
       )
     end
 
-    private def parse_instance_variable_declaration(variable : LexToken) : NodeRef
+    private def parse_instance_variable_declaration(variable : ParseToken) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
       colon = @session.current_token
@@ -70,16 +70,16 @@ module AdamasV2
       )
     end
 
-    private def parse_class_variable_assignment(variable : LexToken) : NodeRef
+    private def parse_class_variable_assignment(variable : ParseToken) : NodeRef
       name = @expressions.validated_class_variable_name(variable)
-      following = @session.peek_after_ignored(1).as?(LexToken)
+      following = @session.peek_after_ignored(1).as?(ParseToken)
       unless following && (following.kind.assign? || following.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign))
         if following && following.kind.colon?
           @session.unsupported(following.span, "typed nominal class-variable members are outside the parser slice")
         end
         boundary = @session.peek_after_ignored(1)
-        if boundary.nil? || boundary.is_a?(LexTrivia) && boundary.kind.newline? ||
-           boundary.is_a?(LexToken) && (boundary.kind.semicolon? || boundary.kind.keyword? && boundary.value == "end")
+        if boundary.nil? || boundary.is_a?(ParseTrivia) && boundary.kind.newline? ||
+           boundary.is_a?(ParseToken) && (boundary.kind.semicolon? || boundary.kind.keyword? && boundary.value == "end")
           # The accepted nominal pin witness ends with a bare ClassVariable
           # expression. Admit only this leaf at a statement boundary.
           return @expressions.parse(StatementContext::NominalBody)
@@ -95,7 +95,7 @@ module AdamasV2
       @session.consume_item
       skip_class_variable_initializer_trivia
       if item = @session.current_item
-        if token = item.as?(LexToken)
+        if token = item.as?(ParseToken)
           if token.kind.keyword? && token.value == "end"
             @session.reject(assign.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
           end
@@ -123,7 +123,7 @@ module AdamasV2
       )
     end
 
-    private def class_variable_compound_operator(token : LexToken) : String?
+    private def class_variable_compound_operator(token : ParseToken) : String?
       case token.kind
       when .plus_assign?  then "+"
       when .minus_assign? then "-"
@@ -135,12 +135,12 @@ module AdamasV2
     private def skip_class_variable_initializer_trivia : Nil
       loop do
         item = @session.current_item
-        break unless item.is_a?(LexTrivia) && item.kind.newline?
+        break unless item.is_a?(ParseTrivia) && item.kind.newline?
         @session.advance_raw(1)
       end
     end
 
-    private def parse_getter(keyword : LexToken) : NodeRef
+    private def parse_getter(keyword : ParseToken) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
       name = @session.current_token

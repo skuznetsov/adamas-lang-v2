@@ -1,38 +1,99 @@
 module AdamasV2
-  # Per-parse token position. Grammar code can request lookahead or consume
-  # items, but cannot replace the backing sequence or set an absolute index.
-  private class TokenCursor
-    @items : Array(LexItem)
-    @position : Int32
+  # Parser-facing event values intentionally have no LexItemId. They are
+  # demand-scanned views; public IDs remain exclusive to complete Lexer output.
+  private class ParseToken
+    getter span : SourceSpan
+    getter kind : LexTokenKind
+    getter value : String
 
-    def initialize(items : Array(LexItem))
-      @items = items
-      @position = 0
+    @revision_id : SourceRevisionId
+
+    def initialize(@span : SourceSpan, @kind : LexTokenKind, @value : String, @revision_id : SourceRevisionId)
     end
 
-    def current_item : LexItem?
+    def same_occurrence?(other : ParseToken) : Bool
+      @revision_id == other.@revision_id &&
+        @span.start_byte == other.span.start_byte &&
+        @span.end_byte == other.span.end_byte &&
+        @kind == other.kind && @value == other.value
+    end
+  end
+
+  private class ParseTrivia
+    getter span : SourceSpan
+    getter kind : TriviaKind
+
+    def initialize(@span : SourceSpan, @kind : TriviaKind)
+    end
+  end
+
+  private class ParseUnsupported
+    getter span : SourceSpan
+    getter kind : LexUnsupportedKind
+
+    def initialize(@span : SourceSpan, @kind : LexUnsupportedKind)
+    end
+  end
+
+  private class ParseLexError
+    getter span : SourceSpan
+    getter diagnostic : LexDiagnostic
+
+    def initialize(@span : SourceSpan, @diagnostic : LexDiagnostic)
+    end
+  end
+
+  private alias ParseEvent = ParseToken | ParseTrivia | ParseUnsupported | ParseLexError
+
+  private struct ParseBufferedEvent
+    getter event : ParseEvent
+    getter before : LexScanCheckpoint
+    getter after : LexScanCheckpoint
+
+    def initialize(@event : ParseEvent, @before : LexScanCheckpoint, @after : LexScanCheckpoint)
+    end
+  end
+
+  # A per-parse demand cursor over the shared production scanner. Lookahead
+  # buffers private events and checkpoints but never allocates public IDs.
+  private class TokenCursor
+    @revision : SourceRevision
+    @scan : LexScanCursor
+    @buffer : Array(ParseBufferedEvent)
+    @head : Int32
+    @committed : LexScanCheckpoint
+
+    def initialize(@revision : SourceRevision)
+      @scan = LexScanCursor.new(@revision)
+      @buffer = [] of ParseBufferedEvent
+      @head = 0
+      @committed = @scan.checkpoint
+    end
+
+    def current_item : ParseEvent?
       skip_horizontal_and_comments
       raw_item_at(0)
     end
 
-    def current_token : LexToken?
-      current_item.as?(LexToken)
+    def current_token : ParseToken?
+      current_item.as?(ParseToken)
     end
 
-    def consume_item : LexItem
+    def consume_item : ParseEvent
       item = current_item || raise ArgumentError.new("cannot consume at end of input")
       advance_raw(1)
       item
     end
 
-    def raw_item_at(offset : Int32) : LexItem?
+    def raw_item_at(offset : Int32) : ParseEvent?
       return nil if offset < 0
-      @items[@position + offset]?
+      buffered_at(@head + offset).try(&.event)
     end
 
-    def peek_after_ignored(offset : Int32) : LexItem?
-      position = @position + offset
-      while item = @items[position]?
+    def peek_after_ignored(offset : Int32) : ParseEvent?
+      return nil if offset < 0
+      position = offset
+      while item = raw_item_at(position)
         if ignored_trivia?(item)
           position += 1
         else
@@ -54,14 +115,55 @@ module AdamasV2
 
     def advance_raw(count : Int32) : Nil
       raise ArgumentError.new("raw cursor advancement must be nonnegative") if count < 0
-      @position = Math.min(@position + count, @items.size.to_i32)
+      count.times do
+        entry = buffered_at(@head)
+        break unless entry
+        @committed = entry.after
+        @head += 1
+      end
+      compact_buffer
     end
 
-    private def ignored_trivia?(item : LexItem) : Bool
-      if trivia = item.as?(LexTrivia)
+    private def buffered_at(index : Int32) : ParseBufferedEvent?
+      return nil if index < @head
+      while @buffer.size <= index
+        before = @scan.checkpoint
+        candidate = @scan.consume(LexScanDecision::Legacy)
+        return nil unless candidate
+        after = @scan.checkpoint
+        @buffer << ParseBufferedEvent.new(to_event(candidate), before, after)
+      end
+      @buffer[index]?
+    end
+
+    private def to_event(candidate : LexScanCandidate) : ParseEvent
+      span = SourceSpan.new(@revision, candidate.start_byte.to_i64, candidate.finish_byte.to_i64)
+      case candidate.event_kind
+      when .token?
+        ParseToken.new(span, candidate.token_kind.not_nil!, candidate.token_value.not_nil!, @revision.id)
+      when .trivia?
+        ParseTrivia.new(span, candidate.trivia_kind.not_nil!)
+      when .unsupported?
+        ParseUnsupported.new(span, candidate.unsupported_kind.not_nil!)
+      when .error?
+        ParseLexError.new(span, candidate.diagnostic.not_nil!)
+      else
+        raise ArgumentError.new("unknown private scan candidate kind")
+      end
+    end
+
+    private def ignored_trivia?(item : ParseEvent) : Bool
+      if trivia = item.as?(ParseTrivia)
         trivia.kind.horizontal_space? || trivia.kind.comment?
       else
         false
+      end
+    end
+
+    private def compact_buffer : Nil
+      if @head >= 1024 && @head * 2 >= @buffer.size
+        @buffer = @buffer[@head..]
+        @head = 0
       end
     end
   end

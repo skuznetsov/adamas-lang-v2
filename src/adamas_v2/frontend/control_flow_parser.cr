@@ -8,7 +8,7 @@ module AdamasV2
     end
 
     def parse_statement(
-      keyword : LexToken,
+      keyword : ParseToken,
       context : StatementContext,
       expressions : ExpressionContinuation,
       statements : StatementContinuation,
@@ -37,7 +37,7 @@ module AdamasV2
       expressions : ExpressionContinuation,
     ) : NodeRef
       first = @session.current_token
-      following = first && first.kind.class_variable? ? @session.peek_after_ignored(1).as?(LexToken) : nil
+      following = first && first.kind.class_variable? ? @session.peek_after_ignored(1).as?(ParseToken) : nil
       compound_statement = following && following.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign)
       expression = statement_expression.call(context)
       if compound_statement && @session.current_token.try(&.kind.keyword?) && @session.current_token.try(&.value.in?("if", "unless"))
@@ -47,7 +47,7 @@ module AdamasV2
     end
 
     private def parse_return(
-      keyword : LexToken,
+      keyword : ParseToken,
       context : StatementContext,
       expressions : ExpressionContinuation,
     ) : NodeRef
@@ -69,15 +69,15 @@ module AdamasV2
     private def return_has_value? : Bool
       item = @session.current_item
       return false unless item
-      return false if item.is_a?(LexTrivia) && item.kind.newline?
-      return false if item.is_a?(LexToken) && item.kind.semicolon?
-      return false if item.is_a?(LexToken) && item.kind.keyword? && item.value.in?("if", "unless", "else", "elsif", "end")
+      return false if item.is_a?(ParseTrivia) && item.kind.newline?
+      return false if item.is_a?(ParseToken) && item.kind.semicolon?
+      return false if item.is_a?(ParseToken) && item.kind.keyword? && item.value.in?("if", "unless", "else", "elsif", "end")
 
       true
     end
 
     private def parse_block(
-      keyword : LexToken,
+      keyword : ParseToken,
       expressions : ExpressionContinuation,
       statements : StatementContinuation,
     ) : NodeRef
@@ -137,7 +137,7 @@ module AdamasV2
       loop do
         item = @session.current_item
         break unless item
-        if token = item.as?(LexToken)
+        if token = item.as?(ParseToken)
           break if token.kind.keyword? && stop_words.includes?(token.value)
           if token.kind.keyword? && token.value.in?("then", "else", "elsif", "end")
             @session.reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{token.value}")
@@ -149,13 +149,13 @@ module AdamasV2
         case item = @session.current_item
         when nil
           break
-        when LexTrivia
+        when ParseTrivia
           if item.kind.newline?
             consume_separators
           else
             @session.unsupported(item.span, "unexpected trivia after method control statement")
           end
-        when LexToken
+        when ParseToken
           if item.kind.semicolon?
             consume_separators
           elsif item.kind.keyword? && stop_words.includes?(item.value)
@@ -177,14 +177,14 @@ module AdamasV2
       loop do
         @session.skip_horizontal_and_comments
         case item = @session.current_item
-        when LexTrivia
+        when ParseTrivia
           if item.kind.newline?
             @session.consume_item
             separated = true
           else
             break
           end
-        when LexToken
+        when ParseToken
           if item.kind.semicolon?
             @session.consume_item
             separated = true
@@ -212,10 +212,10 @@ module AdamasV2
       @session.append(SyntaxNodeKind::Nop, @session.source_span(empty_anchor, empty_anchor))
     end
 
-    private def consume_end!(construct : String) : LexToken
+    private def consume_end!(construct : String) : ParseToken
       token = @session.current_token
       if token && token.kind.keyword? && token.value == "end"
-        @session.consume_item.as(LexToken)
+        @session.consume_item.as(ParseToken)
       elsif token
         @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected 'end' to close #{construct}")
       else

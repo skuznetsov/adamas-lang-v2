@@ -11,7 +11,7 @@ represent the listed form, not resolve or execute it.
 | --- | --- | --- |
 | Source ownership | Captures caller bytes in a source revision; UTF-8 `SourceSpan`s are half-open and revision-owned. `ArenaId`/`NodeRef` check reference ownership and bounds; they are not a custom region allocator or incremental-LSP facility. | [Source foundation](.landmark/evidence/source-foundation.json), [tree validator](.landmark/evidence/syntax-tree-validator.json) |
 | Lexer and cursor | Lossless byte coverage for the admitted token/trivia subset. The eager `Lexer` facade and private cursor share one scanner; the cursor can reclassify an uncommitted colon as `TypeColon` or `NotTypeColon`, and public IDs are assigned only on complete publication. | [Lexer slice](.landmark/evidence/lexer-slice.json), [cursor precursor](.landmark/evidence/contextual-cursor-precursor.json) |
-| Parser and tree ownership | Bounded `Parser` facade, per-parse session/cursor, immutable tree validation, and all-or-nothing tree publication. The default parser still eagerly lexes the whole valid-UTF-8 input. | [Parser slice](.landmark/evidence/parser-slice.json), [parser extraction](.landmark/evidence/parser-modularity.json), [tree validator](.landmark/evidence/syntax-tree-validator.json) |
+| Parser and tree ownership | Bounded `Parser` facade consumes private ID-free scanner events on demand for valid UTF-8; invalid UTF-8 keeps global priority. Events publish no public IDs or partial `LexedRevision`; complete parses demand EOF, and tree publication remains all-or-nothing. The standalone `Lexer.lex` facade stays eager. This changes diagnostic selection only; it adds no grammar. | [Parser slice](.landmark/evidence/parser-slice.json), [parser extraction](.landmark/evidence/parser-modularity.json), [tree validator](.landmark/evidence/syntax-tree-validator.json), [Gate A](.landmark/evidence/contextual-cursor-gate-a.json) |
 | Differential infrastructure | Pinned Crystal 1.21.1 oracle and bounded native-toolchain manifests support scoped comparisons and native checks. These tools do not establish full-source AST parity or bootstrap. | [Oracle slice](.landmark/evidence/oracle-slice.json), [oracle manifest](tools/oracle/oracle-manifest.json), [native toolchain manifest](tools/native/toolchain-manifest.json) |
 
 ## Frontend syntax
@@ -56,9 +56,9 @@ correctness.
 
 ## Planned or open
 
-- Demand-driven parsing is still proposed; the verified cursor precursor does
-  not migrate the default parser. Symbol/colon and slash-versus-division/regex
-  admission also remain open. See the [parser SDD](docs/PARSER_SDD.md).
+- Contextual symbol/colon and slash-versus-division/regex classification remain
+  open; Gate A keeps the existing `Legacy` scanner decision. See the
+  [parser SDD](docs/PARSER_SDD.md) and [Gate A evidence](.landmark/evidence/contextual-cursor-gate-a.json).
 - General semantic resolution, generic specialization, and method/overload
   resolution remain open; plain generic-parameter syntax does not imply them.
 - HIR/MIR, hybrid memory and its general ABI, and taint/escape analysis are

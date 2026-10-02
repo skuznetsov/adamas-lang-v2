@@ -32,6 +32,32 @@ MAX_CLOSURE_BYTES = 512 * 1024
 MAX_CAPTURE_BYTES = 1024 * 1024
 ADAPTER_TIMEOUT_SECONDS = 120
 SAMPLE_LIMIT = 32
+PARSE_ISSUE_CODES = {
+    "InvalidEncoding",
+    "LexicalError",
+    "LeadingZeroInteger",
+    "UnexpectedToken",
+    "ExpectedExpression",
+    "ExpectedRightParen",
+    "SelfInitialization",
+    "InvalidAssignmentTarget",
+    "UnsupportedSyntax",
+    "IntegerOutOfRange",
+    "NestingLimit",
+    "NodeLimit",
+    "AstDepthLimit",
+}
+LEX_ERROR_CODES = {
+    "BareCarriageReturn",
+    "LeadingZeroInteger",
+    "MalformedDecimalUInt64",
+    "DecimalUInt64OutOfRange",
+    "MalformedClassVariable",
+    "UnterminatedString",
+    "MalformedInteger",
+    "InvalidIntegerSuffix",
+    "IntegerOutOfRange",
+}
 EXTERNAL_REQUIRES = {"digest/sha256", "file_utils", "json", "set", "sync/mutex"}
 BASELINE_INPUT_PATHS = (
     "tools/candidate/compare_source_closure.py",
@@ -450,7 +476,7 @@ def _validate_span(span: Any, source_size: int, label: str) -> None:
         raise ClosureError(f"{label} range is outside the source byte bounds")
 
 
-def validate_candidate_document(manifest: dict[str, Any], document: dict[str, Any]) -> None:
+def _validate_candidate_document_schema1(manifest: dict[str, Any], document: dict[str, Any]) -> None:
     if document.get("schema") != 1 or document.get("manifest_sha256") != manifest["manifest_sha256"]:
         raise ClosureError("candidate adapter document has the wrong schema or manifest")
     rows = document.get("members")
@@ -544,6 +570,168 @@ def validate_candidate_document(manifest: dict[str, Any], document: dict[str, An
             raise ClosureError(f"complete candidate row has an empty syntax tree for {member['path']}")
         if not complete and (node_count != 0 or counts or sample or inventory["sample_truncated"]):
             raise ClosureError(f"failed candidate row must not expose a syntax-tree inventory for {member['path']}")
+
+
+def _contains_mapping_key(value: Any, key: str) -> bool:
+    if isinstance(value, dict):
+        return key in value or any(_contains_mapping_key(item, key) for item in value.values())
+    if isinstance(value, list):
+        return any(_contains_mapping_key(item, key) for item in value)
+    return False
+
+
+def _validate_candidate_document_schema2(manifest: dict[str, Any], document: dict[str, Any]) -> None:
+    if document.get("schema") != 2 or document.get("manifest_sha256") != manifest["manifest_sha256"]:
+        raise ClosureError("candidate adapter document has the wrong schema or manifest")
+    rows = document.get("members")
+    expected = manifest["closure"]["members"]
+    if not isinstance(rows, list):
+        raise ClosureError("candidate adapter member records are not a list")
+    by_path = _index_rows(rows, expected, "candidate")
+    allowed_statuses = {"Complete", "Rejected", "Unsupported", "BudgetExceeded"}
+    allowed_phases = {"complete", "invalid_encoding", "parser_result"}
+    expected_inventory_fields = {"invalid_encoding", "first_error", "first_unsupported"}
+
+    for member in expected:
+        path = member["path"]
+        row = by_path[path]
+        if row.get("source_sha256") != member["sha256"]:
+            raise ClosureError(f"candidate source hash mismatch for {path}")
+        status = row.get("status")
+        if not isinstance(status, str) or status not in allowed_statuses:
+            raise ClosureError(f"candidate parser status is invalid for {path}")
+        phase = row.get("phase")
+        if not isinstance(phase, str) or phase not in allowed_phases:
+            raise ClosureError(f"candidate schema-2 phase is invalid for {path}")
+        if row.get("prefix_acceptance_inferred") is not False:
+            raise ClosureError(f"candidate inferred prefix acceptance for {path}")
+        if "lexical_gate" in row:
+            raise ClosureError(f"candidate schema-2 row contains legacy lexical_gate for {path}")
+        if _contains_mapping_key(row, "selected"):
+            raise ClosureError(f"candidate schema-2 row contains legacy selected field for {path}")
+
+        inventory = row.get("eager_lexer_inventory")
+        if not isinstance(inventory, dict) or set(inventory) != expected_inventory_fields:
+            raise ClosureError(f"candidate eager lexer inventory is malformed for {path}")
+        invalid_encoding = inventory["invalid_encoding"]
+        first_error = inventory["first_error"]
+        first_unsupported = inventory["first_unsupported"]
+        for label, evidence in (
+            ("invalid_encoding", invalid_encoding),
+            ("first_error", first_error),
+            ("first_unsupported", first_unsupported),
+        ):
+            if evidence is None:
+                continue
+            if (
+                not isinstance(evidence, dict) or
+                not isinstance(evidence.get("code"), str) or not evidence["code"] or
+                not isinstance(evidence.get("message"), str) or evidence.get("range") is None
+            ):
+                raise ClosureError(f"candidate eager {label} observation is incomplete for {path}")
+            if label == "first_error" and evidence.get("kind") != "LexError":
+                raise ClosureError(f"candidate eager first_error kind is invalid for {path}")
+            if label == "first_error" and evidence.get("code") not in LEX_ERROR_CODES:
+                raise ClosureError(f"candidate eager first_error code is invalid for {path}")
+            if label == "first_unsupported" and (
+                evidence.get("kind") != "LexUnsupported" or evidence.get("code") not in {"Context", "Syntax"}
+            ):
+                raise ClosureError(f"candidate eager first_unsupported kind is invalid for {path}")
+            if label == "invalid_encoding" and evidence.get("code") != "InvalidEncoding":
+                raise ClosureError(f"candidate eager invalid_encoding code is invalid for {path}")
+            _validate_span(evidence["range"], member["bytes"], f"candidate eager {label} {path}")
+
+        complete = row["status"] == "Complete"
+        issue = row.get("diagnostic")
+        if complete:
+            if phase != "complete":
+                raise ClosureError(f"complete candidate row has a non-complete phase for {path}")
+            if issue is not None:
+                raise ClosureError(f"complete candidate row has a diagnostic for {path}")
+            if invalid_encoding is not None or first_error is not None or first_unsupported is not None:
+                raise ClosureError(f"complete candidate row has an eager terminal inventory for {path}")
+        else:
+            if phase == "complete":
+                raise ClosureError(f"non-complete candidate row has a complete phase for {path}")
+            if not isinstance(issue, dict):
+                raise ClosureError(f"non-complete candidate row lacks a diagnostic for {path}")
+            if not isinstance(issue.get("code"), str) or not issue["code"] or not isinstance(issue.get("message"), str):
+                raise ClosureError(f"candidate diagnostic lacks a code or message for {path}")
+            if issue["code"] not in PARSE_ISSUE_CODES:
+                raise ClosureError(f"candidate diagnostic code is invalid for {path}")
+            if issue.get("range") is None:
+                raise ClosureError(f"candidate diagnostic lacks its byte range for {path}")
+            _validate_span(issue["range"], member["bytes"], f"candidate {path}")
+            if phase == "invalid_encoding":
+                if row["status"] != "Rejected" or issue["code"] != "InvalidEncoding":
+                    raise ClosureError(f"invalid_encoding phase disagrees with Parser status or code for {path}")
+                if invalid_encoding is None or first_error is not None or first_unsupported is not None:
+                    raise ClosureError(f"invalid_encoding inventory is not exclusive for {path}")
+                if (
+                    invalid_encoding["code"] != issue["code"] or
+                    invalid_encoding["message"] != issue["message"] or
+                    invalid_encoding["range"] != issue["range"]
+                ):
+                    raise ClosureError(f"invalid_encoding inventory disagrees with Parser diagnostic for {path}")
+            else:
+                if issue["code"] == "InvalidEncoding":
+                    raise ClosureError(f"parser_result phase hides global invalid-encoding priority for {path}")
+                if invalid_encoding is not None:
+                    raise ClosureError(f"parser_result phase has invalid_encoding inventory for {path}")
+
+        if row.get("tree_present") is not complete or row.get("root_present") is not complete:
+            raise ClosureError(f"candidate tree/root boundary is invalid for {path}")
+        node_inventory = row.get("node_kinds")
+        if not isinstance(node_inventory, dict) or not isinstance(node_inventory.get("counts"), dict):
+            raise ClosureError(f"candidate kind inventory is malformed for {path}")
+        sample = node_inventory.get("ordered_sample")
+        if not isinstance(sample, list) or len(sample) > SAMPLE_LIMIT:
+            raise ClosureError(f"candidate kind sample exceeds its cap for {path}")
+        if any(not isinstance(kind, str) for kind in sample):
+            raise ClosureError(f"candidate kind sample contains a non-string kind for {path}")
+        node_count = node_inventory.get("node_count")
+        counts = node_inventory["counts"]
+        if not isinstance(node_inventory.get("sample_truncated"), bool) or type(node_count) is not int or node_count < 0:
+            raise ClosureError(f"candidate node count is malformed for {path}")
+        if any(not isinstance(kind, str) or type(count) is not int or count < 0 for kind, count in counts.items()) or sum(counts.values()) != node_count:
+            raise ClosureError(f"candidate kind counts are invalid for {path}")
+        if len(sample) > node_count or node_inventory["sample_truncated"] is not (node_count > len(sample)):
+            raise ClosureError(f"candidate kind sample metadata is inconsistent for {path}")
+        if complete and node_count == 0:
+            raise ClosureError(f"complete candidate row has an empty syntax tree for {path}")
+        if not complete and (node_count != 0 or counts or sample or node_inventory["sample_truncated"]):
+            raise ClosureError(f"failed candidate row must not expose a syntax-tree inventory for {path}")
+
+
+def validate_candidate_document(manifest: dict[str, Any], document: dict[str, Any]) -> None:
+    schema = document.get("schema")
+    if schema == 1:
+        _validate_candidate_document_schema1(manifest, document)
+    elif schema == 2:
+        _validate_candidate_document_schema2(manifest, document)
+    else:
+        raise ClosureError("candidate adapter document has the wrong schema or manifest")
+
+
+def candidate_eager_lexer_observations(row: dict[str, Any]) -> dict[str, bool]:
+    inventory = row["eager_lexer_inventory"]
+    return {
+        "invalid_encoding": inventory["invalid_encoding"] is not None,
+        "lex_error_observed": inventory["first_error"] is not None,
+        "lex_unsupported_observed": inventory["first_unsupported"] is not None,
+    }
+
+
+def candidate_eager_lexer_observation_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
+    counts = {
+        "invalid_encoding": 0,
+        "lex_error_observed": 0,
+        "lex_unsupported_observed": 0,
+    }
+    for row in rows:
+        for name, observed in candidate_eager_lexer_observations(row).items():
+            counts[name] += int(observed)
+    return counts
 
 
 def validate_pin_document(manifest: dict[str, Any], document: dict[str, Any]) -> None:
@@ -814,7 +1002,6 @@ def run_baseline(manifest_path: Path, output_dir: Path, repo_root: Path | None =
         compared = []
         candidate_status_counts: dict[str, int] = {}
         candidate_phase_counts: dict[str, int] = {}
-        candidate_gate_counts: dict[str, int] = {}
         pin_status_counts: dict[str, int] = {}
 
         def tally(counts: dict[str, int], value: str) -> None:
@@ -825,14 +1012,13 @@ def run_baseline(manifest_path: Path, output_dir: Path, repo_root: Path | None =
             pinned = pin_by_path[member["path"]]
             tally(candidate_status_counts, candidate["status"])
             tally(candidate_phase_counts, candidate["phase"])
-            tally(candidate_gate_counts, candidate["lexical_gate"]["selected"])
             tally(pin_status_counts, pinned["parse_status"])
             compared.append({
                 "path": member["path"],
                 "source_sha256": member["sha256"],
                 "candidate_status": candidate["status"],
                 "candidate_phase": candidate["phase"],
-                "candidate_gate": candidate["lexical_gate"]["selected"],
+                "candidate_eager_lexer_observations": candidate_eager_lexer_observations(candidate),
                 "candidate_node_count": candidate["node_kinds"]["node_count"],
                 "pin_parse_status": pinned["parse_status"],
                 "pin_node_count": (pinned["node_kinds"]["node_count"] if pinned["node_kinds"] is not None else None),
@@ -840,7 +1026,7 @@ def run_baseline(manifest_path: Path, output_dir: Path, repo_root: Path | None =
                 "parity_status": "open",
             })
         result = {
-            "schema": 1,
+            "schema": 2,
             "runner_status": "completed",
             "manifest_sha256": manifest["manifest_sha256"],
             "closure_sha256": manifest["closure_sha256"],
@@ -850,7 +1036,7 @@ def run_baseline(manifest_path: Path, output_dir: Path, repo_root: Path | None =
             "input_tools_after": input_tools_after,
             "candidate_status_counts": candidate_status_counts,
             "candidate_phase_counts": candidate_phase_counts,
-            "candidate_gate_counts": candidate_gate_counts,
+            "candidate_eager_lexer_observation_counts": candidate_eager_lexer_observation_counts(candidate_doc["members"]),
             "pin_parse_status_counts": pin_status_counts,
             "candidate_run": candidate_record,
             "pin_run": pin_record,
@@ -863,7 +1049,7 @@ def run_baseline(manifest_path: Path, output_dir: Path, repo_root: Path | None =
         return result
     except Exception as exc:
         failure = {
-            "schema": 1,
+            "schema": 2,
             "runner_status": "failed",
             "manifest_sha256": manifest.get("manifest_sha256"),
             "closure_sha256": manifest.get("closure_sha256"),

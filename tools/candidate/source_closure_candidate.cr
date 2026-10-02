@@ -127,17 +127,14 @@ def main
     lexed = AdamasV2::Lexer.new(revision).lex
     first_error = lexed.items.find(&.is_a?(AdamasV2::LexError)).as?(AdamasV2::LexError)
     first_unsupported = lexed.items.find(&.is_a?(AdamasV2::LexUnsupported)).as?(AdamasV2::LexUnsupported)
-    selected_gate = if lexed.invalid_encoding
-                      "invalid_encoding"
-                    elsif first_error
-                      "lex_error"
-                    elsif first_unsupported
-                      "lex_unsupported"
-                    else
-                      "parser"
-                    end
-
     parsed = AdamasV2::Parser.new(revision).parse
+    phase = if parsed.status.complete?
+              "complete"
+            elsif issue = parsed.issue
+              issue.code == AdamasV2::ParseIssueCode::InvalidEncoding ? "invalid_encoding" : "parser_result"
+            else
+              "parser_result"
+            end
     issue_json = if issue = parsed.issue
                    issue_object = ClosureObject.new
                    issue_object["code"] = closure_json(issue.code.to_s)
@@ -153,13 +150,12 @@ def main
     row["path"] = closure_json(path)
     row["source_sha256"] = closure_json(observed_sha256)
     row["status"] = closure_json(parsed.status.to_s)
-    row["phase"] = closure_json(parsed.status.complete? ? "complete" : (selected_gate == "parser" ? "parser" : "eager_lexer"))
+    row["phase"] = closure_json(phase)
     row["diagnostic"] = issue_json
     row["tree_present"] = closure_json(!parsed.tree.nil?)
     row["root_present"] = closure_json(!parsed.root.nil?)
     row["prefix_acceptance_inferred"] = closure_json(false)
-    row["lexical_gate"] = closure_object({
-      "selected"         => closure_json(selected_gate),
+    row["eager_lexer_inventory"] = closure_object({
       "invalid_encoding" => lexed.invalid_encoding.try { |invalid| closure_object({
         "code"    => closure_json(invalid.diagnostic.code.to_s),
         "message" => closure_json(invalid.diagnostic.message[0, 512]),
@@ -173,7 +169,7 @@ def main
   end
 
   output = ClosureObject.new
-  output["schema"] = closure_json(1)
+  output["schema"] = closure_json(2)
   output["adapter"] = closure_json("adamas-v2-candidate")
   output["manifest_sha256"] = closure_json(manifest_sha256)
   output["members"] = closure_array(rows)
