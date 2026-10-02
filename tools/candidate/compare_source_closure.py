@@ -22,11 +22,11 @@ from typing import Any
 
 PIN = "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
 PIN_TREE = "730a7bb495489de56f9d9681e2f6fbcf86d64794"
-EXPECTED_MEMBERS = 40
-EXPECTED_LOCAL_EDGES = 44
+EXPECTED_MEMBERS = 44
+EXPECTED_LOCAL_EDGES = 48
 EXPECTED_EXTERNAL_EDGES = 7
 EXPECTED_EXTERNAL_NAMES = 5
-MAX_MEMBERS = 40
+MAX_MEMBERS = 44
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_CLOSURE_BYTES = 512 * 1024
 MAX_CAPTURE_BYTES = 1024 * 1024
@@ -258,10 +258,10 @@ def _git_metadata(repo_root: Path, members: list[dict[str, Any]]) -> dict[str, A
             )
         except (OSError, subprocess.CalledProcessError) as exc:
             raise ClosureError(f"cannot read Git metadata: {exc}") from exc
-        return result.stdout.strip()
+        return result.stdout
 
     paths = [member["path"] for member in members]
-    head = git("rev-parse", "HEAD")
+    head = git("rev-parse", "HEAD").strip()
     dirty_output = git("status", "--porcelain", "--untracked-files=all", "--", *paths)
     dirty = [line[3:] for line in dirty_output.splitlines() if line]
     return {"head": head, "repo_root": str(repo_root.resolve()), "dirty_source_paths": dirty}

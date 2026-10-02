@@ -2,75 +2,109 @@
   "packet_type": "landmark-evidence",
   "schema_version": 1,
   "packet_id": "source-closure-baseline",
-  "title": "Literal local production require-closure parser baseline",
+  "title": "Literal local production require-closure inventory for contextual cursor snapshot",
   "claim": {
     "level": "VERIFIED",
-    "statement": "A bounded parser classification and pin node-kind inventory was captured for the 40-file literal local production require closure rooted at src/adamas_v2.cr.",
-    "scope": "The exact b97eda9a756dd055da122e2b9f716881cc7c750a source closure, listed adapters and harness, pinned Crystal 1.21.1 compiler identity, and bounded records below.",
+    "statement": "A bounded source-membership and candidate/pin classification inventory was captured for the 44-member literal local production require closure rooted at src/adamas_v2.cr, with exact row preservation checked for byte-identical historical members.",
+    "scope": "Pre-commit dirty source snapshot at HEAD 211be4dd1d95207823c4194adfa7a42fc1383f33; exact source and tool captures, pinned Crystal 1.21.1 identity, bounded adapter output, and one-shot unchanged-row comparison recorded below.",
     "not_claimed": [
-      "40/40 candidate parser coverage or exact candidate-to-pin AST parity; all 40 parity and full projection fields remain open.",
-      "Complete Crystal or standard-library compatibility, resolution or loading of require edges, full dependency closure, semantic/runtime completion, LSP readiness, or S0-S3 bootstrap.",
-      "Hermetic execution or equivalence beyond the recorded source, compiler, tools, and bounded environment."
+      "Candidate parser coverage, candidate-to-pin AST parity, or full AST projection; parity_status and full_projection_status are open for all 44 rows.",
+      "Complete Crystal or standard-library compatibility, dynamic or transitive dependency closure, require loading, semantic/runtime completion, LSP readiness, or S0-S3 bootstrap.",
+      "Clean post-commit publication: the recorded manifest describes a dirty pre-commit source snapshot, and the post-commit manifest-only comparison remains pending.",
+      "Hermetic execution or equivalence outside the exact source, compiler, tools, captures, and bounded environment recorded here."
     ],
     "source_state": {
-      "head": "b97eda9a756dd055da122e2b9f716881cc7c750a",
-      "dirty_source_paths": [],
-      "manifest_sha256": "e5b618ca968246306c5613ae591b3cfd5cb3f330bf0823038503dbd90807546c",
-      "closure_sha256": "ec40162ae6f7ff444cd7dc99e6acf5605a17dc0e2e8282748b4af67d836a0c2c"
+      "capture_kind": "stable dirty pre-commit snapshot",
+      "head": "211be4dd1d95207823c4194adfa7a42fc1383f33",
+      "dirty_source_paths": [
+        "src/adamas_v2.cr",
+        "src/adamas_v2/frontend/lex_item.cr",
+        "src/adamas_v2/frontend/lexer.cr",
+        "src/adamas_v2/frontend/lex_scan_candidate.cr",
+        "src/adamas_v2/frontend/lex_scan_cursor.cr",
+        "src/adamas_v2/frontend/lex_scan_engine.cr",
+        "src/adamas_v2/frontend/lexer_legacy_policy.cr"
+      ],
+      "dirty_source_hashes": [
+        {"path": "src/adamas_v2.cr", "bytes": 1886, "sha256": "255e0f6ad699e11dacf8e77000b7f5f2f05ba93ea3b4a918c83f8c34d78d6271"},
+        {"path": "src/adamas_v2/frontend/lex_item.cr", "bytes": 19666, "sha256": "7295b815fcff807fff4b12d47e08e28601734aa6e394c5c4626cf63152c5b502"},
+        {"path": "src/adamas_v2/frontend/lexer.cr", "bytes": 3092, "sha256": "c823a4d10185f3e6c9d68bad4eb08eb1efda9feead7bd657057c812e51c14fa3"},
+        {"path": "src/adamas_v2/frontend/lex_scan_candidate.cr", "bytes": 5374, "sha256": "2cf57d297637a38aa7a5653a71013df538f7db5ddf159f2816c4d59861a4b3b6"},
+        {"path": "src/adamas_v2/frontend/lex_scan_cursor.cr", "bytes": 2578, "sha256": "527e434dbbe07ab46f7ac269151b7a3bfd133b2504dfc17f6a98e614b27ee4c6"},
+        {"path": "src/adamas_v2/frontend/lex_scan_engine.cr", "bytes": 24425, "sha256": "86b00b7e62f5ee9dd9b073eb9207fd6eb8da7b18bb36ba8ade1b92bf65b4f7ef"},
+        {"path": "src/adamas_v2/frontend/lexer_legacy_policy.cr", "bytes": 11887, "sha256": "6273394ca5a3831cb256dcfca02f6c0c3096fd19f4f45dcfdd0ceb885f87a87a"}
+      ],
+      "manifest_path": ".cache/oracle/verification/bootstrap-source-inventory/run-cursor-dirty-20261001-lease-02/source-closure-manifest.json",
+      "manifest_file_bytes": 15828,
+      "manifest_file_sha256": "4204695785ce24fc873231d97c809fa34a119052cfc8de908d94419bf81fcc2a",
+      "manifest_sha256": "9b71f30933871252723f9df119999ec8975e1ba68709849cf8249b68c4a7e0e7",
+      "closure_sha256": "f9c47181f644f240d083e0842bebd6ee702487587e5330ddd6f7f7ab039f2e8f",
+      "source_members": 44,
+      "source_bytes": 441986,
+      "local_edges": 48,
+      "external_edges": 7,
+      "external_names": 5,
+      "git_porcelain_metadata_matches": true,
+      "pre_run_source_and_tool_hashes_match_post_run": true,
+      "snapshot_before_sha256": "aadff9a80e53bf1279e52b10bcde33401283fd32c97aa8c1c613b08ca81bc75b",
+      "snapshot_after_sha256": "8652e08ee55793ba71c7caa00898503f3b8a66c8e2eddbe80f3829e0332759fe"
     }
   },
   "adversary": {
     "verdict": "ROBUST",
-    "scope": "Fail-closed require-closure construction, one-to-one candidate/pin row validation, preserved bounded run captures, and the stated parser-status inventory only.",
-    "observed": "The 23 Python harness tests passed, including malformed path/header, false-status, bad-range, count-consistency, and failure-capture controls. The b97 result has 40 rows on each side, pin acceptance for all 40, candidate status counts of 1 Complete and 39 Unsupported, and open parity/projection on every row."
+    "scope": "Bounded require-closure metadata and limits, adapter exit/status/row validation, exact unchanged-row behavior, and the stated classification inventory only.",
+    "observed": "Root independently validated the manifest against current inputs and raw porcelain, all 44 source hashes and tool identities, both 44-row adapter captures and their open parity/projection fields, and exact candidate and pin row equality for all 37 byte-identical old members. This review does not close AST parity or full projection."
   },
   "boundaries": {
     "allowed_paths": [
-      ".gitignore",
       ".landmark/evidence/source-closure-baseline.json",
-      "LANDMARKS.md",
-      "docs/SOURCE_CLOSURE_BASELINE.md",
-      "spec/frontend/check_source_closure_harness.py",
-      "tools/candidate/compare_source_closure.py",
-      "tools/candidate/source_closure_candidate.cr",
-      "tools/oracle/source_closure_pin.cr"
+      "docs/SOURCE_CLOSURE_BASELINE.md"
     ],
     "changed_paths": [
-      ".gitignore",
       ".landmark/evidence/source-closure-baseline.json",
-      "LANDMARKS.md",
-      "docs/SOURCE_CLOSURE_BASELINE.md",
-      "spec/frontend/check_source_closure_harness.py",
-      "tools/candidate/compare_source_closure.py",
-      "tools/candidate/source_closure_candidate.cr",
-      "tools/oracle/source_closure_pin.cr"
+      "docs/SOURCE_CLOSURE_BASELINE.md"
     ]
   },
   "verification": {
     "closure": {
       "root": "src/adamas_v2.cr",
-      "members": 40,
-      "source_bytes": 430552,
-      "local_edges": 44,
+      "members": 44,
+      "source_bytes": 441986,
+      "local_edges": 48,
       "external_edges": 7,
       "external_names": 5,
+      "closure_sha256": "f9c47181f644f240d083e0842bebd6ee702487587e5330ddd6f7f7ab039f2e8f",
+      "membership_review": "expected denominator and member ceiling changed from 40 to 44; expected local-edge count changed from 44 to 48",
+      "external_membership_review": "external edge and name counts remain 7 and 5"
+    },
+    "limits": {
+      "max_source_bytes_each": 65536,
+      "max_source_bytes_total": 524288,
       "adapter_timeout_seconds": 120,
-      "captured_output_limit_bytes": 1048576
+      "captured_output_limit_bytes": 1048576,
+      "pin_node_kind_sample_entries_per_source": 32,
+      "unchanged_from_previous_capture": [
+        "per-source byte cap",
+        "total source-byte cap",
+        "adapter timeout",
+        "captured output cap",
+        "pin sample cap",
+        "parser and AST budgets"
+      ],
+      "source_revision_cr_is_byte_identical_to_historical_capture": true
     },
     "candidate": {
-      "status_counts": {
-        "Complete": 1,
-        "Unsupported": 39
-      },
-      "phase_counts": {
-        "complete": 1,
-        "eager_lexer": 36,
-        "parser": 3
-      },
-      "selected_gate_counts": {
-        "lex_unsupported": 36,
-        "parser": 4
-      }
+      "rows": 44,
+      "status_counts": {"Complete": 1, "Unsupported": 43},
+      "phase_counts": {"complete": 1, "eager_lexer": 40, "parser": 3},
+      "selected_gate_counts": {"lex_unsupported": 40, "parser": 4},
+      "parity_status": "open for all 44 rows",
+      "full_projection_status": "open for all 44 rows",
+      "run_exit_code": 0,
+      "elapsed_seconds": 3.284,
+      "stdout_bytes": 33027,
+      "stdout_sha256": "578c7c0cea09a6de8de24a5f729d642cb0dd07d0d601ce4086f750a6f1301e66",
+      "run_record_sha256": "fdfb42f252123421ee8bf31a25ca1cfd86c0e7e7b9d03c14c326bc8cf9bb697b"
     },
     "pin": {
       "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
@@ -79,144 +113,172 @@
       "compiler_path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
       "compiler_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
       "compiler_bytes": 38792408,
-      "parse_status_counts": {
-        "accepted": 40
-      },
-      "inventory": "node-kind counts and at most 32 preorder sample entries per source; not full AST projection"
+      "rows": 44,
+      "parse_status_counts": {"accepted": 44},
+      "inventory": "node-kind counts and at most 32 preorder sample entries per source; not full AST projection",
+      "run_exit_code": 0,
+      "elapsed_seconds": 4.233,
+      "stdout_bytes": 66880,
+      "stdout_sha256": "dcf219fc1bebdeee059e82674542ec24854b46a91650af1eedcc7a0d7a9bf156",
+      "run_record_sha256": "7f965d8ddcaef255972136942625e8e347ecd9d442e9ff2f707a6b1d6e728771"
     },
-    "parity_status": "open for all 40 files",
-    "full_projection_status": "open for all 40 files",
+    "guard_history": {
+      "old_expected_members_and_ceiling": 40,
+      "new_expected_members_and_ceiling": 44,
+      "old_expected_local_edges": 44,
+      "new_expected_local_edges": 48,
+      "preserved_budgets": {
+        "max_source_bytes_each": 65536,
+        "max_source_bytes_total": 524288,
+        "adapter_timeout_seconds": 120,
+        "captured_output_limit_bytes": 1048576,
+        "pin_node_kind_sample_entries_per_source": 32,
+        "parser_and_ast_budgets": "unchanged"
+      },
+      "parser_or_ast_budget_relaxed": false
+    },
+    "unchanged_row_comparison": {
+      "checker_path": ".cache/oracle/verification/contextual-cursor-transition/compare_unchanged_source_closure_rows.py",
+      "checker_sha256": "7aa32deb1f100a7456ae1f911dfc632e4875c5017268481408452f88ae69da35",
+      "historical_member_count": 40,
+      "new_member_count": 44,
+      "same_path_bytes_source_sha_members": 37,
+      "candidate_rows_equal": true,
+      "candidate_mismatches": 0,
+      "pin_rows_equal": true,
+      "pin_mismatches": 0,
+      "comparison_rule": "exact JSON object equality excluding only the envelope manifest_sha256",
+      "historical_capture_lineage": "run-b97eda9a-full-20261001",
+      "report_sha256": "3bae4bb3c4fd5fa310f51c85b6c7c2d85f1ab382033b71eb666119afb3b216bb"
+    },
     "checks": [
       {
-        "command": "PYTHONPYCACHEPREFIX=/private/tmp/adamas-source-closure-final-pycache python3 spec/frontend/check_source_closure_harness.py",
+        "name": "dirty-porcelain regression red",
+        "command": "python3 spec/frontend/check_source_closure_harness.py",
+        "expected_signal": "The new first-unstaged-row regression failed before the runner fix: leading porcelain status whitespace was lost and src/adamas_v2.cr became rc/adamas_v2.cr.",
+        "result": "expected red; no adapter or parser result"
+      },
+      {
+        "name": "Python harness green",
+        "command": "env PYTHONPYCACHEPREFIX=/private/tmp/adamas-source-closure-pycache python3 spec/frontend/check_source_closure_harness.py",
         "exit_code": 0,
-        "signal": "23 tests passed"
+        "signal": "24 tests passed; root independently reran the harness",
+        "runner_sha256": "da014389b79546c1fff2118cc4b59c67a1cb106bccfd92a1fdd7cc9930d87e4f",
+        "harness_sha256": "37d06781cf8f13efe4d6d85e1e8e7a9a514d930a5e2757907def1ee45adbb934"
       },
       {
-        "command": "PYTHONPYCACHEPREFIX=/private/tmp/adamas-source-closure-final-pycache python3 -m py_compile spec/frontend/check_source_closure_harness.py tools/candidate/compare_source_closure.py",
-        "exit_code": 0
-      },
-      {
-        "command": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal tool format --check tools/candidate/source_closure_candidate.cr tools/oracle/source_closure_pin.cr",
-        "exit_code": 0
-      },
-      {
-        "commands": [
-          "python3 scripts/prepare_oracle.py --verify",
-          "python3 tools/candidate/compare_source_closure.py --manifest-only --output .cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/source-closure-manifest.json",
-          "python3 tools/candidate/compare_source_closure.py --run --manifest .cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/source-closure-manifest.json --output .cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001"
-        ],
+        "name": "pinned oracle verification",
+        "command": "python3 scripts/prepare_oracle.py --verify",
         "exit_code": 0,
-        "signal": "runner_status completed; both adapters exited 0"
+        "elapsed_seconds": 0.674,
+        "stdout_bytes": 1102,
+        "stdout_sha256": "ba97cff6c018a1501f87aa444d241dd50dd84efd832983033dcec2d14ac00fb6",
+        "run_record_sha256": "f0f081a60831f3219a2c6099bd0b18d959ab385eca53062effaa4b7428399ffd"
+      },
+      {
+        "name": "manifest-only capture",
+        "command": "python3 tools/candidate/compare_source_closure.py --manifest-only --output .cache/oracle/verification/bootstrap-source-inventory/run-cursor-dirty-20261001-lease-02/source-closure-manifest.json",
+        "exit_code": 0,
+        "manifest_file_sha256": "4204695785ce24fc873231d97c809fa34a119052cfc8de908d94419bf81fcc2a",
+        "manifest_sha256": "9b71f30933871252723f9df119999ec8975e1ba68709849cf8249b68c4a7e0e7",
+        "closure_sha256": "f9c47181f644f240d083e0842bebd6ee702487587e5330ddd6f7f7ab039f2e8f"
+      },
+      {
+        "name": "bounded full closure run",
+        "command": "python3 tools/candidate/compare_source_closure.py --run --manifest .cache/oracle/verification/bootstrap-source-inventory/run-cursor-dirty-20261001-lease-02/source-closure-manifest.json --output .cache/oracle/verification/bootstrap-source-inventory/run-cursor-dirty-20261001-lease-02",
+        "exit_code": 0,
+        "runner_status": "completed",
+        "candidate_exit_code": 0,
+        "pin_exit_code": 0,
+        "result_sha256": "a7523ed2d3f6d6010174ee88da26321d62d37ba59b3d7a7bb316aabad6200207",
+        "run_validation_sha256": "57fb1ef5c919b9fedbdd9f872b8301087dc0e21eaa28554d1bf511d1ac8262f4"
       }
     ],
-    "captures": [
-      {
-        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/source-closure-manifest.json",
-        "sha256": "682c83124c62b7344e92d8572804dde9e80849416747576baf61fc07fe83a906",
-        "canonical_manifest_sha256": "e5b618ca968246306c5613ae591b3cfd5cb3f330bf0823038503dbd90807546c"
-      },
-      {
-        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/source-closure-result.json",
-        "sha256": "955be8109c40a322d93b5683db9d997cedf6352aa4436b3d41d45044d2abc0bb"
-      },
-      {
-        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/candidate.run.json",
-        "sha256": "e56202a5561a9f045d6039f82aa250ea2d29d886d6fcbb9d79835cca6fbbb8e3"
-      },
-      {
+    "historical_baseline": {
+      "head": "b97eda9a756dd055da122e2b9f716881cc7c750a",
+      "members": 40,
+      "source_bytes": 430552,
+      "local_edges": 44,
+      "external_edges": 7,
+      "external_names": 5,
+      "manifest_path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/source-closure-manifest.json",
+      "manifest_file_sha256": "682c83124c62b7344e92d8572804dde9e80849416747576baf61fc07fe83a906",
+      "manifest_sha256": "e5b618ca968246306c5613ae591b3cfd5cb3f330bf0823038503dbd90807546c",
+      "closure_sha256": "ec40162ae6f7ff444cd7dc99e6acf5605a17dc0e2e8282748b4af67d836a0c2c",
+      "candidate_capture": {
         "path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/candidate.stdout.json",
+        "bytes": 30050,
+        "rows": 40,
         "sha256": "238293fcde4c95ba81cbe82416da35179a78a5cf0b98117e22c5579b8b02cb88"
       },
-      {
-        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/pin.run.json",
-        "sha256": "76f066c71104feb75ddd4ce13fcfc5a3e2a2c3f3cb42071098ea52b30bcd6f58"
-      },
-      {
+      "pin_capture": {
         "path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/pin.stdout.json",
+        "bytes": 61073,
+        "rows": 40,
         "sha256": "be1289065cb90704d24ecfcf09322a500c8966e5b28311dca780e6fea9408a6d"
+      }
+    },
+    "capture_directory": ".cache/oracle/verification/bootstrap-source-inventory/run-cursor-dirty-20261001-lease-02",
+    "captures": [
+      {"path": "source-closure-manifest.json", "bytes": 15828, "sha256": "4204695785ce24fc873231d97c809fa34a119052cfc8de908d94419bf81fcc2a"},
+      {"path": "source-closure-result.json", "bytes": 20452, "sha256": "a7523ed2d3f6d6010174ee88da26321d62d37ba59b3d7a7bb316aabad6200207"},
+      {"path": "manifest-validation.json", "bytes": 1340, "sha256": "c42627356e54954d1605f75bac27b05c08c6ee75d62a03db870acc88d1d07a34"},
+      {"path": "run-validation.json", "bytes": 3080, "sha256": "57fb1ef5c919b9fedbdd9f872b8301087dc0e21eaa28554d1bf511d1ac8262f4"},
+      {"path": "snapshot-before.json", "bytes": 10570, "sha256": "aadff9a80e53bf1279e52b10bcde33401283fd32c97aa8c1c613b08ca81bc75b"},
+      {"path": "snapshot-after.json", "bytes": 9904, "sha256": "8652e08ee55793ba71c7caa00898503f3b8a66c8e2eddbe80f3829e0332759fe"},
+      {"path": "oracle-verify.run.json", "bytes": 463, "sha256": "f0f081a60831f3219a2c6099bd0b18d959ab385eca53062effaa4b7428399ffd"},
+      {"path": "oracle-verify.stdout.log", "bytes": 1102, "sha256": "ba97cff6c018a1501f87aa444d241dd50dd84efd832983033dcec2d14ac00fb6"},
+      {"path": "oracle-verify.stderr.log", "bytes": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+      {"path": "candidate.run.json", "bytes": 672, "sha256": "fdfb42f252123421ee8bf31a25ca1cfd86c0e7e7b9d03c14c326bc8cf9bb697b"},
+      {"path": "candidate.stdout.json", "bytes": 33027, "sha256": "578c7c0cea09a6de8de24a5f729d642cb0dd07d0d601ce4086f750a6f1301e66"},
+      {"path": "candidate.stderr.log", "bytes": 184, "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"},
+      {"path": "pin.run.json", "bytes": 651, "sha256": "7f965d8ddcaef255972136942625e8e347ecd9d442e9ff2f707a6b1d6e728771"},
+      {"path": "pin.stdout.json", "bytes": 66880, "sha256": "dcf219fc1bebdeee059e82674542ec24854b46a91650af1eedcc7a0d7a9bf156"},
+      {"path": "pin.stderr.log", "bytes": 184, "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"},
+      {"path": "unchanged-row-comparison.json", "bytes": 5574, "sha256": "3bae4bb3c4fd5fa310f51c85b6c7c2d85f1ab382033b71eb666119afb3b216bb"}
+    ],
+    "tool_inputs": [
+      {"path": "tools/candidate/compare_source_closure.py", "bytes": 46660, "sha256": "da014389b79546c1fff2118cc4b59c67a1cb106bccfd92a1fdd7cc9930d87e4f"},
+      {"path": "spec/frontend/check_source_closure_harness.py", "bytes": 21893, "sha256": "37d06781cf8f13efe4d6d85e1e8e7a9a514d930a5e2757907def1ee45adbb934"},
+      {"path": "tools/candidate/source_closure_candidate.cr", "bytes": 6869, "sha256": "c6e23ca2f9b17718d4abc2c4b2523f21cf14392f6d6fa4627bed77796cb0eab7"},
+      {"path": "tools/oracle/source_closure_pin.cr", "bytes": 5768, "sha256": "5c9b9c90cb20b0e049c3ee0cbbfff29d7169527158fa2e4691370361c433733d"},
+      {"path": "tools/candidate/compare_native_slice.py", "bytes": 52438, "sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"},
+      {"path": "scripts/prepare_oracle.py", "bytes": 34830, "sha256": "47d440ad6cffb444d3c7b4a374f8fd0b556b1df14759101b79fe91aeab896810"},
+      {"path": "tools/oracle/oracle-manifest.json", "bytes": 1600, "sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701"},
+      {"path": ".cache/oracle/verification/contextual-cursor-transition/compare_unchanged_source_closure_rows.py", "bytes": 11944, "sha256": "7aa32deb1f100a7456ae1f911dfc632e4875c5017268481408452f88ae69da35"}
+    ],
+    "pre_adapter_non_results": [
+      {
+        "event": "metadata regression red",
+        "classification": "expected harness failure before runner correction; no adapter or parser result",
+        "signal": "The new unstaged porcelain row lost its first status-column whitespace and produced rc/adamas_v2.cr instead of src/adamas_v2.cr."
       },
       {
-        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-b97eda9a-full-20261001/oracle-verify.run.json",
-        "sha256": "13202a9bb06c70c0733473de037f6c9819404eecbecd9d8da1bb61c889943046"
+        "event": "lease-01 manifest",
+        "classification": "invalid source metadata; rejected before candidate or pin adapter execution",
+        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-cursor-dirty-20261001-lease-01/source-closure-manifest.json",
+        "file_sha256": "e5a31d54772de9c99369691711fcb74a5dc766b7bd549eb1acb99c38fcb10628"
+      },
+      {
+        "event": "lease-02 first preflight assertion",
+        "classification": "helper comparison-shape failure, not compiler or parser result",
+        "detail": "The assertion compared manifest member dictionaries including order with snapshot dictionaries that contain path, bytes, and sha256 only; the corrected comparison used those three source identity fields."
       }
     ],
-    "failed_attempts": [
-      {
-        "classification": "candidate adapter compile failure; no parser result",
-        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-d10-and-frozen-20261001/candidate.run.json",
-        "record_sha256": "b666865926a7737c75249335544491c6ca2f20d5531c63742a7c3640181c11fb",
-        "exit_code": 1,
-        "elapsed_seconds": 1.59,
-        "stderr_sha256": "d1c25062cb97dff0c7b63bdb6a42ba3f3967743c41e73bc09e887466e1ebe682",
-        "cause": "Pinned Crystal File has no read_bytes method."
-      },
-      {
-        "classification": "candidate adapter compile failure; no parser result",
-        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-d10-and-frozen-20261001-02/candidate.run.json",
-        "record_sha256": "5eb9b9e49318c4a012b247d12d05dced7142db859ffe9bffd8d628bf858db429",
-        "exit_code": 1,
-        "elapsed_seconds": 1.911,
-        "stderr_sha256": "b7ccb476060b6a68915720158e157b35e24f16a94d48a74f9fd4e6628b9f3ef3",
-        "cause": "A JSON value was passed to a helper that accepts scalar values."
-      },
-      {
-        "classification": "inline compile-only driver failure before child invocation",
-        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-d10-and-frozen-20261001-03/compile-only/driver-failure-01.json",
-        "sha256": "ad4b6b903ae9fab593027bad7e82b033b9bea2e6aaff7a9bdb5ad4e51230ecb8",
-        "cause": "The inline driver looked up run_bounded in compare_source_closure instead of compare_native_slice."
-      }
-    ],
-    "compile_only_successes": [
-      {
-        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-d10-and-frozen-20261001-03/compile-only/attempt-02/candidate/run.json",
-        "sha256": "eb16e041787edd4f64beffbbf8c8af490bf73bca69bcd345b2a3373b09e607f4",
-        "exit_code": 0,
-        "elapsed_seconds": 1.91,
-        "source_state": "Pre-b97 HEAD plus the frozen source bytes; closure SHA matches the b97 baseline."
-      },
-      {
-        "path": ".cache/oracle/verification/bootstrap-source-inventory/run-d10-and-frozen-20261001-03/compile-only/attempt-02/pin/run.json",
-        "sha256": "7d6088afd338a93842cb0528a351bbce51ff0fbbcfa16c5552e1a63b12159a4d",
-        "exit_code": 0,
-        "elapsed_seconds": 2.357,
-        "source_state": "Pre-b97 HEAD plus the frozen source bytes; closure SHA matches the b97 baseline."
-      }
-    ],
-    "current_tool_hashes": [
-      {
-        "path": "tools/candidate/compare_source_closure.py",
-        "bytes": 46660,
-        "sha256": "06a620debaef9e7ae87682041e3c94f644cda0064e319b9c10760a42e8b50e65"
-      },
-      {
-        "path": "tools/candidate/source_closure_candidate.cr",
-        "bytes": 6869,
-        "sha256": "c6e23ca2f9b17718d4abc2c4b2523f21cf14392f6d6fa4627bed77796cb0eab7"
-      },
-      {
-        "path": "tools/oracle/source_closure_pin.cr",
-        "bytes": 5768,
-        "sha256": "5c9b9c90cb20b0e049c3ee0cbbfff29d7169527158fa2e4691370361c433733d"
-      },
-      {
-        "path": "spec/frontend/check_source_closure_harness.py",
-        "bytes": 21132,
-        "sha256": "7b05399a806bcd1042b57eb24a59ab2f8a22af713d85f103be04968b4dd66fc7"
-      }
-    ],
-    "input_tool_hashes_before_after_unchanged": true,
-    "candidate_stderr_bytes": 184,
-    "pin_stderr_bytes": 184,
-    "shared_stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+    "post_commit_publication": {
+      "status": "pending",
+      "required_action": "After the atomic source commit, capture a new ignored manifest-only run and confirm the same membership, byte count, edge counts, source hashes, and closure hash with the new clean HEAD and dirty_source_paths empty.",
+      "not_claimed": "No clean post-commit manifest or publication capture is included here."
+    }
   },
   "residual_risk": [
-    "All exact candidate-to-pin AST projection remains open despite all pin parses being accepted.",
-    "Thirty-nine of the forty candidate source files remain Unsupported, including eager-lexer and parser boundaries.",
-    "The literal local require denominator excludes dependencies, standard library sources, dynamic requires, and broader source roots.",
-    "Both successful adapter runs emitted a 184-byte configured LLD search-path warning; the run is bounded but not hermetic."
+    "All 44 candidate-to-pin parity and full projection fields remain open.",
+    "43 of 44 candidate rows remain Unsupported: 40 eager-lexer phase rows and 3 parser phase rows.",
+    "The local require denominator excludes dependencies, standard-library sources, dynamic requires, and broader source roots.",
+    "Both successful adapters emitted a 184-byte configured LLD search-path warning with SHA-256 7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743; the run was bounded but not hermetic.",
+    "The captured manifest binds a dirty pre-commit snapshot; clean committed source publication remains pending."
   ],
-  "refresh_on": "Refresh if any reachable source bytes or require edges, candidate or pin adapter, harness/runner, pinned compiler/toolchain, or claim scope changes.",
+  "refresh_on": "Refresh if reachable source bytes or require edges, candidate or pin adapter, runner or harness, pinned compiler/toolchain, resource caps, or claim scope changes; perform a separate manifest-only capture after source commit.",
   "links": {
     "baseline": "docs/SOURCE_CLOSURE_BASELINE.md",
     "landmarks": "LANDMARKS.md",

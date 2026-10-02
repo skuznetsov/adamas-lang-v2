@@ -70,9 +70,15 @@ def pin_row(*, status: str = "accepted") -> dict:
 
 
 class GitMetadataPatch:
+    def __init__(self, status_output: str = ""):
+        self.status_output = status_output
+
     def __enter__(self):
         def fake_run(command, **kwargs):
-            stdout = "d10c8c970579760f299121959428215f3e0192e9\n" if command[1] == "rev-parse" else ""
+            stdout = (
+                "d10c8c970579760f299121959428215f3e0192e9\n"
+                if command[1] == "rev-parse" else self.status_output
+            )
             return subprocess.CompletedProcess(command, 0, stdout, "")
 
         self.patch = patch.object(harness.subprocess, "run", side_effect=fake_run)
@@ -231,9 +237,9 @@ class CanonicalClosureTests(unittest.TestCase):
     def test_denominator_and_byte_caps_abort_instead_of_filtering(self):
         with tempfile.TemporaryDirectory(prefix="adamas-closure-member-cap-") as temp:
             root = Path(temp)
-            requires = "".join(f'require "./f{index}"\n' for index in range(40))
+            requires = "".join(f'require "./f{index}"\n' for index in range(44))
             files = {"src/adamas_v2.cr": requires.encode()}
-            files.update({f"src/f{index}.cr": b"# leaf\n" for index in range(40)})
+            files.update({f"src/f{index}.cr": b"# leaf\n" for index in range(44)})
             self.make_root(root, files)
             with GitMetadataPatch(), self.assertRaisesRegex(harness.ClosureError, "denominator"):
                 harness.enumerate_closure(root, enforce_inventory=False)
@@ -251,8 +257,19 @@ class CanonicalClosureTests(unittest.TestCase):
         manifest = harness.enumerate_closure(ROOT)
         harness.validate_manifest_document(manifest)
         counts = manifest["closure"]["counts"]
-        self.assertEqual((counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]), (40, 44, 7, 5))
+        self.assertEqual((counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]), (44, 48, 7, 5))
         self.assertLessEqual(counts["source_bytes"], harness.MAX_CLOSURE_BYTES)
+
+    def test_git_metadata_preserves_first_unstaged_path_and_later_dirty_paths(self):
+        status = " M src/adamas_v2.cr\n?? src/lex_scan_candidate.cr\n"
+        members = [{"path": "src/adamas_v2.cr"}, {"path": "src/lex_scan_candidate.cr"}]
+        with tempfile.TemporaryDirectory(prefix="adamas-closure-git-metadata-") as temp:
+            with GitMetadataPatch(status_output=status):
+                metadata = harness._git_metadata(Path(temp), members)
+        self.assertEqual(
+            metadata["dirty_source_paths"],
+            ["src/adamas_v2.cr", "src/lex_scan_candidate.cr"],
+        )
 
 
 class AdapterDocumentTests(unittest.TestCase):

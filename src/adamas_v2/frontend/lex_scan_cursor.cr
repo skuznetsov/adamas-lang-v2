@@ -1,0 +1,82 @@
+module AdamasV2
+  # Private cursor used by both the public eager Lexer facade and future
+  # parser-directed scanning. Lookahead is immutable until consume commits it.
+  private class LexScanCursor
+    @revision : SourceRevision
+    @engine : LexScanEngine
+    @owner_token : LexScanOwner
+    @checkpoint : LexScanCheckpoint
+    @cached_step : LexScanStep?
+    @cached_decision : LexScanDecision?
+    @cached_base : LexScanCheckpoint?
+
+    def initialize(@revision : SourceRevision)
+      raise ArgumentError.new("invalid UTF-8 revisions cannot enter the source-span scanner") unless @revision.valid_utf8?
+      @engine = LexScanEngine.new(@revision)
+      @owner_token = LexScanOwner.new
+      @checkpoint = LexScanCheckpoint.new(
+        @owner_token,
+        @revision.id,
+        0,
+        LexStatus::Complete,
+        nil
+      )
+      @cached_step = nil
+      @cached_decision = nil
+      @cached_base = nil
+    end
+
+    def checkpoint : LexScanCheckpoint
+      @checkpoint
+    end
+
+    def peek(decision : LexScanDecision) : LexScanCandidate?
+      return nil if @checkpoint.position >= @revision.byte_size
+      return @cached_step.not_nil!.candidate if cached_for?(decision)
+
+      step = @engine.scan_step(@checkpoint, decision)
+      @cached_step = step
+      @cached_decision = decision
+      @cached_base = @checkpoint
+      step.candidate
+    end
+
+    def consume(decision : LexScanDecision) : LexScanCandidate?
+      candidate = peek(decision)
+      return nil unless candidate
+
+      step = @cached_step || raise ArgumentError.new("scan cursor lost its keyed lookahead")
+      unless @cached_decision == decision && @cached_base.try(&.same?(@checkpoint))
+        raise ArgumentError.new("scan cursor lookahead key changed before commit")
+      end
+
+      @checkpoint = step.checkpoint
+      clear_cache
+      candidate
+    end
+
+    def restore(checkpoint : LexScanCheckpoint) : Nil
+      # Validate both capabilities before mutating cursor state.
+      checkpoint.validate_for!(@owner_token, @revision)
+      @checkpoint = checkpoint
+      clear_cache
+    end
+
+    def publish : LexedRevision
+      LexedRevision.from_scan_checkpoint(@revision, @checkpoint)
+    end
+
+    private def cached_for?(decision : LexScanDecision) : Bool
+      step = @cached_step
+      cached_decision = @cached_decision
+      base = @cached_base
+      !step.nil? && cached_decision == decision && !base.nil? && base.not_nil!.same?(@checkpoint)
+    end
+
+    private def clear_cache : Nil
+      @cached_step = nil
+      @cached_decision = nil
+      @cached_base = nil
+    end
+  end
+end

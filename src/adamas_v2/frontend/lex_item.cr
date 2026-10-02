@@ -1,84 +1,9 @@
 module AdamasV2
-  enum LexStatus
-    Complete
-    InvalidEncoding
-    LexicalError
-    UnsupportedContext
-    UnsupportedSyntax
-  end
-
-  enum LexTokenKind
-    Identifier
-    Keyword
-    Constant
-    Underscore
-    IntegerLiteral
-    InstanceVariable
-    ClassVariable
-    Assign
-    PlusAssign
-    MinusAssign
-    StarAssign
-    Plus
-    Minus
-    Star
-    Less
-    LessEqual
-    Greater
-    GreaterEqual
-    EqualEqual
-    NotEqual
-    LeftParen
-    RightParen
-    Semicolon
-    Colon
-    DoubleColon
-    Dot
-    Or
-    BitwiseAnd
-    Comma
-    StringLiteral
-    And
-  end
-
-  enum TriviaKind
-    HorizontalSpace
-    Newline
-    Comment
-  end
-
-  enum LexUnsupportedKind
-    Context
-    Syntax
-  end
-
-  enum LexDiagnosticCode
-    BareCarriageReturn
-    InvalidEncoding
-    LeadingZeroInteger
-    MalformedDecimalUInt64
-    DecimalUInt64OutOfRange
-    MalformedClassVariable
-    UnterminatedString
-    MalformedInteger
-    InvalidIntegerSuffix
-    IntegerOutOfRange
-  end
-
   # A public handle binds an item slot to the specific lexer arena that owns it.
   class LexItemId
     getter node_ref : NodeRef
 
     def initialize(@node_ref : NodeRef)
-    end
-  end
-
-  class LexDiagnostic
-    getter code : LexDiagnosticCode
-    getter message : String
-    getter offending_range : RawByteRange
-
-    def initialize(@code : LexDiagnosticCode, @message : String, @offending_range : RawByteRange)
     end
   end
 
@@ -152,6 +77,63 @@ module AdamasV2
       @items = items.dup
       @raw_ledger = raw_ledger.dup
       validate_result!(revision)
+    end
+
+    # Materialize dense public identities only from a complete, contiguous
+    # private scan history. The checkpoint guard runs before arena creation.
+    def self.from_scan_checkpoint(revision : SourceRevision, checkpoint : LexScanCheckpoint) : LexedRevision
+      raise ArgumentError.new("invalid UTF-8 revision cannot be published from a source-span scan") unless revision.valid_utf8?
+      unless checkpoint.position == revision.byte_size
+        raise ArgumentError.new("cannot publish an incomplete scan checkpoint")
+      end
+
+      candidates = [] of LexScanCandidate
+      node = checkpoint.history
+      while current = node
+        candidates << current.candidate
+        node = current.previous
+      end
+      candidates.reverse!
+
+      expected_start = 0_i64
+      candidates.each do |candidate|
+        start_byte = candidate.start_byte.to_i64
+        finish_byte = candidate.finish_byte.to_i64
+        unless start_byte == expected_start && finish_byte >= start_byte && finish_byte <= revision.byte_size
+          raise ArgumentError.new("private scan history is not contiguous source coverage")
+        end
+        expected_start = finish_byte
+      end
+      unless expected_start == revision.byte_size
+        raise ArgumentError.new("private scan history does not cover the complete source revision")
+      end
+
+      arena = ArenaId.create(revision, "lexer")
+      items = [] of LexItem
+      ledger = [] of RawByteRange
+      candidates.each_with_index do |candidate, index|
+        start_byte = candidate.start_byte.to_i64
+        finish_byte = candidate.finish_byte.to_i64
+        span = SourceSpan.new(revision, start_byte, finish_byte)
+        id = LexItemId.new(NodeRef.new(arena, index.to_i64))
+        item = case candidate.event_kind
+               when .token?
+                 LexToken.new(id, span, candidate.token_kind.not_nil!, candidate.token_value.not_nil!)
+               when .trivia?
+                 LexTrivia.new(id, span, candidate.trivia_kind.not_nil!)
+               when .unsupported?
+                 LexUnsupported.new(id, span, candidate.unsupported_kind.not_nil!)
+               when .error?
+                 LexError.new(id, span, candidate.diagnostic.not_nil!)
+               else
+                 raise ArgumentError.new("unknown private scan candidate kind")
+               end
+        items << item
+        ledger << RawByteRange.new(revision, start_byte, finish_byte)
+      end
+
+      eof = SourceSpan.new(revision, revision.byte_size, revision.byte_size)
+      new(revision, checkpoint.status, arena, items, ledger, eof)
     end
 
     def items : Array(LexItem)
