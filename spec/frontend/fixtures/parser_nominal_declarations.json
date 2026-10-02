@@ -80,7 +80,7 @@
     {
       "name": "qualified_function_type",
       "source": "def f(x : Foo::Bar) : Int32\n  1\nend\n",
-      "expectation": "unsupported"
+      "expectation": "oracle"
     },
     {
       "name": "generic_function_type",

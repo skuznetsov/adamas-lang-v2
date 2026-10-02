@@ -26,6 +26,7 @@ NOMINAL_EXPECTATIONS = {
         "nested_declaration_matrix",
         "generic_class_header",
         "generic_module_header",
+        "qualified_function_type",
         "abstract_class",
         "private_protected_wrappers",
         "reopened_module_contributions",
@@ -50,7 +51,6 @@ NOMINAL_EXPECTATIONS = {
         "public_enum",
         "space_before_path_separator",
         "generic_superclass_application",
-        "qualified_function_type",
         "generic_function_type",
         "union_function_type",
         "qualified_expression",
@@ -989,7 +989,7 @@ def main() -> int:
             for expectation in NOMINAL_EXPECTATIONS
         }
         if actual_by_expectation != NOMINAL_EXPECTATIONS:
-            raise RuntimeError("nominal parser fixture IDs and labeled partition must match the admitted 43-row corpus: 23 oracle, 12 unsupported, 8 rejected")
+            raise RuntimeError("nominal parser fixture IDs and labeled partition must match the admitted 43-row corpus: 24 oracle, 11 unsupported, 8 rejected")
     expected_status = {
         "oracle": "Complete",
         "rejected": "Rejected",
