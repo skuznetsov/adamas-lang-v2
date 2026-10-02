@@ -1,0 +1,73 @@
+# Implemented features
+
+This inventory summarizes the bounded capabilities present in Adamas v2. Each
+evidence link establishes only its recorded inputs and profile; it does not
+imply general Crystal compatibility. “Syntax only” means the frontend can
+represent the listed form, not resolve or execute it.
+
+## Infrastructure
+
+| Capability | Implemented level | Evidence |
+| --- | --- | --- |
+| Source ownership | Captures caller bytes in a source revision; UTF-8 `SourceSpan`s are half-open and revision-owned. `ArenaId`/`NodeRef` check reference ownership and bounds; they are not a custom region allocator or incremental-LSP facility. | [Source foundation](.landmark/evidence/source-foundation.json), [tree validator](.landmark/evidence/syntax-tree-validator.json) |
+| Lexer and cursor | Lossless byte coverage for the admitted token/trivia subset. The eager `Lexer` facade and private cursor share one scanner; the cursor can reclassify an uncommitted colon as `TypeColon` or `NotTypeColon`, and public IDs are assigned only on complete publication. | [Lexer slice](.landmark/evidence/lexer-slice.json), [cursor precursor](.landmark/evidence/contextual-cursor-precursor.json) |
+| Parser and tree ownership | Bounded `Parser` facade, per-parse session/cursor, immutable tree validation, and all-or-nothing tree publication. The default parser still eagerly lexes the whole valid-UTF-8 input. | [Parser slice](.landmark/evidence/parser-slice.json), [parser extraction](.landmark/evidence/parser-modularity.json), [tree validator](.landmark/evidence/syntax-tree-validator.json) |
+| Differential infrastructure | Pinned Crystal 1.21.1 oracle and bounded native-toolchain manifests support scoped comparisons and native checks. These tools do not establish full-source AST parity or bootstrap. | [Oracle slice](.landmark/evidence/oracle-slice.json), [oracle manifest](tools/oracle/oracle-manifest.json), [native toolchain manifest](tools/native/toolchain-manifest.json) |
+
+## Frontend syntax
+
+| Capability | Implemented level and boundary | Evidence |
+| --- | --- | --- |
+| Expressions and statements | Selected integer/call/local-assignment forms, `+`/`*` precedence, parentheses, separators, and trivia. This is a bounded grammar, not a general Crystal parser. | [Parser slice](.landmark/evidence/parser-slice.json) |
+| Source-unit forms | Plain one-line strings and source-ordered top-level `require` nodes. `require` is not resolved, loaded, or executed. | [Source-unit syntax](.landmark/evidence/source-unit.json) |
+| Nominal declarations | Enumerated module/class/struct/enum forms, structured paths, plain generic-parameter syntax, and private/protected wrappers. Generic specialization, type resolution, and general declaration semantics are not implemented. | [Nominal syntax](.landmark/evidence/nominal-declarations.json) |
+| Nominal methods | Bounded operator-named methods, receiver-qualified methods, receiver-free no-parentheses typed signatures, and selected parameter restrictions. These are syntax admissions, not method dispatch, overload resolution, or execution. | [Operator methods](.landmark/evidence/operator-method-syntax.json), [receiver methods](.landmark/evidence/receiver-method-syntax.json), [typed signature](.landmark/evidence/method-signature-no-parentheses.json) |
+| Class variables | `@@name` expressions, direct nominal initializers, and bounded `+=`, `-=`, `*=` placements. These forms have no update semantics or native lowering. | [Class-variable syntax](.landmark/evidence/class-variable-syntax.json), [compound assignments](.landmark/evidence/class-variable-op-assignment.json) |
+| Logical `&&` | Recognized in the recorded nominal/method syntax profile; consumers outside admitted slices remain fail-closed. | [Logical-And syntax](.landmark/evidence/logical-and-syntax.json) |
+| Decimal `_u64` literal | Bounded decimal `UInt64` literal syntax with range and source spelling preserved. It is not part of the native scalar subset. | [Decimal `_u64` syntax](.landmark/evidence/decimal-uint64-syntax.json) |
+| Whole-unit `SourceSpan` example | One bounded source unit parses and matches its 125-node normalized Crystal 1.21.1 projection. This is a syntax fixture, not full-source support. | [SourceSpan syntax](.landmark/evidence/source-span-syntax.json) |
+
+## Narrow semantic capability
+
+The nominal index builds an ordered declaration inventory from one complete,
+in-process parse tree and answers exact direct-namespace queries. It publishes
+an immutable snapshot and returns conservative `Unknown` when the required
+closure is unresolved. It is not general name, type, inheritance, method, or
+generic resolution, and it does not load required files.
+
+[Nominal-index evidence](.landmark/evidence/nominal-index.json)
+
+## Executable native subset
+
+The native backend executes a bounded scalar program on the manifested
+`aarch64-apple-darwin25.6.0` toolchain profile (macOS 26, SDK 26.5). Its
+function ABI is private to that target; this is not a stable or public C ABI
+and does not claim cross-platform support.
+
+The admitted runtime slices include bounded signed `Int32` arithmetic and
+checked overflow; `Bool` and `Int32` comparisons; selected `if`/`else` and
+`while` behavior; mutation of prebound locals; and top-level explicitly typed
+`Int32`/`Bool` functions with direct parenthesized calls. Comparison chains are
+limited to the recorded primitive `Int32`/`Bool` profile. This does not provide
+general type inference, method dispatch, exception unwinding, or general LLVM
+correctness.
+
+[Native slice](.landmark/evidence/native-slice.json), [scalar control](.landmark/evidence/scalar-control.json), [signed arithmetic](.landmark/evidence/signed-arithmetic.json), [comparison chains](.landmark/evidence/comparison-normalization.json), [typed functions](.landmark/evidence/scalar-functions.json), [toolchain manifest](tools/native/toolchain-manifest.json)
+
+## Planned or open
+
+- Demand-driven parsing is still proposed; the verified cursor precursor does
+  not migrate the default parser. Symbol/colon and slash-versus-division/regex
+  admission also remain open. See the [parser SDD](docs/PARSER_SDD.md).
+- General semantic resolution, generic specialization, and method/overload
+  resolution remain open; plain generic-parameter syntax does not imply them.
+- HIR/MIR, hybrid memory and its general ABI, and taint/escape analysis are
+  planned in the [frontier SDD](docs/FRONTIER_SDD.md), [memory SDD](docs/MEMORY_SDD.md),
+  and [layout/ABI SDD](docs/LAYOUT_ABI_SDD.md).
+- LSP, complete Crystal grammar and standard-library coverage, and the
+  `S0 → S1 → S2 → S3` bootstrap remain open. The project goal and bootstrap
+  boundary are recorded in the [frontier SDD](docs/FRONTIER_SDD.md) and
+  [bootstrap SDD](docs/BOOTSTRAP_SDD.md).
+
+Update this inventory when a capability is admitted by a later implementation
+commit, keeping its level and evidence scope explicit.
