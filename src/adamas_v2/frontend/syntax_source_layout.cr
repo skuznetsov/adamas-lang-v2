@@ -45,6 +45,14 @@ module AdamasV2
       cursor
     end
 
+    def valid_receiver_instance_variable_layout?(receiver_span : SourceSpan, name_span : SourceSpan) : Bool
+      return false unless receiver_span.end_byte < name_span.start_byte
+
+      dot = skip_horizontal_only(receiver_span.end_byte, name_span.start_byte)
+      return false unless dot && dot < name_span.start_byte && @revision.byte_at(dot) == '.'.ord.to_u8
+      skip_horizontal_only(dot + 1, name_span.start_byte) == name_span.start_byte
+    end
+
     def skip_syntax_trivia(start : Int64, finish : Int64) : Int64?
       skip_bounded_trivia(start, finish, allow_semicolon: false, require_complete_comments: false)
     end

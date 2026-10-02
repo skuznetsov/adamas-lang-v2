@@ -1,0 +1,117 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "receiver-ivar-read-syntax",
+  "title": "Bounded receiver-qualified instance-variable read syntax",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The nominal method-body expression parser admits the recorded receiver-qualified instance-variable read forms, preserves their exact pinned AST shape and source spans, rejects forged read nodes, and keeps unsupported scalar lowering fail-closed.",
+    "scope": "Dirty source/spec/tool candidate snapshot based on predecessor HEAD 7631e1ce36d8ad7ea5ce32719a815022a058b07b, compared with the pinned Crystal 1.21.1 parser. The claim covers only the accepted receiver-suffix grammar, exact fixture projection, focused/full specs, recorded preservation gate, bounded source-closure classification, and the adversarial checks below.",
+    "not_claimed": [
+      "Full Crystal grammar, full candidate-to-pin AST parity, or whole-source parsing.",
+      "Field lookup, semantic resolution, runtime access, native lowering/execution, or general scalar support.",
+      "Full standard-library compatibility, LSP readiness, or any S0-to-S3 bootstrap stage."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty candidate source/spec/tool snapshot",
+    "predecessor_head": "7631e1ce36d8ad7ea5ce32719a815022a058b07b",
+    "inputs_sha256": {
+      "src/adamas_v2/frontend/expression_parser.cr": "8d7ca647a569f42a35609f4db813e4e89da4b2f2b2ebbf665ca42c0c8efd2178",
+      "src/adamas_v2/frontend/syntax_node.cr": "b25feb06f693d0e99a1880c6979ba7439dc896adee721a048c19e10982fb5cff",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr": "d493a2931c06328b9f5e1e843dfa46bae2dc36d991887a92f61d8b1c8eb93adb",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr": "e15b1365889b9ff3b89d04ba1969769097b8db402d9e2c3a67d2475ffe1bbb6a",
+      "src/adamas_v2/frontend/syntax_source_layout.cr": "ce3f7f3acbbb9c859dafb675f14989d23e867554f72feeda09cc51692a17ecd5",
+      "tools/candidate/source_span_pin_normalizer.py": "64a1c02aecf093b74a9c708873fa3bdc3da90041a08d3df20ac335524d5b30ca",
+      "spec/frontend/fixtures/parser_source_span_receiver_ivar/read_and_chain.json": "d3873969e355a539d258859e35e7eb6a5dff2e07059807d256218c7913337e7b",
+      "spec/frontend/source_span_parser_spec.cr": "170ebef7b6c60a204df2576800bb4ece61886584c2df9d64d05a383eb6cbf61a",
+      "spec/native/source_span_guard_spec.cr": "c2139d31f5f172be6b4e97479790b3d64ba39f4c03cb829fb9020bd3261418f6",
+      "spec/semantic/nominal_index_spec.cr": "f53a26e51870d75bf61454fc51c3fbf640b0bff7681bbafb6d91c726e7811487",
+      "src/adamas_v2/frontend/source_revision.cr": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f"
+    },
+    "fixture_source": {
+      "bytes": 152,
+      "sha256": "291ee63c311ddf84c7a0aae6c2e0427579c9191755a345b027b2f9a84df47a03"
+    },
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "s0_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    }
+  },
+  "contract": {
+    "admitted": "Postfix reads on expressions already parsed by the nominal method-body ExpressionParser, including repeated reads and existing method-call suffixes after a read. The ReadInstanceVar node has ordered receiver ownership and exact source-owned dot/name/span projection.",
+    "excluded": "No top-level scalar-route grammar admission, field lookup, runtime access, or native scalar lowering. Tokens outside the existing scanner/layout spelling intersection and malformed or forged tree shapes fail closed without a partial tree.",
+    "limits": "Bounded invocations use 120-second and 1-MiB ceilings. Parser budgets remain nesting 128, nodes 100000, and AST depth 256. The source-closure guard remains 45 members, 64-KiB per file, and 512-KiB total source bytes."
+  },
+  "verification": {
+    "full_pin_ast_projection": {
+      "path": ".cache/oracle/verification/receiver-ivar-read/runs/receiver-ivar-full-comparator-20261002-retry/record.json",
+      "record_sha256": "5e147f3d6500660820ac4a528d10423213f7a175b7f4a4926085d0807fd75ecb",
+      "signal": "Exit 0; 16 pin nodes projected from 21 candidate references, including four read nodes and exact nested receiver/source-location structure; zero shorthand-derived assignments.",
+      "scope_note": "The comparator record also bound spec/frontend/source_span_parser_spec.cr at SHA-256 59cc85e23507cf01cccca975fc1a264585e96dfc663fc895d94e000691e69143; this spec was not executed or imported by the comparator, and that binding predates the final guard-test additions. The comparator's executed production, fixture, and adapter inputs match the final production snapshot. The final 253-spec record binds the current parser spec at SHA-256 170ebef7b6c60a204df2576800bb4ece61886584c2df9d64d05a383eb6cbf61a. These records have distinct capture points; no claim is made that every bound input was byte-current at one instant."
+    },
+    "focused_specs": {
+      "path": ".cache/oracle/verification/receiver-ivar-read/runs/receiver-ivar-targeted-src45-20261002-final3/record.json",
+      "record_sha256": "766c971c49598b6dc9e9cac12b51aafe11cfcf017d7ffd37af90a210ad2ca536",
+      "signal": "Exit 0; 52 examples, zero failures, errors, or pending across parser, native guard, and nominal index specs."
+    },
+    "full_specs": {
+      "path": ".cache/oracle/verification/receiver-ivar-read/runs/receiver-ivar-full-spec-src45-specall-20261002/record.json",
+      "record_sha256": "f8c2785c4b64b8bf20aca0048718956dbd463360e907b43025c85bd7180ec426",
+      "signal": "Exit 0; 253 examples, zero failures, errors, or pending; the record bound all 45 production source paths and all 24 spec source paths."
+    },
+    "preserved_source_span125": {
+      "path": ".cache/oracle/verification/receiver-ivar-read/runs/receiver-ivar-source-span125-src45-20261002-retry1/record.json",
+      "record_sha256": "419306c5ab396e74a46b8bb4b9ee1b16b04aff0b55cb6e1d4d29212a896cd78a",
+      "signal": "Exit 0; unchanged baseline remains 125 pin nodes, 147 candidate references, and 2 shorthand-derived assignments."
+    },
+    "source_closure": {
+      "path": ".cache/oracle/verification/bootstrap-source-inventory/receiver-ivar-phase2-20261002/run/source-closure-result.json",
+      "result_sha256": "f00ed2209d25affa9d0575f5e3813f724b49732d12125e6dc43ee276852f4cdd",
+      "manifest_path": ".cache/oracle/verification/bootstrap-source-inventory/receiver-ivar-phase2-20261002/run/source-closure-manifest.json",
+      "manifest_file_sha256": "118c82dafe199e5fa19c45c998c4dd55232eb7e2c0315852467843a38d2a21b0",
+      "manifest_canonical_sha256": "b970e4579c453a4a4c4feb097e72a9e86743bb9b45917440157eb59043df9b3c",
+      "closure_sha256": "1199e5411fb3a21b6e9c360cf78f17224a3ce81e53f3c5d137d1abaf73806cb1",
+      "members": 45,
+      "source_bytes": 455554,
+      "local_edges": 49,
+      "external_edges": 7,
+      "pin_accepted": 45,
+      "candidate_status_counts": {
+        "Complete": 1,
+        "Rejected": 1,
+        "Unsupported": 43
+      },
+      "source_revision": {
+        "source_sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+        "candidate_status": "Unsupported",
+        "candidate_node_count": 0,
+        "pin_parse_status": "accepted",
+        "pin_node_count": 214,
+        "full_projection_status": "open"
+      }
+    },
+    "historical_behavioral_red": {
+      "fixture_sha256": "cd7ee2c38aba3374acca8f8cc8e2e0745e95ec34f48940d83f0f95611f9963e2",
+      "record_path": ".cache/oracle/verification/receiver-ivar-read/runs/receiver-ivar-red-bound-src45-20261002/record.json",
+      "record_sha256": "1ff90c508429130ffd8d5079a94f6b47601e46f3e5bd8ec66325d95af50904b1",
+      "signal": "Historical Phase 1 expected failure: the focused Complete-with-tree assertion stopped at method-name-after-dot. This JSON fixture hash is distinct from the current full-AST fixture hash above."
+    },
+    "adversarial_review": {
+      "report_path": ".cache/oracle/verification/receiver-ivar-adversary/REPORT.md",
+      "report_sha256": "760d943237460b315d118b85c81f090506a34ba3a21fd567b750f4c54c929fb7",
+      "verdict": "ROBUST within the tested syntax, validator, zero-width sensitivity, and pin-required comparator contract scope.",
+      "seeded_zero_width_record_sha256": "66392e159b50565fff4555d6d3b37ff2e93faf16c16caacb180f96b171f53b0c",
+      "corrected_zero_width_record_sha256": "99118fc45ee9aba9137b08574a206383e8093295ccd55c32487f93f921282727",
+      "strict_pin_contract_record_sha256": "161914a5e473ad2cc9541225f18dc9a3c0ab34c39cc16073b0f501dc1a64410f",
+      "independence_limit": "The adversary review shares the implementation lineage and is correlated. Root independently authenticated source/record bindings and final gates; that does not make the adversary run independent."
+    },
+    "direct_checks": {
+      "pinned_crystal_formatter": "Exit 0 with no output; no standalone record retained.",
+      "git_diff_check": "Exit 0 with no output; no standalone record retained."
+    }
+  },
+  "refresh_when": "Refresh these claims when any bound source/spec/tool/fixture byte, pin/compiler identity, source-closure member or edge, limit, or stated capability changes."
+}

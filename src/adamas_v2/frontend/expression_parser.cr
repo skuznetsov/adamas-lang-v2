@@ -260,6 +260,25 @@ module AdamasV2
         break unless dot && dot.kind.dot?
         @session.consume_item
         name = @session.current_token
+        if name && name.kind.instance_variable?
+          layout = SyntaxSourceLayout.new(@session.revision)
+          unless layout.valid_instance_variable_spelling?(name.value)
+            @session.unsupported(name.span, "receiver instance-variable spelling is outside the SourceSpan slice")
+          end
+          receiver_span = @session.span_for(expression)
+          unless layout.valid_receiver_instance_variable_layout?(receiver_span, name.span)
+            @session.unsupported(name.span, "receiver instance-variable dot corridor is outside the SourceSpan slice")
+          end
+          @session.consume_item
+          expression = @session.append(
+            SyntaxNodeKind::ReadInstanceVar,
+            @session.source_span(receiver_span.start_byte, name.span.end_byte),
+            name: name.value,
+            children: [expression],
+            name_span: name.span
+          )
+          next
+        end
         unless name && name.kind.identifier?
           item = @session.current_item
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after '.'")

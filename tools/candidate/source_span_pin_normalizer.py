@@ -90,7 +90,7 @@ class SourceSpanProjector:
 
     _AND_OPERAND_KINDS = frozenset({
         "Expressions", "ExpressionsParen", "NumberLiteral", "BoolLiteral", "Var", "Path", "Call", "Assign",
-        "OpAssign", "ClassVariable", "If", "While", "StringLiteral", "Require", "InstanceVariable",
+        "OpAssign", "ClassVariable", "If", "While", "StringLiteral", "Require", "InstanceVariable", "ReadInstanceVar",
         "Unless", "Or", "Return", "And",
     })
 
@@ -553,6 +553,37 @@ class SourceSpanProjector:
         )
 
     @staticmethod
+    def _valid_instance_variable_spelling(name: str) -> bool:
+        if not name.startswith("@") or len(name) <= 1:
+            return False
+        chars = list(name[1:])
+        first = ord(chars[0])
+        if not (chars[0].islower() or chars[0] == "_" or first > 0x9F):
+            return False
+        return all(
+            ("A" <= char <= "Z") or ("a" <= char <= "z") or char == "_" or
+            ("0" <= char <= "9") or ord(char) > 0x9F
+            for char in chars[1:]
+        )
+
+    def _valid_receiver_instance_variable_layout(
+        self, receiver_span: tuple[int, int], name_span: tuple[int, int]
+    ) -> bool:
+        receiver_end = receiver_span[1]
+        name_start = name_span[0]
+        if receiver_span[0] >= receiver_end or receiver_end >= name_start:
+            return False
+        dot = receiver_end
+        while dot < name_start and self.source[dot] in (0x20, 0x09):
+            dot += 1
+        if dot >= name_start or self.source[dot] != 0x2E:
+            return False
+        dot += 1
+        while dot < name_start and self.source[dot] in (0x20, 0x09):
+            dot += 1
+        return dot == name_start
+
+    @staticmethod
     def _exact_leaf_metadata(raw: dict[str, Any], kind: str) -> bool:
         return (
             set(raw) == {"ref", "kind", "span", "value", "path_is_absolute", "is_struct", "is_abstract", "children"}
@@ -725,6 +756,24 @@ class SourceSpanProjector:
             if children or not isinstance(name, str):
                 raise ProjectionError("InstanceVariable requires a name and no children")
             return self._make("Crystal::InstanceVar", span, {"name": name})
+        if kind == "ReadInstanceVar":
+            name = raw.get("name")
+            name_span = self._span(raw, "name_span")
+            if (set(raw) != {"ref", "kind", "span", "name", "name_span", "path_is_absolute", "is_struct", "is_abstract", "children"} or
+                    not isinstance(name, str) or not self._valid_instance_variable_spelling(name) or
+                    self.source[name_span[0] : name_span[1]] != name.encode("utf-8") or len(children) != 1 or
+                    self._child_kind(children[0]) not in self._AND_OPERAND_KINDS or
+                    raw.get("path_is_absolute") is not False or raw.get("is_struct") is not False or
+                    raw.get("is_abstract") is not False):
+                raise ProjectionError("ReadInstanceVar requires one admitted expression receiver, exact @name, and no unrelated metadata")
+            receiver_span = self._span(children[0])
+            if (span != (receiver_span[0], name_span[1]) or
+                    not self._valid_receiver_instance_variable_layout(receiver_span, name_span)):
+                raise ProjectionError("ReadInstanceVar must own a nonempty receiver, exact same-line dot corridor, and complete span")
+            return self._make(
+                "Crystal::ReadInstanceVar", span, {"name": name},
+                children=[("obj", lambda: self.emit(children[0], context="expression"))],
+            )
         if kind == "ClassVariable":
             name = raw.get("name")
             spelling = self.source[span[0] : span[1]].decode("utf-8")

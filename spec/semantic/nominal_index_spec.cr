@@ -381,6 +381,9 @@ describe "NominalIndexBuilder public behavioral contract" do
   it "retains unresolved registrations and continues indexing disjoint later declarations" do
     source = <<-CR
       class OwnerWithImplicitParents
+        def read_parent(receiver : Object)
+          receiver.@parent_slot_id
+        end
         class UnknownPrefix::Leaf
           class Descendant
           end
@@ -400,6 +403,18 @@ describe "NominalIndexBuilder public behavioral contract" do
     complete = nominal_indexed(parsed)
     index = complete.index
     index.captured_nominal_inventory_complete?.should be_true
+
+    tree = parsed.tree.not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "read_parent" }.not_nil!
+    read = tree.nodes.find(&.kind.read_instance_var?).not_nil!
+    read.name.should eq("@parent_slot_id")
+    declaration_refs = tree.nodes.select do |node|
+      node.kind.class_def? || node.kind.module_def? || node.kind.enum_def?
+    end.sort_by(&.span.start_byte).map(&.ref)
+    index.events.map(&.source_node_ref).should eq(declaration_refs)
+    index.events.map(&.event_ordinal).should eq((0...declaration_refs.size).to_a)
+    index.slot_for_declaration(method.ref).should be_nil
+    index.slot_for_declaration(read.ref).should be_nil
 
     unresolved = index.events.find(&.unresolved_parent?).not_nil!
     unresolved.path_segment_refs.each { |ref| ref.validate_for!(parsed.tree.not_nil!.arena_id, parsed.tree.not_nil!.nodes.size.to_i64) }

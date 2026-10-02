@@ -30,7 +30,218 @@ private def parse_source_span_method_expression(expression : String) : {AdamasV2
   {tree, tree.resolve(method_body.children.first)}
 end
 
+private def reject_forged_read_instance_var(
+  source : String,
+  receiver_kind : AdamasV2::SyntaxNodeKind = AdamasV2::SyntaxNodeKind::Var,
+  receiver_start : Int64 = 0_i64,
+  receiver_end : Int64 = 1_i64,
+  receiver_name : String? = "x",
+  read_name : String = "@field",
+  name_start : Int64 = 2_i64,
+  name_end : Int64 = 8_i64,
+  include_name_span : Bool = true,
+  call_form : AdamasV2::CallForm? = nil,
+  path_is_absolute : Bool = false,
+  is_struct : Bool = false,
+  is_abstract : Bool = false,
+  visibility : AdamasV2::DeclarationVisibility? = nil,
+  include_end_span : Bool = false,
+  end_span_start : Int64 = 8_i64,
+  end_span_end : Int64 = 8_i64,
+  read_start : Int64 = 0_i64,
+  read_end : Int64 = 8_i64,
+  child_count : Int32 = 1,
+  value : String? = nil,
+) : Nil
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-read-instance-var", "mem://source-span/forged-read-instance-var", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "forged-read-instance-var-tree")
+  span = ->(start_byte : Int64, end_byte : Int64) { AdamasV2::SourceSpan.new(revision, start_byte, end_byte) }
+  nodes = [] of AdamasV2::SyntaxNode
+  child_refs = [] of AdamasV2::NodeRef
+
+  if child_count > 0
+    receiver_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+    nodes << AdamasV2::SyntaxNode.new(
+      receiver_ref,
+      receiver_kind,
+      span.call(receiver_start, receiver_end),
+      receiver_name,
+      nil,
+      [] of AdamasV2::NodeRef
+    )
+    child_refs << receiver_ref
+  end
+  if child_count > 1
+    extra_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+    nodes << AdamasV2::SyntaxNode.new(
+      extra_ref,
+      AdamasV2::SyntaxNodeKind::Var,
+      span.call(1_i64, 2_i64),
+      "extra",
+      nil,
+      [] of AdamasV2::NodeRef
+    )
+    child_refs << extra_ref
+  end
+
+  read_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+  read = AdamasV2::SyntaxNode.new(
+    read_ref,
+    AdamasV2::SyntaxNodeKind::ReadInstanceVar,
+    span.call(read_start, read_end),
+    read_name,
+    value,
+    child_refs,
+    call_form,
+    include_name_span ? span.call(name_start, name_end) : nil,
+    path_is_absolute,
+    is_struct,
+    is_abstract,
+    visibility,
+    include_end_span ? span.call(end_span_start, end_span_end) : nil
+  )
+  nodes << read
+
+  expect_raises(ArgumentError) do
+    AdamasV2::SyntaxTree.new(revision, arena, read_ref, nodes)
+  end
+end
+
 describe "SourceSpan whole-unit syntax contract" do
+  it "admits pin-accepted receiver-qualified instance-variable reads" do
+    fixture = JSON.parse(File.read("spec/frontend/fixtures/parser_source_span_receiver_ivar/read_and_chain.json"))
+    source = fixture["source"].as_s
+    Digest::SHA256.hexdigest(source).should eq(fixture["source_sha256"].as_s)
+    fixture["pin"]["commit"].as_s.should eq("73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef")
+    fixture["pin"]["parse_status"].as_s.should eq("accepted")
+    fixture["pin"]["read_nodes"].as_a.map { |node| node["kind"].as_s }.should contain("Crystal::ReadInstanceVar")
+
+    parsed = parse_source_span_probe(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    parsed.tree.should_not be_nil
+  end
+
+  it "preserves receiver-read topology, UTF-8 byte spans, CRLF locations, and suffix calls" do
+    fixture = JSON.parse(File.read("spec/frontend/fixtures/parser_source_span_receiver_ivar/read_and_chain.json"))
+    source = fixture["source"].as_s
+    result = parse_source_span_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    reads = tree.nodes.select(&.kind.read_instance_var?)
+    reads.size.should eq(4)
+
+    first = reads.find { |node| node.name == "@café" }.not_nil!
+    first.name_span.should_not be_nil
+    String.new(result.revision.bytes[first.name_span.not_nil!.start_byte.to_i...first.name_span.not_nil!.end_byte.to_i]).should eq("@café")
+    first.span.start_byte.should eq(tree.resolve(first.children.first).span.start_byte)
+    first.span.end_byte.should eq(first.name_span.not_nil!.end_byte)
+
+    repeated = reads.find { |node| node.name == "@next" }.not_nil!
+    nested = tree.resolve(repeated.children.first)
+    nested.kind.should eq(AdamasV2::SyntaxNodeKind::ReadInstanceVar)
+    nested.name.should eq("@field")
+    repeated.span.start_byte.should eq(nested.span.start_byte)
+    repeated.span.end_byte.should eq(repeated.name_span.not_nil!.end_byte)
+
+    method_call = tree.nodes.find { |node| node.kind.call? && node.name == "existing_method" }.not_nil!
+    method_call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    tree.resolve(method_call.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::ReadInstanceVar)
+
+    prefix = String.new(result.revision.bytes[0...first.span.start_byte.to_i])
+    first_line = prefix.count('\n') + 1
+    first_column = prefix.split('\n').last.not_nil!.size + 1
+    first_line.should eq(3)
+    first_column.should eq(5)
+  end
+
+  it "keeps valid-but-excluded spellings and malformed postfix forms tree-free" do
+    sources = [
+      "class Probe\n  def value\n    receiver.@_field\n  end\nend\n",
+      "class Probe\n  def value\n    receiver\n      .@field\n  end\nend\n",
+      "class Probe\n  def value\n    receiver.\n      @field\n  end\nend\n",
+      "class Probe\n  def value\n    receiver # hidden\n      .@field\n  end\nend\n",
+      "class Probe\n  def value\n    receiver. # hidden\n      @field\n  end\nend\n",
+      "class Probe\n  def value\n    receiver.@field = 1\n  end\nend\n",
+      "class Probe\n  def value\n    receiver.\n  end\nend\n",
+      "class Probe\n  def value\n    receiver.@\n  end\nend\n",
+    ]
+    sources.each do |source|
+      result = parse_source_span_probe(source)
+      result.status.should_not eq(AdamasV2::ParseStatus::Complete)
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+
+    uppercase = parse_source_span_probe("class Probe\n  def value\n    receiver.@Field\n  end\nend\n")
+    uppercase.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    uppercase.tree.should be_nil
+    uppercase.root.should be_nil
+  end
+
+  it "rejects forged non-expression, empty, malformed-span, hidden-dot, and metadata read nodes" do
+    reject_forged_read_instance_var(
+      "X.@field", AdamasV2::SyntaxNodeKind::PathSegment, receiver_name: "X"
+    )
+    reject_forged_read_instance_var(
+      ".@field", AdamasV2::SyntaxNodeKind::NominalBody,
+      receiver_start: 0_i64, receiver_end: 0_i64, receiver_name: nil,
+      name_start: 1_i64, name_end: 7_i64, read_end: 7_i64
+    )
+    reject_forged_read_instance_var(
+      ".@field", receiver_start: 0_i64, receiver_end: 0_i64, name_start: 1_i64, name_end: 7_i64,
+      read_end: 7_i64
+    )
+    reject_forged_read_instance_var("x.@field", read_name: "@other")
+    reject_forged_read_instance_var("x.@field", read_end: 7_i64)
+    reject_forged_read_instance_var("x.@field", include_name_span: false)
+    reject_forged_read_instance_var("x.@field", name_start: 1_i64, name_end: 7_i64)
+    reject_forged_read_instance_var("x @field", name_start: 2_i64, name_end: 8_i64)
+    reject_forged_read_instance_var("x # hidden\n.@field", name_start: 12_i64, name_end: 18_i64, read_end: 18_i64)
+    reject_forged_read_instance_var("x.@field", child_count: 0)
+    reject_forged_read_instance_var("x.@field", child_count: 2)
+    reject_forged_read_instance_var("x.@field", value: "unrelated")
+    reject_forged_read_instance_var("x.@field", call_form: AdamasV2::CallForm::Receiver)
+    reject_forged_read_instance_var("x.@field", path_is_absolute: true)
+    reject_forged_read_instance_var("x.@field", is_struct: true)
+    reject_forged_read_instance_var("x.@field", is_abstract: true)
+    reject_forged_read_instance_var("x.@field", visibility: AdamasV2::DeclarationVisibility::Private)
+    reject_forged_read_instance_var("x.@field", include_end_span: true)
+  end
+
+  it "rejects a nonempty independently valid NominalBody as a read receiver" do
+    source = "x.foo.@field"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("forged-nominal-body-read", "mem://source-span/forged-nominal-body-read", "root"),
+      source.to_slice
+    )
+    arena = AdamasV2::ArenaId.create(revision, "forged-nominal-body-read-tree")
+    span = ->(start_byte : Int64, end_byte : Int64) { AdamasV2::SourceSpan.new(revision, start_byte, end_byte) }
+    var_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+    call_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+    body_ref = AdamasV2::NodeRef.new(arena, 2_i64)
+    nodes = [
+      AdamasV2::SyntaxNode.new(var_ref, AdamasV2::SyntaxNodeKind::Var, span.call(0_i64, 1_i64), "x", nil, [] of AdamasV2::NodeRef),
+      AdamasV2::SyntaxNode.new(
+        call_ref, AdamasV2::SyntaxNodeKind::Call, span.call(0_i64, 5_i64), "foo", nil, [var_ref],
+        AdamasV2::CallForm::Receiver, span.call(2_i64, 5_i64)
+      ),
+      AdamasV2::SyntaxNode.new(body_ref, AdamasV2::SyntaxNodeKind::NominalBody, span.call(0_i64, 5_i64), nil, nil, [call_ref]),
+    ]
+    AdamasV2::SyntaxTree.new(revision, arena, body_ref, nodes).root.should eq(body_ref)
+
+    read_ref = AdamasV2::NodeRef.new(arena, 3_i64)
+    nodes << AdamasV2::SyntaxNode.new(
+      read_ref, AdamasV2::SyntaxNodeKind::ReadInstanceVar, span.call(0_i64, 12_i64), "@field", nil, [body_ref],
+      name_span: span.call(6_i64, 12_i64)
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, read_ref, nodes)
+    end
+  end
+
   it "parses the four frozen receiver-qualified method fixtures with exact child roles" do
     ["class_path", "class_self", "module_self", "struct_self"].each do |name|
       fixture = JSON.parse(File.read("spec/frontend/fixtures/parser_source_span_receiver_method/#{name}.json"))

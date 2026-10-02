@@ -33,6 +33,7 @@ module AdamasV2
     EnumDef
     VisibilityModifier
     InstanceVariable
+    ReadInstanceVar
     TypeDeclaration
     MethodDef
     MethodSignature
