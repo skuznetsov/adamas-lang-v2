@@ -125,13 +125,14 @@ module AdamasV2
     end
 
     private def validate_class_variable_assignment_ownership!(parent_index : Array(Int32)) : Nil
+      op_assignment_validator = ClassVariableOpAssignmentOwnershipValidator.new(@nodes, parent_index)
       @nodes.each_with_index do |node, index|
         next unless node.kind.assign? || node.kind.op_assign?
         target_ref = node.children.first?
         next unless target_ref && @nodes[target_ref.index.to_i32].kind.class_variable?
 
         if node.kind.op_assign?
-          validate_class_variable_op_assignment_ownership!(node, index, parent_index)
+          op_assignment_validator.validate!(node, index)
           next
         end
 
@@ -147,69 +148,6 @@ module AdamasV2
           raise ArgumentError.new("ClassVariable Assign must be a direct member of a uniquely owned ModuleDef/ClassDef NominalBody")
         end
       end
-    end
-
-    private def validate_class_variable_op_assignment_ownership!(node : SyntaxNode, index : Int32, parent_index : Array(Int32)) : Nil
-      failure = "ClassVariable OpAssign must be a direct nominal member or occupy an admitted MethodBody statement corridor"
-      parent_index_for_write = parent_index[index]
-      if parent_index_for_write >= 0 && @nodes[parent_index_for_write].kind.nominal_body?
-        body = @nodes[parent_index_for_write]
-        owner_index = parent_index[parent_index_for_write]
-        unless owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
-               @nodes[owner_index].children.last? == body.ref
-          raise ArgumentError.new(failure)
-        end
-        return
-      end
-
-      method_body_index = admitted_method_body_for_op_assignment(index, parent_index)
-      raise ArgumentError.new(failure) unless method_body_index
-
-      method_index = parent_index[method_body_index.not_nil!]
-      unless method_index >= 0 && @nodes[method_index].kind.method_def? &&
-             @nodes[method_index].children.last? == @nodes[method_body_index.not_nil!].ref
-        raise ArgumentError.new(failure)
-      end
-      nominal_index = parent_index[method_index]
-      unless nominal_index >= 0 && @nodes[nominal_index].kind.nominal_body?
-        raise ArgumentError.new(failure)
-      end
-      owner_index = parent_index[nominal_index]
-      unless owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
-             @nodes[owner_index].children.last? == @nodes[nominal_index].ref
-        raise ArgumentError.new(failure)
-      end
-    end
-
-    private def admitted_method_body_for_op_assignment(index : Int32, parent_index : Array(Int32)) : Int32?
-      parent = parent_index[index]
-      return nil if parent < 0
-
-      # Direct statement: MethodBody -> OpAssign.
-      return parent if @nodes[parent].kind.method_body?
-
-      # Optional body wrapper: MethodBody -> Expressions -> OpAssign.
-      if @nodes[parent].kind.expressions?
-        method_body = parent_index[parent]
-        return method_body if method_body >= 0 && @nodes[method_body].kind.method_body?
-        return nil
-      end
-
-      # Local initializer: MethodBody -> Assign(Var, OpAssign), optionally
-      # beneath the one existing multi-statement Expressions body wrapper.
-      return nil unless @nodes[parent].kind.assign?
-      assignment = @nodes[parent]
-      children = assignment.children
-      return nil unless children.size == 2 && children[1] == @nodes[index].ref &&
-                        @nodes[children[0].index.to_i32].kind.var?
-
-      container = parent_index[parent]
-      return container if container >= 0 && @nodes[container].kind.method_body?
-      if container >= 0 && @nodes[container].kind.expressions?
-        method_body = parent_index[container]
-        return method_body if method_body >= 0 && @nodes[method_body].kind.method_body?
-      end
-      nil
     end
 
     private def validate_receiver_method_ownership!(parent_index : Array(Int32)) : Nil

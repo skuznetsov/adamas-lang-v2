@@ -175,7 +175,7 @@
     {
       "name": "method_block_class_variable_compound_assignment",
       "source": "class A\n  def f\n    result = @@mutex.synchronize do\n      @@counter += 1\n    end\n  end\nend\n",
-      "expectation": "unsupported"
+      "expectation": "oracle"
     },
     {
       "name": "missing_class_name",

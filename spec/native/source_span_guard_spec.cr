@@ -335,6 +335,34 @@ describe "SourceSpan lowering and native guard" do
     lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
   end
 
+  it "keeps a ClassVariable OpAssign in a receiver-call block outside scalar and native lowering" do
+    source = "class ClassVariableCallBlockNativeGuard\n  def next_ordinal\n    ordinal = @@mutex.synchronize do\n      @@counter += 1_u64\n    end\n  end\nend\n"
+    output = source_span_guard_output("class-variable-call-block")
+    FileUtils.rm_rf(output)
+    revision, tree = source_span_guard_parse(source, "class-variable-call-block")
+    assignment = tree.nodes.find do |node|
+      next false unless node.kind.op_assign?
+
+      tree.resolve(node.children.first).kind.class_variable?
+    end.not_nil!
+    tree.resolve(assignment.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [assignment.ref], assignment.span)
+    lowering.tree.should be_nil
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
   it "keeps a nominal And tree outside scalar lowering and native artifact publication" do
     source = "class AndNativeGuard\n  def truth : Bool\n    true && false\n  end\nend\n"
     revision, tree = source_span_guard_parse(source, "logical-and-native-guard")

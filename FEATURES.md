@@ -1,9 +1,10 @@
 # Implemented features
 
-This inventory summarizes the bounded capabilities present in Adamas v2. Each
-evidence link establishes only its recorded inputs and profile; it does not
-imply general Crystal compatibility. “Syntax only” means the frontend can
-represent the listed form, not resolve or execute it.
+This inventory summarizes bounded capabilities that have passed their scoped
+completion gates in Adamas v2. Each evidence link establishes only its recorded
+inputs and profile; it does not imply general Crystal compatibility. Work still
+in progress does not replace a completed entry. “Syntax only” means the
+frontend can represent the listed form, not resolve or execute it.
 
 ## Infrastructure
 
@@ -28,7 +29,7 @@ represent the listed form, not resolve or execute it.
 | Nominal methods | Bounded operator-named methods, receiver-qualified methods, receiver-free no-parentheses typed signatures, and selected parameter restrictions. These are syntax admissions, not method dispatch, overload resolution, or execution. | [Operator methods](.landmark/evidence/operator-method-syntax.json), [receiver methods](.landmark/evidence/receiver-method-syntax.json), [typed signature](.landmark/evidence/method-signature-no-parentheses.json) |
 | Shared Path and nilable annotation syntax | **VERIFIED** syntax-only parsing of relative, qualified, and global Path type roots, caller-gated `self`, and repeated nullable wrappers in the existing typed annotation slots. The 32-case status matrix, two exact full-AST fixtures, preservation gates, and fail-closed consumers pass within the packet scope. This adds no type resolution, inference, or general runtime type support; qualified/global/nilable annotations remain outside the native scalar subset. | [Shared type SDD](docs/SHARED_TYPE_PARSER_SDD.md), [implementation plan](docs/SHARED_TYPE_PARSER_IMPLEMENTATION_PLAN.md), [evidence](.landmark/evidence/shared-type-parser.json) |
 | Same-line typed parameter defaults | **VERIFIED** syntax-only defaults in the existing parenthesized nominal typed method and instance-variable parameter slots, including `nil` as an expression and the recorded prior-parameter/special-call cases. Twenty-one captured full pin-AST fixtures, the 36-case status crosswalk, focused/full specs, preservation, and consumer guards pass at the evidence packet scope. This does not evaluate defaults, type-check them, admit multiline headers, or change the top-level scalar parameter corridor. | [Typed-default SDD](docs/TYPED_PARAMETER_DEFAULTS_SDD.md), [implementation plan](docs/TYPED_PARAMETER_DEFAULTS_IMPLEMENTATION_PLAN.md), [evidence](.landmark/evidence/typed-parameter-defaults.json) |
-| Class variables | `@@name` expressions and direct nominal initializers are admitted; `+=`, `-=`, and `*=` are bounded to direct nominal members and ordinary nominal-method statements/local-assignment RHS. Compound writes inside receiver-call `do` blocks remain unsupported; these forms have no update semantics or native lowering. | [Class-variable syntax](.landmark/evidence/class-variable-syntax.json), [compound assignments](.landmark/evidence/class-variable-op-assignment.json) |
+| Class variables | `@@name` expressions and direct nominal initializers are admitted. `+=`, `-=`, and `*=` are syntax-only in direct nominal members, bounded nominal-method statement/local-assignment-RHS slots, and the exact receiver-call `do ... end` block statement/local-assignment-RHS corridor. Scalar lowering remains fail-closed for class-variable `OpAssign`; no update or runtime semantics are added. | [Class-variable syntax](.landmark/evidence/class-variable-syntax.json), [compound assignments](.landmark/evidence/class-variable-op-assignment.json), [call-block SDD](docs/CLASS_VARIABLE_CALL_BLOCK_SDD.md), [call-block evidence](.landmark/evidence/class-variable-call-block-syntax.json) |
 | Logical `&&` | Recognized in the recorded nominal/method syntax profile; consumers outside admitted slices remain fail-closed. | [Logical-And syntax](.landmark/evidence/logical-and-syntax.json) |
 | Decimal `_u64` literal | Bounded decimal `UInt64` literal syntax with range and source spelling preserved. It is not part of the native scalar subset. | [Decimal `_u64` syntax](.landmark/evidence/decimal-uint64-syntax.json) |
 | Whole-unit `SourceSpan` example | One bounded source unit parses and matches its 125-node normalized Crystal 1.21.1 projection. This is a syntax fixture, not full-source support. | [SourceSpan syntax](.landmark/evidence/source-span-syntax.json) |

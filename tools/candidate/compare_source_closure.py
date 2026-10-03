@@ -22,11 +22,11 @@ from typing import Any
 
 PIN = "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
 PIN_TREE = "730a7bb495489de56f9d9681e2f6fbcf86d64794"
-EXPECTED_MEMBERS = 49
-EXPECTED_LOCAL_EDGES = 53
+EXPECTED_MEMBERS = 50
+EXPECTED_LOCAL_EDGES = 54
 EXPECTED_EXTERNAL_EDGES = 7
 EXPECTED_EXTERNAL_NAMES = 5
-MAX_MEMBERS = 49
+MAX_MEMBERS = 50
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_CLOSURE_BYTES = 512 * 1024
 MAX_CAPTURE_BYTES = 1024 * 1024
@@ -68,8 +68,17 @@ BASELINE_INPUT_PATHS = (
     "tools/oracle/oracle-manifest.json",
     "spec/frontend/check_source_closure_harness.py",
     "spec/frontend/nil_predicate_spec.cr",
+    "spec/frontend/class_variable_call_block_spec.cr",
+    "spec/frontend/class_variable_call_block_ownership_spec.cr",
+    "spec/frontend/check_class_variable_call_block_projection.py",
+    "tools/candidate/source_span_block_projection.py",
+    "tools/candidate/source_span_pin_normalizer.py",
+    "tools/candidate/compare_parser_slice.py",
 )
-BASELINE_INPUT_GLOBS = ("spec/frontend/fixtures/parser_nil_predicate_*.json",)
+BASELINE_INPUT_GLOBS = (
+    "spec/frontend/fixtures/parser_nil_predicate_*.json",
+    "spec/frontend/fixtures/parser_class_variable_call_block_*.json",
+)
 PERCENT_LITERAL_START = re.compile(r"%(?:[qQwWrRiIxXsS])?[^\w\s%=;:,\.]", re.ASCII)
 ROOT_PRELUDE = (
     re.compile(r"^module AdamasV2\s*$"),
@@ -908,6 +917,7 @@ def run_baseline(manifest_path: Path, output_dir: Path, repo_root: Path | None =
         (root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
         (root / ".cache/oracle/verification/nil-predicate-integration").resolve(),
         (root / ".cache/oracle/verification/nilable-cast-integration").resolve(),
+        (root / ".cache/oracle/verification/class-variable-call-block-implementation/closure").resolve(),
     )
     if not any(resolved_output == allowed or allowed in resolved_output.parents for allowed in allowed_output_roots):
         raise ClosureError("baseline outputs must remain in an approved ignored source-inventory scratch directory")
@@ -1098,6 +1108,7 @@ def main(argv: list[str] | None = None) -> int:
                 (root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
                 (root / ".cache/oracle/verification/nil-predicate-integration").resolve(),
                 (root / ".cache/oracle/verification/nilable-cast-integration").resolve(),
+                (root / ".cache/oracle/verification/class-variable-call-block-implementation/closure").resolve(),
             )
             if not any(resolved_output == allowed or allowed in resolved_output.parents for allowed in allowed_output_roots):
                 raise ClosureError("manifest output must remain in an approved ignored source-inventory scratch directory")

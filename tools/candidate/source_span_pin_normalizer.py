@@ -10,14 +10,38 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 from bisect import bisect_left
+import importlib.util
 import json
 from pathlib import Path
 import re
+import sys
 from typing import Any, Callable
 
 
 class ProjectionError(ValueError):
     pass
+
+
+def _project_call_with_block(projector: Any, raw: dict[str, Any], context: str) -> Projected:
+    """Load the optional, focused helper only when this syntax kind is used."""
+    module_name = "_adamas_source_span_block_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("source_span_block_projection.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the call-block source-span projector")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+    try:
+        return module.project_call_with_block(projector, raw, context)
+    except module.ProjectionError as error:
+        raise ProjectionError(str(error)) from error
 
 
 @dataclass(frozen=True)
@@ -96,8 +120,9 @@ class SourceSpanProjector:
     _DEF_FIELD_SCHEMAS = {
         "legacy-v1": _DEF_BASE_FIELDS | {"free_vars"},
         "shared-types-v1": _DEF_BASE_FIELDS,
+        "call-block-full-ast-v1": _DEF_BASE_FIELDS | {"has_doc", "has_free_vars"},
     }
-    _AST_FIELD_SCHEMAS = frozenset({"legacy-v1", "shared-types-v1"})
+    _AST_FIELD_SCHEMAS = frozenset({"legacy-v1", "shared-types-v1", "call-block-full-ast-v1"})
 
     _AND_OPERAND_KINDS = frozenset({
         "Expressions", "ExpressionsParen", "NumberLiteral", "BoolLiteral", "Var", "Path", "Call", "Assign",
@@ -151,6 +176,10 @@ class SourceSpanProjector:
                         )
                     if schema == "legacy-v1" and fields["free_vars"] is not None:
                         raise ProjectionError("legacy-v1 Crystal::Def free_vars must be null")
+                    if schema == "call-block-full-ast-v1" and (
+                        fields["has_doc"] is not False or fields["has_free_vars"] is not False
+                    ):
+                        raise ProjectionError("call-block-full-ast-v1 Crystal::Def doc/free-vars flags must be false")
                 pending.extend(value.values())
             elif isinstance(value, list):
                 pending.extend(value)
@@ -199,6 +228,9 @@ class SourceSpanProjector:
         result = dict(fields)
         if self.def_field_schema == "legacy-v1":
             result["free_vars"] = None
+        elif self.def_field_schema == "call-block-full-ast-v1":
+            result["has_doc"] = False
+            result["has_free_vars"] = False
         return result
 
     @staticmethod
@@ -207,6 +239,20 @@ class SourceSpanProjector:
         if not isinstance(span, list) or len(span) != 2 or any(type(part) is not int for part in span):
             raise ProjectionError(f"{raw.get('kind')} has no valid {field}")
         return span[0], span[1]
+
+    def _call_block_declaration_end(self, raw: dict[str, Any], span: tuple[int, int]) -> None:
+        """Validate the end token retained by the exact call-block wire profile."""
+        end_span = self._span(raw, "end_span")
+        if (end_span[0] < span[0] or end_span[1] != span[1] or
+                end_span[1] - end_span[0] != 3 or self.source[end_span[0]:end_span[1]] != b"end"):
+            raise ProjectionError("nominal declaration must own its exact closing end token")
+        if end_span[0] > 0 and self.source[end_span[0] - 1] not in b" \t\r\n;":
+            raise ProjectionError("nominal declaration end token has no left source boundary")
+        following = self.source[end_span[1]:end_span[1] + 1]
+        if following and (following[0] >= 0x80 or following[0] in b"_?!" or
+                          0x30 <= following[0] <= 0x39 or 0x41 <= following[0] <= 0x5A or
+                          0x61 <= following[0] <= 0x7A):
+            raise ProjectionError("nominal declaration end token has no right source boundary")
 
     def _skip_syntax_trivia(self, start: int, end: int) -> int | None:
         if not 0 <= start <= end <= len(self.source):
@@ -1071,17 +1117,37 @@ class SourceSpanProjector:
             return False
         authored = body_children[0]
         statements = self._children(authored) if self._child_kind(authored) == "Expressions" else [authored]
-        for statement in statements:
+
+        def is_op_assign(node: dict[str, Any]) -> bool:
+            if self._child_kind(node) != "OpAssign":
+                return False
+            children = self._children(node)
+            return len(children) == 2 and self._child_kind(children[0]) == "ClassVariable"
+
+        def has_block_write(statement: dict[str, Any], *, allow_block: bool) -> bool:
             kind = self._child_kind(statement)
             children = self._children(statement)
-            if kind == "OpAssign" and children and self._child_kind(children[0]) == "ClassVariable":
+            if is_op_assign(statement):
                 return True
-            if (kind == "Assign" and len(children) == 2 and self._child_kind(children[0]) == "Var" and
-                    self._child_kind(children[1]) == "OpAssign"):
-                value_children = self._children(children[1])
-                if value_children and self._child_kind(value_children[0]) == "ClassVariable":
+            if kind == "Assign" and len(children) == 2 and self._child_kind(children[0]) == "Var":
+                value = children[1]
+                if is_op_assign(value):
                     return True
-        return False
+                return self._child_kind(value) == "CallWithBlock" and has_block_write(value, allow_block=True)
+            if kind == "CallWithBlock" and allow_block and len(children) == 2 and self._child_kind(children[1]) == "Block":
+                block_children = self._children(children[1])
+                if len(block_children) != 1:
+                    return False
+                authored_block = block_children[0]
+                block_statements = (
+                    self._children(authored_block)
+                    if self._child_kind(authored_block) == "Expressions"
+                    else [authored_block]
+                )
+                return any(has_block_write(item, allow_block=True) for item in block_statements)
+            return False
+
+        return any(has_block_write(statement, allow_block=True) for statement in statements)
 
     def emit(self, raw: dict[str, Any], *, context: str = "expression") -> Projected:
         if not isinstance(raw, dict):
@@ -1105,9 +1171,20 @@ class SourceSpanProjector:
         if kind == "ModuleDef":
             if context != "nominal" or len(children) != 2 or [self._child_kind(c) for c in children] != ["Path", "NominalBody"]:
                 raise ProjectionError("ModuleDef outside supported nominal slot or with unsupported layout")
+            if (self.ast_field_schema == "call-block-full-ast-v1" and
+                    set(raw) != {"ref", "kind", "span", "end_span", "path_is_absolute", "is_struct", "is_abstract", "children"}):
+                raise ProjectionError("ModuleDef carries unrelated metadata in the call-block full-AST schema")
+            if (self.ast_field_schema == "call-block-full-ast-v1" and
+                    not all(raw.get(flag) is False for flag in ("path_is_absolute", "is_struct", "is_abstract"))):
+                raise ProjectionError("ModuleDef flags are outside the exact call-block full-AST profile")
+            if self.ast_field_schema == "call-block-full-ast-v1":
+                self._call_block_declaration_end(raw, span)
+            fields = {"type_vars": None, "splat_index": None, "visibility": "Public"}
+            if self.ast_field_schema == "call-block-full-ast-v1":
+                fields["has_doc"] = False
             return self._make(
                 "Crystal::ModuleDef", span,
-                {"type_vars": None, "splat_index": None, "visibility": "Public"},
+                fields,
                 name_span=self._span(children[0]),
                 children=[
                     ("name", lambda: self.emit(children[0], context="type")),
@@ -1117,12 +1194,23 @@ class SourceSpanProjector:
         if kind == "ClassDef":
             if context != "nominal" or not children or self._child_kind(children[0]) != "Path" or self._child_kind(children[-1]) != "NominalBody":
                 raise ProjectionError("ClassDef outside supported nominal slot or with unsupported layout")
+            if (self.ast_field_schema == "call-block-full-ast-v1" and
+                    set(raw) != {"ref", "kind", "span", "end_span", "path_is_absolute", "is_struct", "is_abstract", "children"}):
+                raise ProjectionError("ClassDef carries unrelated metadata in the call-block full-AST schema")
+            if (self.ast_field_schema == "call-block-full-ast-v1" and
+                    not all(raw.get(flag) is False for flag in ("path_is_absolute", "is_struct", "is_abstract"))):
+                raise ProjectionError("ClassDef flags are outside the exact call-block full-AST profile")
+            if self.ast_field_schema == "call-block-full-ast-v1":
+                self._call_block_declaration_end(raw, span)
             if len(children) != 2:
                 raise ProjectionError("generic/superclass ClassDef is outside this exact SourceSpan grammar")
+            fields = {"type_vars": None, "splat_index": None, "abstract": bool(raw.get("is_abstract")),
+                      "struct": bool(raw.get("is_struct")), "visibility": "Public"}
+            if self.ast_field_schema == "call-block-full-ast-v1":
+                fields["has_doc"] = False
             return self._make(
                 "Crystal::ClassDef", span,
-                {"type_vars": None, "splat_index": None, "abstract": bool(raw.get("is_abstract")),
-                 "struct": bool(raw.get("is_struct")), "visibility": "Public"},
+                fields,
                 name_span=self._span(children[0]),
                 children=[
                     ("name", lambda: self.emit(children[0], context="type")),
@@ -1195,19 +1283,33 @@ class SourceSpanProjector:
                 ],
             )
         if kind == "VisibilityModifier":
-            if context != "nominal" or len(children) != 1 or self._child_kind(children[0]) != "MethodDef":
-                raise ProjectionError("visibility wrapper outside supported method declaration")
-            wrapped_method_children = self._children(children[0])
-            if wrapped_method_children and self._child_kind(wrapped_method_children[0]) == "MethodSelfReceiver":
-                raise ProjectionError("visibility-wrapped receiver MethodDef is outside this exact SourceSpan grammar")
-            if wrapped_method_children and self._has_direct_class_variable_op_assignment(wrapped_method_children[-1]):
-                raise ProjectionError("visibility-wrapped ClassVariable OpAssign is outside the admitted method-owner corridor")
+            if context != "nominal" or len(children) != 1:
+                raise ProjectionError("visibility wrapper outside supported nominal declaration")
+            if (self.ast_field_schema == "call-block-full-ast-v1" and
+                    (set(raw) != {"ref", "kind", "span", "visibility", "path_is_absolute", "is_struct", "is_abstract", "children"} or
+                     not all(raw.get(flag) is False for flag in ("path_is_absolute", "is_struct", "is_abstract")))):
+                raise ProjectionError("VisibilityModifier carries unrelated metadata in the call-block full-AST schema")
+            wrapped_kind = self._child_kind(children[0])
+            if wrapped_kind == "MethodDef":
+                wrapped_method_children = self._children(children[0])
+                if wrapped_method_children and self._child_kind(wrapped_method_children[0]) == "MethodSelfReceiver":
+                    raise ProjectionError("visibility-wrapped receiver MethodDef is outside this exact SourceSpan grammar")
+                if wrapped_method_children and self._has_direct_class_variable_op_assignment(wrapped_method_children[-1]):
+                    raise ProjectionError("visibility-wrapped ClassVariable OpAssign is outside the admitted method-owner corridor")
+            elif wrapped_kind == "ClassDef" and self.ast_field_schema == "call-block-full-ast-v1":
+                pass
+            else:
+                raise ProjectionError("visibility wrapper only admits a method or call-block-profile ClassDef")
             visibility = raw.get("visibility")
             if visibility not in {"Private", "Protected"}:
                 raise ProjectionError("unsupported nominal visibility value")
+            fields = {"modifier": visibility}
+            if self.ast_field_schema == "call-block-full-ast-v1":
+                fields["has_doc"] = False
+            target_context = "visibility-method" if wrapped_kind == "MethodDef" else "nominal"
             return self._make(
-                "Crystal::VisibilityModifier", span, {"modifier": visibility},
-                children=[("exp", lambda: self.emit(children[0], context="visibility-method"))],
+                "Crystal::VisibilityModifier", span, fields,
+                children=[("exp", lambda: self.emit(children[0], context=target_context))],
             )
         if kind == "MethodDef":
             if context not in {"nominal", "visibility-method"}:
@@ -1258,15 +1360,22 @@ class SourceSpanProjector:
             if receiver is not None:
                 edges.append(("obj", lambda: self.emit(receiver, context="expression")))
             edges.extend((f"args[{index}]", lambda arg=arg: self.emit(arg, context="expression")) for index, arg in enumerate(arguments))
+            fields = {
+                "name": name, "has_obj": has_receiver, "visibility": "Public", "global": False,
+                "expansion": False, "args_in_brackets": False,
+                "has_parentheses": call_form in {"ParenthesizedDirect", "ReceiverParenthesized"},
+                "has_named_args": False, "has_block": False, "has_block_arg": False, "has_doc": False,
+            }
+            if self.ast_field_schema == "call-block-full-ast-v1":
+                fields["name_size"] = len(name.encode("utf-8"))
             return self._make(
                 "Crystal::Call", span,
-                {"name": name, "has_obj": has_receiver, "visibility": "Public", "global": False,
-                 "expansion": False, "args_in_brackets": False,
-                 "has_parentheses": call_form in {"ParenthesizedDirect", "ReceiverParenthesized"},
-                 "has_named_args": False, "has_block": False, "has_block_arg": False, "has_doc": False},
+                fields,
                 name_span=name_span,
                 children=edges,
             )
+        if kind == "CallWithBlock":
+            return _project_call_with_block(self, raw, context)
         if kind == "NilPredicate":
             expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
             if (context not in {"expression", "method-statement"} or set(raw) != expected_fields or
@@ -1345,13 +1454,18 @@ class SourceSpanProjector:
                 raise ProjectionError("Assign requires target and value")
             if self._child_kind(children[0]) == "ClassVariable" and context != "nominal":
                 raise ProjectionError("ClassVariable Assign is only admitted as a direct nominal-body member")
-            value_context = (
-                "method-local-assign-value"
-                if context == "method-statement" and self._child_kind(children[1]) == "OpAssign"
-                else "expression"
-            )
+            statement_context = context in {"method-statement", "method-block-statement"}
+            value_kind = self._child_kind(children[1])
+            if statement_context and value_kind == "OpAssign":
+                value_context = "method-local-assign-value"
+            elif statement_context and value_kind == "CallWithBlock":
+                value_context = "method-block-assign-value"
+            else:
+                value_context = "expression"
             if value_context == "method-local-assign-value" and self._child_kind(children[0]) != "Var":
                 raise ProjectionError("method-local OpAssign value requires an ordinary Var assignment target")
+            if value_context == "method-block-assign-value" and self._child_kind(children[0]) != "Var":
+                raise ProjectionError("method CallWithBlock value requires an ordinary Var assignment target")
             return self._make(
                 "Crystal::Assign", span, {"has_doc": False},
                 children=[
@@ -1506,7 +1620,8 @@ class SourceSpanProjector:
                 kind_name = "u64"
             else:
                 raise ProjectionError("unknown integer literal kind")
-            return self._make("Crystal::NumberLiteral", span, {"value": str(value), "kind": kind_name})
+            kind_field = "number_kind" if self.ast_field_schema == "call-block-full-ast-v1" else "kind"
+            return self._make("Crystal::NumberLiteral", span, {"value": str(value), kind_field: kind_name})
         raise ProjectionError(f"candidate syntax kind {kind} is outside SourceSpan projection")
 
     def _nominal_body(self, raw: dict[str, Any]) -> Projected:
@@ -1524,6 +1639,8 @@ class SourceSpanProjector:
         if root_kind == "FunctionDef":
             result = self.emit(root, context="function-root")
         elif root_kind in {"ModuleDef", "ClassDef"}:
+            result = self.emit(root, context="nominal")
+        elif root_kind == "VisibilityModifier" and self.ast_field_schema == "call-block-full-ast-v1":
             result = self.emit(root, context="nominal")
         else:
             raise ProjectionError("SourceSpan root must be a FunctionDef, ModuleDef, or ClassDef")

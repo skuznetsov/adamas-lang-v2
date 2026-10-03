@@ -290,19 +290,19 @@ class CanonicalClosureTests(unittest.TestCase):
     def test_denominator_and_byte_caps_abort_instead_of_filtering(self):
         with tempfile.TemporaryDirectory(prefix="adamas-closure-member-cap-accepted-") as temp:
             root = Path(temp)
-            requires = "".join(f'require "./f{index}"\n' for index in range(48))
-            files = {"src/adamas_v2.cr": requires.encode()}
-            files.update({f"src/f{index}.cr": b"# leaf\n" for index in range(48)})
-            self.make_root(root, files)
-            with GitMetadataPatch():
-                manifest = harness.enumerate_closure(root, enforce_inventory=False)
-            self.assertEqual(manifest["closure"]["counts"]["members"], 49)
-
-        with tempfile.TemporaryDirectory(prefix="adamas-closure-member-cap-rejected-") as temp:
-            root = Path(temp)
             requires = "".join(f'require "./f{index}"\n' for index in range(49))
             files = {"src/adamas_v2.cr": requires.encode()}
             files.update({f"src/f{index}.cr": b"# leaf\n" for index in range(49)})
+            self.make_root(root, files)
+            with GitMetadataPatch():
+                manifest = harness.enumerate_closure(root, enforce_inventory=False)
+            self.assertEqual(manifest["closure"]["counts"]["members"], 50)
+
+        with tempfile.TemporaryDirectory(prefix="adamas-closure-member-cap-rejected-") as temp:
+            root = Path(temp)
+            requires = "".join(f'require "./f{index}"\n' for index in range(50))
+            files = {"src/adamas_v2.cr": requires.encode()}
+            files.update({f"src/f{index}.cr": b"# leaf\n" for index in range(50)})
             self.make_root(root, files)
             with GitMetadataPatch(), self.assertRaisesRegex(harness.ClosureError, "denominator"):
                 harness.enumerate_closure(root, enforce_inventory=False)
@@ -320,7 +320,7 @@ class CanonicalClosureTests(unittest.TestCase):
         manifest = harness.enumerate_closure(ROOT)
         harness.validate_manifest_document(manifest)
         counts = manifest["closure"]["counts"]
-        self.assertEqual((counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]), (49, 53, 7, 5))
+        self.assertEqual((counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]), (50, 54, 7, 5))
         self.assertLessEqual(counts["source_bytes"], harness.MAX_CLOSURE_BYTES)
 
     def test_git_metadata_preserves_first_unstaged_path_and_later_dirty_paths(self):

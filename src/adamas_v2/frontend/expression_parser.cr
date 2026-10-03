@@ -500,9 +500,6 @@ module AdamasV2
     end
 
     private def parse_class_variable_op_assignment(target : ParseToken, operator : ParseToken, context : StatementContext) : NodeRef
-      if @session.in_call_block_scope?
-        @session.unsupported(operator.span, "ClassVariable OpAssign is outside an admitted call-block statement")
-      end
       unless context.method_body?
         @session.unsupported(operator.span, "ClassVariable OpAssign is outside an admitted method statement")
       end

@@ -1,0 +1,205 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "class-variable-call-block-syntax",
+  "title": "Bounded class-variable compound assignment in receiver-call blocks",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded receiver-call block syntax admits class-variable +=, -=, and *= in the recorded method-body statement slots, with exact owner validation, captured full-AST projection, preserved prior SourceSpan cases, and fail-closed downstream consumers.",
+    "scope": "Dirty source/spec/tool snapshot at HEAD d1e510287550684d86f251b6331ecbcf7d08622c; bounded parser and ownership cases, 13 immutable full-AST fixtures, preservation checks, native fail-closed guards, full suite, and bounded source-closure status capture.",
+    "not_claimed": [
+      "Full Crystal grammar or standard-library compatibility, full-source AST parity, or completion of either watched source file.",
+      "Class-variable update/runtime semantics or native lowering/execution inside blocks.",
+      "LSP readiness or any S0-to-S3 bootstrap stage."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty source/spec/tool snapshot",
+    "head": "d1e510287550684d86f251b6331ecbcf7d08622c",
+    "source_closure": {
+      "members": 50,
+      "source_bytes": 493493,
+      "local_edges": 54,
+      "external_edges": 7,
+      "external_names": 5,
+      "manifest_record_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/captures/closure-manifest-50-20261002-02.record.json",
+      "manifest_record_sha256": "1248cbce82949d7bca65bf6e947c43407ca477c892d407e245d348dff6febe4e",
+      "run_record_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/captures/closure-run-50-20261002-02.record.json",
+      "run_record_sha256": "83602a2cf8b6730fd74f937b1a3e67ce57e7e0f33419a106351394ebd1588a16",
+      "result_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/baselines/source-closure-baseline-50-20261002-02/source-closure-result.json",
+      "result_sha256": "98358c52a7989d898b5a42c0996a20d2d991824b9a42dc4dec6d13f55bbfdedb",
+      "signal": "Pin accepted all 50 members; candidate status is 1 Complete and 49 Unsupported. All full-projection and parity fields remain open."
+    },
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "s0_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    }
+  },
+  "contract": {
+    "admitted": "Class-variable +=, -=, and *= as a direct Block-body statement or as the RHS of one ordinary local Assign(Var, OpAssign) statement. The owner chain is a direct nominal MethodDef/MethodBody, optionally through the existing Expressions wrapper, then exact CallWithBlock[Call, Block] slots; nested blocks repeat those slots. Outer private nominal declaration is allowed.",
+    "excluded": "Control-body/expression/call-argument corridors, visibility-wrapped methods, unrelated assignment targets, and pin-rejected owner forms remain outside the slice. Parser failures publish no partial tree. Native scalar lowering returns UnsupportedSyntax; no update/runtime semantics are implemented.",
+    "limits": "The current closure is 50 members / 493,493 bytes / 54 local edges / 7 external edges / 5 names. The member cap increased from 49 to 50 for the dedicated ownership-validator source; the harness accepts 50 and rejects 51. Per-file and aggregate byte, timeout, capture, sample, nesting, parser-node, and AST-depth budgets are unchanged."
+  },
+  "verification": {
+    "parser_focus": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/class-variable-callblock-focused-impl-20261002-01/record.json",
+      "record_sha256": "aff108465974a11a918c6ff7c0296349246be856c8c3cb8b0d134b3a5cfb49db",
+      "signal": "Pinned Crystal completed with 144 examples, 0 failures, 0 errors."
+    },
+    "native_fail_closed": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/class-variable-callblock-native-impl-20261002-02/record.json",
+      "record_sha256": "b4699a955e1a4a87ff52e933c1cedabdbd35a81a389983dd024e41e1ead55409",
+      "signal": "20 examples, 0 failures, 0 errors; direct ScalarLowerer rejection and same-source no-output/no-executable/no-staging guards pass."
+    },
+    "full_ast_projection": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/class-variable-call-block-full-ast-final-07/record.json",
+      "record_sha256": "486660cd93647500b337261684cb25226f20a965f3835db8edf7948ea490934b",
+      "signal": "13 fixtures compare exactly; 143 pin nodes, 16 Block-to-Call owner relations, 8 malformed-wire guards, 4 schema guards, and 1 visibility-wrapped-method guard pass."
+    },
+    "preservation": {
+      "parse_and_exact_ast": {
+        "path": ".cache/oracle/verification/class-variable-call-block-implementation/preservation/runs/pres-transition-20261002-02/record.json",
+        "record_sha256": "c509225276c043752d0c0be7424f13610738b4d58f0c66842504267be33600e7",
+        "signal": "43 parser checks and 25 exact AST comparisons passed in the earlier derived transition check; retain as historical evidence.",
+        "evidence_class": "historical derived/parser-transition preservation check; not the public nominal CLI capture"
+      },
+      "status_exclusions": {
+        "path": ".cache/oracle/verification/class-variable-call-block-implementation/preservation/runs/pres-exclusions-20261002-02/record.json",
+        "record_sha256": "3eea2fa7a91b1086c85a7d6444bc7c0364d667fbd78504edaa97c676bcd9fb8c",
+        "signal": "Three exact-source out-of-scope forms remain tree-free Unsupported."
+      },
+      "source_span": {
+        "path": ".cache/oracle/verification/class-variable-call-block-implementation/preservation/runs/pres-source-span-20261002-02/record.json",
+        "record_sha256": "a1e173c7c1ae67c69312c2360de8e1af69a4ef08671bb864d81e8d32c4b19854",
+        "signal": "103 old SourceSpan cases passed with 56 legacy, 45 shared-types, and 2 mixed selectors; all 206 logs matched and 263 inputs were unchanged."
+      },
+      "existing_source_span_consumers": [
+        {
+          "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/cvb-opassign-20261002-01/record.json",
+          "record_sha256": "bb0ec8a31ffeed8b32526fbd9cc029aed5520df2c83f3b013fd521c78857a55e"
+        },
+        {
+          "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/cvb-logical-20261002-01/record.json",
+          "record_sha256": "8232c1eeff6198989683c017ae0b91e76a2a28b0c0083433f13a6791d00acbd5"
+        },
+        {
+          "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/cvb-operator-20261002-01/record.json",
+          "record_sha256": "7acc401fa62f4e1a04ea89e62b1d52d1139b9c5bd1e650b32d5e5d401f1322fb"
+        },
+        {
+          "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/cvb-defaults-20261002-01/record.json",
+          "record_sha256": "95058cecf1aa9266d595877f6b6fcac3669527656063a2b27a38c6b9af4b771b"
+        }
+      ],
+      "compact_profile": {
+        "status": "completed public CLI capture",
+        "path": ".cache/oracle/verification/class-variable-call-block-implementation/preservation/runs/public-nominal-transition-20261002-01/record.json",
+        "record_sha256": "15d27d03d17b737a8096dc9a3d06f92bbdbc9eaf999977f97cc0ef84a8c5683b",
+        "stdout_sha256": "44d5e7f63ae43084fd2371885cc6784f9582bff95af2348a8eb3ceff0090460e",
+        "signal": "43 rows; 43 pin checks; 25 AST comparisons; 267 stable inputs; zero stderr; exit 0. One public row moved from Unsupported to oracle-matching admission. No parser source or AST logic changed."
+      }
+    },
+    "wrapper_qualification": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runner-qualification/qualification-record-20261002-06.json",
+      "record_sha256": "c54c4df63952f6ee3d49cb72cb09eb366d0af17171b8edd33b441900faa1f464",
+      "wrapper_sha256": "15c0447820b233fa8a90a226f200e3171e779c8d91b4935f018571595aceb98a",
+      "scope": "Qualifies the bounded wrapper for its admitted operations only. The closure CLI used its own canonical bounded subprocess route; neither that CLI nor its capture helper is claimed wrapper-qualified."
+    },
+    "format_check": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/cvb-format-check-20261002-02/record.json",
+      "record_sha256": "f83eb0f523f1f21fbf110cda3d2fa0af9b9899934ee591ee4ec546555a9bbfeb",
+      "signal": "Seven changed Crystal files pass the pinned formatter check; all bound source/tool inputs remained stable."
+    },
+    "full_suite": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/cvb-full-spec-20261002-01/record.json",
+      "record_sha256": "e3099ee6c08851b449506780e4d1ad46648aec2f446766e83a01f649dac9613d",
+      "stdout_sha256": "e4ed2c2ddb49229fdeb968f36760072ca3b19deec19173688a7421607f9eb099",
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+      "signal": "356 examples; 0 failures, 0 errors, 0 pending; 316 stable inputs including all 188 current regular files under spec. The 184-byte stderr is the recorded linker warning."
+    },
+    "closure_cap_harness": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/cvb-closure-harness-20261002-01/record.json",
+      "record_sha256": "fb98d4d81af7c4e3c16cea0a4f678c97b5511af7fe06400e566d5eff00556c8d",
+      "signal": "32 tests pass, including the 50-member acceptance / 51-member rejection and existing byte-cap guards."
+    },
+    "source_closure_status": {
+      "members": 50,
+      "source_bytes": 493493,
+      "local_edges": 54,
+      "external_edges": 7,
+      "external_names": 5,
+      "manifest_record_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/captures/closure-manifest-50-20261002-02.record.json",
+      "manifest_record_sha256": "1248cbce82949d7bca65bf6e947c43407ca477c892d407e245d348dff6febe4e",
+      "run_record_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/captures/closure-run-50-20261002-02.record.json",
+      "run_record_sha256": "83602a2cf8b6730fd74f937b1a3e67ce57e7e0f33419a106351394ebd1588a16",
+      "result_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/baselines/source-closure-baseline-50-20261002-02/source-closure-result.json",
+      "result_sha256": "98358c52a7989d898b5a42c0996a20d2d991824b9a42dc4dec6d13f55bbfdedb",
+      "signal": "Pin accepted all 50 members; candidate status is 1 Complete and 49 Unsupported. All full-projection and parity fields remain open."
+    },
+    "pre_promotion_closure": {
+      "manifest_record_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/captures/closure-manifest-50-20261002-01.record.json",
+      "manifest_record_sha256": "30bd124bda7f8c4950f93de6da66db53957cfe3aeba3c8fa6e067f017a9c81c1",
+      "run_record_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/captures/closure-run-50-20261002-01.record.json",
+      "run_record_sha256": "5201c90f0d4b5d99d73dd09bb33743430479237a20df5c4636ec55db4d684f9d",
+      "result_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/baselines/source-closure-baseline-50-20261002-01/source-closure-result.json",
+      "result_sha256": "0efe9ade0aba4cebb56865b93618135ce00f3054d449b3d5459113c4deeb8411",
+      "status": "Historical pre-promotion capture; superseded by the current -02 status record for the updated public comparator snapshot."
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The recorded parser owner slots, 13-fixture projection, malformed/schema/visibility guards, 103-row preservation, public nominal CLI transition, native fail-closed checks, full suite, and bounded closure-status capture.",
+    "limitation": "No whole-source AST parity, update/runtime semantics, native execution, full Crystal/stdlib compatibility, LSP, or S0-S3 claim."
+  },
+  "reproduction": {
+    "focused_parser_record": ".cache/oracle/verification/class-variable-call-block-implementation/runs/class-variable-callblock-focused-impl-20261002-01/record.json",
+    "native_record": ".cache/oracle/verification/class-variable-call-block-implementation/runs/class-variable-callblock-native-impl-20261002-02/record.json",
+    "projection_checker": "python3 spec/frontend/check_class_variable_call_block_projection.py --def-schema call-block-full-ast-v1 --ast-schema call-block-full-ast-v1 --pair <wire-01> <fixture-01> ... --pair <wire-13> <fixture-13>",
+    "source_closure": "python3 tools/candidate/compare_source_closure.py --manifest-only --output <fresh-manifest-path>; then run the captured manifest through the canonical bounded closure path.",
+    "note": "The checker capture uses explicit call-block-full-ast-v1 Def and AST selectors and exactly 13 ordered pairs; the immutable record holds exact wire paths and argv. The final closure CLI used its own canonical bounded path, not the qualified wrapper. The post-commit manifest-only publication check remains a separate future check and cannot replace dirty-snapshot execution records.",
+    "public_nominal_cli_record": ".cache/oracle/verification/class-variable-call-block-implementation/preservation/runs/public-nominal-transition-20261002-01/record.json",
+    "format_record": ".cache/oracle/verification/class-variable-call-block-implementation/runs/cvb-format-check-20261002-02/record.json",
+    "full_suite_record": ".cache/oracle/verification/class-variable-call-block-implementation/runs/cvb-full-spec-20261002-01/record.json",
+    "closure_cap_harness_record": ".cache/oracle/verification/class-variable-call-block-implementation/runs/cvb-closure-harness-20261002-01/record.json",
+    "source_closure_record": ".cache/oracle/verification/class-variable-call-block-implementation/closure/baselines/source-closure-baseline-50-20261002-02/source-closure-result.json"
+  },
+  "residual_risk_and_refresh": {
+    "open": [
+      "Full Crystal and standard-library compatibility, arbitrary full-source AST parity, and S0-to-S3 bootstrap.",
+      "Class-variable update semantics and native lowering/execution inside blocks.",
+      "Untyped parenthesized ordinary nominal method parameters are the next whole-source frontier.",
+      "A post-commit manifest-only publication check has not yet been captured."
+    ],
+    "refresh_when": "Refresh affected records if a bound source, spec, fixture, adapter, tool, compiler, runtime, path, budget, or claim scope changes. The post-commit manifest-only check may bind identical bytes to a clean HEAD but does not replace dirty-snapshot executions."
+  },
+  "boundaries": {
+    "admitted_owner_slots": [
+      "Direct Block-body ClassVariable OpAssign for +=, -=, and *=.",
+      "One local Assign(Var, OpAssign) RHS in the Block body.",
+      "The exact CallWithBlock[Call, Block] chain under a direct nominal MethodBody, including the measured nested slots and outer-private ClassDef."
+    ],
+    "excluded": [
+      "Control-body, expression, call-argument, visibility-wrapped-method, and unrelated assignment corridors.",
+      "Native lowering/execution and update/runtime semantics."
+    ],
+    "changed_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "src/adamas_v2/frontend/class_variable_op_assignment_ownership_validator.cr",
+      "spec/frontend/class_variable_call_block_spec.cr",
+      "spec/frontend/class_variable_call_block_ownership_spec.cr",
+      "spec/frontend/check_class_variable_call_block_projection.py",
+      "spec/frontend/fixtures/parser_class_variable_call_block_*.json",
+      "spec/native/source_span_guard_spec.cr",
+    "tools/candidate/source_span_pin_normalizer.py",
+    "tools/candidate/source_span_block_projection.py",
+    "tools/candidate/compare_parser_slice.py",
+    "spec/frontend/fixtures/parser_nominal_declarations.json",
+    "tools/candidate/compare_source_closure.py",
+      "spec/frontend/check_source_closure_harness.py"
+    ]
+  }
+}

@@ -1,0 +1,309 @@
+require "../spec_helper"
+
+private def class_variable_call_block_parse(source : String, budget : AdamasV2::ParseBudget = AdamasV2::ParseBudget.new) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("class-variable-call-block", "mem://class-variable-call-block/spec", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision, budget).parse
+end
+
+private def class_variable_call_block_complete!(source : String, label : String) : AdamasV2::ParseResult
+  result = class_variable_call_block_parse(source)
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+  result.tree.should_not be_nil
+  result
+end
+
+private def class_variable_call_block_unsupported!(source : String, label : String) : Nil
+  result = class_variable_call_block_parse(source)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
+  result.tree.should be_nil
+  result.root.should be_nil
+  result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+end
+
+private def class_variable_call_block_text(revision : AdamasV2::SourceRevision, span : AdamasV2::SourceSpan) : String
+  String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def class_variable_call_block_assert_write_shape!(
+  result : AdamasV2::ParseResult,
+  source : String,
+  target_name : String,
+  operator : String,
+  value_spelling : String,
+  parent_kind : AdamasV2::SyntaxNodeKind,
+  parent_slot : Int32,
+  outer_local : String? = nil,
+) : Nil
+  tree = result.tree.not_nil!
+  write = tree.nodes.find(&.kind.op_assign?).not_nil!
+  write.name.should eq(operator)
+  write.children.size.should eq(2)
+  class_variable = tree.resolve(write.children.first)
+  class_variable.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+  class_variable.name.should eq(target_name)
+  value = tree.resolve(write.children.last)
+  value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+  class_variable_call_block_text(result.revision, value.span).should eq(value_spelling)
+  class_variable_call_block_text(result.revision, write.span).should eq("#{target_name} #{operator}= #{value_spelling}")
+  class_variable_call_block_text(result.revision, write.name_span.not_nil!).should eq("#{operator}=")
+  write_start = source.index("#{target_name} #{operator}= #{value_spelling}").not_nil!
+  write.span.start_byte.should eq(write_start)
+  value.span.start_byte.should eq(write_start + target_name.bytesize + operator.bytesize + 3)
+  write.name_span.not_nil!.start_byte.should eq(write_start + target_name.bytesize + 1)
+  write.name_span.not_nil!.end_byte.should eq(write.name_span.not_nil!.start_byte + operator.bytesize + 1)
+
+  parent = tree.nodes.find { |node| node.children.includes?(write.ref) }.not_nil!
+  parent.kind.should eq(parent_kind)
+  parent.children[parent_slot].should eq(write.ref)
+  if parent.kind.assign?
+    parent.children.size.should eq(2)
+    target = tree.resolve(parent.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+  end
+
+  block = if parent.kind.block?
+            parent
+          else
+            tree.nodes.find { |node| node.kind.block? && node.children.includes?(parent.ref) }.not_nil!
+          end
+  call_with_block = tree.nodes.find do |node|
+    node.kind.call_with_block? && node.children.size == 2 && node.children.last == block.ref
+  end.not_nil!
+  call_with_block.children.size.should eq(2)
+  call_with_block.children.last.should eq(block.ref)
+  call = tree.resolve(call_with_block.children.first)
+  call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+  call.name.should eq("synchronize")
+  call.call_form.should eq(AdamasV2::CallForm::Receiver)
+  class_variable_call_block_text(result.revision, call.name_span.not_nil!).should eq("synchronize")
+  class_variable_call_block_text(result.revision, block.end_span.not_nil!).should eq("end")
+  block.end_span.not_nil!.end_byte.should eq(block.span.end_byte)
+  block.end_span.not_nil!.start_byte.should eq(block.span.end_byte - 3)
+
+  if name = outer_local
+    outer_assignment = tree.nodes.find do |node|
+      node.kind.assign? && node.children.size == 2 &&
+        tree.resolve(node.children.first).kind.var? &&
+        tree.resolve(node.children.first).name == name &&
+        tree.resolve(node.children.last).kind.call_with_block?
+    end.not_nil!
+    outer_target = tree.resolve(outer_assignment.children.first)
+    outer_target.name.should eq(name)
+    outer_call_with_block = tree.resolve(outer_assignment.children.last)
+    outer_call_with_block.children.size.should eq(2)
+    tree.resolve(outer_call_with_block.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+  end
+end
+
+describe "class-variable compound assignment in receiver-call blocks" do
+  it "admits the measured ordinal outer local initializer with exact write and suffix spans" do
+    source = "class A\n def f\n  ordinal = @@mutex.synchronize do\n   @@next_ordinal += 1_u64\n  end\n end\nend\n"
+    result = class_variable_call_block_complete!(source, "source_revision_outer_local_block_rhs")
+    class_variable_call_block_assert_write_shape!(result, source, "@@next_ordinal", "+", "1_u64", AdamasV2::SyntaxNodeKind::Block, 0, "ordinal")
+  end
+
+  it "admits the measured nonce outer local initializer" do
+    source = "class A\n def f\n  nonce = @@mutex.synchronize do\n   @@next_nonce += 1_u64\n  end\n end\nend\n"
+    result = class_variable_call_block_complete!(source, "scalar_ir_outer_local_block_rhs")
+    class_variable_call_block_assert_write_shape!(result, source, "@@next_nonce", "+", "1_u64", AdamasV2::SyntaxNodeKind::Block, 0, "nonce")
+  end
+
+  it "admits a direct plus assignment in the receiver block" do
+    source = "class A\n def f\n  @@mutex.synchronize do\n   @@counter += 1_u64\n  end\n end\nend\n"
+    result = class_variable_call_block_complete!(source, "direct plus assignment")
+    class_variable_call_block_assert_write_shape!(result, source, "@@counter", "+", "1_u64", AdamasV2::SyntaxNodeKind::Block, 0)
+  end
+
+  it "admits a direct minus assignment in the receiver block" do
+    source = "class A\n def f\n  @@mutex.synchronize do\n   @@counter -= 1_u64\n  end\n end\nend\n"
+    result = class_variable_call_block_complete!(source, "block_body_minus")
+    class_variable_call_block_assert_write_shape!(result, source, "@@counter", "-", "1_u64", AdamasV2::SyntaxNodeKind::Block, 0)
+  end
+
+  it "admits a direct star assignment in the receiver block" do
+    source = "class A\n def f\n  @@mutex.synchronize do\n   @@counter *= 2_u64\n  end\n end\nend\n"
+    result = class_variable_call_block_complete!(source, "block_body_star")
+    class_variable_call_block_assert_write_shape!(result, source, "@@counter", "*", "2_u64", AdamasV2::SyntaxNodeKind::Block, 0)
+  end
+
+  it "admits exactly one block-local initializer around the compound assignment" do
+    source = "class A\n def f\n  @@mutex.synchronize do\n   value = @@counter += 1_u64\n  end\n end\nend\n"
+    result = class_variable_call_block_complete!(source, "block_local_initializer_rhs")
+    class_variable_call_block_assert_write_shape!(result, source, "@@counter", "+", "1_u64", AdamasV2::SyntaxNodeKind::Assign, 1)
+  end
+
+  it "admits a nested receiver-call block with a bare inner statement" do
+    source = "class A\n def f\n  @@mutex.synchronize do\n   @@mutex.synchronize do\n    @@counter += 1_u64\n   end\n  end\n end\nend\n"
+    result = class_variable_call_block_complete!(source, "nested_receiver_call_block")
+    class_variable_call_block_assert_write_shape!(result, source, "@@counter", "+", "1_u64", AdamasV2::SyntaxNodeKind::Block, 0)
+    result.tree.not_nil!.nodes.count(&.kind.call_with_block?).should eq(2)
+  end
+
+  it "admits a nested receiver-call block with one inner local initializer" do
+    source = "class A\n def f\n  result = @@mutex.synchronize do\n   inner = @@mutex.synchronize do\n    @@counter += 1_u64\n   end\n  end\n end\nend\n"
+    result = class_variable_call_block_complete!(source, "nested local receiver-call block")
+    class_variable_call_block_assert_write_shape!(result, source, "@@counter", "+", "1_u64", AdamasV2::SyntaxNodeKind::Block, 0, "result")
+    result.tree.not_nil!.nodes.count(&.kind.call_with_block?).should eq(2)
+    result.tree.not_nil!.nodes.count(&.kind.assign?).should eq(2)
+  end
+
+  it "admits the same call-block corridor in a class receiver method" do
+    source = "class A\n def self.f : Int32\n  result = @@mutex.synchronize do\n   @@counter += 1_u64\n  end\n end\nend\n"
+    class_variable_call_block_complete!(source, "class receiver method")
+  end
+
+  it "admits the same call-block corridor in a module receiver method" do
+    source = "module A\n def self.f : Int32\n  result = @@mutex.synchronize do\n   @@counter += 1_u64\n  end\n end\nend\n"
+    class_variable_call_block_complete!(source, "module receiver method")
+  end
+
+  it "allows an outer private class without wrapping its direct method owner" do
+    source = "private class A\n def f\n  result = @@mutex.synchronize do\n   @@counter += 1_u64\n  end\n end\nend\n"
+    class_variable_call_block_complete!(source, "outer private class")
+  end
+
+  it "admits the call-block statement beneath the existing MethodBody Expressions wrapper" do
+    source = "class A\n def f\n  2\n  @@mutex.synchronize do\n   @@counter += 1_u64\n  end\n end\nend\n"
+    result = class_variable_call_block_complete!(source, "MethodBody Expressions call-block")
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    body = tree.resolve(method.children.last)
+    body.children.size.should eq(1)
+    expressions = tree.resolve(body.children.first)
+    expressions.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    expressions.children.size.should eq(2)
+    tree.resolve(expressions.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+  end
+
+  it "keeps a direct MethodBody class-variable write as an existing control" do
+    direct_method = class_variable_call_block_parse("class A\n def f\n  @@counter += 1_u64\n end\nend\n")
+    direct_method.status.should eq(AdamasV2::ParseStatus::Complete)
+  end
+
+  it "keeps a direct MethodBody local initializer as an existing control" do
+    local_method = class_variable_call_block_parse("class A\n def f\n  value = @@counter += 1_u64\n end\nend\n")
+    local_method.status.should eq(AdamasV2::ParseStatus::Complete)
+  end
+
+  it "keeps a direct nominal class-variable write as an existing control" do
+    nominal = class_variable_call_block_parse("class A\n @@counter += 1_u64\nend\n")
+    nominal.status.should eq(AdamasV2::ParseStatus::Complete)
+  end
+
+  it "keeps an OpAssign in a receiver call argument outside the block statement corridor" do
+    source = "class A\n def f\n  @@mutex.synchronize do\n   consume(@@counter += 1_u64)\n  end\n end\nend\n"
+    class_variable_call_block_unsupported!(source, "call argument")
+  end
+
+  it "keeps an OpAssign in an if body outside the block statement corridor" do
+    source = "class A\n def f\n  @@mutex.synchronize do\n   if true\n    @@counter += 1_u64\n   end\n  end\n end\nend\n"
+    class_variable_call_block_unsupported!(source, "if body")
+  end
+
+  it "keeps an OpAssign in an unless body outside the block statement corridor" do
+    source = "class A\n def f\n  @@mutex.synchronize do\n   unless false\n    @@counter += 1_u64\n   end\n  end\n end\nend\n"
+    class_variable_call_block_unsupported!(source, "unless body")
+  end
+
+  it "keeps a receiver-call block nested under an if body outside the corridor" do
+    source = "class A\n def f\n  if true\n   @@mutex.synchronize do\n    @@counter += 1_u64\n   end\n  end\n end\nend\n"
+    class_variable_call_block_unsupported!(source, "call-block under if")
+  end
+
+  it "keeps a receiver-call block nested under an unless body outside the corridor" do
+    source = "class A\n def f\n  unless false\n   @@mutex.synchronize do\n    @@counter += 1_u64\n   end\n  end\n end\nend\n"
+    class_variable_call_block_unsupported!(source, "call-block under unless")
+  end
+
+  it "keeps an OpAssign in an ordinary parenthesized expression outside statement entry" do
+    source = "class A\n def f\n  @@mutex.synchronize do\n   (@@counter += 1_u64)\n  end\n end\nend\n"
+    class_variable_call_block_unsupported!(source, "parenthesized expression")
+  end
+
+  it "keeps a plain class-variable assignment outside the compound-assignment corridor" do
+    source = "class A\n def f\n  @@mutex.synchronize do\n   @@counter = 1_u64\n  end\n end\nend\n"
+    class_variable_call_block_unsupported!(source, "plain class-variable assignment")
+  end
+
+  it "keeps a visibility-wrapped method outside the direct nominal method endpoint" do
+    source = "class A\n private def f\n  @@mutex.synchronize do\n   @@counter += 1_u64\n  end\n end\nend\n"
+    class_variable_call_block_unsupported!(source, "visibility-wrapped method")
+  end
+
+  it "keeps a top-level receiver-call block outside the nominal method grammar" do
+    source = "@@mutex.synchronize do\n @@counter += 1_u64\nend\n"
+    class_variable_call_block_unsupported!(source, "top-level call block")
+  end
+
+  it "keeps a nested method definition tree-free inside a call block" do
+    source = "class A\n def f\n  @@mutex.synchronize do\n   def inner\n    @@counter += 1_u64\n   end\n  end\n end\nend\n"
+    class_variable_call_block_unsupported!(source, "nested method definition")
+  end
+
+  it "keeps a nested class definition tree-free inside a call block" do
+    source = "class A\n def f\n  @@mutex.synchronize do\n   class B\n    @@counter += 1_u64\n   end\n  end\n end\nend\n"
+    class_variable_call_block_unsupported!(source, "nested class definition")
+  end
+
+  it "rejects a pin-invalid missing compound-assignment value without a tree" do
+    source = "class A\n def f\n  @@mutex.synchronize do\n   @@counter +=\n  end\n end\nend\n"
+    result = class_variable_call_block_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+    result.tree.should be_nil
+    result.root.should be_nil
+  end
+
+  it "preserves self-initialization when a block reads an outer name before its assignment" do
+    source = "class A\n def f\n  value = @@mutex.synchronize do\n   value\n  end\n end\nend\n"
+    result = class_variable_call_block_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization)
+    result.tree.should be_nil
+    result.root.should be_nil
+  end
+
+  it "keeps a block-local binding from leaking to a later method-body initializer" do
+    source = "class A\n def f\n  result = @@mutex.synchronize do\n   local = 1_u64\n  end\n  local = local\n end\nend\n"
+    result = class_variable_call_block_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization)
+    result.tree.should be_nil
+    result.root.should be_nil
+  end
+
+  it "keeps the existing parser budget defaults" do
+    defaults = AdamasV2::ParseBudget.new
+    defaults.max_nesting.should eq(128)
+    defaults.max_nodes.should eq(100_000)
+    defaults.max_ast_depth.should eq(256)
+  end
+
+  it "fails closed at the existing nesting budget for nested call-blocks" do
+    nested = "class A\n def f\n  @@mutex.synchronize do\n   @@mutex.synchronize do\n    @@counter += 1_u64\n   end\n  end\n end\nend\n"
+    limited = class_variable_call_block_parse(nested, AdamasV2::ParseBudget.new(max_nesting: 1))
+    limited.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    limited.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
+    limited.tree.should be_nil
+    limited.root.should be_nil
+  end
+
+  it "preserves node budget behavior on a valid direct write" do
+    source = "class A\n @@counter += 1_u64\nend\n"
+    node_limited = class_variable_call_block_parse(source, AdamasV2::ParseBudget.new(max_nodes: 1))
+    node_limited.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    node_limited.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NodeLimit)
+    node_limited.tree.should be_nil
+  end
+
+  it "preserves published AST-depth budget behavior on a valid direct write" do
+    source = "class A\n @@counter += 1_u64\nend\n"
+    depth_limited = class_variable_call_block_parse(source, AdamasV2::ParseBudget.new(max_ast_depth: 2))
+    depth_limited.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    depth_limited.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::AstDepthLimit)
+    depth_limited.tree.should be_nil
+  end
+end

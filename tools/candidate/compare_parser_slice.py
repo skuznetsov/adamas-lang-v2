@@ -46,6 +46,7 @@ NOMINAL_EXPECTATIONS = {
         "method_block_nested_scope_matrix",
         "method_block_chained_receiver_body",
         "method_block_parenthesized_body",
+        "method_block_class_variable_compound_assignment",
     },
     "unsupported": {
         "public_enum",
@@ -58,7 +59,6 @@ NOMINAL_EXPECTATIONS = {
         "enum_member_assigned_value",
         "method_block_postfix_continuation",
         "method_block_operator_continuation",
-        "method_block_class_variable_compound_assignment",
     },
     "rejected": {
         "missing_class_name",
@@ -989,7 +989,7 @@ def main() -> int:
             for expectation in NOMINAL_EXPECTATIONS
         }
         if actual_by_expectation != NOMINAL_EXPECTATIONS:
-            raise RuntimeError("nominal parser fixture IDs and labeled partition must match the admitted 43-row corpus: 24 oracle, 11 unsupported, 8 rejected")
+            raise RuntimeError("nominal parser fixture IDs and labeled partition must match the admitted 43-row corpus: 25 oracle, 10 unsupported, 8 rejected")
     expected_status = {
         "oracle": "Complete",
         "rejected": "Rejected",
