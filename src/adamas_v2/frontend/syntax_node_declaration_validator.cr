@@ -23,9 +23,17 @@ module AdamasV2
       when .nilable_type?
         child = children.first?
         unless children.size == 1 && no_payload && no_declaration_metadata && no_call_metadata &&
-               child && child.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType) &&
+               child && child.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType) &&
                @layout.valid_nilable_type_layout?(child.span, node.span)
-          raise ArgumentError.new("NilableType requires one Path or NilableType child and an exact horizontal-gap/question span")
+          raise ArgumentError.new("NilableType requires one type child and an exact horizontal-gap/question span")
+        end
+      when .generic_type?
+        base = children.first?
+        arguments = children[1..]?
+        unless no_payload && no_declaration_metadata && no_call_metadata && base && base.kind.path? &&
+               arguments && !arguments.empty? && arguments.all?(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType)) &&
+               @layout.valid_generic_type_layout?(base.span, arguments.map(&.span), node.span)
+          raise ArgumentError.new("GenericType requires a Path base, ordered type arguments, and an exact adjacent source application")
         end
       when .path_segment?, .type_parameter?, .enum_member?
         name = node.name

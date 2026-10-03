@@ -72,6 +72,42 @@ NOMINAL_EXPECTATIONS = {
     },
 }
 
+GENERIC_NOMINAL_EXPECTATIONS = {
+    "oracle": {
+        "parameter_array_string",
+        "result_array_string",
+        "nested_hash_array",
+        "nilable_generic_suffix",
+        "generic_with_nilable_argument",
+        "qualified_generic_base",
+        "global_generic_base",
+        "multiple_positional_arguments",
+        "trailing_argument_comma",
+        "comment_and_newline_in_arguments",
+        "ordinary_expression_call_control",
+        "generic_declaration_header_control",
+    },
+    "unsupported": {
+        "empty_argument_list",
+        "union_after_generic_guard",
+        "grouped_type_argument_guard",
+        "generic_superclass_guard",
+        "ivar_type_caller",
+        "getter_type_caller",
+        "nilable_cast_target_caller",
+        "self_generic_argument_receiver_free_method",
+        "named_type_arguments_guard",
+        "numeric_type_argument_guard",
+    },
+    "rejected": {
+        "type_splat_guard",
+        "missing_close_rejected_candidate",
+        "leading_empty_argument_candidate",
+        "doubled_argument_comma_candidate",
+        "trailing_token_after_application_candidate",
+    },
+}
+
 ORACLE_ADAPTER = r'''require "json"
 require "compiler/crystal/syntax"
 
@@ -91,7 +127,25 @@ def nilable_type_operand(node : Crystal::ASTNode) : Crystal::ASTNode?
   operand
 end
 
-def emit_type_name(json : JSON::Builder, node : Crystal::ASTNode, profile : String) : Nil
+private module ParserSliceOracleOptions
+  @@nominal_type_schema = "legacy-v1"
+
+  def self.nominal_type_schema : String
+    @@nominal_type_schema
+  end
+
+  def self.nominal_type_schema=(value : String) : String
+    @@nominal_type_schema = value
+  end
+end
+
+def emit_type_name(
+  json : JSON::Builder,
+  node : Crystal::ASTNode,
+  profile : String,
+  allow_generic : Bool = false,
+  allow_self : Bool = true,
+) : Nil
   if path = node.as?(Crystal::Path)
     if name = path.single_name?
       unless path.global?
@@ -107,10 +161,32 @@ def emit_type_name(json : JSON::Builder, node : Crystal::ASTNode, profile : Stri
     json.object do
       json.field "kind", "NilableType"
       json.field "child" do
-        emit_type_name(json, operand, profile)
+        emit_type_name(json, operand, profile, allow_generic: allow_generic, allow_self: allow_self)
       end
     end
-  elsif node.is_a?(Crystal::Self) && profile == "nominal-declarations"
+  elsif generic = node.as?(Crystal::Generic)
+    unless profile == "nominal-declarations" && allow_generic &&
+           ParserSliceOracleOptions.nominal_type_schema == "generic-types-v1"
+      raise "oracle Generic is outside the selected nominal method-type adapter"
+    end
+    unless generic.name.is_a?(Crystal::Path) && !generic.type_vars.empty? &&
+           generic.suffix.none? && generic.named_args.nil?
+      raise "oracle Generic has unsupported name, arguments, named arguments, or suffix"
+    end
+    json.object do
+      json.field "kind", "GenericType"
+      json.field "base" do
+        emit_type_name(json, generic.name, profile, allow_generic: false, allow_self: false)
+      end
+      json.field "arguments" do
+        json.array do
+          generic.type_vars.each do |argument|
+            emit_type_name(json, argument, profile, allow_generic: true, allow_self: false)
+          end
+        end
+      end
+    end
+  elsif node.is_a?(Crystal::Self) && profile == "nominal-declarations" && allow_self
     json.object { json.field "kind", "SelfType" }
   else
     raise "oracle function type is outside the Path/NilableType parser adapter"
@@ -202,7 +278,7 @@ def emit_nominal_body(json : JSON::Builder, node : Crystal::ASTNode, profile : S
                     (child.is_a?(Crystal::Def) || child.is_a?(Crystal::TypeDeclaration) || child.is_a?(Crystal::OpAssign)))
               raise "pinned nominal body contains syntax outside the nominal adapter: #{child.class}"
             end
-            emit_node(json, child, profile, source)
+            emit_node(json, child, profile, source, allow_generic_method_types: child.is_a?(Crystal::Def))
           end
         else
           unless node.is_a?(Crystal::ModuleDef) || node.is_a?(Crystal::ClassDef) ||
@@ -211,7 +287,7 @@ def emit_nominal_body(json : JSON::Builder, node : Crystal::ASTNode, profile : S
                   (node.is_a?(Crystal::Def) || node.is_a?(Crystal::TypeDeclaration) || node.is_a?(Crystal::OpAssign)))
             raise "pinned nominal body contains syntax outside the nominal adapter: #{node.class}"
           end
-          emit_node(json, node, profile, source)
+          emit_node(json, node, profile, source, allow_generic_method_types: node.is_a?(Crystal::Def))
         end
       end
     end
@@ -471,7 +547,13 @@ def emit_call_with_block(json : JSON::Builder, node : Crystal::Call, profile : S
   end
 end
 
-def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = "core", source : String = "") : Nil
+def emit_node(
+  json : JSON::Builder,
+  node : Crystal::ASTNode,
+  profile : String = "core",
+  source : String = "",
+  allow_generic_method_types : Bool = false,
+) : Nil
   function_profile = profile == "functions"
   source_unit_profile = profile == "source-unit"
   nominal_profile = profile == "nominal-declarations"
@@ -525,7 +607,7 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
               end
               if restriction = argument.restriction
                 json.field "restriction" do
-                  emit_type_name(json, restriction, profile)
+                  emit_type_name(json, restriction, profile, allow_generic: allow_generic_method_types)
                 end
               end
             end
@@ -537,7 +619,7 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       end
       json.field "return_type" do
         if return_type = node.return_type
-          emit_type_name(json, return_type, profile)
+          emit_type_name(json, return_type, profile, allow_generic: allow_generic_method_types)
         else
           json.null
         end
@@ -750,6 +832,14 @@ end
 
 fixture = JSON.parse(File.read(ARGV[0]))
 profile = ARGV[1]? || "core"
+nominal_type_schema = ARGV[2]? || "legacy-v1"
+unless nominal_type_schema.in?("legacy-v1", "generic-types-v1")
+  raise ArgumentError.new("unknown nominal type schema: #{nominal_type_schema}")
+end
+if profile != "nominal-declarations" && nominal_type_schema != "legacy-v1"
+  raise ArgumentError.new("nominal type schema is only valid for the nominal-declarations profile")
+end
+ParserSliceOracleOptions.nominal_type_schema = nominal_type_schema
 function_profile = profile == "functions"
 output = JSON.build do |json|
   json.object do
@@ -919,9 +1009,15 @@ def main() -> int:
     )
     parser.add_argument(
         "--source-span-ast-schema",
-        choices=("legacy-v1", "shared-types-v1"),
+        choices=("legacy-v1", "shared-types-v1", "generic-types-v1"),
         default="legacy-v1",
         help="explicit non-Def AST field contract for source-span pin fixtures",
+    )
+    parser.add_argument(
+        "--nominal-type-schema",
+        choices=("legacy-v1", "generic-types-v1"),
+        default="legacy-v1",
+        help="explicit nominal method-type grammar/adapter contract",
     )
     args = parser.parse_args()
 
@@ -963,6 +1059,8 @@ def main() -> int:
         if profile == "nominal-declarations":
             raise RuntimeError("nominal parser fixture must declare profile nominal-declarations")
         raise RuntimeError("source-span parser fixture must declare profile source-span")
+    if profile != "nominal-declarations" and args.nominal_type_schema != "legacy-v1":
+        raise RuntimeError("nominal type schema selector is only valid for the nominal-declarations profile")
     if profile == "source-span":
         return compare_source_span_fixture(
             fixture_path=fixture_path,
@@ -987,11 +1085,18 @@ def main() -> int:
             raise RuntimeError("nominal parser fixture must contain only schema, profile, and cases")
         if not 1 <= len(fixture_rows) <= MAX_NOMINAL_FIXTURES:
             raise RuntimeError(f"nominal parser fixtures must contain 1..{MAX_NOMINAL_FIXTURES} rows")
+        selected_expectations = (
+            GENERIC_NOMINAL_EXPECTATIONS
+            if args.nominal_type_schema == "generic-types-v1"
+            else NOMINAL_EXPECTATIONS
+        )
         actual_by_expectation = {
             expectation: {row["name"] for row in fixture_rows if row.get("expectation") == expectation}
-            for expectation in NOMINAL_EXPECTATIONS
+            for expectation in selected_expectations
         }
-        if actual_by_expectation != NOMINAL_EXPECTATIONS:
+        if actual_by_expectation != selected_expectations:
+            if args.nominal_type_schema == "generic-types-v1":
+                raise RuntimeError("generic nominal parser fixture IDs and labeled partition must match its exact 27-row corpus: 12 oracle, 10 unsupported, 5 rejected")
             raise RuntimeError("nominal parser fixture IDs and labeled partition must match the admitted 43-row corpus: 25 oracle, 10 unsupported, 8 rejected")
     expected_status = {
         "oracle": "Complete",
@@ -1015,8 +1120,11 @@ def main() -> int:
         if row["expectation"] in {"oracle", "rejected", "unsupported", "budget-exceeded"}
     }
 
+    candidate_command = [str(crystal), "run", str(candidate_path), "--", str(fixture_path), profile]
+    if args.nominal_type_schema == "generic-types-v1":
+        candidate_command.append(args.nominal_type_schema)
     candidate_output = run(
-        [str(crystal), "run", str(candidate_path), "--", str(fixture_path), profile],
+        candidate_command,
         cwd=repository,
         env=env,
     )
@@ -1030,8 +1138,11 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="adamas-parser-oracle-") as temporary:
         adapter = Path(temporary) / "parser_slice_oracle.cr"
         adapter.write_text(ORACLE_ADAPTER)
+        oracle_command = [str(crystal), "run", str(adapter), "--", str(fixture_path), profile]
+        if args.nominal_type_schema == "generic-types-v1":
+            oracle_command.append(args.nominal_type_schema)
         oracle_output = run(
-            [str(crystal), "run", str(adapter), "--", str(fixture_path), profile],
+            oracle_command,
             cwd=repository,
             env=env,
         )

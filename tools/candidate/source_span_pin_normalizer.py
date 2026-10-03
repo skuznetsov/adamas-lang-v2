@@ -122,7 +122,7 @@ class SourceSpanProjector:
         "shared-types-v1": _DEF_BASE_FIELDS,
         "call-block-full-ast-v1": _DEF_BASE_FIELDS | {"has_doc", "has_free_vars"},
     }
-    _AST_FIELD_SCHEMAS = frozenset({"legacy-v1", "shared-types-v1", "call-block-full-ast-v1"})
+    _AST_FIELD_SCHEMAS = frozenset({"legacy-v1", "shared-types-v1", "call-block-full-ast-v1", "generic-types-v1"})
 
     _AND_OPERAND_KINDS = frozenset({
         "Expressions", "ExpressionsParen", "NumberLiteral", "BoolLiteral", "Var", "Path", "Call", "Assign",
@@ -145,6 +145,8 @@ class SourceSpanProjector:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
         if ast_field_schema not in self._AST_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown AST field schema: {ast_field_schema}")
+        if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
+            raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
         self.source = source
         self.def_field_schema = def_field_schema
         self.ast_field_schema = ast_field_schema
@@ -275,6 +277,45 @@ class SourceSpanProjector:
             else:
                 return cursor
         return cursor
+
+    def _valid_generic_type_layout(
+        self,
+        base_span: tuple[int, int],
+        argument_spans: list[tuple[int, int]],
+        generic_span: tuple[int, int],
+    ) -> bool:
+        """Check one source-owned adjacent-base generic application and delimiters."""
+        start, end = generic_span
+        _base_start, base_end = base_span
+        if (not argument_spans or start != base_span[0] or end - start < 3 or
+                base_end >= end - 1 or self.source[base_end:base_end + 1] != b"(" or
+                self.source[end - 1:end] != b")"):
+            return False
+
+        opener = base_end
+        close = end - 1
+        previous_end = opener + 1
+        for index, (argument_start, argument_end) in enumerate(argument_spans):
+            if (not previous_end <= argument_start < argument_end <= close or
+                    (index > 0 and argument_start < argument_spans[index - 1][1])):
+                return False
+            token = self._skip_syntax_trivia(previous_end, argument_start)
+            if index == 0:
+                if token != argument_start:
+                    return False
+            else:
+                if (token is None or token >= argument_start or self.source[token:token + 1] != b"," or
+                        self._skip_syntax_trivia(token + 1, argument_start) != argument_start):
+                    return False
+            previous_end = argument_end
+
+        tail = self._skip_syntax_trivia(previous_end, close)
+        if tail == close:
+            return True
+        return (
+            tail is not None and tail < close and self.source[tail:tail + 1] == b"," and
+            self._skip_syntax_trivia(tail + 1, close) == close
+        )
 
     def _valid_and_layout(self, left_span: tuple[int, int], right_span: tuple[int, int]) -> bool:
         left_end = left_span[1]
@@ -670,7 +711,7 @@ class SourceSpanProjector:
             return self._expressions(expressions)
         return self._expressions(expressions, location_start_index=len(prefix or []))
 
-    def _method_arg(self, raw: dict[str, Any]) -> Projected:
+    def _method_arg(self, raw: dict[str, Any], *, allow_generic_types: bool = False) -> Projected:
         kind = self._child_kind(raw)
         if kind not in {"MethodParameter", "InstanceVariableParameter"}:
             raise ProjectionError(f"method signature contains unsupported parameter kind {kind}")
@@ -693,8 +734,11 @@ class SourceSpanProjector:
         default_wrapper = parameter_children[1] if len(parameter_children) == 2 else None
         restriction_kind = self._child_kind(restriction)
         self_parameter = kind == "MethodParameter" and restriction_kind == "SelfType"
-        if restriction_kind not in {"Path", "NilableType"} and not self_parameter:
-            raise ProjectionError("typed method parameter requires a Path/NilableType restriction, or direct MethodParameter Self")
+        allowed_restriction_kinds = {"Path", "NilableType"}
+        if allow_generic_types and kind == "MethodParameter":
+            allowed_restriction_kinds.add("GenericType")
+        if restriction_kind not in allowed_restriction_kinds and not self_parameter:
+            raise ProjectionError("typed method parameter requires an admitted type restriction, or direct MethodParameter Self")
         start, parameter_end = self._span(raw)
         restriction_start, restriction_end = self._span(restriction)
         if name_span[0] != start:
@@ -737,7 +781,8 @@ class SourceSpanProjector:
             token = self.source[name_span[0] : name_span[1]].decode("utf-8")
             if token != name:
                 raise ProjectionError("method parameter name does not match its authored token")
-        restriction_context = "self-parameter" if self_parameter else "type"
+        generic_parameter_type = allow_generic_types and kind == "MethodParameter"
+        restriction_context = "self-parameter" if self_parameter else ("method-type" if generic_parameter_type else "type")
         arg_children: list[tuple[str, Callable[[], Projected]]] = []
         if default_wrapper is not None:
             if default_rhs is None:
@@ -919,9 +964,16 @@ class SourceSpanProjector:
             # special calls or bound Vars.
         return any(self._sets_parser_special_flag(child, name) for child in self._children(raw))
 
-    def _method(self, raw: dict[str, Any], *, allow_self_parameters: bool) -> Projected:
+    def _method(
+        self,
+        raw: dict[str, Any],
+        *,
+        allow_self_parameters: bool,
+        allow_generic_types: bool = False,
+    ) -> Projected:
         children = self._children(raw)
         has_receiver = len(children) == 3 and self._child_kind(children[0]) == "MethodSelfReceiver"
+        generic_types_in_method = allow_generic_types and not has_receiver
         signature_index = 1 if has_receiver else 0
         body_index = signature_index + 1
         if len(children) != (3 if has_receiver else 2) or self._child_kind(children[signature_index]) != "MethodSignature" or self._child_kind(children[body_index]) != "MethodBody":
@@ -954,7 +1006,8 @@ class SourceSpanProjector:
                     raise ProjectionError("method parameter follows its result Path")
                 self._claim_ref(item)
                 params.append(item)
-            elif kind in {"Path", "NilableType", "SelfType"} and return_type is None:
+            elif (kind in {"Path", "NilableType", "SelfType"} or
+                  (generic_types_in_method and kind == "GenericType")) and return_type is None:
                 if kind == "SelfType" and not has_receiver:
                     raise ProjectionError("SelfType requires a receiver-bearing MethodDef")
                 return_type = item
@@ -999,7 +1052,13 @@ class SourceSpanProjector:
                 raise ProjectionError("a required method parameter cannot follow a parameter default")
             saw_default = saw_default or has_default
 
-        param_emitters = [lambda parameter=parameter: self._method_arg(parameter) for parameter in params]
+        param_emitters = [
+            lambda parameter=parameter: self._method_arg(
+                parameter,
+                allow_generic_types=generic_types_in_method and self._child_kind(parameter) == "MethodParameter",
+            )
+            for parameter in params
+        ]
         for parameter in params:
             if any(self._child_kind(child) == "SelfType" for child in self._children(parameter)) and not allow_self_parameters:
                 raise ProjectionError("Self parameter requires a direct nominal MethodDef owner")
@@ -1008,7 +1067,10 @@ class SourceSpanProjector:
             edges.append(("receiver", lambda: self.emit(receiver, context="method-receiver")))
         edges.extend((f"args[{index}]", emitter) for index, emitter in enumerate(param_emitters))
         if return_type is not None:
-            result_context = "receiver-result" if has_receiver and self._child_kind(return_type) == "SelfType" else "type"
+            if has_receiver and self._child_kind(return_type) == "SelfType":
+                result_context = "receiver-result"
+            else:
+                result_context = "method-type" if generic_types_in_method else "type"
             edges.append(("return_type", lambda: self.emit(return_type, context=result_context)))
         synthetic = [
             lambda parameter=parameter: self._shorthand_assignment(parameter)
@@ -1345,12 +1407,40 @@ class SourceSpanProjector:
                 "Crystal::Path", span,
                 {"names": names, "global": bool(raw.get("path_is_absolute")), "visibility": "Public"},
             )
+        if kind == "GenericType":
+            expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
+            allowed_arguments = {"Path", "GenericType", "NilableType"}
+            if (self.ast_field_schema != "generic-types-v1" or context != "method-type" or
+                    set(raw) != expected_fields or raw.get("path_is_absolute") is not False or
+                    raw.get("is_struct") is not False or raw.get("is_abstract") is not False or
+                    len(children) < 2 or self._child_kind(children[0]) != "Path" or
+                    any(self._child_kind(child) not in allowed_arguments for child in children[1:])):
+                raise ProjectionError("GenericType is only admitted in the explicit nominal method-type schema with a Path base and ordered type arguments")
+            base_span = self._span(children[0])
+            argument_spans = [self._span(child) for child in children[1:]]
+            if not self._valid_generic_type_layout(base_span, argument_spans, span):
+                raise ProjectionError("GenericType children do not own an adjacent Path application with exact source delimiters")
+            edges: list[tuple[str, Callable[[], Projected]]] = [
+                ("name", lambda: self.emit(children[0], context="type")),
+            ]
+            edges.extend(
+                (f"type_vars[{index}]", lambda child=child: self.emit(child, context="method-type"))
+                for index, child in enumerate(children[1:])
+            )
+            return self._make(
+                "Crystal::Generic", span,
+                {"named_args_present": False, "suffix": "None"},
+                children=edges,
+            )
         if kind == "NilableType":
             expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
-            if (context != "type" or set(raw) != expected_fields or raw.get("path_is_absolute") is not False or
+            allowed_children = {"Path", "NilableType"}
+            if context == "method-type" and self.ast_field_schema == "generic-types-v1":
+                allowed_children.add("GenericType")
+            if (context not in {"type", "method-type"} or set(raw) != expected_fields or raw.get("path_is_absolute") is not False or
                     raw.get("is_struct") is not False or raw.get("is_abstract") is not False or len(children) != 1 or
-                    self._child_kind(children[0]) not in {"Path", "NilableType"}):
-                raise ProjectionError("NilableType requires one Path/NilableType child and no unrelated metadata in type context")
+                    self._child_kind(children[0]) not in allowed_children):
+                raise ProjectionError("NilableType requires one admitted type child and no unrelated metadata in a type slot")
             child_start, child_end = self._span(children[0])
             if (span[0] != child_start or span[1] <= child_end or span[1] > len(self.source) or
                     self.source[span[1] - 1 : span[1]] != b"?" or
@@ -1361,7 +1451,7 @@ class SourceSpanProjector:
 
             def emit_wrapped() -> Projected:
                 nonlocal wrapped
-                wrapped = self.emit(children[0], context="type")
+                wrapped = self.emit(children[0], context=context)
                 return wrapped
 
             def emit_synthetic_nil() -> Projected:
@@ -1418,7 +1508,11 @@ class SourceSpanProjector:
         if kind == "MethodDef":
             if context not in {"nominal", "visibility-method"}:
                 raise ProjectionError("MethodDef is only projected within nominal-body context")
-            return self._method(raw, allow_self_parameters=context == "nominal")
+            return self._method(
+                raw,
+                allow_self_parameters=context == "nominal",
+                allow_generic_types=context == "nominal" and self.ast_field_schema == "generic-types-v1",
+            )
         if kind == "FunctionDef":
             if context != "function-root":
                 raise ProjectionError("FunctionDef is only projected as the SourceSpan root")
@@ -1852,6 +1946,8 @@ def compare_files(
     candidate = json.loads(candidate_path.read_text())
     if fixture.get("profile") != "source-span":
         raise ProjectionError("expected the frozen source-span pin fixture")
+    if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
+        raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
     source = fixture["source"].encode("utf-8")
     if hashlib.sha256(source).hexdigest() != fixture["source_sha256"]:
         raise ProjectionError("fixture source SHA does not match its declared digest")

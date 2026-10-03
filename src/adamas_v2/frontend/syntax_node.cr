@@ -51,6 +51,7 @@ module AdamasV2
     ParameterDefault
     NilPredicate
     NilableCast
+    GenericType
   end
 
   enum CallForm

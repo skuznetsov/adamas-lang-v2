@@ -61,6 +61,10 @@ module AdamasV2
       @types.parse(description)
     end
 
+    def parse_type_with_details(description : String, position : TypeParsePosition) : ParsedType
+      @types.parse_with_details(description, position)
+    end
+
     private def parse_or(context : StatementContext) : NodeRef
       expression = parse_and(context)
       while operator = @session.current_token

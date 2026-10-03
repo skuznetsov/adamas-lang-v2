@@ -1,12 +1,36 @@
 # Bounded source-closure baseline
 
-This records bounded inventories for the literal local production `require` closure rooted at `src/adamas_v2.cr`. It establishes captured membership and bounded Parser/pin classifications, not full-source AST parity or Crystal compatibility. The current untyped-method-parameter status capture and earlier class-variable block, NilableCast, NilPredicate, typed-default, shared-type, receiver-read, and Gate A captures are scoped to their recorded source/tool snapshots.
+This records bounded inventories for the literal local production `require` closure rooted at `src/adamas_v2.cr`. It establishes captured membership and bounded Parser/pin classifications, not full-source AST parity or Crystal compatibility. The current generic-type-syntax capture and historical untyped-method-parameter, class-variable block, NilableCast, NilPredicate, typed-default, shared-type, receiver-read, and Gate A captures are scoped to their recorded source/tool snapshots.
 
-## Current untyped-method-parameter candidate capture
+## Current generic-type-syntax candidate capture
+
+The dirty candidate snapshot at HEAD `6607f4bb9b4c9250cd08b5d526844768d65c8f17`
+contains 50 production sources / 512,921 source bytes / 54 local edges / 7
+external edges / 5 names (closure SHA-256
+`701b847532abbd94e3552b13ab94d2049b61221b08d5183ab3e2b5df55314911`). The pin
+accepts all 50; candidate status is 1 `Complete` and 49 `Unsupported`. The
+manifest is
+`.cache/oracle/verification/class-variable-call-block-implementation/closure/generic-type-syntax/manifest-fresh.json`
+(SHA-256 `985be2aefff8ccd7ba8c431ee57cddc8e4862f1e18ffdf3b3df1dff890d26681`);
+the preserved result is
+`.cache/oracle/verification/class-variable-call-block-implementation/closure/generic-type-syntax/run-fresh/source-closure-result.json`
+(SHA-256 `36da41ad70f1308d533669f11a81726e83a0b23e9e2e7069573af663a8124fb9`).
+The recovery validator checks those preserved outputs against 198 stable
+physical rows; it did not rerun the compiler. All 50 full-AST projections and
+parity remain open, with no consumed-prefix or whole-file completion inference.
+The bounded census still has 8 field, 1 getter, and 1 `@ivar`-parameter generic
+sites to examine; `@ivar` parameters remain default-denied. The next proposed
+return pointer is a pin-only design for field/getter generic annotation
+ownership; it makes no whole-file completion forecast. The closure harness
+passed 32 checks with the 50-member and 512 KiB limits unchanged. Harness,
+manifest, run, and recovery record digests are indexed in the
+[generic-type evidence packet](../.landmark/evidence/generic-type-syntax.json).
+
+## Historical untyped-method-parameter candidate capture
 
 The dirty candidate snapshot based on HEAD `861149d27e646a99b7a6b6d3eee167ccd7ee7fd6` has 50 members / 499,448 source bytes / 54 local edges / 7 external edges / 5 names. The pin accepts all 50; candidate status is 1 `Complete` and 49 `Unsupported`. Every member's full-file AST projection and parity remain open. The whole-source result is `.cache/oracle/verification/class-variable-call-block-implementation/closure/untyped-method-parameters/run-fresh/source-closure-result.json` (SHA-256 `c4a464f33727b67d7193f3efe280e1a133ab70238f4ba6bdf01a19920a4a8c4c`); manifest record `.cache/oracle/verification/class-variable-call-block-implementation/closure/untyped-method-parameters/captures/untyped-manifest-fresh-20261003-01.record.json` (SHA-256 `de2f7102b3d7b540fab104168e6fe14445b63f11374a4c5487182e8764098cb9`) and run record `.cache/oracle/verification/class-variable-call-block-implementation/closure/untyped-method-parameters/captures/untyped-run-fresh-20261003-01.record.json` (SHA-256 `0f93a103654f81152fb2a77808a4d0cc46d8ca1f5e01382e6254c4734749b3ef`) identify the captures; execution gates are indexed in the [feature evidence packet](../.landmark/evidence/untyped-method-parameters.json).
 
-The three current tree-free first-demand results are `source_revision.cr` `UnsupportedSyntax` `[1992,1993)`, `scalar_ir.cr` `UnsupportedSyntax` `[2360,26456)`, and `nominal_index_types.cr` `UnsupportedSyntax` `[2061,2062)`. The candidate reports no root or tree for these rows and does not infer consumed prefixes. This dirty capture is based on the cited HEAD, not execution at a later commit; full Crystal compatibility and whole-closure AST parity remain open. The closure harness accepts 50 members and rejects 51 with the other configured limits unchanged.
+The three then-observed tree-free first-demand results are `source_revision.cr` `UnsupportedSyntax` `[1992,1993)`, `scalar_ir.cr` `UnsupportedSyntax` `[2360,26456)`, and `nominal_index_types.cr` `UnsupportedSyntax` `[2061,2062)`. The candidate reports no root or tree for these rows and does not infer consumed prefixes. This dirty capture is based on the cited HEAD, not execution at a later commit; full Crystal compatibility and whole-closure AST parity remain open. The closure harness accepts 50 members and rejects 51 with the other configured limits unchanged.
 
 ## Historical class-variable call-block candidate capture
 

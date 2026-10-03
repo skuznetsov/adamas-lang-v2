@@ -73,6 +73,7 @@ module AdamasV2
 
       validate_receiver_method_ownership!(parent_index)
       validate_parameter_default_ownership!(parent_index)
+      validate_generic_type_ownership!(parent_index)
       validate_call_block_ownership!(parent_index)
       validate_class_variable_assignment_ownership!(parent_index)
     end
@@ -108,12 +109,87 @@ module AdamasV2
       end
     end
 
+    private def validate_generic_type_ownership!(parent_index : Array(Int32)) : Nil
+      @nodes.each_with_index do |node, index|
+        next unless node.kind.generic_type?
+
+        current_index = index
+        loop do
+          owner_index = parent_index[current_index]
+          unless owner_index >= 0
+            raise ArgumentError.new("GenericType requires an admitted nominal method type slot")
+          end
+
+          owner = @nodes[owner_index]
+          child_slot = owner.children.index(@nodes[current_index].ref)
+          case owner.kind
+          when .nilable_type?
+            unless owner.children.size == 1 && child_slot == 0
+              raise ArgumentError.new("NilableType may wrap GenericType only in an admitted nominal method type slot")
+            end
+            current_index = owner_index
+          when .generic_type?
+            unless child_slot && child_slot > 0
+              raise ArgumentError.new("GenericType may contain nested types only in ordered argument slots")
+            end
+            current_index = owner_index
+          when .method_parameter?
+            unless child_slot == 0
+              raise ArgumentError.new("GenericType must occupy the restriction slot of MethodParameter")
+            end
+            validate_generic_method_owner!(owner_index, parent_index)
+            break
+          when .method_signature?
+            unless child_slot == owner.children.size - 1
+              raise ArgumentError.new("GenericType must occupy the result slot of MethodSignature")
+            end
+            validate_generic_method_owner!(owner_index, parent_index)
+            break
+          else
+            raise ArgumentError.new("GenericType is outside an admitted nominal method type slot")
+          end
+        end
+      end
+    end
+
+    private def validate_generic_method_owner!(slot_index : Int32, parent_index : Array(Int32)) : Nil
+      signature_index = if @nodes[slot_index].kind.method_parameter?
+                          parent_index[slot_index]
+                        else
+                          slot_index
+                        end
+      unless signature_index >= 0 && @nodes[signature_index].kind.method_signature?
+        raise ArgumentError.new("GenericType requires a MethodSignature owner")
+      end
+
+      method_index = parent_index[signature_index]
+      unless method_index >= 0
+        raise ArgumentError.new("GenericType requires a direct receiver-free nominal MethodDef")
+      end
+      method = @nodes[method_index]
+      unless method.kind.method_def? && method.children.size == 2 && method.children.first == @nodes[signature_index].ref &&
+             @nodes[method.children.last.index.to_i32].kind.method_body?
+        raise ArgumentError.new("GenericType requires a direct receiver-free nominal MethodDef")
+      end
+
+      body_index = parent_index[method_index]
+      unless body_index >= 0 && @nodes[body_index].kind.nominal_body?
+        raise ArgumentError.new("GenericType MethodDef must be a direct NominalBody member")
+      end
+      body = @nodes[body_index]
+      owner_index = parent_index[body_index]
+      unless owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
+             @nodes[owner_index].children.last? == body.ref
+        raise ArgumentError.new("GenericType requires the final NominalBody of a ModuleDef/ClassDef owner")
+      end
+    end
+
     private def typed_parameter_default_slot?(children : Array(NodeRef), default_ref : NodeRef, allow_self_type : Bool) : Bool
       return false unless children.size == 2 && children[1] == default_ref
 
       restriction = @nodes[children.first.index.to_i32]
       allowed = if allow_self_type
-                  restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType)
+                  restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType, SyntaxNodeKind::GenericType)
                 else
                   restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType)
                 end

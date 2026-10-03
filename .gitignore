@@ -66,5 +66,8 @@ __pycache__/
 !/docs/CLASS_VARIABLE_CALL_BLOCK_IMPLEMENTATION_PLAN.md
 !/docs/UNTYPED_METHOD_PARAMETER_SDD.md
 !/docs/UNTYPED_METHOD_PARAMETER_IMPLEMENTATION_PLAN.md
+!/docs/GENERIC_TYPE_SYNTAX_SDD.md
+!/docs/GENERIC_TYPE_SYNTAX_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/nil-predicate-syntax.json
 !/.landmark/evidence/nilable-cast-syntax.json
+!/.landmark/evidence/generic-type-syntax.json

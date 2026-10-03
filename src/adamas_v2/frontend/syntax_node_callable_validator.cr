@@ -59,7 +59,7 @@ module AdamasV2
         end
       when .method_signature?
         unless no_payload && no_call_metadata && valid_method_signature_layout?(node.span, children, input.method_parameters)
-          raise ArgumentError.new("MethodSignature requires source-ordered parameters and an optional result Path or SelfType")
+          raise ArgumentError.new("MethodSignature requires source-ordered parameters and an optional result type")
         end
       when .method_parameter?, .instance_variable_parameter?
         name = node.name
@@ -69,7 +69,7 @@ module AdamasV2
         default = children.find { |child| child.kind.parameter_default? }
         valid_restriction = if restriction
                               if node.kind.method_parameter?
-                                restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType)
+                                restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType, SyntaxNodeKind::GenericType)
                               else
                                 type_node?(restriction.kind)
                               end
@@ -210,7 +210,7 @@ module AdamasV2
       children : Array(SyntaxNode),
       parameter_facts : Array(MethodParameterFact),
     ) : Bool
-      has_result = children.last?.try(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType)) || false
+      has_result = children.last?.try(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType, SyntaxNodeKind::GenericType)) || false
       parameters = has_result ? children[0...-1] : children
       return false unless parameters.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter))
       return false unless parameter_facts.size == parameters.size &&

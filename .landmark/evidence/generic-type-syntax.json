@@ -1,0 +1,300 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "generic-type-syntax",
+  "title": "Bounded generic type application in nominal method signatures",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The parser admits and projects positional generic type applications, recursively including ordered arguments and NilableType wrappers, only in direct receiver-free ordinary nominal method parameter restrictions and result types. Complete owner/span validation and explicit projection schemas preserve the measured syntax boundary; native scalar lowering stays fail-closed.",
+    "scope": "Dirty source/spec/tool snapshot based on HEAD 6607f4bb9b4c9250cd08b5d526844768d65c8f17. Verification is limited to the captured syntax, exact serialized ASTs, source/owner guards, schema compatibility, and fail-closed native checks.",
+    "not_claimed": [
+      "Generic type resolution, inference, specialization, layout, ABI, code generation, or runtime execution.",
+      "Fields/getters, @ivar parameters, receiver-qualified or visibility-wrapped methods, casts, superclass/declaration applications, or other denied owners.",
+      "Full-file AST projection/parity, complete Crystal/stdlib compatibility, LSP readiness, HIR/MIR, memory management, or any S0-to-S3 bootstrap stage."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty source/spec/tool snapshot; HEAD is the base, not the slice revision",
+    "head": "6607f4bb9b4c9250cd08b5d526844768d65c8f17",
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "compiler_binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "source_closure": {
+      "members": 50,
+      "source_bytes": 512921,
+      "local_edges": 54,
+      "external_edges": 7,
+      "external_names": 5,
+      "closure_sha256": "701b847532abbd94e3552b13ab94d2049b61221b08d5183ab3e2b5df55314911",
+      "manifest_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/generic-type-syntax/manifest-fresh.json",
+      "manifest_file_sha256": "985be2aefff8ccd7ba8c431ee57cddc8e4862f1e18ffdf3b3df1dff890d26681",
+      "canonical_result_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/generic-type-syntax/run-fresh/source-closure-result.json",
+      "canonical_result_sha256": "36da41ad70f1308d533669f11a81726e83a0b23e9e2e7069573af663a8124fb9",
+      "candidate_status": {
+        "Complete": 1,
+        "Unsupported": 49
+      },
+      "pin_status": "Accepted for all 50 members",
+      "projection_status": "All 50 full-file AST projections and parity remain open; no consumed-prefix inference.",
+      "recovery": "The validator checked preserved outputs against 198 stable physical rows without rerunning the compiler. Closure caps are unchanged."
+    }
+  },
+  "contract": {
+    "admitted": "Nonempty positional TypeExpr arguments over Path roots; recursive ordered applications and captured NilableType placements; exact source spans/trivia; only direct receiver-free ordinary nominal MethodDef parameter restriction and result slots.",
+    "default_deny": "Fields/getters, @ivar parameters, receiver-qualified results, visibility-wrapped methods, top-level scalar functions, casts, superclass/type-declaration applications, nested Self, unions, grouped/named/numeric arguments, empty lists, and unmeasured splat forms.",
+    "schemas": "nominal-declarations uses generic-types-v1 only by explicit selector; legacy-v1 remains default and preserves its exact 43-row route. SourceSpan shared-types-v1 Def is separate from generic-types-v1 AST; the latter requires shared-types-v1 Def. Generic compact routing requires nominal-declarations profile.",
+    "budgets": "Nesting 128, parser nodes 100,000, AST depth 256, source closure member cap 50 and other closure/time/output caps are unchanged.",
+    "evidence_policy": "This packet is a curated index, not proof by structure. Records bind commands, source inputs, logs, and hashes; a validator result proves only its executed checks."
+  },
+  "verification": {
+    "public_behavior_red": {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/red-core/runs/generic-types-public-red-20261003-01/record.json",
+      "record_sha256": "dd5daf5df34ba21e15eae7b841546e4b5455bcaee54420b8f6b079f05f465916",
+      "signal": "Pre-implementation behavioral RED: 3 examples, 3 behavior failures, 0 errors. Compiler/setup failures were excluded.",
+      "argv": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "spec",
+        "spec/frontend/generic_type_syntax_spec.cr"
+      ]
+    },
+    "focused_specs": {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/focused/runs/generic-types-focused-20261003-03/record.json",
+      "record_sha256": "9b6d7749a118b0f58d5678849b90c63d017410f959e030d6ab76b21e25b0121b",
+      "signal": "Pinned Crystal completed 35 examples, 0 failures, 0 errors, 0 pending.",
+      "argv": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "spec",
+        "spec/frontend/generic_type_syntax_spec.cr",
+        "spec/frontend/generic_type_guard_spec.cr",
+        "spec/native/source_span_guard_spec.cr"
+      ]
+    },
+    "full_specs": {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/final-checks/runs/generic-types-full-spec-20261003-02/record.json",
+      "record_sha256": "1289a28017b85a320dbde8629a880eacea10d364ff68c945fe6b140a318369d1",
+      "signal": "Pinned Crystal completed 399 examples, 0 failures, 0 errors, 0 pending; 347 physical inputs were stable before and after.",
+      "argv": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "spec"
+      ]
+    },
+    "format_check": {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/final-checks/runs/generic-types-format-20261003-03/record.json",
+      "record_sha256": "8a1bb8a04b5704545fad7884da2318636d6dd8a5e299a22319e2f75710f59f3e",
+      "signal": "Pinned formatter --check passed for 15 files.",
+      "argv": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "tool",
+        "format",
+        "--check",
+        "src/adamas_v2/frontend/expression_parser.cr",
+        "src/adamas_v2/frontend/method_parser.cr",
+        "src/adamas_v2/frontend/nominal_member_parser.cr",
+        "src/adamas_v2/frontend/syntax_node.cr",
+        "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+        "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+        "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+        "src/adamas_v2/frontend/syntax_source_layout.cr",
+        "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "src/adamas_v2/frontend/type_parser.cr",
+        "spec/frontend/generic_type_guard_spec.cr",
+        "spec/frontend/generic_type_syntax_spec.cr",
+        "spec/frontend/source_span_parser_spec.cr",
+        "spec/native/source_span_guard_spec.cr",
+        "tools/candidate/parser_slice_projection.cr"
+      ]
+    },
+    "projection_and_schema_routes": {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/projections/runs/generic-types-projection-verify-20261003-01/record.json",
+      "record_sha256": "1d36d3df5cc04b35ac118b16d7ef858fef8074c83b528bdc983e78c56860c61f",
+      "signal": "All 15 projection children passed. Ten full-AST fixtures compare 90 pin nodes. The generic-types-v1 roster has 27 pin status checks: 12 AST-oracle rows, 10 Unsupported, and 5 Rejected. Forty-two per-pair mutations and the receiver Nilable wrapper guard were rejected. Default and explicit legacy-v1 routes are byte-equal with 25 AST comparisons; the bad selector exits 2.",
+      "argv_detail": "The record embeds exact argv and outputs for all 15 children."
+    },
+    "schema_compatibility": {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/projections/runs/generic-types-compatibility-20261003-02/record.json",
+      "record_sha256": "cc009e5a6650128e68157da2497fc949f4c637e2081e406560d8357921c1cc8c",
+      "signal": "PASS. Default and explicit legacy behavior agree for the no-Def SourceSpan control; shared-Def controls reject legacy identically; three constructor schema guards pass; the nominal-selector misuse exits 1 at the intended guard.",
+      "argv_detail": "The record embeds the exact child argv, logs, and compatibility assertions."
+    },
+    "closure_harness": {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/closure/runs/generic-type-closure-harness-20261003-01.record.json",
+      "record_sha256": "9516105e23bfa05f4f9a27304b6e5b13233e05cb3912044f06e3038547f3edb5",
+      "signal": "The closure-cap harness passed 32 checks; the 50-member limit is unchanged.",
+      "argv": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-B",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/check_source_closure_harness.py"
+      ]
+    },
+    "closure_manifest_record": {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/closure/runs/generic-type-closure-manifest-20261003-01.record.json",
+      "record_sha256": "8cffedd495f3b08ceea139b3bba373d43362a98662c0feba01b3a29859c080cf",
+      "signal": "Manifest capture passed with stable inputs: 50 sources, 512,921 bytes, 54 local edges, 7 external edges, 5 names; closure SHA-256 701b847532abbd94e3552b13ab94d2049b61221b08d5183ab3e2b5df55314911.",
+      "argv": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-B",
+        "/Users/sergey/Projects/Adamas/adamas_v2/tools/candidate/compare_source_closure.py",
+        "--manifest-only",
+        "--output",
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/class-variable-call-block-implementation/closure/generic-type-syntax/manifest-fresh.json"
+      ]
+    },
+    "closure_wrapper_attempt": {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/closure/runs/generic-type-closure-run-20261003-01.record.json",
+      "record_sha256": "14f9a42fe7c96d2a4d0bfba55f1e22cfabdfc500f2b9ba85a3ba75e111dba190",
+      "signal": "Historical wrapper validation failed: it looked for candidate.stdout.log while the successful adapter output was candidate.stdout.json. This is not a successful closure-run gate.",
+      "argv": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-B",
+        "/Users/sergey/Projects/Adamas/adamas_v2/tools/candidate/compare_source_closure.py",
+        "--run",
+        "--manifest",
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/class-variable-call-block-implementation/closure/generic-type-syntax/manifest-fresh.json",
+        "--output",
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/class-variable-call-block-implementation/closure/generic-type-syntax/run-fresh"
+      ]
+    },
+    "closure_recovery_validation": {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/closure/runs/generic-type-closure-run-20261003-01-recovery-validation.record.json",
+      "record_sha256": "d20620a908196a0aef16f64460e011e9684e24f57c2ab2895c0f905b6a9c3ba4",
+      "signal": "validated_preserved_outputs: recovery validator checked preserved outputs against 198 stable physical rows and did not rerun the compiler. Pin accepts 50; candidate has 1 Complete / 49 Unsupported. Full-file AST projection/parity for all 50 remains open.",
+      "canonical_result": ".cache/oracle/verification/class-variable-call-block-implementation/closure/generic-type-syntax/run-fresh/source-closure-result.json",
+      "canonical_result_sha256": "36da41ad70f1308d533669f11a81726e83a0b23e9e2e7069573af663a8124fb9"
+    }
+  },
+  "historical_attempts": [
+    {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/final-checks/runs/generic-types-format-20261003-01/record.json",
+      "record_sha256": "d1d1af7760175e1263ceda43c90446444b8eb5a3bda5a9de96d43b3d892bbb9f",
+      "classification": "Failed format check; formatter identified spec/frontend/generic_type_guard_spec.cr. Superseded by final format-03 PASS."
+    },
+    {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/final-checks/runs/generic-types-full-spec-20261003-01/record.json",
+      "record_sha256": "b5b543792e4cff1f6bdde9a185cb6c6c4222305e8b03b1a6c77c7cf3e8fd9ba0",
+      "classification": "Failed stale SourceSpan expectation (expected all Unsupported, observed two Complete and one Unsupported); superseded by full-spec-02 PASS."
+    },
+    {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/projections/runs/generic-types-compatibility-20261003-01/record.json",
+      "record_sha256": "91b46fe5f1d1a375d791f952c23e0d1f48343897a68b0e15c74f2ba309b9b71a",
+      "classification": "Failed setup used the wrong fixture profile before the intended selector guard; not a compatibility pass or behavioral RED."
+    },
+    {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/focused/runs/generic-types-focused-20261003-01/record.json",
+      "record_sha256": "79544fc89baa7ab8a42216b17e886e730f0f9d69301c1cdbad98d5973755ecd6",
+      "classification": "Compilation/setup failure; inconclusive and not counted as behavioral RED."
+    },
+    {
+      "path": ".cache/oracle/verification/generic-type-syntax-implementation/preparation/focused/runs/generic-types-focused-20261003-02/record.json",
+      "record_sha256": "7c9078cb66e633e91d5a3dbe72ddc6ed5075d5a984e84da68ecb410ee73dfef4",
+      "classification": "Compilation/setup failure; inconclusive and not counted as behavioral RED."
+    }
+  ],
+  "review": {
+    "root_check": "Root independently authenticated the reviewed source state and accepted record/log/hash bindings and production checks; this packet does not replace those raw captures.",
+    "adversary": "ROBUST within bounded syntax, ownership, native fail-closed, and AST scope. The read-only Luna adversary review is same-lineage/correlated, not an independent reviewer.",
+    "scope_limit": "Neither review establishes arbitrary-wire authentication or whole-source compatibility."
+  },
+  "frontier": {
+    "next_proposed": "Pin-only design for field/getter generic annotation ownership.",
+    "current_sites": {
+      "fields": 8,
+      "getters": 1,
+      "ivar_parameters": 1
+    },
+    "retained_denial": "@ivar parameter remains default-denied; no promise of whole-file completion."
+  },
+  "refresh": {
+    "decay_triggers": [
+      "Pinned Crystal source/compiler/tree or binary changes",
+      "Candidate source, specs, fixtures, adapter tools, or schema defaults drift",
+      "Source-closure membership or any configured cap changes"
+    ],
+    "refresh_operation": "Rebind the affected record inputs and rerun only the affected bounded pin comparison, guard, preservation, or closure gate.",
+    "failure_policy": "Withdraw or narrow the affected VERIFIED claim until the changed boundary is rechecked; keep full-closure and semantic/runtime claims open."
+  },
+  "boundaries": {
+    "allowed_paths": [
+      ".gitignore",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/SOURCE_CLOSURE_BASELINE.md",
+      "docs/GENERIC_TYPE_SYNTAX_SDD.md",
+      "docs/GENERIC_TYPE_SYNTAX_IMPLEMENTATION_PLAN.md",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/nominal_member_parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_source_layout.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "src/adamas_v2/frontend/type_parser.cr",
+      "tools/candidate/compare_parser_slice.py",
+      "tools/candidate/parser_slice_projection.cr",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "spec/frontend/check_generic_type_projection.py",
+      "spec/frontend/fixtures/generic_type_full_ast_provenance.json",
+      "spec/frontend/fixtures/parser_nominal_generic_type_syntax.json",
+      "spec/frontend/generic_type_guard_spec.cr",
+      "spec/frontend/generic_type_syntax_spec.cr",
+      "spec/frontend/source_span_parser_spec.cr",
+      "spec/native/source_span_guard_spec.cr",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_comment_and_newline_in_arguments.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_generic_with_nilable_argument.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_global_generic_base.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_multiple_positional_arguments.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_nested_hash_array.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_nilable_generic_suffix.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_parameter_array_string.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_qualified_generic_base.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_result_array_string.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_trailing_argument_comma.json",
+      ".landmark/evidence/generic-type-syntax.json"
+    ],
+    "changed_paths": [
+      ".gitignore",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/SOURCE_CLOSURE_BASELINE.md",
+      "docs/GENERIC_TYPE_SYNTAX_SDD.md",
+      "docs/GENERIC_TYPE_SYNTAX_IMPLEMENTATION_PLAN.md",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/nominal_member_parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_source_layout.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "src/adamas_v2/frontend/type_parser.cr",
+      "tools/candidate/compare_parser_slice.py",
+      "tools/candidate/parser_slice_projection.cr",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "spec/frontend/check_generic_type_projection.py",
+      "spec/frontend/fixtures/generic_type_full_ast_provenance.json",
+      "spec/frontend/fixtures/parser_nominal_generic_type_syntax.json",
+      "spec/frontend/generic_type_guard_spec.cr",
+      "spec/frontend/generic_type_syntax_spec.cr",
+      "spec/frontend/source_span_parser_spec.cr",
+      "spec/native/source_span_guard_spec.cr",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_comment_and_newline_in_arguments.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_generic_with_nilable_argument.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_global_generic_base.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_multiple_positional_arguments.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_nested_hash_array.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_nilable_generic_suffix.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_parameter_array_string.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_qualified_generic_base.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_result_array_string.json",
+      "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_trailing_argument_comma.json",
+      ".landmark/evidence/generic-type-syntax.json"
+    ]
+  }
+}

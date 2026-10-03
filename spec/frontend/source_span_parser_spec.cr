@@ -624,16 +624,30 @@ describe "SourceSpan whole-unit syntax contract" do
     results.each { |result| result.tree.should be_nil }
   end
 
-  it "keeps generic and self method types valid-but-unsupported" do
-    sources = [
-      "class Probe\n  def value(x : Array(Int32))\n    x\n  end\nend\n",
-      "class Probe\n  def value : Array(Int32)\n    1\n  end\nend\n",
-      "class Probe\n  def value : self\n    1\n  end\nend\n",
-    ]
+  it "admits generic receiver-free nominal method types while keeping Self results deferred" do
+    parameter_source = "class Probe\n  def value(x : Array(Int32))\n    x\n  end\nend\n"
+    parameter_result = parse_source_span_probe(parameter_source)
+    parameter_result.status.should eq(AdamasV2::ParseStatus::Complete), parameter_result.issue.try(&.message)
+    parameter_tree = parameter_result.tree.not_nil!
+    parameter = parameter_tree.nodes.find(&.kind.method_parameter?).not_nil!
+    parameter_type = parameter_tree.resolve(parameter.children.first)
+    parameter_type.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    String.new(parameter_result.revision.bytes[parameter_type.span.start_byte.to_i...parameter_type.span.end_byte.to_i]).should eq("Array(Int32)")
 
-    results = sources.map { |source| parse_source_span_probe(source) }
-    results.map(&.status).should eq(Array.new(sources.size, AdamasV2::ParseStatus::Unsupported))
-    results.each { |result| result.tree.should be_nil }
+    result_source = "class Probe\n  def value : Array(Int32)\n    1\n  end\nend\n"
+    result = parse_source_span_probe(result_source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "value" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    String.new(result.revision.bytes[result_type.span.start_byte.to_i...result_type.span.end_byte.to_i]).should eq("Array(Int32)")
+
+    self_result = parse_source_span_probe("class Probe\n  def value : self\n    1\n  end\nend\n")
+    self_result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    self_result.tree.should be_nil
+    self_result.root.should be_nil
   end
 
   it "continues to accept method annotations with simple constant paths" do

@@ -1,0 +1,144 @@
+{
+  "schema": 1,
+  "claim_scope": "Ten immutable SourceSpan fixture ASTs extracted from accepted full pin captures; exact pin AST fields, locations, edge order, and node counts retained. This records pin provenance only, not candidate parity.",
+  "profile": "source-span",
+  "source_encoding": "UTF-8",
+  "selectors": {
+    "def_field_schema": "shared-types-v1",
+    "ast_field_schema": "generic-types-v1"
+  },
+  "total_fixtures": 10,
+  "total_pin_nodes": 90,
+  "captures": [
+    {
+      "label": "generic-types-pin-core-20261003-02",
+      "record_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/runs/generic-types-pin-core-20261003-02/record.json",
+      "record_sha256": "a3bdb4278a7dc574f7fa11b47c9f4f99eaea3f32abde2264d1c71ba127484b8d",
+      "stdout_sha256": "d3a8568df2980b49a40f4c5e13248f9c69a15d3e8b1b371b7dda84c4cef6a9c4"
+    },
+    {
+      "label": "generic-types-pin-nullable-20261003-02",
+      "record_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/nullable-union-v2/runs/generic-types-pin-nullable-20261003-02/record.json",
+      "record_sha256": "2e5d9b6ea2214cce399de7ba1f201c4289a85e82192fa15c3b14c34e4f7fecaf",
+      "stdout_sha256": "5ac62d67dbb56d14da6c79a2fc934a31d57b75c6de2ad002fc7dbad65b65d256"
+    },
+    {
+      "label": "generic-types-pin-boundaries-20261003-01",
+      "record_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/positional-boundaries/runs/generic-types-pin-boundaries-20261003-01/record.json",
+      "record_sha256": "38058bd0cf3e208fc466c7c7bf31f5f4d18de84996d9d74cb278aef6bbd80c3c",
+      "stdout_sha256": "8fcf97e601494bec9e5b9cddef87eb885d2488991b7138d2c8cf4568c108925b"
+    }
+  ],
+  "fixtures": [
+    {
+      "name": "comment_and_newline_in_arguments",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_comment_and_newline_in_arguments.json",
+      "fixture_sha256": "abc473566ebbab403990e9f6d1b297d494facf5d9003e14623429f6b2876565d",
+      "source_sha256": "a156c7cb24f43032dfc8f5a28c323102aa8ebad176b78747789f5bacafa2414d",
+      "pin_node_count": 11,
+      "capture_label": "generic-types-pin-boundaries-20261003-01",
+      "capture_record_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/positional-boundaries/runs/generic-types-pin-boundaries-20261003-01/record.json",
+      "capture_record_sha256": "38058bd0cf3e208fc466c7c7bf31f5f4d18de84996d9d74cb278aef6bbd80c3c",
+      "capture_stdout_sha256": "8fcf97e601494bec9e5b9cddef87eb885d2488991b7138d2c8cf4568c108925b"
+    },
+    {
+      "name": "generic_with_nilable_argument",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_generic_with_nilable_argument.json",
+      "fixture_sha256": "2b2dd391f78025374c453a064a2b840de1f24339195b72619d29b00fad73d0e3",
+      "source_sha256": "6548faec2ea3324a60896959a3577ab62aa415575da5a48b07efc42a4c98e13c",
+      "pin_node_count": 10,
+      "capture_label": "generic-types-pin-nullable-20261003-02",
+      "capture_record_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/nullable-union-v2/runs/generic-types-pin-nullable-20261003-02/record.json",
+      "capture_record_sha256": "2e5d9b6ea2214cce399de7ba1f201c4289a85e82192fa15c3b14c34e4f7fecaf",
+      "capture_stdout_sha256": "5ac62d67dbb56d14da6c79a2fc934a31d57b75c6de2ad002fc7dbad65b65d256"
+    },
+    {
+      "name": "global_generic_base",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_global_generic_base.json",
+      "fixture_sha256": "2a4eca6861b0b5a71077cfaf2dca93e3fd5abf94835564e101068aad5b7dce09",
+      "source_sha256": "e2d8f403da80c57cbe12c7f4563b29e595db6f4efbcd8e176e281f8e5249864e",
+      "pin_node_count": 8,
+      "capture_label": "generic-types-pin-boundaries-20261003-01",
+      "capture_record_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/positional-boundaries/runs/generic-types-pin-boundaries-20261003-01/record.json",
+      "capture_record_sha256": "38058bd0cf3e208fc466c7c7bf31f5f4d18de84996d9d74cb278aef6bbd80c3c",
+      "capture_stdout_sha256": "8fcf97e601494bec9e5b9cddef87eb885d2488991b7138d2c8cf4568c108925b"
+    },
+    {
+      "name": "multiple_positional_arguments",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_multiple_positional_arguments.json",
+      "fixture_sha256": "ded12ec60b2808842ce9a096f55dc9f7a6511dd5ad5a86d83aae2deb2605194c",
+      "source_sha256": "e53a0ae819040c4a35cb77cb573e93e12d04790ef7e1f03cee5db28fc1c83f02",
+      "pin_node_count": 9,
+      "capture_label": "generic-types-pin-boundaries-20261003-01",
+      "capture_record_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/positional-boundaries/runs/generic-types-pin-boundaries-20261003-01/record.json",
+      "capture_record_sha256": "38058bd0cf3e208fc466c7c7bf31f5f4d18de84996d9d74cb278aef6bbd80c3c",
+      "capture_stdout_sha256": "8fcf97e601494bec9e5b9cddef87eb885d2488991b7138d2c8cf4568c108925b"
+    },
+    {
+      "name": "nested_hash_array",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_nested_hash_array.json",
+      "fixture_sha256": "c94ec76b6ba838e1a69a57367c1c222f487fddea88d6153f2a29b5d55458d16d",
+      "source_sha256": "4976832885a3318d3e3b053d41a6de08bfdcfabfe6dbf2b92fc994d32bab0b2e",
+      "pin_node_count": 11,
+      "capture_label": "generic-types-pin-core-20261003-02",
+      "capture_record_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/runs/generic-types-pin-core-20261003-02/record.json",
+      "capture_record_sha256": "a3bdb4278a7dc574f7fa11b47c9f4f99eaea3f32abde2264d1c71ba127484b8d",
+      "capture_stdout_sha256": "d3a8568df2980b49a40f4c5e13248f9c69a15d3e8b1b371b7dda84c4cef6a9c4"
+    },
+    {
+      "name": "nilable_generic_suffix",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_nilable_generic_suffix.json",
+      "fixture_sha256": "b625d543176aba18f9962b61cb8be1b921af466d45a8874699fae5f71c1097cd",
+      "source_sha256": "43d00c83d4cc2ef253059d36da6946af49d8322d628e9e56eb261aa176e32d5b",
+      "pin_node_count": 10,
+      "capture_label": "generic-types-pin-nullable-20261003-02",
+      "capture_record_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/nullable-union-v2/runs/generic-types-pin-nullable-20261003-02/record.json",
+      "capture_record_sha256": "2e5d9b6ea2214cce399de7ba1f201c4289a85e82192fa15c3b14c34e4f7fecaf",
+      "capture_stdout_sha256": "5ac62d67dbb56d14da6c79a2fc934a31d57b75c6de2ad002fc7dbad65b65d256"
+    },
+    {
+      "name": "parameter_array_string",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_parameter_array_string.json",
+      "fixture_sha256": "c9cc8782e695be09d6ad51ebb2920029bde59193d86f145b9c26b2ac57b83e60",
+      "source_sha256": "c2e14aa164540cb096a8001bf84696101ffecade3d199c979348dc9563f332ca",
+      "pin_node_count": 8,
+      "capture_label": "generic-types-pin-core-20261003-02",
+      "capture_record_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/runs/generic-types-pin-core-20261003-02/record.json",
+      "capture_record_sha256": "a3bdb4278a7dc574f7fa11b47c9f4f99eaea3f32abde2264d1c71ba127484b8d",
+      "capture_stdout_sha256": "d3a8568df2980b49a40f4c5e13248f9c69a15d3e8b1b371b7dda84c4cef6a9c4"
+    },
+    {
+      "name": "qualified_generic_base",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_qualified_generic_base.json",
+      "fixture_sha256": "c4343d55a54e23127d29c6cbe99c0758d415e1ed073c36a812907f35c757eac2",
+      "source_sha256": "147f373c28f5a2e3277cb1dc3a90528e54b1e3a6c28c3bc85db2c48caef524d5",
+      "pin_node_count": 8,
+      "capture_label": "generic-types-pin-boundaries-20261003-01",
+      "capture_record_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/positional-boundaries/runs/generic-types-pin-boundaries-20261003-01/record.json",
+      "capture_record_sha256": "38058bd0cf3e208fc466c7c7bf31f5f4d18de84996d9d74cb278aef6bbd80c3c",
+      "capture_stdout_sha256": "8fcf97e601494bec9e5b9cddef87eb885d2488991b7138d2c8cf4568c108925b"
+    },
+    {
+      "name": "result_array_string",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_result_array_string.json",
+      "fixture_sha256": "ae556fea3fdf2fd80b7f749d3f387b7c612d53ddaaff6c10425e9a33627762ae",
+      "source_sha256": "eadb85bc05063159213d95e0c7172c4cd584fb9b0a94971ebc41c1b916179bc6",
+      "pin_node_count": 7,
+      "capture_label": "generic-types-pin-core-20261003-02",
+      "capture_record_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/runs/generic-types-pin-core-20261003-02/record.json",
+      "capture_record_sha256": "a3bdb4278a7dc574f7fa11b47c9f4f99eaea3f32abde2264d1c71ba127484b8d",
+      "capture_stdout_sha256": "d3a8568df2980b49a40f4c5e13248f9c69a15d3e8b1b371b7dda84c4cef6a9c4"
+    },
+    {
+      "name": "trailing_argument_comma",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_trailing_argument_comma.json",
+      "fixture_sha256": "1a417c5e42caad95bac5c0805489190ea583b1e3488331afd23b68d796318133",
+      "source_sha256": "9e295096bb3fdc1a7dd13f45d96ae2c779696df2aa464ce24782c0174fbc0872",
+      "pin_node_count": 8,
+      "capture_label": "generic-types-pin-boundaries-20261003-01",
+      "capture_record_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/positional-boundaries/runs/generic-types-pin-boundaries-20261003-01/record.json",
+      "capture_record_sha256": "38058bd0cf3e208fc466c7c7bf31f5f4d18de84996d9d74cb278aef6bbd80c3c",
+      "capture_stdout_sha256": "8fcf97e601494bec9e5b9cddef87eb885d2488991b7138d2c8cf4568c108925b"
+    }
+  ]
+}

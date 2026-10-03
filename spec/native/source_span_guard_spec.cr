@@ -426,6 +426,38 @@ describe "SourceSpan lowering and native guard" do
     FileUtils.rm_rf(output) if output
   end
 
+  it "rejects parser-produced GenericType roots and nominal owners before native publication" do
+    source = "class GenericTypeNativeGuard\n  def take(values : Array(Int32))\n    values\n  end\nend\n"
+    output = source_span_guard_output("generic-type-native-guard")
+    FileUtils.rm_rf(output)
+    revision, tree = source_span_guard_parse(source, "generic-type-native-guard")
+
+    generic = tree.nodes.find { |node| node.kind.to_s == "GenericType" }.not_nil!
+    generic.children.size.should eq(2)
+    tree.resolve(generic.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tree.resolve(generic.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+
+    direct = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [generic.ref], generic.span)
+    direct.tree.should be_nil
+    direct.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "take" }.not_nil!
+    method_lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [method.ref], method.span)
+    method_lowering.tree.should be_nil
+    method_lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
   it "keeps a nominal And tree outside scalar lowering and native artifact publication" do
     source = "class AndNativeGuard\n  def truth : Bool\n    true && false\n  end\nend\n"
     revision, tree = source_span_guard_parse(source, "logical-and-native-guard")

@@ -1,6 +1,18 @@
 require "json"
 require "../../src/adamas_v2"
 
+private module ParserSliceProjectionOptions
+  @@nominal_type_schema = "legacy-v1"
+
+  def self.nominal_type_schema : String
+    @@nominal_type_schema
+  end
+
+  def self.nominal_type_schema=(value : String) : String
+    @@nominal_type_schema = value
+  end
+end
+
 private def fixture_source(fixture : JSON::Any, profile : String) : String
   if profile == "functions"
     fixture["source_parts"].as_a.map { |part| part["source"].as_s }.join
@@ -21,7 +33,13 @@ private def emit_range(json : JSON::Builder, start_byte : Int64, end_byte : Int6
   end
 end
 
-private def emit_type_name(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef, allow_self : Bool = false) : Nil
+private def emit_type_name(
+  json : JSON::Builder,
+  tree : AdamasV2::SyntaxTree,
+  ref : AdamasV2::NodeRef,
+  allow_self : Bool = false,
+  allow_generic : Bool = false,
+) : Nil
   node = tree.resolve(ref)
   case node.kind
   when .path?
@@ -51,11 +69,41 @@ private def emit_type_name(json : JSON::Builder, tree : AdamasV2::SyntaxTree, re
   when .nilable_type?
     raise "candidate NilableType must have exactly one Path/NilableType child" unless node.children.size == 1
     child = tree.resolve(node.children.first)
-    raise "candidate NilableType child must be Path or NilableType" unless child.kind.path? || child.kind.nilable_type?
+    child_allowed = child.kind.path? || child.kind.nilable_type? || (allow_generic && child.kind.generic_type?)
+    raise "candidate NilableType child must be Path/NilableType or an admitted GenericType" unless child_allowed
     json.object do
       json.field "kind", "NilableType"
       json.field "child" do
-        emit_type_name(json, tree, child.ref)
+        emit_type_name(json, tree, child.ref, allow_self: allow_self, allow_generic: allow_generic)
+      end
+    end
+  when .generic_type?
+    unless allow_generic && ParserSliceProjectionOptions.nominal_type_schema == "generic-types-v1"
+      raise "candidate GenericType is outside the selected nominal type schema"
+    end
+    children = node.children
+    unless children.size >= 2 && node.name.nil? && node.value.nil? && node.call_form.nil? &&
+           node.name_span.nil? && node.end_span.nil? && node.integer_literal.nil? && node.visibility.nil? &&
+           !node.path_is_absolute && !node.is_struct && !node.is_abstract
+      raise "candidate GenericType must be payload-free with a Path base and at least one ordered argument"
+    end
+    base = tree.resolve(children.first)
+    raise "candidate GenericType base must be a Path" unless base.kind.path?
+    json.object do
+      json.field "kind", "GenericType"
+      json.field "base" do
+        emit_type_name(json, tree, base.ref)
+      end
+      json.field "arguments" do
+        json.array do
+          children[1..].each do |argument_ref|
+            argument = tree.resolve(argument_ref)
+            unless argument.kind.in?(AdamasV2::SyntaxNodeKind::Path, AdamasV2::SyntaxNodeKind::NilableType, AdamasV2::SyntaxNodeKind::GenericType)
+              raise "candidate GenericType argument must be a Path, GenericType, or NilableType"
+            end
+            emit_type_name(json, tree, argument_ref, allow_generic: true)
+          end
+        end
       end
     end
   when .self_type?
@@ -66,18 +114,21 @@ private def emit_type_name(json : JSON::Builder, tree : AdamasV2::SyntaxTree, re
   end
 end
 
-private def emit_nominal_type_name(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef) : Nil
-  emit_type_name(json, tree, ref, allow_self: true)
+private def emit_nominal_type_name(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef, allow_generic : Bool = false) : Nil
+  emit_type_name(json, tree, ref, allow_self: true, allow_generic: allow_generic)
 end
 
 private def type_node?(tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef) : Bool
   node = tree.resolve(ref)
-  node.kind.path? || node.kind.nilable_type? || node.kind.self_type?
+  node.kind.path? || node.kind.nilable_type? || node.kind.self_type? || node.kind.generic_type?
 end
 
 private def emit_nominal_children(json : JSON::Builder, tree : AdamasV2::SyntaxTree, refs : Array(AdamasV2::NodeRef), profile : String) : Nil
   json.array do
-    refs.each { |child| emit_node(json, tree, child, profile) }
+    refs.each do |child|
+      node = tree.resolve(child)
+      emit_node(json, tree, child, profile, allow_generic_method_types: node.kind.method_def?)
+    end
   end
 end
 
@@ -120,7 +171,14 @@ private def validate_call_with_block!(tree : AdamasV2::SyntaxTree, wrapper : Ada
   end
 end
 
-private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef, profile : String = "core", include_call_span : Bool = false) : Nil
+private def emit_node(
+  json : JSON::Builder,
+  tree : AdamasV2::SyntaxTree,
+  ref : AdamasV2::NodeRef,
+  profile : String = "core",
+  include_call_span : Bool = false,
+  allow_generic_method_types : Bool = false,
+) : Nil
   function_profile = profile == "functions"
   source_unit_profile = profile == "source-unit"
   nominal_profile = profile == "nominal-declarations"
@@ -402,7 +460,7 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
               end
               if restriction = restriction_ref
                 json.field "restriction" do
-                  emit_nominal_type_name(json, tree, restriction)
+                  emit_nominal_type_name(json, tree, restriction, allow_generic: allow_generic_method_types)
                 end
               end
             end
@@ -419,7 +477,7 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
       end
       json.field "return_type" do
         if result = result_type
-          emit_nominal_type_name(json, tree, result)
+          emit_nominal_type_name(json, tree, result, allow_generic: allow_generic_method_types)
         else
           json.null
         end
@@ -623,6 +681,14 @@ fixture_path = ARGV[0]? || "spec/frontend/fixtures/parser_slice.json"
 fixtures = JSON.parse(File.read(fixture_path))
 fixture_profile = fixtures["profile"]?.try(&.as_s)
 profile = ARGV[1]? || fixture_profile || "core"
+nominal_type_schema = ARGV[2]? || "legacy-v1"
+unless nominal_type_schema.in?("legacy-v1", "generic-types-v1")
+  raise ArgumentError.new("unknown nominal type schema: #{nominal_type_schema}")
+end
+if profile != "nominal-declarations" && nominal_type_schema != "legacy-v1"
+  raise ArgumentError.new("nominal type schema is only valid for the nominal-declarations profile")
+end
+ParserSliceProjectionOptions.nominal_type_schema = nominal_type_schema
 unless profile.in?("core", "functions", "source-unit", "nominal-declarations")
   raise ArgumentError.new("fixture profile does not match parser projection profile")
 end

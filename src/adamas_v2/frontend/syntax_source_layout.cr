@@ -117,6 +117,35 @@ module AdamasV2
       cursor == question
     end
 
+    def valid_generic_type_layout?(base_span : SourceSpan, argument_spans : Array(SourceSpan), node_span : SourceSpan) : Bool
+      return false if argument_spans.empty? || node_span.start_byte != base_span.start_byte ||
+                      base_span.end_byte >= node_span.end_byte - 1 ||
+                      @revision.byte_at(base_span.end_byte) != '('.ord.to_u8 ||
+                      @revision.byte_at(node_span.end_byte - 1) != ')'.ord.to_u8
+
+      closing = node_span.end_byte - 1
+      cursor = base_span.end_byte + 1
+      argument_spans.each_with_index do |argument, index|
+        start = skip_complete_syntax_trivia(cursor, argument.start_byte)
+        return false unless start == argument.start_byte && argument.start_byte < argument.end_byte &&
+                            argument.end_byte <= closing
+
+        cursor = argument.end_byte
+        next if index == argument_spans.size - 1
+
+        comma = skip_complete_syntax_trivia(cursor, closing)
+        return false unless comma && comma < closing && @revision.byte_at(comma) == ','.ord.to_u8
+        cursor = comma + 1
+      end
+
+      separator = skip_complete_syntax_trivia(cursor, closing)
+      return true if separator == closing
+      return false unless separator && separator < closing && @revision.byte_at(separator) == ','.ord.to_u8
+
+      trailing_end = skip_complete_syntax_trivia(separator + 1, closing)
+      trailing_end == closing
+    end
+
     def valid_parameter_default_layout?(wrapper_span : SourceSpan, expression_span : SourceSpan) : Bool
       return false unless wrapper_span.start_byte < expression_span.start_byte &&
                           wrapper_span.end_byte == expression_span.end_byte &&

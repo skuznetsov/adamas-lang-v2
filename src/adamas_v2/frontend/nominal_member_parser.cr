@@ -13,7 +13,14 @@ module AdamasV2
 
     def parse_statement(token : ParseToken, statements : StatementContinuation) : NodeRef
       if token.kind.keyword? && token.value == "def"
-        return @methods.parse_definition(token, statements, allow_self_receiver: true, allow_self_parameter: true)
+        return @methods.parse_definition(
+          token,
+          statements,
+          allow_self_receiver: true,
+          allow_self_parameter: true,
+          parameter_type_position: TypeParsePosition::NominalMethodParameter,
+          result_type_position: TypeParsePosition::NominalMethodResult
+        )
       end
 
       if token.kind.keyword? && token.value.in?("private", "protected")

@@ -13,6 +13,8 @@ module AdamasV2
       statements : StatementContinuation,
       allow_self_receiver : Bool = false,
       allow_self_parameter : Bool = false,
+      parameter_type_position : TypeParsePosition = TypeParsePosition::Default,
+      result_type_position : TypeParsePosition = TypeParsePosition::Default,
     ) : NodeRef
       @session.consume_item
       receiver_ref : NodeRef? = nil
@@ -51,6 +53,8 @@ module AdamasV2
       signature_start = name.span.end_byte
       signature_end = name.span.end_byte
       has_parentheses = false
+      has_default = false
+      has_untyped_parameter = false
       result_colon : ParseToken? = nil
       @session.skip_horizontal_and_comments
       opening = @session.with_scan_decision(LexScanDecision::TypeColon) do
@@ -71,8 +75,9 @@ module AdamasV2
           @session.unsupported(opening.span, "receiver-qualified method parameters are outside the SourceSpan slice") if receiver_ref
           has_parentheses = true
           signature_start = opening.span.start_byte
-          closing, parameters = @session.with_bindings(Set(String).new) do
-            parse_parameters(opening, names, allow_self_parameter)
+          parameter_position = receiver_ref ? TypeParsePosition::Default : parameter_type_position
+          closing, parameters, has_default, has_untyped_parameter = @session.with_bindings(Set(String).new) do
+            parse_parameters(opening, names, allow_self_parameter, parameter_position)
           end
           signature_end = closing.span.end_byte
           @session.skip_horizontal_and_comments
@@ -100,10 +105,12 @@ module AdamasV2
                           @session.consume_item
                           @session.append(SyntaxNodeKind::SelfType, self_type.span, value: "self")
                         else
-                          @expressions.parse_type("method result")
+                          result_position = receiver_ref ? TypeParsePosition::Default : result_type_position
+                          @expressions.parse_type_with_details("method result", result_position).ref
                         end
                       else
-                        @expressions.parse_type("method result")
+                        result_position = receiver_ref ? TypeParsePosition::Default : result_type_position
+                        @expressions.parse_type_with_details("method result", result_position).ref
                       end
         signature_children << return_type
         signature_end = @session.span_for(return_type).end_byte
@@ -118,6 +125,12 @@ module AdamasV2
       end
 
       signature_span = @session.source_span(signature_start, signature_end)
+      if has_default || has_untyped_parameter
+        layout = SyntaxSourceLayout.new(@session.revision)
+        unless layout.line_terminator_free?(signature_span.start_byte, signature_span.end_byte)
+          @session.unsupported(signature_span, "multiline method signatures are outside the SourceSpan slice")
+        end
+      end
       signature = @session.append(SyntaxNodeKind::MethodSignature, signature_span, children: signature_children)
       consume_body_separator!(keyword)
 
@@ -143,7 +156,12 @@ module AdamasV2
       end
     end
 
-    private def parse_parameters(opening : ParseToken, names : Set(String), allow_self_parameter : Bool) : Tuple(ParseToken, Array(NodeRef))
+    private def parse_parameters(
+      opening : ParseToken,
+      names : Set(String),
+      allow_self_parameter : Bool,
+      parameter_type_position : TypeParsePosition,
+    ) : Tuple(ParseToken, Array(NodeRef), Bool, Bool)
       @session.with_nesting(opening.span, "method signature") do
         parameters = [] of NodeRef
         has_default = false
@@ -155,7 +173,7 @@ module AdamasV2
         if closing = @session.current_token
           if closing.kind.right_paren?
             @session.consume_item
-            return {closing, parameters}
+            return {closing, parameters, has_default, has_untyped_parameter}
           end
         end
 
@@ -208,13 +226,10 @@ module AdamasV2
                      @session.consume_item
                      @session.append(SyntaxNodeKind::SelfType, type_token.span, value: "self")
                    else
-                     @expressions.parse_type("method parameter")
+                     type_position = is_instance_variable ? TypeParsePosition::Default : parameter_type_position
+                     parsed_type = @expressions.parse_type_with_details("method parameter", type_position)
+                     parsed_type.ref
                    end
-            if following = @session.current_token
-              if following.kind.left_paren?
-                @session.unsupported(following.span, "generic method parameter types are outside the SourceSpan slice")
-              end
-            end
             restriction = type
           else
             if is_instance_variable
@@ -285,6 +300,10 @@ module AdamasV2
             if item.is_a?(ParseTrivia) && item.kind.newline? && (has_default || has_untyped_parameter)
               @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice")
             end
+            if item.is_a?(ParseTrivia) && item.kind.newline? && !restriction.nil? &&
+               next_significant_after_trivia?.try(&.kind.right_paren?)
+              @session.unsupported(item.span, "multiline method parameter header is outside the SourceSpan slice")
+            end
           end
 
           following = @session.current_token
@@ -309,7 +328,7 @@ module AdamasV2
           elsif following.kind.right_paren?
             @session.consume_item
             @session.bind(parameter_name)
-            return {following, parameters}
+            return {following, parameters, has_default, has_untyped_parameter}
           elsif default_ref
             @session.unsupported(following.span, "method parameter default expression form is outside the SourceSpan slice")
           else
@@ -317,6 +336,21 @@ module AdamasV2
           end
         end
       end
+    end
+
+    private def next_significant_after_trivia? : ParseToken?
+      offset = 0
+      while item = @session.raw_item_at(offset)
+        case item
+        when ParseTrivia
+          offset += 1
+        when ParseToken
+          return item
+        else
+          return nil
+        end
+      end
+      nil
     end
 
     private def method_name_token?(kind : LexTokenKind) : Bool
