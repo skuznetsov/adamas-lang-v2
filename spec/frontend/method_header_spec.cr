@@ -1,0 +1,472 @@
+require "../spec_helper"
+
+private def method_header_result(source : String, budget : AdamasV2::ParseBudget = AdamasV2::ParseBudget.new) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("method-header", "mem://method-header/spec", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision, budget).parse
+end
+
+private def method_header_text(result : AdamasV2::ParseResult, span : AdamasV2::SourceSpan) : String
+  String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def method_header_assert_complete(
+  source : String,
+  signature_text : String,
+  parameter_names : Array(String),
+  parameter_types : Array(String),
+  result_type : String?,
+  receiver : Bool = false,
+) : Nil
+  result = method_header_result(source)
+  result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+  tree = result.tree.not_nil!
+  tree.nodes.count(&.kind.method_def?).should eq(1)
+  method = tree.nodes.find(&.kind.method_def?).not_nil!
+  method.name.should eq("f")
+
+  signature_index = receiver ? 1 : 0
+  if receiver
+    method.children.size.should eq(3)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+  else
+    method.children.size.should eq(2)
+  end
+
+  signature = tree.resolve(method.children[signature_index])
+  signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+  signature_start = source.index(signature_text).not_nil!.to_i64
+  signature.span.start_byte.should eq(signature_start)
+  signature.span.end_byte.should eq(signature_start + signature_text.bytesize)
+  method_header_text(result, signature.span).should eq(signature_text)
+  signature.span.validate_for!(result.revision)
+
+  has_result = !result_type.nil?
+  signature.children.size.should eq(parameter_names.size + (has_result ? 1 : 0))
+  parameter_names.each_with_index do |name, index|
+    parameter = tree.resolve(signature.children[index])
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    parameter.name.should eq(name)
+    parameter.name_span.not_nil!.validate_for!(result.revision)
+    parameter.name_span.not_nil!.start_byte.should eq(parameter.span.start_byte)
+    restriction = tree.resolve(parameter.children.first)
+    expected_type = parameter_types[index]
+    if expected_type.starts_with?("Array(") || expected_type.starts_with?("Hash(")
+      restriction.kind.to_s.should eq("GenericType")
+    else
+      restriction.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    end
+    method_header_text(result, restriction.span).should eq(expected_type)
+    parameter.span.end_byte.should eq(restriction.span.end_byte)
+  end
+
+  if expected_result = result_type
+    result_node = tree.resolve(signature.children.last)
+    if expected_result == "self"
+      result_node.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    elsif expected_result.starts_with?("Array(") || expected_result.starts_with?("Hash(")
+      result_node.kind.to_s.should eq("GenericType")
+    else
+      result_node.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    end
+    method_header_text(result, result_node.span).should eq(expected_result)
+    signature.span.end_byte.should eq(result_node.span.end_byte)
+  end
+end
+
+private def method_header_assert_unsupported(source : String) : Nil
+  result = method_header_result(source)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+  result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+  result.tree.should be_nil
+  result.root.should be_nil
+end
+
+private def method_header_assert_tree_free(source : String) : Nil
+  result = method_header_result(source)
+  result.status.should_not eq(AdamasV2::ParseStatus::Complete)
+  result.tree.should be_nil
+  result.root.should be_nil
+end
+
+private def method_header_forged_receiver_parts(
+  source : String,
+) : Tuple(AdamasV2::SourceRevision, AdamasV2::ArenaId, Array(AdamasV2::SyntaxNode), AdamasV2::NodeRef)
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-method-header", "mem://method-header/forged", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "forged-receiver-signature")
+  nodes = [] of AdamasV2::SyntaxNode
+  span = ->(start_byte : Int64, end_byte : Int64) { AdamasV2::SourceSpan.new(revision, start_byte, end_byte) }
+  append = ->(kind : AdamasV2::SyntaxNodeKind, node_span : AdamasV2::SourceSpan, name : String?, value : String?, children : Array(AdamasV2::NodeRef), call_form : AdamasV2::CallForm?, name_span : AdamasV2::SourceSpan?, end_span : AdamasV2::SourceSpan?) do
+    ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+    nodes << AdamasV2::SyntaxNode.new(
+      ref,
+      kind,
+      node_span,
+      name,
+      value,
+      children,
+      call_form,
+      name_span,
+      false,
+      false,
+      false,
+      nil,
+      end_span
+    )
+    ref
+  end
+
+  method_start = source.index("def self.f(").not_nil!.to_i64
+  receiver_start = source.index("self", method_start.to_i).not_nil!.to_i64
+  name_start = source.index("f(", method_start.to_i).not_nil!.to_i64
+  open_start = (name_start + 1).to_i64
+  close_start = source.index(")", open_start.to_i).not_nil!.to_i64
+  parameter_start = source.index("value", open_start.to_i).not_nil!.to_i64
+  restriction_start = source.index("Int32", parameter_start.to_i).not_nil!.to_i64
+  restriction_end = restriction_start + "Int32".bytesize.to_i64
+  default_start = source.index("= true", restriction_end.to_i).try(&.to_i64)
+  default_value_start = source.index("true", restriction_end.to_i).try(&.to_i64)
+  default_end = default_value_start.try { |start| start + "true".bytesize.to_i64 }
+  result_start = source.index("Int32", (close_start + 1).to_i).try(&.to_i64)
+  result_end = result_start.try { |start| start + "Int32".bytesize.to_i64 }
+  body_value_start = source.index("value", (close_start + 1).to_i).not_nil!.to_i64
+  body_value_end = body_value_start + "value".bytesize.to_i64
+  end_start = source.index("\nend", body_value_start.to_i).not_nil!.to_i64 + 1
+  end_finish = end_start + "end".bytesize.to_i64
+
+  receiver_ref = append.call(
+    AdamasV2::SyntaxNodeKind::MethodSelfReceiver,
+    span.call(receiver_start, receiver_start + "self".bytesize.to_i64),
+    nil,
+    "self",
+    [] of AdamasV2::NodeRef,
+    nil,
+    nil,
+    nil
+  )
+  restriction_segment = append.call(
+    AdamasV2::SyntaxNodeKind::PathSegment,
+    span.call(restriction_start, restriction_end),
+    "Int32",
+    nil,
+    [] of AdamasV2::NodeRef,
+    nil,
+    nil,
+    nil
+  )
+  restriction_ref = append.call(
+    AdamasV2::SyntaxNodeKind::Path,
+    span.call(restriction_start, restriction_end),
+    nil,
+    nil,
+    [restriction_segment],
+    nil,
+    nil,
+    nil
+  )
+
+  parameter_children = [restriction_ref]
+  parameter_end = restriction_end
+  if default_start && default_value_start && default_end
+    default_value_ref = append.call(
+      AdamasV2::SyntaxNodeKind::BoolLiteral,
+      span.call(default_value_start, default_end),
+      nil,
+      "true",
+      [] of AdamasV2::NodeRef,
+      nil,
+      nil,
+      nil
+    )
+    default_ref = append.call(
+      AdamasV2::SyntaxNodeKind::ParameterDefault,
+      span.call(default_start, default_end),
+      nil,
+      nil,
+      [default_value_ref],
+      nil,
+      nil,
+      nil
+    )
+    parameter_children << default_ref
+    parameter_end = default_end
+  end
+  parameter_name_span = span.call(parameter_start, parameter_start + "value".bytesize.to_i64)
+  parameter_ref = append.call(
+    AdamasV2::SyntaxNodeKind::MethodParameter,
+    span.call(parameter_start, parameter_end),
+    "value",
+    nil,
+    parameter_children,
+    nil,
+    parameter_name_span,
+    nil
+  )
+
+  signature_children = [parameter_ref]
+  signature_end = close_start + 1
+  if result_start && result_end
+    result_segment = append.call(
+      AdamasV2::SyntaxNodeKind::PathSegment,
+      span.call(result_start, result_end),
+      "Int32",
+      nil,
+      [] of AdamasV2::NodeRef,
+      nil,
+      nil,
+      nil
+    )
+    result_ref = append.call(
+      AdamasV2::SyntaxNodeKind::Path,
+      span.call(result_start, result_end),
+      nil,
+      nil,
+      [result_segment],
+      nil,
+      nil,
+      nil
+    )
+    signature_children << result_ref
+    signature_end = result_end
+  end
+  signature_ref = append.call(
+    AdamasV2::SyntaxNodeKind::MethodSignature,
+    span.call(open_start, signature_end),
+    nil,
+    nil,
+    signature_children,
+    nil,
+    nil,
+    nil
+  )
+  body_value_ref = append.call(
+    AdamasV2::SyntaxNodeKind::Var,
+    span.call(body_value_start, body_value_end),
+    "value",
+    nil,
+    [] of AdamasV2::NodeRef,
+    nil,
+    nil,
+    nil
+  )
+  body_ref = append.call(
+    AdamasV2::SyntaxNodeKind::MethodBody,
+    span.call(body_value_start, body_value_end),
+    nil,
+    nil,
+    [body_value_ref],
+    nil,
+    nil,
+    nil
+  )
+  name_span = span.call(name_start, name_start + 1)
+  method_ref = append.call(
+    AdamasV2::SyntaxNodeKind::MethodDef,
+    span.call(method_start, end_finish),
+    "f",
+    nil,
+    [receiver_ref, signature_ref, body_ref],
+    nil,
+    name_span,
+    span.call(end_start, end_finish)
+  )
+
+  {revision, arena, nodes, method_ref}
+end
+
+describe "parenthesized nominal method headers" do
+  it "preserves a single-line ordinary control" do
+    method_header_assert_complete(
+      "class Box\n  def f(value : Int32) : Int32\n    value\n  end\nend\n",
+      "(value : Int32) : Int32", ["value"], ["Int32"], "Int32"
+    )
+  end
+
+  it "admits an ordinary newline after the opening parenthesis" do
+    method_header_assert_complete(
+      "class Box\n  def f(\n    value : Int32) : Int32\n    value\n  end\nend\n",
+      "(\n    value : Int32) : Int32", ["value"], ["Int32"], "Int32"
+    )
+  end
+
+  it "admits an ordinary newline after the parameter colon" do
+    method_header_assert_complete(
+      "class Box\n  def f(value :\n    Int32) : Int32\n    value\n  end\nend\n",
+      "(value :\n    Int32) : Int32", ["value"], ["Int32"], "Int32"
+    )
+  end
+
+  it "admits an ordinary newline after a parameter comma" do
+    method_header_assert_complete(
+      "class Box\n  def f(first : Int32,\n        second : Int32) : Int32\n    second\n  end\nend\n",
+      "(first : Int32,\n        second : Int32) : Int32", ["first", "second"], ["Int32", "Int32"], "Int32"
+    )
+  end
+
+  it "admits combined ordinary multiline positions" do
+    method_header_assert_complete(
+      "class Box\n  def f(\n    first :\n      Int32,\n    second : String\n  ) : String\n    second\n  end\nend\n",
+      "(\n    first :\n      Int32,\n    second : String\n  ) : String", ["first", "second"], ["Int32", "String"], "String"
+    )
+  end
+
+  it "admits a module method with multiline parameters" do
+    method_header_assert_complete(
+      "module Box\n  def f(first : Int32,\n        second : String) : String\n    second\n  end\nend\n",
+      "(first : Int32,\n        second : String) : String", ["first", "second"], ["Int32", "String"], "String"
+    )
+  end
+
+  it "preserves a single-line receiver control" do
+    method_header_assert_complete(
+      "class Box\n  def self.f(value : Int32) : Int32\n    value\n  end\nend\n",
+      "(value : Int32) : Int32", ["value"], ["Int32"], "Int32", true
+    )
+  end
+
+  it "admits receiver newlines after the opening parenthesis and before the close" do
+    method_header_assert_complete(
+      "class Box\n  def self.f(\n    value : Int32\n  ) : Int32\n    value\n  end\nend\n",
+      "(\n    value : Int32\n  ) : Int32", ["value"], ["Int32"], "Int32", true
+    )
+  end
+
+  it "admits a receiver newline after a parameter comma" do
+    method_header_assert_complete(
+      "class Box\n  def self.f(first : Int32,\n             second : Int32) : Int32\n    second\n  end\nend\n",
+      "(first : Int32,\n             second : Int32) : Int32", ["first", "second"], ["Int32", "Int32"], "Int32", true
+    )
+  end
+
+  it "admits combined receiver multiline positions" do
+    method_header_assert_complete(
+      "class Box\n  def self.f(\n    first :\n      Int32,\n    second : String\n  ) : String\n    second\n  end\nend\n",
+      "(\n    first :\n      Int32,\n    second : String\n  ) : String", ["first", "second"], ["Int32", "String"], "String", true
+    )
+  end
+
+  it "admits repeated line breaks before an ordinary parameter close" do
+    method_header_assert_complete(
+      "class Box\n  def f(value : Int32\n\n) : Int32\n    value\n  end\nend\n",
+      "(value : Int32\n\n) : Int32", ["value"], ["Int32"], "Int32"
+    )
+  end
+
+  it "admits an empty receiver parameter list with an explicit typed result" do
+    method_header_assert_complete(
+      "class Box\n  def self.f() : Int32\n    1\n  end\nend\n",
+      "() : Int32", [] of String, [] of String, "Int32", true
+    )
+  end
+
+  it "admits an empty receiver parameter list with a self result" do
+    method_header_assert_complete(
+      "class Box\n  def self.f() : self\n    1\n  end\nend\n",
+      "() : self", [] of String, [] of String, "self", true
+    )
+  end
+
+  it "keeps an empty receiver parameter list without a result outside this slice" do
+    method_header_assert_unsupported("class Box\n  def self.f()\n    1\n  end\nend\n")
+  end
+
+  it "keeps typed receiver parameters without a result outside this slice" do
+    method_header_assert_unsupported("class Box\n  def self.f(value : Int32)\n    value\n  end\nend\n")
+  end
+
+  it "keeps Self-typed receiver parameters outside this slice" do
+    method_header_assert_unsupported("class Box\n  def self.f(value : self) : Int32\n    value\n  end\nend\n")
+  end
+
+  it "preserves the ordinary generic parameter and result control" do
+    method_header_assert_complete(
+      "class Box\n  def f(first : Int32,\n        values : Array(Int32)) : Array(Int32)\n    values\n  end\nend\n",
+      "(first : Int32,\n        values : Array(Int32)) : Array(Int32)", ["first", "values"], ["Int32", "Array(Int32)"], "Array(Int32)"
+    )
+  end
+
+  it "keeps the measured final-type-before-close row source-owned" do
+    source = "class Box\n  def f(x : Int32\n)\n    x\n  end\nend\n"
+    signature = "(x : Int32\n)"
+    result = method_header_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    header = tree.resolve(method.children.first)
+    header.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    start = source.index(signature).not_nil!.to_i64
+    header.span.start_byte.should eq(start)
+    header.span.end_byte.should eq(start + signature.bytesize)
+    method_header_text(result, header.span).should eq(signature)
+    header.span.validate_for!(result.revision)
+    parameter = tree.resolve(header.children.first)
+    method_header_text(result, parameter.span).should eq("x : Int32")
+    method_header_text(result, tree.resolve(parameter.children.first).span).should eq("Int32")
+  end
+
+  it "keeps the receiver generic type position outside this multiline slice" do
+    source = "class Box\n  def self.f(values : Array(Int32)) : Int32\n    1\n  end\nend\n"
+    method_header_assert_unsupported(source)
+  end
+
+  it "does not publish a receiver parameter with a self result or lose the zero-parameter self control" do
+    method_header_assert_unsupported("class Box\n  def self.f(value : Int32) : self\n    value\n  end\nend\n")
+
+    source = "class Box\n  def self.f : self\n    1\n  end\nend\n"
+    result = method_header_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    signature = tree.resolve(method.children[1])
+    signature.children.size.should eq(1)
+    tree.resolve(signature.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+  end
+
+  it "keeps receiver defaults and instance-variable parameters outside this owner policy" do
+    method_header_assert_unsupported("class Box\n  def self.f(value : Int32 = 1) : Int32\n    value\n  end\nend\n")
+    method_header_assert_unsupported("class Box\n  def self.f(value) : Int32\n    value\n  end\nend\n")
+    method_header_assert_unsupported("class Box\n  def self.f(@value : Int32) : Int32\n    @value\n  end\nend\n")
+  end
+
+  it "does not publish multiline defaults, untyped parameters, or instance-variable parameters" do
+    method_header_assert_unsupported("class Box\n  def f(value : Int32 = 1\n) : Int32\n    value\n  end\nend\n")
+    method_header_assert_unsupported("class Box\n  def f(value\n) : Int32\n    value\n  end\nend\n")
+    method_header_assert_unsupported("class Box\n  def f(@value : Int32\n) : Int32\n    @value\n  end\nend\n")
+  end
+
+  it "keeps unmeasured comment, CRLF, and newline-before-comma gaps tree-free" do
+    method_header_assert_tree_free("class Box\n  def f(\n    # unmeasured header comment\n    value : Int32) : Int32\n    value\n  end\nend\n")
+    method_header_assert_tree_free("class Box\n  def f(value :\r\n    Int32) : Int32\n    value\n  end\nend\n")
+    method_header_assert_tree_free("class Box\n  def f(value : Int32\n, second : Int32) : Int32\n    second\n  end\nend\n")
+  end
+
+  it "keeps an LF signature under a visibility wrapper outside this direct-member slice" do
+    method_header_assert_tree_free("class Box\n  private def f(value : Int32\n) : Int32\n    value\n  end\nend\n")
+  end
+
+  it "rejects a forged receiver signature without a result before checking nominal ownership" do
+    source = "def self.f(value : Int32)\n  value\nend"
+    revision, arena, nodes, method_ref = method_header_forged_receiver_parts(source)
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, method_ref, nodes)
+    end
+    error.message.not_nil!.should eq("receiver-bearing MethodDef requires a Path, NilableType, or SelfType result")
+  end
+
+  it "rejects a forged defaulted receiver parameter before checking nominal ownership" do
+    source = "def self.f(value : Int32 = true) : Int32\n  value\nend"
+    revision, arena, nodes, method_ref = method_header_forged_receiver_parts(source)
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, method_ref, nodes)
+    end
+    error.message.not_nil!.should eq("receiver-bearing MethodDef parameters must be typed ordinary identifiers without defaults")
+  end
+end

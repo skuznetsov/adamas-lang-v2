@@ -337,6 +337,7 @@ module AdamasV2
             end
           end
         elsif node.kind.method_def? && receiver_bearing_method?(node)
+          validate_receiver_method_signature!(node)
           body_index = parent_index[index]
           unless body_index >= 0 && @nodes[body_index].kind.nominal_body?
             raise ArgumentError.new("receiver-bearing MethodDef must be a direct NominalBody member")
@@ -348,6 +349,37 @@ module AdamasV2
             raise ArgumentError.new("receiver-bearing MethodDef requires the final NominalBody of a ModuleDef/ClassDef owner")
           end
         end
+      end
+    end
+
+    private def validate_receiver_method_signature!(method : SyntaxNode) : Nil
+      unless method.children.size == 3
+        raise ArgumentError.new("receiver-bearing MethodDef requires one signature and one body")
+      end
+      signature = @nodes[method.children[1].index.to_i32]
+      unless signature.kind.method_signature? && !signature.children.empty?
+        raise ArgumentError.new("receiver-bearing MethodDef requires a result restriction")
+      end
+
+      result = @nodes[signature.children.last.index.to_i32]
+      unless result.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType)
+        raise ArgumentError.new("receiver-bearing MethodDef requires a Path, NilableType, or SelfType result")
+      end
+
+      parameter_refs = signature.children[0...-1]
+      parameter_refs.each do |parameter_ref|
+        parameter = @nodes[parameter_ref.index.to_i32]
+        unless parameter.kind.method_parameter? && parameter.children.size == 1
+          raise ArgumentError.new("receiver-bearing MethodDef parameters must be typed ordinary identifiers without defaults")
+        end
+        restriction = @nodes[parameter.children.first.index.to_i32]
+        unless restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType)
+          raise ArgumentError.new("receiver-bearing MethodDef parameters require one Path or NilableType restriction")
+        end
+      end
+
+      if result.kind.self_type? && !parameter_refs.empty?
+        raise ArgumentError.new("receiver-bearing MethodDef SelfType result cannot accompany parameters")
       end
     end
 

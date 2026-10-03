@@ -112,13 +112,13 @@ describe "parenthesized untyped nominal method parameters" do
     result.tree.should be_nil
   end
 
-  it "keeps typed-only multiline signatures outside the same-line parameter corridor" do
+  it "admits typed-only multiline signatures in the parenthesized header corridor" do
     source = "class Box\n  def f(first : Int32,\n        second : Int32)\n    second\n  end\nend\n"
     result = untyped_method_parameter_result(source)
 
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    result.tree.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    parameters = untyped_method_parameter_nodes(result.tree.not_nil!)
+    parameters.map(&.name).should eq(["first", "second"])
   end
 
   it "retains rejection for a missing parameter-default expression" do

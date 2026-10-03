@@ -473,11 +473,58 @@ describe "SourceSpan whole-unit syntax contract" do
     end
   end
 
+  it "accepts a receiver method with an empty parenthesized parameter list" do
+    source = "class Probe\n  def self.issue() : Int32\n    1\n  end\nend\n"
+    result = parse_source_span_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method.children.size.should eq(3)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    signature = tree.resolve(method.children[1])
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(1)
+    signature_start = source.index("() : Int32").not_nil!.to_i64
+    signature.span.start_byte.should eq(signature_start)
+    signature.span.end_byte.should eq(signature_start + "() : Int32".bytesize)
+    String.new(result.revision.bytes[signature.span.start_byte.to_i...signature.span.end_byte.to_i]).should eq("() : Int32")
+    result_type = tree.resolve(signature.children.first)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    String.new(result.revision.bytes[result_type.span.start_byte.to_i...result_type.span.end_byte.to_i]).should eq("Int32")
+  end
+
+  it "accepts a receiver method with a typed parameter and explicit result" do
+    source = "class Probe\n  def self.issue(x : Int32) : Int32\n    x\n  end\nend\n"
+    result = parse_source_span_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method.children.size.should eq(3)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    signature = tree.resolve(method.children[1])
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(2)
+    signature_start = source.index("(x : Int32) : Int32").not_nil!.to_i64
+    signature.span.start_byte.should eq(signature_start)
+    signature.span.end_byte.should eq(signature_start + "(x : Int32) : Int32".bytesize)
+    String.new(result.revision.bytes[signature.span.start_byte.to_i...signature.span.end_byte.to_i]).should eq("(x : Int32) : Int32")
+
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    parameter.name.should eq("x")
+    restriction = tree.resolve(parameter.children.first)
+    restriction.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    String.new(result.revision.bytes[restriction.span.start_byte.to_i...restriction.span.end_byte.to_i]).should eq("Int32")
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    String.new(result.revision.bytes[result_type.span.start_byte.to_i...result_type.span.end_byte.to_i]).should eq("Int32")
+  end
+
   it "keeps neighboring receiver, body-self, and unqualified-self forms unsupported and tree-free" do
     sources = [
       "class Probe\n  def A.issue : Int32\n    1\n  end\nend\n",
-      "class Probe\n  def self.issue(x : Int32) : Int32\n    1\n  end\nend\n",
-      "class Probe\n  def self.issue() : Int32\n    1\n  end\nend\n",
       "class Probe\n  def issue : self\n    1\n  end\nend\n",
       "class Probe\n  def issue\n    self\n  end\nend\n",
       "class Probe\n  private def self.issue : Int32\n    1\n  end\nend\n",

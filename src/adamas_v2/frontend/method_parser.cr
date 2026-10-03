@@ -55,6 +55,7 @@ module AdamasV2
       has_parentheses = false
       has_default = false
       has_untyped_parameter = false
+      has_instance_variable_parameter = false
       result_colon : ParseToken? = nil
       @session.skip_horizontal_and_comments
       opening = @session.with_scan_decision(LexScanDecision::TypeColon) do
@@ -72,12 +73,18 @@ module AdamasV2
       end
       if opening
         if opening.kind.left_paren?
-          @session.unsupported(opening.span, "receiver-qualified method parameters are outside the SourceSpan slice") if receiver_ref
           has_parentheses = true
           signature_start = opening.span.start_byte
           parameter_position = receiver_ref ? TypeParsePosition::Default : parameter_type_position
-          closing, parameters, has_default, has_untyped_parameter = @session.with_bindings(Set(String).new) do
-            parse_parameters(opening, names, allow_self_parameter, parameter_position)
+          closing, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter = @session.with_bindings(Set(String).new) do
+            parse_parameters(
+              opening,
+              names,
+              allow_self_parameter && receiver_ref.nil?,
+              parameter_position,
+              !receiver_ref.nil?,
+              allow_self_receiver
+            )
           end
           signature_end = closing.span.end_byte
           @session.skip_horizontal_and_comments
@@ -102,6 +109,7 @@ module AdamasV2
                           unless receiver_ref
                             @session.unsupported(self_type.span, "self method result requires the existing receiver-qualified policy")
                           end
+                          @session.unsupported(self_type.span, "receiver-qualified method Self result cannot accompany parameters") if receiver_ref && !parameters.empty?
                           @session.consume_item
                           @session.append(SyntaxNodeKind::SelfType, self_type.span, value: "self")
                         else
@@ -114,18 +122,18 @@ module AdamasV2
                       end
         signature_children << return_type
         signature_end = @session.span_for(return_type).end_byte
-        if receiver_ref || (parameters.empty? && !has_parentheses)
+        unless has_parentheses
           signature_start = colon.span.start_byte
         end
       end
 
-      if receiver_ref && signature_children.empty?
+      if receiver_ref && result_colon.nil?
         item = @session.current_item
         @session.unsupported(item ? item.span : @session.eof_span, "receiver-qualified method requires a result restriction")
       end
 
       signature_span = @session.source_span(signature_start, signature_end)
-      if has_default || has_untyped_parameter
+      if has_default || has_untyped_parameter || has_instance_variable_parameter
         layout = SyntaxSourceLayout.new(@session.revision)
         unless layout.line_terminator_free?(signature_span.start_byte, signature_span.end_byte)
           @session.unsupported(signature_span, "multiline method signatures are outside the SourceSpan slice")
@@ -161,19 +169,22 @@ module AdamasV2
       names : Set(String),
       allow_self_parameter : Bool,
       parameter_type_position : TypeParsePosition,
-    ) : Tuple(ParseToken, Array(NodeRef), Bool, Bool)
+      receiver_parameters : Bool,
+      allow_multiline_typed_header : Bool,
+    ) : Tuple(ParseToken, Array(NodeRef), Bool, Bool, Bool)
       @session.with_nesting(opening.span, "method signature") do
         parameters = [] of NodeRef
         has_default = false
         has_untyped_parameter = false
-        @session.skip_horizontal_and_comments
-        if item = @session.current_item
-          @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
-        end
+        has_instance_variable_parameter = false
+        skip_admitted_header_gap!(opening.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
         if closing = @session.current_token
           if closing.kind.right_paren?
+            unless method_header_gap_valid?(opening.span.end_byte, closing.span.start_byte, false)
+              @session.unsupported(closing.span, "multiline empty method parameter lists are outside the SourceSpan slice")
+            end
             @session.consume_item
-            return {closing, parameters, has_default, has_untyped_parameter}
+            return {closing, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter}
           end
         end
 
@@ -190,6 +201,7 @@ module AdamasV2
             @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected a method parameter after ','")
           end
           is_instance_variable = token.kind.instance_variable?
+          @session.unsupported(token.span, "receiver-qualified methods do not admit instance-variable parameters") if receiver_parameters && is_instance_variable
           unless is_instance_variable || token.kind.identifier?
             @session.unsupported(token.span, "method parameter form is outside the SourceSpan slice")
           end
@@ -204,6 +216,7 @@ module AdamasV2
           names << parameter_name
           @session.consume_item
           @session.skip_horizontal_and_comments
+          has_instance_variable_parameter ||= is_instance_variable
           colon = @session.with_scan_decision(LexScanDecision::TypeColon) do
             candidate = @session.current_token
             if candidate && candidate.kind.colon?
@@ -216,10 +229,7 @@ module AdamasV2
 
           restriction : NodeRef? = nil
           if colon
-            @session.skip_horizontal_and_comments
-            if item = @session.current_item
-              @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
-            end
+            skip_admitted_header_gap!(colon.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
             type_token = @session.current_token
             type = if type_token && type_token.kind.keyword? && type_token.value == "self"
                      @session.unsupported(type_token.span, "Self parameter requires a direct receiver-free nominal MethodDef") unless allow_self_parameter && !is_instance_variable
@@ -232,6 +242,7 @@ module AdamasV2
                    end
             restriction = type
           else
+            @session.unsupported(token.span, "receiver-qualified methods require typed parameters") if receiver_parameters
             if is_instance_variable
               item = @session.current_item
               @session.unsupported(item ? item.span : token.span, "untyped instance-variable method parameters are outside the SourceSpan slice")
@@ -251,6 +262,7 @@ module AdamasV2
           default_ref : NodeRef? = nil
           if equals = @session.current_token
             if equals.kind.assign?
+              @session.unsupported(equals.span, "receiver-qualified methods do not admit parameter defaults") if receiver_parameters
               @session.consume_item
               @session.skip_horizontal_and_comments
               if item = @session.current_item
@@ -302,7 +314,11 @@ module AdamasV2
             end
             if item.is_a?(ParseTrivia) && item.kind.newline? && !restriction.nil? &&
                next_significant_after_trivia?.try(&.kind.right_paren?)
-              @session.unsupported(item.span, "multiline method parameter header is outside the SourceSpan slice")
+              skip_admitted_header_gap!(
+                @session.span_for(restriction.not_nil!).end_byte,
+                "multiline method parameter header is outside the SourceSpan slice",
+                allow_multiline_typed_header
+              )
             end
           end
 
@@ -313,12 +329,7 @@ module AdamasV2
           end
           if following.kind.comma?
             @session.consume_item
-            @session.skip_horizontal_and_comments
-            if item = @session.current_item
-              if item.is_a?(ParseTrivia) && item.kind.newline?
-                @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice")
-              end
-            end
+            skip_admitted_header_gap!(following.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
             @session.bind(parameter_name)
             if closing = @session.current_token
               if closing.kind.right_paren?
@@ -328,7 +339,7 @@ module AdamasV2
           elsif following.kind.right_paren?
             @session.consume_item
             @session.bind(parameter_name)
-            return {following, parameters, has_default, has_untyped_parameter}
+            return {following, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter}
           elsif default_ref
             @session.unsupported(following.span, "method parameter default expression form is outside the SourceSpan slice")
           else
@@ -336,6 +347,40 @@ module AdamasV2
           end
         end
       end
+    end
+
+    private def skip_admitted_header_gap!(start_byte : Int64, message : String, allow_line_feed : Bool) : ParseToken?
+      @session.skip_horizontal_and_comments
+      offset = 0
+      token : ParseToken? = nil
+      while item = @session.raw_item_at(offset)
+        case item
+        when ParseTrivia
+          offset += 1
+        when ParseToken
+          token = item
+          break
+        else
+          @session.advance_raw(offset + 1)
+        end
+      end
+      return nil unless token
+      unless method_header_gap_valid?(start_byte, token.span.start_byte, allow_line_feed)
+        @session.unsupported(@session.source_span(start_byte, token.span.start_byte), message)
+      end
+      @session.advance_raw(offset) if offset > 0
+      token
+    end
+
+    private def method_header_gap_valid?(start_byte : Int64, end_byte : Int64, allow_line_feed : Bool) : Bool
+      return false if start_byte < 0 || start_byte > end_byte || end_byte > @session.revision.byte_size
+      cursor = start_byte
+      while cursor < end_byte
+        byte = @session.revision.byte_at(cursor)
+        return false unless byte.in?(0x20_u8, 0x09_u8) || (allow_line_feed && byte == 0x0a_u8)
+        cursor += 1
+      end
+      true
     end
 
     private def next_significant_after_trivia? : ParseToken?

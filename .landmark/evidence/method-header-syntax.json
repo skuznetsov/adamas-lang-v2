@@ -1,0 +1,189 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "method-header-syntax",
+  "title": "Parenthesized nominal method headers with measured line-feed continuations",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The parser admits the measured LF continuation positions in parenthesized typed method headers in direct ClassDef and ModuleDef bodies. For receiver-qualified self.name headers it admits typed ordinary-identifier parameters only when an explicit result restriction is present, including the two measured empty-parentheses results. The candidate wires match all 15 eligible pinned full ASTs (122 pin nodes); the pin-valid receiver-generic guard remains tree-free Unsupported.",
+    "scope": "Dirty working-tree source/spec/tool snapshot based on HEAD 326b9c8a418d576faf8120ffd803371cb6b964ff. The run records bind the actual inputs; HEAD itself does not contain the uncommitted slice.",
+    "not_claimed": [
+      "General Crystal grammar, complete Crystal/stdlib compatibility, full-source AST projection or parity, or any S0-to-S3 bootstrap stage.",
+      "Type inference, semantic checking, default evaluation, method dispatch, or runtime behavior.",
+      "Admission of defaults, untyped or @ivar parameters, splats, external names, block parameters, visibility-wrapped methods, receiver-generic annotations, or unmeasured trivia/line-ending positions."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty source/spec/tool snapshot; HEAD is the base, not the slice revision",
+    "head": "326b9c8a418d576faf8120ffd803371cb6b964ff",
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "compiler_binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "source_closure": {
+      "members": 50,
+      "source_bytes": 520949,
+      "local_edges": 54,
+      "external_edges": 7,
+      "external_names": 5,
+      "closure_sha256": "dbef3ce0a16fdd90e0c4ecffb75288e2d82a0ee14f8758f4cd877e5ba4ce3945",
+      "manifest_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/method-header/manifest-fresh.json",
+      "manifest_file_sha256": "315e0e34b55e18730b8c3c6498427753faf93682b84f628e4e87a6e8323c4fb5",
+      "canonical_manifest_sha256": "ad2dae672db882694ce073b921c560b6a64ef8880185e293bb15fde7e3570400",
+      "result_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/method-header/run-fresh/source-closure-result.json",
+      "result_sha256": "16a1682b2eb908182d3a5f8a21a13229e77f841a1c2c1e8aa47e3309ce785c86",
+      "pin_status": "Accepted for all 50 sources",
+      "candidate_status": {
+        "Complete": 1,
+        "Unsupported": 49
+      },
+      "full_projection_and_parity": "Open for all 50 sources",
+      "comparison_to_generic_owner_predecessor": {
+        "candidate_status_or_phase_changes": 0,
+        "pin_status_changes": 0,
+        "first_diagnostic_changes": 15,
+        "source_identity_changes": 3
+      },
+      "caps": "50 members, 65,536 bytes per member, 524,288 aggregate bytes, 120 seconds, and 1,048,576 captured-output bytes; unchanged"
+    }
+  },
+  "contract": {
+    "admitted": "For direct method members of ClassDef/ModuleDef nominal bodies, parenthesized headers accept typed ordinary-identifier parameters at the measured LF gaps after '(', after a parameter colon, after a comma, and between the final type and ')'; repeated LF before ')' is measured. Receiver-qualified self.name(...) headers accept typed ordinary-identifier parameters with an explicit result restriction, including empty () with measured Int32 or self result. Receiver annotations use Path/Nilable forms; self result is limited to zero parameters. The pre-existing no-parentheses receiver result form remains a separate corridor.",
+    "default_deny": "Defaults, untyped and @ivar parameters, splats, external names, block parameters, visibility-wrapped methods, receiver-generic annotations, comments, CRLF, newline-before-comma gaps, and other unmeasured header forms. The receiver-generic guard is pin-accepted but remains candidate Unsupported; other guard cases are not claimed as pin rejection or parity.",
+    "structure": "MethodSignature children stay source ordered. The measured parenthesized receiver signature span owns its parentheses and result colon; its result is mandatory. The parser, callable-layout validator, whole-tree receiver guard, and explicit full-AST normalizer path enforce the recorded form.",
+    "schemas": "Projection selectors are explicitly generic-types-v2 AST and call-block-full-ast-v1 Def. Existing normalizer defaults and prior generic v1/v2 captures remain preserved.",
+    "evidence_policy": "This packet indexes scoped records; it does not establish evidence by structure or by assertion."
+  },
+  "verification": {
+    "public_behavior_red": {
+      "path": ".cache/oracle/verification/untyped-method-parameter-implementation/runs/method-header-red-20261003-01/record.json",
+      "record_sha256": "75b7bf77ab09e3ee3c623e54f5328492bd358647c18d78b1239cfa92264319ba",
+      "signal": "Before the parser change, the measured final-type-before-close form was rejected: 5 examples, 2 intended behavior failures, 0 errors. The grouped first test stopped at its first mismatch; this is not evidence that each row ran independently."
+    },
+    "pin_ast_captures": {
+      "captures": [
+        {
+          "path": ".cache/oracle/verification/method-header-design/preparation/runs/method-header-pin-ast-20261003-01/record.json",
+          "record_sha256": "3ae4396a6f05b5b3e36acb47c140e1592ca17a2236ec4faeb41f5fd2e20a5e4c",
+          "accepted_rows": 13,
+          "pin_nodes": 113
+        },
+        {
+          "path": ".cache/oracle/verification/method-header-design/preparation/secondary-boundaries/runs/method-header-secondary-pin-20261003-01/record.json",
+          "record_sha256": "4ef8aab1f1faf256c3d12038f4a18e6d525fef259f4fc597ce63e4105d1571c2",
+          "accepted_rows": 3,
+          "pin_nodes": 19
+        }
+      ],
+      "total_pin_accepted_rows": 16,
+      "total_pin_nodes": 132,
+      "eligible_full_ast_subset": "15 rows / 122 nodes; the remaining receiver-generic form is retained as a pin-accepted Unsupported guard"
+    },
+    "source_span_projection": {
+      "path": ".cache/oracle/verification/method-header-implementation/preparation/runs/method-header-source-span-20261003-01/record.json",
+      "record_sha256": "5cb6240faa108c22c9667a7725d8af23034bd675ff2511ff7ea47818553c37ac",
+      "signal": "PASS, 38 children; 15 current wires exactly matched 15 pinned full ASTs / 122 pin nodes. The receiver-generic guard remained tree-free Unsupported. The batch authenticated and reused 29 prior generic wires rather than regenerating them.",
+      "selectors": {
+        "ast_field_schema": "generic-types-v2",
+        "def_field_schema": "call-block-full-ast-v1"
+      },
+      "other_controls": "The 39-row generic v2 matrix was 22 oracle / 12 Unsupported / 5 Rejected. Default and explicit legacy-43 comparator stdout/stderr outputs matched; this does not assert raw candidate JSON byte equality. Normalizer omitted/default controls matched or rejected as specified. The AST batch contained no native child; native fail-closed specs ran in the focused gates."
+    },
+    "durable_fixture_lineage": {
+      "provenance_path": "spec/frontend/fixtures/method_header_full_ast_provenance.json",
+      "provenance_sha256": "a7a237c3b61405a0870e8fb30356c2fb07697e7faa1c1b08007d30691ec0fb4d",
+      "fixture_directory": "spec/frontend/fixtures/parser_source_span_method_headers",
+      "fixtures": 15,
+      "pin_nodes": 122,
+      "lineage": "The original projection batch consumed immutable preparation fixtures under .cache/oracle/verification/method-header-implementation/preparation/fixtures; the tracked fixtures are byte-identical durable copies published afterward and were not inputs to that batch.",
+      "separate_read_only_replay": "Root replayed the existing normalizer over all 15 captured wires with only the fixture path redirected to the durable copies: 15/15 passed with 122 pin nodes and unchanged wire, fixture, and normalizer hashes. This was a read-only review check with no separate capture record; it is not represented as part of the original batch."
+    },
+    "focused_specs": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/method-header-focused-20261003-04/record.json",
+      "record_sha256": "1796a04fe6a74e5e4c364afce8d0de1298969d27e986f1280b9957296b87522c",
+      "signal": "Pinned Crystal completed 205 Adamas v2 examples, 0 failures, 0 errors, 0 pending; stable 137-input snapshot. Includes parser/owner forged-tree and native fail-closed preservation specs."
+    },
+    "format_check": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/method-header-format-20261003-03/record.json",
+      "record_sha256": "bd0af3b64b1870411390288312d9f24a8d080557f7a2d39669ddb0b0afd21ce7",
+      "signal": "Pinned Crystal formatter --check passed for 8 paths with stable 134-input snapshot."
+    },
+    "full_adamas_v2_specs": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/method-header-full-spec-20261003-02/record.json",
+      "record_sha256": "69f297b955b71155b94220878e20be3b0faa83b99fcac67abb52805e4ea99e63",
+      "signal": "Pinned Crystal ran the full Adamas v2 spec suite: 449 examples, 0 failures, 0 errors, 0 pending; stable 367-input snapshot. This is not the upstream Crystal compiler's own test suite."
+    },
+    "source_closure": {
+      "harness": {
+        "path": ".cache/oracle/verification/method-header-implementation/preparation/closure/runs/method-header-closure-harness-20261003-02.record.json",
+        "record_sha256": "753d9d770686b7a2371e9ad18f069486a472202d8b388ea25799c0738dee54d9",
+        "signal": "32 cap-harness checks passed; existing limits unchanged."
+      },
+      "manifest": {
+        "path": ".cache/oracle/verification/method-header-implementation/preparation/closure/runs/method-header-closure-manifest-20261003-02.record.json",
+        "record_sha256": "72c9effc7aaef901dec966250cd92a7e348dcb585faf00d7d68eeb8ce35d3e3c",
+        "signal": "Manifest passed with stable inputs: 50 sources / 520,949 bytes / 54 local edges / 7 external edges / 5 names."
+      },
+      "run": {
+        "path": ".cache/oracle/verification/method-header-implementation/preparation/closure/runs/method-header-closure-run-20261003-02.record.json",
+        "record_sha256": "28e71b01f8bb3a86498d76bc4d1caea3d27243793923e20d8ac06043e1dbd428",
+        "signal": "Capture passed; pin accepted all 50 and candidate status was 1 Complete / 49 Unsupported. Relative to the generic-owner predecessor there were zero candidate status/phase changes; 15 first diagnostics and 3 source identities changed. Full projection/parity remains open for all 50."
+      },
+      "documentation_finalization": {
+        "captured_by_all_three_closure_02_records": true,
+        "documents": [
+          {
+            "path": "docs/METHOD_HEADER_SDD.md",
+            "captured_sha256": "d909cbe99c90f6e1f870f829228baaddbdaa60cbd51867b5b5a29a5b016d9731",
+            "final_sha256": "6065c3d8c71e11e6795b21d492959604bf9e80011c9bdf621d0cfe2999036516"
+          },
+          {
+            "path": "docs/METHOD_HEADER_IMPLEMENTATION_PLAN.md",
+            "captured_sha256": "897a1bc15a3c13ac37c05796d1969ffc3cfa7c3a21cd96012bda3d877253ea30",
+            "final_sha256": "729216d67b0304dbbb6c0ea08825d29c93c765e740d059a490e9c6cd99599a35"
+          }
+        ],
+        "boundary": "These post-capture differences are reviewed descriptive prose corrections. Production source and executable inputs remain byte-identical to current bytes; the current-input review excludes these documentation differences and does not claim every physical closure input equals current."
+      }
+    }
+  },
+  "historical_attempts": [
+    {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/method-header-full-spec-20261003-01/record.json",
+      "record_sha256": "f43271ce9825dd4484c7ef1d29d055e2be54e75717c8e5d780c9276b81292f2b",
+      "signal": "Historical full-suite run: 447 examples and one stale method-header expectation failure. The later full-suite record is the current gate."
+    },
+    {
+      "path": ".cache/oracle/verification/method-header-implementation/preparation/closure/runs/method-header-closure-manifest-20261003-01.record.json",
+      "record_sha256": "bf188c6d44513b82c2f07b93b44d1625f67c7179089ea218340df0be6ac6da76",
+      "signal": "Manifest output path rejected by the approved scratch-directory guard (exit 2, checks false) before compiler execution. No closure run record or compiler closure run exists for label -01. The separate harness-01 passed 32 checks."
+    }
+  ],
+  "review": {
+    "verdict": "ROBUST within the measured parser, source-layout, whole-tree owner guard, and exact AST-projection scope.",
+    "review_basis": "Root authenticated the relevant gate and closure records, verified durable fixture copies against the captured bytes, and replayed the normalizer against the durable copies. The replay is read-only and has no separate record; it does not extend the source or semantic scope."
+  },
+  "frontier": {
+    "next_candidate": "Pin-only probe of trailing method-parameter commas in affected real compiler sources. This remains a candidate falsifier; no grammar widening is implemented or authorized by this packet.",
+    "open": [
+      "Full pinned Crystal and standard-library grammar/semantics and complete source AST parity.",
+      "HIR/MIR, LSP, general resolution/runtime behavior, and S0-to-S3 self-bootstrap."
+    ]
+  },
+  "refresh": {
+    "decay_triggers": [
+      "Pinned Crystal source, compiler binary, or syntax/library tree changes.",
+      "Candidate source, parser/validator, normalizer schema defaults, tests, prepared or durable fixtures, or selector bindings change.",
+      "Source-closure membership, caps, or runtime environment changes."
+    ],
+    "refresh_operation": "Rebind changed inputs and rerun only the affected bounded focused, formatter, exact AST, or closure gate under fresh labels; repeat durable-copy replay when fixture paths or normalizer inputs change.",
+    "failure_policy": "Withdraw or narrow the affected VERIFIED claim until the corresponding bounded gate is repeated; keep full-source parity, complete language support, and bootstrap open."
+  },
+  "evidence_artifacts": {
+    "provenance": "spec/frontend/fixtures/method_header_full_ast_provenance.json",
+    "durable_fixture_directory": "spec/frontend/fixtures/parser_source_span_method_headers",
+    "packet": ".landmark/evidence/method-header-syntax.json"
+  }
+}

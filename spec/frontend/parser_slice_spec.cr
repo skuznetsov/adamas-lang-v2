@@ -126,7 +126,7 @@ private def append_forged_receiver_path(
   path_ref
 end
 
-private def reject_forged_receiver_method_signature(source : String) : Nil
+private def reject_forged_receiver_method_signature(source : String, expected_message : String) : Nil
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("forged-receiver-signature", "mem://parser-slice/forged-receiver", "root"),
     source.to_slice
@@ -232,7 +232,7 @@ private def reject_forged_receiver_method_signature(source : String) : Nil
   error = expect_raises(ArgumentError) do
     AdamasV2::SyntaxTree.new(revision, arena, method_ref, nodes)
   end
-  error.message.should eq("MethodDef requires its exact name, signature, body, and owned end")
+  error.message.should eq(expected_message)
 end
 
 private def append_forged_receiver_method(
@@ -384,10 +384,25 @@ private def reject_forged_receiver_method_owner(source : String, wrapper_kind : 
 end
 
 describe AdamasV2::Parser do
-  it "rejects forged receiver signatures with parameters, parentheses, or no result" do
-    reject_forged_receiver_method_signature("def self.issue(x : Int32) : Int32\nend")
-    reject_forged_receiver_method_signature("def self.issue() : Int32\nend")
-    reject_forged_receiver_method_signature("def self.issue\nend")
+  it "rejects a typed receiver signature without its required nominal owner" do
+    reject_forged_receiver_method_signature(
+      "def self.issue(x : Int32) : Int32\nend",
+      "receiver-bearing MethodDef must be a direct NominalBody member"
+    )
+  end
+
+  it "rejects an empty parenthesized receiver signature without its required nominal owner" do
+    reject_forged_receiver_method_signature(
+      "def self.issue() : Int32\nend",
+      "receiver-bearing MethodDef must be a direct NominalBody member"
+    )
+  end
+
+  it "rejects a receiver signature with no result restriction" do
+    reject_forged_receiver_method_signature(
+      "def self.issue\nend",
+      "MethodDef requires its exact name, signature, body, and owned end"
+    )
   end
 
   it "rejects a receiver leaf whose span does not own the authored self token" do

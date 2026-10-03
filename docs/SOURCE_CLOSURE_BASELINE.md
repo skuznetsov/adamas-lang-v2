@@ -1,8 +1,18 @@
 # Bounded source-closure baseline
 
-This records bounded inventories for the literal local production `require` closure rooted at `src/adamas_v2.cr`. It establishes captured membership and bounded Parser/pin classifications, not full-source AST parity or Crystal compatibility. The current generic-annotation-owner capture and historical generic-type-syntax, untyped-method-parameter, class-variable block, NilableCast, NilPredicate, typed-default, shared-type, receiver-read, and Gate A captures are scoped to their recorded source/tool snapshots.
+This records bounded inventories for the literal local production `require` closure rooted at `src/adamas_v2.cr`. It establishes captured membership and bounded Parser/pin classifications, not full-source AST parity or Crystal compatibility. The current method-header capture and historical generic-annotation-owner, generic-type-syntax, untyped-method-parameter, class-variable block, NilableCast, NilPredicate, typed-default, shared-type, receiver-read, and Gate A captures are scoped to their recorded source/tool snapshots.
 
-## Current generic-annotation-owner candidate capture
+## Current method-header candidate capture
+
+The dirty candidate snapshot is based on HEAD `326b9c8a418d576faf8120ffd803371cb6b964ff`. Its literal local production `require` closure contains 50 members / 520,949 source bytes / 54 local edges / 7 external edges / 5 names (closure SHA-256 `dbef3ce0a16fdd90e0c4ecffb75288e2d82a0ee14f8758f4cd877e5ba4ce3945`). The manifest is `.cache/oracle/verification/class-variable-call-block-implementation/closure/method-header/manifest-fresh.json` (SHA-256 `315e0e34b55e18730b8c3c6498427753faf93682b84f628e4e87a6e8323c4fb5`; canonical manifest SHA-256 `ad2dae672db882694ce073b921c560b6a64ef8880185e293bb15fde7e3570400`). The captured result is `.cache/oracle/verification/class-variable-call-block-implementation/closure/method-header/run-fresh/source-closure-result.json` (SHA-256 `16a1682b2eb908182d3a5f8a21a13229e77f841a1c2c1e8aa47e3309ce785c86`).
+
+The pin accepted all 50 sources; candidate status is 1 `Complete` and 49 `Unsupported`. Relative to the generic-owner predecessor, candidate status/phase and pin status did not change; 15 first diagnostics and 3 source identities changed. All 50 full-file AST projection and parity fields remain open. Limits remain 50 members, 65,536 bytes per source, 524,288 aggregate bytes, 120 seconds, and 1,048,576 captured-output bytes; the largest source is 40,880 bytes.
+
+The harness record `.cache/oracle/verification/method-header-implementation/preparation/closure/runs/method-header-closure-harness-20261003-02.record.json` (SHA-256 `753d9d770686b7a2371e9ad18f069486a472202d8b388ea25799c0738dee54d9`) passed 32 checks. The manifest record `.cache/oracle/verification/method-header-implementation/preparation/closure/runs/method-header-closure-manifest-20261003-02.record.json` (SHA-256 `72c9effc7aaef901dec966250cd92a7e348dcb585faf00d7d68eeb8ce35d3e3c`) and closure-run record `.cache/oracle/verification/method-header-implementation/preparation/closure/runs/method-header-closure-run-20261003-02.record.json` (SHA-256 `28e71b01f8bb3a86498d76bc4d1caea3d27243793923e20d8ac06043e1dbd428`) passed with stable physical inputs. Their result is bounded status evidence, not whole-source parsing or AST parity. See the [method-header evidence packet](../.landmark/evidence/method-header-syntax.json).
+
+The historical manifest-01 record `.cache/oracle/verification/method-header-implementation/preparation/closure/runs/method-header-closure-manifest-20261003-01.record.json` (SHA-256 `bf188c6d44513b82c2f07b93b44d1625f67c7179089ea218340df0be6ac6da76`) stopped at the approved scratch-directory guard (exit 2, checks false) before compiler execution. There is no closure-run record for label -01. The separate harness-01 passed; neither record is misreported as a successful closure capture.
+
+## Historical generic-annotation-owner candidate capture
 
 The fresh snapshot is based on HEAD `027e1e2f20fc1fa05dc7c7455de1a8caaad758f8`.
 Its literal local production `require` closure contains 50 members / 516,152

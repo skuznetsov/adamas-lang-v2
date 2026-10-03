@@ -70,6 +70,8 @@ __pycache__/
 !/docs/GENERIC_TYPE_SYNTAX_IMPLEMENTATION_PLAN.md
 !/docs/GENERIC_ANNOTATION_OWNERS_SDD.md
 !/docs/GENERIC_ANNOTATION_OWNERS_IMPLEMENTATION_PLAN.md
+!/docs/METHOD_HEADER_SDD.md
+!/docs/METHOD_HEADER_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/nil-predicate-syntax.json
 !/.landmark/evidence/nilable-cast-syntax.json
 !/.landmark/evidence/generic-type-syntax.json

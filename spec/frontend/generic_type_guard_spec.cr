@@ -196,7 +196,7 @@ describe "generic type syntax guards" do
     gap_error.message.not_nil!.should contain("adjacent")
   end
 
-  it "keeps unadmitted owners and whole-header newline forms tree-free Unsupported" do
+  it "keeps unadmitted annotation owners tree-free Unsupported" do
     nullable_admitted_owners = [
       {"nominal field through NilableType", "class Box\n  @items : Array(Int32)?\nend\n"},
       {"getter through NilableType", "class Box\n  getter items : Array(Int32)?\nend\n"},
@@ -223,18 +223,58 @@ describe "generic type syntax guards" do
       result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
       result.tree.should be_nil, label
     end
+  end
 
-    header_newlines = [
-      {"before first parameter", "class Box\n  def f(\n    value : Int32)\n    value\n  end\nend\n"},
-      {"after comma", "class Box\n  def f(first : Int32,\n    second : Array(Int32))\n    second\n  end\nend\n"},
-      {"after typed restriction before closing parenthesis", "class Box\n  def f(x : Int32\n)\n    x\n  end\nend\n"},
-    ]
-    header_newlines.each do |label, source|
-      result = generic_type_guard_parse(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
-      result.tree.should be_nil, label
-    end
+  it "admits an ordinary typed parameter after a header-opening newline" do
+    source = "class Box\n  def f(\n    value : Int32)\n    value\n  end\nend\n"
+    result = generic_type_guard_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(1)
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    parameter.name.should eq("value")
+    generic_type_guard_text(tree, tree.resolve(parameter.children.first)).should eq("Int32")
+    tree.nodes.count { |node| node.kind.to_s == "GenericType" }.should eq(0)
+  end
+
+  it "admits a typed generic parameter after a parameter separator newline" do
+    source = "class Box\n  def f(first : Int32,\n    second : Array(Int32))\n    second\n  end\nend\n"
+    result = generic_type_guard_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(2)
+    first = tree.resolve(signature.children[0])
+    second = tree.resolve(signature.children[1])
+    first.name.should eq("first")
+    second.name.should eq("second")
+    generic_type_guard_text(tree, tree.resolve(first.children.first)).should eq("Int32")
+    generic_type_guard_text(tree, tree.resolve(second.children.first)).should eq("Array(Int32)")
+    tree.nodes.count { |node| node.kind.to_s == "GenericType" }.should eq(1)
+  end
+
+  it "admits a typed parameter followed by a header-closing newline" do
+    source = "class Box\n  def f(x : Int32\n)\n    x\n  end\nend\n"
+    result = generic_type_guard_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(1)
+    parameter = tree.resolve(signature.children.first)
+    parameter.name.should eq("x")
+    generic_type_guard_text(tree, tree.resolve(parameter.children.first)).should eq("Int32")
+    tree.nodes.count { |node| node.kind.to_s == "GenericType" }.should eq(0)
   end
 
   it "rejects a forged FunctionSignature that places GenericType in a denied owner slot" do

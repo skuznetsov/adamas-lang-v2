@@ -166,10 +166,14 @@ module AdamasV2
       return false unless name_span.end_byte <= children[signature_index].span.start_byte
       if has_receiver
         receiver_signature = children[signature_index]
-        return false unless receiver_signature.children.size == 1 &&
-                            syntax_trivia_only?(name_span.end_byte, receiver_signature.span.start_byte) &&
-                            receiver_signature.span.start_byte < receiver_signature.span.end_byte &&
-                            @revision.byte_at(receiver_signature.span.start_byte) == ':'.ord.to_u8
+        return false unless receiver_signature.span.start_byte < receiver_signature.span.end_byte
+        return false unless horizontal_only?(name_span.end_byte, receiver_signature.span.start_byte)
+        if @revision.byte_at(receiver_signature.span.start_byte) == '('.ord.to_u8
+          return false if receiver_signature.children.empty?
+        else
+          return false unless receiver_signature.children.size == 1 &&
+                              @revision.byte_at(receiver_signature.span.start_byte) == ':'.ord.to_u8
+        end
       end
       signature = children[signature_index].span
       body = children.last
@@ -179,30 +183,6 @@ module AdamasV2
       body_end = body.children.empty? ? body.span.end_byte : body.span.end_byte
       return false unless body_end <= end_span.start_byte
       @layout.skip_control_separators(body_end, end_span.start_byte) == end_span.start_byte
-    end
-
-    private def syntax_trivia_only?(start_byte : Int64, end_byte : Int64) : Bool
-      return false if start_byte < 0 || start_byte > end_byte || end_byte > @revision.byte_size
-      cursor = start_byte
-      while cursor < end_byte
-        byte = @revision.byte_at(cursor)
-        case byte
-        when 0x20_u8, 0x09_u8, 0x0a_u8
-          cursor += 1
-        when 0x0d_u8
-          return false if cursor + 1 >= end_byte || @revision.byte_at(cursor + 1) != 0x0a_u8
-          cursor += 2
-        when 0x23_u8
-          cursor += 1
-          while cursor < end_byte && @revision.byte_at(cursor) != 0x0a_u8
-            cursor += 1
-          end
-          return false if cursor == end_byte && end_byte < @revision.byte_size
-        else
-          return false
-        end
-      end
-      true
     end
 
     private def valid_method_signature_layout?(
@@ -219,6 +199,8 @@ module AdamasV2
       has_default = parameter_facts.any?(&.has_default?)
       has_untyped = parameter_facts.any?(&.untyped?)
       return false if (has_default || has_untyped) && !@layout.line_terminator_free?(span.start_byte, span.end_byte)
+      has_instance_variable = parameter_facts.any?(&.node.kind.instance_variable_parameter?)
+      return false if has_instance_variable && !@layout.line_terminator_free?(span.start_byte, span.end_byte)
       result = has_result ? children.last : nil
       return false if result && result.kind.self_type? && !parameters.empty?
 
@@ -230,16 +212,16 @@ module AdamasV2
         closing = method_parameter_list_end(span, parameters)
         return false unless closing
         if result
-          colon = @layout.skip_syntax_trivia(closing.end_byte, result.span.start_byte)
+          colon = skip_method_header_horizontal(closing.end_byte, result.span.start_byte)
           return false unless colon && colon < result.span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
-          return @layout.skip_syntax_trivia(colon + 1, result.span.start_byte) == result.span.start_byte && result.span.end_byte == span.end_byte
+          return horizontal_only?(colon + 1, result.span.start_byte) && result.span.end_byte == span.end_byte
         end
         return closing.end_byte == span.end_byte
       end
 
       return false unless parameters.empty? && result
       return false unless @revision.byte_at(span.start_byte) == ':'.ord.to_u8 && result.span.end_byte == span.end_byte
-      @layout.skip_syntax_trivia(span.start_byte + 1, result.span.start_byte) == result.span.start_byte
+      horizontal_only?(span.start_byte + 1, result.span.start_byte)
     end
 
     private def valid_required_default_order?(parameters : Array(MethodParameterFact)) : Bool
@@ -276,21 +258,27 @@ module AdamasV2
     end
 
     private def method_parameter_list_end(span : SourceSpan, parameters : Array(SyntaxNode)) : SourceSpan?
+      return nil unless @revision.byte_at(span.start_byte) == '('.ord.to_u8
       cursor = span.start_byte + 1
+      if parameters.empty?
+        close = skip_method_header_horizontal(cursor, span.end_byte)
+        return nil unless close && close < span.end_byte && @revision.byte_at(close) == ')'.ord.to_u8
+        return SourceSpan.new(@revision, close, close + 1)
+      end
       parameters.each_with_index do |parameter, index|
-        start = @layout.skip_syntax_trivia(cursor, parameter.span.start_byte)
-        return nil unless start == parameter.span.start_byte
+        return nil unless method_header_gap_only?(cursor, parameter.span.start_byte, true)
         cursor = parameter.span.end_byte
         if index < parameters.size - 1
-          comma = @layout.skip_syntax_trivia(cursor, span.end_byte)
+          comma = skip_method_header_horizontal(cursor, span.end_byte)
           return nil unless comma && comma < span.end_byte && @revision.byte_at(comma) == ','.ord.to_u8
           cursor = comma + 1
+        else
+          close = skip_method_header_horizontal_lf(cursor, span.end_byte)
+          return nil unless close && close < span.end_byte && @revision.byte_at(close) == ')'.ord.to_u8
+          return SourceSpan.new(@revision, close, close + 1)
         end
       end
-      close = @layout.skip_syntax_trivia(cursor, span.end_byte)
-      return nil unless close && close < span.end_byte && @revision.byte_at(close) == ')'.ord.to_u8
-
-      SourceSpan.new(@revision, close, close + 1)
+      nil
     end
 
     private def valid_method_parameter_name_span?(kind : SyntaxNodeKind, name : String, span : SourceSpan) : Bool
@@ -305,7 +293,36 @@ module AdamasV2
       colon = skip_method_header_space_and_comments(name_span.end_byte, type_span.start_byte)
       return false unless colon && colon < type_span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
 
-      skip_method_header_space_and_comments(colon + 1, type_span.start_byte) == type_span.start_byte
+      method_header_gap_only?(colon + 1, type_span.start_byte, true)
+    end
+
+    private def skip_method_header_horizontal(start_byte : Int64, end_byte : Int64) : Int64?
+      return nil if start_byte < 0 || start_byte > end_byte || end_byte > @revision.byte_size
+      cursor = start_byte
+      while cursor < end_byte && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      cursor
+    end
+
+    private def skip_method_header_horizontal_lf(start_byte : Int64, end_byte : Int64) : Int64?
+      return nil if start_byte < 0 || start_byte > end_byte || end_byte > @revision.byte_size
+      cursor = start_byte
+      while cursor < end_byte && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8, 0x0a_u8)
+        cursor += 1
+      end
+      cursor
+    end
+
+    private def method_header_gap_only?(start_byte : Int64, end_byte : Int64, allow_line_feed : Bool) : Bool
+      return false if start_byte < 0 || start_byte > end_byte || end_byte > @revision.byte_size
+      cursor = start_byte
+      while cursor < end_byte
+        byte = @revision.byte_at(cursor)
+        return false unless byte.in?(0x20_u8, 0x09_u8) || (allow_line_feed && byte == 0x0a_u8)
+        cursor += 1
+      end
+      true
     end
 
     private def skip_method_header_space_and_comments(start_byte : Int64, end_byte : Int64) : Int64?

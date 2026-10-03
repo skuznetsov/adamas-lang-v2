@@ -510,6 +510,66 @@ class SourceSpanProjector:
                 return cursor
         return cursor
 
+    def _method_header_gap_only(self, start: int, end: int, *, allow_lf: bool) -> bool:
+        if not 0 <= start <= end <= len(self.source):
+            return False
+        return all(
+            byte in (0x20, 0x09) or (allow_lf and byte == 0x0A)
+            for byte in self.source[start:end]
+        )
+
+    def _skip_method_header_horizontal(self, start: int, end: int) -> int | None:
+        if not 0 <= start <= end <= len(self.source):
+            return None
+        cursor = start
+        while cursor < end and self.source[cursor] in (0x20, 0x09):
+            cursor += 1
+        return cursor
+
+    def _skip_method_header_horizontal_lf(self, start: int, end: int) -> int | None:
+        if not 0 <= start <= end <= len(self.source):
+            return None
+        cursor = start
+        while cursor < end and self.source[cursor] in (0x20, 0x09, 0x0A):
+            cursor += 1
+        return cursor
+
+    def _method_parameter_list_end(
+        self,
+        signature_start: int,
+        signature_end: int,
+        params: list[dict[str, Any]],
+        *,
+        allow_lf: bool,
+    ) -> tuple[int, int]:
+        if not 0 <= signature_start < signature_end <= len(self.source) or self.source[signature_start:signature_start + 1] != b"(":
+            raise ProjectionError("parenthesized method signature must begin at its exact opening token")
+        cursor = signature_start + 1
+        if not params:
+            close = self._skip_method_header_horizontal(cursor, signature_end)
+            if close is None or close >= signature_end or self.source[close:close + 1] != b")":
+                raise ProjectionError("empty method parameter lists admit only horizontal space before ')'")
+            return close, close + 1
+        for index, parameter in enumerate(params):
+            parameter_start, parameter_end = self._span(parameter)
+            if not self._method_header_gap_only(cursor, parameter_start, allow_lf=allow_lf):
+                raise ProjectionError("method parameters must follow only horizontal space or the admitted LF gaps")
+            cursor = parameter_end
+            if index < len(params) - 1:
+                comma = self._skip_method_header_horizontal(cursor, signature_end)
+                if comma is None or comma >= signature_end or self.source[comma:comma + 1] != b",":
+                    raise ProjectionError("method parameters must be separated by a same-line comma")
+                cursor = comma + 1
+            else:
+                close = (
+                    self._skip_method_header_horizontal_lf(cursor, signature_end)
+                    if allow_lf else self._skip_method_header_horizontal(cursor, signature_end)
+                )
+                if close is None or close >= signature_end or self.source[close:close + 1] != b")":
+                    raise ProjectionError("the final method parameter must be followed by the owned closing parenthesis")
+                return close, close + 1
+        raise ProjectionError("method parameter list omitted its closing delimiter")
+
     @staticmethod
     def _children(raw: dict[str, Any]) -> list[dict[str, Any]]:
         children = raw.get("children")
@@ -720,7 +780,13 @@ class SourceSpanProjector:
             return self._expressions(expressions)
         return self._expressions(expressions, location_start_index=len(prefix or []))
 
-    def _method_arg(self, raw: dict[str, Any], *, allow_generic_types: bool = False) -> Projected:
+    def _method_arg(
+        self,
+        raw: dict[str, Any],
+        *,
+        allow_generic_types: bool = False,
+        allow_multiline_typed_header: bool = False,
+    ) -> Projected:
         kind = self._child_kind(raw)
         if kind not in {"MethodParameter", "InstanceVariableParameter"}:
             raise ProjectionError(f"method signature contains unsupported parameter kind {kind}")
@@ -780,8 +846,8 @@ class SourceSpanProjector:
         colon = self._skip_method_header_trivia(name_span[1], restriction_start)
         if colon is None or colon >= restriction_start or self.source[colon : colon + 1] != b":":
             raise ProjectionError("method parameter must have a source-owned colon before its restriction")
-        if self._skip_method_header_trivia(colon + 1, restriction_start) != restriction_start:
-            raise ProjectionError("method parameter colon must be followed only by existing header trivia")
+        if not self._method_header_gap_only(colon + 1, restriction_start, allow_lf=allow_multiline_typed_header):
+            raise ProjectionError("method parameter colon must be followed only by horizontal space or admitted LF trivia")
         if kind == "InstanceVariableParameter":
             token = self.source[name_span[0] : name_span[1]].decode("utf-8")
             if token != "@" + name:
@@ -979,6 +1045,7 @@ class SourceSpanProjector:
         *,
         allow_self_parameters: bool,
         allow_generic_types: bool = False,
+        allow_multiline_typed_header: bool = False,
     ) -> Projected:
         children = self._children(raw)
         has_receiver = len(children) == 3 and self._child_kind(children[0]) == "MethodSelfReceiver"
@@ -1000,19 +1067,27 @@ class SourceSpanProjector:
         if (not self._valid_method_name(name) or name_start < method_start + 3 or name_end <= name_start or
                 name_end > self._span(signature)[0] or self.source[name_start:name_end] != name.encode("utf-8")):
             raise ProjectionError("MethodDef name_span must cover its complete authored identifier or supported operator")
+        signature_start, signature_end = self._span(signature)
+        receiver_parenthesized = False
         if has_receiver:
-            signature_start, signature_end = self._span(signature)
-            if self._skip_syntax_trivia(name_end, signature_start) != signature_start:
-                raise ProjectionError("receiver MethodDef has non-trivia syntax between its name and result restriction")
-            if signature_start >= signature_end or self.source[signature_start : signature_start + 1] != b":":
-                raise ProjectionError("receiver MethodDef requires a result restriction beginning at its signature colon")
+            if not self._method_header_gap_only(name_end, signature_start, allow_lf=False):
+                raise ProjectionError("receiver MethodDef name must be followed by only horizontal space before its signature")
+            signature_token = self.source[signature_start : signature_start + 1]
+            receiver_parenthesized = signature_token == b"("
+            if signature_start >= signature_end or signature_token not in {b":", b"("}:
+                raise ProjectionError("receiver MethodDef requires its existing result form or a parenthesized parameter list")
         params: list[dict[str, Any]] = []
         return_type: dict[str, Any] | None = None
         for item in signature_children:
             kind = self._child_kind(item)
             if kind in {"MethodParameter", "InstanceVariableParameter"}:
-                if has_receiver or return_type is not None:
+                if return_type is not None or (has_receiver and (not receiver_parenthesized or kind != "MethodParameter")):
                     raise ProjectionError("method parameter follows its result Path")
+                if has_receiver:
+                    parameter_children = self._children(item)
+                    if (len(parameter_children) != 1 or
+                            self._child_kind(parameter_children[0]) not in {"Path", "NilableType"}):
+                        raise ProjectionError("receiver parameters require one typed ordinary Path/Nilable restriction")
                 self._claim_ref(item)
                 params.append(item)
             elif (kind in {"Path", "NilableType", "SelfType"} or
@@ -1022,10 +1097,15 @@ class SourceSpanProjector:
                 return_type = item
             else:
                 raise ProjectionError(f"unsupported method signature child {kind}")
-        if has_receiver and (len(signature_children) != 1 or return_type is None):
-            raise ProjectionError("receiver MethodDef requires exactly one result Path or SelfType")
-        if has_receiver and return_type is not None and self._span(return_type)[1] != signature_end:
-            raise ProjectionError("receiver MethodDef result must end at its signature boundary")
+        if has_receiver:
+            if return_type is None or self._child_kind(return_type) not in {"Path", "NilableType", "SelfType"}:
+                raise ProjectionError("receiver MethodDef requires one result Path, NilableType, or SelfType")
+            if self._span(return_type)[1] != signature_end:
+                raise ProjectionError("receiver MethodDef result must end at its signature boundary")
+            if self._child_kind(return_type) == "SelfType" and params:
+                raise ProjectionError("receiver SelfType result cannot accompany parameters")
+            if not receiver_parenthesized and params:
+                raise ProjectionError("receiver colon-only result form cannot contain parameters")
 
         def parameter_default_wrapper(parameter: dict[str, Any]) -> dict[str, Any] | None:
             parameter_children = self._children(parameter)
@@ -1036,10 +1116,12 @@ class SourceSpanProjector:
             return None
 
         has_parameter_default = any(parameter_default_wrapper(parameter) is not None for parameter in params)
-        if has_parameter_default:
-            signature_start, signature_end = self._span(signature)
-            if b"\n" in self.source[signature_start:signature_end] or b"\r" in self.source[signature_start:signature_end]:
-                raise ProjectionError("a default-containing method signature cannot contain CR or LF")
+        signature_has_line_terminator = (
+            b"\n" in self.source[signature_start:signature_end] or
+            b"\r" in self.source[signature_start:signature_end]
+        )
+        if has_parameter_default and signature_has_line_terminator:
+            raise ProjectionError("a default-containing method signature cannot contain CR or LF")
 
         has_untyped_method_parameter = any(
             self._child_kind(parameter) == "MethodParameter" and (
@@ -1049,10 +1131,45 @@ class SourceSpanProjector:
             )
             for parameter in params
         )
-        if has_untyped_method_parameter:
-            signature_start, signature_end = self._span(signature)
-            if b"\n" in self.source[signature_start:signature_end] or b"\r" in self.source[signature_start:signature_end]:
-                raise ProjectionError("an untyped method signature cannot contain CR or LF")
+        if has_untyped_method_parameter and signature_has_line_terminator:
+            raise ProjectionError("an untyped method signature cannot contain CR or LF")
+
+        has_instance_variable_method_parameter = any(
+            self._child_kind(parameter) == "InstanceVariableParameter" for parameter in params
+        )
+        if has_instance_variable_method_parameter and signature_has_line_terminator:
+            raise ProjectionError("an instance-variable method parameter signature cannot contain CR or LF")
+
+        if has_receiver and (has_parameter_default or has_untyped_method_parameter or
+                             any(self._child_kind(parameter) == "InstanceVariableParameter" for parameter in params)):
+            raise ProjectionError("receiver methods require typed ordinary parameters without defaults")
+
+        parenthesized = self.source[signature_start:signature_start + 1] == b"("
+        if parenthesized:
+            _closing_start, closing_end = self._method_parameter_list_end(
+                signature_start,
+                signature_end,
+                params,
+                allow_lf=allow_multiline_typed_header,
+            )
+            if return_type is None:
+                if has_receiver or closing_end != signature_end:
+                    raise ProjectionError("receiver parameter lists require a result, and ordinary lists end at their closing parenthesis")
+            else:
+                result_start, result_end = self._span(return_type)
+                colon = self._skip_method_header_horizontal(closing_end, result_start)
+                if (colon is None or colon >= result_start or self.source[colon:colon + 1] != b":" or
+                        not self._method_header_gap_only(colon + 1, result_start, allow_lf=False) or
+                        result_end != signature_end):
+                    raise ProjectionError("parenthesized method result requires its exact same-line colon and type span")
+        elif return_type is not None:
+            result_start, result_end = self._span(return_type)
+            colon = signature_start
+            if (self.source[colon:colon + 1] != b":" or result_end != signature_end or
+                    not self._method_header_gap_only(colon + 1, result_start, allow_lf=False)):
+                raise ProjectionError("colon-form method result must own its exact colon and type span")
+        elif signature_start != signature_end:
+            raise ProjectionError("method signature without parameters or a result must be empty")
 
         saw_default = False
         for parameter in params:
@@ -1065,6 +1182,7 @@ class SourceSpanProjector:
             lambda parameter=parameter: self._method_arg(
                 parameter,
                 allow_generic_types=generic_types_in_method and self._child_kind(parameter) == "MethodParameter",
+                allow_multiline_typed_header=allow_multiline_typed_header,
             )
             for parameter in params
         ]
@@ -1554,6 +1672,7 @@ class SourceSpanProjector:
                 raw,
                 allow_self_parameters=context == "nominal",
                 allow_generic_types=context == "nominal" and self.ast_field_schema in {"generic-types-v1", "generic-types-v2"},
+                allow_multiline_typed_header=context == "nominal",
             )
         if kind == "FunctionDef":
             if context != "function-root":
