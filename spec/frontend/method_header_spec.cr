@@ -91,6 +91,51 @@ private def method_header_assert_tree_free(source : String) : Nil
   result.root.should be_nil
 end
 
+private def method_header_assert_rejected(source : String) : Nil
+  result = method_header_result(source)
+  result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+  result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+  result.tree.should be_nil
+  result.root.should be_nil
+end
+
+private def method_header_rebase_tree(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  unit_name : String,
+) : Tuple(AdamasV2::SourceRevision, AdamasV2::ArenaId, Array(AdamasV2::SyntaxNode), AdamasV2::NodeRef)
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-method-header", "mem://method-header/#{unit_name}", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, unit_name)
+  nodes = [] of AdamasV2::SyntaxNode
+  rebase_span = ->(old_span : AdamasV2::SourceSpan?) do
+    old_span.try { |span| AdamasV2::SourceSpan.new(revision, span.start_byte, span.end_byte) }
+  end
+  tree.nodes.each do |node|
+    ref = AdamasV2::NodeRef.new(arena, node.ref.index)
+    children = node.children.map { |child| AdamasV2::NodeRef.new(arena, child.index) }
+    nodes << AdamasV2::SyntaxNode.new(
+      ref,
+      node.kind,
+      AdamasV2::SourceSpan.new(revision, node.span.start_byte, node.span.end_byte),
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      rebase_span.call(node.name_span),
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      rebase_span.call(node.end_span),
+      node.integer_literal
+    )
+  end
+  {revision, arena, nodes, AdamasV2::NodeRef.new(arena, tree.root.index)}
+end
+
 private def method_header_forged_receiver_parts(
   source : String,
 ) : Tuple(AdamasV2::SourceRevision, AdamasV2::ArenaId, Array(AdamasV2::SyntaxNode), AdamasV2::NodeRef)
@@ -448,6 +493,118 @@ describe "parenthesized nominal method headers" do
 
   it "keeps an LF signature under a visibility wrapper outside this direct-member slice" do
     method_header_assert_tree_free("class Box\n  private def f(value : Int32\n) : Int32\n    value\n  end\nend\n")
+  end
+
+  it "admits a final comma after one typed parameter without publishing a comma node" do
+    source = "class Box\n  def f(value : Int32 ,) : Int32\n    value\n  end\nend\n"
+    method_header_assert_complete(source, "(value : Int32 ,) : Int32", ["value"], ["Int32"], "Int32")
+    result = method_header_result(source)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    signature = tree.resolve(method.children.first)
+    signature.children.map { |child| tree.resolve(child).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::MethodParameter,
+      AdamasV2::SyntaxNodeKind::Path,
+    ])
+    AdamasV2::SyntaxTree.new(result.revision, tree.arena_id, tree.root, tree.nodes)
+  end
+
+  it "admits one final comma after multiple parameters while retaining child order" do
+    method_header_assert_complete(
+      "class Box\n  def f(first : Int32, second : String,) : Int32\n    first\n  end\nend\n",
+      "(first : Int32, second : String,) : Int32", ["first", "second"], ["Int32", "String"], "Int32"
+    )
+  end
+
+  it "rejects a comma-only parameter list without publishing a tree" do
+    method_header_assert_rejected("class Box\n  def f(,) : Int32\n    1\n  end\nend\n")
+  end
+
+  it "rejects a leading comma before the first parameter" do
+    method_header_assert_rejected("class Box\n  def f(, value : Int32) : Int32\n    value\n  end\nend\n")
+  end
+
+  it "rejects a doubled comma after a typed parameter" do
+    method_header_assert_rejected("class Box\n  def f(value : Int32,,) : Int32\n    value\n  end\nend\n")
+  end
+
+  it "rejects a second comma separated by horizontal trivia" do
+    method_header_assert_rejected("class Box\n  def f(value : Int32, ,) : Int32\n    value\n  end\nend\n")
+  end
+
+  it "rejects a newline before the final comma" do
+    method_header_assert_rejected("class Box\n  def f(value : Int32\n ,) : Int32\n    value\n  end\nend\n")
+  end
+
+  it "keeps a comment after the final comma tree-free in this slice" do
+    method_header_assert_tree_free("class Box\n  def f(value : Int32, # trailing gap\n  ) : Int32\n    value\n  end\nend\n")
+  end
+
+  it "keeps a CRLF gap after the final comma tree-free" do
+    method_header_assert_tree_free("class Box\n  def f(value : Int32,\r\n  ) : Int32\n    value\n  end\nend\n")
+  end
+
+  it "does not widen the final-comma route to multiline defaults" do
+    method_header_assert_tree_free("class Box\n  def f(value : Int32 = 1,\n  ) : Int32\n    value\n  end\nend\n")
+  end
+
+  it "does not widen the final-comma route to multiline untyped parameters" do
+    method_header_assert_tree_free("class Box\n  def f(value,\n  ) : Int32\n    value\n  end\nend\n")
+  end
+
+  it "does not widen the final-comma route to multiline instance-variable parameters" do
+    method_header_assert_tree_free("class Box\n  def f(@value : Int32,\n  ) : Int32\n    @value\n  end\nend\n")
+  end
+
+  it "does not widen multiline final commas through a visibility wrapper" do
+    method_header_assert_tree_free("class Box\n  private def f(value : Int32,\n  ) : Int32\n    value\n  end\nend\n")
+  end
+
+  it "preserves required-after-default rejection when the list has a final comma" do
+    method_header_assert_rejected("class Box\n  def f(value : Int32 = 1, required : Int32,) : Int32\n    required\n  end\nend\n")
+  end
+
+  it "keeps receiver defaults outside the final-comma route" do
+    method_header_assert_unsupported("class Box\n  def self.f(value : Int32 = 1,) : Int32\n    value\n  end\nend\n")
+  end
+
+  it "keeps receiver untyped parameters outside the final-comma route" do
+    method_header_assert_unsupported("class Box\n  def self.f(value,) : Int32\n    value\n  end\nend\n")
+  end
+
+  it "keeps receiver instance-variable parameters outside the final-comma route" do
+    method_header_assert_unsupported("class Box\n  def self.f(@value : Int32,) : Int32\n    @value\n  end\nend\n")
+  end
+
+  it "keeps receiver generic parameters outside the final-comma route" do
+    method_header_assert_unsupported("class Box\n  def self.f(values : Array(Int32),) : Int32\n    1\n  end\nend\n")
+  end
+
+  it "rejects forged newline-before-comma and doubled-comma spans with unchanged children" do
+    valid_source = "class Box\n  def f(value : Int32 ,) : Int32\n    value\n  end\nend\n"
+    valid = method_header_result(valid_source)
+    valid.status.should eq(AdamasV2::ParseStatus::Complete), valid.issue.try(&.message)
+    valid_tree = valid.tree.not_nil!
+    method = valid_tree.resolve(valid_tree.root)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    signature = valid_tree.nodes.find(&.kind.method_signature?).not_nil!
+    signature.children.map { |child| valid_tree.resolve(child).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::MethodParameter,
+      AdamasV2::SyntaxNodeKind::Path,
+    ])
+
+    AdamasV2::SyntaxTree.new(valid.revision, valid_tree.arena_id, valid_tree.root, valid_tree.nodes)
+
+    [
+      {"newline-before-comma", valid_source.sub("Int32 ,)", "Int32\n,)")},
+      {"doubled-comma", valid_source.sub("Int32 ,)", "Int32,,)")},
+    ].each do |label, forged_source|
+      revision, arena, nodes, root = method_header_rebase_tree(valid_tree, forged_source, label)
+      error = expect_raises(ArgumentError) do
+        AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+      end
+      error.message.not_nil!.should eq("MethodSignature requires source-ordered parameters and an optional result type")
+    end
   end
 
   it "rejects a forged receiver signature without a result before checking nominal ownership" do

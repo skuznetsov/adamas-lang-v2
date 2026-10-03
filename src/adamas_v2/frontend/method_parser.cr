@@ -333,7 +333,8 @@ module AdamasV2
             @session.bind(parameter_name)
             if closing = @session.current_token
               if closing.kind.right_paren?
-                @session.unsupported(closing.span, "trailing method parameter comma is outside the SourceSpan slice")
+                @session.consume_item
+                return {closing, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter}
               end
             end
           elsif following.kind.right_paren?

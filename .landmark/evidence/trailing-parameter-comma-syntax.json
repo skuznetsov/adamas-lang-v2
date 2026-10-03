@@ -1,0 +1,197 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "trailing-parameter-comma-syntax",
+  "title": "One optional final comma in bounded nominal method parameter lists",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "One optional final comma after a nonempty parenthesized nominal method parameter list is VERIFIED only at the measured parser, callable-layout validator, and SourceSpan normalizer boundary. The pin measured 11 target compositions and two preservation controls; the candidate route matched 28 full-AST wires exactly and completed 65 relevant checks across two captures, while preserving one obsolete v1-route failure. Focused, format, full Adamas v2 spec, preservation, and fresh 50-source closure gates passed at the recorded dirty snapshot.",
+    "scope": "Dirty source/spec/tool snapshot based on HEAD d64f43364aee636244eac02ebdcdac7cadf3c326. The -03 capture stopped after 59 successful relevant children at an obsolete generic-types-v1-27 preservation route; a fixed continuation reused those children and passed the six omitted controls. Across the two records, 65 relevant checks succeeded among 66 invocations. The closure remains a status census; all 50 whole-source AST projections and parity remain open.",
+    "not_claimed": [
+      "General Crystal grammar, complete Crystal/stdlib compatibility, whole-source AST projection/parity, LSP completion, or any S0-to-S3 bootstrap stage.",
+      "Generic type resolution, inference, specialization, layout/ABI, default evaluation, or runtime behavior.",
+      "Typed receiver plus LF after the final comma as a separately measured composition; arbitrary-wire authenticity; behavior for receiver, owner, parameter-shape, comments/CRLF, or newline-before-comma combinations outside the measured rows."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty source/spec/tool snapshot; HEAD is base, not a commit containing this slice",
+    "head": "d64f43364aee636244eac02ebdcdac7cadf3c326",
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "compiler_binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "production_inputs": {
+      "src/adamas_v2/frontend/method_parser.cr": "89e77e75175bf88edfabff0a560f764b3157222da577beb30cb809477431dcc2",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr": "9cb51beef9be5666181ad1c9b3a834609c22d16aa79becc75bbad2e095b3bfdc",
+      "tools/candidate/source_span_pin_normalizer.py": "c048976a2c71f3be4a737cf957eff39b58cefda420200d1fb22b1f0adc9993fc",
+      "spec/frontend/trailing_parameter_comma_spec.cr": "d99045cb938766655a138accdf94167ed23ca85a81be2bbac9099dcf13903930",
+      "spec/frontend/method_header_spec.cr": "d88f680793ea1ccbfd822ea9ead4ceea33e93560c0664345b22958e30918a022"
+    },
+    "source_closure": {
+      "members": 50,
+      "source_bytes": 521405,
+      "local_edges": 54,
+      "external_edges": 7,
+      "external_names": 5,
+      "manifest_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/trailing-parameter-comma/manifest-fresh.json",
+      "manifest_sha256": "906a3e366066cb75d5b6cf014b4b5369175d039a57ce92a70b1a5e664dd928eb",
+      "manifest_file_sha256": "9b1fcb967b5dbd3beab501b669a0cc1952f39cc9ac7510fcbef9d6753dcff93e",
+      "result_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/trailing-parameter-comma/run-fresh/source-closure-result.json",
+      "result_sha256": "0697c926cb0257c19a9cbba84693c9134242d75eddee252dfeb07cf490ac8acf",
+      "pin_status": "Accepted for all 50 sources",
+      "candidate_status": {
+        "Complete": 1,
+        "Unsupported": 49
+      },
+      "comparison_to_method_header_predecessor": {
+        "candidate_status_changes": 0,
+        "candidate_phase_changes": 0,
+        "first_diagnostic_changes": 8,
+        "source_identity_changes": 2,
+        "changed_source_identities": [
+          "src/adamas_v2/frontend/method_parser.cr",
+          "src/adamas_v2/frontend/syntax_node_callable_validator.cr"
+        ]
+      },
+      "full_projection_and_parity": "Open for all 50 sources",
+      "caps": "50 members, 65,536 bytes/member, 524,288 aggregate bytes, 120 seconds, 1,048,576 captured-output bytes; unchanged"
+    }
+  },
+  "contract": {
+    "admitted": "Exactly one optional final comma after at least one already parsed parameter and before its owned close in an already admitted nonempty parenthesized nominal method parameter list. The pin measures ordinary typed one/two parameters, generic, same-line default, untyped, @ivar, Module/private members, a typed receiver, and one/repeated LF after comma for eligible ordinary typed direct methods. The top-level scalar and empty receiver rows are preservation controls, not new admission.",
+    "boundary": "Admission is limited to the enumerated pin-measured combinations and existing parser routes. The pin-accepted receiver-generic/private/defaulted/untyped/@ivar and comment-after-comma rows are outside this slice. The current -03 census reports 13 Complete / 6 Unsupported / 3 Rejected across its 22 rows; the separately measured pin rejections are an empty receiver list with trailing comma, LF before comma, and doubled comma. CRLF and default/untyped/@ivar header LFs are outside this slice. Typed receiver plus post-comma LF has no dedicated pin row and no status claim.",
+    "structure": "The comma is not an AST node; parameter order, flags, spans, and MethodSignature ownership remain unchanged. Validator and normalizer require horizontal trivia before comma and then apply the existing post-comma gap.",
+    "budgets": "No source-closure cap changes: 50 members, 65,536 bytes/member, 524,288 aggregate bytes, 120 seconds, 1,048,576 output bytes.",
+    "evidence_policy": "This packet is a curated index, not proof by structure. Records bind the commands and snapshots they actually executed."
+  },
+  "verification": {
+    "pin_boundary": {
+      "path": ".cache/oracle/verification/trailing-parameter-comma-design/preparation/runs/trailing-parameter-comma-pin-20261003-01/record.json",
+      "record_sha256": "22eaaa6541858c08daf517ef1a709ad7f2fc16488e2e45b509893874c7e21868",
+      "signal": "22 rows: 19 accepted / 152 pin AST nodes; 3 SyntaxException rejections; stable 132-file physical snapshot."
+    },
+    "public_behavior_red": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/trailing-parameter-comma-red-20261003-01/record.json",
+      "record_sha256": "ac4002a51f6e24ae3e7fb456dc7be3ceed5826920aad2ab80ea813222b06d3e5",
+      "signal": "13 examples: 11 intended unsupported-to-complete behavior failures, 0 errors, 2 preservation controls pass."
+    },
+    "focused_specs": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/trailing-parameter-comma-focused-20261003-01/record.json",
+      "record_sha256": "163c8cc33286dce333e6c80979c94d9dd11c059ea7b95d8bb735335b3c6cbf8e",
+      "signal": "Pinned Crystal completed 206 examples, 0 failures/errors/pending; stable bound inputs."
+    },
+    "format_check": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/trailing-parameter-comma-format-20261003-01/record.json",
+      "record_sha256": "1955a1c3c4bb7b4206e6140973f1e70b0d087adfb940bb077f25bbf7b8608c86",
+      "signal": "Pinned formatter check exit 0; stable bound inputs."
+    },
+    "full_adamas_v2_specs": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/trailing-parameter-comma-full-spec-20261003-01/record.json",
+      "record_sha256": "e9050ffb47afb89e7a79336d10ab50ca993322f0740c19c9a79f3bf1b3518f63",
+      "signal": "Pinned Crystal completed the full Adamas v2 spec suite: 481 examples, 0 failures/errors/pending; stable bound inputs. This is not the upstream Crystal compiler suite."
+    },
+    "candidate_status_ast_batch_attempt_01": {
+      "path": ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/runs/trailing-parameter-comma-source-span-20261003-01/record.json",
+      "record_sha256": "2fa61aee04eee25abe5962cd93ef4eaff943b6a80e5cd6fc8c969f1ff2b443c2",
+      "signal": "Failed at first child with exit 1 because candidate serializer lacked MethodParameter for the supported untyped row; stable 332 physical inputs. No candidate matrix or AST comparison result."
+    },
+    "candidate_status_ast_batch_attempt_02": {
+      "path": ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/runs/trailing-parameter-comma-source-span-20261003-02/record.json",
+      "record_sha256": "5a67214d2bd84125616bb77b4853981a5d5c638ee862d8fcc0c936c1ceb95a18",
+      "signal": "The status-only observer exited 1 at Crystal compile time before parser observation: `puts JSON.build do` failed because JSON.build received no block. Stable 338-input snapshot; stdout was empty and stderr was 299 bytes (SHA-256 685bd7ae63203f2743374292a28c9e8cf1febba4cdb0cbe633c34addf53697aa). No candidate status or AST result."
+    },
+    "candidate_status_ast_batch_attempt_03": {
+      "path": ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/runs/trailing-parameter-comma-source-span-20261003-03/record.json",
+      "record_sha256": "45224c9b0cf892900b07900a817956c7a9006a03b811d4393b513c6eb9b50c22",
+      "signal": "Root authenticated 344 stable/current input hashes and all 60 child stream pairs. Children 1-59 exited 0. The 22-row status partition is 13 Complete / 6 Unsupported / 3 Rejected; legacy43 default/explicit legacy-v1 comparator parity passed. Child 60, nominal-generic-types-v1-27, exited 1 with 1,929-byte stderr (SHA-256 326302613ed094fc8af2744fa3d8b931dfe7d50ef8e18ff306d9118fa8d3b8fe). Its fresh v1 route is obsolete: the current v2-39 corpus preserves all 27 source/name rows, while ivar_type_caller and getter_type_caller are intentionally reclassified Unsupported-to-Oracle by the prior generic field/getter owner admission; generic TypeDeclaration owner emission is gated to v2. Root's offline compare_files check matched 28 current candidate wires against pin ASTs exactly (220 pin nodes / 387 candidate references). The last six valid controls did not run; this record is FAIL, not a full-batch pass."
+    },
+    "closure_harness": {
+      "path": ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/closure/runs/trailing-parameter-comma-closure-harness-20261003-01.record.json",
+      "record_sha256": "c390efb8eabc30ee4247d2739eeb75dedbba7088f73534274f25aff00f6b5814",
+      "signal": "32 bounded cap-harness checks passed; existing limits unchanged."
+    },
+    "closure_manifest_record": {
+      "path": ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/closure/runs/trailing-parameter-comma-closure-manifest-20261003-01.record.json",
+      "record_sha256": "089e32dec3e9747cb0b2761bd2b197610d9e465a49fc76b98f676711aa8f4db2",
+      "signal": "Stable 50-source manifest: 521,405 bytes / 54 local edges / 7 external edges / 5 names."
+    },
+    "closure_run": {
+      "path": ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/closure/runs/trailing-parameter-comma-closure-run-20261003-01.record.json",
+      "record_sha256": "764b9d2290edfa9d666a94e17473941ae050e9d1c00d868ff6a0456f5d6350b5",
+      "signal": "Run passed; pin accepts all 50; candidate 1 Complete / 49 Unsupported; 8 first-diagnostic changes, 0 status/phase changes, 2 source identities changed; all 50 full projections/parity open."
+    },
+    "closure_validation": {
+      "path": ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/closure/validation-20261003-02.stdout.json",
+      "sha256": "1154637a0367fec881ff41a1fa65502dec8664ee60c4285eeff86e8d019938be",
+      "signal": "Corrected read-only validator passed against preserved run outputs; no compiler rerun. The -01 validator attempt used the wrong packet section and is retained as setup failure."
+    },
+    "candidate_status_ast_continuation": {
+      "path": ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/runs/trailing-parameter-comma-controls-20261003-01/record.json",
+      "record_sha256": "295835658eb50404832c6c6fba0421dd2f0bbea683cd51d6aed6e3d88d95463f",
+      "signal": "PASS; stable 344-input snapshots; reuses the 59 successful relevant children and authenticated 28 current AST wires from -03, then records six omitted controls with expected exits 0,0,0,0,1,1. The v2-39 matrix has 39 checks (22 oracle/AST, 12 Unsupported, 5 Rejected); ten historical v1 fixtures (90 pin nodes) and 18 historical v2 fixtures (157 pin nodes), two typed controls, and three owner controls reused immutable wires; both schema-pair streams match. No-Def normalizer defaults match byte-for-byte, and shared-Def inputs reject under both defaults."
+    },
+    "candidate_status_ast_combined_route": {
+      "records": [
+        ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/runs/trailing-parameter-comma-source-span-20261003-03/record.json",
+        ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/runs/trailing-parameter-comma-controls-20261003-01/record.json"
+      ],
+      "relevant_successes": 65,
+      "total_child_invocations": 66,
+      "signal": "65 relevant successes across two captures; the remaining invocation is the preserved stale v1-27 route failure. Do not describe this as a single 66-child PASS. Root offline exact file comparison matched the 28 completed candidate AST wires against pin ASTs (220 pin nodes / 387 candidate references); this comparison has no separate batch record."
+    }
+  },
+  "historical_attempts": [
+    {
+      "path": ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/runs/trailing-parameter-comma-source-span-20261003-01/record.json",
+      "record_sha256": "2fa61aee04eee25abe5962cd93ef4eaff943b6a80e5cd6fc8c969f1ff2b443c2",
+      "classification": "Serializer setup failure at the first child, not a candidate behavior failure and not a passing projection."
+    },
+    {
+      "path": ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/runs/trailing-parameter-comma-source-span-20261003-02/record.json",
+      "record_sha256": "5a67214d2bd84125616bb77b4853981a5d5c638ee862d8fcc0c936c1ceb95a18",
+      "classification": "Status-only observer compile setup failure before parser observation; not a candidate behavior failure or a passing status result."
+    },
+    {
+      "path": ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/runs/trailing-parameter-comma-source-span-20261003-03/record.json",
+      "record_sha256": "45224c9b0cf892900b07900a817956c7a9006a03b811d4393b513c6eb9b50c22",
+      "classification": "Partial batch: 59 child passes, authenticated status partition and AST file equality, then stale generic-types-v1-27 serializer failure at child 60; six later controls unrun. Preserve the failure and do not claim a complete batch."
+    },
+    {
+      "path": ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/closure/validation-20261003-01.stderr.log",
+      "sha256": "29ea0fa0fdcc36c6ba9a5cc743a8d9857a50c6f1f2a1e3582a553e9e288249f4",
+      "classification": "The validator initially selected the wrong packet section (setup error, no compiler rerun); corrected read-only validation is -02. Preserve both attempts.",
+      "bytes": 2027
+    }
+  ],
+  "review": {
+    "adversary": "ROBUST within the measured optional-final-comma parser, AST, preservation, and guard boundary. Six previously omitted controls passed in the authenticated continuation; the obsolete v1 route remains a failed historical invocation. No separate pin/AST row measures typed receiver plus post-comma LF, and no arbitrary-wire authenticity claim is made.",
+    "review_basis": "The adversary review is same-lineage and correlated, not independent. Root independently authenticated the pin, RED, focused, formatter, full Adamas v2 spec, candidate/status, continuation, and closure records and directly compared the completed AST wire files; that offline comparison has no separate batch record. This packet indexes evidence but does not replace source records.",
+    "scope_limit": "No claim of arbitrary-wire authenticity, complete Crystal/stdlib compatibility, semantics/runtime behavior, LSP completion, whole-source AST parity, or bootstrap."
+  },
+  "frontier": {
+    "next_required": "Keep the full Crystal 1.21.1 language/stdlib and S0-to-S3 goal open. Any later grammar widening needs its own pin-only discriminating boundary, explicit owner/trivia guards, and fresh evidence; this packet does not select or automatically admit a next grammar increment.",
+    "open": [
+      "All 50 whole-source AST projections and parity.",
+      "Full Crystal/stdlib compatibility, HIR/MIR, LSP, generic resolution/specialization/runtime, and S0-to-S3 bootstrap."
+    ]
+  },
+  "refresh": {
+    "decay_triggers": [
+      "Pinned Crystal source/compiler/tree/binary changes.",
+      "Parser, validator, normalizer, spec, fixtures, projection selectors or inputs change.",
+      "Closure membership, configured caps, or consumed runtime/tool bytes change."
+    ],
+    "refresh_operation": "Rebind changed inputs and rerun only the affected bounded pin, focused, formatter, candidate status/AST, or closure gate with fresh labels.",
+    "failure_policy": "Keep the claim IN_PROGRESS or narrow it until the mismatching gate is repeated successfully; do not convert setup failures into behavioral outcomes."
+  },
+  "evidence_artifacts": {
+    "public_spec": "spec/frontend/trailing_parameter_comma_spec.cr",
+    "guard_spec": "spec/frontend/method_header_spec.cr",
+    "candidate_projection_manifest": ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/projection-inputs.json",
+    "current_generic_types_v2_matrix": "spec/frontend/fixtures/parser_nominal_generic_type_syntax_v2.json",
+    "durable_fixture_directory": "spec/frontend/fixtures/parser_source_span_trailing_parameter_commas",
+    "provenance": "spec/frontend/fixtures/trailing_parameter_comma_full_ast_provenance.json"
+  }
+}

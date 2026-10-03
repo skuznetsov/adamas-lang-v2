@@ -561,6 +561,15 @@ class SourceSpanProjector:
                     raise ProjectionError("method parameters must be separated by a same-line comma")
                 cursor = comma + 1
             else:
+                comma = self._skip_method_header_horizontal(cursor, signature_end)
+                if comma is not None and comma < signature_end and self.source[comma:comma + 1] == b",":
+                    close = (
+                        self._skip_method_header_horizontal_lf(comma + 1, signature_end)
+                        if allow_lf else self._skip_method_header_horizontal(comma + 1, signature_end)
+                    )
+                    if close is None or close >= signature_end or self.source[close:close + 1] != b")":
+                        raise ProjectionError("a final method parameter comma must be followed by the owned closing parenthesis")
+                    return close, close + 1
                 close = (
                     self._skip_method_header_horizontal_lf(cursor, signature_end)
                     if allow_lf else self._skip_method_header_horizontal(cursor, signature_end)

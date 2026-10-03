@@ -1,0 +1,580 @@
+{
+  "schema": 1,
+  "claim_scope": "Thirteen immutable SourceSpan fixtures copied from accepted rows in the fixed Crystal 1.21.1 pin capture: eleven proposed nominal-method trailing-comma rows and two preservation controls. Pin-side provenance only; no candidate parity, language compatibility, runtime, full-source AST, or bootstrap claim.",
+  "profile": "source-span",
+  "source_encoding": "UTF-8",
+  "selectors": {
+    "def_field_schema": "call-block-full-ast-v1",
+    "ast_field_schema": "generic-types-v2"
+  },
+  "pin": {
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+    "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+    "ast_source_sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912",
+    "parse_mode": "Normal"
+  },
+  "total_fixtures": 13,
+  "total_pin_nodes": 98,
+  "new_positive_fixture_count": 11,
+  "preservation_control_fixture_count": 2,
+  "captures": [
+    {
+      "label": "trailing-parameter-comma-pin-20261003-01",
+      "record_path": ".cache/oracle/verification/trailing-parameter-comma-design/preparation/runs/trailing-parameter-comma-pin-20261003-01/record.json",
+      "record_sha256": "22eaaa6541858c08daf517ef1a709ad7f2fc16488e2e45b509893874c7e21868",
+      "stdout_path": ".cache/oracle/verification/trailing-parameter-comma-design/preparation/runs/trailing-parameter-comma-pin-20261003-01/stdout.log",
+      "stdout_sha256": "e8304c4d88455695f1db72548a62fc63208b54ebec57caabf5f2081461c00500",
+      "cases_path": ".cache/oracle/verification/trailing-parameter-comma-design/preparation/cases.json",
+      "cases_sha256": "a0d3bab2038a65198da43e428f1e95001c4ef445dcb0fa910e70878760a38c50",
+      "serializer_path": ".cache/oracle/verification/trailing-parameter-comma-design/preparation/pin_trailing_parameter_comma_full_ast.cr",
+      "serializer_sha256": "26c5748b1e6999cf15843150bbb2cfe7690a27b2c286efa9b7f97dc66fe28718"
+    }
+  ],
+  "fixtures": [
+    {
+      "name": "ordinary_typed_one_trailing_comma",
+      "role": "new-positive",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_trailing_parameter_commas/parser_source_span_trailing_parameter_commas_ordinary_typed_one_trailing_comma.json",
+      "fixture_sha256": "d8fe7705dd4a984d72052c8b7e9bb5fdb8b5933851e236a06aed5355120aa7a4",
+      "source_sha256": "7917bc7a1959219aecd822d048d28586fb7eec3e93ddb77ddeafdd067fde8354",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "capture_label": "trailing-parameter-comma-pin-20261003-01",
+      "capture_row": "ordinary_typed_one_trailing_comma"
+    },
+    {
+      "name": "ordinary_typed_two_trailing_comma",
+      "role": "new-positive",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_trailing_parameter_commas/parser_source_span_trailing_parameter_commas_ordinary_typed_two_trailing_comma.json",
+      "fixture_sha256": "bb100739c49707ac7af11907db35a0681b5701786a8a6a330ce1d1f07dd7cbb4",
+      "source_sha256": "58d0a255a2d6f64eca9efdb1fe5cad1cf852437847898789acfcbb698d8b6a7e",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 9,
+      "capture_label": "trailing-parameter-comma-pin-20261003-01",
+      "capture_row": "ordinary_typed_two_trailing_comma"
+    },
+    {
+      "name": "ordinary_generic_trailing_comma",
+      "role": "new-positive",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_trailing_parameter_commas/parser_source_span_trailing_parameter_commas_ordinary_generic_trailing_comma.json",
+      "fixture_sha256": "49f47d7863765170302104db51fbeefe20b077456c67b414a814ab910181b990",
+      "source_sha256": "14f7ae7313953eaca413781bef29cb74bce3203f76e95c93c391b9f77da64f32",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 9,
+      "capture_label": "trailing-parameter-comma-pin-20261003-01",
+      "capture_row": "ordinary_generic_trailing_comma"
+    },
+    {
+      "name": "ordinary_default_trailing_comma",
+      "role": "new-positive",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_trailing_parameter_commas/parser_source_span_trailing_parameter_commas_ordinary_default_trailing_comma.json",
+      "fixture_sha256": "c51fe9e9c38dd704e2f6e2657f0c199b364f4fb41fce1b89e79dcb84470d853e",
+      "source_sha256": "34de628ea89a9e6eb75aa9d538000e4486363d1980f0269dfd294c29f5cdef41",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_label": "trailing-parameter-comma-pin-20261003-01",
+      "capture_row": "ordinary_default_trailing_comma"
+    },
+    {
+      "name": "ordinary_untyped_trailing_comma",
+      "role": "new-positive",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_trailing_parameter_commas/parser_source_span_trailing_parameter_commas_ordinary_untyped_trailing_comma.json",
+      "fixture_sha256": "0103575a3ff83f1c09a825b73554c099851bad1a03e12013cb4eef93f28a0baf",
+      "source_sha256": "778c15d565bd712da594b6e09409af84a2edb5bc90ea80574d1d9ce39ca5af65",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 6,
+      "capture_label": "trailing-parameter-comma-pin-20261003-01",
+      "capture_row": "ordinary_untyped_trailing_comma"
+    },
+    {
+      "name": "ordinary_ivar_typed_trailing_comma",
+      "role": "new-positive",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_trailing_parameter_commas/parser_source_span_trailing_parameter_commas_ordinary_ivar_typed_trailing_comma.json",
+      "fixture_sha256": "02af852c1cace50fd876de7f0b9df6e7d30c8bde5de766ac9dbbb19a24df9f13",
+      "source_sha256": "0464acb0d24f73d410e9395e8d224ff9b2a9af8a0b4c18762a56b6e83ef24b73",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 11,
+      "capture_label": "trailing-parameter-comma-pin-20261003-01",
+      "capture_row": "ordinary_ivar_typed_trailing_comma"
+    },
+    {
+      "name": "module_typed_trailing_comma",
+      "role": "new-positive",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_trailing_parameter_commas/parser_source_span_trailing_parameter_commas_module_typed_trailing_comma.json",
+      "fixture_sha256": "aa4b0ce4c210a71a6a227fb06cf1db97b317fe920efa324a6716eaed6aa54e36",
+      "source_sha256": "b786ca63f33bb798c1584048541366c5402b3c979bfbe27446c43fe0f8664b77",
+      "root_kind": "Crystal::ModuleDef",
+      "pin_node_count": 7,
+      "capture_label": "trailing-parameter-comma-pin-20261003-01",
+      "capture_row": "module_typed_trailing_comma"
+    },
+    {
+      "name": "private_typed_trailing_comma",
+      "role": "new-positive",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_trailing_parameter_commas/parser_source_span_trailing_parameter_commas_private_typed_trailing_comma.json",
+      "fixture_sha256": "81854532fd45450fb26428c42ae0bfe3c98e034abe8e249692d334c70e31314d",
+      "source_sha256": "f2b03a32025d41e24a3ff1dd1d0ef67cf40889398be20ecb89ffda7b999e5955",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_label": "trailing-parameter-comma-pin-20261003-01",
+      "capture_row": "private_typed_trailing_comma"
+    },
+    {
+      "name": "top_level_typed_trailing_comma",
+      "role": "preservation-control",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_trailing_parameter_commas/parser_source_span_trailing_parameter_commas_top_level_typed_trailing_comma.json",
+      "fixture_sha256": "07303fa9f9cc909b8987f10762a0bfd68343e98c4fed1998092a3900bb43e4d0",
+      "source_sha256": "af5ce51c64e5ca543dbce01effbc18701484867c2a14ba415bbcff5fc786fc7c",
+      "root_kind": "Crystal::Def",
+      "pin_node_count": 5,
+      "capture_label": "trailing-parameter-comma-pin-20261003-01",
+      "capture_row": "top_level_typed_trailing_comma"
+    },
+    {
+      "name": "receiver_typed_trailing_comma",
+      "role": "new-positive",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_trailing_parameter_commas/parser_source_span_trailing_parameter_commas_receiver_typed_trailing_comma.json",
+      "fixture_sha256": "12007d2120d9544ecd24d1f06ebcfb319d13443b158ab90c69788b48ccd45060",
+      "source_sha256": "2fa3f038f7326c608a05cda65ede6720107ef6610ce190cbcbf307c6c0b4630b",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_label": "trailing-parameter-comma-pin-20261003-01",
+      "capture_row": "receiver_typed_trailing_comma"
+    },
+    {
+      "name": "receiver_empty_parentheses_control",
+      "role": "preservation-control",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_trailing_parameter_commas/parser_source_span_trailing_parameter_commas_receiver_empty_parentheses_control.json",
+      "fixture_sha256": "bb5436316ff8e8e7c518f152668bc87bed7f735f1b8ac64d23dee1cf212b94fc",
+      "source_sha256": "0abee19fd2bd441352eeb6e414f1e4da72e96b6546572b0278b0cb6a3762d9cf",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 6,
+      "capture_label": "trailing-parameter-comma-pin-20261003-01",
+      "capture_row": "receiver_empty_parentheses_control"
+    },
+    {
+      "name": "ordinary_lf_after_comma",
+      "role": "new-positive",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_trailing_parameter_commas/parser_source_span_trailing_parameter_commas_ordinary_lf_after_comma.json",
+      "fixture_sha256": "b6076bb2d4ea6c8b6e7e04b7afeffc30191bc69ecc0b42f9230ceb38639ceb9a",
+      "source_sha256": "dba8fd752ce336b482336b798b748aa32f56a6cde8c2831dec824a53858849fa",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "capture_label": "trailing-parameter-comma-pin-20261003-01",
+      "capture_row": "ordinary_lf_after_comma"
+    },
+    {
+      "name": "ordinary_repeated_lf_after_comma",
+      "role": "new-positive",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_trailing_parameter_commas/parser_source_span_trailing_parameter_commas_ordinary_repeated_lf_after_comma.json",
+      "fixture_sha256": "5223b74f8174763292991d610e58381acebc63d751a4baccb86863e01e2bd8a9",
+      "source_sha256": "aad90378434cdb608130a9b1e14713385ec6e527bc2508aa613225e042399646",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "capture_label": "trailing-parameter-comma-pin-20261003-01",
+      "capture_row": "ordinary_repeated_lf_after_comma"
+    }
+  ],
+  "status_roster": [
+    {
+      "name": "ordinary_typed_one_trailing_comma",
+      "role": "new-positive",
+      "source_sha256": "7917bc7a1959219aecd822d048d28586fb7eec3e93ddb77ddeafdd067fde8354",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "expected_candidate": {
+        "status": "Complete",
+        "tree": "Present"
+      }
+    },
+    {
+      "name": "ordinary_typed_two_trailing_comma",
+      "role": "new-positive",
+      "source_sha256": "58d0a255a2d6f64eca9efdb1fe5cad1cf852437847898789acfcbb698d8b6a7e",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 9,
+      "expected_candidate": {
+        "status": "Complete",
+        "tree": "Present"
+      }
+    },
+    {
+      "name": "ordinary_generic_trailing_comma",
+      "role": "new-positive",
+      "source_sha256": "14f7ae7313953eaca413781bef29cb74bce3203f76e95c93c391b9f77da64f32",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 9,
+      "expected_candidate": {
+        "status": "Complete",
+        "tree": "Present"
+      }
+    },
+    {
+      "name": "ordinary_default_trailing_comma",
+      "role": "new-positive",
+      "source_sha256": "34de628ea89a9e6eb75aa9d538000e4486363d1980f0269dfd294c29f5cdef41",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "expected_candidate": {
+        "status": "Complete",
+        "tree": "Present"
+      }
+    },
+    {
+      "name": "ordinary_untyped_trailing_comma",
+      "role": "new-positive",
+      "source_sha256": "778c15d565bd712da594b6e09409af84a2edb5bc90ea80574d1d9ce39ca5af65",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 6,
+      "expected_candidate": {
+        "status": "Complete",
+        "tree": "Present"
+      }
+    },
+    {
+      "name": "ordinary_ivar_typed_trailing_comma",
+      "role": "new-positive",
+      "source_sha256": "0464acb0d24f73d410e9395e8d224ff9b2a9af8a0b4c18762a56b6e83ef24b73",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 11,
+      "expected_candidate": {
+        "status": "Complete",
+        "tree": "Present"
+      }
+    },
+    {
+      "name": "module_typed_trailing_comma",
+      "role": "new-positive",
+      "source_sha256": "b786ca63f33bb798c1584048541366c5402b3c979bfbe27446c43fe0f8664b77",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ModuleDef",
+      "pin_node_count": 7,
+      "expected_candidate": {
+        "status": "Complete",
+        "tree": "Present"
+      }
+    },
+    {
+      "name": "private_typed_trailing_comma",
+      "role": "new-positive",
+      "source_sha256": "f2b03a32025d41e24a3ff1dd1d0ef67cf40889398be20ecb89ffda7b999e5955",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "expected_candidate": {
+        "status": "Complete",
+        "tree": "Present"
+      }
+    },
+    {
+      "name": "top_level_typed_trailing_comma",
+      "role": "preservation-control",
+      "source_sha256": "af5ce51c64e5ca543dbce01effbc18701484867c2a14ba415bbcff5fc786fc7c",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::Def",
+      "pin_node_count": 5,
+      "expected_candidate": {
+        "status": "Complete",
+        "tree": "Present"
+      }
+    },
+    {
+      "name": "receiver_typed_trailing_comma",
+      "role": "new-positive",
+      "source_sha256": "2fa3f038f7326c608a05cda65ede6720107ef6610ce190cbcbf307c6c0b4630b",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "expected_candidate": {
+        "status": "Complete",
+        "tree": "Present"
+      }
+    },
+    {
+      "name": "receiver_generic_trailing_comma",
+      "role": "pin-accepted-out-of-scope-guard",
+      "source_sha256": "96271b59814ff5e0a220031e177817f7a32bb55adee912395c18432602c0e48d",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 10,
+      "expected_candidate": {
+        "status": "Unsupported",
+        "tree": "Absent"
+      }
+    },
+    {
+      "name": "receiver_private_typed_trailing_comma",
+      "role": "pin-accepted-out-of-scope-guard",
+      "source_sha256": "0a992130f34dd3453dd8eeff7f7e5a128e3fb86ac371fd028be6b3d21d534e1b",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 9,
+      "expected_candidate": {
+        "status": "Unsupported",
+        "tree": "Absent"
+      }
+    },
+    {
+      "name": "receiver_empty_parentheses_control",
+      "role": "preservation-control",
+      "source_sha256": "0abee19fd2bd441352eeb6e414f1e4da72e96b6546572b0278b0cb6a3762d9cf",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 6,
+      "expected_candidate": {
+        "status": "Complete",
+        "tree": "Present"
+      }
+    },
+    {
+      "name": "receiver_empty_trailing_comma_adverse",
+      "role": "pin-syntax-rejection-tree-free-guard",
+      "source_sha256": "db95799a7d4c11ec0e86b2f4863b959b973fbd787ee4b4e9d9d98808ea3fad56",
+      "pin_status": "Rejected",
+      "pin_error_class": "Crystal::SyntaxException",
+      "pin_root_kind": null,
+      "pin_node_count": 0,
+      "expected_candidate": {
+        "status": "NonComplete",
+        "tree": "Absent"
+      }
+    },
+    {
+      "name": "receiver_default_trailing_comma_adverse",
+      "role": "pin-accepted-out-of-scope-guard",
+      "source_sha256": "88e7c052788e663d387adb7093b26423f95300ae68776a74089a8419cd5f30dd",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 9,
+      "expected_candidate": {
+        "status": "Unsupported",
+        "tree": "Absent"
+      }
+    },
+    {
+      "name": "receiver_untyped_trailing_comma_adverse",
+      "role": "pin-accepted-out-of-scope-guard",
+      "source_sha256": "6a616028e99362361c18b9f2f6cb44836350b523a2cfd070fc85be2029d70f61",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "expected_candidate": {
+        "status": "Unsupported",
+        "tree": "Absent"
+      }
+    },
+    {
+      "name": "receiver_ivar_trailing_comma_adverse",
+      "role": "pin-accepted-out-of-scope-guard",
+      "source_sha256": "c9bb5537cbeddf5794430d88163c37c05fbbe58afc545901cf816d092edb04a8",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 12,
+      "expected_candidate": {
+        "status": "Unsupported",
+        "tree": "Absent"
+      }
+    },
+    {
+      "name": "ordinary_lf_after_comma",
+      "role": "new-positive",
+      "source_sha256": "dba8fd752ce336b482336b798b748aa32f56a6cde8c2831dec824a53858849fa",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "expected_candidate": {
+        "status": "Complete",
+        "tree": "Present"
+      }
+    },
+    {
+      "name": "ordinary_repeated_lf_after_comma",
+      "role": "new-positive",
+      "source_sha256": "aad90378434cdb608130a9b1e14713385ec6e527bc2508aa613225e042399646",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "expected_candidate": {
+        "status": "Complete",
+        "tree": "Present"
+      }
+    },
+    {
+      "name": "ordinary_lf_before_comma_adverse",
+      "role": "pin-syntax-rejection-tree-free-guard",
+      "source_sha256": "1b36e57b8b61b8e3e7345805336341b79161b9b106ba22dc2d41bc04e165c9b6",
+      "pin_status": "Rejected",
+      "pin_error_class": "Crystal::SyntaxException",
+      "pin_root_kind": null,
+      "pin_node_count": 0,
+      "expected_candidate": {
+        "status": "NonComplete",
+        "tree": "Absent"
+      }
+    },
+    {
+      "name": "ordinary_doubled_comma_syntax_error_control",
+      "role": "pin-syntax-rejection-tree-free-guard",
+      "source_sha256": "e215137a6b5b9f80113d51f8d2155f6a207bf859cb18ada4f565e55f020bcf59",
+      "pin_status": "Rejected",
+      "pin_error_class": "Crystal::SyntaxException",
+      "pin_root_kind": null,
+      "pin_node_count": 0,
+      "expected_candidate": {
+        "status": "NonComplete",
+        "tree": "Absent"
+      }
+    },
+    {
+      "name": "ordinary_comment_after_comma",
+      "role": "pin-accepted-out-of-scope-guard",
+      "source_sha256": "ef9811013070110c0ca9f9f1d2f13534722827b61adcc56a9f8f7e0123bd7662",
+      "pin_status": "Accepted",
+      "pin_error_class": null,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "expected_candidate": {
+        "status": "Unsupported",
+        "tree": "Absent"
+      }
+    }
+  ],
+  "predecessor_method_header": {
+    "provenance_path": "spec/frontend/fixtures/method_header_full_ast_provenance.json",
+    "provenance_sha256": "a7a237c3b61405a0870e8fb30356c2fb07697e7faa1c1b08007d30691ec0fb4d",
+    "fixture_count": 15,
+    "pin_node_count": 122,
+    "fixtures": [
+      {
+        "name": "ordinary_single_line_control",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_ordinary_single_line_control.json",
+        "fixture_sha256": "663a8099fe31c7eb454de3e4f6031caa4a563badf578cbef790f5ba599c0f32e",
+        "source_sha256": "2a84bc99176f48bbb7deabd85b4c6c4e10cac4a59fbab7e9bec208d2a69fe9ae",
+        "pin_node_count": 7
+      },
+      {
+        "name": "ordinary_newline_after_open",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_ordinary_newline_after_open.json",
+        "fixture_sha256": "422ec4e99004cc5265cac0e1658aee2ee266607a09822f31e219da50dba34515",
+        "source_sha256": "180d2a0a2c222dd3f27162b5e64cf921ebc575349b7fd5575d7bec0a91cfe82e",
+        "pin_node_count": 7
+      },
+      {
+        "name": "ordinary_newline_after_colon",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_ordinary_newline_after_colon.json",
+        "fixture_sha256": "66b4ac608f4d6df6c8a9bb40691f71b4777761e24747636398f875475ca31785",
+        "source_sha256": "5f0aa3a925fa4c14c7fa7b3fb2eec339aaba1236c12e78f97881689037d0f3f7",
+        "pin_node_count": 7
+      },
+      {
+        "name": "ordinary_newline_after_comma",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_ordinary_newline_after_comma.json",
+        "fixture_sha256": "0b13f7b99f5b39d6000b10d329478d0585a78f0470af5d4531e5b6d66e2d490e",
+        "source_sha256": "2ddfc3e69dc824ed26cad13e153c9a88ac9c557aba6c4151764645a99bd99aa5",
+        "pin_node_count": 9
+      },
+      {
+        "name": "ordinary_newline_before_close_regression",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_ordinary_newline_before_close_regression.json",
+        "fixture_sha256": "ed130a89a8e03a98b9084443eb20f31bf295a76fac04e38f450a626276783312",
+        "source_sha256": "7fabd80ff542c682a546d27d8ec3e6f526fa67d1b83868babdab4a8289f738db",
+        "pin_node_count": 6
+      },
+      {
+        "name": "ordinary_multiline_positions_combined",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_ordinary_multiline_positions_combined.json",
+        "fixture_sha256": "2c06ddb79fa59b291bda8bf0d394d92a7e23f3e52f77b5aa2fa7836b1a92a612",
+        "source_sha256": "99f36ee927178acdd757119a8f7315b48947638754453adf64b60c32d08b4e15",
+        "pin_node_count": 9
+      },
+      {
+        "name": "module_ordinary_newline_after_comma",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_module_ordinary_newline_after_comma.json",
+        "fixture_sha256": "3015986a7594ba67e5b18ff66d81eb7de3a54d75af21fdc815a1716a85afb34d",
+        "source_sha256": "ff9c622ff3929c8866685a13573307d409b2616e0518a12c3f9a945c1ab8e3a5",
+        "pin_node_count": 9
+      },
+      {
+        "name": "receiver_single_line_control",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_receiver_single_line_control.json",
+        "fixture_sha256": "28a1786ba93778d81ff52c129c75e90a56d6d4f443dde483ff173fdfd09d38ee",
+        "source_sha256": "ab1b2d62e3130ad1e48df349d3511c1146342e1127951e88e357386352e2ac7d",
+        "pin_node_count": 8
+      },
+      {
+        "name": "receiver_newline_after_open_and_before_close",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_receiver_newline_after_open_and_before_close.json",
+        "fixture_sha256": "91328703ca9ca53ffd8bece2fa8b8b9a40336c0834852619ca5fac8a2a01916a",
+        "source_sha256": "576af8e1c409f5f55115dc0097fc59bbda9d467563d8374bfaa642f13c3196ca",
+        "pin_node_count": 8
+      },
+      {
+        "name": "receiver_newline_after_comma",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_receiver_newline_after_comma.json",
+        "fixture_sha256": "cbd185a39383536636082137bcba2b585c8956ccdc55d4f84c8215eecdccf221",
+        "source_sha256": "2f550819fe472695e99e44b6f8fedf9ba59e1d816cf20e3a577a538bc0186ee1",
+        "pin_node_count": 10
+      },
+      {
+        "name": "receiver_multiline_positions_combined",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_receiver_multiline_positions_combined.json",
+        "fixture_sha256": "b45bde5f32fcb07d58b6a05c800929057c5977479933bae46b29296ac51606a6",
+        "source_sha256": "bc91f8a1885928c68c7388492e43b5d5f15c0622ce0c28f1ce90c48cd546e8fe",
+        "pin_node_count": 10
+      },
+      {
+        "name": "ordinary_generic_type_position_control",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_ordinary_generic_type_position_control.json",
+        "fixture_sha256": "a1c6c4c1028abaeeb148986dae0bcd54a857440d33824a5c3bb25bbe15f1234e",
+        "source_sha256": "eab9b1b502515f2e18296185beea1ddf27f9cb9ad6e833e8d318f5c8c4bc55da",
+        "pin_node_count": 13
+      },
+      {
+        "name": "ordinary_repeated_lf_before_close",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_ordinary_repeated_lf_before_close.json",
+        "fixture_sha256": "6d21bcbe2a33004d456cf50c5d64172c6d83a6901e4427a845f878af1241d179",
+        "source_sha256": "1ea7d5dc595587a0fa5037501f6b452f60073ca73c89dc37162f1ff377e9ff1c",
+        "pin_node_count": 7
+      },
+      {
+        "name": "receiver_empty_parentheses_typed_result",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_receiver_empty_parentheses_typed_result.json",
+        "fixture_sha256": "bb5436316ff8e8e7c518f152668bc87bed7f735f1b8ac64d23dee1cf212b94fc",
+        "source_sha256": "0abee19fd2bd441352eeb6e414f1e4da72e96b6546572b0278b0cb6a3762d9cf",
+        "pin_node_count": 6
+      },
+      {
+        "name": "receiver_empty_parentheses_self_result",
+        "fixture_path": "spec/frontend/fixtures/parser_source_span_method_headers/parser_source_span_method_headers_receiver_empty_parentheses_self_result.json",
+        "fixture_sha256": "c9a8f97bc0c5d4da5c0a08ff0963ee9610b18f8889ec92f4f0ddc895cfff480c",
+        "source_sha256": "d4d66d42785656dbc2f776154d9d00c72e51671d4d584486469ef563043bf76b",
+        "pin_node_count": 6
+      }
+    ]
+  }
+}

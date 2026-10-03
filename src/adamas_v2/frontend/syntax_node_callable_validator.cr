@@ -273,6 +273,12 @@ module AdamasV2
           return nil unless comma && comma < span.end_byte && @revision.byte_at(comma) == ','.ord.to_u8
           cursor = comma + 1
         else
+          comma = skip_method_header_horizontal(cursor, span.end_byte)
+          if comma && comma < span.end_byte && @revision.byte_at(comma) == ','.ord.to_u8
+            close = skip_method_header_horizontal_lf(comma + 1, span.end_byte)
+            return nil unless close && close < span.end_byte && @revision.byte_at(close) == ')'.ord.to_u8
+            return SourceSpan.new(@revision, close, close + 1)
+          end
           close = skip_method_header_horizontal_lf(cursor, span.end_byte)
           return nil unless close && close < span.end_byte && @revision.byte_at(close) == ')'.ord.to_u8
           return SourceSpan.new(@revision, close, close + 1)
