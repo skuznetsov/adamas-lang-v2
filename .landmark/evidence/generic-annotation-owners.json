@@ -1,0 +1,185 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "generic-annotation-owners",
+  "title": "Generic applications in direct nominal stored fields and typed getters",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The parser admits recursive positional Generic/Nilable annotations in exact direct stored-field and implicit typed-getter slots under final ClassDef or ModuleDef bodies, with source and complete-tree ownership checks. Captured v2 ASTs project exactly, the method-only v1/default route is preserved, and native scalar lowering remains fail-closed.",
+    "scope": "Bounded syntax and exact projection/preservation on the source snapshot based on HEAD 027e1e2f20fc1fa05dc7c7455de1a8caaad758f8. The 39-row status matrix contains 22 oracle, 12 Unsupported, and 5 Rejected rows. The 18 full-AST set comprises eight owner forms (four ordinary owners and four struct/abstract preservation cases) plus ten preserved method controls, totaling 157 pin nodes.",
+    "not_claimed": [
+      "Generic type resolution, inference, specialization, layout, ABI, field access, code generation, or runtime execution.",
+      "Generic applications in @ivar method parameters, receiver-qualified results, top-level functions, casts, superclass/declaration slots, or arbitrary macro/call positions.",
+      "Full-source parser completion or AST parity: all 50 closure full-projection and parity fields remain open.",
+      "Complete Crystal 1.21.1 language or standard-library compatibility, LSP readiness, or any S0-to-S3 bootstrap stage."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "Dirty source/spec/tool snapshot based on HEAD; docs and packet are publication edits after verification.",
+    "head": "027e1e2f20fc1fa05dc7c7455de1a8caaad758f8",
+    "production_closure": {
+      "members": 50,
+      "source_bytes": 516152,
+      "largest_source_bytes": 40880,
+      "local_edges": 54,
+      "external_edges": 7,
+      "external_names": 5,
+      "closure_sha256": "1f3c907b137cfdb3afc30d23bf7574ee4c3e7e150a131d5f5d98fc15c81973e2",
+      "manifest_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/generic-annotation-owners/manifest-fresh.json",
+      "manifest_file_sha256": "11537ffbebeebbe62abcbd380ce9593ff4f658d810b529dea1bd6f14df370ca6",
+      "canonical_manifest_sha256": "0241352358ee51a74be4b4ed65e33190b8da42485203e0447520dcfa90d96848",
+      "result_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/generic-annotation-owners/run-fresh/source-closure-result.json",
+      "result_file_sha256": "d5b68598f043d998a067c87b53f2a40e931547feadb1e3a32b9215a355b09551",
+      "candidate_status": {
+        "Complete": 1,
+        "Unsupported": 49
+      },
+      "pin_status": "Accepted for all 50 members",
+      "full_projection_and_parity": "Open for all 50 members; status movement is not full-file parsing or AST parity."
+    },
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "compiler_binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "closure_limits": {
+      "members": 50,
+      "source_bytes_each": 65536,
+      "source_bytes_total": 524288,
+      "adapter_timeout_seconds": 120,
+      "captured_output_bytes": 1048576,
+      "changed": false
+    }
+  },
+  "contract": {
+    "admitted": "Direct TypeDeclaration([InstanceVariable, type]) fields and implicit getter Calls with exactly one TypeDeclaration([Var, type]) child, as direct members of the final NominalBody in a valid ClassDef or ModuleDef. Recursive Generic arguments and Nilable wrappers terminate only at these exact source-owned slots. Existing ClassDef flags, including struct/abstract, and outer nominal visibility wrappers are preserved.",
+    "default_deny": "Member visibility wrapping the field/getter; receiver- or parenthesized getter calls; setter-like calls; getter under MethodBody or Block; source-mismatched target spelling; Generic transplanted through Nilable into another owner; @ivar parameters; receiver results; functions; casts; arbitrary declarations/calls/macros.",
+    "schemas": "generic-types-v1 remains method-only and unchanged; generic-types-v2 is selected explicitly and pairs with call-block-full-ast-v1. Legacy defaults and imported no-keyword APIs retain the existing 43-row route.",
+    "evidence_policy": "This packet indexes bounded evidence; its structure is not proof. Referenced records and outputs determine the claims they actually executed."
+  },
+  "verification": {
+    "behavioral_red": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/gowner-red-20261003-01/record.json",
+      "record_sha256": "f58d1e99e882506bc2f8d829e4292feffd83240f191f7951d40410f2d170398e",
+      "signal": "Four positive examples failed because the predecessor returned Unsupported where Complete and exact topology were required; zero errors."
+    },
+    "focused_specs": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/gowner-focused-20261003-02/record.json",
+      "record_sha256": "113aa234f559353e6f3326332c587c530e166ca629dc1507ade0d1bb592492ab",
+      "signal": "52 examples, 0 failures, 0 errors, 0 pending."
+    },
+    "full_specs": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/gowner-full-spec-20261003-01/record.json",
+      "record_sha256": "00554b9818c9143c5a260817a13aa2f18e37127e829d4deee970f4b087b00cf0",
+      "signal": "416 examples, 0 failures, 0 errors, 0 pending. The run captured its own input hashes; two projection-only tools were edited afterward. Production and spec source bytes stayed unchanged, and the final projection checks bind the later projection-tool state."
+    },
+    "format_check": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/gowner-format-20261003-04/record.json",
+      "record_sha256": "808ed007088686d12d5a22641a292bb4884094c7766ccbfada92ca8c58ef07ee",
+      "signal": "Pinned Crystal formatter --check passed on the nine changed Crystal source/spec paths."
+    },
+    "fixtures": {
+      "status_matrix": {
+        "path": "spec/frontend/fixtures/parser_nominal_generic_type_syntax_v2.json",
+        "sha256": "d1071a4401f87bf23de987d1b95b41b46b8486e1f6ef0fea56a762a180496582",
+        "rows": 39,
+        "expected": {
+          "oracle": 22,
+          "unsupported": 12,
+          "rejected": 5
+        }
+      },
+      "full_ast_provenance": {
+        "path": "spec/frontend/fixtures/generic_type_v2_full_ast_provenance.json",
+        "sha256": "d906f43aba6c141c44fb844955eea0b9e1ecd77cb5fc3c72d8a7aa7a0f973819",
+        "fixtures": 18,
+        "owner_forms": 8,
+        "preserved_method_controls": 10,
+        "pin_nodes": 157
+      },
+      "immutable_v1_method_corpus": {
+        "fixtures": 10,
+        "pin_nodes": 90
+      }
+    },
+    "projection_lineage": {
+      "claim_boundary": "No single uninterrupted passing projection batch is claimed. Failed outer records remain preserved; final verified checks were completed through bounded continuations.",
+      "wire_capture_02": {
+        "path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/projections/runs/generic-annotation-owners-projection-20261003-02/record.json",
+        "record_sha256": "d20dc82ff0559e625ecad25e2cfbce7ccef2eb25bcdc0212b70254c541877f1c",
+        "child_wire_captures": 29,
+        "outer_status": "Failed candidate comparator guard; child wire captures are retained and were reused by the continuation."
+      },
+      "continuation_04": {
+        "path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/projections/runs/generic-annotation-owners-projection-20261003-04-continuation/record.json",
+        "record_sha256": "561b0d44aacaee3244cd67d1406d6bd92fc2f346a077f33ff53c9a8a3b97b104",
+        "checks_matching_expected_exit_codes": 7,
+        "expected_exit_codes": [0, 0, 0, 0, 0, 2, 1],
+        "outer_status": "The seven child checks matched the expected vector: five positive checks and two negative CLI guards. The composite attempt later hit an inline Python construction SyntaxError at `;def capture` before normalizer compatibility behavior could be tested. It is not a composite PASS and does not establish a failed normalizer compatibility assertion."
+      },
+      "continuation_05": {
+        "path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/projections/runs/generic-annotation-owners-projection-20261003-05-continuation/record.json",
+        "record_sha256": "b58bdc1c512a768d8b26025fecffe2430693a80a750e210d289d50f5517e223e",
+        "successful_checks": 3,
+        "checker_summary": {
+          "verdict": "PASS",
+          "v1_fixtures": 10,
+          "v1_pin_nodes": 90,
+          "v2_fixtures": 18,
+          "v2_pin_nodes": 157,
+          "typed_controls": 2,
+          "owner_mutants": [
+            "generic_types_v2_requires_full_def_schema",
+            "recursive_nilable_generic_in_method_body_expression",
+            "recursive_nilable_generic_under_visibility_wrapped_getter"
+          ]
+        },
+        "independent_authentication": "Root authenticated all 207 current physical inputs, the 29 reused wires, seven successful continuation-04 checks, and the three continuation-05 JSON outputs."
+      }
+    },
+    "closure_capture_and_offline_validation": {
+      "failed_run_record": {
+        "path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/closure/runs/generic-annotation-owners-closure-run-20261003-01.record.json",
+        "sha256": "f548da2d072d176fc4a1d5c8daf24ba5facee2e0d36d0a708d02a45545536ad5",
+        "checks_passed": false,
+        "reason": "The wrapper expected candidate.stdout.log; the actual preserved stream is candidate.stdout.json."
+      },
+      "offline_validation": {
+        "path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/closure/offline-runs/gowner-preserved-validation-20261003-02/command-exit.json",
+        "record_sha256": "1ab30c0454e94c5470e159db0ee6ee73ee7d07078d4effc7e16fbdf34956d133",
+        "stdout_sha256": "9a6d942e07be5694a61e2c96e19596b48a608234ab84ea0e140a0c116d89c6f3",
+        "signal": "Read-only validation of preserved outputs; no compiler subprocess. It authenticated 50 rows: 1 Complete / 49 Unsupported, all 50 pin Accepted, zero candidate status/phase changes, ten first-diagnostic changes, five source identity changes, and zero pin outcome changes."
+      },
+      "harness_record": {
+        "path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/closure/runs/generic-annotation-owners-closure-harness-20261003-01.record.json",
+        "sha256": "9dd08631f029501bf4057c64795173cc9239041e2fc45026f3c5136aee9a915d",
+        "signal": "Passed with stable 235-input snapshot."
+      },
+      "manifest_record": {
+        "path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/closure/runs/generic-annotation-owners-closure-manifest-20261003-01.record.json",
+        "sha256": "7881e0d5129112104f302eb48a65bbdd3616b964e6fd5ccc6a8c9fbbb6c0c99d",
+        "signal": "Passed with stable 235-input snapshot."
+      }
+    },
+    "adversary": {
+      "verdict": "ROBUST within the admitted bounded owner/projection/consumer scope.",
+      "attacks": [
+        "A source-valid getter-shaped Generic tree nested under a method or block fails at the full-tree ownership check.",
+        "Generic transplanted through an outer Nilable wrapper into an unrelated owner is rejected.",
+        "Getter target name and keyword ownership must match source spelling; field target and colon layout remain source-backed.",
+        "A parser-created Generic ref passed directly to ScalarLowerer.lower_roots remains UnsupportedSyntax."
+      ],
+      "limit": "These exercised attacks do not establish general hostile-wire authentication."
+    }
+  },
+  "decay": {
+    "refresh_when": [
+      "Any admitted production or spec source changes.",
+      "Any v2 fixture, serializer, normalizer, comparator, or checker changes affecting the captured schema/outputs.",
+      "The pinned Crystal 1.21.1 source/binary, target/toolchain, or resource limits change.",
+      "The owner policy or scope of the claim expands."
+    ],
+    "failure_policy": "Reopen the affected syntax/projection/closure claims when their bound inputs change; full-source AST projection, Crystal compatibility, and S0-S3 remain open regardless of this packet."
+  }
+}

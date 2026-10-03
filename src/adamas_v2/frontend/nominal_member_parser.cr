@@ -70,7 +70,7 @@ module AdamasV2
         end
         @session.consume_item
       end
-      path = @expressions.parse_type("instance-variable")
+      path = @expressions.parse_type("instance-variable", TypeParsePosition::NominalStoredField)
       target = @session.append(SyntaxNodeKind::InstanceVariable, variable.span, name: variable.value)
       @session.append(
         SyntaxNodeKind::TypeDeclaration,
@@ -170,7 +170,7 @@ module AdamasV2
         end
         @session.consume_item
       end
-      type = @expressions.parse_type("getter")
+      type = @expressions.parse_type("getter", TypeParsePosition::NominalGetter)
       type_span = @session.span_for(type)
       target = @session.append(SyntaxNodeKind::Var, name.span, name: name.value)
       declaration = @session.append(

@@ -4,6 +4,7 @@ module AdamasV2
   private class SyntaxTreeValidator
     def initialize(@revision : SourceRevision, @arena_id : ArenaId, @root : NodeRef, @nodes : Array(SyntaxNode))
       @shape_validator = SyntaxNodeShapeValidator.new(@revision)
+      @layout = SyntaxSourceLayout.new(@revision)
     end
 
     def validate! : Nil
@@ -117,7 +118,7 @@ module AdamasV2
         loop do
           owner_index = parent_index[current_index]
           unless owner_index >= 0
-            raise ArgumentError.new("GenericType requires an admitted nominal method type slot")
+            raise ArgumentError.new("GenericType requires an admitted nominal annotation slot")
           end
 
           owner = @nodes[owner_index]
@@ -125,7 +126,7 @@ module AdamasV2
           case owner.kind
           when .nilable_type?
             unless owner.children.size == 1 && child_slot == 0
-              raise ArgumentError.new("NilableType may wrap GenericType only in an admitted nominal method type slot")
+              raise ArgumentError.new("NilableType may wrap GenericType only in an admitted annotation type slot")
             end
             current_index = owner_index
           when .generic_type?
@@ -145,10 +146,62 @@ module AdamasV2
             end
             validate_generic_method_owner!(owner_index, parent_index)
             break
+          when .type_declaration?
+            unless child_slot == 1
+              raise ArgumentError.new("GenericType must occupy the type slot of TypeDeclaration")
+            end
+            validate_generic_annotation_owner!(owner_index, parent_index)
+            break
           else
-            raise ArgumentError.new("GenericType is outside an admitted nominal method type slot")
+            raise ArgumentError.new("GenericType is outside an admitted nominal annotation slot")
           end
         end
+      end
+    end
+
+    private def validate_generic_annotation_owner!(declaration_index : Int32, parent_index : Array(Int32)) : Nil
+      declaration = @nodes[declaration_index]
+      target = @nodes[declaration.children.first.index.to_i32]
+      body_index = -1
+
+      if target.kind.instance_variable?
+        body_index = parent_index[declaration_index]
+        unless body_index >= 0 && @nodes[body_index].kind.nominal_body? &&
+               @nodes[body_index].children.includes?(declaration.ref)
+          raise ArgumentError.new("GenericType field TypeDeclaration must be a direct NominalBody member")
+        end
+      elsif target.kind.var?
+        target_name = target.name
+        unless target_name && @layout.valid_identifier_spelling?(target_name) && @layout.span_matches?(target.span, target_name)
+          raise ArgumentError.new("GenericType getter TypeDeclaration target must match one source-owned identifier")
+        end
+        call_index = parent_index[declaration_index]
+        unless call_index >= 0
+          raise ArgumentError.new("GenericType getter TypeDeclaration requires an exact implicit receiver-free getter Call")
+        end
+        call = @nodes[call_index]
+        unless call.kind.call? && call.name == "getter" && call.call_form.try(&.implicit_arguments?) == true &&
+               call.children.size == 1 && call.children.first == declaration.ref && !call.name_span.nil?
+          raise ArgumentError.new("GenericType getter TypeDeclaration requires an exact implicit receiver-free getter Call")
+        end
+        body_index = parent_index[call_index]
+        unless body_index >= 0 && @nodes[body_index].kind.nominal_body? &&
+               @nodes[body_index].children.includes?(call.ref)
+          raise ArgumentError.new("GenericType getter Call must be a direct NominalBody member")
+        end
+      else
+        raise ArgumentError.new("GenericType TypeDeclaration requires an instance-variable field or getter target")
+      end
+
+      validate_generic_annotation_nominal_owner!(body_index, parent_index)
+    end
+
+    private def validate_generic_annotation_nominal_owner!(body_index : Int32, parent_index : Array(Int32)) : Nil
+      owner_index = parent_index[body_index]
+      body = @nodes[body_index]
+      unless owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
+             @nodes[owner_index].children.last? == body.ref
+        raise ArgumentError.new("GenericType requires the final NominalBody of a ModuleDef/ClassDef owner")
       end
     end
 

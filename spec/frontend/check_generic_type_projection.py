@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check explicit GenericType pin projection and its method-type boundary."""
+"""Check explicit GenericType pin projection and its admitted syntax owners."""
 from __future__ import annotations
 
 import argparse
@@ -199,6 +199,174 @@ def check_typed_pair(wire_path: Path, fixture_path: Path) -> dict[str, Any]:
     }
 
 
+def walk_nodes(node: dict[str, Any]):
+    yield node
+    for child in node.get("children", []):
+        yield from walk_nodes(child)
+
+
+def clone_with_fresh_refs(node: dict[str, Any], first_ref: int) -> dict[str, Any]:
+    cloned = copy.deepcopy(node)
+    next_ref = first_ref
+    for item in walk_nodes(cloned):
+        item["ref"] = next_ref
+        next_ref += 1
+    return cloned
+
+
+def check_generic_v2_pair(wire_path: Path, fixture_path: Path) -> dict[str, Any]:
+    wire_bytes = wire_path.read_bytes()
+    fixture_bytes = fixture_path.read_bytes()
+    wire = json.loads(wire_bytes)
+    fixture = json.loads(fixture_bytes)
+    control = normalizer.compare_files(
+        wire_path,
+        fixture_path,
+        def_field_schema="call-block-full-ast-v1",
+        ast_field_schema="generic-types-v2",
+    )
+    if control["projected_node_count"] != fixture["pin"]["node_count"]:
+        raise AssertionError("generic-types-v2 full-AST control projected an unexpected pin node count")
+
+    source = fixture["source"].encode("utf-8")
+    tree = wire["cases"][0]["tree"]
+    if tree["source_sha256"] != hashlib.sha256(source).hexdigest():
+        raise AssertionError("generic-types-v2 wire source identity differs from its fixture")
+    generic_nodes = find_nodes(tree["root"], "GenericType")
+    if not generic_nodes:
+        raise AssertionError("generic-types-v2 fixture contains no candidate GenericType node")
+    return {
+        "fixture": str(fixture_path.relative_to(ROOT)),
+        "fixture_sha256": hashlib.sha256(fixture_bytes).hexdigest(),
+        "wire": str(wire_path),
+        "wire_sha256": hashlib.sha256(wire_bytes).hexdigest(),
+        "source_sha256": tree["source_sha256"],
+        "pin_nodes": control["projected_node_count"],
+        "candidate_refs": control["candidate_refs_seen"],
+        "generic_nodes": len(generic_nodes),
+        "ast_schema": "generic-types-v2",
+        "def_schema": "call-block-full-ast-v1",
+    }
+
+
+def check_generic_v2_owner_mutants(
+    getter_wire_path: Path,
+    getter_fixture_path: Path,
+    recursive_owner_wire_path: Path,
+    recursive_owner_fixture_path: Path,
+    method_wire_path: Path,
+    method_fixture_path: Path,
+) -> list[str]:
+    getter_wire = json.loads(getter_wire_path.read_bytes())
+    getter_fixture = json.loads(getter_fixture_path.read_bytes())
+    getter_source = getter_fixture["source"].encode("utf-8")
+    getter_root = getter_wire["cases"][0]["tree"]["root"]
+    recursive_owner_wire = json.loads(recursive_owner_wire_path.read_bytes())
+    recursive_owner_fixture = json.loads(recursive_owner_fixture_path.read_bytes())
+    recursive_owner_root = recursive_owner_wire["cases"][0]["tree"]["root"]
+    nilable_generic = next((
+        node for node in walk_nodes(recursive_owner_root)
+        if node.get("kind") == "NilableType" and
+        len(node.get("children", [])) == 1 and
+        node["children"][0].get("kind") == "GenericType"
+    ), None)
+    if nilable_generic is None:
+        raise AssertionError("v2 owner controls have no recursive NilableType(GenericType(...)) subtree")
+    recursive_owner_source = recursive_owner_fixture["source"].encode("utf-8")
+    recursive_owner_tree = recursive_owner_wire["cases"][0]["tree"]
+    if recursive_owner_tree.get("source_sha256") != hashlib.sha256(recursive_owner_source).hexdigest():
+        raise AssertionError("recursive owner subtree source identity differs from its fixture")
+    if not any(node.get("kind") == "InstanceVariable" for node in walk_nodes(recursive_owner_root)):
+        raise AssertionError("recursive subtree source is not a fixed stored-field owner control")
+
+    nominal_bodies = [node for node in walk_nodes(getter_root) if node.get("kind") == "NominalBody"]
+    direct_getters = [
+        child for body in nominal_bodies for child in body.get("children", [])
+        if child.get("kind") == "Call" and child.get("name") == "getter"
+    ]
+    if len(direct_getters) != 1 or len(direct_getters[0].get("children", [])) != 1:
+        raise AssertionError("v2 getter control does not have one direct typed getter declaration")
+
+    visibility_root = copy.deepcopy(getter_root)
+    visibility_body = next(node for node in walk_nodes(visibility_root) if node.get("kind") == "NominalBody")
+    getter_index = next(
+        index for index, child in enumerate(visibility_body["children"])
+        if child.get("kind") == "Call" and child.get("name") == "getter"
+    )
+    getter_call = visibility_body["children"][getter_index]
+    getter_declaration = getter_call["children"][0]
+    getter_declaration["children"][1] = clone_with_fresh_refs(
+        nilable_generic,
+        max(item["ref"] for item in walk_nodes(visibility_root)) + 1,
+    )
+    visibility_wrapper = {
+        "ref": max(item["ref"] for item in walk_nodes(visibility_root)) + 1,
+        "kind": "VisibilityModifier",
+        "span": list(getter_call["span"]),
+        "visibility": "Private",
+        "path_is_absolute": False,
+        "is_struct": False,
+        "is_abstract": False,
+        "children": [getter_call],
+    }
+    visibility_body["children"][getter_index] = visibility_wrapper
+    visibility_projector = normalizer.SourceSpanProjector(
+        getter_source,
+        def_field_schema="call-block-full-ast-v1",
+        ast_field_schema="generic-types-v2",
+    )
+    visibility_message = "visibility wrapper only admits a method or call-block-profile ClassDef"
+    must_reject(
+        "recursive_nilable_generic_under_visibility_wrapped_getter",
+        lambda: visibility_projector.project(visibility_root),
+        visibility_message,
+    )
+
+    method_wire = json.loads(method_wire_path.read_bytes())
+    method_fixture = json.loads(method_fixture_path.read_bytes())
+    method_source = method_fixture["source"].encode("utf-8")
+    method_root = method_wire["cases"][0]["tree"]["root"]
+    method = next((node for node in walk_nodes(method_root) if node.get("kind") == "MethodDef"), None)
+    if method is None:
+        raise AssertionError("v2 method control has no MethodDef")
+    method_body = next((child for child in method.get("children", []) if child.get("kind") == "MethodBody"), None)
+    if method_body is None:
+        raise AssertionError("v2 method control has no direct MethodBody")
+    method_mutant = copy.deepcopy(method_root)
+    method = next(node for node in walk_nodes(method_mutant) if node.get("kind") == "MethodDef")
+    method_body = next(child for child in method["children"] if child.get("kind") == "MethodBody")
+    method_body["children"] = [clone_with_fresh_refs(
+        nilable_generic,
+        max(item["ref"] for item in walk_nodes(method_mutant)) + 1,
+    )]
+    method_projector = normalizer.SourceSpanProjector(
+        method_source,
+        def_field_schema="call-block-full-ast-v1",
+        ast_field_schema="generic-types-v2",
+    )
+    method_message = "NilableType requires one admitted type child and no unrelated metadata in a type slot"
+    must_reject(
+        "recursive_nilable_generic_in_method_body_expression",
+        lambda: method_projector.project(method_mutant),
+        method_message,
+    )
+
+    must_reject(
+        "generic_types_v2_requires_full_def_schema",
+        lambda: normalizer.SourceSpanProjector(
+            getter_source,
+            def_field_schema="shared-types-v1",
+            ast_field_schema="generic-types-v2",
+        ),
+        "generic-types-v2 requires the call-block-full-ast-v1 Def field schema",
+    )
+    return [
+        "recursive_nilable_generic_under_visibility_wrapped_getter",
+        "recursive_nilable_generic_in_method_body_expression",
+        "generic_types_v2_requires_full_def_schema",
+    ]
+
+
 def check_receiver_nilable_generic_result_guard() -> None:
     """A receiver method must not pass method-type permission through NilableType."""
     source = b"def self.take : Array(Int32)?\nend\n"
@@ -261,6 +429,10 @@ def main() -> int:
         help="generic-schema candidate wire and matching immutable generic pin fixture",
     )
     parser.add_argument(
+        "--pair-v2", action="append", nargs=2, metavar=("WIRE", "FIXTURE"), default=[],
+        help="generic-types-v2 candidate wire and matching full-AST pin fixture",
+    )
+    parser.add_argument(
         "--typed-pair", action="append", nargs=2, metavar=("WIRE", "FIXTURE"), required=True,
         help="typed Path control wire and fixture, checked with the old AST schema",
     )
@@ -271,7 +443,34 @@ def main() -> int:
     if not any(case["nilable_nodes"] for case in generic):
         raise AssertionError("generic pairs must include the retained nullable wrapper control")
     check_receiver_nilable_generic_result_guard()
-    print(json.dumps({"verdict": "PASS", "generic_pairs": generic, "typed_legacy_controls": typed}, sort_keys=True))
+    result = {
+        "verdict": "PASS",
+        "generic_pairs": generic,
+        "typed_legacy_controls": typed,
+    }
+    if args.pair_v2:
+        generic_v2 = [
+            check_generic_v2_pair(Path(wire).resolve(), Path(fixture).resolve())
+            for wire, fixture in args.pair_v2
+        ]
+        getter_pair = next((
+            (Path(wire), Path(fixture)) for wire, fixture in args.pair_v2
+            if Path(fixture).name.endswith("class_getter_array.json")
+        ), None)
+        recursive_owner_pair = next((
+            (Path(wire), Path(fixture)) for wire, fixture in args.pair_v2
+            if Path(fixture).name.endswith("module_field_nested_qualified_nullable.json")
+        ), None)
+        method_pair = next((
+            (Path(wire), Path(fixture)) for wire, fixture in args.pair_v2
+            if Path(fixture).name.endswith("nilable_generic_suffix.json")
+        ), None)
+        if getter_pair is None or recursive_owner_pair is None or method_pair is None:
+            raise AssertionError("v2 pairs must include the class getter, recursive field, and nilable method controls")
+        v2_mutations = check_generic_v2_owner_mutants(*getter_pair, *recursive_owner_pair, *method_pair)
+        result["generic_v2_pairs"] = generic_v2
+        result["generic_v2_owner_mutations"] = v2_mutations
+    print(json.dumps(result, sort_keys=True))
     return 0
 
 

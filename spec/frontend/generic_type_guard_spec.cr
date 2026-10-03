@@ -197,11 +197,21 @@ describe "generic type syntax guards" do
   end
 
   it "keeps unadmitted owners and whole-header newline forms tree-free Unsupported" do
+    nullable_admitted_owners = [
+      {"nominal field through NilableType", "class Box\n  @items : Array(Int32)?\nend\n"},
+      {"getter through NilableType", "class Box\n  getter items : Array(Int32)?\nend\n"},
+    ]
+    nullable_admitted_owners.each do |label, source|
+      result = generic_type_guard_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      tree.nodes.count { |node| node.kind.to_s == "GenericType" }.should eq(1), label
+      tree.nodes.count { |node| node.kind.nilable_type? }.should eq(1), label
+    end
+
     denied_owners = [
       {"function parameter", "def f(values : Array(Int32)) : Int32\n  1\nend\n"},
       {"function result through NilableType", "def f : Array(Int32)?\n  1\nend\n"},
-      {"nominal field through NilableType", "class Box\n  @items : Array(Int32)?\nend\n"},
-      {"getter through NilableType", "class Box\n  getter items : Array(Int32)?\nend\n"},
       {"instance-variable parameter through NilableType", "class Box\n  def f(@items : Array(Int32)?)\n    @items\n  end\nend\n"},
       {"visibility-wrapped method through NilableType", "class Box\n  private def f(values : Array(Int32)?)\n    values\n  end\nend\n"},
       {"receiver-qualified result through NilableType", "class Box\n  def self.f : Array(Int32)?\n  end\nend\n"},

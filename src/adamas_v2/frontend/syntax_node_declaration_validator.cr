@@ -95,7 +95,7 @@ module AdamasV2
     end
 
     private def type_node?(kind : SyntaxNodeKind) : Bool
-      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType)
+      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType)
     end
 
     private def valid_nominal_body_members?(input : SyntaxNodeShapeInput, children : Array(SyntaxNode)) : Bool

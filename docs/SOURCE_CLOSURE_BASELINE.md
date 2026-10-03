@@ -1,8 +1,43 @@
 # Bounded source-closure baseline
 
-This records bounded inventories for the literal local production `require` closure rooted at `src/adamas_v2.cr`. It establishes captured membership and bounded Parser/pin classifications, not full-source AST parity or Crystal compatibility. The current generic-type-syntax capture and historical untyped-method-parameter, class-variable block, NilableCast, NilPredicate, typed-default, shared-type, receiver-read, and Gate A captures are scoped to their recorded source/tool snapshots.
+This records bounded inventories for the literal local production `require` closure rooted at `src/adamas_v2.cr`. It establishes captured membership and bounded Parser/pin classifications, not full-source AST parity or Crystal compatibility. The current generic-annotation-owner capture and historical generic-type-syntax, untyped-method-parameter, class-variable block, NilableCast, NilPredicate, typed-default, shared-type, receiver-read, and Gate A captures are scoped to their recorded source/tool snapshots.
 
-## Current generic-type-syntax candidate capture
+## Current generic-annotation-owner candidate capture
+
+The fresh snapshot is based on HEAD `027e1e2f20fc1fa05dc7c7455de1a8caaad758f8`.
+Its literal local production `require` closure contains 50 members / 516,152
+source bytes / 54 local edges / 7 external edges / 5 names, with closure
+SHA-256 `1f3c907b137cfdb3afc30d23bf7574ee4c3e7e150a131d5f5d98fc15c81973e2`.
+The manifest file is
+`.cache/oracle/verification/class-variable-call-block-implementation/closure/generic-annotation-owners/manifest-fresh.json`
+(SHA-256 `11537ffbebeebbe62abcbd380ce9593ff4f658d810b529dea1bd6f14df370ca6`);
+its canonical manifest identity is
+`0241352358ee51a74be4b4ed65e33190b8da42485203e0447520dcfa90d96848`. The
+preserved result is
+`.cache/oracle/verification/class-variable-call-block-implementation/closure/generic-annotation-owners/run-fresh/source-closure-result.json`
+(SHA-256 `d5b68598f043d998a067c87b53f2a40e931547feadb1e3a32b9215a355b09551`).
+The pin accepted all 50; candidate status is 1 `Complete` and 49 `Unsupported`.
+The largest source is 40,880 bytes. Existing limits were unchanged: 50 members,
+65,536 bytes per source, 524,288 aggregate bytes, 120 seconds, and 1,048,576
+captured-output bytes.
+
+The harness and manifest phases passed with stable 235-input snapshots; their
+record hashes are `9dd08631f029501bf4057c64795173cc9239041e2fc45026f3c5136aee9a915d`
+and `7881e0d5129112104f302eb48a65bbdd3616b964e6fd5ccc6a8c9fbbb6c0c99d`.
+The original run wrapper record
+`.cache/oracle/verification/generic-annotation-owners-implementation/preparation/closure/runs/generic-annotation-owners-closure-run-20261003-01.record.json`
+(SHA-256 `f548da2d072d176fc4a1d5c8daf24ba5facee2e0d36d0a708d02a45545536ad5`)
+retains `checks_passed: false`: it expected `candidate.stdout.log`, while the
+actual captured candidate stream is `candidate.stdout.json`. The offline
+validator independently authenticated the preserved capture without invoking
+a compiler. It found zero candidate status/phase changes, ten first-diagnostic
+changes, five source-identity changes, zero pin-result changes, and all 50 pin
+rows accepted. All 50 full-file projections and parity remain open. This is a
+bounded status comparison, not a whole-source parser or AST-parity result.
+The report and historical physical-input snapshot are indexed in the
+[owner evidence packet](../.landmark/evidence/generic-annotation-owners.json).
+
+## Historical generic-type-syntax candidate capture
 
 The dirty candidate snapshot at HEAD `6607f4bb9b4c9250cd08b5d526844768d65c8f17`
 contains 50 production sources / 512,921 source bytes / 54 local edges / 7
@@ -19,9 +54,11 @@ The recovery validator checks those preserved outputs against 198 stable
 physical rows; it did not rerun the compiler. All 50 full-AST projections and
 parity remain open, with no consumed-prefix or whole-file completion inference.
 The bounded census still has 8 field, 1 getter, and 1 `@ivar`-parameter generic
-sites to examine; `@ivar` parameters remain default-denied. The next proposed
-return pointer is a pin-only design for field/getter generic annotation
-ownership; it makes no whole-file completion forecast. The closure harness
+sites to examine; `@ivar` parameters remain default-denied. At that historical
+snapshot, the proposed next return pointer was a pin-only design for
+field/getter generic annotation ownership; it made no whole-file completion
+forecast. That design has since been implemented at the bounded syntax scope
+recorded above. The closure harness
 passed 32 checks with the 50-member and 512 KiB limits unchanged. Harness,
 manifest, run, and recovery record digests are indexed in the
 [generic-type evidence packet](../.landmark/evidence/generic-type-syntax.json).

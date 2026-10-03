@@ -1,0 +1,479 @@
+{
+  "schema": 1,
+  "claim_scope": "Eighteen immutable SourceSpan fixture ASTs copied from accepted, hash-bound full Crystal 1.21.1 pin captures. Exact captured fields, locations, edge order, preorder IDs, and node counts are retained. This is pin-side fixture provenance only; it makes no candidate-parity, semantic, runtime, full-source, or bootstrap claim.",
+  "profile": "source-span",
+  "source_encoding": "UTF-8",
+  "selectors": {
+    "def_field_schema": "call-block-full-ast-v1",
+    "ast_field_schema": "generic-types-v2"
+  },
+  "pin": {
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+    "compiler_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+    "ast_source_sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912"
+  },
+  "prior_v1_method_corpus": {
+    "status": "preserved immutable method-only generic-types-v1 corpus; new v2 fixtures are separate fresh full-field captures",
+    "provenance_path": "spec/frontend/fixtures/generic_type_full_ast_provenance.json",
+    "provenance_sha256": "da7c7d8692b20672dd638e843d6dba92b2053b1d37cf334e3b939e240d3d3943",
+    "fixture_count": 10,
+    "pin_node_count": 90,
+    "selectors": {
+      "def_field_schema": "shared-types-v1",
+      "ast_field_schema": "generic-types-v1"
+    }
+  },
+  "total_fixtures": 18,
+  "total_pin_nodes": 157,
+  "captures": [
+    {
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "label": "generic-types-v2-full-ast-pin-20261003-01",
+      "input_profile": "generic-types-v2-method-and-owner-pin-full-ast",
+      "output_profile": "generic-types-v2-pin-full-ast-v2",
+      "record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "stdout_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/stdout.log",
+      "stdout_bytes": 45070,
+      "stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "stderr_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/stderr.log",
+      "stderr_bytes": 184,
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+      "cases_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/cases.json",
+      "cases_sha256": "6be877297e131ceb9cd0144cfcf16adc7e31d2c581cc128eefcf2ea961715403",
+      "serializer_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/pin_generic_types_v2_full_ast.cr",
+      "serializer_sha256": "b58828f9ec117fddf9f62b716514350c6591d32093e5a03bf0ffdaf60bfea054",
+      "wrapper_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/capture_pin.py",
+      "wrapper_sha256": "9f30d10192ce6b01fb8df8550ba9e0dbedcba7be8a3b69238e344bee56dda1ac",
+      "reused_inventory_runner_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/capture_pin.py",
+      "reused_inventory_runner_sha256": "82d51cd164e59f3f6f0d0ad5748e7c5079ff3e39baa993ae349588ba4cc2a093",
+      "bounded_process_helper_path": "tools/candidate/compare_native_slice.py",
+      "bounded_process_helper_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+      "recorded_runner_helper_sha256": "82d51cd164e59f3f6f0d0ad5748e7c5079ff3e39baa993ae349588ba4cc2a093",
+      "pin": {
+        "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+        "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+        "compiler_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+        "ast_source_sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912"
+      },
+      "manifest_sha256": {
+        "oracle": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+        "toolchain": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a"
+      },
+      "source_inventory": {
+        "stable": true,
+        "production_files": 50,
+        "production_bytes": 516152,
+        "pin_syntax_files": 11,
+        "pin_library_files": 61
+      },
+      "captured_rows": [
+        "comment_and_newline_in_arguments",
+        "generic_with_nilable_argument",
+        "global_generic_base",
+        "multiple_positional_arguments",
+        "nested_hash_array",
+        "nilable_generic_suffix",
+        "parameter_array_string",
+        "qualified_generic_base",
+        "result_array_string",
+        "trailing_argument_comma",
+        "struct_field_array",
+        "struct_getter_array",
+        "abstract_class_field_array",
+        "abstract_class_getter_array"
+      ]
+    },
+    {
+      "capture_id": "generic-annotation-direct-class-module-owners",
+      "label": "generic-owners-pin-20261003-01",
+      "input_profile": "generic-annotation-owners-pin-full-ast-v1",
+      "output_profile": "generic-annotation-owners-pin-full-ast-v1",
+      "record_path": ".cache/oracle/verification/generic-annotation-owners-design/preparation/runs/generic-owners-pin-20261003-01/record.json",
+      "record_sha256": "4b3381aa4454aa20cd3806a7c657a5df3c4b8544b175ad995e4782861e60bf37",
+      "stdout_path": ".cache/oracle/verification/generic-annotation-owners-design/preparation/runs/generic-owners-pin-20261003-01/stdout.log",
+      "stdout_bytes": 25675,
+      "stdout_sha256": "1aa561dd9d0c68b3ae8da6c309f83a0c7057627a9c3493e20c45032dcede04fc",
+      "stderr_path": ".cache/oracle/verification/generic-annotation-owners-design/preparation/runs/generic-owners-pin-20261003-01/stderr.log",
+      "stderr_bytes": 184,
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+      "cases_path": ".cache/oracle/verification/generic-annotation-owners-design/preparation/cases.json",
+      "cases_sha256": "4e3bdaa7326095281e6bcdaa68ee57375986a732f830db884854308ef7ad975d",
+      "serializer_path": ".cache/oracle/verification/generic-annotation-owners-design/preparation/pin_generic_annotation_owners_full_ast.cr",
+      "serializer_sha256": "024d511352fd11cf805c58bb53b841cdaf9750aa69e6d67a9eb11b789f9d5ba8",
+      "wrapper_path": ".cache/oracle/verification/generic-annotation-owners-design/preparation/capture_pin.py",
+      "wrapper_sha256": "6076c98522d5201daf4d401fb225daca44f2525bf42d6bd25380e780f34e3e7f",
+      "reused_inventory_runner_path": ".cache/oracle/verification/generic-type-syntax-design/preparation/capture_pin.py",
+      "reused_inventory_runner_sha256": "82d51cd164e59f3f6f0d0ad5748e7c5079ff3e39baa993ae349588ba4cc2a093",
+      "bounded_process_helper_path": "tools/candidate/compare_native_slice.py",
+      "bounded_process_helper_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+      "recorded_runner_helper_sha256": "82d51cd164e59f3f6f0d0ad5748e7c5079ff3e39baa993ae349588ba4cc2a093",
+      "pin": {
+        "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+        "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+        "compiler_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+        "ast_source_sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912"
+      },
+      "manifest_sha256": {
+        "oracle": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+        "toolchain": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a"
+      },
+      "source_inventory": {
+        "stable": true,
+        "production_files": 50,
+        "production_bytes": 512921,
+        "pin_syntax_files": 11,
+        "pin_library_files": 61
+      },
+      "captured_rows": [
+        "class_field_array",
+        "class_getter_array",
+        "module_field_nested_qualified_nullable",
+        "module_getter_array",
+        "private_getter_visibility_control",
+        "ivar_parameter_control",
+        "receiver_result_control",
+        "function_parameter_control"
+      ]
+    }
+  ],
+  "fixtures": [
+    {
+      "name": "comment_and_newline_in_arguments",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_comment_and_newline_in_arguments.json",
+      "fixture_sha256": "be5bc13405dffb0977c189b6d8eb574d5bd205532c4c17d9bd7b448fd6021ad2",
+      "source_sha256": "a156c7cb24f43032dfc8f5a28c323102aa8ebad176b78747789f5bacafa2414d",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 11,
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "capture_row": "comment_and_newline_in_arguments",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "capture_record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "capture_stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      },
+      "prior_v1_fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_comment_and_newline_in_arguments.json",
+      "prior_v1_fixture_sha256": "abc473566ebbab403990e9f6d1b297d494facf5d9003e14623429f6b2876565d",
+      "prior_v1_source_sha256": "a156c7cb24f43032dfc8f5a28c323102aa8ebad176b78747789f5bacafa2414d"
+    },
+    {
+      "name": "generic_with_nilable_argument",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_generic_with_nilable_argument.json",
+      "fixture_sha256": "99fa0851210d99a523daef4f1820bf2507f6bcbc8a585f2aaab4f973446fb0b0",
+      "source_sha256": "6548faec2ea3324a60896959a3577ab62aa415575da5a48b07efc42a4c98e13c",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 10,
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "capture_row": "generic_with_nilable_argument",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "capture_record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "capture_stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      },
+      "prior_v1_fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_generic_with_nilable_argument.json",
+      "prior_v1_fixture_sha256": "2b2dd391f78025374c453a064a2b840de1f24339195b72619d29b00fad73d0e3",
+      "prior_v1_source_sha256": "6548faec2ea3324a60896959a3577ab62aa415575da5a48b07efc42a4c98e13c"
+    },
+    {
+      "name": "global_generic_base",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_global_generic_base.json",
+      "fixture_sha256": "7faffbcdb5c1f6ed86366a0df8f40bff46880d1bfd79f43be78e69330e539b65",
+      "source_sha256": "e2d8f403da80c57cbe12c7f4563b29e595db6f4efbcd8e176e281f8e5249864e",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "capture_row": "global_generic_base",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "capture_record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "capture_stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      },
+      "prior_v1_fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_global_generic_base.json",
+      "prior_v1_fixture_sha256": "2a4eca6861b0b5a71077cfaf2dca93e3fd5abf94835564e101068aad5b7dce09",
+      "prior_v1_source_sha256": "e2d8f403da80c57cbe12c7f4563b29e595db6f4efbcd8e176e281f8e5249864e"
+    },
+    {
+      "name": "multiple_positional_arguments",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_multiple_positional_arguments.json",
+      "fixture_sha256": "2dd7915d5066b13fee60c26371f3ae1784e26179aa802c713326b9c18152963f",
+      "source_sha256": "e53a0ae819040c4a35cb77cb573e93e12d04790ef7e1f03cee5db28fc1c83f02",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 9,
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "capture_row": "multiple_positional_arguments",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "capture_record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "capture_stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      },
+      "prior_v1_fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_multiple_positional_arguments.json",
+      "prior_v1_fixture_sha256": "ded12ec60b2808842ce9a096f55dc9f7a6511dd5ad5a86d83aae2deb2605194c",
+      "prior_v1_source_sha256": "e53a0ae819040c4a35cb77cb573e93e12d04790ef7e1f03cee5db28fc1c83f02"
+    },
+    {
+      "name": "nested_hash_array",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_nested_hash_array.json",
+      "fixture_sha256": "025e8cb98e1e97cce4b3af2f078cfc543a7a36266fafdc3cf859d7d76c3141db",
+      "source_sha256": "4976832885a3318d3e3b053d41a6de08bfdcfabfe6dbf2b92fc994d32bab0b2e",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 11,
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "capture_row": "nested_hash_array",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "capture_record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "capture_stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      },
+      "prior_v1_fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_nested_hash_array.json",
+      "prior_v1_fixture_sha256": "c94ec76b6ba838e1a69a57367c1c222f487fddea88d6153f2a29b5d55458d16d",
+      "prior_v1_source_sha256": "4976832885a3318d3e3b053d41a6de08bfdcfabfe6dbf2b92fc994d32bab0b2e"
+    },
+    {
+      "name": "nilable_generic_suffix",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_nilable_generic_suffix.json",
+      "fixture_sha256": "692473b9edd451d600bdaee1688f67baa66fe7ca1cadabf8598f0d5ab3a178f2",
+      "source_sha256": "43d00c83d4cc2ef253059d36da6946af49d8322d628e9e56eb261aa176e32d5b",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 10,
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "capture_row": "nilable_generic_suffix",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "capture_record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "capture_stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      },
+      "prior_v1_fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_nilable_generic_suffix.json",
+      "prior_v1_fixture_sha256": "b625d543176aba18f9962b61cb8be1b921af466d45a8874699fae5f71c1097cd",
+      "prior_v1_source_sha256": "43d00c83d4cc2ef253059d36da6946af49d8322d628e9e56eb261aa176e32d5b"
+    },
+    {
+      "name": "parameter_array_string",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_parameter_array_string.json",
+      "fixture_sha256": "9f37a8c9b3ce4825e4a919830c71f6d3108397713c7b3aee84a0df4b72c60bab",
+      "source_sha256": "c2e14aa164540cb096a8001bf84696101ffecade3d199c979348dc9563f332ca",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "capture_row": "parameter_array_string",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "capture_record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "capture_stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      },
+      "prior_v1_fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_parameter_array_string.json",
+      "prior_v1_fixture_sha256": "c9cc8782e695be09d6ad51ebb2920029bde59193d86f145b9c26b2ac57b83e60",
+      "prior_v1_source_sha256": "c2e14aa164540cb096a8001bf84696101ffecade3d199c979348dc9563f332ca"
+    },
+    {
+      "name": "qualified_generic_base",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_qualified_generic_base.json",
+      "fixture_sha256": "7f1cbc72121c708762245201c028c8f5f1d7c26156493301372435e0d707c1a9",
+      "source_sha256": "147f373c28f5a2e3277cb1dc3a90528e54b1e3a6c28c3bc85db2c48caef524d5",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "capture_row": "qualified_generic_base",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "capture_record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "capture_stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      },
+      "prior_v1_fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_qualified_generic_base.json",
+      "prior_v1_fixture_sha256": "c4343d55a54e23127d29c6cbe99c0758d415e1ed073c36a812907f35c757eac2",
+      "prior_v1_source_sha256": "147f373c28f5a2e3277cb1dc3a90528e54b1e3a6c28c3bc85db2c48caef524d5"
+    },
+    {
+      "name": "result_array_string",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_result_array_string.json",
+      "fixture_sha256": "ee0610f273161ebec47952f425fad5c9c7d7635038be120483c54f6aa4e1273d",
+      "source_sha256": "eadb85bc05063159213d95e0c7172c4cd584fb9b0a94971ebc41c1b916179bc6",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "capture_row": "result_array_string",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "capture_record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "capture_stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      },
+      "prior_v1_fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_result_array_string.json",
+      "prior_v1_fixture_sha256": "ae556fea3fdf2fd80b7f749d3f387b7c612d53ddaaff6c10425e9a33627762ae",
+      "prior_v1_source_sha256": "eadb85bc05063159213d95e0c7172c4cd584fb9b0a94971ebc41c1b916179bc6"
+    },
+    {
+      "name": "trailing_argument_comma",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_trailing_argument_comma.json",
+      "fixture_sha256": "e901f023c2e35f4bf1133f4678d94d85bd2a49ddac5dc51d7c81ce97cbdd14c7",
+      "source_sha256": "9e295096bb3fdc1a7dd13f45d96ae2c779696df2aa464ce24782c0174fbc0872",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "capture_row": "trailing_argument_comma",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "capture_record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "capture_stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      },
+      "prior_v1_fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types/parser_source_span_generic_types_trailing_argument_comma.json",
+      "prior_v1_fixture_sha256": "1a417c5e42caad95bac5c0805489190ea583b1e3488331afd23b68d796318133",
+      "prior_v1_source_sha256": "9e295096bb3fdc1a7dd13f45d96ae2c779696df2aa464ce24782c0174fbc0872"
+    },
+    {
+      "name": "struct_field_array",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_struct_field_array.json",
+      "fixture_sha256": "9e28be30aee594a858f2416d91fb2551e80a195dd172b39221a5ab5b982b06a6",
+      "source_sha256": "0ca1202ffc7752016912d5dd76ad557d54f8f38000681d3906c2e05fdc712ae8",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "capture_row": "struct_field_array",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "capture_record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "capture_stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      }
+    },
+    {
+      "name": "struct_getter_array",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_struct_getter_array.json",
+      "fixture_sha256": "4e030a1fa2eea9c65058f16cfb68641d11a612b83e60211dc1ff4dec1834c25c",
+      "source_sha256": "b10d77fecf1cb775f940661f0cede8b2c8b5120612c83c545ba9992b0e044521",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "capture_row": "struct_getter_array",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "capture_record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "capture_stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      }
+    },
+    {
+      "name": "abstract_class_field_array",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_abstract_class_field_array.json",
+      "fixture_sha256": "194789554f8995854488f9a05aedfbcb91a6dac7a3c7487126f6a9069e4f39dc",
+      "source_sha256": "5e7c47c825ac3897eba74e1faa7c4135281942aef47603927a88280f3f7e3902",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "capture_row": "abstract_class_field_array",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "capture_record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "capture_stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      }
+    },
+    {
+      "name": "abstract_class_getter_array",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_abstract_class_getter_array.json",
+      "fixture_sha256": "8b48c0d74c4252baa0707df45f43584e4788147fd671ec840c2d28a4fcdb5c2c",
+      "source_sha256": "1e061b0fe342da6b5c623a0e2b773bca9430c164ac425d6428928f516e2971b4",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_id": "generic-types-v2-method-and-struct-abstract",
+      "capture_row": "abstract_class_getter_array",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/generic-types-v2-full-ast/runs/generic-types-v2-full-ast-pin-20261003-01/record.json",
+      "capture_record_sha256": "78a3a524b72474e4f31bf963933dba16c8e57e24f20edc88d53de3a11113a949",
+      "capture_stdout_sha256": "6bf58d512c227cd437e7911dfe3d28819db5db117b44c05de8ba5efa79c2e368",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      }
+    },
+    {
+      "name": "class_field_array",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_class_field_array.json",
+      "fixture_sha256": "d0ac3f3b6952ca101c02e0d9043d57216514c98f47fbf447eba4a06fa06c8166",
+      "source_sha256": "ef9bc7314665e9d2577c187ab83736ed77a5529eba47606bf38f702f8449230b",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "capture_id": "generic-annotation-direct-class-module-owners",
+      "capture_row": "class_field_array",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-design/preparation/runs/generic-owners-pin-20261003-01/record.json",
+      "capture_record_sha256": "4b3381aa4454aa20cd3806a7c657a5df3c4b8544b175ad995e4782861e60bf37",
+      "capture_stdout_sha256": "1aa561dd9d0c68b3ae8da6c309f83a0c7057627a9c3493e20c45032dcede04fc",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      }
+    },
+    {
+      "name": "class_getter_array",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_class_getter_array.json",
+      "fixture_sha256": "e95cf5b7e9d6e187e92a25c730873f6085537f2e761b1ddee8bca5fd00bbd1a8",
+      "source_sha256": "0e124ba7edd5366a2aa7c612d92a400c61ec15b0e9b39f5674e8b88d115332f2",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_id": "generic-annotation-direct-class-module-owners",
+      "capture_row": "class_getter_array",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-design/preparation/runs/generic-owners-pin-20261003-01/record.json",
+      "capture_record_sha256": "4b3381aa4454aa20cd3806a7c657a5df3c4b8544b175ad995e4782861e60bf37",
+      "capture_stdout_sha256": "1aa561dd9d0c68b3ae8da6c309f83a0c7057627a9c3493e20c45032dcede04fc",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      }
+    },
+    {
+      "name": "module_field_nested_qualified_nullable",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_module_field_nested_qualified_nullable.json",
+      "fixture_sha256": "f97fb8a914af04a6918e0cd30020327e7e6b598a22d9c0e2a92ed04b187aee71",
+      "source_sha256": "0b65f722b536d4c06a0d0b2f049d905598627af9e12ec682b5a64f745c6bccd4",
+      "root_kind": "Crystal::ModuleDef",
+      "pin_node_count": 14,
+      "capture_id": "generic-annotation-direct-class-module-owners",
+      "capture_row": "module_field_nested_qualified_nullable",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-design/preparation/runs/generic-owners-pin-20261003-01/record.json",
+      "capture_record_sha256": "4b3381aa4454aa20cd3806a7c657a5df3c4b8544b175ad995e4782861e60bf37",
+      "capture_stdout_sha256": "1aa561dd9d0c68b3ae8da6c309f83a0c7057627a9c3493e20c45032dcede04fc",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      }
+    },
+    {
+      "name": "module_getter_array",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_generic_types_v2/parser_source_span_generic_types_v2_module_getter_array.json",
+      "fixture_sha256": "beaa52e0a8830698f551018551a6f7ee71a9e0969ff991cf0c1c72f396da716b",
+      "source_sha256": "361a8f777674422c7017d5cc6bb40d50b29a09e785d2c511e7031bdbbf6566a9",
+      "root_kind": "Crystal::ModuleDef",
+      "pin_node_count": 8,
+      "capture_id": "generic-annotation-direct-class-module-owners",
+      "capture_row": "module_getter_array",
+      "capture_record_path": ".cache/oracle/verification/generic-annotation-owners-design/preparation/runs/generic-owners-pin-20261003-01/record.json",
+      "capture_record_sha256": "4b3381aa4454aa20cd3806a7c657a5df3c4b8544b175ad995e4782861e60bf37",
+      "capture_stdout_sha256": "1aa561dd9d0c68b3ae8da6c309f83a0c7057627a9c3493e20c45032dcede04fc",
+      "selectors": {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      }
+    }
+  ]
+}

@@ -122,7 +122,10 @@ class SourceSpanProjector:
         "shared-types-v1": _DEF_BASE_FIELDS,
         "call-block-full-ast-v1": _DEF_BASE_FIELDS | {"has_doc", "has_free_vars"},
     }
-    _AST_FIELD_SCHEMAS = frozenset({"legacy-v1", "shared-types-v1", "call-block-full-ast-v1", "generic-types-v1"})
+    _FULL_AST_SCHEMAS = frozenset({"call-block-full-ast-v1", "generic-types-v2"})
+    _AST_FIELD_SCHEMAS = frozenset({
+        "legacy-v1", "shared-types-v1", "call-block-full-ast-v1", "generic-types-v1", "generic-types-v2",
+    })
 
     _AND_OPERAND_KINDS = frozenset({
         "Expressions", "ExpressionsParen", "NumberLiteral", "BoolLiteral", "Var", "Path", "Call", "Assign",
@@ -147,6 +150,8 @@ class SourceSpanProjector:
             raise ProjectionError(f"unknown AST field schema: {ast_field_schema}")
         if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
             raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
+        if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1":
+            raise ProjectionError("generic-types-v2 requires the call-block-full-ast-v1 Def field schema")
         self.source = source
         self.def_field_schema = def_field_schema
         self.ast_field_schema = ast_field_schema
@@ -154,6 +159,10 @@ class SourceSpanProjector:
         self.next_id = 0
         self.derived: list[dict[str, Any]] = []
         self.seen_refs: set[int] = set()
+
+    @property
+    def uses_full_ast_fields(self) -> bool:
+        return self.ast_field_schema in self._FULL_AST_SCHEMAS
 
     @classmethod
     def validate_pin_def_field_schema(cls, ast: Any, schema: str) -> None:
@@ -1337,16 +1346,16 @@ class SourceSpanProjector:
         if kind == "ModuleDef":
             if context != "nominal" or len(children) != 2 or [self._child_kind(c) for c in children] != ["Path", "NominalBody"]:
                 raise ProjectionError("ModuleDef outside supported nominal slot or with unsupported layout")
-            if (self.ast_field_schema == "call-block-full-ast-v1" and
+            if (self.uses_full_ast_fields and
                     set(raw) != {"ref", "kind", "span", "end_span", "path_is_absolute", "is_struct", "is_abstract", "children"}):
                 raise ProjectionError("ModuleDef carries unrelated metadata in the call-block full-AST schema")
-            if (self.ast_field_schema == "call-block-full-ast-v1" and
+            if (self.uses_full_ast_fields and
                     not all(raw.get(flag) is False for flag in ("path_is_absolute", "is_struct", "is_abstract"))):
                 raise ProjectionError("ModuleDef flags are outside the exact call-block full-AST profile")
-            if self.ast_field_schema == "call-block-full-ast-v1":
+            if self.uses_full_ast_fields:
                 self._call_block_declaration_end(raw, span)
             fields = {"type_vars": None, "splat_index": None, "visibility": "Public"}
-            if self.ast_field_schema == "call-block-full-ast-v1":
+            if self.uses_full_ast_fields:
                 fields["has_doc"] = False
             return self._make(
                 "Crystal::ModuleDef", span,
@@ -1360,19 +1369,34 @@ class SourceSpanProjector:
         if kind == "ClassDef":
             if context != "nominal" or not children or self._child_kind(children[0]) != "Path" or self._child_kind(children[-1]) != "NominalBody":
                 raise ProjectionError("ClassDef outside supported nominal slot or with unsupported layout")
-            if (self.ast_field_schema == "call-block-full-ast-v1" and
+            if (self.uses_full_ast_fields and
                     set(raw) != {"ref", "kind", "span", "end_span", "path_is_absolute", "is_struct", "is_abstract", "children"}):
                 raise ProjectionError("ClassDef carries unrelated metadata in the call-block full-AST schema")
-            if (self.ast_field_schema == "call-block-full-ast-v1" and
-                    not all(raw.get(flag) is False for flag in ("path_is_absolute", "is_struct", "is_abstract"))):
-                raise ProjectionError("ClassDef flags are outside the exact call-block full-AST profile")
-            if self.ast_field_schema == "call-block-full-ast-v1":
+            if self.uses_full_ast_fields:
+                if raw.get("path_is_absolute") is not False:
+                    raise ProjectionError("ClassDef path flag is outside the exact full-AST profile")
+                if self.ast_field_schema == "generic-types-v2":
+                    is_struct = raw.get("is_struct")
+                    is_abstract = raw.get("is_abstract")
+                    if (type(is_struct) is not bool or type(is_abstract) is not bool or
+                            (is_struct and is_abstract)):
+                        raise ProjectionError("ClassDef struct/abstract flags are outside the exact generic-types-v2 profile")
+                elif not all(raw.get(flag) is False for flag in ("is_struct", "is_abstract")):
+                    raise ProjectionError("ClassDef flags are outside the exact call-block full-AST profile")
+            if self.uses_full_ast_fields:
                 self._call_block_declaration_end(raw, span)
             if len(children) != 2:
                 raise ProjectionError("generic/superclass ClassDef is outside this exact SourceSpan grammar")
-            fields = {"type_vars": None, "splat_index": None, "abstract": bool(raw.get("is_abstract")),
-                      "struct": bool(raw.get("is_struct")), "visibility": "Public"}
-            if self.ast_field_schema == "call-block-full-ast-v1":
+            if self.ast_field_schema == "generic-types-v2":
+                abstract = raw["is_abstract"]
+                struct = raw["is_struct"]
+            else:
+                # Preserve the pre-v2 projection's historical bool coercion.
+                abstract = bool(raw.get("is_abstract"))
+                struct = bool(raw.get("is_struct"))
+            fields = {"type_vars": None, "splat_index": None, "abstract": abstract,
+                      "struct": struct, "visibility": "Public"}
+            if self.uses_full_ast_fields:
                 fields["has_doc"] = False
             return self._make(
                 "Crystal::ClassDef", span,
@@ -1410,12 +1434,19 @@ class SourceSpanProjector:
         if kind == "GenericType":
             expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
             allowed_arguments = {"Path", "GenericType", "NilableType"}
-            if (self.ast_field_schema != "generic-types-v1" or context != "method-type" or
+            admitted_context = (
+                context == "method-type" and self.ast_field_schema in {"generic-types-v1", "generic-types-v2"}
+            ) or (
+                context == "owner-type" and self.ast_field_schema == "generic-types-v2"
+            )
+            if (not admitted_context or
                     set(raw) != expected_fields or raw.get("path_is_absolute") is not False or
                     raw.get("is_struct") is not False or raw.get("is_abstract") is not False or
                     len(children) < 2 or self._child_kind(children[0]) != "Path" or
                     any(self._child_kind(child) not in allowed_arguments for child in children[1:])):
-                raise ProjectionError("GenericType is only admitted in the explicit nominal method-type schema with a Path base and ordered type arguments")
+                if self.ast_field_schema == "generic-types-v1":
+                    raise ProjectionError("GenericType is only admitted in the explicit nominal method-type schema with a Path base and ordered type arguments")
+                raise ProjectionError("GenericType is only admitted in an exact generic method or stored-owner type slot with a Path base and ordered type arguments")
             base_span = self._span(children[0])
             argument_spans = [self._span(child) for child in children[1:]]
             if not self._valid_generic_type_layout(base_span, argument_spans, span):
@@ -1424,7 +1455,7 @@ class SourceSpanProjector:
                 ("name", lambda: self.emit(children[0], context="type")),
             ]
             edges.extend(
-                (f"type_vars[{index}]", lambda child=child: self.emit(child, context="method-type"))
+                (f"type_vars[{index}]", lambda child=child: self.emit(child, context=context))
                 for index, child in enumerate(children[1:])
             )
             return self._make(
@@ -1435,9 +1466,11 @@ class SourceSpanProjector:
         if kind == "NilableType":
             expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
             allowed_children = {"Path", "NilableType"}
-            if context == "method-type" and self.ast_field_schema == "generic-types-v1":
+            if context == "method-type" and self.ast_field_schema in {"generic-types-v1", "generic-types-v2"}:
                 allowed_children.add("GenericType")
-            if (context not in {"type", "method-type"} or set(raw) != expected_fields or raw.get("path_is_absolute") is not False or
+            if context == "owner-type" and self.ast_field_schema == "generic-types-v2":
+                allowed_children.add("GenericType")
+            if (context not in {"type", "method-type", "owner-type"} or set(raw) != expected_fields or raw.get("path_is_absolute") is not False or
                     raw.get("is_struct") is not False or raw.get("is_abstract") is not False or len(children) != 1 or
                     self._child_kind(children[0]) not in allowed_children):
                 raise ProjectionError("NilableType requires one admitted type child and no unrelated metadata in a type slot")
@@ -1466,20 +1499,29 @@ class SourceSpanProjector:
         if kind == "PathSegment":
             raise ProjectionError("PathSegment may only be collapsed into its owning Path")
         if kind == "TypeDeclaration":
-            if (len(children) != 2 or self._child_kind(children[0]) not in {"Var", "InstanceVariable"} or
-                    self._child_kind(children[1]) not in {"Path", "NilableType"}):
-                raise ProjectionError("TypeDeclaration requires a variable target and Path/NilableType")
+            target_kind = self._child_kind(children[0]) if children else None
+            declared_kind = self._child_kind(children[1]) if len(children) > 1 else None
+            owner_field = context == "nominal-owner-field" and target_kind == "InstanceVariable"
+            owner_getter = context == "nominal-owner-getter-declaration" and target_kind == "Var"
+            owner_type = self.ast_field_schema == "generic-types-v2" and (owner_field or owner_getter)
+            if (len(children) != 2 or target_kind not in {"Var", "InstanceVariable"} or
+                    declared_kind not in ({"Path", "NilableType", "GenericType"} if owner_type else {"Path", "NilableType"})):
+                raise ProjectionError("TypeDeclaration requires a variable target and an admitted Path/NilableType or direct owner GenericType")
+            type_context = "owner-type" if owner_type else "type"
+            fields = {"has_value": False}
+            if self.ast_field_schema == "generic-types-v2":
+                fields["has_doc"] = False
             return self._make(
-                "Crystal::TypeDeclaration", span, {"has_value": False},
+                "Crystal::TypeDeclaration", span, fields,
                 children=[
                     ("var", lambda: self.emit(children[0], context="expression")),
-                    ("declared_type", lambda: self.emit(children[1], context="type")),
+                    ("declared_type", lambda: self.emit(children[1], context=type_context)),
                 ],
             )
         if kind == "VisibilityModifier":
             if context != "nominal" or len(children) != 1:
                 raise ProjectionError("visibility wrapper outside supported nominal declaration")
-            if (self.ast_field_schema == "call-block-full-ast-v1" and
+            if (self.uses_full_ast_fields and
                     (set(raw) != {"ref", "kind", "span", "visibility", "path_is_absolute", "is_struct", "is_abstract", "children"} or
                      not all(raw.get(flag) is False for flag in ("path_is_absolute", "is_struct", "is_abstract")))):
                 raise ProjectionError("VisibilityModifier carries unrelated metadata in the call-block full-AST schema")
@@ -1490,7 +1532,7 @@ class SourceSpanProjector:
                     raise ProjectionError("visibility-wrapped receiver MethodDef is outside this exact SourceSpan grammar")
                 if wrapped_method_children and self._has_direct_class_variable_op_assignment(wrapped_method_children[-1]):
                     raise ProjectionError("visibility-wrapped ClassVariable OpAssign is outside the admitted method-owner corridor")
-            elif wrapped_kind == "ClassDef" and self.ast_field_schema == "call-block-full-ast-v1":
+            elif wrapped_kind == "ClassDef" and self.uses_full_ast_fields:
                 pass
             else:
                 raise ProjectionError("visibility wrapper only admits a method or call-block-profile ClassDef")
@@ -1498,7 +1540,7 @@ class SourceSpanProjector:
             if visibility not in {"Private", "Protected"}:
                 raise ProjectionError("unsupported nominal visibility value")
             fields = {"modifier": visibility}
-            if self.ast_field_schema == "call-block-full-ast-v1":
+            if self.uses_full_ast_fields:
                 fields["has_doc"] = False
             target_context = "visibility-method" if wrapped_kind == "MethodDef" else "nominal"
             return self._make(
@@ -1511,7 +1553,7 @@ class SourceSpanProjector:
             return self._method(
                 raw,
                 allow_self_parameters=context == "nominal",
-                allow_generic_types=context == "nominal" and self.ast_field_schema == "generic-types-v1",
+                allow_generic_types=context == "nominal" and self.ast_field_schema in {"generic-types-v1", "generic-types-v2"},
             )
         if kind == "FunctionDef":
             if context != "function-root":
@@ -1542,6 +1584,19 @@ class SourceSpanProjector:
                 raise ProjectionError("receiver Call is missing its receiver")
             receiver = children[0] if has_receiver else None
             arguments = children[1:] if has_receiver else children
+            getter_owner = context == "nominal-owner-getter"
+            getter_declaration_children = (
+                self._children(arguments[0])
+                if getter_owner and len(arguments) == 1 and self._child_kind(arguments[0]) == "TypeDeclaration"
+                else []
+            )
+            if getter_owner and (
+                self.ast_field_schema != "generic-types-v2" or name != "getter" or
+                call_form != "ImplicitArguments" or receiver is not None or len(arguments) != 1 or
+                self._child_kind(arguments[0]) != "TypeDeclaration" or len(getter_declaration_children) != 2 or
+                self._child_kind(getter_declaration_children[0]) != "Var"
+            ):
+                raise ProjectionError("generic getter type requires one direct receiver-free getter declaration with a local target")
             if call_form == "Operator" and len(arguments) != 1:
                 raise ProjectionError("binary operator Call must have exactly one right operand")
             if call_form == "Operator":
@@ -1557,14 +1612,24 @@ class SourceSpanProjector:
             edges: list[tuple[str, Callable[[], Projected]]] = []
             if receiver is not None:
                 edges.append(("obj", lambda: self.emit(receiver, context="expression")))
-            edges.extend((f"args[{index}]", lambda arg=arg: self.emit(arg, context="expression")) for index, arg in enumerate(arguments))
+            edges.extend(
+                (
+                    f"args[{index}]",
+                    lambda arg=arg, index=index: self.emit(
+                        arg,
+                        context="nominal-owner-getter-declaration"
+                        if getter_owner and index == 0 else "expression",
+                    ),
+                )
+                for index, arg in enumerate(arguments)
+            )
             fields = {
                 "name": name, "has_obj": has_receiver, "visibility": "Public", "global": False,
                 "expansion": False, "args_in_brackets": False,
                 "has_parentheses": call_form in {"ParenthesizedDirect", "ReceiverParenthesized"},
                 "has_named_args": False, "has_block": False, "has_block_arg": False, "has_doc": False,
             }
-            if self.ast_field_schema == "call-block-full-ast-v1":
+            if self.uses_full_ast_fields:
                 fields["name_size"] = len(name.encode("utf-8"))
             return self._make(
                 "Crystal::Call", span,
@@ -1818,7 +1883,7 @@ class SourceSpanProjector:
                 kind_name = "u64"
             else:
                 raise ProjectionError("unknown integer literal kind")
-            kind_field = "number_kind" if self.ast_field_schema == "call-block-full-ast-v1" else "kind"
+            kind_field = "number_kind" if self.uses_full_ast_fields else "kind"
             return self._make("Crystal::NumberLiteral", span, {"value": str(value), kind_field: kind_name})
         raise ProjectionError(f"candidate syntax kind {kind} is outside SourceSpan projection")
 
@@ -1827,8 +1892,25 @@ class SourceSpanProjector:
         declarations = self._children(raw)
         if any(self._child_kind(child) == "Require" for child in declarations):
             raise ProjectionError("Require is outside the exact SourceSpan AST projection")
+        def declaration_context(child: dict[str, Any]) -> str:
+            if self.ast_field_schema != "generic-types-v2":
+                return "nominal"
+            kind = self._child_kind(child)
+            if kind == "TypeDeclaration":
+                children = self._children(child)
+                if len(children) == 2 and self._child_kind(children[0]) == "InstanceVariable":
+                    return "nominal-owner-field"
+            if kind == "Call":
+                children = self._children(child)
+                if (child.get("name") == "getter" and child.get("call_form") == "ImplicitArguments" and
+                        len(children) == 1 and self._child_kind(children[0]) == "TypeDeclaration"):
+                    declaration_children = self._children(children[0])
+                    if len(declaration_children) == 2 and self._child_kind(declaration_children[0]) == "Var":
+                        return "nominal-owner-getter"
+            return "nominal"
+
         return self._expressions([
-            lambda child=child: self.emit(child, context="nominal")
+            lambda child=child, context=declaration_context(child): self.emit(child, context=context)
             for child in declarations
         ])
 
@@ -1893,7 +1975,7 @@ class SourceSpanProjector:
             result = self.emit(root, context="nominal")
         elif root_kind == "Expressions":
             result = self._source_root_expressions(root)
-        elif root_kind == "VisibilityModifier" and self.ast_field_schema == "call-block-full-ast-v1":
+        elif root_kind == "VisibilityModifier" and self.uses_full_ast_fields:
             result = self.emit(root, context="nominal")
         else:
             raise ProjectionError("SourceSpan root must be a FunctionDef, ModuleDef, or ClassDef")
@@ -1948,6 +2030,8 @@ def compare_files(
         raise ProjectionError("expected the frozen source-span pin fixture")
     if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
         raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
+    if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1":
+        raise ProjectionError("generic-types-v2 requires the call-block-full-ast-v1 Def field schema")
     source = fixture["source"].encode("utf-8")
     if hashlib.sha256(source).hexdigest() != fixture["source_sha256"]:
         raise ProjectionError("fixture source SHA does not match its declared digest")

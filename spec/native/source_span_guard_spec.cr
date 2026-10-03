@@ -458,6 +458,36 @@ describe "SourceSpan lowering and native guard" do
     FileUtils.rm_rf(output) if output
   end
 
+  it "rejects parsed generic field and getter roots before native publication" do
+    source = "class GenericAnnotationNativeGuard\n  @items : Array(Int32)\n  getter values : Array(Int32)\nend\n"
+    output = source_span_guard_output("generic-annotation-owner-native-guard")
+    FileUtils.rm_rf(output)
+    revision, tree = source_span_guard_parse(source, "generic-annotation-owner-native-guard")
+
+    generic = tree.nodes.find { |node| node.kind.generic_type? }.not_nil!
+    field = tree.nodes.find do |node|
+      node.kind.type_declaration? && tree.resolve(node.children.first).kind.instance_variable?
+    end.not_nil!
+    getter = tree.nodes.find { |node| node.kind.call? && node.name == "getter" }.not_nil!
+
+    [generic, field, getter].each do |root|
+      lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [root.ref], root.span)
+      lowering.tree.should be_nil
+      lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    end
+
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
   it "keeps a nominal And tree outside scalar lowering and native artifact publication" do
     source = "class AndNativeGuard\n  def truth : Bool\n    true && false\n  end\nend\n"
     revision, tree = source_span_guard_parse(source, "logical-and-native-guard")

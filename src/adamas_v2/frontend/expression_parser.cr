@@ -57,8 +57,11 @@ module AdamasV2
       @paths.parse(description)
     end
 
-    def parse_type(description : String) : NodeRef
-      @types.parse(description)
+    def parse_type(
+      description : String,
+      position : TypeParsePosition = TypeParsePosition::Default,
+    ) : NodeRef
+      @types.parse(description, position)
     end
 
     def parse_type_with_details(description : String, position : TypeParsePosition) : ParsedType

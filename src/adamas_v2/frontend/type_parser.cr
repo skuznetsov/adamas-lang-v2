@@ -1,14 +1,18 @@
 module AdamasV2
   # Generic applications are admitted only at explicit caller-owned slots.
-  # GenericArgument is used solely while descending from one of those slots.
+  # Stored fields/getters and nominal method annotations own their root slots;
+  # GenericArgument is used only while descending from an admitted root.
   private enum TypeParsePosition
     Default
+    NominalStoredField
+    NominalGetter
     NominalMethodParameter
     NominalMethodResult
     GenericArgument
 
     def generic_application_allowed? : Bool
-      self.nominal_method_parameter? || self.nominal_method_result? || self.generic_argument?
+      self.nominal_stored_field? || self.nominal_getter? || self.nominal_method_parameter? ||
+        self.nominal_method_result? || self.generic_argument?
     end
   end
 

@@ -108,6 +108,31 @@ GENERIC_NOMINAL_EXPECTATIONS = {
     },
 }
 
+GENERIC_NOMINAL_V2_EXPECTATIONS = {
+    "oracle": GENERIC_NOMINAL_EXPECTATIONS["oracle"] | {
+        "ivar_type_caller", "getter_type_caller",
+        "class_field_array", "class_getter_array",
+        "module_field_nested_qualified_nullable", "module_getter_array",
+        "struct_field_array", "struct_getter_array",
+        "abstract_class_field_array", "abstract_class_getter_array",
+    },
+    "unsupported": (GENERIC_NOMINAL_EXPECTATIONS["unsupported"] - {"ivar_type_caller", "getter_type_caller"}) | {
+        "private_getter_visibility_control", "ivar_parameter_control",
+        "receiver_result_control", "function_parameter_control",
+    },
+    "rejected": GENERIC_NOMINAL_EXPECTATIONS["rejected"],
+}
+
+V2_OWNER_MIXED_MEMBER_CONTROL_NAME = "generic_owner_getter_mixed_member_control"
+V2_OWNER_MIXED_MEMBER_CONTROL_SOURCE = (
+    "class Box\n"
+    "  getter items : Array(NodeRef)\n"
+    "  def take(value)\n"
+    "    factory(1)\n"
+    "  end\n"
+    "end\n"
+)
+
 ORACLE_ADAPTER = r'''require "json"
 require "compiler/crystal/syntax"
 
@@ -166,8 +191,8 @@ def emit_type_name(
     end
   elsif generic = node.as?(Crystal::Generic)
     unless profile == "nominal-declarations" && allow_generic &&
-           ParserSliceOracleOptions.nominal_type_schema == "generic-types-v1"
-      raise "oracle Generic is outside the selected nominal method-type adapter"
+           ParserSliceOracleOptions.nominal_type_schema.in?("generic-types-v1", "generic-types-v2")
+      raise "oracle Generic is outside the selected nominal method/owner type adapter"
     end
     unless generic.name.is_a?(Crystal::Path) && !generic.type_vars.empty? &&
            generic.suffix.none? && generic.named_args.nil?
@@ -260,6 +285,27 @@ def emit_nominal_type_parameters(json : JSON::Builder, names : Array(String)?, s
   end
 end
 
+def direct_generic_field_declaration?(node : Crystal::ASTNode) : Bool
+  return false unless ParserSliceOracleOptions.nominal_type_schema == "generic-types-v2"
+  declaration = node.as?(Crystal::TypeDeclaration)
+  !!declaration && declaration.not_nil!.var.is_a?(Crystal::InstanceVar) &&
+    declaration.not_nil!.doc.nil? && declaration.not_nil!.value.nil?
+end
+
+def direct_generic_getter_call?(node : Crystal::ASTNode, source : String) : Bool
+  return false unless ParserSliceOracleOptions.nominal_type_schema == "generic-types-v2"
+  call = node.as?(Crystal::Call)
+  return false unless call && call.not_nil!.name == "getter" && call.not_nil!.obj.nil? &&
+                       call.not_nil!.args.size == 1 && call.not_nil!.block.nil? && call.not_nil!.block_arg.nil? &&
+                       call.not_nil!.named_args.nil? && !call.not_nil!.global? && !call.not_nil!.expansion? &&
+                       !call.not_nil!.args_in_brackets? && !call.not_nil!.has_parentheses? &&
+                       call.not_nil!.doc.nil? && call.not_nil!.visibility == Crystal::Visibility::Public &&
+                       call_form_name(call.not_nil!, source) == "Implicit"
+  declaration = call.not_nil!.args.first.as?(Crystal::TypeDeclaration)
+  !!declaration && declaration.not_nil!.var.is_a?(Crystal::Var) &&
+    declaration.not_nil!.doc.nil? && declaration.not_nil!.value.nil?
+end
+
 def emit_nominal_body(json : JSON::Builder, node : Crystal::ASTNode, profile : String, source : String) : Nil
   json.object do
     json.field "kind", "NominalBody"
@@ -275,19 +321,29 @@ def emit_nominal_body(json : JSON::Builder, node : Crystal::ASTNode, profile : S
             unless child.is_a?(Crystal::ModuleDef) || child.is_a?(Crystal::ClassDef) ||
                    child.is_a?(Crystal::EnumDef) || child.is_a?(Crystal::VisibilityModifier) ||
                    (profile == "nominal-declarations" &&
-                    (child.is_a?(Crystal::Def) || child.is_a?(Crystal::TypeDeclaration) || child.is_a?(Crystal::OpAssign)))
+                   (child.is_a?(Crystal::Def) || child.is_a?(Crystal::TypeDeclaration) || child.is_a?(Crystal::OpAssign) ||
+                   direct_generic_getter_call?(child, source)))
               raise "pinned nominal body contains syntax outside the nominal adapter: #{child.class}"
             end
-            emit_node(json, child, profile, source, allow_generic_method_types: child.is_a?(Crystal::Def))
+            emit_node(
+              json, child, profile, source,
+              allow_generic_method_types: child.is_a?(Crystal::Def),
+              allow_generic_owner_types: direct_generic_field_declaration?(child) || direct_generic_getter_call?(child, source),
+            )
           end
         else
           unless node.is_a?(Crystal::ModuleDef) || node.is_a?(Crystal::ClassDef) ||
                  node.is_a?(Crystal::EnumDef) || node.is_a?(Crystal::VisibilityModifier) ||
                  (profile == "nominal-declarations" &&
-                  (node.is_a?(Crystal::Def) || node.is_a?(Crystal::TypeDeclaration) || node.is_a?(Crystal::OpAssign)))
+                 (node.is_a?(Crystal::Def) || node.is_a?(Crystal::TypeDeclaration) || node.is_a?(Crystal::OpAssign) ||
+                 direct_generic_getter_call?(node, source)))
             raise "pinned nominal body contains syntax outside the nominal adapter: #{node.class}"
           end
-          emit_node(json, node, profile, source, allow_generic_method_types: node.is_a?(Crystal::Def))
+          emit_node(
+            json, node, profile, source,
+            allow_generic_method_types: node.is_a?(Crystal::Def),
+            allow_generic_owner_types: direct_generic_field_declaration?(node) || direct_generic_getter_call?(node, source),
+          )
         end
       end
     end
@@ -462,7 +518,7 @@ def emit_block_body_children(json : JSON::Builder, block : Crystal::Block, profi
   json.array { children.each { |child| emit_node(json, child, profile, source) } }
 end
 
-def emit_call_shape(json : JSON::Builder, node : Crystal::Call, profile : String, source : String, span : Tuple(Int32, Int32)? = nil, block_receiver : Bool = false) : Nil
+def emit_call_shape(json : JSON::Builder, node : Crystal::Call, profile : String, source : String, span : Tuple(Int32, Int32)? = nil, block_receiver : Bool = false, allow_generic_owner_types : Bool = false) : Nil
   function_profile = profile == "functions"
   source_unit_profile = profile == "source-unit"
   nominal_profile = profile == "nominal-declarations"
@@ -478,7 +534,12 @@ def emit_call_shape(json : JSON::Builder, node : Crystal::Call, profile : String
     json.field "kind", "Call"
     json.field "name", node.name
     if call_form_profile
-      json.field "form", call_form_name(node, source, block_receiver)
+      form = if allow_generic_owner_types && direct_generic_getter_call?(node, source)
+               "ImplicitArguments"
+             else
+               call_form_name(node, source, block_receiver)
+             end
+      json.field "form", form
     end
     json.field "receiver" do
       if receiver = node.obj
@@ -488,7 +549,11 @@ def emit_call_shape(json : JSON::Builder, node : Crystal::Call, profile : String
       end
     end
     json.field "args" do
-      json.array { node.args.each { |argument| emit_node(json, argument, profile, source) } }
+      json.array do
+        node.args.each do |argument|
+          emit_node(json, argument, profile, source, allow_generic_owner_types: allow_generic_owner_types)
+        end
+      end
     end
     if source_span = span
       json.field "span" do
@@ -553,6 +618,7 @@ def emit_node(
   profile : String = "core",
   source : String = "",
   allow_generic_method_types : Bool = false,
+  allow_generic_owner_types : Bool = false,
 ) : Nil
   function_profile = profile == "functions"
   source_unit_profile = profile == "source-unit"
@@ -563,7 +629,13 @@ def emit_node(
     if call.block
       emit_call_with_block(json, call, profile, source)
     else
-      emit_call_shape(json, call, profile, source)
+      if allow_generic_owner_types && !direct_generic_getter_call?(call, source)
+        raise "oracle generic owner Call must be a direct receiver-free typed getter"
+      end
+      emit_call_shape(
+        json, call, profile, source,
+        allow_generic_owner_types: allow_generic_owner_types,
+      )
     end
     return
   end
@@ -645,7 +717,9 @@ def emit_node(
       raise "oracle TypeDeclaration is outside the nominal adapter" unless nominal_profile
       unless node.doc.nil? && node.value.nil? &&
              (node.var.is_a?(Crystal::Var) || node.var.is_a?(Crystal::InstanceVar)) &&
-             (node.declared_type.is_a?(Crystal::Path) || nilable_type_operand(node.declared_type))
+             (node.declared_type.is_a?(Crystal::Path) || nilable_type_operand(node.declared_type) ||
+              (allow_generic_owner_types && ParserSliceOracleOptions.nominal_type_schema == "generic-types-v2" &&
+               node.declared_type.is_a?(Crystal::Generic)))
         raise "oracle TypeDeclaration has syntax outside the nominal adapter"
       end
       json.field "kind", "TypeDeclaration"
@@ -653,7 +727,7 @@ def emit_node(
         emit_node(json, node.var, profile, source)
       end
       json.field "declared_type" do
-        emit_type_name(json, node.declared_type, profile)
+        emit_type_name(json, node.declared_type, profile, allow_generic: allow_generic_owner_types)
       end
     when Crystal::InstanceVar
       raise "oracle InstanceVar is outside the nominal adapter" unless nominal_profile
@@ -833,7 +907,7 @@ end
 fixture = JSON.parse(File.read(ARGV[0]))
 profile = ARGV[1]? || "core"
 nominal_type_schema = ARGV[2]? || "legacy-v1"
-unless nominal_type_schema.in?("legacy-v1", "generic-types-v1")
+unless nominal_type_schema.in?("legacy-v1", "generic-types-v1", "generic-types-v2")
   raise ArgumentError.new("unknown nominal type schema: #{nominal_type_schema}")
 end
 if profile != "nominal-declarations" && nominal_type_schema != "legacy-v1"
@@ -1003,21 +1077,26 @@ def main() -> int:
     parser.add_argument("--profile", choices=("core", "functions", "source-unit", "nominal-declarations", "source-span"))
     parser.add_argument(
         "--source-span-def-schema",
-        choices=("legacy-v1", "shared-types-v1"),
+        choices=("legacy-v1", "shared-types-v1", "call-block-full-ast-v1"),
         default="legacy-v1",
         help="explicit Crystal::Def field contract for source-span pin fixtures",
     )
     parser.add_argument(
         "--source-span-ast-schema",
-        choices=("legacy-v1", "shared-types-v1", "generic-types-v1"),
+        choices=("legacy-v1", "shared-types-v1", "call-block-full-ast-v1", "generic-types-v1", "generic-types-v2"),
         default="legacy-v1",
         help="explicit non-Def AST field contract for source-span pin fixtures",
     )
     parser.add_argument(
         "--nominal-type-schema",
-        choices=("legacy-v1", "generic-types-v1"),
+        choices=("legacy-v1", "generic-types-v1", "generic-types-v2"),
         default="legacy-v1",
-        help="explicit nominal method-type grammar/adapter contract",
+        help="explicit nominal declaration grammar/adapter contract",
+    )
+    parser.add_argument(
+        "--nominal-v2-owner-mixed-member-control",
+        action="store_true",
+        help="run the one fixed getter-followed-by-ordinary-method v2 mixed-member parity control",
     )
     args = parser.parse_args()
 
@@ -1061,6 +1140,8 @@ def main() -> int:
         raise RuntimeError("source-span parser fixture must declare profile source-span")
     if profile != "nominal-declarations" and args.nominal_type_schema != "legacy-v1":
         raise RuntimeError("nominal type schema selector is only valid for the nominal-declarations profile")
+    if args.nominal_v2_owner_mixed_member_control and profile != "nominal-declarations":
+        raise RuntimeError("the owner mixed-member control is only valid for nominal-declarations")
     if profile == "source-span":
         return compare_source_span_fixture(
             fixture_path=fixture_path,
@@ -1085,19 +1166,30 @@ def main() -> int:
             raise RuntimeError("nominal parser fixture must contain only schema, profile, and cases")
         if not 1 <= len(fixture_rows) <= MAX_NOMINAL_FIXTURES:
             raise RuntimeError(f"nominal parser fixtures must contain 1..{MAX_NOMINAL_FIXTURES} rows")
-        selected_expectations = (
-            GENERIC_NOMINAL_EXPECTATIONS
-            if args.nominal_type_schema == "generic-types-v1"
-            else NOMINAL_EXPECTATIONS
-        )
-        actual_by_expectation = {
-            expectation: {row["name"] for row in fixture_rows if row.get("expectation") == expectation}
-            for expectation in selected_expectations
-        }
-        if actual_by_expectation != selected_expectations:
-            if args.nominal_type_schema == "generic-types-v1":
-                raise RuntimeError("generic nominal parser fixture IDs and labeled partition must match its exact 27-row corpus: 12 oracle, 10 unsupported, 5 rejected")
-            raise RuntimeError("nominal parser fixture IDs and labeled partition must match the admitted 43-row corpus: 25 oracle, 10 unsupported, 8 rejected")
+        if args.nominal_v2_owner_mixed_member_control:
+            if args.nominal_type_schema != "generic-types-v2":
+                raise RuntimeError("the owner mixed-member control requires --nominal-type-schema generic-types-v2")
+            if (len(fixture_rows) != 1 or fixture_rows[0] != {
+                    "name": V2_OWNER_MIXED_MEMBER_CONTROL_NAME,
+                    "source": V2_OWNER_MIXED_MEMBER_CONTROL_SOURCE,
+                    "expectation": "oracle",
+                }):
+                raise RuntimeError("owner mixed-member control fixture must contain its one exact fixed source row")
+        else:
+            selected_expectations = {
+                "generic-types-v1": GENERIC_NOMINAL_EXPECTATIONS,
+                "generic-types-v2": GENERIC_NOMINAL_V2_EXPECTATIONS,
+            }.get(args.nominal_type_schema, NOMINAL_EXPECTATIONS)
+            actual_by_expectation = {
+                expectation: {row["name"] for row in fixture_rows if row.get("expectation") == expectation}
+                for expectation in selected_expectations
+            }
+            if actual_by_expectation != selected_expectations:
+                if args.nominal_type_schema == "generic-types-v1":
+                    raise RuntimeError("generic nominal parser fixture IDs and labeled partition must match its exact 27-row corpus: 12 oracle, 10 unsupported, 5 rejected")
+                if args.nominal_type_schema == "generic-types-v2":
+                    raise RuntimeError("generic-types-v2 nominal parser fixture IDs and labeled partition must match its exact 39-row corpus: 22 oracle, 12 unsupported, 5 rejected")
+                raise RuntimeError("nominal parser fixture IDs and labeled partition must match the admitted 43-row corpus: 25 oracle, 10 unsupported, 8 rejected")
     expected_status = {
         "oracle": "Complete",
         "rejected": "Rejected",
@@ -1121,7 +1213,7 @@ def main() -> int:
     }
 
     candidate_command = [str(crystal), "run", str(candidate_path), "--", str(fixture_path), profile]
-    if args.nominal_type_schema == "generic-types-v1":
+    if args.nominal_type_schema in {"generic-types-v1", "generic-types-v2"}:
         candidate_command.append(args.nominal_type_schema)
     candidate_output = run(
         candidate_command,
@@ -1139,7 +1231,7 @@ def main() -> int:
         adapter = Path(temporary) / "parser_slice_oracle.cr"
         adapter.write_text(ORACLE_ADAPTER)
         oracle_command = [str(crystal), "run", str(adapter), "--", str(fixture_path), profile]
-        if args.nominal_type_schema == "generic-types-v1":
+        if args.nominal_type_schema in {"generic-types-v1", "generic-types-v2"}:
             oracle_command.append(args.nominal_type_schema)
         oracle_output = run(
             oracle_command,

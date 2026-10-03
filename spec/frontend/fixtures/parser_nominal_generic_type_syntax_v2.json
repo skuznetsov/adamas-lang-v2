@@ -1,0 +1,201 @@
+{
+  "schema": 1,
+  "profile": "nominal-declarations",
+  "cases": [
+    {
+      "name": "parameter_array_string",
+      "source": "class Box\n  def take(items : Array(String))\n    items\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "result_array_string",
+      "source": "class Box\n  def items : Array(String)\n    1\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "nested_hash_array",
+      "source": "class Box\n  def take(values : Hash(String, Array(Int32)))\n    values\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "nilable_generic_suffix",
+      "source": "class Box\n  def take(values : Array(Int32)?)\n    values\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "generic_with_nilable_argument",
+      "source": "class Box\n  def take(values : Array(Int32?))\n    values\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "qualified_generic_base",
+      "source": "class Box\n  def take(value : Collections::Vector(String))\n    value\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "global_generic_base",
+      "source": "class Box\n  def take(value : ::Array(String))\n    value\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "multiple_positional_arguments",
+      "source": "class Box\n  def take(value : Hash(String, Int32))\n    value\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "empty_argument_list",
+      "source": "class Box\n  def take(value : Array())\n    value\n  end\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "trailing_argument_comma",
+      "source": "class Box\n  def take(value : Array(String,))\n    value\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "comment_and_newline_in_arguments",
+      "source": "class Box\n  def take(value : Hash(\n    String, # key type\n    Array(Int32)\n  ))\n    value\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "union_after_generic_guard",
+      "source": "class Box\n  def take(value : Array(String) | Nil)\n    value\n  end\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "grouped_type_argument_guard",
+      "source": "class Box\n  def take(value : Array((String)))\n    value\n  end\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "ordinary_expression_call_control",
+      "source": "class Box\n  def take(value)\n    factory(1)\n  end\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "generic_declaration_header_control",
+      "source": "class Box(T)\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "generic_superclass_guard",
+      "source": "class Derived < Array(String)\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "ivar_type_caller",
+      "source": "class Box\n  @items : Array(String)\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "getter_type_caller",
+      "source": "class Box\n  getter items : Array(String)\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "nilable_cast_target_caller",
+      "source": "class Box\n  def cast(value)\n    value.as?(Array(String))\n  end\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "self_generic_argument_receiver_free_method",
+      "source": "class Box\n  def take(value : Array(self))\n    value\n  end\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "named_type_arguments_guard",
+      "source": "class Box\n  def take(value : Pair(K: String, V: Int32))\n    value\n  end\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "type_splat_guard",
+      "source": "class Box\n  def take(value : Tuple(Int32, *))\n    value\n  end\nend\n",
+      "expectation": "rejected"
+    },
+    {
+      "name": "numeric_type_argument_guard",
+      "source": "class Box\n  def take(value : StaticArray(UInt8, 4))\n    value\n  end\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "missing_close_rejected_candidate",
+      "source": "class Box\n  def take(value : Array(String)\n    value\n  end\nend\n",
+      "expectation": "rejected"
+    },
+    {
+      "name": "leading_empty_argument_candidate",
+      "source": "class Box\n  def take(value : Array(, String))\n    value\n  end\nend\n",
+      "expectation": "rejected"
+    },
+    {
+      "name": "doubled_argument_comma_candidate",
+      "source": "class Box\n  def take(value : Hash(String,, Int32))\n    value\n  end\nend\n",
+      "expectation": "rejected"
+    },
+    {
+      "name": "trailing_token_after_application_candidate",
+      "source": "class Box\n  def take(value : Array(String) Int32)\n    value\n  end\nend\n",
+      "expectation": "rejected"
+    },
+    {
+      "name": "class_field_array",
+      "source": "class Box\n  @items : Array(NodeRef)\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "class_getter_array",
+      "source": "class Box\n  getter items : Array(NodeRef)\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "module_field_nested_qualified_nullable",
+      "source": "module Box\n  @items : Hash(String, Array(::AdamasV2::NodeRef?))?\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "module_getter_array",
+      "source": "module Box\n  getter items : Array(NodeRef)\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "private_getter_visibility_control",
+      "source": "class Box\n  private getter items : Array(NodeRef)\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "ivar_parameter_control",
+      "source": "class Box\n  def initialize(@items : Array(NodeRef))\n  end\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "receiver_result_control",
+      "source": "class Box\n  def self.items : Array(NodeRef)\n    nil\n  end\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "function_parameter_control",
+      "source": "def build(values : Array(NodeRef)) : Int32\n  1\nend\n",
+      "expectation": "unsupported"
+    },
+    {
+      "name": "struct_field_array",
+      "source": "struct Box\n  @items : Array(NodeRef)\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "struct_getter_array",
+      "source": "struct Box\n  getter items : Array(NodeRef)\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "abstract_class_field_array",
+      "source": "abstract class Box\n  @items : Array(NodeRef)\nend\n",
+      "expectation": "oracle"
+    },
+    {
+      "name": "abstract_class_getter_array",
+      "source": "abstract class Box\n  getter items : Array(NodeRef)\nend\n",
+      "expectation": "oracle"
+    }
+  ]
+}

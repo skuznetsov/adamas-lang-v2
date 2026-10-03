@@ -78,7 +78,7 @@ private def emit_type_name(
       end
     end
   when .generic_type?
-    unless allow_generic && ParserSliceProjectionOptions.nominal_type_schema == "generic-types-v1"
+    unless allow_generic && ParserSliceProjectionOptions.nominal_type_schema.in?("generic-types-v1", "generic-types-v2")
       raise "candidate GenericType is outside the selected nominal type schema"
     end
     children = node.children
@@ -123,11 +123,32 @@ private def type_node?(tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef) : B
   node.kind.path? || node.kind.nilable_type? || node.kind.self_type? || node.kind.generic_type?
 end
 
+private def direct_generic_owner_type_declaration?(tree : AdamasV2::SyntaxTree, node : AdamasV2::SyntaxNode) : Bool
+  return false unless ParserSliceProjectionOptions.nominal_type_schema == "generic-types-v2"
+  if node.kind.type_declaration?
+    return node.children.size == 2 && tree.resolve(node.children.first).kind.instance_variable?
+  end
+  return false unless node.kind.call? && node.name == "getter" &&
+                      node.call_form.try(&.to_s) == "ImplicitArguments" && node.children.size == 1
+  declaration = tree.resolve(node.children.first)
+  declaration.kind.type_declaration? && declaration.children.size == 2 &&
+    tree.resolve(declaration.children.first).kind.var?
+end
+
 private def emit_nominal_children(json : JSON::Builder, tree : AdamasV2::SyntaxTree, refs : Array(AdamasV2::NodeRef), profile : String) : Nil
   json.array do
     refs.each do |child|
       node = tree.resolve(child)
-      emit_node(json, tree, child, profile, allow_generic_method_types: node.kind.method_def?)
+      owner_context = nil
+      owner_context = "field" if ParserSliceProjectionOptions.nominal_type_schema == "generic-types-v2" &&
+                                 node.kind.type_declaration? && node.children.size == 2 &&
+                                 tree.resolve(node.children.first).kind.instance_variable?
+      owner_context = "getter-call" if direct_generic_owner_type_declaration?(tree, node) && node.kind.call?
+      emit_node(
+        json, tree, child, profile,
+        allow_generic_method_types: node.kind.method_def?,
+        generic_owner_context: owner_context,
+      )
     end
   end
 end
@@ -178,6 +199,7 @@ private def emit_node(
   profile : String = "core",
   include_call_span : Bool = false,
   allow_generic_method_types : Bool = false,
+  generic_owner_context : String? = nil,
 ) : Nil
   function_profile = profile == "functions"
   source_unit_profile = profile == "source-unit"
@@ -280,6 +302,18 @@ private def emit_node(
       end
     when .call?
       children = node.children
+      getter_owner = generic_owner_context == "getter-call"
+      if getter_owner
+        unless ParserSliceProjectionOptions.nominal_type_schema == "generic-types-v2" && node.name == "getter" &&
+               node.call_form.try(&.to_s) == "ImplicitArguments" && children.size == 1
+          raise "candidate generic getter must be a direct receiver-free typed getter call"
+        end
+        declaration = tree.resolve(children.first)
+        unless declaration.kind.type_declaration? && declaration.children.size == 2 &&
+               tree.resolve(declaration.children.first).kind.var?
+          raise "candidate generic getter must own one typed local declaration"
+        end
+      end
       json.field "kind", "Call"
       json.field "name", node.name.not_nil!
       if include_call_span
@@ -313,7 +347,11 @@ private def emit_node(
                 emit_node(json, tree, child, profile) unless index == 0
               end
             else
-              children.each { |child| emit_node(json, tree, child, profile) }
+              children.each_with_index do |child, index|
+                child_owner = nil
+                child_owner = "getter-declaration" if getter_owner && index == 0
+                emit_node(json, tree, child, profile, generic_owner_context: child_owner)
+              end
             end
           else
             emit_node(json, tree, children[1], profile) if children.size == 2
@@ -489,7 +527,12 @@ private def emit_node(
       target = tree.resolve(children[0])
       raise "candidate TypeDeclaration has an unsupported target" unless target.kind.var? || target.kind.instance_variable?
       declared_type = tree.resolve(children[1])
-      raise "candidate TypeDeclaration type must be Path or NilableType" unless declared_type.kind.path? || declared_type.kind.nilable_type?
+      owner_type = ParserSliceProjectionOptions.nominal_type_schema == "generic-types-v2" &&
+                   ((generic_owner_context == "field" && target.kind.instance_variable?) ||
+                    (generic_owner_context == "getter-declaration" && target.kind.var?))
+      unless declared_type.kind.path? || declared_type.kind.nilable_type? || (owner_type && declared_type.kind.generic_type?)
+        raise "candidate TypeDeclaration generic type requires a direct stored-field or getter owner"
+      end
       json.field "kind", "TypeDeclaration"
       json.field "var" do
         json.object do
@@ -497,7 +540,7 @@ private def emit_node(
           json.field "name", target.name.not_nil!
         end
       end
-      json.field "declared_type" { emit_nominal_type_name(json, tree, children.last) }
+      json.field "declared_type" { emit_nominal_type_name(json, tree, children.last, allow_generic: owner_type) }
     when .path?
       raise "candidate Path is outside the nominal-declarations profile" unless nominal_profile
       json.field "kind", "Path"
@@ -682,7 +725,7 @@ fixtures = JSON.parse(File.read(fixture_path))
 fixture_profile = fixtures["profile"]?.try(&.as_s)
 profile = ARGV[1]? || fixture_profile || "core"
 nominal_type_schema = ARGV[2]? || "legacy-v1"
-unless nominal_type_schema.in?("legacy-v1", "generic-types-v1")
+unless nominal_type_schema.in?("legacy-v1", "generic-types-v1", "generic-types-v2")
   raise ArgumentError.new("unknown nominal type schema: #{nominal_type_schema}")
 end
 if profile != "nominal-declarations" && nominal_type_schema != "legacy-v1"
