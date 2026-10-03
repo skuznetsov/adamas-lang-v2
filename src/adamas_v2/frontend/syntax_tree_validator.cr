@@ -39,7 +39,8 @@ module AdamasV2
 
         members = nominal_body_members(node, children)
         assignments = nominal_body_assignment_facts(node, children)
-        @shape_validator.validate!(SyntaxNodeShapeInput.new(@revision, node, children, members, assignments))
+        parameters = method_parameter_facts(node, children)
+        @shape_validator.validate!(SyntaxNodeShapeInput.new(@revision, node, children, members, assignments, parameters))
       end
 
       parent_count = Array(Int32).new(@nodes.size, 0)
@@ -97,11 +98,26 @@ module AdamasV2
           raise ArgumentError.new("ParameterDefault must be child slot 1 of a typed method parameter")
         end
         parameter = @nodes[parent_index_for_default]
-        unless parameter.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter) &&
-               parameter.children.size == 2 && parameter.children[1]? == node.ref
-          raise ArgumentError.new("ParameterDefault must be child slot 1 of a typed method parameter")
+        children = parameter.children
+        untyped_method_default = parameter.kind.method_parameter? && children.size == 1 && children.first == node.ref
+        typed_method_default = parameter.kind.method_parameter? && typed_parameter_default_slot?(children, node.ref, allow_self_type: true)
+        typed_instance_variable_default = parameter.kind.instance_variable_parameter? && typed_parameter_default_slot?(children, node.ref, allow_self_type: false)
+        unless untyped_method_default || typed_method_default || typed_instance_variable_default
+          raise ArgumentError.new("ParameterDefault must occupy the optional source-owned default slot of a valid method parameter")
         end
       end
+    end
+
+    private def typed_parameter_default_slot?(children : Array(NodeRef), default_ref : NodeRef, allow_self_type : Bool) : Bool
+      return false unless children.size == 2 && children[1] == default_ref
+
+      restriction = @nodes[children.first.index.to_i32]
+      allowed = if allow_self_type
+                  restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType)
+                else
+                  restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType)
+                end
+      allowed
     end
 
     private def nominal_body_members(node : SyntaxNode, children : Array(SyntaxNode)) : Array(SyntaxNode)
@@ -121,6 +137,20 @@ module AdamasV2
         target_ref = member.children.first?
         target = target_ref ? @nodes[target_ref.index.to_i32] : nil
         NominalBodyAssignmentFact.new(member, target)
+      end
+    end
+
+    private def method_parameter_facts(node : SyntaxNode, children : Array(SyntaxNode)) : Array(MethodParameterFact)
+      return [] of MethodParameterFact unless node.kind.method_signature?
+
+      children.compact_map do |parameter|
+        next unless parameter.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter)
+
+        parameter_children = parameter.children.map { |ref| @nodes[ref.index.to_i32] }
+        first = parameter_children.first?
+        default = parameter_children.find(&.kind.parameter_default?)
+        restriction = first unless first.try(&.kind.parameter_default?)
+        MethodParameterFact.new(parameter, restriction, default)
       end
     end
 

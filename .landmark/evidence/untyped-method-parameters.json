@@ -1,0 +1,188 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "untyped-method-parameters",
+  "title": "Untyped ordinary nominal method parameters",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded parser admits ordinary untyped parameters in parenthesized receiver-free nominal methods, including required, defaulted, and mixed lists, with exact compact and full SourceSpan projection and preserved existing typed syntax.",
+    "scope": "Dirty implementation snapshot based on HEAD 861149d27e646a99b7a6b6d3eee167ccd7ee7fd6; verified parser, validator, projection, fail-closed consumer, preservation, full-suite, and whole-source status gates.",
+    "not_claimed": [
+      "Type inference, default evaluation, lowering, or runtime behavior for newly admitted parameters.",
+      "Top-level or receiver-qualified untyped parameters, untyped instance-variable shorthand, no-parentheses signatures, splat/block/external/keyword forms, or multiline headers/defaults.",
+      "Whole-file AST parity, full Crystal or standard-library compatibility, S0-S3, or bootstrap completion."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty source/spec/tool snapshot",
+    "base_head": "861149d27e646a99b7a6b6d3eee167ccd7ee7fd6",
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "s0_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "decisive_file_sha256": {
+      "src/adamas_v2/frontend/method_parser.cr": "00e0fd703cf28467d19b13e58c6af49830e56207bd777ab28a2641f4f6fcfd84",
+      "src/adamas_v2/frontend/syntax_node_shape_input.cr": "7b30436eb8a5e48f487fa8926da9eb7bfe9b756d82dfe3488fba2c38378a3f21",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr": "6e3e6ceb40e405038b74c26dcd73687735eaa53388e75dd33b10b0c244d72973",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr": "85f36b3680bc2ed4eecd82f96dadf492125b2bec0eb6eab4a77576ce25760f7b",
+      "tools/candidate/compare_parser_slice.py": "a51ba5ce8197a84c9ed6c37bb8a9e952551a54812c390e2c6925844a9869ef39",
+      "tools/candidate/parser_slice_projection.cr": "c7754496def7891980df38498189dc1921b251448499550702f5e96caf653ae0",
+      "tools/candidate/source_span_pin_normalizer.py": "4d8b1b726414f278a0c853f7f38f24d41a00389365af4575d147bd656385f39b"
+    },
+    "historical_design_capture": {
+      "pin_record": ".cache/oracle/verification/untyped-method-parameter-design/preparation/runs/untyped-params-pin-20261002-01/record.json",
+      "pin_record_sha256": "1afa971a63eb8f0ce15182a92726aa67a49e4b5acd2920985bc689e59a140df4",
+      "candidate_record": ".cache/oracle/verification/untyped-method-parameter-design/preparation/runs/untyped-params-candidate-20261002-01/record.json",
+      "candidate_record_sha256": "f517b37bff0dc6f2e3ffc3d10783e35b6322cc16667f0a8645d6eba18bcb7e6f",
+      "signal": "18 cases: pin 14 Accepted / 4 Rejected; design-time candidate 4 Complete / 13 Unsupported / 1 Rejected. These are historical boundary records, not final verification."
+    },
+    "historical_minimal_red": {
+      "record": ".cache/oracle/verification/class-variable-call-block-implementation/runs/ump-red-minimal-20261002-01/record.json",
+      "record_sha256": "d244995a868a5969050ae5144ac0dbcafa2909175100376a1a1d55760dd30789",
+      "spec_sha256": "8ab1f92f82ded66ce2c5bc117a2552086f68eb65cf3966869956f51a83d9d909",
+      "signal": "One intended Complete assertion failed at the old Unsupported diagnostic. This one-example spec is distinct from the final expanded 28-example spec."
+    },
+    "historical_newline_correction_red": {
+      "record": ".cache/oracle/verification/class-variable-call-block-implementation/runs/typed-first-newline-untyped-red-20261003-01/record.json",
+      "record_sha256": "e9f2abfa1f768fd07de3414b6b44f5bb1067813d55f22fefe65b73211d34382e",
+      "signal": "The pre-correction source/spec snapshot ran 27 examples with one intended failure for the pin-accepted after-comma newline boundary. The final focused 28-example and targeted 181-example records follow the correction."
+    }
+  },
+  "boundaries": {
+    "admitted": [
+      "Ordinary identifier parameters in parenthesized, receiver-free nominal MethodDef signatures.",
+      "Required, defaulted, and mixed typed/untyped parameter lists within the existing same-line default-expression subset.",
+      "Header binding order: a parameter is unbound during its own default, earlier parameters are bound for later defaults, and enclosing locals do not leak into the header."
+    ],
+    "excluded": [
+      "Top-level FunctionDef parameters, receiver-qualified methods, untyped @ivar shorthand, no-parentheses signatures, splats, block/external/keyword forms, and multiline headers/defaults.",
+      "Semantic type inference, default evaluation, native lowering, and execution."
+    ],
+    "status_controls": "The measured typed-first/untyped-later after-comma newline is pin-accepted and candidate tree-free Unsupported. The typed-only newline control is source-supported and focused-guarded, not a fresh pin-measured row. Exact Rejected controls cover duplicate parameter names, a missing default RHS, and required-after-default; no general malformed-input rejection parity is claimed.",
+    "changed_paths": [
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_input.cr",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "spec/frontend/untyped_method_parameter_spec.cr",
+      "spec/native/source_span_guard_spec.cr",
+      "spec/frontend/check_untyped_method_parameter_projection.py",
+      "spec/frontend/fixtures/parser_source_span_untyped_method_parameters/ (11 immutable fixtures)",
+      "tools/candidate/compare_parser_slice.py",
+      "tools/candidate/parser_slice_projection.cr",
+      "tools/candidate/source_span_pin_normalizer.py"
+    ],
+    "preserved_controls": [
+      "Existing typed-default and parser-slice preservation cases.",
+      "spec/frontend/fixtures/parser_nominal_declarations.json remained unchanged; it is the public 43-row comparison corpus.",
+      "tools/candidate/source_span_candidate_wire.cr and existing native entry points."
+    ]
+  },
+  "verification": {
+    "focused": {
+      "record": ".cache/oracle/verification/class-variable-call-block-implementation/runs/typed-first-newline-untyped-focused-20261003-01/record.json",
+      "record_sha256": "29d1ddd62a4b907ce0e95f35cb477391f024fa44ec80169ce9bce71d4e2b328e",
+      "signal": "28 examples, 0 failures, 0 errors, 0 pending, after the measured newline-classification correction."
+    },
+    "targeted": {
+      "record": ".cache/oracle/verification/class-variable-call-block-implementation/runs/typed-first-newline-targeted-20261003-01/record.json",
+      "record_sha256": "53c536bdb6c99bc2573b9b21b3569914e3011106de447d834fa01e8662ad0d25",
+      "signal": "181 examples, 0 failures, 0 errors, 0 pending."
+    },
+    "full_suite": {
+      "record": ".cache/oracle/verification/class-variable-call-block-implementation/runs/untyped-final-full-spec-20261003-01/record.json",
+      "record_sha256": "f653b469d1376b55d6006b24da83e481d280ed0d4a93bc50f36958d1703f280b",
+      "signal": "386 examples, 0 failures, 0 errors, 0 pending. The captured stderr contains the pin's nonfatal linker warning."
+    },
+    "closure_harness": {
+      "record": ".cache/oracle/verification/class-variable-call-block-implementation/runs/untyped-final-closure-harness-20261003-02/record.json",
+      "record_sha256": "36fa6622b53338a0007686bad53f38b2d80a5c77f8720b49ba12cd91555f3e84",
+      "signal": "32 harness tests passed, including the finite 50-member acceptance / 51-member rejection guard."
+    },
+    "format": [
+      {
+        "record": ".cache/oracle/verification/class-variable-call-block-implementation/runs/typed-first-newline-format-20261003-01/record.json",
+        "record_sha256": "33db3c767530924894b7514d40d150c7a8ae86b5f30b0a784ac6f0110f9203ba",
+        "signal": "Pinned formatter check passed for the corrected six-file Crystal source set."
+      },
+      {
+        "record": ".cache/oracle/verification/untyped-method-parameter-implementation/runs/untyped-format-projection-20261003-01/record.json",
+        "record_sha256": "dad808a940d9d8c61e80b6a595adea2e32195e6009c7f5b95431b69325d3fd6d",
+        "signal": "Pinned formatter check passed for tools/candidate/parser_slice_projection.cr."
+      }
+    ],
+    "compact_ast": {
+      "record": ".cache/oracle/verification/untyped-method-parameter-implementation/runs/untyped-seven-20261003-01/record.json",
+      "record_sha256": "3cb07c22054d556016936dc84890c078a51bd963b0c4f4287e9deedee662a4e5",
+      "signal": "Seven exact compact AST comparisons passed."
+    },
+    "full_ast": {
+      "record": ".cache/oracle/verification/untyped-method-parameter-implementation/runs/untyped-fullast-checker-20261003-01/record.json",
+      "record_sha256": "40f87e6dd880adcd3255ef151cdb4b18e4c83d9764d417715ac2bcde035b8978",
+      "signal": "11 fixtures matched exact ASTs (81 pin nodes, 135 candidate references); one Unicode layout control passed and ten intended malformed-wire mutations were rejected."
+    },
+    "public_nominal_cli": {
+      "record": ".cache/oracle/verification/untyped-method-parameter-implementation/runs/untyped-nominal-public43-20261003-02/record.json",
+      "record_sha256": "bcbbbf74392296e7236b8445eaf4ca6d07267606af05575a674935d4305ea7aa",
+      "signal": "43 rows passed, including 25 exact AST comparisons."
+    },
+    "status_crosswalk": {
+      "record": ".cache/oracle/verification/untyped-method-parameter-implementation/runs/untyped-exclusions-status-20261003-03/record.json",
+      "record_sha256": "8a8ccd4fc9414cc6a4d23f8953b76958c2f297c8ef985c4d9c6965572269c458",
+      "signal": "Six pin-accepted excluded cases remained tree-free Unsupported; missing RHS was Rejected; binding scope restored between methods with exact AST."
+    },
+    "preservation": {
+      "source_span": {
+        "record": ".cache/oracle/verification/untyped-method-parameter-implementation/preservation/runs/untyped-pres-source-span-20261003-01/record.json",
+        "record_sha256": "b3891d391b89325f1a92f2ac8b8d6e277ae9dd79fcddab103e46cd9dd521b6a0",
+        "signal": "103/103 exact old SourceSpan rows passed (56 legacy/legacy, 45 shared/shared, 2 shared/legacy)."
+      },
+      "typed_defaults_cli": {
+        "record": ".cache/oracle/verification/untyped-method-parameter-implementation/preservation/runs/untyped-pres-typed-cli-20261003-01/record.json",
+        "record_sha256": "557d685a8a90665067c3e98d89cc69fc0778c5e1a8c5e2a683dd40d0ff073310",
+        "signal": "21/21 typed-default CLI pairs passed."
+      },
+      "typed_old_wire_checker": {
+        "record": ".cache/oracle/verification/untyped-method-parameter-implementation/preservation/runs/untyped-pres-typed-oldwire-20261003-01/record.json",
+        "record_sha256": "25e2539fabee910a5bcd2846764376cff83ee3c7af4a277239059730e4776462",
+        "signal": "14 controls and 205 mutations passed as checker evidence only; not a fresh parser execution."
+      }
+    },
+    "whole_source_status": {
+      "manifest_record": ".cache/oracle/verification/class-variable-call-block-implementation/closure/untyped-method-parameters/captures/untyped-manifest-fresh-20261003-01.record.json",
+      "manifest_sha256": "de2f7102b3d7b540fab104168e6fe14445b63f11374a4c5487182e8764098cb9",
+      "run_record": ".cache/oracle/verification/class-variable-call-block-implementation/closure/untyped-method-parameters/captures/untyped-run-fresh-20261003-01.record.json",
+      "run_sha256": "0f93a103654f81152fb2a77808a4d0cc46d8ca1f5e01382e6254c4734749b3ef",
+      "result": ".cache/oracle/verification/class-variable-call-block-implementation/closure/untyped-method-parameters/run-fresh/source-closure-result.json",
+      "result_sha256": "c4a464f33727b67d7193f3efe280e1a133ab70238f4ba6bdf01a19920a4a8c4c",
+      "signal": "50 members, 499448 source bytes, 54 local edges, 7 external edges, 5 names; pin 50 Accepted, candidate 1 Complete / 49 Unsupported. All 50 full-projection and parity statuses remain open.",
+      "diagnostics": [
+        "src/adamas_v2/frontend/source_revision.cr [1992,1993)",
+        "src/adamas_v2/native/scalar_ir.cr [2360,26456)",
+        "src/adamas_v2/semantic/nominal_index_types.cr [2061,2062)"
+      ],
+      "diagnostic_context": "These are later first terminal diagnostics in unchanged complete files. This records status advancement only; it is not an accepted prefix or complete-file claim."
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The admitted ordinary-identifier parameter grammar, parameter binding order and ownership validators, 11 full-AST fixtures, seven compact comparisons, public nominal CLI preservation, preservation controls, native fail-closed behavior, full suite, and whole-source status advancement.",
+    "correlation": "The implementation and local adversary review share the same work lineage; root separately authenticated the records and current physical inputs.",
+    "limitation": "The guards preserve parser boundaries but do not prove arbitrary malformed-input classification or full-source projection/parity."
+  },
+  "reproduction": {
+    "focused_final_record": ".cache/oracle/verification/class-variable-call-block-implementation/runs/typed-first-newline-untyped-focused-20261003-01/record.json",
+    "projection_checker": "python3 spec/frontend/check_untyped_method_parameter_projection.py --source-span-def-schema shared-types-v1 --source-span-ast-schema shared-types-v1 --pair <wire-01> <fixture-01> ... --pair <wire-11> <fixture-11>",
+    "scope_note": "This checker command is an argument-shape template, not a standalone invocation. Reproduce through the approved feature-local bounded runner at .cache/oracle/verification/untyped-method-parameter-implementation/run_bounded.py with a fresh no-clobber label and the exact argv/input set in the retained records. Those captures bind the dirty source snapshot based on HEAD 861149d27e646a99b7a6b6d3eee167ccd7ee7fd6; after commit, refresh the manifest and HEAD/source bindings rather than reusing the old argv as current evidence. The closure capture used its canonical bounded route, not the feature-local checker wrapper. Retained raw records, helpers, and wires under .cache/oracle are ignored local evidence and are not present in a fresh clone; if they are absent, regenerate through a freshly reviewed bounded binding route rather than treating packet fields as substantive proof."
+  },
+  "residual_risk_and_refresh": {
+    "open": [
+      "Full-source AST projection and parity for all 50 source files.",
+      "Full Crystal and standard-library compatibility, full source parsing, and S0-S3/bootstrap completion.",
+      "The measured next parser boundary is generic-type syntax; it is a design/probe frontier only, with no new admission from this slice."
+    ],
+    "refresh_when": "Refresh the dependent claim if any bound production, spec, fixture, adapter, tool, compiler, runner, source inventory, or claim scope changes. A later clean-HEAD manifest may confirm byte lineage but does not replace these dirty-snapshot executions."
+  }
+}

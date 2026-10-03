@@ -147,6 +147,7 @@ module AdamasV2
       @session.with_nesting(opening.span, "method signature") do
         parameters = [] of NodeRef
         has_default = false
+        has_untyped_parameter = false
         @session.skip_horizontal_and_comments
         if item = @session.current_item
           @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
@@ -162,7 +163,7 @@ module AdamasV2
           token = @session.current_token
           unless token
             item = @session.current_item
-            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a typed method parameter")
+            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method parameter")
           end
           if token.kind.star?
             @session.unsupported(token.span, "splat method parameters are outside the SourceSpan slice")
@@ -185,32 +186,53 @@ module AdamasV2
           names << parameter_name
           @session.consume_item
           @session.skip_horizontal_and_comments
-          @session.with_scan_decision(LexScanDecision::TypeColon) do
-            colon = @session.current_token
-            unless colon && colon.kind.colon?
+          colon = @session.with_scan_decision(LexScanDecision::TypeColon) do
+            candidate = @session.current_token
+            if candidate && candidate.kind.colon?
+              @session.consume_item
+              candidate
+            else
+              nil
+            end
+          end
+
+          restriction : NodeRef? = nil
+          if colon
+            @session.skip_horizontal_and_comments
+            if item = @session.current_item
+              @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
+            end
+            type_token = @session.current_token
+            type = if type_token && type_token.kind.keyword? && type_token.value == "self"
+                     @session.unsupported(type_token.span, "Self parameter requires a direct receiver-free nominal MethodDef") unless allow_self_parameter && !is_instance_variable
+                     @session.consume_item
+                     @session.append(SyntaxNodeKind::SelfType, type_token.span, value: "self")
+                   else
+                     @expressions.parse_type("method parameter")
+                   end
+            if following = @session.current_token
+              if following.kind.left_paren?
+                @session.unsupported(following.span, "generic method parameter types are outside the SourceSpan slice")
+              end
+            end
+            restriction = type
+          else
+            if is_instance_variable
               item = @session.current_item
-              @session.unsupported(item ? item.span : @session.eof_span, "untyped method parameters are outside the SourceSpan slice")
+              @session.unsupported(item ? item.span : token.span, "untyped instance-variable method parameters are outside the SourceSpan slice")
             end
-            @session.consume_item
-          end
-          @session.skip_horizontal_and_comments
-          if item = @session.current_item
-            @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
-          end
-          type_token = @session.current_token
-          type = if type_token && type_token.kind.keyword? && type_token.value == "self"
-                   @session.unsupported(type_token.span, "Self parameter requires a direct receiver-free nominal MethodDef") unless allow_self_parameter && !is_instance_variable
-                   @session.consume_item
-                   @session.append(SyntaxNodeKind::SelfType, type_token.span, value: "self")
-                 else
-                   @expressions.parse_type("method parameter")
-                 end
-          if following = @session.current_token
-            if following.kind.left_paren?
-              @session.unsupported(following.span, "generic method parameter types are outside the SourceSpan slice")
+            if item = @session.current_item
+              @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
             end
+            following = @session.current_token
+            unless following && following.kind.in?(LexTokenKind::Assign, LexTokenKind::Comma, LexTokenKind::RightParen)
+              item = @session.current_item
+              @session.unsupported(item ? item.span : @session.eof_span, "untyped method parameter header form is outside the SourceSpan slice")
+            end
+            has_untyped_parameter = true
           end
-          type_span = @session.span_for(type)
+
+          previous_default = has_default
           default_ref : NodeRef? = nil
           if equals = @session.current_token
             if equals.kind.assign?
@@ -238,19 +260,32 @@ module AdamasV2
                 @session.unsupported(item.span, "multiline method signatures with defaults are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
               end
             end
-          elsif has_default
+          elsif previous_default
             @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method parameter following a default must also have a default")
           end
-          if has_default && default_ref.nil?
+          if previous_default && default_ref.nil?
             @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method parameter following a default must also have a default")
           end
 
-          parameter_end = default_ref ? @session.span_for(default_ref.not_nil!).end_byte : type_span.end_byte
+          parameter_end = if default_ref
+                            @session.span_for(default_ref.not_nil!).end_byte
+                          elsif restriction
+                            @session.span_for(restriction.not_nil!).end_byte
+                          else
+                            token.span.end_byte
+                          end
           parameter_span = @session.source_span(token.span.start_byte, parameter_end)
           kind = is_instance_variable ? SyntaxNodeKind::InstanceVariableParameter : SyntaxNodeKind::MethodParameter
-          parameter_children = default_ref ? [type, default_ref.not_nil!] : [type]
+          parameter_children = [] of NodeRef
+          parameter_children << restriction.not_nil! if restriction
+          parameter_children << default_ref.not_nil! if default_ref
           parameters << @session.append(kind, parameter_span, name: parameter_name, children: parameter_children, name_span: token.span)
           @session.skip_horizontal_and_comments
+          if item = @session.current_item
+            if item.is_a?(ParseTrivia) && item.kind.newline? && (has_default || has_untyped_parameter)
+              @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice")
+            end
+          end
 
           following = @session.current_token
           unless following
@@ -260,9 +295,9 @@ module AdamasV2
           if following.kind.comma?
             @session.consume_item
             @session.skip_horizontal_and_comments
-            if has_default
-              if item = @session.current_item
-                @session.unsupported(item.span, "multiline method signatures with defaults are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
+            if item = @session.current_item
+              if item.is_a?(ParseTrivia) && item.kind.newline?
+                @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice")
               end
             end
             @session.bind(parameter_name)

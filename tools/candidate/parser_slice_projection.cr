@@ -364,22 +364,46 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
         json.array do
           signature_children[0...parameter_count].each do |parameter_ref|
             parameter = tree.resolve(parameter_ref)
-            unless parameter.children.size.in?(1..2)
-              raise "candidate MethodDef parameter requires one restriction and at most one default wrapper"
+            if parameter.kind.instance_variable_parameter?
+              unless parameter.children.size.in?(1..2) &&
+                     !tree.resolve(parameter.children.first).kind.parameter_default?
+                raise "candidate InstanceVariableParameter requires a restriction and optional default"
+              end
+            elsif !parameter.kind.method_parameter?
+              raise "candidate MethodDef parameter has an unsupported kind"
+            end
+            unless parameter.children.size.in?(0..2)
+              raise "candidate MethodDef parameter has an unsupported child layout"
+            end
+            restriction_ref : AdamasV2::NodeRef? = nil
+            default_wrapper : AdamasV2::SyntaxNode? = nil
+            case parameter.children.size
+            when 1
+              only_child = tree.resolve(parameter.children.first)
+              if only_child.kind.parameter_default?
+                default_wrapper = only_child
+              else
+                restriction_ref = only_child.ref
+              end
+            when 2
+              restriction_ref = parameter.children[0]
+              wrapper = tree.resolve(parameter.children[1])
+              unless wrapper.kind.parameter_default? && wrapper.children.size == 1
+                raise "candidate MethodDef parameter has an invalid default wrapper"
+              end
+              default_wrapper = wrapper
             end
             json.object do
               json.field "name", parameter.name.not_nil!
-              if parameter.children.size == 2
-                wrapper = tree.resolve(parameter.children[1])
-                unless wrapper.kind.parameter_default? && wrapper.children.size == 1
-                  raise "candidate MethodDef parameter has an invalid default wrapper"
-                end
+              if wrapper = default_wrapper
                 json.field "default_value" do
                   emit_node(json, tree, wrapper.children.first, profile)
                 end
               end
-              json.field "restriction" do
-                emit_nominal_type_name(json, tree, parameter.children.first)
+              if restriction = restriction_ref
+                json.field "restriction" do
+                  emit_nominal_type_name(json, tree, restriction)
+                end
               end
             end
           end

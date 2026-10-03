@@ -682,6 +682,11 @@ class SourceSpanProjector:
             raise ProjectionError("typed method parameter has no name")
         name_span = self._span(raw, "name_span")
         parameter_children = self._children(raw)
+        if kind == "MethodParameter" and (
+            not parameter_children or
+            (len(parameter_children) == 1 and self._child_kind(parameter_children[0]) == "ParameterDefault")
+        ):
+            return self._untyped_method_arg(raw, name, name_span, parameter_children)
         if len(parameter_children) not in {1, 2}:
             raise ProjectionError("typed method parameter must own one restriction and at most one default wrapper")
         restriction = parameter_children[0]
@@ -748,6 +753,69 @@ class SourceSpanProjector:
                 "has_annotations": False,
                 "has_default_value": default_wrapper is not None,
                 "has_restriction": True,
+            },
+            point=True,
+            children=arg_children,
+        )
+
+    def _untyped_method_arg(
+        self,
+        raw: dict[str, Any],
+        name: str,
+        name_span: tuple[int, int],
+        parameter_children: list[dict[str, Any]],
+    ) -> Projected:
+        """Project the measured ordinary MethodParameter form without a restriction."""
+        start, parameter_end = self._span(raw)
+        name_start, name_end = name_span
+        if not self._valid_identifier_spelling(name):
+            raise ProjectionError("untyped method parameter name must use valid identifier spelling")
+        if name_start != start or name_end <= name_start or self.source[name_start:name_end] != name.encode("utf-8"):
+            raise ProjectionError("untyped method parameter name_span must own its exact authored identifier")
+
+        default_wrapper = parameter_children[0] if parameter_children else None
+        default_rhs: dict[str, Any] | None = None
+        expected_end = name_end
+        if default_wrapper is not None:
+            self._claim_ref(default_wrapper)
+            wrapper_children = self._children(default_wrapper)
+            common_wrapper_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
+            if (set(default_wrapper) != common_wrapper_fields or self._child_kind(default_wrapper) != "ParameterDefault" or
+                    default_wrapper.get("path_is_absolute") is not False or default_wrapper.get("is_struct") is not False or
+                    default_wrapper.get("is_abstract") is not False or len(wrapper_children) != 1):
+                raise ProjectionError("ParameterDefault must be a payload-free one-expression wrapper")
+            default_rhs = wrapper_children[0]
+            default_start, default_end = self._span(default_wrapper)
+            rhs_start, rhs_end = self._span(default_rhs)
+            if (default_start < name_end or default_end != rhs_end or rhs_start <= default_start or
+                    default_start >= default_end or self.source[default_start:default_start + 1] != b"=" or
+                    any(byte not in (0x20, 0x09) for byte in self.source[default_start + 1:rhs_start]) or
+                    b"\n" in self.source[default_start:default_end] or b"\r" in self.source[default_start:default_end]):
+                raise ProjectionError("ParameterDefault must own one same-line RHS after its exact equals and horizontal gap")
+            if self._skip_method_header_trivia(name_end, default_start) != default_start:
+                raise ProjectionError("ParameterDefault equals must follow only existing method-header trivia")
+            expected_end = default_end
+
+        if parameter_end != expected_end:
+            raise ProjectionError("untyped method parameter span must cover exactly its name and optional default")
+        delimiter = self._skip_method_header_trivia(parameter_end, len(self.source))
+        if delimiter is None or delimiter >= len(self.source) or self.source[delimiter] not in (0x2C, 0x29):
+            raise ProjectionError("untyped method parameter must be followed only by a comma or closing parenthesis")
+
+        arg_children: list[tuple[str, Callable[[], Projected]]] = []
+        if default_wrapper is not None:
+            if default_rhs is None:
+                raise ProjectionError("ParameterDefault omitted its expression")
+            arg_children.append(("default_value", lambda: self.emit(default_rhs, context="expression")))
+        return self._make(
+            "Crystal::Arg",
+            (start, start),
+            {
+                "name": name,
+                "external_name": name,
+                "has_annotations": False,
+                "has_default_value": default_wrapper is not None,
+                "has_restriction": False,
             },
             point=True,
             children=arg_children,
@@ -897,19 +965,36 @@ class SourceSpanProjector:
         if has_receiver and return_type is not None and self._span(return_type)[1] != signature_end:
             raise ProjectionError("receiver MethodDef result must end at its signature boundary")
 
-        has_parameter_default = any(
-            len(self._children(parameter)) == 2 and self._child_kind(self._children(parameter)[1]) == "ParameterDefault"
-            for parameter in params
-        )
+        def parameter_default_wrapper(parameter: dict[str, Any]) -> dict[str, Any] | None:
+            parameter_children = self._children(parameter)
+            if len(parameter_children) == 1 and self._child_kind(parameter_children[0]) == "ParameterDefault":
+                return parameter_children[0]
+            if len(parameter_children) == 2 and self._child_kind(parameter_children[1]) == "ParameterDefault":
+                return parameter_children[1]
+            return None
+
+        has_parameter_default = any(parameter_default_wrapper(parameter) is not None for parameter in params)
         if has_parameter_default:
             signature_start, signature_end = self._span(signature)
             if b"\n" in self.source[signature_start:signature_end] or b"\r" in self.source[signature_start:signature_end]:
                 raise ProjectionError("a default-containing method signature cannot contain CR or LF")
 
+        has_untyped_method_parameter = any(
+            self._child_kind(parameter) == "MethodParameter" and (
+                not self._children(parameter) or
+                (len(self._children(parameter)) == 1 and
+                 self._child_kind(self._children(parameter)[0]) == "ParameterDefault")
+            )
+            for parameter in params
+        )
+        if has_untyped_method_parameter:
+            signature_start, signature_end = self._span(signature)
+            if b"\n" in self.source[signature_start:signature_end] or b"\r" in self.source[signature_start:signature_end]:
+                raise ProjectionError("an untyped method signature cannot contain CR or LF")
+
         saw_default = False
         for parameter in params:
-            parameter_children = self._children(parameter)
-            has_default = len(parameter_children) == 2 and self._child_kind(parameter_children[1]) == "ParameterDefault"
+            has_default = parameter_default_wrapper(parameter) is not None
             if saw_default and not has_default:
                 raise ProjectionError("a required method parameter cannot follow a parameter default")
             saw_default = saw_default or has_default
@@ -944,9 +1029,9 @@ class SourceSpanProjector:
             ]
         def default_sets_flag(name: str) -> bool:
             for parameter in params:
-                parameter_children = self._children(parameter)
-                if len(parameter_children) == 2:
-                    wrapper_children = self._children(parameter_children[1])
+                wrapper = parameter_default_wrapper(parameter)
+                if wrapper is not None:
+                    wrapper_children = self._children(wrapper)
                     if len(wrapper_children) == 1 and self._sets_parser_special_flag(wrapper_children[0], name):
                         return True
             return False
@@ -1052,6 +1137,24 @@ class SourceSpanProjector:
         )
 
     @staticmethod
+    def _valid_identifier_spelling(name: str, *, allow_suffix: bool = True) -> bool:
+        chars = list(name)
+        if not chars:
+            return False
+        if allow_suffix and chars[-1] in {"?", "!"}:
+            chars = chars[:-1]
+        if not chars:
+            return False
+        first = chars[0]
+        if not (("a" <= first <= "z") or first == "_" or ord(first) > 0x9F):
+            return False
+        return all(
+            ("A" <= char <= "Z") or ("a" <= char <= "z") or char == "_" or
+            ("0" <= char <= "9") or ord(char) > 0x9F
+            for char in chars[1:]
+        )
+
+    @staticmethod
     def _valid_method_name(name: str) -> bool:
         if name in {"==", "!=", "<", "<=", ">", ">="}:
             return True
@@ -1064,7 +1167,8 @@ class SourceSpanProjector:
         if not (chars[0].islower() or chars[0] == "_" or first > 0x9F):
             return False
         return all(
-            ("A" <= char <= "Z") or ("a" <= char <= "z") or char == "_" or ("0" <= char <= "9") or ord(char) > 0x9F
+            ("A" <= char <= "Z") or ("a" <= char <= "z") or char == "_" or
+            ("0" <= char <= "9") or ord(char) > 0x9F
             for char in chars[1:]
         )
 
@@ -1634,12 +1738,67 @@ class SourceSpanProjector:
             for child in declarations
         ])
 
+    def _source_root_expressions(self, raw: dict[str, Any]) -> Projected:
+        """Project the measured outer-local bindings followed by nominal declarations."""
+        required = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
+        if (set(raw) != required or raw.get("path_is_absolute") is not False or
+                raw.get("is_struct") is not False or raw.get("is_abstract") is not False):
+            raise ProjectionError("top-level Expressions carries unsupported metadata")
+        children = self._children(raw)
+        if len(children) < 2:
+            raise ProjectionError("top-level Expressions requires outer-local bindings followed by nominal declarations")
+        contexts: list[str] = []
+        saw_nominal = False
+        for child in children:
+            kind = self._child_kind(child)
+            if kind == "Assign" and not saw_nominal:
+                assignment_children = self._children(child)
+                if len(assignment_children) != 2 or self._child_kind(assignment_children[0]) != "Var":
+                    raise ProjectionError("top-level binding must be a simple outer-local Assign")
+                contexts.append("expression")
+            elif kind in {"ClassDef", "ModuleDef"}:
+                saw_nominal = True
+                contexts.append("nominal")
+            else:
+                raise ProjectionError("top-level Expressions is outside the outer-local binding and nominal declaration corridor")
+        if not saw_nominal or "expression" not in contexts:
+            raise ProjectionError("top-level Expressions requires outer-local bindings followed by nominal declarations")
+
+        root_span = self._span(raw)
+        first_start = self._span(children[0])[0]
+        last_end = self._span(children[-1])[1]
+        if self._skip_syntax_trivia(0, first_start) != first_start:
+            raise ProjectionError("source before top-level Expressions must contain only admitted syntax trivia")
+        previous_end: int | None = None
+        for child in children:
+            child_start, child_end = self._span(child)
+            if child_start >= child_end or (previous_end is not None and child_start < previous_end):
+                raise ProjectionError("top-level Expressions children must have ordered, nonoverlapping source spans")
+            if previous_end is not None and self._skip_syntax_trivia(previous_end, child_start) != child_start:
+                raise ProjectionError("top-level Expressions children must be separated only by admitted syntax trivia")
+            previous_end = child_end
+        if self._skip_syntax_trivia(last_end, len(self.source)) != len(self.source):
+            raise ProjectionError("source after top-level Expressions must contain only admitted syntax trivia")
+        if root_span != (first_start, last_end):
+            raise ProjectionError("top-level Expressions span must cover its first binding through its final declaration")
+
+        self._claim_ref(raw)
+        projected = self._expressions([
+            lambda child=child, context=context: self.emit(child, context=context)
+            for child, context in zip(children, contexts, strict=True)
+        ])
+        if (projected.start_byte, projected.end_byte) != root_span:
+            raise ProjectionError("projected top-level Expressions span disagrees with its source-owned root span")
+        return projected
+
     def project(self, root: dict[str, Any]) -> dict[str, Any]:
         root_kind = self._child_kind(root)
         if root_kind == "FunctionDef":
             result = self.emit(root, context="function-root")
         elif root_kind in {"ModuleDef", "ClassDef"}:
             result = self.emit(root, context="nominal")
+        elif root_kind == "Expressions":
+            result = self._source_root_expressions(root)
         elif root_kind == "VisibilityModifier" and self.ast_field_schema == "call-block-full-ast-v1":
             result = self.emit(root, context="nominal")
         else:

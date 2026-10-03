@@ -64,5 +64,7 @@ __pycache__/
 !/docs/NILABLE_CAST_IMPLEMENTATION_PLAN.md
 !/docs/CLASS_VARIABLE_CALL_BLOCK_SDD.md
 !/docs/CLASS_VARIABLE_CALL_BLOCK_IMPLEMENTATION_PLAN.md
+!/docs/UNTYPED_METHOD_PARAMETER_SDD.md
+!/docs/UNTYPED_METHOD_PARAMETER_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/nil-predicate-syntax.json
 !/.landmark/evidence/nilable-cast-syntax.json

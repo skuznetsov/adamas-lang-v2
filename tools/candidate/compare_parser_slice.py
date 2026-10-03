@@ -500,7 +500,7 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       end
     when Crystal::Def
       unless (function_profile || nominal_profile) && node.receiver.nil? && node.block_arg.nil? && node.double_splat.nil? &&
-             !node.macro_def? && node.visibility == Crystal::Visibility::Public &&
+             node.splat_index.nil? && !node.macro_def? && node.visibility == Crystal::Visibility::Public &&
              (nominal_profile || !node.return_type.nil?)
         raise "oracle Def has syntax not represented by the function/nominal parser adapter"
       end
@@ -509,7 +509,8 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
       json.field "args" do
         json.array do
           node.args.each do |argument|
-            unless argument.parsed_annotations.nil? && !argument.restriction.nil?
+            unless argument.parsed_annotations.nil? && argument.external_name == argument.name &&
+                   (nominal_profile || !argument.restriction.nil?)
               raise "oracle Arg has syntax not represented by the parser adapter"
             end
             if argument.default_value && !nominal_profile
@@ -522,8 +523,10 @@ def emit_node(json : JSON::Builder, node : Crystal::ASTNode, profile : String = 
                   emit_node(json, default_value, profile, source)
                 end
               end
-              json.field "restriction" do
-                emit_type_name(json, argument.restriction.not_nil!, profile)
+              if restriction = argument.restriction
+                json.field "restriction" do
+                  emit_type_name(json, restriction, profile)
+                end
               end
             end
           end

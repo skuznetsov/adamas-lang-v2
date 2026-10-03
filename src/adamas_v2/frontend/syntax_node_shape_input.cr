@@ -7,6 +7,23 @@ module AdamasV2
     end
   end
 
+  private struct MethodParameterFact
+    getter node : SyntaxNode
+    getter restriction : SyntaxNode?
+    getter default : SyntaxNode?
+
+    def initialize(@node : SyntaxNode, @restriction : SyntaxNode?, @default : SyntaxNode?)
+    end
+
+    def has_default? : Bool
+      !@default.nil?
+    end
+
+    def untyped? : Bool
+      @node.kind.method_parameter? && @restriction.nil?
+    end
+  end
+
   private class SyntaxNodeShapeInput
     getter revision : SourceRevision
     getter node : SyntaxNode
@@ -14,6 +31,7 @@ module AdamasV2
     @children : Array(SyntaxNode)
     @nominal_body_members : Array(SyntaxNode)
     @nominal_body_assignments : Array(NominalBodyAssignmentFact)
+    @method_parameters : Array(MethodParameterFact)
 
     def initialize(
       @revision : SourceRevision,
@@ -21,10 +39,12 @@ module AdamasV2
       children : Array(SyntaxNode),
       nominal_body_members : Array(SyntaxNode),
       nominal_body_assignments : Array(NominalBodyAssignmentFact) = [] of NominalBodyAssignmentFact,
+      method_parameters : Array(MethodParameterFact) = [] of MethodParameterFact,
     )
       @children = children.dup
       @nominal_body_members = nominal_body_members.dup
       @nominal_body_assignments = nominal_body_assignments.dup
+      @method_parameters = method_parameters.dup
     end
 
     # These defensive copies can be mutated without changing the stored inputs.
@@ -38,6 +58,10 @@ module AdamasV2
 
     def nominal_body_assignments : Array(NominalBodyAssignmentFact)
       @nominal_body_assignments.dup
+    end
+
+    def method_parameters : Array(MethodParameterFact)
+      @method_parameters.dup
     end
   end
 

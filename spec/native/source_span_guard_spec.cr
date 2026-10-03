@@ -211,6 +211,69 @@ describe "SourceSpan lowering and native guard" do
     FileUtils.rm_rf(output) if output
   end
 
+  it "keeps an untyped nominal method parameter outside scalar and native lowering" do
+    source = "class UntypedParameterNativeGuard\n  def identity(value)\n    value\n  end\nend\n"
+    output = source_span_guard_output("untyped-method-parameter")
+    FileUtils.rm_rf(output)
+    revision, tree = source_span_guard_parse(source, "untyped-method-parameter")
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "identity" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    parameter.name.should eq("value")
+    parameter.children.should be_empty
+
+    {method, parameter}.each do |node|
+      lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [node.ref], node.span)
+      lowering.tree.should be_nil
+      lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    end
+
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
+  it "keeps an untyped nominal method default outside scalar and native lowering" do
+    source = "class UntypedDefaultNativeGuard\n  def identity(value = 1)\n    value\n  end\nend\n"
+    output = source_span_guard_output("untyped-method-parameter-default")
+    FileUtils.rm_rf(output)
+    revision, tree = source_span_guard_parse(source, "untyped-method-parameter-default")
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "identity" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    parameter.name.should eq("value")
+    parameter.children.size.should eq(1)
+    default = tree.resolve(parameter.children.first)
+    default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+    default.children.size.should eq(1)
+
+    {method, parameter, default}.each do |node|
+      lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [node.ref], node.span)
+      lowering.tree.should be_nil
+      lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    end
+
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
   it "keeps calls on a Path receiver outside the scalar lowering boundary" do
     source = JSON.parse(File.read("#{__DIR__}/../frontend/fixtures/parser_source_span.json"))["source"].as_s
     revision, tree = source_span_guard_parse(source, "path-receiver-lowering")

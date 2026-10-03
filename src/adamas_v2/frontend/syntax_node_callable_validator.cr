@@ -58,24 +58,60 @@ module AdamasV2
           raise ArgumentError.new("MethodDef requires its exact name, signature, body, and owned end")
         end
       when .method_signature?
-        unless no_payload && no_call_metadata && valid_method_signature_layout?(node.span, children)
-          raise ArgumentError.new("MethodSignature requires source-ordered typed parameters and an optional result Path or SelfType")
+        unless no_payload && no_call_metadata && valid_method_signature_layout?(node.span, children, input.method_parameters)
+          raise ArgumentError.new("MethodSignature requires source-ordered parameters and an optional result Path or SelfType")
         end
       when .method_parameter?, .instance_variable_parameter?
         name = node.name
         name_span = node.name_span
-        restriction = children.first?
-        default = children[1]?
-        valid_restriction = restriction && (node.kind.method_parameter? ? restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType) : type_node?(restriction.kind))
-        valid_default = children.size == 1 ? default.nil? : children.size == 2 && default.try(&.kind.parameter_default?)
-        parameter_end = default ? default.span.end_byte : restriction.try(&.span.end_byte)
-        unless (children.size == 1 || children.size == 2) && valid_restriction && valid_default && node.value.nil? && node.call_form.nil? &&
+        first = children.first?
+        restriction = first unless first.try(&.kind.parameter_default?)
+        default = children.find { |child| child.kind.parameter_default? }
+        valid_restriction = if restriction
+                              if node.kind.method_parameter?
+                                restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType)
+                              else
+                                type_node?(restriction.kind)
+                              end
+                            else
+                              node.kind.method_parameter?
+                            end
+        valid_children = if restriction
+                           if default
+                             children.size == 2 && children[0].ref == restriction.ref && children[1].ref == default.ref
+                           else
+                             children.size == 1 && children.first.ref == restriction.ref
+                           end
+                         elsif node.kind.method_parameter?
+                           children.empty? && default.nil? ||
+                             children.size == 1 && !default.nil? && first.try(&.ref) == default.not_nil!.ref
+                         else
+                           false
+                         end
+        parameter_end = if default
+                          default.span.end_byte
+                        elsif restriction
+                          restriction.span.end_byte
+                        else
+                          name_span.try(&.end_byte)
+                        end
+        source_gap_is_valid = if name_span && restriction
+                                valid_method_parameter_colon_gap?(name_span, restriction.span) &&
+                                  (!default || valid_parameter_default_gap?(restriction.span, default.span))
+                              elsif name_span && default && node.kind.method_parameter?
+                                valid_parameter_default_gap?(name_span, default.span)
+                              elsif name_span && node.kind.method_parameter? && children.empty?
+                                true
+                              else
+                                false
+                              end
+        unless valid_children && valid_restriction &&
+               node.value.nil? && node.call_form.nil? &&
                !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
                name && @layout.valid_identifier_spelling?(name) && name_span &&
                valid_method_parameter_name_span?(node.kind, name, name_span) &&
-               node.span.start_byte == name_span.start_byte && parameter_end == node.span.end_byte &&
-               valid_method_parameter_colon_gap?(name_span, restriction.not_nil!.span) &&
-               (!default || valid_parameter_default_gap?(restriction.not_nil!.span, default.not_nil!.span))
+               node.span.start_byte == name_span.start_byte && parameter_end == node.span.end_byte && source_gap_is_valid &&
+               (!restriction.nil? || !default.nil? || node.span.end_byte == name_span.end_byte)
           raise ArgumentError.new("method parameters require an exact name, restriction, optional source-owned default, and source layout")
         end
       when .parameter_default?
@@ -169,13 +205,20 @@ module AdamasV2
       true
     end
 
-    private def valid_method_signature_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool
+    private def valid_method_signature_layout?(
+      span : SourceSpan,
+      children : Array(SyntaxNode),
+      parameter_facts : Array(MethodParameterFact),
+    ) : Bool
       has_result = children.last?.try(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType)) || false
       parameters = has_result ? children[0...-1] : children
       return false unless parameters.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter))
-      return false unless valid_required_default_order?(parameters)
-      has_default = parameters.any? { |parameter| parameter.children.size == 2 }
-      return false if has_default && !@layout.line_terminator_free?(span.start_byte, span.end_byte)
+      return false unless parameter_facts.size == parameters.size &&
+                          parameter_facts.map(&.node.ref) == parameters.map(&.ref)
+      return false unless valid_required_default_order?(parameter_facts)
+      has_default = parameter_facts.any?(&.has_default?)
+      has_untyped = parameter_facts.any?(&.untyped?)
+      return false if (has_default || has_untyped) && !@layout.line_terminator_free?(span.start_byte, span.end_byte)
       result = has_result ? children.last : nil
       return false if result && result.kind.self_type? && !parameters.empty?
 
@@ -199,10 +242,10 @@ module AdamasV2
       @layout.skip_syntax_trivia(span.start_byte + 1, result.span.start_byte) == result.span.start_byte
     end
 
-    private def valid_required_default_order?(parameters : Array(SyntaxNode)) : Bool
+    private def valid_required_default_order?(parameters : Array(MethodParameterFact)) : Bool
       seen_default = false
       parameters.each do |parameter|
-        has_default = parameter.children.size == 2
+        has_default = parameter.has_default?
         return false if seen_default && !has_default
         seen_default ||= has_default
       end
