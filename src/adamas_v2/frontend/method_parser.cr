@@ -135,7 +135,9 @@ module AdamasV2
       signature_span = @session.source_span(signature_start, signature_end)
       if has_default || has_untyped_parameter || has_instance_variable_parameter
         layout = SyntaxSourceLayout.new(@session.revision)
-        unless layout.line_terminator_free?(signature_span.start_byte, signature_span.end_byte)
+        multiline_special_owner = allow_self_receiver && receiver_ref.nil? && !has_untyped_parameter
+        if !layout.line_terminator_free?(signature_span.start_byte, signature_span.end_byte) &&
+           (has_untyped_parameter || ((has_default || has_instance_variable_parameter) && !multiline_special_owner))
           @session.unsupported(signature_span, "multiline method signatures are outside the SourceSpan slice")
         end
       end
@@ -283,9 +285,6 @@ module AdamasV2
               default_ref = @session.append(SyntaxNodeKind::ParameterDefault, default_span, children: [expression])
               has_default = true
               @session.skip_horizontal_and_comments
-              if item = @session.current_item
-                @session.unsupported(item.span, "multiline method signatures with defaults are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
-              end
             end
           elsif previous_default
             @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method parameter following a default must also have a default")
@@ -309,13 +308,14 @@ module AdamasV2
           parameters << @session.append(kind, parameter_span, name: parameter_name, children: parameter_children, name_span: token.span)
           @session.skip_horizontal_and_comments
           if item = @session.current_item
-            if item.is_a?(ParseTrivia) && item.kind.newline? && (has_default || has_untyped_parameter)
+            if item.is_a?(ParseTrivia) && item.kind.newline? &&
+               (has_untyped_parameter || ((has_default || has_instance_variable_parameter) && (!allow_multiline_typed_header || receiver_parameters)))
               @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice")
             end
             if item.is_a?(ParseTrivia) && item.kind.newline? && !restriction.nil? &&
                next_significant_after_trivia?.try(&.kind.right_paren?)
               skip_admitted_header_gap!(
-                @session.span_for(restriction.not_nil!).end_byte,
+                parameter_end,
                 "multiline method parameter header is outside the SourceSpan slice",
                 allow_multiline_typed_header
               )

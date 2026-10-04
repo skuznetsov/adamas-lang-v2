@@ -72,6 +72,8 @@ __pycache__/
 !/docs/GENERIC_ANNOTATION_OWNERS_IMPLEMENTATION_PLAN.md
 !/docs/METHOD_HEADER_SDD.md
 !/docs/METHOD_HEADER_IMPLEMENTATION_PLAN.md
+!/docs/MULTILINE_TYPED_PARAMETER_SDD.md
+!/docs/MULTILINE_TYPED_PARAMETER_IMPLEMENTATION_PLAN.md
 !/docs/TRAILING_PARAMETER_COMMA_SDD.md
 !/docs/TRAILING_PARAMETER_COMMA_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/nil-predicate-syntax.json
@@ -79,3 +81,4 @@ __pycache__/
 !/.landmark/evidence/generic-type-syntax.json
 !/.landmark/evidence/generic-annotation-owners.json
 !/.landmark/evidence/trailing-parameter-comma-syntax.json
+!/.landmark/evidence/multiline-typed-parameter-syntax.json

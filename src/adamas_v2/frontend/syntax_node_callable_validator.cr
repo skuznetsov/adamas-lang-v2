@@ -196,11 +196,8 @@ module AdamasV2
       return false unless parameter_facts.size == parameters.size &&
                           parameter_facts.map(&.node.ref) == parameters.map(&.ref)
       return false unless valid_required_default_order?(parameter_facts)
-      has_default = parameter_facts.any?(&.has_default?)
       has_untyped = parameter_facts.any?(&.untyped?)
-      return false if (has_default || has_untyped) && !@layout.line_terminator_free?(span.start_byte, span.end_byte)
-      has_instance_variable = parameter_facts.any?(&.node.kind.instance_variable_parameter?)
-      return false if has_instance_variable && !@layout.line_terminator_free?(span.start_byte, span.end_byte)
+      return false if has_untyped && !@layout.line_terminator_free?(span.start_byte, span.end_byte)
       result = has_result ? children.last : nil
       return false if result && result.kind.self_type? && !parameters.empty?
 

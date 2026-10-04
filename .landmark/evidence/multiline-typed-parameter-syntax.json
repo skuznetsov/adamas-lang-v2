@@ -1,0 +1,180 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "multiline-typed-parameter-syntax",
+  "title": "Measured multiline typed nominal method parameters with same-line defaults and @ivar",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Measured structural LF positions are admitted in eligible parenthesized typed nominal method headers, including the captured ordinary parameter, same-line default, typed @ivar, and mixed parameter forms. The candidate matched 50 fresh full ASTs exactly; focused, formatting, full Adamas v2 spec, preservation, and bounded closure checks passed.",
+    "scope": "Dirty working-tree source/spec/tool snapshot based on HEAD 9295bf8c8e1a676633192ab7f2381079c982567f. Verification covers the enumerated pin sources, candidate status and AST routes, owner and layout guards, preserved schema controls, and the recorded bounded source-closure census.",
+    "not_claimed": [
+      "General Crystal grammar, full Crystal/stdlib compatibility, whole-source AST projection or parity, LSP readiness, or any S0-to-S3 bootstrap stage.",
+      "Type inference or checking, default evaluation, method dispatch, generic resolution or specialization, HIR/MIR, or runtime behavior.",
+      "Typed receiver plus LF after a final comma as a separately measured composition, arbitrary-wire authenticity, or behavior outside the enumerated parameter, owner, and trivia cases."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty source/spec/tool snapshot; HEAD is the base, not a commit containing this slice",
+    "head": "9295bf8c8e1a676633192ab7f2381079c982567f",
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "compiler_binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "production_inputs": {
+      "src/adamas_v2/frontend/method_parser.cr": "4ef95d524669dcc6b551f48b307081558229f6d06a2d5362d2e9e22e0b043863",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr": "87e8f3f5310107c3c6272ad955228a54c67283a969fdf85b3ca64d878718f2de",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr": "1de94acab5b9372f5f0c0e2bd1a1884713b5b9c9a843d3b7a47a862ef1fa9fa9",
+      "tools/candidate/source_span_pin_normalizer.py": "1660bb70e1c0af25e0af704c050661628db3aec633f6a41321d22d9a80858997"
+    },
+    "source_closure": {
+      "members": 50,
+      "source_bytes": 523233,
+      "largest_member_bytes": 40880,
+      "manifest_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/multiline-typed-parameter-observer-02/manifest-fresh.json",
+      "manifest_sha256": "5a3d9634e2f5fa7dd296d992835594ff35fe9fafd4897cbcd7935008e1d02d68",
+      "result_path": ".cache/oracle/verification/class-variable-call-block-implementation/closure/multiline-typed-parameter-observer-02/run-fresh/source-closure-result.json",
+      "result_sha256": "e956eeaf7a1bfbbb26fd88084b0ada7f1c26e0abd54ac5bb654e9ff2e0213764",
+      "pin_status": "Accepted for all 50 sources",
+      "candidate_status": {
+        "Complete": 2,
+        "Unsupported": 48
+      },
+      "comparison_to_optional_final_comma_predecessor": {
+        "candidate_status_changes": 1,
+        "candidate_phase_changes": 1,
+        "first_diagnostic_changes": 7,
+        "source_identity_changes": 3,
+        "pin_outcome_changes": 0
+      },
+      "full_projection_and_parity": "Open for all 50 sources",
+      "caps": "50 sources, 65,536 bytes/member, 524,288 aggregate bytes, 120 seconds, 1,048,576 captured-output bytes; unchanged"
+    }
+  },
+  "contract": {
+    "admitted": "Measured LF positions in nonempty parenthesized typed MethodSignature parameters in direct method members of final ClassDef/ModuleDef NominalBody children. Captured forms include ordinary typed parameters, same-line defaults, typed @ivar parameters, mixed ordinary/@ivar lists, and existing eligible typed-header continuations. Default expressions and the restriction-to-equals gap remain same-line/horizontal-only.",
+    "owner_guards": "A CR/LF-bearing MethodSignature with ParameterDefault and/or InstanceVariableParameter belongs to a receiver-free MethodDef whose first child is MethodSignature and last child is MethodBody, directly in the final nominal body. A visibility wrapper does not satisfy this rule. Parser, callable-layout validator, whole-tree validator, and normalizer enforce the measured boundary.",
+    "normalizer": "Multiline gaps around defaults and @ivar parameters are allowed only under allow_multiline_typed_header. Untyped multiline headers and the horizontal restriction-to-equals and equals-to-expression gaps remain denied.",
+    "default_deny": "Comments, CRLF, LF before comma, LF after equals, empty or doubled separators, required parameters after a default, multiline untyped headers, receiver defaults/@ivar/generic/untyped forms, visibility-wrapped multiline owners, top-level scalar expansion, and semantic/runtime behavior remain outside the measured slice. Receiver-typed plus LF after final comma has no dedicated pin/AST row and is unmeasured.",
+    "ast_projection": "The executed route used the existing candidate-wire producer and SourceSpan normalizer. Fifty fresh exact AST comparisons cover 22 multiline fixtures/216 nodes, 13 optional-final-comma fixtures/98 nodes, and 15 method-header fixtures/122 nodes. The compare_parser_slice.py full-AST route was not run.",
+    "preservation": "The generic-types-v2 39-row matrix and legacy/default schema controls were checked. Twenty-nine historical generic wires, two typed controls, and the historical 21 typed-default wires were authenticated and reused, not regenerated.",
+    "evidence_policy": "This packet is a curated index, not proof by structure. Referenced records bind only the commands and snapshots they actually executed."
+  },
+  "verification": {
+    "pin_boundary": {
+      "path": ".cache/oracle/verification/multiline-typed-parameter-design/preparation/runs/multiline-typed-params-pin-20261003-02/record.json",
+      "record_sha256": "7a346d49ae5e625bd700b58c31fbc96b4c3c24c3bece82bc8aaa094c75ece462",
+      "stdout_sha256": "5bad6a743110ae8ac69b69899d2b86b5c7562d10961f1c27c197004d1c7db4d7",
+      "signal": "33 cases: 29 Accepted, four SyntaxException rejections; 277 AST nodes and 540 coordinates."
+    },
+    "public_behavior_red": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/multiline-typed-parameter-red-20261003-01/record.json",
+      "record_sha256": "86d5ba4a7fea09d39a0f292ec71415ce234e49af60741c8b7b04dbb55e065c60",
+      "signal": "Ten examples: ten intended status-assertion failures, zero errors or pending."
+    },
+    "focused_specs": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/multiline-typed-parameter-focused-20261003-02/record.json",
+      "record_sha256": "164b359a08b00a3787bfd0e1c9e99f1056f038ac872c0c3643018953f7b537df",
+      "signal": "75 examples passed; zero failures, errors, or pending."
+    },
+    "format_check": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/multiline-typed-parameter-format-20261003-03/record.json",
+      "record_sha256": "1cfd1b274da83dda64705ffabd4a9c90b2e183e7910fac3726057e9094bd8c95",
+      "signal": "Pinned formatter check passed for its recorded inputs."
+    },
+    "full_adamas_v2_specs": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/multiline-typed-parameter-full-20261003-02/record.json",
+      "record_sha256": "c3facbe88519530eba84e79f131a30e9e89dc58ade0f65eda4901b4f4ba30979",
+      "signal": "499 Adamas v2 spec examples passed with zero failures, errors, or pending. This is not the upstream Crystal suite."
+    },
+    "candidate_status_and_ast_batch": {
+      "path": ".cache/oracle/verification/multiline-typed-parameter-implementation/preparation/runs/multiline-typed-parameter-source-span-20261003-01/record.json",
+      "record_sha256": "401f8150b50b2b1e0a77020b6facf1ac37cd6dc37265be45d66bcf5b67fc4845",
+      "signal": "109 children: 107 exit 0, two expected schema-rejection exits 1. Current 33-row status matrix: 22 Complete / 7 Unsupported / 4 Rejected. Fifty fresh exact candidate-wire/SourceSpan AST comparisons matched 436 pin nodes. The 39-row generic-types-v2 matrix is 22 oracle / 12 Unsupported / 5 Rejected."
+    },
+    "preserved_schema_controls": {
+      "path": ".cache/oracle/verification/trailing-parameter-comma-implementation/preparation/runs/trailing-parameter-comma-controls-20261003-01/record.json",
+      "record_sha256": "295835658eb50404832c6c6fba0421dd2f0bbea683cd51d6aed6e3d88d95463f",
+      "signal": "The continuation authenticated historical default and explicit legacy-v1 comparator streams, 29 generic wires, and two typed controls. These are preserved historical wires, not fresh multiline projections."
+    },
+    "current_schema_and_matrix_controls": {
+      "path": ".cache/oracle/verification/multiline-typed-parameter-implementation/preparation/runs/multiline-typed-parameter-source-span-20261003-01/record.json",
+      "record_sha256": "401f8150b50b2b1e0a77020b6facf1ac37cd6dc37265be45d66bcf5b67fc4845",
+      "signal": "The current bounded batch ran the 39-row generic-types-v2 matrix and current legacy/default schema selector controls; historical generic fixture wires were reused and authenticated."
+    },
+    "historical_typed_default_wire_preservation": {
+      "path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/multiline-typed-defaults-historical-wires-green-20261003-02/record.json",
+      "record_sha256": "78d39d012b0213804e52deed7fd087db2be687b9cb8a084df1df5c66daccb5b7",
+      "signal": "The preserved historical 21 typed-default wires passed 205 named mutations, eight direct nil guards, and 14 tab controls. Separate explicit legacy-schema rejections remain historical at predecessor HEAD 355daab. The wires were reused, not regenerated for this slice."
+    },
+    "closure_harness": {
+      "path": ".cache/oracle/verification/multiline-typed-parameter-implementation/preparation/closure/runs-02/multiline-closure-observer-harness-20261003-02.record.json",
+      "record_sha256": "ce04fb4fe97d5218cbb7e588de7b409a5c1dd130fc50c61ee862921d69991f2f",
+      "signal": "Bounded closure harness passed; existing source, time, and output limits stayed fixed."
+    },
+    "closure_manifest": {
+      "path": ".cache/oracle/verification/multiline-typed-parameter-implementation/preparation/closure/runs-02/multiline-closure-observer-manifest-20261003-02.record.json",
+      "record_sha256": "e0e981f7952bc37a89a0b026fe52f3c29f7342ccc4c3f83a2b7f3c64357edf74",
+      "signal": "Fresh 50-source manifest: 523,233 bytes, largest member 40,880 bytes."
+    },
+    "closure_run": {
+      "path": ".cache/oracle/verification/multiline-typed-parameter-implementation/preparation/closure/runs-02/multiline-closure-observer-run-20261003-02.record.json",
+      "record_sha256": "2b879910162f1d11879727b50d6796ef20ff1cec06d1fde6a43d587a70205a19",
+      "signal": "Pin accepted all 50; candidate 2 Complete / 48 Unsupported. Relative to the optional-comma predecessor: one status, one phase, seven first-diagnostic, and three source-identity changes; pin outcomes unchanged. Full projection/parity remains open for all 50."
+    },
+    "closure_validation": {
+      "path": ".cache/oracle/verification/multiline-typed-parameter-implementation/preparation/closure/validation-20261003-03.stdout.json",
+      "sha256": "0d876d302c08d89ec38308f6c1cb8fa69ed9c1ff199dae7d131cb238e9c349ef",
+      "signal": "Offline validation of the preserved fresh closure passed; no compiler rerun."
+    },
+    "schema2_observer_migration": {
+      "red_path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/multiline-closure-observer-red-20261003-01/record.json",
+      "red_record_sha256": "2992717b4cee6067bf0b343bb699470ced61f47357864db42ec0d8585a01c031",
+      "green_path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/multiline-closure-observer-green-20261003-01/record.json",
+      "green_record_sha256": "bed89ef7e37389916b3926747649f7941f343818c48fa3bd09881dadb441fb22",
+      "signal": "The 32-method harness permits schema-2 Parser Complete alongside standalone eager-lexer first_unsupported observation. Invalid encoding and first_error rejection remain enforced. This is an observer correction, not grammar evidence."
+    }
+  },
+  "retained_failures": [
+    {
+      "path": ".cache/oracle/verification/multiline-typed-parameter-implementation/preparation/closure/runs/multiline-typed-parameter-closure-run-20261003-01.record.json",
+      "record_sha256": "d81004ae60f860e774f3be12b5fa90b753b7505ad8627222998867e096f660c8",
+      "classification": "The initial schema-2 closure observer rejected a Complete Parser row with a standalone eager-lexer first_unsupported inventory. This was an observer-contract failure, not a parser publication failure; the narrowly corrected observer passed its preserved RED/GREEN harness and the fresh closure capture."
+    },
+    {
+      "path": ".cache/oracle/verification/multiline-typed-parameter-implementation/preparation/closure/validation-20261003-02.stderr.log",
+      "classification": "The offline validator initially bound the parent closure digest from a packet field that does not contain it. The corrected -03 validator passed against preserved outputs; no compiler rerun."
+    }
+  ],
+  "review": {
+    "adversary": "ROBUST within the measured multiline typed-parameter syntax, candidate-AST, preservation, and owner-guard boundary. The standalone module-default composition is focused-test-only; typed receiver plus post-comma LF has no dedicated pin/AST row.",
+    "review_basis": "Root independently authenticated the current source inputs, pin fixtures, run records, AST comparisons, and closure result. The separate adversary review is same-lineage and correlated. This packet indexes evidence; it does not replace source records.",
+    "scope_limit": "No arbitrary-wire authenticity, type semantics, default evaluation, full-source AST parity, complete Crystal/stdlib compatibility, or bootstrap claim."
+  },
+  "frontier": {
+    "next_required": "Keep the full Crystal 1.21.1 language/stdlib and S0-to-S3 objective open. CaseWhen remains PROPOSED after a pin-only observation covering 14 rows (11 Accepted / 3 Rejected; 167 nodes); no candidate implementation, native behavior, full-source parity, or bootstrap capability is admitted. Return pointer: .cache/oracle/verification/case-when-design/preparation/MEASURED_SDD.md and its pin record .cache/oracle/verification/case-when-design/preparation/runs/case-when-pin-full-ast-20261003-01/record.json (SHA-256 7ffc2fb26b2ac58cdd63a3516a2fad8f59dd0205a3491b0f68b9ea7c67cb4d86).",
+    "open": [
+      "All 50 whole-source AST projections and parity.",
+      "Full Crystal/stdlib compatibility, semantic/runtime closure, LSP, HIR/MIR, and S0-to-S3 bootstrap."
+    ]
+  },
+  "refresh": {
+    "decay_triggers": [
+      "Pinned Crystal source, compiler, tree, or binary changes.",
+      "Parser, validators, normalizer, relevant specs, fixtures, selectors, or consumed input bytes change.",
+      "Closure membership, runtime/tool inputs, or configured caps change."
+    ],
+    "refresh_operation": "Rebind changed inputs and rerun only the affected bounded pin, focused, formatter, candidate status/AST, or closure gate with fresh labels.",
+    "failure_policy": "Keep the claim IN_PROGRESS or narrow it until the mismatching gate is repeated successfully. Preserve setup and stale-route failures as such; do not convert them into behavior results."
+  },
+  "evidence_artifacts": {
+    "sdd": "docs/MULTILINE_TYPED_PARAMETER_SDD.md",
+    "implementation_plan": "docs/MULTILINE_TYPED_PARAMETER_IMPLEMENTATION_PLAN.md",
+    "public_spec": "spec/frontend/multiline_typed_parameter_spec.cr",
+    "method_header_guard_spec": "spec/frontend/method_header_spec.cr",
+    "pin_cases": ".cache/oracle/verification/multiline-typed-parameter-design/preparation/cases.json",
+    "full_ast_provenance": "spec/frontend/fixtures/multiline_typed_parameter_full_ast_provenance.json",
+    "fixture_directory": "spec/frontend/fixtures/parser_source_span_multiline_typed_parameters"
+  }
+}

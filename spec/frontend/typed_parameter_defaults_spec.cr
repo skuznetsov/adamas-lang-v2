@@ -10,6 +10,38 @@ private def typed_parameter_default_text(result : AdamasV2::ParseResult, span : 
   String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+private def typed_parameter_default_assert_nil_default(
+  result : AdamasV2::ParseResult,
+  tree : AdamasV2::SyntaxTree,
+  parameter : AdamasV2::SyntaxNode,
+  expected_parameter_text : String,
+  default_start : Int64,
+) : Nil
+  parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+  parameter.children.size.should eq(2)
+  parameter.span.validate_for!(result.revision)
+  typed_parameter_default_text(result, parameter.span).should eq(expected_parameter_text)
+
+  restriction = tree.resolve(parameter.children.first)
+  restriction.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+
+  default = tree.resolve(parameter.children.last)
+  default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+  default.children.size.should eq(1)
+  default.span.validate_for!(result.revision)
+  default.span.start_byte.should eq(default_start)
+  default.span.end_byte.should eq(default_start + "= nil".bytesize)
+  default_text = typed_parameter_default_text(result, default.span)
+  default_text.should eq("= nil")
+  default_text.includes?("\n").should be_false
+  default_text.includes?("\r").should be_false
+
+  value = tree.resolve(default.children.first)
+  value.kind.should eq(AdamasV2::SyntaxNodeKind::NilLiteral)
+  value.span.validate_for!(result.revision)
+  typed_parameter_default_text(result, value.span).should eq("nil")
+end
+
 private def typed_parameter_default_tree_depth(tree : AdamasV2::SyntaxTree) : Int32
   depths = [] of Int32
   tree.nodes.each do |node|
@@ -167,15 +199,83 @@ describe "typed method parameter defaults" do
     excluded_result.tree.should be_nil
   end
 
-  it "keeps newline-continuation defaults tree-free even when the body parser accepts them" do
-    sources = [
-      <<-CRYSTAL,
+  it "admits LF before the first parameter with a source-owned single-line nil default" do
+    source = <<-CRYSTAL
         class NewlineBeforeFirstParameterProbe
           def initialize(
             value : Int32 = nil)
           end
         end
         CRYSTAL
+
+    result = typed_parameter_default_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method.name.should eq("initialize")
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(1)
+    parameter = tree.resolve(signature.children.first)
+    typed_parameter_default_assert_nil_default(
+      result, tree, parameter, "value : Int32 = nil", source.index("= nil").not_nil!.to_i64
+    )
+  end
+
+  it "admits LF after a nil default before the closing parenthesis" do
+    source = <<-CRYSTAL
+        class NewlineAfterValueProbe
+          def initialize(value : Int32 = nil
+          )
+          end
+        end
+        CRYSTAL
+
+    result = typed_parameter_default_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method.name.should eq("initialize")
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(1)
+    parameter = tree.resolve(signature.children.first)
+    typed_parameter_default_assert_nil_default(
+      result, tree, parameter, "value : Int32 = nil", source.index("= nil").not_nil!.to_i64
+    )
+  end
+
+  it "admits ordered nil defaults after LF following the parameter comma" do
+    source = <<-CRYSTAL
+        class NewlineAfterCommaProbe
+          def initialize(first : Int32 = nil,
+            second : Int32 = nil)
+          end
+        end
+        CRYSTAL
+
+    result = typed_parameter_default_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method.name.should eq("initialize")
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(2)
+    parameters = signature.children.map { |child| tree.resolve(child) }
+    parameters.map(&.name).should eq(["first", "second"])
+    first_start = source.index("= nil").not_nil!.to_i64
+    second_start = source.index("second : Int32 = nil").not_nil!.to_i64 + "second : Int32 ".bytesize
+    typed_parameter_default_assert_nil_default(
+      result, tree, parameters[0], "first : Int32 = nil", first_start
+    )
+    typed_parameter_default_assert_nil_default(
+      result, tree, parameters[1], "second : Int32 = nil", second_start
+    )
+  end
+
+  it "keeps newline-continuation default RHS tree-free even when the body parser accepts it" do
+    sources = [
       <<-CRYSTAL,
         class BooleanProbe
           def initialize(value : Bool = true &&
@@ -200,23 +300,9 @@ describe "typed method parameter defaults" do
         end
         CRYSTAL
       <<-CRYSTAL,
-        class NewlineAfterValueProbe
-          def initialize(value : Int32 = nil
-          )
-          end
-        end
-        CRYSTAL
-      <<-CRYSTAL,
         class NewlineAfterEqualsProbe
           def initialize(value : Int32 =
             nil)
-          end
-        end
-        CRYSTAL
-      <<-CRYSTAL,
-        class NewlineAfterCommaProbe
-          def initialize(first : Int32 = nil,
-            second : Int32 = nil)
           end
         end
         CRYSTAL

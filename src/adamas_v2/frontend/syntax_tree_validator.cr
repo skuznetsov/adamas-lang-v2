@@ -72,8 +72,9 @@ module AdamasV2
       end
       raise ArgumentError.new("syntax tree contains unreachable nodes") unless reachable.all?
 
-      validate_receiver_method_ownership!(parent_index)
       validate_parameter_default_ownership!(parent_index)
+      validate_multiline_default_and_ivar_method_owner!(parent_index)
+      validate_receiver_method_ownership!(parent_index)
       validate_generic_type_ownership!(parent_index)
       validate_call_block_ownership!(parent_index)
       validate_class_variable_assignment_ownership!(parent_index)
@@ -106,6 +107,41 @@ module AdamasV2
         typed_instance_variable_default = parameter.kind.instance_variable_parameter? && typed_parameter_default_slot?(children, node.ref, allow_self_type: false)
         unless untyped_method_default || typed_method_default || typed_instance_variable_default
           raise ArgumentError.new("ParameterDefault must occupy the optional source-owned default slot of a valid method parameter")
+        end
+      end
+    end
+
+    private def validate_multiline_default_and_ivar_method_owner!(parent_index : Array(Int32)) : Nil
+      @nodes.each_with_index do |signature, signature_index|
+        next unless signature.kind.method_signature?
+        next if @layout.line_terminator_free?(signature.span.start_byte, signature.span.end_byte)
+
+        special_parameter = signature.children.any? do |ref|
+          parameter = @nodes[ref.index.to_i32]
+          parameter.kind.instance_variable_parameter? ||
+            (parameter.kind.method_parameter? && parameter.children.any? { |child| @nodes[child.index.to_i32].kind.parameter_default? })
+        end
+        next unless special_parameter
+
+        method_index = parent_index[signature_index]
+        unless method_index >= 0
+          raise ArgumentError.new("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")
+        end
+        method = @nodes[method_index]
+        unless method.kind.method_def? && method.children.size == 2 && method.children.first == signature.ref &&
+               @nodes[method.children.last.index.to_i32].kind.method_body?
+          raise ArgumentError.new("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")
+        end
+
+        body_index = parent_index[method_index]
+        unless body_index >= 0 && @nodes[body_index].kind.nominal_body?
+          raise ArgumentError.new("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")
+        end
+        body = @nodes[body_index]
+        owner_index = parent_index[body_index]
+        unless owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ClassDef, SyntaxNodeKind::ModuleDef) &&
+               @nodes[owner_index].children.last? == body.ref
+          raise ArgumentError.new("multiline default or instance-variable parameters require the final NominalBody of a ClassDef/ModuleDef")
         end
       end
     end

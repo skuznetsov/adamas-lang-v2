@@ -627,13 +627,20 @@ class SchemaTwoAdapterDocumentTests(unittest.TestCase):
         with self.assertRaisesRegex(harness.ClosureError, "hides global invalid-encoding priority"):
             self.validate(source, row)
 
-    def test_complete_rows_have_no_eager_terminal_inventory(self):
+    def test_complete_rows_allow_undemanded_eager_unsupported_inventory(self):
         source, valid = self.complete_row()
         self.validate(source, valid)
+        unsupported = {
+            "kind": "LexUnsupported", "code": "Syntax", "message": "unsupported",
+            "range": {"start_byte": 0, "end_byte": 1},
+        }
+        row = self.complete_row()[1]
+        row["eager_lexer_inventory"]["first_unsupported"] = unsupported
+        self.validate(source, row)
+
         for key, value in (
             ("invalid_encoding", {"code": "InvalidEncoding", "message": "bad bytes", "range": {"start_byte": 0, "end_byte": 1}}),
             ("first_error", {"kind": "LexError", "code": "MalformedInteger", "message": "malformed integer", "range": {"start_byte": 0, "end_byte": 1}}),
-            ("first_unsupported", {"kind": "LexUnsupported", "code": "Syntax", "message": "unsupported", "range": {"start_byte": 0, "end_byte": 1}}),
         ):
             row = self.complete_row()[1]
             row["eager_lexer_inventory"][key] = value

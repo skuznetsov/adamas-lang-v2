@@ -136,6 +136,56 @@ private def method_header_rebase_tree(
   {revision, arena, nodes, AdamasV2::NodeRef.new(arena, tree.root.index)}
 end
 
+private def method_header_orphan_signature_parts(
+  tree : AdamasV2::SyntaxTree,
+  signature : AdamasV2::SyntaxNode,
+) : Tuple(AdamasV2::ArenaId, Array(AdamasV2::SyntaxNode), AdamasV2::NodeRef)
+  arena = AdamasV2::ArenaId.create(tree.revision, "orphan-multiline-method-signature")
+  source_nodes = tree.nodes
+  included = Array(Bool).new(source_nodes.size, false)
+  pending = [signature.ref.index.to_i32]
+  until pending.empty?
+    index = pending.pop
+    next if included[index]
+
+    included[index] = true
+    source_nodes[index].children.each { |child| pending << child.index.to_i32 }
+  end
+
+  mapped_indices = Hash(Int32, Int64).new
+  included.each_with_index do |selected, index|
+    mapped_indices[index.to_i32] = mapped_indices.size.to_i64 if selected
+  end
+
+  nodes = [] of AdamasV2::SyntaxNode
+  source_nodes.each_with_index do |node, index|
+    next unless included[index]
+
+    children = node.children.map do |child|
+      AdamasV2::NodeRef.new(arena, mapped_indices[child.index.to_i32])
+    end
+    nodes << AdamasV2::SyntaxNode.new(
+      AdamasV2::NodeRef.new(arena, mapped_indices[index.to_i32]),
+      node.kind,
+      node.span,
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      node.name_span,
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      node.end_span,
+      node.integer_literal
+    )
+  end
+
+  root = AdamasV2::NodeRef.new(arena, mapped_indices[signature.ref.index.to_i32])
+  {arena, nodes, root}
+end
+
 private def method_header_forged_receiver_parts(
   source : String,
 ) : Tuple(AdamasV2::SourceRevision, AdamasV2::ArenaId, Array(AdamasV2::SyntaxNode), AdamasV2::NodeRef)
@@ -479,20 +529,37 @@ describe "parenthesized nominal method headers" do
     method_header_assert_unsupported("class Box\n  def self.f(@value : Int32) : Int32\n    @value\n  end\nend\n")
   end
 
-  it "does not publish multiline defaults, untyped parameters, or instance-variable parameters" do
-    method_header_assert_unsupported("class Box\n  def f(value : Int32 = 1\n) : Int32\n    value\n  end\nend\n")
+  it "admits direct multiline defaults and typed instance variables but keeps untyped parameters denied" do
+    default_result = method_header_result("class Box\n  def f(value : Int32 = 1\n) : Int32\n    value\n  end\nend\n")
+    default_result.status.should eq(AdamasV2::ParseStatus::Complete), default_result.issue.try(&.message)
+    default_tree = default_result.tree.not_nil!
+    default_parameter = default_tree.nodes.find(&.kind.method_parameter?).not_nil!
+    default_parameter.children.map { |ref| default_tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::Path,
+      AdamasV2::SyntaxNodeKind::ParameterDefault,
+    ])
+
     method_header_assert_unsupported("class Box\n  def f(value\n) : Int32\n    value\n  end\nend\n")
-    method_header_assert_unsupported("class Box\n  def f(@value : Int32\n) : Int32\n    @value\n  end\nend\n")
+    ivar_result = method_header_result("class Box\n  def f(@value : Int32\n) : Int32\n    @value\n  end\nend\n")
+    ivar_result.status.should eq(AdamasV2::ParseStatus::Complete), ivar_result.issue.try(&.message)
+    ivar_tree = ivar_result.tree.not_nil!
+    ivar_parameter = ivar_tree.nodes.find(&.kind.instance_variable_parameter?).not_nil!
+    ivar_parameter.children.map { |ref| ivar_tree.resolve(ref).kind }.should eq([AdamasV2::SyntaxNodeKind::Path])
+    method_header_assert_unsupported("class Box\n  def f(value = 1\n) : Int32\n    value\n  end\nend\n")
   end
 
   it "keeps unmeasured comment, CRLF, and newline-before-comma gaps tree-free" do
     method_header_assert_tree_free("class Box\n  def f(\n    # unmeasured header comment\n    value : Int32) : Int32\n    value\n  end\nend\n")
     method_header_assert_tree_free("class Box\n  def f(value :\r\n    Int32) : Int32\n    value\n  end\nend\n")
     method_header_assert_tree_free("class Box\n  def f(value : Int32\n, second : Int32) : Int32\n    second\n  end\nend\n")
+    method_header_assert_tree_free("class Box\n  def f(value : Int32 = 1\n, second : Int32 = 2) : Int32\n    value\n  end\nend\n")
+    method_header_assert_tree_free("class Box\n  def f(@first : Int32\n, @second : Int32)\n  end\nend\n")
   end
 
   it "keeps an LF signature under a visibility wrapper outside this direct-member slice" do
     method_header_assert_tree_free("class Box\n  private def f(value : Int32\n) : Int32\n    value\n  end\nend\n")
+    method_header_assert_tree_free("class Box\n  private def f(value : Int32 = 1\n) : Int32\n    value\n  end\nend\n")
+    method_header_assert_tree_free("class Box\n  private def f(@value : Int32\n) : Int32\n    @value\n  end\nend\n")
   end
 
   it "admits a final comma after one typed parameter without publishing a comma node" do
@@ -544,16 +611,27 @@ describe "parenthesized nominal method headers" do
     method_header_assert_tree_free("class Box\n  def f(value : Int32,\r\n  ) : Int32\n    value\n  end\nend\n")
   end
 
-  it "does not widen the final-comma route to multiline defaults" do
-    method_header_assert_tree_free("class Box\n  def f(value : Int32 = 1,\n  ) : Int32\n    value\n  end\nend\n")
+  it "admits a final comma after a multiline default on a direct nominal method" do
+    result = method_header_result("class Box\n  def f(value : Int32 = 1,\n  ) : Int32\n    value\n  end\nend\n")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    parameter = tree.nodes.find(&.kind.method_parameter?).not_nil!
+    parameter.children.map { |ref| tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::Path,
+      AdamasV2::SyntaxNodeKind::ParameterDefault,
+    ])
   end
 
   it "does not widen the final-comma route to multiline untyped parameters" do
     method_header_assert_tree_free("class Box\n  def f(value,\n  ) : Int32\n    value\n  end\nend\n")
   end
 
-  it "does not widen the final-comma route to multiline instance-variable parameters" do
-    method_header_assert_tree_free("class Box\n  def f(@value : Int32,\n  ) : Int32\n    @value\n  end\nend\n")
+  it "admits a final comma after a multiline instance-variable parameter" do
+    result = method_header_result("class Box\n  def f(@value : Int32,\n  ) : Int32\n    @value\n  end\nend\n")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    parameter = tree.nodes.find(&.kind.instance_variable_parameter?).not_nil!
+    parameter.children.map { |ref| tree.resolve(ref).kind }.should eq([AdamasV2::SyntaxNodeKind::Path])
   end
 
   it "does not widen multiline final commas through a visibility wrapper" do
@@ -605,6 +683,56 @@ describe "parenthesized nominal method headers" do
       end
       error.message.not_nil!.should eq("MethodSignature requires source-ordered parameters and an optional result type")
     end
+  end
+
+  it "rejects forged multiline defaults beneath a visibility wrapper at the owner boundary" do
+    source = "class Box\n  private def f(first : Int32 = 1, second : Int32 = 2) : Int32\n    first\n  end\nend\n"
+    parsed = method_header_result(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    forged_source = source.sub(", ", ",\n")
+    revision, arena, nodes, root = method_header_rebase_tree(parsed.tree.not_nil!, forged_source, "private-default")
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+    end
+    error.message.not_nil!.should eq("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")
+  end
+
+  it "rejects forged multiline instance-variable parameters beneath a visibility wrapper at the owner boundary" do
+    source = "class Box\n  private def initialize(@first : Int32, @second : Int32)\n  end\nend\n"
+    parsed = method_header_result(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    forged_source = source.sub(", ", ",\n")
+    revision, arena, nodes, root = method_header_rebase_tree(parsed.tree.not_nil!, forged_source, "private-ivar")
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+    end
+    error.message.not_nil!.should eq("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")
+  end
+
+  it "rejects a multiline default signature forged as an orphan tree root at the owner boundary" do
+    source = "class Box\n  def f(first : Int32 = 1,\n      second : Int32 = 2) : Int32\n    first\n  end\nend\n"
+    parsed = method_header_result(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    signature = tree.nodes.find(&.kind.method_signature?).not_nil!
+    arena, nodes, root = method_header_orphan_signature_parts(tree, signature)
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(parsed.revision, arena, root, nodes)
+    end
+    error.message.not_nil!.should eq("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")
+  end
+
+  it "rejects a multiline default signature under a receiver-bearing MethodDef at the owner boundary" do
+    source = "def self.f(value : Int32 = true\n) : Int32\n  value\nend"
+    revision, arena, nodes, method_ref = method_header_forged_receiver_parts(source)
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, method_ref, nodes)
+    end
+    error.message.not_nil!.should eq("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")
   end
 
   it "rejects a forged receiver signature without a result before checking nominal ownership" do

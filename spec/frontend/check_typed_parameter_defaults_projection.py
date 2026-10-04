@@ -35,6 +35,16 @@ def walk_nodes(node: dict[str, Any]):
         yield from walk_nodes(child)
 
 
+def path_to_ref(node: dict[str, Any], ref: int) -> list[dict[str, Any]] | None:
+    if node.get("ref") == ref:
+        return [node]
+    for child in node.get("children", []):
+        path = path_to_ref(child, ref)
+        if path is not None:
+            return [node, *path]
+    return None
+
+
 def must_reject_project(source: bytes, root: dict[str, Any], expected: str) -> None:
     projector = normalizer.SourceSpanProjector(source, def_field_schema="shared-types-v1")
     try:
@@ -82,6 +92,7 @@ def check_pair(wire_path: Path, fixture_path: Path, *, schema: str) -> dict[str,
         "candidate_refs": control["candidate_refs_seen"],
         "mutations": [],
         "positive_controls": [],
+        "direct_guard_rejections": [],
     }
 
     methods = find_nodes(root, "MethodDef")
@@ -158,7 +169,7 @@ def check_pair(wire_path: Path, fixture_path: Path, *, schema: str) -> dict[str,
 
         mutant = copy.deepcopy(parameter)
         mutant["children"].reverse()
-        malformed_cases.append(("wrapper_wrong_parameter_slot", source, mutant, "typed method parameter requires a Path/NilableType restriction, or direct MethodParameter Self"))
+        malformed_cases.append(("wrapper_wrong_parameter_slot", source, mutant, "typed method parameter requires an admitted type restriction, or direct MethodParameter Self"))
 
         for name, mutant_source, mutant_parameter, expected in malformed_cases:
             must_reject_method_arg(mutant_source, mutant_parameter, expected)
@@ -205,9 +216,9 @@ def check_pair(wire_path: Path, fixture_path: Path, *, schema: str) -> dict[str,
                 must_reject_project(source, candidate_root, "a required method parameter cannot follow a parameter default")
                 result["mutations"].append("required_after_default_signature")
 
-        # The producer forbids line breaks anywhere in a signature containing
-        # defaults. Exercise the owner-level check by extending only the
-        # signature span over the existing newline after its closing token.
+        # A no-result ordinary signature must end at its closing delimiter.
+        # Extend only the owned signature span over the following line break
+        # to verify that the delimiter boundary remains enforced.
         candidate_root = copy.deepcopy(root)
         changed_method = find_nodes(candidate_root, "MethodDef")[0]
         changed_signature = changed_method["children"][0]
@@ -219,9 +230,9 @@ def check_pair(wire_path: Path, fixture_path: Path, *, schema: str) -> dict[str,
         must_reject_project(
             source,
             candidate_root,
-            "a default-containing method signature cannot contain CR or LF",
+            "receiver parameter lists require a result, and ordinary lists end at their closing parenthesis",
         )
-        result["mutations"].append("default_signature_contains_newline")
+        result["mutations"].append("default_signature_extends_past_closing_delimiter")
         result["default_parameter_kinds"] = sorted({parameter["kind"] for parameter in parameters})
 
     if root.get("kind") == "FunctionDef":
@@ -244,6 +255,7 @@ def check_pair(wire_path: Path, fixture_path: Path, *, schema: str) -> dict[str,
     nils = find_nodes(root, "NilLiteral")
     if nils:
         nil = nils[0]
+        nil_error = "NilLiteral requires an exact source-owned nil token in method expression context and no payload or children"
         for label, mutate in (
             ("nil_unowned_value", lambda node: node.update(value="nil")),
             ("nil_unowned_metadata", lambda node: node.update(name="nil")),
@@ -262,29 +274,49 @@ def check_pair(wire_path: Path, fixture_path: Path, *, schema: str) -> dict[str,
         ):
             mutant = copy.deepcopy(root)
             mutate(find_nodes(mutant, "NilLiteral")[0])
-            must_reject_project(source, mutant, "NilLiteral requires an exact source-owned nil token in method expression context and no payload or children")
+            must_reject_project(source, mutant, nil_error)
             result["mutations"].append(label)
 
         nil_start, nil_end = nil["span"]
         source_mutant = source[:nil_start] + b"Nil" + source[nil_end:]
-        must_reject_project(source_mutant, copy.deepcopy(root), "NilLiteral requires an exact source-owned nil token in method expression context and no payload or children")
+        must_reject_project(source_mutant, copy.deepcopy(root), nil_error)
         result["mutations"].append("nil_wrong_source_bytes")
 
+        nil_path = path_to_ref(root, nil["ref"])
+        if nil_path is None:
+            raise AssertionError("NilLiteral must retain its path through the candidate tree")
+        in_default_rhs = any(item.get("kind") == "ParameterDefault" for item in nil_path[:-1])
+        parent = nil_path[-2] if len(nil_path) > 1 else None
+        parent_kind = parent.get("kind") if parent is not None else None
+        method_statement = (
+            parent_kind == "MethodBody" or
+            (parent_kind == "Expressions" and len(nil_path) > 2 and nil_path[-3].get("kind") == "MethodBody")
+        )
+        nil_context = "method-statement" if method_statement else "expression"
+        root_suffix_error = (
+            "the final method parameter must be followed by the owned closing parenthesis"
+            if in_default_rhs else nil_error
+        )
         for suffix, label in ((b"x", "nil_identifier_prefix"), (b"?", "nil_predicate_prefix")):
             source_mutant = source[:nil_end] + suffix + source[nil_end:]
-            must_reject_project(
-                source_mutant,
-                copy.deepcopy(root),
-                "NilLiteral requires an exact source-owned nil token in method expression context and no payload or children",
-            )
+            must_reject_project(source_mutant, copy.deepcopy(root), root_suffix_error)
             result["mutations"].append(label)
+            try:
+                normalizer.SourceSpanProjector(
+                    source_mutant, def_field_schema="shared-types-v1"
+                ).emit(copy.deepcopy(nil), context=nil_context)
+            except normalizer.ProjectionError as error:
+                if str(error) != nil_error:
+                    raise AssertionError(f"wrong direct NilLiteral rejection: {error}") from error
+            else:
+                raise AssertionError(f"direct NilLiteral emission accepted {label}")
+            result["direct_guard_rejections"].append(f"{label}_direct_emit")
 
         projector = normalizer.SourceSpanProjector(source, def_field_schema="shared-types-v1")
         try:
             projector.emit(copy.deepcopy(nil), context="type")
         except normalizer.ProjectionError as error:
-            expected = "NilLiteral requires an exact source-owned nil token in method expression context and no payload or children"
-            if str(error) != expected:
+            if str(error) != nil_error:
                 raise AssertionError(f"wrong NilLiteral context rejection: {error}") from error
         else:
             raise AssertionError("NilLiteral was accepted in a type context")
@@ -339,6 +371,7 @@ def main() -> int:
         "cases": cases,
         "rejected_mutants": rejected_mutants,
         "positive_controls": positive_controls,
+        "direct_guard_rejections": sum(len(case.get("direct_guard_rejections", [])) for case in cases),
     }, sort_keys=True))
     return 0
 

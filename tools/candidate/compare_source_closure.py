@@ -668,7 +668,7 @@ def _validate_candidate_document_schema2(manifest: dict[str, Any], document: dic
                 raise ClosureError(f"complete candidate row has a non-complete phase for {path}")
             if issue is not None:
                 raise ClosureError(f"complete candidate row has a diagnostic for {path}")
-            if invalid_encoding is not None or first_error is not None or first_unsupported is not None:
+            if invalid_encoding is not None or first_error is not None:
                 raise ClosureError(f"complete candidate row has an eager terminal inventory for {path}")
         else:
             if phase == "complete":

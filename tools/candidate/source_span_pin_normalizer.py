@@ -1129,7 +1129,7 @@ class SourceSpanProjector:
             b"\n" in self.source[signature_start:signature_end] or
             b"\r" in self.source[signature_start:signature_end]
         )
-        if has_parameter_default and signature_has_line_terminator:
+        if has_parameter_default and signature_has_line_terminator and not allow_multiline_typed_header:
             raise ProjectionError("a default-containing method signature cannot contain CR or LF")
 
         has_untyped_method_parameter = any(
@@ -1146,7 +1146,7 @@ class SourceSpanProjector:
         has_instance_variable_method_parameter = any(
             self._child_kind(parameter) == "InstanceVariableParameter" for parameter in params
         )
-        if has_instance_variable_method_parameter and signature_has_line_terminator:
+        if has_instance_variable_method_parameter and signature_has_line_terminator and not allow_multiline_typed_header:
             raise ProjectionError("an instance-variable method parameter signature cannot contain CR or LF")
 
         if has_receiver and (has_parameter_default or has_untyped_method_parameter or
