@@ -78,6 +78,7 @@ module AdamasV2
       PropertyMemberOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       ConstantAssignmentOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       validate_generic_type_ownership!(parent_index)
+      TypeCompositionOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
       validate_call_block_ownership!(parent_index)
       CaseWhenOwnershipValidator.new(@revision).validate_ownership!(@nodes, parent_index)
       validate_class_variable_assignment_ownership!(parent_index)
@@ -166,6 +167,16 @@ module AdamasV2
           when .nilable_type?
             unless owner.children.size == 1 && child_slot == 0
               raise ArgumentError.new("NilableType may wrap GenericType only in an admitted annotation type slot")
+            end
+            current_index = owner_index
+          when .grouped_type?
+            unless owner.children.size == 1 && child_slot == 0
+              raise ArgumentError.new("GroupedType may wrap GenericType only in one exact type child slot")
+            end
+            current_index = owner_index
+          when .union_type?
+            unless child_slot && child_slot >= 0
+              raise ArgumentError.new("UnionType may contain GenericType only in an ordered arm slot")
             end
             current_index = owner_index
           when .generic_type?

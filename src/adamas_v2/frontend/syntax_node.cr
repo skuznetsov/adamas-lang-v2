@@ -57,6 +57,8 @@ module AdamasV2
     WhenHeader
     WhenBody
     ElseArm
+    UnionType
+    GroupedType
   end
 
   enum CallForm

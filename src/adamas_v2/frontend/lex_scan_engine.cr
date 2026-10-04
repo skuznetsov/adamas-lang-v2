@@ -433,6 +433,8 @@ module AdamasV2
                          {"||", LexTokenKind::Or}
                        elsif matches_ascii?(start, "&&")
                          {"&&", LexTokenKind::And}
+                       elsif @decision.type_syntax? && matches_ascii?(start, "|")
+                         {"|", LexTokenKind::Pipe}
                        else
                          case @bytes[start]
                          when 0x3d_u8 then {"=", LexTokenKind::Assign}

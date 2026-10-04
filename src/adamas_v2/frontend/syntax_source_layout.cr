@@ -195,6 +195,40 @@ module AdamasV2
       trailing_end == closing
     end
 
+    # A union is one flat ordered chain. Each arm is source-owned and exactly
+    # one single-pipe token separates adjacent arms; `||` and reassociated
+    # nested UnionType nodes are rejected by the caller's shape check.
+    def valid_union_type_layout?(children : Array(SyntaxNode), node_span : SourceSpan) : Bool
+      return false if children.size < 2 || node_span.start_byte != children.first.span.start_byte ||
+                      node_span.end_byte != children.last.span.end_byte
+
+      children.each_with_index do |child, index|
+        return false if child.span.start_byte >= child.span.end_byte
+        next if index == children.size - 1
+
+        following = children[index + 1]
+        return false if child.span.end_byte > following.span.start_byte
+        pipe = skip_complete_syntax_trivia(child.span.end_byte, following.span.start_byte)
+        return false unless pipe && pipe < following.span.start_byte && @revision.byte_at(pipe) == '|'.ord.to_u8
+        return false if pipe + 1 < following.span.start_byte && @revision.byte_at(pipe + 1) == '|'.ord.to_u8
+        return false unless skip_complete_syntax_trivia(pipe + 1, following.span.start_byte) == following.span.start_byte
+      end
+
+      true
+    end
+
+    # Preserve every source group, including singleton groups around an
+    # already-parenthesized Union. The child span excludes both delimiters.
+    def valid_grouped_type_layout?(child_span : SourceSpan, node_span : SourceSpan) : Bool
+      return false unless node_span.start_byte < child_span.start_byte && child_span.start_byte < child_span.end_byte &&
+                          child_span.end_byte < node_span.end_byte &&
+                          @revision.byte_at(node_span.start_byte) == '('.ord.to_u8 &&
+                          @revision.byte_at(node_span.end_byte - 1) == ')'.ord.to_u8
+
+      skip_complete_syntax_trivia(node_span.start_byte + 1, child_span.start_byte) == child_span.start_byte &&
+        skip_complete_syntax_trivia(child_span.end_byte, node_span.end_byte - 1) == node_span.end_byte - 1
+    end
+
     def valid_parameter_default_layout?(wrapper_span : SourceSpan, expression_span : SourceSpan) : Bool
       return false unless wrapper_span.start_byte < expression_span.start_byte &&
                           wrapper_span.end_byte == expression_span.end_byte &&

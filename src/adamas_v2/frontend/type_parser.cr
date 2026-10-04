@@ -4,10 +4,12 @@ module AdamasV2
   # GenericArgument is used only while descending from an admitted root.
   private enum TypeParsePosition
     Default
+    FunctionParameter
     NominalStoredField
     NominalGetter
     NominalProperty
     NominalMethodParameter
+    NominalInstanceVariableParameter
     NominalMethodResult
     GenericArgument
 
@@ -17,11 +19,43 @@ module AdamasV2
     end
   end
 
+  # Composition authority is separate from GenericArgument recursion. A
+  # recursive generic slot can retain a caller capability, but cannot create
+  # one by virtue of being a generic argument.
+  private enum TypeCompositionPermission
+    None
+    GetterPathUnion
+    Measured
+
+    def union_allowed? : Bool
+      !self.none?
+    end
+
+    def path_union_only? : Bool
+      self.getter_path_union?
+    end
+
+    def grouping_allowed? : Bool
+      self.measured?
+    end
+  end
+
   private struct ParsedType
     getter ref : NodeRef
     getter contains_generic : Bool
+    getter contains_composition : Bool
+    getter contains_union : Bool
+    getter contains_group : Bool
+    getter path_union_arm : Bool
 
-    def initialize(@ref : NodeRef, @contains_generic : Bool)
+    def initialize(
+      @ref : NodeRef,
+      @contains_generic : Bool,
+      @contains_composition : Bool = false,
+      @contains_union : Bool = false,
+      @contains_group : Bool = false,
+      @path_union_arm : Bool = false,
+    )
     end
   end
 
@@ -41,41 +75,127 @@ module AdamasV2
 
     def parse_with_details(description : String, position : TypeParsePosition) : ParsedType
       @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-        parse_scoped(description, position)
+        parse_scoped(
+          description,
+          position,
+          composition_permission(position),
+          position.generic_application_allowed?
+        )
       end
     end
 
-    private def parse_scoped(description : String, position : TypeParsePosition) : ParsedType
-      # Grouped types and the special roots below are valid Crystal syntax but
-      # remain outside this bounded grammar. Classify them before PathParser
-      # can turn them into a malformed constant path.
+    private def composition_permission(position : TypeParsePosition) : TypeCompositionPermission
+      case position
+      when .function_parameter?, .nominal_instance_variable_parameter?
+        TypeCompositionPermission::Measured
+      when .nominal_getter?
+        TypeCompositionPermission::GetterPathUnion
+      else
+        TypeCompositionPermission::None
+      end
+    end
+
+    private def generic_argument_permission(
+      position : TypeParsePosition,
+      inherited : TypeCompositionPermission,
+    ) : TypeCompositionPermission
+      case position
+      when .nominal_getter?
+        TypeCompositionPermission::GetterPathUnion
+      when .nominal_method_parameter?
+        TypeCompositionPermission::Measured
+      when .generic_argument?
+        inherited
+      else
+        TypeCompositionPermission::None
+      end
+    end
+
+    private def parse_scoped(
+      description : String,
+      position : TypeParsePosition,
+      composition : TypeCompositionPermission,
+      allow_generic : Bool,
+    ) : ParsedType
       @session.skip_horizontal_and_comments
-      if first = @session.current_token
-        if first.kind.identifier? && first.value == "self?"
-          @session.unsupported(first.span, "self? type syntax is outside the parser slice")
+      first = parse_suffixed(description, position, composition, allow_generic)
+      arms = [first]
+
+      loop do
+        @session.skip_horizontal_and_comments
+        separator = @session.current_token
+        break unless separator && separator.kind.pipe?
+        unless composition.union_allowed?
+          @session.unsupported(separator.span, "union type syntax is outside this type owner")
         end
-        if first.kind.keyword? && first.value == "self"
-          @session.unsupported(first.span, "self type syntax is governed by its existing caller policy")
+        if arms.any?(&.contains_generic)
+          @session.unsupported(separator.span, "generic types cannot be union arms in this parser slice")
         end
-        if first.kind.keyword? && first.value == "typeof"
-          following = @session.peek_after_ignored(1).as?(ParseToken)
-          if following && following.kind.left_paren?
-            @session.unsupported(first.span, "typeof type syntax is outside the parser slice")
-          end
+        if composition.path_union_only? && arms.any? { |arm| !arm.path_union_arm }
+          @session.unsupported(separator.span, "this getter union admits Path arms only")
         end
-        if first.kind.underscore?
-          @session.unsupported(first.span, "underscore type syntax is outside the parser slice")
+
+        @session.consume_item
+        @session.skip_horizontal_and_comments
+        arm = parse_suffixed(description, position, composition, false)
+        if composition.path_union_only? && !arm.path_union_arm
+          @session.unsupported(separator.span, "this getter union admits Path arms only")
         end
-        @session.unsupported(first.span, "grouped type syntax is outside the parser slice") if first.kind.left_paren?
+        arms << arm
       end
 
-      parsed = parse_atom(description, position)
+      if suffix = @session.current_token
+        if suffix.kind.or?
+          @session.reject(suffix.span, ParseIssueCode::UnexpectedToken, "expected a single '|' in a type union")
+        elsif suffix.kind.left_paren?
+          @session.unsupported(suffix.span, "generic type syntax is outside the parser slice")
+        end
+      end
+
+      return first if arms.size == 1
+
+      children = arms.map(&.ref)
+      first_span = @session.span_for(children.first)
+      last_span = @session.span_for(children.last)
+      ref = @session.append(
+        SyntaxNodeKind::UnionType,
+        @session.source_span(first_span.start_byte, last_span.end_byte),
+        children: children
+      )
+      ParsedType.new(
+        ref,
+        arms.any?(&.contains_generic),
+        true,
+        true,
+        arms.any?(&.contains_group),
+        false
+      )
+    end
+
+    private def parse_suffixed(
+      description : String,
+      position : TypeParsePosition,
+      composition : TypeCompositionPermission,
+      allow_generic : Bool,
+    ) : ParsedType
+      parsed = parse_atom(description, position, composition, allow_generic)
       node = parsed.ref
       contains_generic = parsed.contains_generic
+      contains_composition = parsed.contains_composition
+      contains_union = parsed.contains_union
+      contains_group = parsed.contains_group
+      path_union_arm = parsed.path_union_arm
 
       loop do
         question = @session.current_token
         break unless question && question.kind.question?
+
+        if position.generic_argument? && composition.path_union_only? && contains_composition
+          @session.unsupported(
+            question.span,
+            "nilable wrappers around getter generic composition are outside this type slot"
+          )
+        end
 
         @session.consume_item
         child_span = @session.span_for(node)
@@ -84,28 +204,32 @@ module AdamasV2
           @session.source_span(child_span.start_byte, question.span.end_byte),
           children: [node]
         )
+        path_union_arm = false
       end
 
-      # Keep other pin-valid type productions outside this slice with a
-      # tree-free Unsupported result. The opener check in parse_atom runs
-      # before recursively demanding any generic argument in default slots.
-      if suffix = @session.current_token
-        if suffix.kind.left_paren?
-          @session.unsupported(suffix.span, "generic type syntax is outside the parser slice")
-        elsif suffix.kind.or?
-          @session.unsupported(suffix.span, "union type syntax is outside the parser slice")
-        end
-      end
-
-      ParsedType.new(node, contains_generic)
+      ParsedType.new(node, contains_generic, contains_composition, contains_union, contains_group, path_union_arm)
     end
 
-    private def parse_atom(description : String, position : TypeParsePosition) : ParsedType
+    private def parse_atom(
+      description : String,
+      position : TypeParsePosition,
+      composition : TypeCompositionPermission,
+      allow_generic : Bool,
+    ) : ParsedType
+      reject_special_type_atom!
+      atom = @session.current_token
+      if atom && atom.kind.left_paren?
+        unless composition.grouping_allowed?
+          @session.unsupported(atom.span, "grouped type syntax is outside this type owner")
+        end
+        return parse_group(position, composition, atom)
+      end
+
       base = @paths.parse(description)
       opener = @session.current_token
-      return ParsedType.new(base, false) unless opener && opener.kind.left_paren?
+      return ParsedType.new(base, false, path_union_arm: true) unless opener && opener.kind.left_paren?
 
-      unless position.generic_application_allowed?
+      unless allow_generic && position.generic_application_allowed?
         @session.unsupported(opener.span, "generic type syntax is outside the parser slice")
       end
 
@@ -118,13 +242,69 @@ module AdamasV2
         )
       end
 
-      parse_generic(base, opener)
+      parse_generic(base, opener, generic_argument_permission(position, composition))
     end
 
-    private def parse_generic(base : NodeRef, opener : ParseToken) : ParsedType
+    private def reject_special_type_atom! : Nil
+      first = @session.current_token
+      return unless first
+
+      if first.kind.identifier? && first.value == "self?"
+        @session.unsupported(first.span, "self? type syntax is outside the parser slice")
+      end
+      if first.kind.keyword? && first.value == "self"
+        @session.unsupported(first.span, "self type syntax is governed by its existing caller policy")
+      end
+      if first.kind.keyword? && first.value == "typeof"
+        following = @session.peek_after_ignored(1).as?(ParseToken)
+        if following && following.kind.left_paren?
+          @session.unsupported(first.span, "typeof type syntax is outside the parser slice")
+        end
+      end
+      if first.kind.underscore?
+        @session.unsupported(first.span, "underscore type syntax is outside the parser slice")
+      end
+    end
+
+    private def parse_group(
+      position : TypeParsePosition,
+      composition : TypeCompositionPermission,
+      opener : ParseToken,
+    ) : ParsedType
+      @session.with_nesting(opener.span, "grouped type") do
+        @session.consume_item
+        child = parse_scoped("grouped type", position, composition, false)
+        closing = @session.current_token
+        unless closing && closing.kind.right_paren?
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ')' to close grouped type")
+        end
+        @session.consume_item
+
+        if child.contains_group && !child.contains_union
+          @session.unsupported(opener.span, "nested singleton grouping is outside the measured type slice")
+        end
+
+        ref = @session.append(
+          SyntaxNodeKind::GroupedType,
+          @session.source_span(opener.span.start_byte, closing.span.end_byte),
+          children: [child.ref]
+        )
+        ParsedType.new(ref, child.contains_generic, true, child.contains_union, true, false)
+      end
+    end
+
+    private def parse_generic(
+      base : NodeRef,
+      opener : ParseToken,
+      argument_composition : TypeCompositionPermission,
+    ) : ParsedType
       @session.with_nesting(opener.span, "generic type") do
         @session.consume_item
         children = [base]
+        contains_composition = false
+        contains_union = false
+        contains_group = false
         skip_generic_trivia
 
         if first_argument = @session.current_token
@@ -158,8 +338,16 @@ module AdamasV2
               end
             end
           end
-          argument = parse_scoped("generic type argument", TypeParsePosition::GenericArgument)
+          argument = parse_scoped(
+            "generic type argument",
+            TypeParsePosition::GenericArgument,
+            argument_composition,
+            true
+          )
           children << argument.ref
+          contains_composition ||= argument.contains_composition
+          contains_union ||= argument.contains_union
+          contains_group ||= argument.contains_group
           skip_generic_trivia
 
           delimiter = @session.current_token
@@ -205,7 +393,7 @@ module AdamasV2
           @session.source_span(base_span.start_byte, close.span.end_byte),
           children: children
         )
-        ParsedType.new(ref, true)
+        ParsedType.new(ref, true, contains_composition, contains_union, contains_group, false)
       end
     end
 

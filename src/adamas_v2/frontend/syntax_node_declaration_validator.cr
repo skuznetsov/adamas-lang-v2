@@ -20,10 +20,24 @@ module AdamasV2
                children.size >= 1 && children.all?(&.kind.path_segment?) && valid_path_layout?(node, children)
           raise ArgumentError.new("Path requires ordered source-owned segments and valid absolute-path metadata")
         end
+      when .union_type?
+        unless no_payload && no_call_metadata && children.size >= 2 &&
+               children.all?(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GroupedType)) &&
+               @layout.valid_union_type_layout?(children, node.span)
+          raise ArgumentError.new("UnionType requires ordered non-Union arms and one exact single-pipe gap between each arm")
+        end
+      when .grouped_type?
+        child = children.first?
+        unless no_payload && no_call_metadata && children.size == 1 && child &&
+               child.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
+                 SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType) &&
+               @layout.valid_grouped_type_layout?(child.span, node.span)
+          raise ArgumentError.new("GroupedType requires one type child and exact source-owned parentheses")
+        end
       when .nilable_type?
         child = children.first?
         unless children.size == 1 && no_payload && no_declaration_metadata && no_call_metadata &&
-               child && child.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType) &&
+               child && child.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType) &&
                @layout.valid_nilable_type_layout?(child.span, node.span)
           raise ArgumentError.new("NilableType requires one type child and an exact horizontal-gap/question span")
         end
@@ -31,7 +45,7 @@ module AdamasV2
         base = children.first?
         arguments = children[1..]?
         unless no_payload && no_declaration_metadata && no_call_metadata && base && base.kind.path? &&
-               arguments && !arguments.empty? && arguments.all?(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType)) &&
+               arguments && !arguments.empty? && arguments.all?(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType, SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType)) &&
                @layout.valid_generic_type_layout?(base.span, arguments.map(&.span), node.span)
           raise ArgumentError.new("GenericType requires a Path base, ordered type arguments, and an exact adjacent source application")
         end
@@ -108,7 +122,7 @@ module AdamasV2
     end
 
     private def type_node?(kind : SyntaxNodeKind) : Bool
-      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType)
+      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType, SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType)
     end
 
     private def property_visibility_call?(node : SyntaxNode) : Bool

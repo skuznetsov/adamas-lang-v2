@@ -14,6 +14,7 @@ module AdamasV2
       allow_self_receiver : Bool = false,
       allow_self_parameter : Bool = false,
       parameter_type_position : TypeParsePosition = TypeParsePosition::Default,
+      instance_variable_parameter_type_position : TypeParsePosition = TypeParsePosition::Default,
       result_type_position : TypeParsePosition = TypeParsePosition::Default,
     ) : NodeRef
       @session.consume_item
@@ -76,12 +77,14 @@ module AdamasV2
           has_parentheses = true
           signature_start = opening.span.start_byte
           parameter_position = receiver_ref ? TypeParsePosition::Default : parameter_type_position
+          instance_variable_parameter_position = receiver_ref ? TypeParsePosition::Default : instance_variable_parameter_type_position
           closing, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter = @session.with_bindings(Set(String).new) do
             parse_parameters(
               opening,
               names,
               allow_self_parameter && receiver_ref.nil?,
               parameter_position,
+              instance_variable_parameter_position,
               !receiver_ref.nil?,
               allow_self_receiver
             )
@@ -172,6 +175,7 @@ module AdamasV2
       names : Set(String),
       allow_self_parameter : Bool,
       parameter_type_position : TypeParsePosition,
+      instance_variable_parameter_type_position : TypeParsePosition,
       receiver_parameters : Bool,
       allow_multiline_typed_header : Bool,
     ) : Tuple(ParseToken, Array(NodeRef), Bool, Bool, Bool)
@@ -231,16 +235,22 @@ module AdamasV2
           end
 
           restriction : NodeRef? = nil
+          type_contains_composition = false
           if colon
             skip_admitted_header_gap!(colon.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
             type_token = @session.current_token
             type = if type_token && type_token.kind.keyword? && type_token.value == "self"
                      @session.unsupported(type_token.span, "Self parameter requires a direct receiver-free nominal MethodDef") unless allow_self_parameter && !is_instance_variable
                      @session.consume_item
-                     @session.append(SyntaxNodeKind::SelfType, type_token.span, value: "self")
+                     self_type = @session.append(SyntaxNodeKind::SelfType, type_token.span, value: "self")
+                     if separator = @session.current_token
+                       @session.unsupported(separator.span, "Self cannot be composed in this type slot") if separator.kind.pipe?
+                     end
+                     self_type
                    else
-                     type_position = is_instance_variable ? TypeParsePosition::Default : parameter_type_position
+                     type_position = is_instance_variable ? instance_variable_parameter_type_position : parameter_type_position
                      parsed_type = @expressions.parse_type_with_details("method parameter", type_position)
+                     type_contains_composition = parsed_type.contains_composition
                      parsed_type.ref
                    end
             restriction = type
@@ -266,6 +276,7 @@ module AdamasV2
           if equals = @session.current_token
             if equals.kind.assign?
               @session.unsupported(equals.span, "receiver-qualified methods do not admit parameter defaults") if receiver_parameters
+              @session.unsupported(equals.span, "type composition with a parameter default is outside the parser slice") if type_contains_composition
               @session.consume_item
               @session.skip_horizontal_and_comments
               if item = @session.current_item

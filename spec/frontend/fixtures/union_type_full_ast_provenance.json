@@ -1,0 +1,204 @@
+{
+  "schema": 1,
+  "claim_scope": "Pin-side full-AST fixtures copied from two authenticated Crystal 1.21.1 captures. The listed ASTs establish only these exact source shapes and pin identities; candidate projection, owner admission, runtime semantics, and whole-source compatibility remain separate claims. The selected inventory includes sources intended to be Complete in the proposed slice plus one existing Legacy preservation control.",
+  "profile": "union-type-full-ast-v1",
+  "source_encoding": "UTF-8",
+  "pin": {
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+    "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+    "ast_source_sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912",
+    "parse_mode": "Normal"
+  },
+  "captures": [
+    {
+      "label": "union-type-pin-observation-20261004-01",
+      "record_path": ".cache/oracle/verification/union-type-design/drafts/runs/union-type-pin-observation-20261004-01/record.json",
+      "record_sha256": "e38ebb4b04e77898ab20f5462b7b5534d4725790ac124a5dbaa9e86ec91a4e0b",
+      "stdout_path": ".cache/oracle/verification/union-type-design/drafts/runs/union-type-pin-observation-20261004-01/stdout.json",
+      "stdout_bytes": 27004,
+      "stdout_sha256": "93c2ba9c740257b741e6652266f47dcb76d2e175f64bc5a9815d0df7b29cee4e",
+      "case_count": 13,
+      "accepted_count": 9,
+      "rejected_count": 4,
+      "pin_node_count": 70,
+      "source_bytes": 496,
+      "inputs_stable": true,
+      "exit_code": 0
+    },
+    {
+      "label": "union-type-admission-pin-20261004-02",
+      "record_path": ".cache/oracle/verification/union-type-design/preparation/admission-v2/runs/union-type-admission-pin-20261004-02/record.json",
+      "record_sha256": "b0abbc9a1b1ba718639198db353275ff202ee337923846a60ac492d680a80f6d",
+      "stdout_path": ".cache/oracle/verification/union-type-design/preparation/admission-v2/runs/union-type-admission-pin-20261004-02/stdout.json",
+      "stdout_bytes": 83369,
+      "stdout_sha256": "e1472814ecd7687da683f73c78c0424909cb6dacce59f5da403943e1f555cef0",
+      "case_count": 24,
+      "accepted_count": 24,
+      "rejected_count": 0,
+      "pin_node_count": 228,
+      "source_bytes": 1292,
+      "inputs_stable": true,
+      "exit_code": 0
+    }
+  ],
+  "fixture_count": 14,
+  "pin_node_count": 133,
+  "source_bytes": 750,
+  "fixtures": [
+    {
+      "name": "current_nominal_getter_union",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_union_v1/current_nominal_getter_union.json",
+      "fixture_sha256": "694fcc47a157f2e58744f806889171c132fdb2b8eb55727768f920e1b96ae344",
+      "source_sha256": "338b031c44d0ad22f942fcf4214442efe77c972810461d9b80d86838fc942fcc",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_label": "union-type-pin-observation-20261004-01",
+      "capture_case_id": "current_nominal_getter_union",
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "union_in_nominal_generic_argument",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_union_v1/union_in_nominal_generic_argument.json",
+      "fixture_sha256": "61d33850ae6191776d662a4cba71a2235e4360f0d4d387726e8e4dbc18f7b50d",
+      "source_sha256": "79c51442b68a59a340d8822785ccf1c91e484584944376614804edfd5c3be45d",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 10,
+      "capture_label": "union-type-pin-observation-20261004-01",
+      "capture_case_id": "union_in_nominal_generic_argument",
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "grouped_nilable_union_inside_generic",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_union_v1/grouped_nilable_union_inside_generic.json",
+      "fixture_sha256": "dfb9040e327fac537b197666ca7cad3800e10695660f5b35cfe53df2d3a691d8",
+      "source_sha256": "d013be3504b2f01499b96b66960779cb570b9e3d26edfb9147c995eab0afd842",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 14,
+      "capture_label": "union-type-pin-observation-20261004-01",
+      "capture_case_id": "grouped_nilable_union_inside_generic",
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "top_result_union_parameter",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_union_v1/top_result_union_parameter.json",
+      "fixture_sha256": "1034f383734fd71e937971f31eeeea492b2a2bab545e37b2b560a9a7191f9f1c",
+      "source_sha256": "69bcefdf1a17ca5640357b7d1f690d0d3aafa13f6e3ba9aea1850da657d008e3",
+      "root_kind": "Crystal::Def",
+      "pin_node_count": 7,
+      "capture_label": "union-type-admission-pin-20261004-02",
+      "capture_case_id": "top_result_union_parameter",
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "top_result_three_arm_union_parameter",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_union_v1/top_result_three_arm_union_parameter.json",
+      "fixture_sha256": "963533e308525b79a45189f86897b8bee156c0cc9551f57bbc7c7ec0b25f1a2a",
+      "source_sha256": "9ab0196fa54f965421ff347d616553ea1c2afa07523af4b39210ed6824a8211f",
+      "root_kind": "Crystal::Def",
+      "pin_node_count": 8,
+      "capture_label": "union-type-admission-pin-20261004-02",
+      "capture_case_id": "top_result_three_arm_union_parameter",
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "top_result_path_nilable_union",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_union_v1/top_result_path_nilable_union.json",
+      "fixture_sha256": "818acad9006f5ada9a1f2d6ec88864e584487450829221da8f6967b44de49504",
+      "source_sha256": "1b7d73e292b4652e915624a6912e27bf250a21ec59c6d6d31f117d63ef5db44d",
+      "root_kind": "Crystal::Def",
+      "pin_node_count": 9,
+      "capture_label": "union-type-admission-pin-20261004-02",
+      "capture_case_id": "top_result_path_nilable_union",
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "top_result_nested_union_groups",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_union_v1/top_result_nested_union_groups.json",
+      "fixture_sha256": "9c4038ed816b4bfda572757e545e71ea9e33aa81d72a813450f43fea9e1cc03f",
+      "source_sha256": "d8e785b14332b5460a44f16a271ff46b57168953f88ecfbd823e05bddac78306",
+      "root_kind": "Crystal::Def",
+      "pin_node_count": 8,
+      "capture_label": "union-type-admission-pin-20261004-02",
+      "capture_case_id": "top_result_nested_union_groups",
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "top_result_grouped_nilable_groups",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_union_v1/top_result_grouped_nilable_groups.json",
+      "fixture_sha256": "7a2ac550bf60c78cf12ea53f9bd8a75e2f5e6baa31282e2b1bf7e4163ba1bddf",
+      "source_sha256": "26edf356453faa696f3acc6aef65d87e3168e7fef919a5a1ee96caef0c7562ed",
+      "root_kind": "Crystal::Def",
+      "pin_node_count": 11,
+      "capture_label": "union-type-admission-pin-20261004-02",
+      "capture_case_id": "top_result_grouped_nilable_groups",
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "top_result_grouped_nilable_singleton",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_union_v1/top_result_grouped_nilable_singleton.json",
+      "fixture_sha256": "ea2d140139ce75b34b23d647585c6d0976dd078775e0df4e13a87d3571f6aa8d",
+      "source_sha256": "22a973eedcfece59e2d172c67fc2950dfb5067006b7e949be5259029933a2783",
+      "root_kind": "Crystal::Def",
+      "pin_node_count": 7,
+      "capture_label": "union-type-admission-pin-20261004-02",
+      "capture_case_id": "top_result_grouped_nilable_singleton",
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "nominal_typed_getter_path_union",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_union_v1/nominal_typed_getter_path_union.json",
+      "fixture_sha256": "7c2c5d803d8cb0fea9d69c51fafb58ba99c547a0a086d0d59e481c6dcfe4947e",
+      "source_sha256": "c8814855718a1ee42c4e46f31fcd822e679837e3ba1346fa7fd093be698e485f",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_label": "union-type-admission-pin-20261004-02",
+      "capture_case_id": "nominal_typed_getter_path_union",
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "nominal_typed_getter_generic_union",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_union_v1/nominal_typed_getter_generic_union.json",
+      "fixture_sha256": "d79ba0ccec50be40c4d0bbaa1bc66b7ece61caa811397c7a17091da0698c5805",
+      "source_sha256": "a43dd11f9c361b24b402b9f889903ca7ecfd2449135ef2868503ab005e03ef11",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 10,
+      "capture_label": "union-type-admission-pin-20261004-02",
+      "capture_case_id": "nominal_typed_getter_generic_union",
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "nominal_method_logical_or_control",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_union_v1/nominal_method_logical_or_control.json",
+      "fixture_sha256": "0dc59a0b026e64835dd843f5df5708899e2e5d7f3d2075ccf81ee58f15ceb03e",
+      "source_sha256": "42489a7cd90b180e0afcb36565d575f3e87e436c1d0c34e0dabc6bd0d8ef940c",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 11,
+      "capture_label": "union-type-admission-pin-20261004-02",
+      "capture_case_id": "nominal_method_logical_or_control",
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "ivar_method_parameter_union",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_union_v1/ivar_method_parameter_union.json",
+      "fixture_sha256": "c2dd9480a98bcf6f21aa928aeb240209c9d80becd1376bf78696e5c90e752046",
+      "source_sha256": "7355516e9843c138cc3dbb80c83c90aa053030b1b487252bafc4719054cafd45",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 10,
+      "capture_label": "union-type-admission-pin-20261004-02",
+      "capture_case_id": "ivar_method_parameter_union",
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "nominal_ivar_grouped_nilable_union",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_union_v1/nominal_ivar_grouped_nilable_union.json",
+      "fixture_sha256": "43e22689dc4bc7152701d4090789d4710cf265275db1a3c3cf99a750ce40131f",
+      "source_sha256": "5ecd68e2c6b587a0defa9b4e3a58ddc61d71f8713ada3429b0be068b7b47d5f6",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 12,
+      "capture_label": "union-type-admission-pin-20261004-02",
+      "capture_case_id": "nominal_ivar_grouped_nilable_union",
+      "capture_status": "Accepted"
+    }
+  ]
+}

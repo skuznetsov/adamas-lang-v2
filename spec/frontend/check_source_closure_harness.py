@@ -550,6 +550,103 @@ class CanonicalClosureTests(unittest.TestCase):
         self.assertEqual(harness.MAX_MEMBERS, 50)
         self.assertEqual(harness.DEFAULT_PROFILE, "source-closure-v1")
 
+    def test_union_type_profile_has_its_own_ready_schema2_contract(self):
+        profile = harness.UNION_TYPE_PROFILE
+        self.assertEqual(profile, "union-type-57-source-v1")
+        config = harness.SOURCE_CLOSURE_PROFILES[profile]
+        self.assertEqual(
+            {key: value for key, value in config.items() if key != "ready"},
+            {
+                "schema": 2,
+                "members": 57,
+                "local_edges": 61,
+                "external_edges": 7,
+                "external_names": 5,
+                "max_closure_bytes": 655_360,
+            },
+        )
+        self.assertTrue(config["ready"])
+        self.assertEqual(harness.MAX_MEMBERS, 50)
+        self.assertEqual(harness.MAX_SOURCE_BYTES, 65_536)
+        self.assertEqual(harness.MAX_CAPTURE_BYTES, 1024 * 1024)
+        self.assertEqual(harness.ADAPTER_TIMEOUT_SECONDS, 120)
+        self.assertEqual(harness.NOMINAL_CONSTANT_PROFILE, "nominal-constant-56-source-v1")
+        self.assertEqual(
+            harness.SOURCE_CLOSURE_PROFILES[harness.NOMINAL_CONSTANT_PROFILE]["max_closure_bytes"],
+            614_400,
+        )
+
+        # Exercise the reviewed graph contract for the isolated union profile.
+        with tempfile.TemporaryDirectory(prefix="adamas-union-closure-contract-57-") as temp:
+            root = Path(temp)
+            local = [f'require "./f{index}"\n' for index in range(56)]
+            local.extend(['require "./f0"\n'] * 5)
+            names = ["digest/sha256", "file_utils", "json", "set", "sync/mutex"]
+            external = [f'require "{name}"\n' for name in names]
+            external.extend([f'require "{names[0]}"\n', f'require "{names[1]}"\n'])
+            files = {"src/adamas_v2.cr": "".join(local + external).encode()}
+            files.update({f"src/f{index}.cr": b"# union type source\n" for index in range(56)})
+            self.make_root(root, files)
+            with GitMetadataPatch():
+                manifest = harness.enumerate_closure(root, profile=profile)
+                harness.validate_manifest_document(manifest, profile=profile)
+        counts = manifest["closure"]["counts"]
+        self.assertEqual(
+            (counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]),
+            (57, 61, 7, 5),
+        )
+        self.assertEqual(counts["source_bytes"], sum(row["bytes"] for row in manifest["closure"]["members"]))
+        self.assertEqual(manifest["limits"]["source_bytes_each"], 65_536)
+        self.assertEqual(manifest["limits"]["source_bytes_total"], 655_360)
+        self.assertEqual(manifest["profile"], profile)
+
+    def test_union_type_profile_output_root_is_isolated_and_ready(self):
+        profile = harness.UNION_TYPE_PROFILE
+        with tempfile.TemporaryDirectory(prefix="adamas-union-closure-roots-") as temp:
+            root = Path(temp)
+            union_root = (
+                root / ".cache/oracle/verification/union-type-design/preparation/source-closure"
+            ).resolve()
+            nominal_root = (
+                root / ".cache/oracle/verification/nominal-constant-design/preparation/source-closure"
+            ).resolve()
+            self.assertTrue(harness.SOURCE_CLOSURE_PROFILES[profile]["ready"])
+            self.assertEqual(harness._allowed_output_roots(root, profile), (union_root,))
+            self.assertNotEqual(harness._allowed_output_roots(root, profile), (nominal_root,))
+
+            enumerate_closure = Mock(side_effect=AssertionError("enumeration must not run"))
+            atomic_write = Mock(side_effect=AssertionError("output must not be written"))
+            stderr = io.StringIO()
+            with (
+                patch.object(harness, "repository_root", return_value=root),
+                patch.object(harness, "enumerate_closure", enumerate_closure),
+                patch.object(harness, "_atomic_write", atomic_write),
+                redirect_stderr(stderr),
+            ):
+                status = harness.main([
+                    "--profile", profile,
+                    "--manifest-only", "--output", str(nominal_root / "manifest.json"),
+                ])
+            self.assertEqual(status, 2)
+            self.assertIn("manifest output must remain", stderr.getvalue())
+            enumerate_closure.assert_not_called()
+            atomic_write.assert_not_called()
+            self.assertFalse((nominal_root / "manifest.json").exists())
+
+    def test_union_type_profile_enforces_its_aggregate_cap(self):
+        profile = harness.UNION_TYPE_PROFILE
+        with tempfile.TemporaryDirectory(prefix="adamas-union-closure-byte-cap-") as temp:
+            root = Path(temp)
+            local = [f'require "./f{index}"\n' for index in range(56)]
+            local.extend(['require "./f0"\n'] * 5)
+            files = {"src/adamas_v2.cr": "".join(local).encode()}
+            files.update({f"src/f{index}.cr": b"#" + b"x" * 11_999 for index in range(56)})
+            self.make_root(root, files)
+            with patch.dict(harness.SOURCE_CLOSURE_PROFILES[profile], {"ready": True}), GitMetadataPatch(), self.assertRaisesRegex(
+                harness.ClosureError, "source closure exceeds 655360 byte total cap"
+            ):
+                harness.enumerate_closure(root, profile=profile, enforce_inventory=False)
+
     def test_property_profile_output_root_is_isolated_and_resolves_symlinks(self):
         with tempfile.TemporaryDirectory(prefix="adamas-property-closure-roots-") as temp:
             root = Path(temp)

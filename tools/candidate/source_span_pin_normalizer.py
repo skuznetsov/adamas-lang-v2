@@ -29,15 +29,34 @@ def validate_fixture_profile(
     ast_field_schema: str,
     property_schema: str | None,
     nominal_constant_schema: str | None = None,
+    union_type_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
     if nominal_constant_schema not in {None, "nominal-constant-v1"}:
         raise ProjectionError(f"unknown nominal constant projection schema: {nominal_constant_schema}")
+    if union_type_schema not in {None, "union-type-v1"}:
+        raise ProjectionError(f"unknown union type projection schema: {union_type_schema}")
     if profile == "source-span":
-        if nominal_constant_schema is not None:
+        if nominal_constant_schema is not None or union_type_schema is not None:
+            if union_type_schema is not None:
+                raise ProjectionError("union-type-v1 requires union-type-full-ast-v1 fixture profile")
             raise ProjectionError("nominal-constant-v1 requires nominal-constant-full-ast-v1 fixture profile")
         return
+    if profile == "union-type-full-ast-v1":
+        if union_type_schema != "union-type-v1":
+            raise ProjectionError(
+                "union-type-full-ast-v1 fixture requires explicit union-type-v1 selector"
+            )
+        if property_schema is not None or nominal_constant_schema is not None:
+            raise ProjectionError("union-type-full-ast-v1 fixture does not combine other owner selectors")
+        if def_field_schema != "shared-types-v1" or ast_field_schema != "generic-types-v2":
+            raise ProjectionError(
+                "union-type-full-ast-v1 fixture requires shared-types-v1 Def and generic-types-v2 AST selectors"
+            )
+        return
     if profile == "nominal-constant-full-ast-v1":
+        if union_type_schema is not None:
+            raise ProjectionError("nominal constant fixture profile does not admit the union type selector")
         if nominal_constant_schema != "nominal-constant-v1":
             raise ProjectionError(
                 "nominal-constant-full-ast-v1 fixture requires explicit nominal-constant-v1 selector"
@@ -51,6 +70,8 @@ def validate_fixture_profile(
         return
     if profile != "property-nominal-full-ast-v1":
         raise ProjectionError(f"unsupported SourceSpan pin fixture profile: {profile!r}")
+    if union_type_schema is not None:
+        raise ProjectionError("Property fixture profile does not admit the union type selector")
     if nominal_constant_schema is not None:
         raise ProjectionError("Property fixture profile does not admit the nominal constant selector")
     if property_schema not in {None, "property-nominal-v1"}:
@@ -86,6 +107,39 @@ def _project_call_with_block(projector: Any, raw: dict[str, Any], context: str) 
         return module.project_call_with_block(projector, raw, context)
     except module.ProjectionError as error:
         raise ProjectionError(str(error)) from error
+
+
+def _project_type_composition(projector: Any, raw: dict[str, Any], context: str) -> Projected:
+    """Load the exact Union/Grouped projector only under its owner selector."""
+    module_name = "_adamas_source_span_type_composition_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("source_span_type_composition_projection.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the type-composition source-span projector")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+    try:
+        return module.project_type_composition(projector, raw, context)
+    except module.ProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _generic_root_after_nilable_wrappers(projector: Any, raw: dict[str, Any]) -> bool:
+    """Recognize only existing outer Nilable wrappers around a Generic root."""
+    current = raw
+    while projector._child_kind(current) == "NilableType":
+        children = projector._children(current)
+        if len(children) != 1:
+            return False
+        current = children[0]
+    return projector._child_kind(current) == "GenericType"
 
 
 def _project_case(projector: Any, raw: dict[str, Any], context: str) -> Projected:
@@ -346,14 +400,19 @@ class SourceSpanProjector:
         case_control_schema: str | None = None,
         property_schema: str | None = None,
         nominal_constant_schema: str | None = None,
+        union_type_schema: str | None = None,
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
         if ast_field_schema not in self._AST_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown AST field schema: {ast_field_schema}")
+        if union_type_schema not in {None, "union-type-v1"}:
+            raise ProjectionError(f"unknown union type projection schema: {union_type_schema}")
         if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
             raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
-        if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1":
+        if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1" and not (
+            union_type_schema == "union-type-v1" and def_field_schema == "shared-types-v1"
+        ):
             raise ProjectionError("generic-types-v2 requires the call-block-full-ast-v1 Def field schema")
         if case_schema not in {None, "case-when-full-ast-v1"}:
             raise ProjectionError(f"unknown Case projection schema: {case_schema}")
@@ -389,6 +448,16 @@ class SourceSpanProjector:
                 "nominal-constant-v1 requires property-nominal-v1 with generic-types-v2 AST "
                 "and call-block-full-ast-v1 Def schemas"
             )
+        if union_type_schema not in {None, "union-type-v1"}:
+            raise ProjectionError(f"unknown union type projection schema: {union_type_schema}")
+        if union_type_schema is not None and (
+            property_schema is not None or nominal_constant_schema is not None or case_schema is not None or
+            def_field_schema != "shared-types-v1" or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "union-type-v1 requires shared-types-v1 Def and generic-types-v2 AST schemas "
+                "without other owner selectors"
+            )
         self.source = source
         self.def_field_schema = def_field_schema
         self.ast_field_schema = ast_field_schema
@@ -396,6 +465,7 @@ class SourceSpanProjector:
         self.case_control_schema = case_control_schema
         self.property_schema = property_schema
         self.nominal_constant_schema = nominal_constant_schema
+        self.union_type_schema = union_type_schema
         self._case_control_body_refs: set[int] = set()
         self.positions = PositionMap(source)
         self.next_id = 0
@@ -1025,6 +1095,7 @@ class SourceSpanProjector:
         *,
         prefix: list[Callable[[], Projected]] | None = None,
         case_control_scope: bool = False,
+        union_nominal_point: bool = False,
     ) -> Projected:
         self._claim_ref(body)
         children = self._children(body)
@@ -1062,6 +1133,15 @@ class SourceSpanProjector:
                 authored_count = 1
         if authored_count == 0:
             if not expressions:
+                if union_nominal_point:
+                    body_start, body_end = self._span(body)
+                    if body_start != body_end:
+                        raise ProjectionError(
+                            "union-enabled nominal empty MethodBody must own one zero-width Nop point"
+                        )
+                    return self._make(
+                        "Crystal::Nop", (body_start, body_end), point=True
+                    )
                 return self._nop()
             if len(prefix or []) > 1:
                 return self._relocated_expressions(expressions, self._span(body)[0])
@@ -1073,6 +1153,7 @@ class SourceSpanProjector:
         raw: dict[str, Any],
         *,
         allow_generic_types: bool = False,
+        allow_union_ivar_type: bool = False,
         allow_multiline_typed_header: bool = False,
     ) -> Projected:
         kind = self._child_kind(raw)
@@ -1100,6 +1181,14 @@ class SourceSpanProjector:
         allowed_restriction_kinds = {"Path", "NilableType"}
         if allow_generic_types and kind == "MethodParameter":
             allowed_restriction_kinds.add("GenericType")
+        union_ivar_parameter = (
+            self.union_type_schema == "union-type-v1"
+            and allow_union_ivar_type
+            and kind == "InstanceVariableParameter"
+            and default_wrapper is None
+        )
+        if union_ivar_parameter:
+            allowed_restriction_kinds.update({"UnionType", "GroupedType"})
         if restriction_kind not in allowed_restriction_kinds and not self_parameter:
             raise ProjectionError("typed method parameter requires an admitted type restriction, or direct MethodParameter Self")
         start, parameter_end = self._span(raw)
@@ -1145,7 +1234,21 @@ class SourceSpanProjector:
             if token != name:
                 raise ProjectionError("method parameter name does not match its authored token")
         generic_parameter_type = allow_generic_types and kind == "MethodParameter"
-        restriction_context = "self-parameter" if self_parameter else ("method-type" if generic_parameter_type else "type")
+        union_method_generic_root = (
+            self.union_type_schema == "union-type-v1"
+            and allow_generic_types
+            and kind == "MethodParameter"
+            and _generic_root_after_nilable_wrappers(self, restriction)
+            and default_wrapper is None
+        )
+        if self_parameter:
+            restriction_context = "self-parameter"
+        elif union_ivar_parameter:
+            restriction_context = "union-ivar-parameter"
+        elif union_method_generic_root:
+            restriction_context = "union-method-generic-root"
+        else:
+            restriction_context = "method-type" if generic_parameter_type else "type"
         arg_children: list[tuple[str, Callable[[], Projected]]] = []
         if default_wrapper is not None:
             if default_rhs is None:
@@ -1240,7 +1343,11 @@ class SourceSpanProjector:
             raise ProjectionError("function Parameter has no name")
         name_span = self._span(raw, "name_span")
         restriction = self._children(raw)
-        if len(restriction) != 1 or self._child_kind(restriction[0]) not in {"Path", "NilableType"}:
+        union_function_parameter = self.union_type_schema == "union-type-v1"
+        admitted_restrictions = {"Path", "NilableType"}
+        if union_function_parameter:
+            admitted_restrictions.update({"UnionType", "GroupedType"})
+        if len(restriction) != 1 or self._child_kind(restriction[0]) not in admitted_restrictions:
             raise ProjectionError("function Parameter must own exactly one Path/NilableType restriction")
         start, parameter_end = self._span(raw)
         restriction_start, restriction_end = self._span(restriction[0])
@@ -1264,7 +1371,13 @@ class SourceSpanProjector:
                 "has_restriction": True,
             },
             point=True,
-            children=[("restriction", lambda: self.emit(restriction[0], context="type"))],
+            children=[(
+                "restriction",
+                lambda: self.emit(
+                    restriction[0],
+                    context="union-function-parameter" if union_function_parameter else "type",
+                ),
+            )],
         )
 
     def _shorthand_assignment(self, raw: dict[str, Any], *, assignment_point: int | None = None) -> Projected:
@@ -1333,6 +1446,7 @@ class SourceSpanProjector:
         *,
         allow_self_parameters: bool,
         allow_generic_types: bool = False,
+        allow_union_composition: bool = False,
         allow_multiline_typed_header: bool = False,
         allow_case_control: bool = False,
     ) -> Projected:
@@ -1471,6 +1585,7 @@ class SourceSpanProjector:
             lambda parameter=parameter: self._method_arg(
                 parameter,
                 allow_generic_types=generic_types_in_method and self._child_kind(parameter) == "MethodParameter",
+                allow_union_ivar_type=allow_union_composition and not has_receiver,
                 allow_multiline_typed_header=allow_multiline_typed_header,
             )
             for parameter in params
@@ -1505,6 +1620,32 @@ class SourceSpanProjector:
                 for parameter in params
                 if self._child_kind(parameter) == "InstanceVariableParameter"
             ]
+        union_empty_nop_point = (
+            self.union_type_schema == "union-type-v1"
+            and allow_union_composition
+            and not has_receiver
+            and not synthetic
+            and empty_body
+        )
+        if union_empty_nop_point:
+            body_start, body_end = self._span(method_body)
+            method_start, method_end = self._span(raw)
+            closing_start, closing_end = self._span(raw, "end_span")
+            nop_span_agrees = (
+                not body_children
+                or self._span(body_children[0]) == (body_start, body_end)
+            )
+            if (
+                body_start != body_end
+                or not nop_span_agrees
+                or body_start != closing_start
+                or not method_start <= signature_end <= body_start < closing_end == method_end
+                or closing_end - closing_start != 3
+                or self.source[closing_start:closing_end] != b"end"
+            ):
+                raise ProjectionError(
+                    "union-enabled nominal empty MethodBody point must coincide with its authored closing end token"
+                )
         def default_sets_flag(name: str) -> bool:
             for parameter in params:
                 wrapper = parameter_default_wrapper(parameter)
@@ -1528,6 +1669,9 @@ class SourceSpanProjector:
                     self.case_control_schema == "case-when-control-full-ast-v1"
                     and allow_case_control
                     and not has_receiver
+                ),
+                union_nominal_point=(
+                    union_empty_nop_point
                 ),
             ),
         ))
@@ -1808,7 +1952,7 @@ class SourceSpanProjector:
             if self.uses_full_ast_fields:
                 self._call_block_declaration_end(raw, span)
             fields = {"type_vars": None, "splat_index": None, "visibility": "Public"}
-            if self.uses_full_ast_fields:
+            if self.uses_full_ast_fields and self.def_field_schema == "call-block-full-ast-v1":
                 fields["has_doc"] = False
             return self._make(
                 "Crystal::ModuleDef", span,
@@ -1849,7 +1993,7 @@ class SourceSpanProjector:
                 struct = bool(raw.get("is_struct"))
             fields = {"type_vars": None, "splat_index": None, "abstract": abstract,
                       "struct": struct, "visibility": "Public"}
-            if self.uses_full_ast_fields:
+            if self.uses_full_ast_fields and self.def_field_schema == "call-block-full-ast-v1":
                 fields["has_doc"] = False
             return self._make(
                 "Crystal::ClassDef", span,
@@ -1887,11 +2031,22 @@ class SourceSpanProjector:
         if kind == "GenericType":
             expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
             allowed_arguments = {"Path", "GenericType", "NilableType"}
+            union_generic_contexts = {
+                "union-method-generic-root", "union-method-generic-argument",
+                "union-getter-generic-root", "union-getter-generic-argument",
+            }
             admitted_context = (
                 context == "method-type" and self.ast_field_schema in {"generic-types-v1", "generic-types-v2"}
             ) or (
                 context == "owner-type" and self.ast_field_schema == "generic-types-v2"
+            ) or (
+                context in union_generic_contexts and self.union_type_schema == "union-type-v1"
             )
+            if (context in {"union-method-generic-root", "union-method-generic-argument"}
+                    and self.union_type_schema == "union-type-v1"):
+                allowed_arguments.update({"UnionType", "GroupedType"})
+            elif context in {"union-getter-generic-root", "union-getter-generic-argument"}:
+                allowed_arguments.add("UnionType")
             if (not admitted_context or
                     set(raw) != expected_fields or raw.get("path_is_absolute") is not False or
                     raw.get("is_struct") is not False or raw.get("is_abstract") is not False or
@@ -1907,8 +2062,25 @@ class SourceSpanProjector:
             edges: list[tuple[str, Callable[[], Projected]]] = [
                 ("name", lambda: self.emit(children[0], context="type")),
             ]
+            if context == "union-method-generic-root":
+                argument_context = "union-method-generic-argument"
+            elif context == "union-getter-generic-root":
+                argument_context = "union-getter-generic-argument"
+            else:
+                argument_context = context
             edges.extend(
-                (f"type_vars[{index}]", lambda child=child: self.emit(child, context=context))
+                (
+                    f"type_vars[{index}]",
+                    lambda child=child: self.emit(
+                        child,
+                        context=(
+                            "owner-type"
+                            if argument_context == "union-getter-generic-argument"
+                            and self._child_kind(child) == "NilableType"
+                            else argument_context
+                        ),
+                    ),
+                )
                 for index, child in enumerate(children[1:])
             )
             return self._make(
@@ -1923,7 +2095,39 @@ class SourceSpanProjector:
                 allowed_children.add("GenericType")
             if context == "owner-type" and self.ast_field_schema == "generic-types-v2":
                 allowed_children.add("GenericType")
-            if (context not in {"type", "method-type", "owner-type"} or set(raw) != expected_fields or raw.get("path_is_absolute") is not False or
+            union_root_contexts = {
+                "union-function-parameter", "union-ivar-parameter",
+                "union-method-generic-root", "union-method-generic-argument",
+                "union-getter-generic-root",
+            }
+            union_arm_contexts = {
+                "union-function-parameter-arm", "union-ivar-parameter-arm",
+                "union-method-generic-argument-arm", "union-getter-generic-argument-arm",
+            }
+            union_group_contexts = {
+                "union-function-parameter-group", "union-ivar-parameter-group",
+                "union-method-generic-argument-group", "union-getter-generic-argument-group",
+            }
+            if self.union_type_schema == "union-type-v1" and context in union_root_contexts:
+                allowed_children.add("GroupedType")
+                if context in {"union-method-generic-root", "union-method-generic-argument",
+                               "union-getter-generic-root"}:
+                    allowed_children.add("GenericType")
+            if self.union_type_schema == "union-type-v1" and context in union_arm_contexts:
+                allowed_children = {"Path", "NilableType", "GroupedType"}
+            if self.union_type_schema == "union-type-v1" and context in union_group_contexts:
+                allowed_children = {"Path", "NilableType", "GroupedType"}
+            admitted_nilable_contexts = {"type", "method-type", "owner-type"}
+            if self.union_type_schema == "union-type-v1":
+                admitted_nilable_contexts.update(union_root_contexts)
+                admitted_nilable_contexts.update(union_arm_contexts)
+                admitted_nilable_contexts.update(union_group_contexts)
+                admitted_nilable_contexts.add("union-getter-generic-argument")
+            if context == "union-getter-generic-root":
+                allowed_children = {"GenericType", "NilableType"}
+            elif context == "union-getter-generic-argument":
+                allowed_children = {"Path", "GenericType", "NilableType"}
+            if (context not in admitted_nilable_contexts or set(raw) != expected_fields or raw.get("path_is_absolute") is not False or
                     raw.get("is_struct") is not False or raw.get("is_abstract") is not False or len(children) != 1 or
                     self._child_kind(children[0]) not in allowed_children):
                 raise ProjectionError("NilableType requires one admitted type child and no unrelated metadata in a type slot")
@@ -1937,7 +2141,10 @@ class SourceSpanProjector:
 
             def emit_wrapped() -> Projected:
                 nonlocal wrapped
-                wrapped = self.emit(children[0], context=context)
+                child_context = context
+                if context == "union-getter-generic-argument":
+                    child_context = "owner-type"
+                wrapped = self.emit(children[0], context=child_context)
                 return wrapped
 
             def emit_synthetic_nil() -> Projected:
@@ -1957,10 +2164,19 @@ class SourceSpanProjector:
             owner_field = context == "nominal-owner-field" and target_kind == "InstanceVariable"
             owner_getter = context == "nominal-owner-getter-declaration" and target_kind == "Var"
             owner_type = self.ast_field_schema == "generic-types-v2" and (owner_field or owner_getter)
+            union_getter_root = self.union_type_schema == "union-type-v1" and owner_getter
+            admitted_owner_types = {"Path", "NilableType", "GenericType"} if owner_type else {"Path", "NilableType"}
+            if union_getter_root:
+                admitted_owner_types.add("UnionType")
             if (len(children) != 2 or target_kind not in {"Var", "InstanceVariable"} or
-                    declared_kind not in ({"Path", "NilableType", "GenericType"} if owner_type else {"Path", "NilableType"})):
+                    declared_kind not in admitted_owner_types):
                 raise ProjectionError("TypeDeclaration requires a variable target and an admitted Path/NilableType or direct owner GenericType")
-            type_context = "owner-type" if owner_type else "type"
+            if union_getter_root and declared_kind == "UnionType":
+                type_context = "union-getter-root"
+            elif union_getter_root and _generic_root_after_nilable_wrappers(self, children[1]):
+                type_context = "union-getter-generic-root"
+            else:
+                type_context = "owner-type" if owner_type else "type"
             fields = {"has_value": False}
             if self.ast_field_schema == "generic-types-v2":
                 fields["has_doc"] = False
@@ -2019,6 +2235,7 @@ class SourceSpanProjector:
                 raw,
                 allow_self_parameters=context == "nominal",
                 allow_generic_types=context == "nominal" and self.ast_field_schema in {"generic-types-v1", "generic-types-v2"},
+                allow_union_composition=context == "nominal" and self.union_type_schema == "union-type-v1",
                 allow_multiline_typed_header=context == "nominal",
                 allow_case_control=context == "nominal",
             )
@@ -2026,6 +2243,10 @@ class SourceSpanProjector:
             if context != "function-root":
                 raise ProjectionError("FunctionDef is only projected as the SourceSpan root")
             return self._function(raw)
+        if kind in {"UnionType", "GroupedType"}:
+            if self.union_type_schema != "union-type-v1":
+                raise ProjectionError("UnionType/GroupedType is outside SourceSpan projection without union-type-v1")
+            return _project_type_composition(self, raw, context)
         if kind == "MethodSelfReceiver":
             if context != "method-receiver" or children or raw.get("value") != "self" or self.source[span[0] : span[1]] != b"self":
                 raise ProjectionError("MethodSelfReceiver is only admitted as an exact self receiver leaf")
@@ -2101,7 +2322,7 @@ class SourceSpanProjector:
                 "has_parentheses": call_form in {"ParenthesizedDirect", "ReceiverParenthesized"},
                 "has_named_args": False, "has_block": False, "has_block_arg": False, "has_doc": False,
             }
-            if self.uses_full_ast_fields:
+            if self.uses_full_ast_fields and self.union_type_schema != "union-type-v1":
                 fields["name_size"] = len(name) - int(name.endswith(("=", "@")))
             return self._make(
                 "Crystal::Call", span,
@@ -2388,7 +2609,11 @@ class SourceSpanProjector:
                 kind_name = "u64"
             else:
                 raise ProjectionError("unknown integer literal kind")
-            kind_field = "number_kind" if self.uses_full_ast_fields else "kind"
+            kind_field = (
+                "number_kind"
+                if self.uses_full_ast_fields and self.union_type_schema != "union-type-v1"
+                else "kind"
+            )
             return self._make("Crystal::NumberLiteral", span, {"value": str(value), kind_field: kind_name})
         raise ProjectionError(f"candidate syntax kind {kind} is outside SourceSpan projection")
 
@@ -2553,6 +2778,7 @@ def compare_files(
     case_control_schema: str | None = None,
     property_schema: str | None = None,
     nominal_constant_schema: str | None = None,
+    union_type_schema: str | None = None,
 ) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
@@ -2562,15 +2788,20 @@ def compare_files(
         ast_field_schema=ast_field_schema,
         property_schema=property_schema,
         nominal_constant_schema=nominal_constant_schema,
+        union_type_schema=union_type_schema,
     )
     if (
-        fixture.get("profile") in {"property-nominal-full-ast-v1", "nominal-constant-full-ast-v1"}
+        fixture.get("profile") in {
+            "property-nominal-full-ast-v1", "nominal-constant-full-ast-v1", "union-type-full-ast-v1",
+        }
         and (type(fixture.get("schema")) is not int or fixture.get("schema") != 1)
     ):
         raise ProjectionError(f"{fixture.get('profile')} fixture requires schema 1")
     if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
         raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
-    if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1":
+    if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1" and not (
+        union_type_schema == "union-type-v1" and def_field_schema == "shared-types-v1"
+    ):
         raise ProjectionError("generic-types-v2 requires the call-block-full-ast-v1 Def field schema")
     if case_schema not in {None, "case-when-full-ast-v1"}:
         raise ProjectionError(f"unknown Case projection schema: {case_schema}")
@@ -2606,6 +2837,16 @@ def compare_files(
             "nominal-constant-v1 requires property-nominal-v1 with generic-types-v2 AST "
             "and call-block-full-ast-v1 Def schemas"
         )
+    if union_type_schema not in {None, "union-type-v1"}:
+        raise ProjectionError(f"unknown union type projection schema: {union_type_schema}")
+    if union_type_schema is not None and (
+        property_schema is not None or nominal_constant_schema is not None or case_schema is not None or
+        def_field_schema != "shared-types-v1" or ast_field_schema != "generic-types-v2"
+    ):
+        raise ProjectionError(
+            "union-type-v1 requires shared-types-v1 Def and generic-types-v2 AST schemas "
+            "without other owner selectors"
+        )
     source = fixture["source"].encode("utf-8")
     if hashlib.sha256(source).hexdigest() != fixture["source_sha256"]:
         raise ProjectionError("fixture source SHA does not match its declared digest")
@@ -2635,6 +2876,7 @@ def compare_files(
         case_control_schema=case_control_schema,
         property_schema=property_schema,
         nominal_constant_schema=nominal_constant_schema,
+        union_type_schema=union_type_schema,
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
@@ -2678,6 +2920,7 @@ def main() -> int:
     parser.add_argument("--case-control-schema", choices=("case-when-control-full-ast-v1",))
     parser.add_argument("--property-schema", choices=("property-nominal-v1",))
     parser.add_argument("--nominal-constant-schema", choices=("nominal-constant-v1",))
+    parser.add_argument("--union-type-schema", choices=("union-type-v1",))
     args = parser.parse_args()
     try:
         result = compare_files(
@@ -2689,6 +2932,7 @@ def main() -> int:
             case_control_schema=args.case_control_schema,
             property_schema=args.property_schema,
             nominal_constant_schema=args.nominal_constant_schema,
+            union_type_schema=args.union_type_schema,
         )
     except (ProjectionError, KeyError, TypeError) as error:
         print(f"source-span projection failed: {error}")

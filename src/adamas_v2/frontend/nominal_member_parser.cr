@@ -23,6 +23,7 @@ module AdamasV2
           allow_self_receiver: true,
           allow_self_parameter: true,
           parameter_type_position: TypeParsePosition::NominalMethodParameter,
+          instance_variable_parameter_type_position: TypeParsePosition::NominalInstanceVariableParameter,
           result_type_position: TypeParsePosition::NominalMethodResult
         )
       end

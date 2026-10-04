@@ -38,10 +38,15 @@ NOMINAL_CONSTANT_EXPECTED_MEMBERS = 56
 NOMINAL_CONSTANT_EXPECTED_LOCAL_EDGES = 60
 NOMINAL_CONSTANT_EXPECTED_EXTERNAL_EDGES = 7
 NOMINAL_CONSTANT_EXPECTED_EXTERNAL_NAMES = 5
+UNION_TYPE_EXPECTED_MEMBERS = 57
+UNION_TYPE_EXPECTED_LOCAL_EDGES = 61
+UNION_TYPE_EXPECTED_EXTERNAL_EDGES = 7
+UNION_TYPE_EXPECTED_EXTERNAL_NAMES = 5
 MAX_MEMBERS = 50
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_CLOSURE_BYTES = 512 * 1024
 NOMINAL_CONSTANT_MAX_CLOSURE_BYTES = 614_400
+UNION_TYPE_MAX_CLOSURE_BYTES = 655_360
 MAX_CAPTURE_BYTES = 1024 * 1024
 ADAPTER_TIMEOUT_SECONDS = 120
 SAMPLE_LIMIT = 32
@@ -49,6 +54,7 @@ DEFAULT_PROFILE = "source-closure-v1"
 CASE_WHEN_PROFILE = "case-when-v1"
 PROPERTY_NOMINAL_PROFILE = "property-nominal-54-source-v1"
 NOMINAL_CONSTANT_PROFILE = "nominal-constant-56-source-v1"
+UNION_TYPE_PROFILE = "union-type-57-source-v1"
 SOURCE_CLOSURE_PROFILES = {
     DEFAULT_PROFILE: {
         "schema": 1,
@@ -93,6 +99,18 @@ SOURCE_CLOSURE_PROFILES = {
         "external_edges": NOMINAL_CONSTANT_EXPECTED_EXTERNAL_EDGES,
         "external_names": NOMINAL_CONSTANT_EXPECTED_EXTERNAL_NAMES,
         "max_closure_bytes": NOMINAL_CONSTANT_MAX_CLOSURE_BYTES,
+        "ready": True,
+    },
+    # Union type syntax adds one measured owner validator to the current
+    # production closure. Keep this profile opt-in and isolated from the
+    # historical source-envelope contracts.
+    UNION_TYPE_PROFILE: {
+        "schema": 2,
+        "members": UNION_TYPE_EXPECTED_MEMBERS,
+        "local_edges": UNION_TYPE_EXPECTED_LOCAL_EDGES,
+        "external_edges": UNION_TYPE_EXPECTED_EXTERNAL_EDGES,
+        "external_names": UNION_TYPE_EXPECTED_EXTERNAL_NAMES,
+        "max_closure_bytes": UNION_TYPE_MAX_CLOSURE_BYTES,
         "ready": True,
     },
 }
@@ -178,6 +196,8 @@ def _allowed_output_roots(repo_root: Path, profile: str) -> tuple[Path, ...]:
         return ((repo_root / ".cache/oracle/verification/property-nominal-member-design/preparation/source-closure").resolve(),)
     if profile == NOMINAL_CONSTANT_PROFILE:
         return ((repo_root / ".cache/oracle/verification/nominal-constant-design/preparation/source-closure").resolve(),)
+    if profile == UNION_TYPE_PROFILE:
+        return ((repo_root / ".cache/oracle/verification/union-type-design/preparation/source-closure").resolve(),)
     return (
         (repo_root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
         (repo_root / ".cache/oracle/verification/nil-predicate-integration").resolve(),

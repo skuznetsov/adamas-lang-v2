@@ -1,0 +1,222 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "union-type-syntax",
+  "title": "Measured union and grouped type syntax slice",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The current candidate parses and projects the measured ordered UnionType and GroupedType forms in their admitted parameter and getter corridors, preserves the checked legacy selector behavior, and keeps measured denied owners fail-closed.",
+    "scope": "Dirty working source snapshot rooted at HEAD bd474489e20769389c6b05d6ffe4601e9d4a7ee1, pinned Crystal 1.21.1, and the exact bounded spec, wire, projection, and source-closure records indexed below. The claim covers this syntax slice and its measured ownership/projection boundaries only.",
+    "not_claimed": [
+      "Full Crystal 1.21.1 language or standard-library compatibility.",
+      "Type resolution, inference, specialization, layout, ABI, lowering, runtime behavior, or code generation for UnionType/GroupedType.",
+      "Full-file candidate-to-pin AST parity or projection for the 57 production files; those fields remain open.",
+      "S0-to-S1-to-S2-to-S3 self-hosting or bootstrap completion."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "stable dirty working snapshot; HEAD is the base, not the feature revision",
+    "head": "bd474489e20769389c6b05d6ffe4601e9d4a7ee1",
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "compiler_binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "source_closure": {
+      "root": "src/adamas_v2.cr",
+      "members": 57,
+      "source_bytes": 616869,
+      "maximum_member_bytes": 42698,
+      "local_edges": 61,
+      "external_edges": 7,
+      "external_names": 5,
+      "closure_sha256": "226d39b33019f9b8022b8a6442fe58e730b69276e440a9a8068f98d660f9e814",
+      "manifest_path": ".cache/oracle/verification/union-type-design/preparation/source-closure/runs/union-type-source-closure-20261004-01/source-closure-manifest.json",
+      "manifest_file_sha256": "e7814c4b24f31e76e35e61ce948e1dc0ba9e303ca160ead42c7b1658abf2395b",
+      "internal_manifest_sha256": "917b5ba16080cd51a253ff8f84a59a57331333375769e04cd8b40687026353ba",
+      "result_path": ".cache/oracle/verification/union-type-design/preparation/source-closure/runs/union-type-source-closure-20261004-01/baseline-20261004-01/source-closure-result.json",
+      "result_file_sha256": "68f34352b178dffa069c05c542d90d216445b3e590e4a917d22a999a85c3ac20"
+    },
+    "design_document_lineage": {
+      "captured_predecessor_sdd_path": ".cache/oracle/verification/union-type-design/preparation/publication-predecessor-20261004-01/docs/UNION_TYPE_SYNTAX_SDD.md",
+      "captured_predecessor_sdd_sha256": "05bb2b8bc7ffd4309dde927c5914475f7e3048f3069e7dcf062095c20142baa2",
+      "captured_predecessor_plan_path": ".cache/oracle/verification/union-type-design/preparation/publication-predecessor-20261004-01/docs/UNION_TYPE_SYNTAX_IMPLEMENTATION_PLAN.md",
+      "captured_predecessor_plan_sha256": "23f5f035d000f3e22e77bcc1dea1bb1c17070c79ea4e65853152145d950eb67c",
+      "publication_note": "The V3 runs bind these predecessor copies. The current publication documents are owned separately and can change; this packet does not bind an in-progress published-doc snapshot."
+    },
+    "projection_tools": {
+      "normalizer_sha256_current_projection": "2c8a7ffdce476d2c92ebd8837bdb5da3fb853a3500dea63fff27b7d077734cc2",
+      "composition_projection_sha256": "729bb9c89c9fca180f84f05f0e3d9b62644dec56eac5199c897677060421c7d4",
+      "checker_sha256": "67878bfc4929dbe610eae9e5090937d5e436c5c9e044659be6d2b27ee5503337"
+    }
+  },
+  "contract": {
+    "admitted": [
+      "Flat ordered unions with at least two arms and measured Path, Nilable, and Grouped structure; exact spans and grouping/nilable precedence are preserved.",
+      "Ordinary top-level function parameters with an explicit result type, including measured Path, Nilable, and explicit Grouped forms. The parser's existing inferred-result barrier is unchanged.",
+      "Direct receiver-free nominal method parameters only beneath an already-admitted Generic or Nilable(Generic) root, with the measured composition inside that root's recursive GenericArgument corridor. A direct Path-root nominal ordinary MethodParameter Union/Group remains Unsupported; the separately measured direct @ivar parameter route is admitted.",
+      "Direct typed nominal getters: measured flat Path unions, and flat Path unions reached through direct recursive GenericArgument edges beneath an existing Generic root. Existing outer Nilable wrappers around that root remain existing syntax.",
+      "Direct receiver-free nominal instance-variable parameters for measured Path/Union/Grouped/Nilable forms without a default."
+    ],
+    "default_deny_for_new_composition": [
+      "Generic or Self as a new union/group arm; a Generic/Nilable(Generic) union arm is rejected before a tree is published.",
+      "Results, Property declarations, stored fields, NilableCast targets, receiver-qualified parameters, visibility-wrapped parameters, and default-valued composition.",
+      "Getter composition with Grouped/Nilable wrappers between the existing Generic root and Union. Existing recursive GenericArgument ancestry is admitted only on the measured path; a Grouped/Nilable wrapper in that corridor or new Generic/Self union arms are denied.",
+      "Uncaptured nested singleton group ((A)); preserve captured grouping forms only."
+    ],
+    "legacy_and_diagnostics": "Legacy nominal method `||` remains an Or expression; type-context `||`, the measured malformed union forms, and legacy `|||` do not publish a Union tree. Existing single-pipe Legacy behavior remains separate from TypeSyntax union production.",
+    "evidence_policy": "Pin acceptance, candidate parse status, AST projection, and complete-source coverage are separate observations. A Complete status does not establish candidate-to-pin parity or semantics."
+  },
+  "verification": {
+    "pin_inputs": {
+      "original_13_stdout_path": ".cache/oracle/verification/union-type-design/drafts/runs/union-type-pin-observation-20261004-01/stdout.json",
+      "original_13_stdout_sha256": "93c2ba9c740257b741e6652266f47dcb76d2e175f64bc5a9815d0df7b29cee4e",
+      "supplemental_24_record_path": ".cache/oracle/verification/union-type-design/preparation/admission-v2/runs/union-type-admission-pin-20261004-02/record.json",
+      "supplemental_24_record_sha256": "b0abbc9a1b1ba718639198db353275ff202ee337923846a60ac492d680a80f6d",
+      "signal": "The supplemental pin capture accepted all 24 cases, rejected 0, and recorded 228 AST nodes for 1,292 source bytes. The immutable 38-case candidate batch is the original 13 plus those 24 plus the unchanged 596-byte production witness."
+    },
+    "public_behavior_red": {
+      "path": ".cache/oracle/verification/union-type-design/preparation/public-red-v1/runs/union-type-syntax-public-red-20261004-01/record.json",
+      "record_sha256": "6b2d1b806b12cadfadf16babd9be7d2eead541b090c66d36d125a6a8f3af64f0",
+      "signal": "Pre-implementation behavioral RED: 24 examples, 12 expected assertion failures, 0 errors or pending, stable 139 input rows. The 12 behavior assertions are the RED; there was no compile/setup failure to count as RED.",
+      "stdout_sha256": "ea11f54a20182cf62240cf983e406b825ed57b89ff7be08a41246d89f91722f7",
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+    },
+    "superseded_v2_attempt": {
+      "path": ".cache/oracle/verification/union-type-design/preparation/post-implementation-v2/runs/union-type-focused-specs-20261004-02/record.json",
+      "record_sha256": "f108c88bd0b0479226bc06c4bf93f02896f7382d8e504e739a479599cd4c563d",
+      "classification": "Not stable evidence: the run reported two FunctionDef donor-metadata expectation failures, then the wrapper snapshot failed with missing key `pin_binary_sha256`; `input_snapshot_after` is the snapshot error and the recorded post-run spec inventory is empty. Preserve this failure record; it is neither a green result nor a behavioral RED."
+    },
+    "focused_specs_v3": {
+      "path": ".cache/oracle/verification/union-type-design/preparation/post-implementation-v3/runs/union-type-focused-specs-20261004-03/record.json",
+      "record_sha256": "2b67c466b8bc515776bb7c65fb10fe4b6aef22a8ea5482cfee0c179e9d9142ec",
+      "runner_argv": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-B",
+        ".cache/oracle/verification/union-type-design/preparation/post-implementation-v3/run_specs.py",
+        "--mode",
+        "focused",
+        "--action",
+        "run"
+      ],
+      "signal": "Pinned Crystal completed 166 focused examples, 0 failures, 0 errors, 0 pending; 295 bound input rows and the 47-file spec inventory matched before and after.",
+      "stdout_sha256": "d43f77e29b044e2d8131e5bf2b5200b0e6b9e52c9369ab9c53a925240e2e42bf",
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+    },
+    "full_specs_v3": {
+      "path": ".cache/oracle/verification/union-type-design/preparation/post-implementation-v3/runs/union-type-full-specs-20261004-03/record.json",
+      "record_sha256": "6cf15f759357807f213c50dccef4e51cd139551e0c268651a82d0afcf60bfd2f",
+      "runner_argv": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-B",
+        ".cache/oracle/verification/union-type-design/preparation/post-implementation-v3/run_specs.py",
+        "--mode",
+        "full",
+        "--action",
+        "run"
+      ],
+      "signal": "Pinned Crystal completed 724 examples, 0 failures, 0 errors, 0 pending; 295 bound input rows and the 47-file spec inventory matched before and after.",
+      "stdout_sha256": "85fab811033c7dfac30dcf8d68c8e7f2a94cb4c6e30aa3bcd4b6a4da7ed09212",
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+    },
+    "post_capture_input_lineage": "The V3 focused/full records are immutable pre-publication snapshots: they bind the exact predecessor SDD/plan copies above and normalizer 6a153d61.... Root independently compared live inputs: all 57 production-source rows and all 105 spec/support rows in the V3 full record are byte-identical, and the runs separately froze a 47-file Crystal spec inventory. The only live differences among the bound file inputs are the union SDD, union plan, and normalizer; the complete snapshot is not claimed unchanged. The fresh projection below uses current normalizer 2c8a7ffd.... Focused/full results carry only for unchanged producer/spec inputs.",
+    "candidate_wire_v3": {
+      "path": ".cache/oracle/verification/union-type-design/preparation/post-implementation-v3/runs/union-type-post-implementation-20261004-03/record.json",
+      "record_sha256": "3a7925193b002afd6b79d1fa9dad515a886c7cee034fb16d480ff18fc0ad9c9f",
+      "wire_path": ".cache/oracle/verification/union-type-design/preparation/post-implementation-v3/runs/union-type-post-implementation-20261004-03/candidate.stdout.json",
+      "wire_sha256": "531d795b068bb2d73b4f9770855292f1765885634d595897f195975dbdeee03b",
+      "signal": "Observed all 38 ordered cases (2,384 source bytes): 17 Complete, 17 Unsupported, 4 Rejected; inputs stable. The nominal method `||` control is Complete and type-context `||` is Rejected. No-result top-level cases stay behind the existing explicit-result grammar barrier; the admitted positive function cases carry `: Int32` results.",
+      "production_witness": {
+        "path": "src/adamas_v2/frontend/source_span_syntax_payloads.cr",
+        "bytes": 596,
+        "sha256": "87866307d6151203e13feeb6d991d6928d3d14f0b44bff92955cbee5c14b531b",
+        "candidate_status": "Complete",
+        "candidate_nodes": 57,
+        "full_ast_parity": "open"
+      },
+      "frozen_snapshot_note": "The V3 record retains its original immutable tool and source snapshot. Its recorded normalizer was 6a153d617460683e5f1831258ca91efb887a4bb6faf987eaaa152bc086d6d2a9; do not rewrite that record to substitute the later 2c8a7ffd current projection normalizer."
+    },
+    "fresh_projection_and_preservation": {
+      "checker_command": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-B",
+        "spec/frontend/check_union_type_projection.py",
+        ".cache/oracle/verification/union-type-design/preparation/post-implementation-v3/runs/union-type-post-implementation-20261004-03/candidate.stdout.json"
+      ],
+      "checker_exit_code": 0,
+      "checker_stdout_bytes": 195,
+      "checker_stdout_sha256": "cd9983791534636cc96c68a436a1f8e6decf234a8d12e5eb20f188bbd24abc41",
+      "signal": "The fresh checker used the current normalizer/helper/checker hashes listed above: 14 exact pin fixtures, 133 nodes, 750 source bytes, and 16 expected Complete projected rows; denied rows remain tree-free.",
+      "saved_wire_record_path": ".cache/oracle/verification/union-type-design/preparation/projection-preservation-20261004-01/record.json",
+      "saved_wire_record_sha256": "f48e395d3a2d1368a5ddf0f1d931b9063c20e9a32fe51d5f93b127e38d0f0bd5",
+      "saved_wire_signal": "All 12 Python-only checks passed and root independently reproduced them with matching stream identities. The record covers legacy selector/profile preservation across nominal constants, Property, Generic, Case, call-block, and operator-assignment wires, plus the exact union donor and four malformed-point mutants; the earlier importlib setup error is explicitly excluded as setup, not evidence.",
+      "point_probe_stdout_sha256": "ec6bdce9e884fa195d5e96d7fa36960740504511e4a45c2e80aa31e23e454227"
+    },
+    "source_closure_v1": {
+      "command": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-B",
+        "tools/candidate/compare_source_closure.py",
+        "--profile",
+        "union-type-57-source-v1",
+        "--manifest",
+        ".cache/oracle/verification/union-type-design/preparation/source-closure/runs/union-type-source-closure-20261004-01/source-closure-manifest.json",
+        "--run",
+        "--output",
+        ".cache/oracle/verification/union-type-design/preparation/source-closure/runs/union-type-source-closure-20261004-01/baseline-20261004-01"
+      ],
+      "signal": "All three bounded children exited 0; the 54 runtime-input rows and all 57 source identities matched before and after. Candidate status is 4 Complete / 53 Unsupported, pin parse accepted all 57. Full projection and parity remain open on every row.",
+      "frontier_movement_vs_historical_56": {
+        "historical_result_path": ".cache/oracle/verification/nominal-constant-design/preparation/source-closure/runs/nominal-constant-56-source-20261004-01/baseline-20261004-01/source-closure-result.json",
+        "historical_result_sha256": "fd69503470db98f4dc73aa2cf5fbaab99cfcd23fcefb5d4d7303b1d06e35c819",
+        "historical_status": "3 Complete / 53 Unsupported candidate files; pin accepted all 56.",
+        "only_changed_candidate_row": "src/adamas_v2/frontend/source_span_syntax_payloads.cr moved from Unsupported with 0 candidate nodes to Complete with 57 nodes; no whole-source closure or parity follows from this one movement."
+      },
+      "next_observed_barrier": {
+        "path": "src/adamas_v2/frontend/source_revision.cr",
+        "source_sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+        "statement": "The `=` in private initializer statement `@id = SourceRevisionId.issue` at byte 2154; this is not the method header/body separator.",
+        "status": "Unsupported",
+        "diagnostic_code": "UnsupportedSyntax",
+        "message": "same-line method body syntax is outside the SourceSpan slice",
+        "range_bytes_half_open": [2154, 2155]
+      }
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Measured union/grouping grammar, owner-denial controls, exact pin projection fixtures, legacy selector preservation, saved-wire point/span guards, and the bounded 57-source candidate/pin status inventory.",
+    "observed": "Root independently authenticated the source and manifest identities, stable spec/runtime input captures, candidate status partitions, 14-fixture projection, all 12 preservation/point controls, and the source-closure crosswalk. V3 snapshots remain immutable; the fresh projection result binds the repaired current normalizer separately."
+  },
+  "boundaries": {
+    "packet_edit_scope": "This evidence task changed only the packet path below; it does not describe the edit scope of the union feature implementation.",
+    "allowed_paths": [
+      ".landmark/evidence/union-type-syntax.json"
+    ],
+    "changed_paths": [
+      ".landmark/evidence/union-type-syntax.json"
+    ]
+  },
+  "residual_risk": [
+    "All 57 production-file full-AST projection and candidate-to-pin parity fields remain open; Complete means the candidate completed its bounded parse, not that its AST equals Crystal's AST.",
+    "The next measured production barrier is `source_revision.cr` byte 2154, the `=` in private initializer statement `@id = SourceRevisionId.issue`; the parser diagnostic text is recorded independently above.",
+    "No type resolution, runtime lowering, ABI, standard-library compatibility, or bootstrap stage was exercised by these syntax/status gates."
+  ],
+  "refresh": {
+    "decay_triggers": [
+      "Any production source/member hash, require edge, source closure cap, or parser/node budget changes.",
+      "Any union spec, fixture, provenance, wire, candidate adapter, projection helper/checker, or current normalizer changes.",
+      "Pinned Crystal source, AST representation, compiler binary, or compiler identity changes."
+    ],
+    "refresh_operation": "Rebind current inputs and rerun only the affected bounded focused, projection/preservation, pin, or source-closure gate; retain old records as immutable history.",
+    "failure_policy": "Withdraw or narrow the affected syntax/projection claim until the changed boundary is reverified. Keep semantic, full-AST, compatibility, and bootstrap claims open."
+  },
+  "links": {
+    "sdd": "docs/UNION_TYPE_SYNTAX_SDD.md",
+    "implementation_plan": "docs/UNION_TYPE_SYNTAX_IMPLEMENTATION_PLAN.md",
+    "syntax_spec": "spec/frontend/union_type_syntax_spec.cr",
+    "guard_spec": "spec/frontend/union_type_guard_spec.cr",
+    "active_goal": "Full Crystal 1.21.1 language and standard-library compatibility through S0 → S1 → S2 → S3 self-bootstrap."
+  }
+}

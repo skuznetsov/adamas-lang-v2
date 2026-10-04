@@ -1,0 +1,377 @@
+require "../spec_helper"
+
+private def union_type_syntax_result(case_id : String, source : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("union-type-syntax-red", "mem://union-type-syntax/#{case_id}", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def union_type_syntax_text(tree : AdamasV2::SyntaxTree, node : AdamasV2::SyntaxNode) : String
+  String.new(tree.revision.bytes[node.span.start_byte.to_i...node.span.end_byte.to_i])
+end
+
+private def union_type_syntax_complete(result : AdamasV2::ParseResult) : AdamasV2::SyntaxTree?
+  result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+  result.tree
+end
+
+private def union_type_syntax_expect_node(
+  tree : AdamasV2::SyntaxTree,
+  kind : String,
+  source_text : String,
+) : AdamasV2::SyntaxNode
+  tree.nodes.find do |node|
+    node.kind.to_s == kind && union_type_syntax_text(tree, node) == source_text
+  end.not_nil!
+end
+
+private def union_type_syntax_assert_span(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  node : AdamasV2::SyntaxNode,
+  expected : String,
+) : Nil
+  node.span.validate_for!(tree.revision)
+  union_type_syntax_text(tree, node).should eq(expected)
+  node.span.end_byte.should eq(node.span.start_byte + expected.bytesize)
+  source.index(expected).should_not be_nil
+  node.span.start_byte.should eq(source.index(expected).not_nil!.to_i64)
+end
+
+private def union_type_syntax_assert_union(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  union_text : String,
+  arm_texts : Array(String),
+  arm_kinds : Array(String),
+) : AdamasV2::SyntaxNode
+  union = union_type_syntax_expect_node(tree, "UnionType", union_text)
+  union_type_syntax_assert_span(tree, source, union, union_text)
+  union.children.size.should eq(arm_texts.size)
+  arm_texts.size.should eq(arm_kinds.size)
+  arm_texts.each_with_index do |arm_text, index|
+    arm = tree.resolve(union.children[index])
+    arm.kind.to_s.should eq(arm_kinds[index])
+    union_type_syntax_assert_span(tree, source, arm, arm_text)
+  end
+  union
+end
+
+private def union_type_syntax_assert_parameter_type(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  name : String,
+  parameter_kind : String,
+  type_text : String,
+) : AdamasV2::SyntaxNode
+  parameter = tree.nodes.find do |node|
+    node.kind.to_s == parameter_kind && node.name == name
+  end.not_nil!
+  parameter.children.size.should eq(1)
+  type = tree.resolve(parameter.children.first)
+  union_type_syntax_assert_span(tree, source, type, type_text)
+  type
+end
+
+private def union_type_syntax_expect_unsupported(case_id : String, source : String) : Nil
+  result = union_type_syntax_result(case_id, source)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+  result.tree.should be_nil
+end
+
+describe "measured union and grouped type syntax" do
+  it "keeps the earlier direct nominal getter union as ordered Path arms" do
+    source = "struct IntegerLiteralPayload\n  getter value : Int64 | UInt64\nend\n"
+    result = union_type_syntax_result("prior_nominal_getter_union", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+
+    getter = tree.nodes.find { |node| node.kind.call? && node.name == "getter" }.not_nil!
+    getter.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    getter.children.size.should eq(1)
+    declaration = tree.resolve(getter.children.first)
+    declaration.kind.to_s.should eq("TypeDeclaration")
+    declaration.children.size.should eq(2)
+    type = tree.resolve(declaration.children.last)
+    union_type_syntax_assert_span(tree, source, type, "Int64 | UInt64")
+    type.kind.to_s.should eq("UnionType")
+    type.children.map { |child| tree.resolve(child).kind.to_s }.should eq(["Path", "Path"])
+    ["Int64", "UInt64"].each_with_index do |arm_text, index|
+      union_type_syntax_assert_span(tree, source, tree.resolve(type.children[index]), arm_text)
+    end
+  end
+
+  it "preserves Path arms and exact spans for a direct typed getter" do
+    source = "struct C\n  getter value : Path | String\nend\n"
+    result = union_type_syntax_result("nominal_typed_getter_path_union", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+    getter = tree.nodes.find { |node| node.kind.call? && node.name == "getter" }.not_nil!
+    declaration = tree.resolve(getter.children.first)
+    type = tree.resolve(declaration.children.last)
+
+    getter.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    union_type_syntax_assert_union(tree, source, "Path | String", ["Path", "String"], ["Path", "Path"])
+    type.ref.should eq(union_type_syntax_expect_node(tree, "UnionType", "Path | String").ref)
+  end
+
+  it "keeps three union arms ordered in an explicit-result function parameter" do
+    source = "def f(value : Int32 | Bool | String) : Int32\n  1\nend\n"
+    result = union_type_syntax_result("top_result_three_arm_union_parameter", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+    type = union_type_syntax_assert_parameter_type(tree, source, "value", "Parameter", "Int32 | Bool | String")
+    type.kind.to_s.should eq("UnionType")
+    type.children.size.should eq(3)
+    ["Int32", "Bool", "String"].each_with_index do |arm_text, index|
+      arm = tree.resolve(type.children[index])
+      arm.kind.to_s.should eq("Path")
+      union_type_syntax_assert_span(tree, source, arm, arm_text)
+    end
+  end
+
+  it "keeps a Path arm beside a nilable Path arm" do
+    source = "def f(path : Path | String?) : Int32\n  1\nend\n"
+    result = union_type_syntax_result("top_result_path_nilable_union", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+    type = union_type_syntax_assert_parameter_type(tree, source, "path", "Parameter", "Path | String?")
+    type.kind.to_s.should eq("UnionType")
+    type.children.size.should eq(2)
+    path = tree.resolve(type.children[0])
+    nullable = tree.resolve(type.children[1])
+    path.kind.to_s.should eq("Path")
+    union_type_syntax_assert_span(tree, source, path, "Path")
+    nullable.kind.to_s.should eq("NilableType")
+    union_type_syntax_assert_span(tree, source, nullable, "String?")
+    nullable.children.size.should eq(1)
+    string = tree.resolve(nullable.children.first)
+    string.kind.to_s.should eq("Path")
+    union_type_syntax_assert_span(tree, source, string, "String")
+  end
+
+  it "preserves each nested grouping around a union" do
+    source = "def f(value : ((Int32 | String))) : Int32\n  1\nend\n"
+    result = union_type_syntax_result("top_result_nested_union_groups", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+    outer = union_type_syntax_assert_parameter_type(tree, source, "value", "Parameter", "((Int32 | String))")
+    outer.kind.to_s.should eq("GroupedType")
+    outer.children.size.should eq(1)
+    inner = tree.resolve(outer.children.first)
+    inner.kind.to_s.should eq("GroupedType")
+    union_type_syntax_assert_span(tree, source, inner, "(Int32 | String)")
+    inner.children.size.should eq(1)
+    union = tree.resolve(inner.children.first)
+    union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"])
+    union.ref.should eq(union_type_syntax_expect_node(tree, "UnionType", "Int32 | String").ref)
+  end
+
+  it "preserves nilable and grouping precedence at each level" do
+    source = "def f(value : ((Int32 | String)?)?) : Int32\n  1\nend\n"
+    result = union_type_syntax_result("top_result_grouped_nilable_groups", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+    outer_nilable = union_type_syntax_assert_parameter_type(tree, source, "value", "Parameter", "((Int32 | String)?)?")
+    outer_nilable.kind.to_s.should eq("NilableType")
+    outer_nilable.children.size.should eq(1)
+    outer_group = tree.resolve(outer_nilable.children.first)
+    outer_group.kind.to_s.should eq("GroupedType")
+    union_type_syntax_assert_span(tree, source, outer_group, "((Int32 | String)?)")
+    inner_nilable = tree.resolve(outer_group.children.first)
+    inner_nilable.kind.to_s.should eq("NilableType")
+    union_type_syntax_assert_span(tree, source, inner_nilable, "(Int32 | String)?")
+    inner_group = tree.resolve(inner_nilable.children.first)
+    inner_group.kind.to_s.should eq("GroupedType")
+    union_type_syntax_assert_span(tree, source, inner_group, "(Int32 | String)")
+    union = tree.resolve(inner_group.children.first)
+    union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"])
+  end
+
+  it "keeps grouping around a nullable singleton" do
+    source = "def f(value : (Int32?)) : Int32\n  1\nend\n"
+    result = union_type_syntax_result("top_result_grouped_nilable_singleton", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+    group = union_type_syntax_assert_parameter_type(tree, source, "value", "Parameter", "(Int32?)")
+    group.kind.to_s.should eq("GroupedType")
+    group.children.size.should eq(1)
+    nullable = tree.resolve(group.children.first)
+    nullable.kind.to_s.should eq("NilableType")
+    union_type_syntax_assert_span(tree, source, nullable, "Int32?")
+    path = tree.resolve(nullable.children.first)
+    path.kind.to_s.should eq("Path")
+    union_type_syntax_assert_span(tree, source, path, "Int32")
+  end
+
+  it "allows an ordered union recursively inside an existing nominal Generic root" do
+    source = "class C\n  def f(values : Array(Int32 | String))\n  end\nend\n"
+    result = union_type_syntax_result("nominal_generic_union_parameter", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+    application = union_type_syntax_assert_parameter_type(tree, source, "values", "MethodParameter", "Array(Int32 | String)")
+    application.kind.to_s.should eq("GenericType")
+    application.children.size.should eq(2)
+    base = tree.resolve(application.children.first)
+    base.kind.to_s.should eq("Path")
+    union_type_syntax_assert_span(tree, source, base, "Array")
+    union = tree.resolve(application.children.last)
+    union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"])
+  end
+
+  it "preserves grouped and nilable union arguments under a Generic root" do
+    source = "class C\n  def f(values : Array((Int32 | String)?)?)\n  end\nend\n"
+    result = union_type_syntax_result("nominal_grouped_nilable_generic_parameter", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+    outer = union_type_syntax_assert_parameter_type(tree, source, "values", "MethodParameter", "Array((Int32 | String)?)?")
+    outer.kind.to_s.should eq("NilableType")
+    application = tree.resolve(outer.children.first)
+    application.kind.to_s.should eq("GenericType")
+    application.children.size.should eq(2)
+    argument = tree.resolve(application.children.last)
+    argument.kind.to_s.should eq("NilableType")
+    union_type_syntax_assert_span(tree, source, argument, "(Int32 | String)?")
+    group = tree.resolve(argument.children.first)
+    group.kind.to_s.should eq("GroupedType")
+    union_type_syntax_assert_span(tree, source, group, "(Int32 | String)")
+    union = tree.resolve(group.children.first)
+    union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"])
+  end
+
+  it "allows a union under an existing typed getter Generic root" do
+    source = "class C\n  getter values : Array(Int32 | String)\nend\n"
+    result = union_type_syntax_result("nominal_typed_getter_generic_union", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+    getter = tree.nodes.find { |node| node.kind.call? && node.name == "getter" }.not_nil!
+    getter.children.size.should eq(1)
+    declaration = tree.resolve(getter.children.first)
+    declaration.kind.to_s.should eq("TypeDeclaration")
+    declaration.children.size.should eq(2)
+    application = tree.resolve(declaration.children.last)
+    union_type_syntax_assert_span(tree, source, application, "Array(Int32 | String)")
+    application.kind.to_s.should eq("GenericType")
+    application.children.size.should eq(2)
+    union = tree.resolve(application.children.last)
+    union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"])
+  end
+
+  it "admits the measured bare union on a direct nominal instance-variable parameter" do
+    source = "class C\n  def f(@value : Int32 | String)\n  end\nend\n"
+    result = union_type_syntax_result("ivar_method_parameter_union", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+    parameter = tree.nodes.find(&.kind.instance_variable_parameter?).not_nil!
+    parameter.name.should eq("value")
+    parameter.name_span.should_not be_nil
+    name_span = parameter.name_span.not_nil!
+    union_type_syntax_assert_span(tree, source, parameter, "@value : Int32 | String")
+    union_type_syntax_assert_span(tree, source, tree.resolve(parameter.children.first), "Int32 | String")
+    name_span.validate_for!(tree.revision)
+    String.new(tree.revision.bytes[name_span.start_byte.to_i...name_span.end_byte.to_i]).should eq("@value")
+    parameter.children.size.should eq(1)
+    union = tree.resolve(parameter.children.first)
+    union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"])
+  end
+
+  it "admits a grouped nilable union on a direct nominal instance-variable parameter" do
+    source = "class C\n  def f(@value : (Int32 | String)?)\n  end\nend\n"
+    result = union_type_syntax_result("nominal_ivar_grouped_nilable_union", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+    parameter = tree.nodes.find(&.kind.instance_variable_parameter?).not_nil!
+    parameter.name.should eq("value")
+    parameter.name_span.should_not be_nil
+    name_span = parameter.name_span.not_nil!
+    String.new(tree.revision.bytes[name_span.start_byte.to_i...name_span.end_byte.to_i]).should eq("@value")
+    parameter.children.size.should eq(1)
+    nullable = tree.resolve(parameter.children.first)
+    nullable.kind.to_s.should eq("NilableType")
+    union_type_syntax_assert_span(tree, source, nullable, "(Int32 | String)?")
+    group = tree.resolve(nullable.children.first)
+    group.kind.to_s.should eq("GroupedType")
+    union_type_syntax_assert_span(tree, source, group, "(Int32 | String)")
+    union = tree.resolve(group.children.first)
+    union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"])
+  end
+
+  it "keeps nominal method logical OR as an expression node" do
+    source = "class C\n  def f(left : Bool, right : Bool) : Bool\n    left || right\n  end\nend\n"
+    result = union_type_syntax_result("nominal_method_logical_or_control", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+    logical_or = union_type_syntax_expect_node(tree, "Or", "left || right")
+    logical_or.children.size.should eq(2)
+    ["left", "right"].each_with_index do |name, index|
+      child = tree.resolve(logical_or.children[index])
+      child.kind.to_s.should eq("Var")
+      child.name.should eq(name)
+      start = logical_or.span.start_byte + (index == 0 ? 0_i64 : "left || ".bytesize.to_i64)
+      child.span.validate_for!(result.revision)
+      child.span.start_byte.should eq(start)
+      child.span.end_byte.should eq(start + name.bytesize.to_i64)
+      source.byte_slice(start.to_i32, name.bytesize).should eq(name)
+    end
+    tree.nodes.count { |node| node.kind.to_s == "UnionType" }.should eq(0)
+  end
+end
+
+describe "union owner and composition boundaries" do
+  it "keeps a Generic nested below a top-level Union outside the explicit-result function slot" do
+    source = "def f(values : Array(Int32 | String) | Nil) : Int32\n  1\nend\n"
+    union_type_syntax_expect_unsupported("top_result_generic_nested_under_union", source)
+  end
+
+  it "keeps a grouped Generic outside the explicit-result function slot" do
+    source = "def f(values : ((Array(Int32 | String)))) : Int32\n  1\nend\n"
+    union_type_syntax_expect_unsupported("top_result_generic_nested_under_group", source)
+  end
+
+  it "keeps Self composition outside nominal Union admission" do
+    source = "class C\n  def f(value : self | Int32)\n  end\nend\n"
+    union_type_syntax_expect_unsupported("nominal_self_union_parameter", source)
+  end
+
+  it "keeps a Generic nested below an instance-variable Union outside the admitted owner" do
+    source = "class C\n  def f(@value : Array(Int32 | String) | Nil)\n  end\nend\n"
+    union_type_syntax_expect_unsupported("nominal_ivar_generic_nested_under_union", source)
+  end
+
+  it "keeps a Union out of the explicit function result slot" do
+    source = "def f() : Int32 | String\n  1\nend\n"
+    union_type_syntax_expect_unsupported("top_result_union_return_type", source)
+  end
+
+  it "keeps Property declarations outside direct type-slot Union admission" do
+    source = "class C\n  property value : Int32 | String\nend\n"
+    union_type_syntax_expect_unsupported("property_union_declaration", source)
+  end
+
+  it "keeps stored-field declarations outside direct type-slot Union admission" do
+    source = "class C\n  @value : Int32 | String\nend\n"
+    union_type_syntax_expect_unsupported("stored_field_union_declaration", source)
+  end
+
+  it "keeps NilableCast targets outside direct parameter Union admission" do
+    source = "class C\n  def f(value : Int32) : Int32\n    value.as?(Int32 | String)\n  end\nend\n"
+    union_type_syntax_expect_unsupported("cast_union_target", source)
+  end
+
+  it "keeps receiver-qualified method parameter Unions outside the receiver-free corridor" do
+    source = "class C\n  def self.f(value : Int32 | String) : Int32\n    1\n  end\nend\n"
+    union_type_syntax_expect_unsupported("receiver_method_union_parameter", source)
+  end
+
+  it "keeps a defaulted nominal Union parameter outside the measured composition" do
+    source = "class C\n  def f(value : Int32 | String = 1)\n  end\nend\n"
+    union_type_syntax_expect_unsupported("nominal_defaulted_union_parameter", source)
+  end
+
+  it "keeps visibility-wrapped nominal Union parameters outside the direct-member corridor" do
+    source = "class C\n  private def f(value : Int32 | String)\n  end\nend\n"
+    union_type_syntax_expect_unsupported("private_method_union_parameter", source)
+  end
+end

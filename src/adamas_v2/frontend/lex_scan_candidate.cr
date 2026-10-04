@@ -40,6 +40,7 @@ module AdamasV2
     StringLiteral
     And
     Question
+    Pipe
   end
 
   enum TriviaKind
