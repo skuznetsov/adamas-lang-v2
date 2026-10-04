@@ -1,0 +1,142 @@
+{
+  "schema": 1,
+  "profile": "case-when-control-full-ast-v1",
+  "selectors": {
+    "case_schema": "case-when-full-ast-v1",
+    "case_control_schema": "case-when-control-full-ast-v1",
+    "def_field_schema": "call-block-full-ast-v1",
+    "ast_field_schema": "call-block-full-ast-v1"
+  },
+  "selector_status": "VERIFIED",
+  "pin": {
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+    "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+    "ast_source_sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912",
+    "parse_mode": "Normal"
+  },
+  "capture": {
+    "label": "case-when-control-pin-full-ast-20261004-01",
+    "record_path": ".cache/oracle/verification/case-when-control-design/preparation/runs/case-when-control-pin-full-ast-20261004-01/record.json",
+    "record_sha256": "370cb5ada47f6cd591a9e5b20bd86dbaa0ea468f4a1465f155223a4a0fc3cbee",
+    "stdout_path": ".cache/oracle/verification/case-when-control-design/preparation/runs/case-when-control-pin-full-ast-20261004-01/stdout.log",
+    "stdout_bytes": 170089,
+    "stdout_sha256": "88d84bec330c0b23bc2ffe3725805c7778c5baae2a941d5fb10f7cf911f41570",
+    "stderr_path": ".cache/oracle/verification/case-when-control-design/preparation/runs/case-when-control-pin-full-ast-20261004-01/stderr.log",
+    "stderr_bytes": 184,
+    "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+    "source_roster_path": ".cache/oracle/verification/case-when-control-design/preparation/cases.json",
+    "source_roster_sha256": "3fd1832df8a1d9c63896fa040e676d4bfc93b8e526dde2b3593ebebb3e90dfeb",
+    "capture_profile": "case-when-control-pin-full-ast-v1",
+    "source_snapshot_head": "626e9544cd8600ad2763804810027a927441d330",
+    "source_snapshot_sha256": "77b5cbd8585bfa3fa0623a7dbf5719a36438c53d499f6dbbaad1e37492ddef00",
+    "source_count": 52,
+    "source_bytes": 551304,
+    "maximum_source_member_bytes": 42575
+  },
+  "fixture_count": 10,
+  "pin_node_count": 228,
+  "fixtures": [
+    {
+      "name": "if_singleton_then_case",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_if_singleton_then_case.json",
+      "fixture_sha256": "2a2e189d249d2cb7aa0c690732260627a716e60db4e454cf88ab0c888a4e109b",
+      "source_sha256": "3492e07ea92247e7845ec1a4576064a0c80444b95c67bfd5cdbc51615683f7df",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 19,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "unless_singleton_then_case",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_unless_singleton_then_case.json",
+      "fixture_sha256": "3107ef2fc5bb77d95f893e11471323d4353d67d2aff0d86484f0df8cd0f5d3ef",
+      "source_sha256": "3101ef640a010b467c3229893095c15cd297c60512fd8c0237c93c22704f8b68",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 19,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "if_expressions_then_case_siblings",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_if_expressions_then_case_siblings.json",
+      "fixture_sha256": "341712df8f1f659f00ade22c1f57a5435b16704e19b0a3703b9c4672fd2449d4",
+      "source_sha256": "f02460d67b2b213f0b00e196f7e1fb996ab4186ccd49317494f36bb6ed0cac5b",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 26,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "unless_expressions_then_case_siblings",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_unless_expressions_then_case_siblings.json",
+      "fixture_sha256": "2fb565033fa04d0a396a3e34eabc83a09b52bc78d8aa4d3db81f12fc784deda9",
+      "source_sha256": "5ffc12ccb0f7481440430982eef3ad07098fd3a2a719e28be37f76ac87d079d8",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 26,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "nested_if_unless_case",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_nested_if_unless_case.json",
+      "fixture_sha256": "040c07be53f105bb04c94fde10f6e08e53394334657c6bd09617d141baa1541f",
+      "source_sha256": "245933492b937e3dad4823b59d5bb38f9ddd248716818d28ee716f169de225fd",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 24,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "nested_unless_if_case",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_nested_unless_if_case.json",
+      "fixture_sha256": "b1f8f3aaea13033389e3c21a2ff86b1b09cd05ea356ae5bda4c549c2a86f9db6",
+      "source_sha256": "115f9aa655f17ee54f85245f3932906fb6aea5bff0d25e4bb72f369e6c838f14",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 24,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "case_arm_nested_control_case",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_case_arm_nested_control_case.json",
+      "fixture_sha256": "7216532bf579f820e1ba68e31f6d5d98e4129e2fb8ab3b495e76bb489d1a6047",
+      "source_sha256": "ee66e49996b505d229c6ae667743ba79fa879552353d8e41c44a2a8c651a4c80",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 24,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "case_else_nested_unless_case",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_case_else_nested_unless_case.json",
+      "fixture_sha256": "bfcdbf1cdc0cb1f6e405d89e9aa040ef05dbcc6bc9aa77bb75d72259e8b209c8",
+      "source_sha256": "741f8cf89be9a2018f810accda71950341f2284c5c4c4947eddf17655bec0368",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 26,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "module_if_then_case",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_module_if_then_case.json",
+      "fixture_sha256": "ffa86d994c17d00da12fbe3fc6b7e167c0abc8b67bafda0f6170851c4e665a32",
+      "source_sha256": "1ec0ce35aae32456474899802d510d9894a90052e3a29c107d421216ad7bfbb8",
+      "root_kind": "Crystal::ModuleDef",
+      "pin_node_count": 19,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "if_case_assignment_subject_binding",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_if_case_assignment_subject_binding.json",
+      "fixture_sha256": "4636b6e4a0150e44939a16d855bc757474eb26cd9efcd617857c587f0f6723d2",
+      "source_sha256": "e544c59baa03ffbeb7ccf013af473f8035689203b5daf8e71dce388d7234cdcb",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 21,
+      "capture_status": "Accepted"
+    }
+  ],
+  "verification": {
+    "record_path": ".cache/oracle/verification/case-when-control-design/preparation/projection-refresh-runs/case-when-control-proj-b03-checker-refresh/record.json",
+    "record_sha256": "ae8d30bc61dd08d41c9a3df668f7ac458cfc51992d868bd3076c1a9b95dfe3aa",
+    "stdout_sha256": "e988e47ada3a16d35147e5689b649f5450cacffe96a78a6579729e79c2a376cd",
+    "exit_code": 0,
+    "fixture_count": 10,
+    "pin_node_count": 228,
+    "case_node_count": 12,
+    "when_node_count": 12,
+    "notes": "All ten current candidate wires matched their authenticated full pin AST fixtures. The capture inputs and selector values above are unchanged; this verification field was added after the run."
+  }
+}

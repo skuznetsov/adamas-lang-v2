@@ -511,6 +511,20 @@ describe "SourceSpan lowering and native guard" do
     FileUtils.rm_rf(output) if output
   end
 
+  it "rejects an extracted Case under an admitted block control at the Case span" do
+    source = "class CaseControlNativeGuard\n  def choose(value : Int32) : Int32\n    if value > 0\n      case value\n      when 1\n        2\n      end\n    end\n  end\nend\n"
+    revision, tree = source_span_guard_parse(source, "case-control-native-guard")
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    case_node = tree.nodes.find(&.kind.case?).not_nil!
+    control.children[1].should eq(case_node.ref)
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [case_node.ref], case_node.span)
+    lowering.tree.should be_nil
+    diagnostic = lowering.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.range.should eq(case_node.span)
+  end
+
   it "keeps a nominal And tree outside scalar lowering and native artifact publication" do
     source = "class AndNativeGuard\n  def truth : Bool\n    true && false\n  end\nend\n"
     revision, tree = source_span_guard_parse(source, "logical-and-native-guard")

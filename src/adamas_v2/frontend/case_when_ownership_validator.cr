@@ -28,7 +28,7 @@ module AdamasV2
       nodes.each_with_index do |node, index|
         case node.kind
         when .case?
-          validate_case_owner!(node, index, nodes, parent_index)
+          validate_statement_owner!(index, nodes, parent_index)
           validate_case_subject_call_blocks!(node, nodes)
         when .when_arm?
           parent = parent_node(index, nodes, parent_index)
@@ -165,29 +165,86 @@ module AdamasV2
       end
     end
 
-    private def validate_case_owner!(node : SyntaxNode, index : Int32, nodes : Array(SyntaxNode), parent_index : Array(Int32)) : Nil
-      parent = parent_node(index, nodes, parent_index)
-      if parent && (parent.kind.when_body? || parent.kind.else_arm?)
-        unless parent.children.any? { |child| child == node.ref }
-          raise ArgumentError.new("Case must occupy a direct WhenBody/ElseArm statement slot")
-        end
-        validate_case_arm_owner!(parent, nodes, parent_index)
-        return
+    private def validate_statement_owner!(index : Int32, nodes : Array(SyntaxNode), parent_index : Array(Int32)) : Nil
+      parent_index_value = parent_index[index]
+      unless parent_index_value >= 0
+        raise ArgumentError.new("Case control must reach an admitted nominal method or Case-arm statement slot")
       end
 
-      method_body_index = if parent && parent.kind.method_body?
-                            parent.ref.index.to_i32
-                          elsif parent && parent.kind.expressions?
-                            expression_parent_index = parent_index[index]
-                            body_index = expression_parent_index >= 0 ? parent_index[expression_parent_index] : -1
-                            body_index >= 0 && nodes[body_index].kind.method_body? &&
-                              nodes[body_index].children.size == 1 && nodes[body_index].children.first == parent.ref ? body_index : -1
-                          else
-                            -1
-                          end
-      unless method_body_index >= 0
-        raise ArgumentError.new("Case must occupy a direct nominal MethodBody or Case-arm statement slot")
+      parent = nodes[parent_index_value]
+      case parent.kind
+      when .method_body?
+        validate_nominal_method_body_owner!(parent_index_value, nodes, parent_index)
+      when .when_body?, .else_arm?
+        unless parent.children.any? { |child| child == nodes[index].ref }
+          raise ArgumentError.new("Case control must occupy a direct Case-arm statement slot")
+        end
+        validate_case_arm_owner!(parent, nodes, parent_index)
+      when .if?, .unless?
+        validate_control_then_owner!(parent_index_value, nodes[index].ref, nodes)
+        validate_statement_owner!(parent_index_value, nodes, parent_index)
+      when .expressions?
+        container_index = parent_index[parent_index_value]
+        unless container_index >= 0
+          raise ArgumentError.new("Case Expressions must belong to a direct admitted statement body")
+        end
+
+        container = nodes[container_index]
+        if container.kind.method_body?
+          unless container.children.size == 1 && container.children.first == parent.ref
+            raise ArgumentError.new("Case Expressions must be the exact nominal MethodBody")
+          end
+          validate_nominal_method_body_owner!(container_index, nodes, parent_index)
+        elsif container.kind.when_body? || container.kind.else_arm?
+          unless container.children.any? { |child| child == parent.ref }
+            raise ArgumentError.new("Case Expressions must be a direct Case-arm statement body")
+          end
+          validate_case_arm_owner!(container, nodes, parent_index)
+        elsif container.kind.if? || container.kind.unless?
+          validate_control_then_owner!(container_index, nodes[index].ref, nodes)
+          validate_statement_owner!(container_index, nodes, parent_index)
+        else
+          raise ArgumentError.new("Case Expressions must be the exact block-control then body")
+        end
+      else
+        raise ArgumentError.new("Case control must occupy a direct nominal or Case-arm statement slot")
       end
+    end
+
+    private def validate_control_then_owner!(control_index : Int32, statement_ref : NodeRef, nodes : Array(SyntaxNode)) : Nil
+      control = nodes[control_index]
+      children = control.children.map { |child| nodes[child.index.to_i32] }
+      ending = control.end_span
+      unless (control.kind.if? || control.kind.unless?) && ending && children.size == 3 &&
+             children[2].kind.nop? && children[2].span.start_byte == ending.start_byte &&
+             children[2].span.end_byte == ending.start_byte && ending.start_byte < ending.end_byte &&
+             control.span.end_byte == ending.end_byte && @layout.keyword_span_matches?(ending, "end")
+        raise ArgumentError.new("Case control owner must be a block If/Unless with its implicit Nop else")
+      end
+
+      condition = children[0]
+      then_body = children[1]
+      unless condition.span.end_byte < then_body.span.start_byte &&
+             gap_has_line_break?(condition.span.end_byte, then_body.span.start_byte) &&
+             then_body.span.end_byte < ending.start_byte && gap_has_line_break?(then_body.span.end_byte, ending.start_byte)
+        raise ArgumentError.new("Case control then edges require source-owned line-separated, non-semicolon gaps")
+      end
+
+      if then_body.ref == statement_ref
+        unless case_statement_node?(then_body.kind)
+          raise ArgumentError.new("Case control singleton then body must be an admitted statement")
+        end
+      elsif then_body.kind.expressions?
+        unless then_body.children.any? { |child| child == statement_ref } && !then_body.children.empty?
+          raise ArgumentError.new("Case control Expressions must contain its direct then statement")
+        end
+        validate_statement_body!(then_body, then_body.children.map { |child| nodes[child.index.to_i32] }, "Case control then body")
+      else
+        raise ArgumentError.new("Case must occupy the singleton or direct Expressions block-control then slot")
+      end
+    end
+
+    private def validate_nominal_method_body_owner!(method_body_index : Int32, nodes : Array(SyntaxNode), parent_index : Array(Int32)) : Nil
       method_index = parent_index[method_body_index]
       unless method_index >= 0
         raise ArgumentError.new("Case MethodBody must belong to a receiver-free nominal MethodDef")
@@ -230,7 +287,7 @@ module AdamasV2
         end
       end
 
-      validate_case_owner!(nodes[owner_case_index], owner_case_index, nodes, parent_index)
+      validate_statement_owner!(owner_case_index, nodes, parent_index)
     end
 
     private def parent_node(index : Int32, nodes : Array(SyntaxNode), parent_index : Array(Int32)) : SyntaxNode?

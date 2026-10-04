@@ -2,14 +2,26 @@ module AdamasV2
   # Method-local control grammar. Expression and statement recursion is passed
   # only for the duration of the current parse call.
   private class ControlFlowParser
+    private class CaseControlState
+      property contains_case = false
+      property first_semicolon : SourceSpan?
+    end
+
     @session : ParseSession
+    @case_control_states : Array(CaseControlState)
 
     def initialize(@session : ParseSession)
+      @case_control_states = [] of CaseControlState
+    end
+
+    def note_case_statement! : Nil
+      @case_control_states.each { |state| state.contains_case = true }
     end
 
     def parse_statement(
       keyword : ParseToken,
       context : StatementContext,
+      slot : StatementSlot,
       expressions : ExpressionContinuation,
       statements : StatementContinuation,
     ) : NodeRef
@@ -20,7 +32,7 @@ module AdamasV2
       if keyword.kind.keyword?
         case keyword.value
         when "if", "unless"
-          return parse_block(keyword, expressions, statements)
+          return parse_block(keyword, slot, expressions, statements)
         when "return"
           return parse_return(keyword, context, expressions)
         when "elsif"
@@ -85,36 +97,48 @@ module AdamasV2
 
     private def parse_block(
       keyword : ParseToken,
+      slot : StatementSlot,
       expressions : ExpressionContinuation,
       statements : StatementContinuation,
     ) : NodeRef
       @session.consume_item
       @session.with_nesting(keyword.span, keyword.value) do
-        condition = expressions.call(StatementContext::MethodBody)
-        unless consume_separators
-          item = @session.current_item
-          @session.unsupported(item ? item.span : @session.eof_span, "single-line #{keyword.value} bodies are outside the SourceSpan slice")
-        end
+        case_state = case_control_slot?(slot) ? CaseControlState.new : nil
+        @case_control_states << case_state.not_nil! if case_state
+        begin
+          condition = expressions.call(StatementContext::MethodBody)
+          unless consume_separators(case_state)
+            item = @session.current_item
+            @session.unsupported(item ? item.span : @session.eof_span, "single-line #{keyword.value} bodies are outside the SourceSpan slice")
+          end
 
-        then_statements = parse_body(["else", "elsif", "end"], statements)
-        if control_keyword?("elsif")
-          @session.unsupported(@session.current_token.not_nil!.span, "elsif is outside the SourceSpan control slice")
-        end
+          then_statements = parse_body(["else", "elsif", "end"], statements, case_state)
+          if control_keyword?("elsif")
+            @session.unsupported(@session.current_token.not_nil!.span, "elsif is outside the SourceSpan control slice")
+          end
 
-        if control_keyword?("else")
-          @session.unsupported(@session.current_token.not_nil!.span, "explicit else branches are outside the SourceSpan slice")
-        end
+          if control_keyword?("else")
+            @session.unsupported(@session.current_token.not_nil!.span, "explicit else branches are outside the SourceSpan slice")
+          end
 
-        ending = consume_end!(keyword.value)
-        then_body = body_node(then_statements, ending.span.start_byte)
-        else_body = body_node([] of NodeRef, ending.span.start_byte)
-        kind = keyword.value == "unless" ? SyntaxNodeKind::Unless : SyntaxNodeKind::If
-        @session.append(
-          kind,
-          @session.source_span(keyword.span.start_byte, ending.span.end_byte),
-          children: [condition, then_body, else_body],
-          end_span: ending.span
-        )
+          ending = consume_end!(keyword.value)
+          if case_state && case_state.contains_case
+            if semicolon = case_state.first_semicolon
+              @session.unsupported(semicolon, "semicolon-separated Case control bodies are outside the SourceSpan slice")
+            end
+          end
+          then_body = body_node(then_statements, ending.span.start_byte)
+          else_body = body_node([] of NodeRef, ending.span.start_byte)
+          kind = keyword.value == "unless" ? SyntaxNodeKind::Unless : SyntaxNodeKind::If
+          @session.append(
+            kind,
+            @session.source_span(keyword.span.start_byte, ending.span.end_byte),
+            children: [condition, then_body, else_body],
+            end_span: ending.span
+          )
+        ensure
+          @case_control_states.pop if case_state
+        end
       end
     end
 
@@ -139,7 +163,11 @@ module AdamasV2
       )
     end
 
-    private def parse_body(stop_words : Array(String), statements : StatementContinuation) : Array(NodeRef)
+    private def parse_body(
+      stop_words : Array(String),
+      statements : StatementContinuation,
+      case_state : CaseControlState?,
+    ) : Array(NodeRef)
       result = [] of NodeRef
       loop do
         item = @session.current_item
@@ -151,20 +179,21 @@ module AdamasV2
           end
         end
 
-        result << statements.call(StatementContext::MethodBody, StatementSlot::ControlBody)
+        body_slot = case_state ? StatementSlot::CaseControlThenBody : StatementSlot::ControlBody
+        result << statements.call(StatementContext::MethodBody, body_slot)
         @session.skip_horizontal_and_comments
         case item = @session.current_item
         when nil
           break
         when ParseTrivia
           if item.kind.newline?
-            consume_separators
+            consume_separators(case_state)
           else
             @session.unsupported(item.span, "unexpected trivia after method control statement")
           end
         when ParseToken
           if item.kind.semicolon?
-            consume_separators
+            consume_separators(case_state)
           elsif item.kind.keyword? && stop_words.includes?(item.value)
             break
           elsif item.kind.keyword? && item.value.in?("else", "elsif", "end", "then")
@@ -179,7 +208,7 @@ module AdamasV2
       result
     end
 
-    private def consume_separators : Bool
+    private def consume_separators(case_state : CaseControlState? = nil) : Bool
       separated = false
       loop do
         @session.skip_horizontal_and_comments
@@ -193,6 +222,7 @@ module AdamasV2
           end
         when ParseToken
           if item.kind.semicolon?
+            case_state.try { |state| state.first_semicolon ||= item.span }
             @session.consume_item
             separated = true
           else
@@ -203,6 +233,10 @@ module AdamasV2
         end
       end
       separated
+    end
+
+    private def case_control_slot?(slot : StatementSlot) : Bool
+      slot.in?(StatementSlot::DirectMethodBody, StatementSlot::CaseArmBody, StatementSlot::CaseControlThenBody)
     end
 
     private def body_node(statements : Array(NodeRef), empty_anchor : Int64) : NodeRef

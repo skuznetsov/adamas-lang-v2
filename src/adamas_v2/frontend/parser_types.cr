@@ -14,6 +14,7 @@ module AdamasV2
     TopLevel
     DirectMethodBody
     ControlBody
+    CaseControlThenBody
     CallBlockBody
     CaseArmBody
   end

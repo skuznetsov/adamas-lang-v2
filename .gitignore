@@ -10,6 +10,8 @@
 !/docs/OPTIMIZATION_SDD.md
 !/docs/BOOTSTRAP_SDD.md
 !/docs/PARSER_SDD.md
+!/docs/CASE_WHEN_CONTROL_SDD.md
+!/docs/CASE_WHEN_CONTROL_IMPLEMENTATION_PLAN.md
 !/docs/ORACLE_PLAN.md
 !/docs/LEXER_PLAN.md
 !/docs/PARSER_SLICE_PLAN.md
@@ -84,3 +86,4 @@ __pycache__/
 !/.landmark/evidence/generic-annotation-owners.json
 !/.landmark/evidence/trailing-parameter-comma-syntax.json
 !/.landmark/evidence/multiline-typed-parameter-syntax.json
+!/.landmark/evidence/case-when-control-syntax.json

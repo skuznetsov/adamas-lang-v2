@@ -545,47 +545,21 @@ describe "nominal if/unless return preservation" do
 end
 
 describe "Case statement slot guards" do
-  it "keeps Cases in control-flow and call-block bodies tree-free Unsupported" do
-    sources = {
-      <<-CRYSTAL,
-        class Box
-          def f
-            if true
-              case 1
-              when 1
-                2
-              end
+  it "keeps Cases in call-block bodies tree-free Unsupported" do
+    source = <<-CRYSTAL
+      class Box
+        def f
+          client.run do
+            case 1
+            when 1
+              2
             end
           end
         end
-        CRYSTAL
-      <<-CRYSTAL,
-        class Box
-          def f
-            unless false
-              case 1
-              when 1
-                2
-              end
-            end
-          end
-        end
-        CRYSTAL
-      <<-CRYSTAL,
-        class Box
-          def f
-            client.run do
-              case 1
-              when 1
-                2
-              end
-            end
-          end
-        end
-        CRYSTAL
-    }
+      end
+      CRYSTAL
 
-    sources.each { |source| expect_case_unsupported_keyword(source, "case") }
+    expect_case_unsupported_keyword(source, "case")
   end
 
   it "keeps Cases in private and protected method wrappers tree-free Unsupported" do
@@ -692,7 +666,7 @@ describe "Case statement slot guards" do
     tree = parse_case_when_public_red(source).tree.not_nil!
     case_node = tree.nodes.find(&.kind.case?).not_nil!
     error = expect_raises(ArgumentError) { case_when_clone_as_orphan_root(tree, case_node) }
-    error.message.should eq("Case must occupy a direct nominal MethodBody or Case-arm statement slot")
+    error.message.should eq("Case control must reach an admitted nominal method or Case-arm statement slot")
   end
 
   it "rejects a detached WhenBody corridor containing a nested Case" do
@@ -781,7 +755,7 @@ describe "Case statement slot guards" do
 
   it "rejects a source-valid Case under an If ancestor with the Case owner diagnostic" do
     error = expect_raises(ArgumentError) { case_when_control_ancestor_forgery }
-    error.message.should eq("Case must occupy a direct nominal MethodBody or Case-arm statement slot")
+    error.message.should eq("Case control must reach an admitted nominal method or Case-arm statement slot")
   end
 end
 

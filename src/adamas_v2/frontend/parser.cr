@@ -123,13 +123,14 @@ module AdamasV2
       end
 
       if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless", "return")
-        return @control_flow.parse_statement(token, context, expression_continuation, control_body_statement_continuation)
+        return @control_flow.parse_statement(token, context, slot, expression_continuation, control_body_statement_continuation)
       end
 
       if token.kind.keyword? && token.value == "case"
-        unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::CaseArmBody)
+        unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::CaseArmBody, StatementSlot::CaseControlThenBody)
           @session.unsupported(token.span, "case statements are outside the admitted statement slots")
         end
+        @control_flow.note_case_statement!
         return @case_parser.parse(
           token,
           context,

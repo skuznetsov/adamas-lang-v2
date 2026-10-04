@@ -66,6 +66,60 @@ def _project_case(projector: Any, raw: dict[str, Any], context: str) -> Projecte
         raise ProjectionError(str(error)) from error
 
 
+def _case_control_module() -> Any:
+    """Load the narrowly scoped Case-control source audit helpers."""
+    module_name = "_adamas_source_span_case_control_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("source_span_case_control_projection.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the Case-control source-span projector")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+    return module
+
+
+def _case_control_body_refs(raw: dict[str, Any]) -> set[int]:
+    module = _case_control_module()
+    try:
+        return module.case_body_statement_refs(raw)
+    except module.ProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _case_control_has_case_on_then_path(raw: dict[str, Any]) -> bool:
+    module = _case_control_module()
+    try:
+        return module.has_case_on_then_path(raw)
+    except module.ProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _validate_case_control(
+    projector: Any,
+    raw: dict[str, Any],
+    kind: str,
+    *,
+    require_case_gaps: bool,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    module = _case_control_module()
+    try:
+        return module.validate_block_control(
+            projector,
+            raw,
+            kind,
+            require_case_gaps=require_case_gaps,
+        )
+    except module.ProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
 @dataclass(frozen=True)
 class SourcePosition:
     line: int
@@ -166,6 +220,7 @@ class SourceSpanProjector:
         def_field_schema: str = "legacy-v1",
         ast_field_schema: str = "legacy-v1",
         case_schema: str | None = None,
+        case_control_schema: str | None = None,
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
@@ -181,10 +236,22 @@ class SourceSpanProjector:
             def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "call-block-full-ast-v1"
         ):
             raise ProjectionError("case-when-full-ast-v1 requires call-block-full-ast-v1 Def and AST schemas")
+        if case_control_schema not in {None, "case-when-control-full-ast-v1"}:
+            raise ProjectionError(f"unknown Case-control projection schema: {case_control_schema}")
+        if case_control_schema is not None and (
+            case_schema != "case-when-full-ast-v1"
+            or def_field_schema != "call-block-full-ast-v1"
+            or ast_field_schema != "call-block-full-ast-v1"
+        ):
+            raise ProjectionError(
+                "case-when-control-full-ast-v1 requires case-when-full-ast-v1 and call-block-full-ast-v1 Def/AST schemas"
+            )
         self.source = source
         self.def_field_schema = def_field_schema
         self.ast_field_schema = ast_field_schema
         self.case_schema = case_schema
+        self.case_control_schema = case_control_schema
+        self._case_control_body_refs: set[int] = set()
         self.positions = PositionMap(source)
         self.next_id = 0
         self.derived: list[dict[str, Any]] = []
@@ -226,10 +293,14 @@ class SourceSpanProjector:
                 pending.extend(value)
 
     @classmethod
-    def validate_pin_ast_field_schema(cls, ast: Any, schema: str) -> None:
+    def validate_pin_ast_field_schema(
+        cls, ast: Any, schema: str, *, case_control_schema: str | None = None
+    ) -> None:
         """Validate the selected explicit If/Unless field contract in a pin AST."""
         if schema not in cls._AST_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown AST field schema: {schema}")
+        if case_control_schema not in {None, "case-when-control-full-ast-v1"}:
+            raise ProjectionError(f"unknown Case-control projection schema: {case_control_schema}")
         pending = [ast]
         while pending:
             value = pending.pop()
@@ -239,7 +310,21 @@ class SourceSpanProjector:
                     fields = value.get("fields")
                     if not isinstance(fields, dict):
                         raise ProjectionError(f"{kind} has no field object")
-                    if schema == "legacy-v1":
+                    if case_control_schema == "case-when-control-full-ast-v1":
+                        expected = {"has_else", "else_location", "end_keyword_at_end_location"}
+                        if kind == "Crystal::If":
+                            expected.add("ternary")
+                        if set(fields) != expected:
+                            raise ProjectionError(f"{kind} fields do not match the Case-control full-AST schema")
+                        if (
+                            fields.get("has_else") is not False
+                            or fields.get("else_location") is not None
+                            or fields.get("end_keyword_at_end_location") is not True
+                        ):
+                            raise ProjectionError(f"{kind} Case-control audit fields do not match source-owned no-else form")
+                        if kind == "Crystal::If" and fields.get("ternary") is not False:
+                            raise ProjectionError("Crystal::If Case-control ternary field must be false")
+                    elif schema == "legacy-v1":
                         expected = {"has_else_location"}
                         if kind == "Crystal::If":
                             expected.add("ternary")
@@ -789,7 +874,13 @@ class SourceSpanProjector:
             children=[("expressions[0]", lambda: self.emit(children[0], context="expression"))],
         )
 
-    def _body_node(self, body: dict[str, Any], *, prefix: list[Callable[[], Projected]] | None = None) -> Projected:
+    def _body_node(
+        self,
+        body: dict[str, Any],
+        *,
+        prefix: list[Callable[[], Projected]] | None = None,
+        case_control_scope: bool = False,
+    ) -> Projected:
         self._claim_ref(body)
         children = self._children(body)
         if len(children) > 1:
@@ -806,10 +897,23 @@ class SourceSpanProjector:
             elif authored_kind == "Expressions":
                 self._claim_ref(authored)
                 nested = self._children(authored)
-                expressions.extend(lambda child=child: self.emit(child, context="method-statement") for child in nested)
+                expressions.extend(
+                    lambda child=child: self.emit(
+                        child,
+                        context="method-statement",
+                        case_control_scope=case_control_scope,
+                    )
+                    for child in nested
+                )
                 authored_count = len(nested)
             else:
-                expressions.append(lambda: self.emit(authored, context="method-statement"))
+                expressions.append(
+                    lambda: self.emit(
+                        authored,
+                        context="method-statement",
+                        case_control_scope=case_control_scope,
+                    )
+                )
                 authored_count = 1
         if authored_count == 0:
             if not expressions:
@@ -1085,6 +1189,7 @@ class SourceSpanProjector:
         allow_self_parameters: bool,
         allow_generic_types: bool = False,
         allow_multiline_typed_header: bool = False,
+        allow_case_control: bool = False,
     ) -> Projected:
         children = self._children(raw)
         has_receiver = len(children) == 3 and self._child_kind(children[0]) == "MethodSelfReceiver"
@@ -1269,7 +1374,18 @@ class SourceSpanProjector:
             "calls_initialize": default_sets_flag("initialize") or self._sets_parser_special_flag(method_body, "initialize"),
             "calls_previous_def": default_sets_flag("previous_def") or self._sets_parser_special_flag(method_body, "previous_def"),
         }
-        edges.append(("body", lambda: self._body_node(children[body_index], prefix=synthetic)))
+        edges.append((
+            "body",
+            lambda: self._body_node(
+                children[body_index],
+                prefix=synthetic,
+                case_control_scope=(
+                    self.case_control_schema == "case-when-control-full-ast-v1"
+                    and allow_case_control
+                    and not has_receiver
+                ),
+            ),
+        ))
         return self._make(
             "Crystal::Def",
             self._span(raw),
@@ -1481,9 +1597,22 @@ class SourceSpanProjector:
 
         return any(has_block_write(statement, allow_block=True) for statement in statements)
 
-    def emit(self, raw: dict[str, Any], *, context: str = "expression") -> Projected:
+    def emit(
+        self,
+        raw: dict[str, Any],
+        *,
+        context: str = "expression",
+        case_control_scope: bool = False,
+    ) -> Projected:
         if not isinstance(raw, dict):
             raise ProjectionError("candidate node must be an object")
+        raw_ref = raw.get("ref")
+        if (
+            self.case_control_schema == "case-when-control-full-ast-v1"
+            and type(raw_ref) is int
+            and raw_ref in self._case_control_body_refs
+        ):
+            case_control_scope = True
         self._claim_ref(raw)
         kind = self._child_kind(raw)
         children = self._children(raw)
@@ -1494,6 +1623,15 @@ class SourceSpanProjector:
                 raise ProjectionError("Nop cannot own children")
             return self._nop()
         if kind == "Expressions":
+            if case_control_scope:
+                return self._expressions([
+                    lambda child=child: self.emit(
+                        child,
+                        context="method-statement",
+                        case_control_scope=True,
+                    )
+                    for child in children
+                ])
             # Only _body_node may collapse the existing method-body wrapper
             # into statement entries. Any other Expressions node is an
             # expression context and cannot carry statement-only permission.
@@ -1503,6 +1641,15 @@ class SourceSpanProjector:
         if kind == "Case":
             if self.case_schema != "case-when-full-ast-v1":
                 raise ProjectionError("candidate syntax kind Case is outside SourceSpan projection")
+            if self.case_control_schema == "case-when-control-full-ast-v1":
+                if not case_control_scope or context != "method-statement":
+                    raise ProjectionError("Case-control projection requires an admitted direct statement owner")
+                added_refs = _case_control_body_refs(raw) - self._case_control_body_refs
+                self._case_control_body_refs.update(added_refs)
+                try:
+                    return _project_case(self, raw, context)
+                finally:
+                    self._case_control_body_refs.difference_update(added_refs)
             return _project_case(self, raw, context)
         if kind == "ModuleDef":
             if context != "nominal" or len(children) != 2 or [self._child_kind(c) for c in children] != ["Path", "NominalBody"]:
@@ -1716,6 +1863,7 @@ class SourceSpanProjector:
                 allow_self_parameters=context == "nominal",
                 allow_generic_types=context == "nominal" and self.ast_field_schema in {"generic-types-v1", "generic-types-v2"},
                 allow_multiline_typed_header=context == "nominal",
+                allow_case_control=context == "nominal",
             )
         if kind == "FunctionDef":
             if context != "function-root":
@@ -1792,7 +1940,7 @@ class SourceSpanProjector:
                 "has_named_args": False, "has_block": False, "has_block_arg": False, "has_doc": False,
             }
             if self.uses_full_ast_fields:
-                fields["name_size"] = len(name.encode("utf-8"))
+                fields["name_size"] = len(name) - int(name.endswith(("=", "@")))
             return self._make(
                 "Crystal::Call", span,
                 fields,
@@ -1937,7 +2085,21 @@ class SourceSpanProjector:
             if self._child_kind(children[2]) != "Nop":
                 raise ProjectionError(f"{kind} explicit else branch is outside this nominal-method projection")
             self._claim_ref(children[2])
-            if self.ast_field_schema == "legacy-v1":
+            case_control_selected = self.case_control_schema == "case-when-control-full-ast-v1"
+            case_control_path = (
+                case_control_selected
+                and case_control_scope
+                and context == "method-statement"
+                and _case_control_has_case_on_then_path(raw)
+            )
+            if case_control_selected:
+                fields, _then_node = _validate_case_control(
+                    self,
+                    raw,
+                    kind,
+                    require_case_gaps=case_control_path,
+                )
+            elif self.ast_field_schema == "legacy-v1":
                 fields = {"has_else_location": False}
                 if kind == "If":
                     fields = {"ternary": False, "has_else_location": False}
@@ -1949,7 +2111,14 @@ class SourceSpanProjector:
                 "Crystal::" + kind, span, fields,
                 children=[
                     ("cond", lambda: self.emit(children[0], context="expression")),
-                    ("then", lambda: self.emit(children[1], context="expression")),
+                    (
+                        "then",
+                        lambda: self.emit(
+                            children[1],
+                            context="method-statement" if case_control_path else "expression",
+                            case_control_scope=case_control_path,
+                        ),
+                    ),
                     ("else", self._nop),
                 ],
             )
@@ -2186,6 +2355,7 @@ def compare_files(
     def_field_schema: str = "legacy-v1",
     ast_field_schema: str = "legacy-v1",
     case_schema: str | None = None,
+    case_control_schema: str | None = None,
 ) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
@@ -2201,13 +2371,27 @@ def compare_files(
         def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "call-block-full-ast-v1"
     ):
         raise ProjectionError("case-when-full-ast-v1 requires call-block-full-ast-v1 Def and AST schemas")
+    if case_control_schema not in {None, "case-when-control-full-ast-v1"}:
+        raise ProjectionError(f"unknown Case-control projection schema: {case_control_schema}")
+    if case_control_schema is not None and (
+        case_schema != "case-when-full-ast-v1"
+        or def_field_schema != "call-block-full-ast-v1"
+        or ast_field_schema != "call-block-full-ast-v1"
+    ):
+        raise ProjectionError(
+            "case-when-control-full-ast-v1 requires case-when-full-ast-v1 and call-block-full-ast-v1 Def/AST schemas"
+        )
     source = fixture["source"].encode("utf-8")
     if hashlib.sha256(source).hexdigest() != fixture["source_sha256"]:
         raise ProjectionError("fixture source SHA does not match its declared digest")
     if fixture["pin"].get("commit") != "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef" or fixture["pin"].get("parse_mode") != "Normal":
         raise ProjectionError("fixture pin lineage does not match the admitted S0 oracle")
     SourceSpanProjector.validate_pin_def_field_schema(fixture["pin"].get("ast"), def_field_schema)
-    SourceSpanProjector.validate_pin_ast_field_schema(fixture["pin"].get("ast"), ast_field_schema)
+    SourceSpanProjector.validate_pin_ast_field_schema(
+        fixture["pin"].get("ast"),
+        ast_field_schema,
+        case_control_schema=case_control_schema,
+    )
     if candidate.get("schema") != 1 or candidate.get("candidate") != "AdamasV2":
         raise ProjectionError("candidate wire document has an unsupported schema")
     rows = candidate.get("cases")
@@ -2223,6 +2407,7 @@ def compare_files(
         def_field_schema=def_field_schema,
         ast_field_schema=ast_field_schema,
         case_schema=case_schema,
+        case_control_schema=case_control_schema,
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
@@ -2263,6 +2448,7 @@ def main() -> int:
         default="legacy-v1",
     )
     parser.add_argument("--case-schema", choices=("case-when-full-ast-v1",))
+    parser.add_argument("--case-control-schema", choices=("case-when-control-full-ast-v1",))
     args = parser.parse_args()
     try:
         result = compare_files(
@@ -2271,6 +2457,7 @@ def main() -> int:
             def_field_schema=args.def_field_schema,
             ast_field_schema=args.ast_field_schema,
             case_schema=args.case_schema,
+            case_control_schema=args.case_control_schema,
         )
     except (ProjectionError, KeyError, TypeError) as error:
         print(f"source-span projection failed: {error}")

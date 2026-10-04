@@ -1,0 +1,409 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "case-when-control-syntax",
+  "title": "Case statements in the block If/Unless then corridor",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Adamas v2 admits the measured subject-bearing Case forms in the validated then corridor of block If/Unless controls, with exact bounded pin-AST projection and exercised source-owner/native fail-closed guards.",
+    "scope": [
+      "origin is a receiver-free MethodDef directly in the final ClassDef/ModuleDef NominalBody, or an already admitted Case arm/else body",
+      "26 fixed source identities: 10 Complete, 14 Unsupported, 2 Rejected; immutable pin accepted 24 and rejected 2",
+      "10 exact candidate-wire/full-pin-AST pairs, 228 pin nodes; nine rejecting topology mutations and one positive outer-nominal visibility topology control",
+      "focused, owner, format, full Adamas v2 suite, historical consumer-preservation, and fresh 52-source closure gates at their recorded snapshots"
+    ],
+    "not_claimed": [
+      "Case evaluation, pattern matching, equality, exhaustiveness, lowering, or runtime behavior",
+      "arbitrary candidate-wire authenticity",
+      "full-source AST projection/parity for the 52-member closure",
+      "full Crystal/stdlib compatibility, LSP/HIR/MIR readiness, or S0-S3 bootstrap"
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty working tree based on HEAD",
+    "head": "626e9544cd8600ad2763804810027a927441d330",
+    "pin": {
+      "compiler": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "production_inputs": [
+      {
+        "path": "src/adamas_v2/frontend/parser_types.cr",
+        "sha256": "89819c7a098951e51643f8f79d9b2ca9c88efa1d36f171226954be5dc31e8007"
+      },
+      {
+        "path": "src/adamas_v2/frontend/parser.cr",
+        "sha256": "15ff32a7f19c3ad4038869a71ba38f28b2fdb2225ef68a717bf464fd2ac3dc4c"
+      },
+      {
+        "path": "src/adamas_v2/frontend/control_flow_parser.cr",
+        "sha256": "d6ddf71e4f13398f0932f6fa568c39b28b9592ace67a0f9ef17d4367fa577431"
+      },
+      {
+        "path": "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+        "sha256": "5df11272031608948548a9399e2fe431cce7c6296fc026769ec16702018cba45"
+      }
+    ],
+    "consumer_inputs": [
+      {
+        "path": "tools/candidate/source_span_pin_normalizer.py",
+        "sha256": "a2c4f8ed2da01e4cddea3f6a82cab2b85f581008d0601dea6e7dffc6d6538be0"
+      },
+      {
+        "path": "tools/candidate/source_span_case_control_projection.py",
+        "sha256": "37688f15f42675b8aa75dac9142c2c88c36d2ab21b2fe0630b7e660003b10d2a"
+      },
+      {
+        "path": "tools/candidate/source_span_case_projection.py",
+        "sha256": "1ee928e6281cc196f73d3ad7c381fd59b4de76897da54d460ef57498148623f3"
+      },
+      {
+        "path": "tools/candidate/compare_source_closure.py",
+        "sha256": "6627f5677f95b542c51d95d910858037356f26bed5e0a7f5aba53648cb5546cd"
+      }
+    ],
+    "spec_and_matrix_inputs": [
+      {
+        "path": "spec/frontend/case_when_spec.cr",
+        "sha256": "b39c962cc3554583513b3d3eec0e27ef36e8fe8254e999ff306c884004df11e5"
+      },
+      {
+        "path": "spec/frontend/case_when_control_spec.cr",
+        "sha256": "e1bae5dcc700caa68549aa2aa17a59462f425aa8e53d779a0a3544b329ebea74"
+      },
+      {
+        "path": "spec/frontend/case_when_control_ownership_spec.cr",
+        "sha256": "6e98b94ac1c765954283954488203cf30ae9cde4c808c6061a6134ecab67a9c5"
+      },
+      {
+        "path": "spec/frontend/check_case_when_control_projection.py",
+        "sha256": "a7ecfa7fca43e63ac5822a8538598fa57ed8ca1a4705c5f56a0fd20fea27ef75"
+      },
+      {
+        "path": "spec/native/source_span_guard_spec.cr",
+        "sha256": "bd35ee3714642feb679f65ceb0c6025cfe9849fed64ebc75feb88a2bf649998f"
+      },
+      {
+        "path": "spec/frontend/fixtures/case_when_control_candidate_statuses.json",
+        "sha256": "dacd90871391b32adff5eb3a99cdafa69453b5e2555e91384d618678b737cbc9"
+      },
+      {
+        "path": "spec/frontend/fixtures/case_when_control_full_ast_provenance.json",
+        "sha256": "f70135a113cb5ddc8ad5cd693cd140256dc157f7ca423add15dd2d31183af9e3"
+      }
+    ],
+    "full_ast_fixtures": [
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_case_arm_nested_control_case.json",
+        "sha256": "7216532bf579f820e1ba68e31f6d5d98e4129e2fb8ab3b495e76bb489d1a6047"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_case_else_nested_unless_case.json",
+        "sha256": "bfcdbf1cdc0cb1f6e405d89e9aa040ef05dbcc6bc9aa77bb75d72259e8b209c8"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_if_case_assignment_subject_binding.json",
+        "sha256": "4636b6e4a0150e44939a16d855bc757474eb26cd9efcd617857c587f0f6723d2"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_if_expressions_then_case_siblings.json",
+        "sha256": "341712df8f1f659f00ade22c1f57a5435b16704e19b0a3703b9c4672fd2449d4"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_if_singleton_then_case.json",
+        "sha256": "2a2e189d249d2cb7aa0c690732260627a716e60db4e454cf88ab0c888a4e109b"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_module_if_then_case.json",
+        "sha256": "ffa86d994c17d00da12fbe3fc6b7e167c0abc8b67bafda0f6170851c4e665a32"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_nested_if_unless_case.json",
+        "sha256": "040c07be53f105bb04c94fde10f6e08e53394334657c6bd09617d141baa1541f"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_nested_unless_if_case.json",
+        "sha256": "b1f8f3aaea13033389e3c21a2ff86b1b09cd05ea356ae5bda4c549c2a86f9db6"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_unless_expressions_then_case_siblings.json",
+        "sha256": "2fb565033fa04d0a396a3e34eabc83a09b52bc78d8aa4d3db81f12fc784deda9"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_unless_singleton_then_case.json",
+        "sha256": "3107ef2fc5bb77d95f893e11471323d4353d67d2aff0d86484f0df8cd0f5d3ef"
+      }
+    ],
+    "fixture_count": 10,
+    "fixture_pin_nodes": 228
+  },
+  "contract": {
+    "admitted": [
+      "subject-bearing Case statements in the singleton then statement or direct ordered Expressions then body of block If/Unless with owned end, no explicit else/elsif, and implicit Nop alternative",
+      "nested admitted Case-arm/else bodies and nested block controls along the validated then edge; measured siblings are line-separated",
+      "origin is a receiver-free MethodDef directly in the final ClassDef/ModuleDef NominalBody or an already admitted Case arm/else body"
+    ],
+    "excluded": [
+      "conditions, assignment values, postfix controls, call blocks, top-level/function bodies, receiver-qualified methods, and private/protected-wrapped methods",
+      "explicit else/elsif on the block control, semicolon-separated control-body siblings, and class-variable OpAssign",
+      "Case semantics, lowering, execution, and general language support"
+    ],
+    "tree_shape": [
+      "Case owns a required subject, ordered WhenArm nodes, optional final ElseArm, and the source span of its closing end",
+      "each WhenArm owns exactly a WhenHeader and WhenBody; WhenHeader ends at the last condition",
+      "ElseArm owns its exact else keyword span and ordered direct body statements"
+    ],
+    "projection": {
+      "schema": "case-when-control-full-ast-v1",
+      "fixtures": 10,
+      "pin_nodes": 228,
+      "case_nodes": 12,
+      "when_nodes": 12,
+      "candidate_wire_serializer_changed": false,
+      "arbitrary_wire_authenticity": false
+    },
+    "native_policy": "A focused native check extracts the Case from a successfully parsed control source and requires lower_roots([case_ref], case_span) to return UnsupportedSyntax at that Case span."
+  },
+  "verification": {
+    "pin_and_matrix": {
+      "pin_record_path": ".cache/oracle/verification/case-when-control-design/preparation/runs/case-when-control-pin-full-ast-20261004-01/record.json",
+      "pin_record_sha256": "370cb5ada47f6cd591a9e5b20bd86dbaa0ea468f4a1465f155223a4a0fc3cbee",
+      "pin_stdout_sha256": "88d84bec330c0b23bc2ffe3725805c7778c5baae2a941d5fb10f7cf911f41570",
+      "source_roster_path": ".cache/oracle/verification/case-when-control-design/preparation/cases.json",
+      "source_roster_sha256": "3fd1832df8a1d9c63896fa040e676d4bfc93b8e526dde2b3593ebebb3e90dfeb",
+      "rows": 26,
+      "pin_accepted": 24,
+      "pin_rejected": 2,
+      "candidate_matrix_path": "spec/frontend/fixtures/case_when_control_candidate_statuses.json",
+      "candidate_matrix_sha256": "dacd90871391b32adff5eb3a99cdafa69453b5e2555e91384d618678b737cbc9",
+      "candidate_status": {
+        "Complete": 10,
+        "Unsupported": 14,
+        "Rejected": 2
+      }
+    },
+    "public_red": {
+      "record_path": ".cache/oracle/verification/case-when-control-design/preparation/runs/case-when-control-public-red-20261004-01/record.json",
+      "record_sha256": "58ef05e52b306824a19ab66a42b8ef8eb6d215dd51e71c2466478d31fcb05eb6",
+      "examples": 11,
+      "intended_status_failures": 10,
+      "errors": 0,
+      "argv_source": "record_path#argv"
+    },
+    "focused_and_format": {
+      "focused_record_path": ".cache/oracle/verification/case-when-control-design/preparation/runs/case-when-control-focused-20261004-02/record.json",
+      "focused_record_sha256": "b59291ce171e23b5b839be6ea1a3df8f58f1c38b8892e65f662d87132923cf41",
+      "focused_examples": 58,
+      "focused_failures_errors_pending": [
+        0,
+        0,
+        0
+      ],
+      "ownership_record_path": ".cache/oracle/verification/case-when-control-design/preparation/suite-runs/case-when-control-ownership-spec-20261004-02/record.json",
+      "ownership_record_sha256": "270f3aa6513bc50d0dc0cd4bb351004df76cd0ce611e3fd2131dac4a7396576e",
+      "ownership_examples": 3,
+      "format_record_path": ".cache/oracle/verification/case-when-control-design/preparation/suite-runs/case-when-control-format-20261004-02/record.json",
+      "format_record_sha256": "59e826f4175ef8c1591e88185f0fbfa21b308794c140e0cc2993135a1aff9589",
+      "format_files": 8,
+      "argv_source": "each record_path#argv"
+    },
+    "full_adamas_v2_specs": {
+      "record_path": ".cache/oracle/verification/case-when-control-design/preparation/suite-runs/case-when-control-full-spec-20261004-01/record.json",
+      "record_sha256": "5bfb02d2be25a44779c8ed564bc0ce2a94d4b1ac4a90cd2a54df6f715b09be1b",
+      "examples": 536,
+      "failures_errors_pending": [
+        0,
+        0,
+        0
+      ],
+      "description": "Full Adamas v2 spec suite, not the upstream Crystal suite.",
+      "argv_source": "record_path#argv"
+    },
+    "projection": {
+      "record_path": ".cache/oracle/verification/case-when-control-design/preparation/projection-refresh-runs/case-when-control-proj-b03-checker-refresh/record.json",
+      "record_sha256": "ae8d30bc61dd08d41c9a3df668f7ac458cfc51992d868bd3076c1a9b95dfe3aa",
+      "stdout_sha256": "e988e47ada3a16d35147e5689b649f5450cacffe96a78a6579729e79c2a376cd",
+      "exact_ast_pairs": 10,
+      "pin_nodes": 228,
+      "case_nodes": 12,
+      "when_nodes": 12,
+      "checks": [
+        "nine rejecting topology mutations",
+        "one positive outer-nominal visibility topology control",
+        "three source-audit mutations",
+        "one explicit-selector guard",
+        "one omitted-selector/default-schema and no-Case semicolon control"
+      ],
+      "mutation_limit": "The assignment-value mutation is rejected by duplicate-reference validation; it is not counted as an isolated owner-validator proof.",
+      "candidate_wire_capture_wrapper_sha256": "1df4a19f80ecae1dbaf2c8bbf92bd5ee5d161fc23589139426fc3f698d8db2e4",
+      "checker_only_replay_wrapper_sha256": "c4de2857dc02724af5b396e3af28e402b79ca5984bbf9e01ec6f810d2b449d9f",
+      "argv_source": "record_path#argv"
+    },
+    "retained_projection_preservation": {
+      "report_path": ".cache/oracle/verification/case-when-control-design/preparation/retained-wire-preservation-20261004-03.json",
+      "report_sha256": "7ab72fa8412603be674ede70875bd18c440a56eeb56c35328da6cfedfec67cf2",
+      "historical_multiline_trailing_header_pairs": 50,
+      "pin_nodes": 436,
+      "additional_historical_case_pairs": 5,
+      "additional_case_pin_nodes": 79,
+      "current_normalizer_sha256": "a2c4f8ed2da01e4cddea3f6a82cab2b85f581008d0601dea6e7dffc6d6538be0",
+      "limitation": "Historical wires were reprojected in-process with the current consumer. No current parser wires were regenerated; this is consumer/default preservation, not fresh Case parser parity."
+    },
+    "historical_default_control": {
+      "parent_record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/projections/runs/generic-annotation-owners-projection-20261003-02/record.json",
+      "parent_record_sha256": "d20dc82ff0559e625ecad25e2cfbce7ccef2eb25bcdc0212b70254c541877f1c",
+      "note": "The no-Def omitted-versus-explicit legacy-default child passed; its parent batch failed and is not reported as a passing batch."
+    },
+    "source_closure": {
+      "census_path": ".cache/oracle/verification/case-when-design/closure/analyses/case-when-control-closure-census-20261004-01.json",
+      "census_sha256": "ef56210f348e3e21816915c76a4f3d4caa19d0d77a2bbd3ad074e3054282cd0c",
+      "manifest_path": ".cache/oracle/verification/case-when-design/closure/manifests/case-when-control-closure-manifest-20261004-01.json",
+      "manifest_file_sha256": "299d5db7f617aa6d39b8169c6f26f6efdaaa0338a32758c6346b336ef5c89f11",
+      "manifest_identity": "30bf3dc9bc775d9255804eb1adaa96fccb68b5afd39bba0c8f7269853de03f58",
+      "closure_identity": "50533bf7561d58c8742324c8256457e38023f2deb7580ef2b11afe88e78e2631",
+      "result_path": ".cache/oracle/verification/case-when-design/closure/runs/case-when-control-closure-baseline-20261004-01/source-closure-result.json",
+      "result_sha256": "b90c9920d074595ceedfa362a219df5875a129f16ce5d839efd917751e7111b2",
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-control-closure-baseline-20261004-01/record.json",
+      "record_sha256": "8be14c8247945ae002911a70e537b0f15a79d7254932944fb7002d62b75bf82f",
+      "source_members": 52,
+      "source_bytes": 555920,
+      "largest_member_bytes": 42660,
+      "pin_accepted": 52,
+      "candidate_status": {
+        "Complete": 2,
+        "Unsupported": 50
+      },
+      "full_projection_and_parity": "open for all 52 sources",
+      "aggregate_cap_bytes": 557056,
+      "member_cap_bytes": 65536,
+      "timeout_seconds": 120,
+      "captured_output_cap_bytes": 1048576,
+      "first_diagnostic": {
+        "path": "src/adamas_v2/frontend/control_flow_parser.cr",
+        "byte_span": [
+          223,
+          231
+        ],
+        "message": "property member form is outside the admitted SourceSpan slice"
+      },
+      "source_growth": {
+        "predecessor_bytes": 551304,
+        "increase_bytes": 4616,
+        "preliminary_forecast": "2.5-4.5 KiB"
+      },
+      "action_reference": "record_path#action,label; canonical child argv is in result_path#pin_run.argv and #candidate_run.argv; the in-process record has argv=null"
+    }
+  },
+  "setup_history": [
+    "The direct-Case predecessor closure-baseline-01 stopped during Python import setup (compare_native_slice unavailable) before compiler execution; it is historical predecessor setup, not a Case-under-control parser result.",
+    "Projection b01 found a pin/candidate name_size mismatch; b02 completed ten comparisons but stopped on a fixture path-type setup error. Checker-only replay b03 passed; no claim is taken from those setup failures."
+  ],
+  "review": {
+    "verdict": "ROBUST",
+    "verdict_scope": "Bounded syntax, source-owner validation, exact fixture projection, preservation, and exercised fail-closed native behavior only.",
+    "review_basis": "A correlated adversary review was paired with root's independent authentication of source, fixture, and execution records. The packet is an evidence index, not proof by structure.",
+    "remaining_uncertainty": [
+      "arbitrary-wire authenticity is not established",
+      "all 52 whole-source AST projections and parity remain open",
+      "Case semantics/runtime, full Crystal/stdlib compatibility, and S0-S3 bootstrap remain open"
+    ]
+  },
+  "change_scope": {
+    "allowed_paths": [
+      ".gitignore",
+      ".landmark/evidence/case-when-control-syntax.json",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/CASE_WHEN_CONTROL_IMPLEMENTATION_PLAN.md",
+      "docs/CASE_WHEN_CONTROL_SDD.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/SOURCE_CLOSURE_BASELINE.md",
+      "spec/frontend/case_when_spec.cr",
+      "spec/frontend/case_when_control_ownership_spec.cr",
+      "spec/frontend/case_when_control_spec.cr",
+      "spec/frontend/check_case_when_control_projection.py",
+      "spec/frontend/fixtures/case_when_control_candidate_statuses.json",
+      "spec/frontend/fixtures/case_when_control_full_ast_provenance.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_case_arm_nested_control_case.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_case_else_nested_unless_case.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_if_case_assignment_subject_binding.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_if_expressions_then_case_siblings.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_if_singleton_then_case.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_module_if_then_case.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_nested_if_unless_case.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_nested_unless_if_case.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_unless_expressions_then_case_siblings.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_control/parser_source_span_case_when_control_unless_singleton_then_case.json",
+      "spec/native/source_span_guard_spec.cr",
+      "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+      "src/adamas_v2/frontend/control_flow_parser.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/parser_types.cr",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "tools/candidate/source_span_case_control_projection.py"
+    ],
+    "default_deny": "Paths outside this exact list are outside this Case-under-control feature slice."
+  },
+  "definition_of_done": [
+    {
+      "record_path": ".cache/oracle/verification/case-when-control-design/preparation/runs/case-when-control-public-red-20261004-01/record.json",
+      "record_sha256": "58ef05e52b306824a19ab66a42b8ef8eb6d215dd51e71c2466478d31fcb05eb6",
+      "argv_source": "record_path#argv",
+      "expected": "11 examples; ten intended status failures; zero errors."
+    },
+    {
+      "record_path": ".cache/oracle/verification/case-when-control-design/preparation/runs/case-when-control-focused-20261004-02/record.json",
+      "record_sha256": "b59291ce171e23b5b839be6ea1a3df8f58f1c38b8892e65f662d87132923cf41",
+      "argv_source": "record_path#argv",
+      "expected": "58 examples; zero failures, errors, or pending."
+    },
+    {
+      "record_path": ".cache/oracle/verification/case-when-control-design/preparation/suite-runs/case-when-control-format-20261004-02/record.json",
+      "record_sha256": "59e826f4175ef8c1591e88185f0fbfa21b308794c140e0cc2993135a1aff9589",
+      "argv_source": "record_path#argv",
+      "expected": "Pinned formatter check passed for eight listed files."
+    },
+    {
+      "record_path": ".cache/oracle/verification/case-when-control-design/preparation/suite-runs/case-when-control-full-spec-20261004-01/record.json",
+      "record_sha256": "5bfb02d2be25a44779c8ed564bc0ce2a94d4b1ac4a90cd2a54df6f715b09be1b",
+      "argv_source": "record_path#argv",
+      "expected": "Full Adamas v2 spec suite: 536 examples; zero failures, errors, or pending."
+    },
+    {
+      "record_path": ".cache/oracle/verification/case-when-control-design/preparation/projection-refresh-runs/case-when-control-proj-b03-checker-refresh/record.json",
+      "record_sha256": "ae8d30bc61dd08d41c9a3df668f7ac458cfc51992d868bd3076c1a9b95dfe3aa",
+      "argv_source": "record_path#argv",
+      "expected": "Ten exact full AST comparisons, 228 pin nodes, scoped mutation/selector/preservation checks."
+    },
+    {
+      "action": "source-closure baseline",
+      "label": "case-when-control-closure-baseline-20261004-01",
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-control-closure-baseline-20261004-01/record.json",
+      "record_sha256": "8be14c8247945ae002911a70e537b0f15a79d7254932944fb7002d62b75bf82f",
+      "argv_source": "record_path#action,label; result_path#pin_run.argv and #candidate_run.argv; record_path#argv is null",
+      "expected": "52 stable sources; pin 52 Accepted; candidate 2 Complete/50 Unsupported; all full-source projections remain open."
+    }
+  ],
+  "refresh": {
+    "decay_triggers": [
+      "any bound production, normalizer, projection helper, checker, spec, matrix, provenance, or fixture changes",
+      "the source closure membership, source bytes, manifest identity, or pin changes",
+      "the claim expands beyond the measured syntax, exact fixture, owner, or fail-closed consumer scope"
+    ],
+    "refresh_operation": "Rebind changed inputs and repeat affected focused/projection checks; capture a fresh bounded closure when reachable source bytes or membership change.",
+    "failure_policy": "Preserve failing records, keep unsupported/rejected forms closed, and invalidate dependent claims when a bound input or profile changes."
+  },
+  "evidence_artifacts": {
+    "sdd": "docs/CASE_WHEN_CONTROL_SDD.md",
+    "implementation_plan": "docs/CASE_WHEN_CONTROL_IMPLEMENTATION_PLAN.md",
+    "feature_inventory": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "frontier": "docs/FRONTIER_SDD.md",
+    "source_closure_baseline": "docs/SOURCE_CLOSURE_BASELINE.md",
+    "matrix": "spec/frontend/fixtures/case_when_control_candidate_statuses.json",
+    "provenance": "spec/frontend/fixtures/case_when_control_full_ast_provenance.json",
+    "fixture_directory": "spec/frontend/fixtures/parser_source_span_case_when_control"
+  }
+}
