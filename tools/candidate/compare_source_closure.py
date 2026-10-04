@@ -30,6 +30,10 @@ CASE_WHEN_EXPECTED_MEMBERS = 52
 CASE_WHEN_EXPECTED_LOCAL_EDGES = 56
 CASE_WHEN_EXPECTED_EXTERNAL_EDGES = 7
 CASE_WHEN_EXPECTED_EXTERNAL_NAMES = 5
+PROPERTY_NOMINAL_EXPECTED_MEMBERS = 54
+PROPERTY_NOMINAL_EXPECTED_LOCAL_EDGES = 58
+PROPERTY_NOMINAL_EXPECTED_EXTERNAL_EDGES = 7
+PROPERTY_NOMINAL_EXPECTED_EXTERNAL_NAMES = 5
 MAX_MEMBERS = 50
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_CLOSURE_BYTES = 512 * 1024
@@ -38,6 +42,7 @@ ADAPTER_TIMEOUT_SECONDS = 120
 SAMPLE_LIMIT = 32
 DEFAULT_PROFILE = "source-closure-v1"
 CASE_WHEN_PROFILE = "case-when-v1"
+PROPERTY_NOMINAL_PROFILE = "property-nominal-54-source-v1"
 SOURCE_CLOSURE_PROFILES = {
     DEFAULT_PROFILE: {
         "schema": 1,
@@ -58,6 +63,18 @@ SOURCE_CLOSURE_PROFILES = {
         "external_edges": CASE_WHEN_EXPECTED_EXTERNAL_EDGES,
         "external_names": CASE_WHEN_EXPECTED_EXTERNAL_NAMES,
         "max_closure_bytes": 557_056,
+        "ready": True,
+    },
+    # Property changes the bounded parser source envelope while retaining the
+    # schema-2 closure layout. The historical schema-1 profile and Case profile
+    # retain their independent member and byte contracts.
+    PROPERTY_NOMINAL_PROFILE: {
+        "schema": 2,
+        "members": PROPERTY_NOMINAL_EXPECTED_MEMBERS,
+        "local_edges": PROPERTY_NOMINAL_EXPECTED_LOCAL_EDGES,
+        "external_edges": PROPERTY_NOMINAL_EXPECTED_EXTERNAL_EDGES,
+        "external_names": PROPERTY_NOMINAL_EXPECTED_EXTERNAL_NAMES,
+        "max_closure_bytes": 589_824,
         "ready": True,
     },
 }
@@ -139,6 +156,8 @@ def _allowed_output_roots(repo_root: Path, profile: str) -> tuple[Path, ...]:
     _require_ready_profile(profile)
     if profile == CASE_WHEN_PROFILE:
         return ((repo_root / ".cache/oracle/verification/case-when-design/closure").resolve(),)
+    if profile == PROPERTY_NOMINAL_PROFILE:
+        return ((repo_root / ".cache/oracle/verification/property-nominal-member-design/preparation/source-closure").resolve(),)
     return (
         (repo_root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
         (repo_root / ".cache/oracle/verification/nil-predicate-integration").resolve(),

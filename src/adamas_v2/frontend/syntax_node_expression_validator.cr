@@ -328,6 +328,9 @@ module AdamasV2
       valid_implicit_arguments = !operator && valid_named && form.implicit_arguments? && children.size == 1 &&
                                  node.span.start_byte == name_span.not_nil!.start_byte &&
                                  valid_implicit_arguments_layout?(node.span, name_span.not_nil!, children.first.span)
+      valid_nominal_property = !operator && name == "property" && valid_named && form.nominal_property? &&
+                               node.span.start_byte == name_span.not_nil!.start_byte &&
+                               valid_nominal_property_layout?(node.span, name_span.not_nil!, children)
       valid_receiver = !operator && valid_named && form.receiver? && children.size == 1 &&
                        node.span.start_byte == children.first.span.start_byte && node.span.end_byte == name_span.not_nil!.end_byte &&
                        valid_receiver_name_layout?(children.first.span, name_span.not_nil!)
@@ -335,7 +338,7 @@ module AdamasV2
                                      node.span.start_byte == children.first.span.start_byte &&
                                      valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
                                      valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..])
-      unless valid_binary || valid_unary || valid_implicit || valid_direct || valid_implicit_arguments || valid_receiver || valid_receiver_parenthesized
+      unless valid_binary || valid_unary || valid_implicit || valid_direct || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized
         raise ArgumentError.new("Call form or arity does not match the bounded grammar")
       end
     end
@@ -387,6 +390,26 @@ module AdamasV2
                           argument_span.start_byte > name_span.end_byte
 
       valid_horizontal_gap?(name_span.end_byte, argument_span.start_byte)
+    end
+
+    private def valid_nominal_property_layout?(span : SourceSpan, name_span : SourceSpan, arguments : Array(SyntaxNode)) : Bool
+      return span.start_byte == name_span.start_byte && span.end_byte == name_span.end_byte if arguments.empty?
+      return false unless span.start_byte == name_span.start_byte && span.end_byte == arguments.last.span.end_byte &&
+                          valid_horizontal_gap?(name_span.end_byte, arguments.first.span.start_byte)
+
+      cursor = arguments.first.span.end_byte
+      arguments.each_with_index do |argument, index|
+        return false if argument.span.start_byte >= argument.span.end_byte
+        return false if index > 0 && argument.span.start_byte < cursor
+        cursor = argument.span.end_byte
+        next if index == arguments.size - 1
+
+        comma = @layout.skip_complete_syntax_trivia(cursor, arguments[index + 1].span.start_byte)
+        return false unless comma && comma < arguments[index + 1].span.start_byte && @revision.byte_at(comma) == ','.ord.to_u8
+        cursor = comma + 1
+        return false unless @layout.skip_complete_syntax_trivia(cursor, arguments[index + 1].span.start_byte) == arguments[index + 1].span.start_byte
+      end
+      true
     end
 
     private def valid_horizontal_gap?(start : Int64, finish : Int64) : Bool

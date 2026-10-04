@@ -75,6 +75,7 @@ module AdamasV2
       validate_parameter_default_ownership!(parent_index)
       validate_multiline_default_and_ivar_method_owner!(parent_index)
       validate_receiver_method_ownership!(parent_index)
+      PropertyMemberOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       validate_generic_type_ownership!(parent_index)
       validate_call_block_ownership!(parent_index)
       CaseWhenOwnershipValidator.new(@revision).validate_ownership!(@nodes, parent_index)
@@ -208,6 +209,17 @@ module AdamasV2
           raise ArgumentError.new("GenericType field TypeDeclaration must be a direct NominalBody member")
         end
       elsif target.kind.var?
+        property_call_index = parent_index[declaration_index]
+        if property_call_index >= 0
+          property_call = @nodes[property_call_index]
+          if property_call.kind.call? && property_call.name == "property" &&
+             property_call.call_form.try(&.nominal_property?) == true
+            # Property ownership and source spelling were proved before this
+            # generic-slot walk; keep the existing getter route below intact.
+            return
+          end
+        end
+
         target_name = target.name
         unless target_name && @layout.valid_identifier_spelling?(target_name) && @layout.span_matches?(target.span, target_name)
           raise ArgumentError.new("GenericType getter TypeDeclaration target must match one source-owned identifier")

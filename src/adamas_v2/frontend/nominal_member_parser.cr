@@ -5,10 +5,12 @@ module AdamasV2
     @session : ParseSession
     @expressions : ExpressionParser
     @methods : MethodParser
+    @properties : PropertyMemberParser
 
     def initialize(@session : ParseSession)
       @expressions = ExpressionParser.new(@session)
       @methods = MethodParser.new(@session, @expressions)
+      @properties = PropertyMemberParser.new(@session)
     end
 
     def parse_statement(token : ParseToken, statements : StatementContinuation) : NodeRef
@@ -21,6 +23,10 @@ module AdamasV2
           parameter_type_position: TypeParsePosition::NominalMethodParameter,
           result_type_position: TypeParsePosition::NominalMethodResult
         )
+      end
+
+      if @properties.handles?(token)
+        return @properties.parse(token)
       end
 
       if token.kind.keyword? && token.value.in?("private", "protected")
@@ -47,6 +53,15 @@ module AdamasV2
       @session.consume_item
       @session.skip_horizontal_and_comments
       declaration = @session.current_token
+      if declaration && @properties.handles?(declaration)
+        property = @properties.parse(declaration)
+        return @session.append(
+          SyntaxNodeKind::VisibilityModifier,
+          @session.source_span(keyword.span.start_byte, @session.span_for(property).end_byte),
+          children: [property],
+          visibility: visibility
+        )
+      end
       unless declaration && declaration.kind.keyword? && declaration.value == "def"
         @session.unsupported(keyword.span, "member visibility wrapper requires a method definition")
       end

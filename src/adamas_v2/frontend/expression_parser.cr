@@ -70,6 +70,12 @@ module AdamasV2
       @types.parse_with_details(description, position)
     end
 
+    # Property arguments use the same parse-time local binding classification
+    # as ordinary bare names without widening expression-call dispatch.
+    def parse_nominal_property_name(token : ParseToken) : NodeRef
+      parse_name(token)
+    end
+
     private def parse_or(context : StatementContext) : NodeRef
       expression = parse_and(context)
       while operator = @session.current_token

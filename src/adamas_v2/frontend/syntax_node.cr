@@ -64,6 +64,7 @@ module AdamasV2
     Implicit
     ParenthesizedDirect
     ImplicitArguments
+    NominalProperty
     Receiver
     ReceiverParenthesized
   end

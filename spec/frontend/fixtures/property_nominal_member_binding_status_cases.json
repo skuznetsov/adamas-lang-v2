@@ -1,0 +1,657 @@
+{
+  "schema": 1,
+  "profile": "property-nominal-candidate-status-v1",
+  "capture_scope": "candidate expectations are proposed from the reviewed measured design; pin status is copied from the identified immutable pin capture; main current-parser baseline is included only as a separate observation",
+  "capture_group": "binding",
+  "expected_candidate_partition": {
+    "Complete": 6,
+    "Unsupported": 1,
+    "Rejected": 1
+  },
+  "pin_record_path": ".cache/oracle/verification/property-nominal-member-design/preparation/binding-probes/runs/property-nominal-binding-pin-20261004-02/record.json",
+  "pin_record_sha256": "ae908b0c11786b0d544698ac84debb6ec53bb86a06577cef9782c70e773e364d",
+  "pin_stdout_path": ".cache/oracle/verification/property-nominal-member-design/preparation/binding-probes/runs/property-nominal-binding-pin-20261004-02/stdout.log",
+  "pin_stdout_sha256": "632427a53ab7999f332307cf3a29fcf8807ca2564390164c9a33f0f53f6058c2",
+  "candidate_baseline_record_path": null,
+  "candidate_baseline_scope": "not captured for this supplemental roster",
+  "cases": [
+    {
+      "name": "prior_assignment_then_property_argument",
+      "source": "class Box\n  prior = false\n  property prior\nend\n",
+      "source_sha256": "92d78c83d2e7da71eae8d5e89acfa32b6d19bc5f8604b260d05e137aa763870c",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 8,
+      "candidate_status": "Unsupported",
+      "candidate_tree_present": false,
+      "classification": "valid-out-of-slice",
+      "pin_property_calls": [
+        {
+          "span": [
+            28,
+            42
+          ],
+          "name_span": [
+            28,
+            36
+          ],
+          "arguments": [
+            {
+              "kind": "Var",
+              "span": [
+                37,
+                42
+              ],
+              "name": "prior"
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "not_captured",
+        "tree_present": null,
+        "first_diagnostic": null
+      }
+    },
+    {
+      "name": "property_argument_assignment_then_second_property",
+      "source": "class Box\n  property first, bound = false\n  property bound\nend\n",
+      "source_sha256": "0bef0591859a4b09d0e7ac10e8c50126b8a872f09c8e9eface2e5612e5d3d80e",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 10,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "binding-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            41
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                21,
+                26
+              ],
+              "name": "first",
+              "global": false
+            },
+            {
+              "kind": "Assign",
+              "span": [
+                28,
+                41
+              ],
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    28,
+                    33
+                  ],
+                  "name": "bound"
+                },
+                {
+                  "kind": "BoolLiteral",
+                  "span": [
+                    36,
+                    41
+                  ],
+                  "value": false
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        },
+        {
+          "span": [
+            44,
+            58
+          ],
+          "name_span": [
+            44,
+            52
+          ],
+          "arguments": [
+            {
+              "kind": "Var",
+              "span": [
+                53,
+                58
+              ],
+              "name": "bound"
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "not_captured",
+        "tree_present": null,
+        "first_diagnostic": null
+      }
+    },
+    {
+      "name": "typed_property_then_repeated_name",
+      "source": "class Box\n  property typed_name : Bool = false\n  property typed_name\nend\n",
+      "source_sha256": "0bd94c0cb670f42f35020d97920d541917064e2fde31ab6dd8b4f1acd605f1c5",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 10,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "binding-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            46
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "TypeDeclaration",
+              "span": [
+                21,
+                46
+              ],
+              "has_value": true,
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    21,
+                    31
+                  ],
+                  "name": "typed_name"
+                },
+                {
+                  "kind": "Path",
+                  "span": [
+                    34,
+                    38
+                  ],
+                  "global": false
+                },
+                {
+                  "kind": "BoolLiteral",
+                  "span": [
+                    41,
+                    46
+                  ],
+                  "value": false
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        },
+        {
+          "span": [
+            49,
+            68
+          ],
+          "name_span": [
+            49,
+            57
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                58,
+                68
+              ],
+              "name": "typed_name",
+              "global": false
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "not_captured",
+        "tree_present": null,
+        "first_diagnostic": null
+      }
+    },
+    {
+      "name": "untyped_self_read_initializer",
+      "source": "class Box\n  property value = value\nend\n",
+      "source_sha256": "9eb2ea786796d0baee232d90c1f5f52c7940efa8735f057970aef5fd06be1f76",
+      "pin_status": "Rejected",
+      "pin_root_kind": null,
+      "pin_node_count": 0,
+      "candidate_status": "Rejected",
+      "candidate_tree_present": false,
+      "classification": "pin-rejected",
+      "baseline": {
+        "status": "not_captured",
+        "tree_present": null,
+        "first_diagnostic": null
+      }
+    },
+    {
+      "name": "typed_self_read_initializer",
+      "source": "class Box\n  property value : Int32 = value\nend\n",
+      "source_sha256": "146170be093e527a48c4b8200899fe6af4f7c304a98a1bb5aecb0b2aa953787b",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 7,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "binding-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            42
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "TypeDeclaration",
+              "span": [
+                21,
+                42
+              ],
+              "has_value": true,
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    21,
+                    26
+                  ],
+                  "name": "value"
+                },
+                {
+                  "kind": "Path",
+                  "span": [
+                    29,
+                    34
+                  ],
+                  "global": false
+                },
+                {
+                  "kind": "Call",
+                  "span": [
+                    37,
+                    42
+                  ],
+                  "name": "value",
+                  "global": false
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "not_captured",
+        "tree_present": null,
+        "first_diagnostic": null
+      }
+    },
+    {
+      "name": "method_scope_does_not_leak_into_nominal_body",
+      "source": "class Box\n  def seed : Nil\n    method_local = false\n  end\n  property method_local\nend\n",
+      "source_sha256": "fbe95aa4774276dd027ebe615882e7759cdd07e425e34b995ae517fd15645ec7",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 10,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "binding-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            60,
+            81
+          ],
+          "name_span": [
+            60,
+            68
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                69,
+                81
+              ],
+              "name": "method_local",
+              "global": false
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "not_captured",
+        "tree_present": null,
+        "first_diagnostic": null
+      }
+    },
+    {
+      "name": "nested_nominal_scope_cross_reads",
+      "source": "class Outer\n  property outer_local = false\n  class Inner\n    property outer_local\n    property inner_local = false\n    property inner_local\n  end\n  property inner_local\nend\n",
+      "source_sha256": "9dfc909e8dce4742436b5de21bcc7f35b022c9d1e5825a3e24ea6d62b4f6b5c7",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 20,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "binding-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            14,
+            42
+          ],
+          "name_span": [
+            14,
+            22
+          ],
+          "arguments": [
+            {
+              "kind": "Assign",
+              "span": [
+                23,
+                42
+              ],
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    23,
+                    34
+                  ],
+                  "name": "outer_local"
+                },
+                {
+                  "kind": "BoolLiteral",
+                  "span": [
+                    37,
+                    42
+                  ],
+                  "value": false
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        },
+        {
+          "span": [
+            61,
+            81
+          ],
+          "name_span": [
+            61,
+            69
+          ],
+          "arguments": [
+            {
+              "kind": "Var",
+              "span": [
+                70,
+                81
+              ],
+              "name": "outer_local"
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        },
+        {
+          "span": [
+            86,
+            114
+          ],
+          "name_span": [
+            86,
+            94
+          ],
+          "arguments": [
+            {
+              "kind": "Assign",
+              "span": [
+                95,
+                114
+              ],
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    95,
+                    106
+                  ],
+                  "name": "inner_local"
+                },
+                {
+                  "kind": "BoolLiteral",
+                  "span": [
+                    109,
+                    114
+                  ],
+                  "value": false
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        },
+        {
+          "span": [
+            119,
+            139
+          ],
+          "name_span": [
+            119,
+            127
+          ],
+          "arguments": [
+            {
+              "kind": "Var",
+              "span": [
+                128,
+                139
+              ],
+              "name": "inner_local"
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        },
+        {
+          "span": [
+            148,
+            168
+          ],
+          "name_span": [
+            148,
+            156
+          ],
+          "arguments": [
+            {
+              "kind": "Var",
+              "span": [
+                157,
+                168
+              ],
+              "name": "inner_local"
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "not_captured",
+        "tree_present": null,
+        "first_diagnostic": null
+      }
+    },
+    {
+      "name": "cross_class_assignment_then_property",
+      "source": "class First\n  property cross_local = false\nend\nclass Second\n  property cross_local\nend\n",
+      "source_sha256": "7cf4e5d72f33e45d41a2dc188a33fc8d0021e543b8d217968ea46b9a16f49dbd",
+      "pin_status": "Accepted",
+      "pin_root_kind": "Expressions",
+      "pin_node_count": 11,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "binding-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            14,
+            42
+          ],
+          "name_span": [
+            14,
+            22
+          ],
+          "arguments": [
+            {
+              "kind": "Assign",
+              "span": [
+                23,
+                42
+              ],
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    23,
+                    34
+                  ],
+                  "name": "cross_local"
+                },
+                {
+                  "kind": "BoolLiteral",
+                  "span": [
+                    37,
+                    42
+                  ],
+                  "value": false
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        },
+        {
+          "span": [
+            62,
+            82
+          ],
+          "name_span": [
+            62,
+            70
+          ],
+          "arguments": [
+            {
+              "kind": "Var",
+              "span": [
+                71,
+                82
+              ],
+              "name": "cross_local"
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "not_captured",
+        "tree_present": null,
+        "first_diagnostic": null
+      }
+    }
+  ]
+}

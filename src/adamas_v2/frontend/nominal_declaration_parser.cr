@@ -41,6 +41,13 @@ module AdamasV2
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a declaration after visibility modifier")
       end
 
+      if declaration.kind.identifier? && declaration.value == "property"
+        unless context.nominal_body?
+          @session.unsupported(keyword.span, "visible Property members are supported only in nominal bodies")
+        end
+        return @members.parse_visibility_modifier(keyword, @visibility_method_statements)
+      end
+
       if declaration.kind.keyword? && declaration.value == "def"
         unless context.nominal_body?
           @session.unsupported(keyword.span, "visible method wrappers are supported only in nominal bodies")

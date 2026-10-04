@@ -87,3 +87,6 @@ __pycache__/
 !/.landmark/evidence/trailing-parameter-comma-syntax.json
 !/.landmark/evidence/multiline-typed-parameter-syntax.json
 !/.landmark/evidence/case-when-control-syntax.json
+!/.landmark/evidence/property-nominal-member-syntax.json
+!/docs/PROPERTY_NOMINAL_MEMBER_SDD.md
+!/docs/PROPERTY_NOMINAL_MEMBER_IMPLEMENTATION_PLAN.md

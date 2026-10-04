@@ -1,0 +1,236 @@
+{
+  "schema": 1,
+  "claim_scope": "Pin-side full AST fixtures copied without reconstruction from an authenticated Crystal 1.21.1 capture. This provenance establishes only the listed pin ASTs and their source identities; candidate equality, macro behavior, runtime semantics, whole-source compatibility, and bootstrap are separate claims.",
+  "profile": "property-nominal-full-ast-v1",
+  "source_encoding": "UTF-8",
+  "selectors": {
+    "property_schema": "property-nominal-v1",
+    "def_field_schema": "call-block-full-ast-v1",
+    "ast_field_schema": "generic-types-v2"
+  },
+  "pin": {
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+    "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+    "ast_source_sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912",
+    "parse_mode": "Normal"
+  },
+  "capture": {
+    "label": "property-nominal-member-pin-full-ast-20261004-01",
+    "record_path": ".cache/oracle/verification/property-nominal-member-design/preparation/runs/property-nominal-member-pin-full-ast-20261004-01/record.json",
+    "record_sha256": "ef2fa06fde91393e4e778ae103d5a096482a8c92fafa06e2e033b1f4d50dd9cf",
+    "stdout_path": ".cache/oracle/verification/property-nominal-member-design/preparation/runs/property-nominal-member-pin-full-ast-20261004-01/stdout.log",
+    "stdout_bytes": 75634,
+    "stdout_sha256": "9a1a6e87b45432bd09cc4bb357b522efc147c4ef7f09d418e48d6c35be298eca",
+    "source_roster_sha256": "f570ac72cd19e6904aa7feab9c1abac887d83086ad6a8c6490b22587ddf84fba",
+    "serializer_sha256": "114a4e5177abafecae37f4ec255158df80aa4ca8c6ec4ca3510eff751e6a8198",
+    "head": "dfbbe75bac8c50e8baa85596c19c43e5986b2643",
+    "source_count": 52,
+    "source_bytes": 555920,
+    "maximum_source_member_bytes": 42660,
+    "inputs_stable": true,
+    "exit_code": 0
+  },
+  "fixture_count": 22,
+  "pin_node_count": 135,
+  "fixtures": [
+    {
+      "name": "self_property_bool_default",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/self_property_bool_default.json",
+      "fixture_sha256": "c9d27ae16203082fbb145599b54c3afdd458e0bea82f086855b44b2e321d001f",
+      "source_sha256": "7fa6502ebc5d2103f3b4fd22cf9d134da9b8bbf6af8915faa861278440540996",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 6,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "self_property_nilable_type",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/self_property_nilable_type.json",
+      "fixture_sha256": "12a04c3cbb68674cb959ef0635367b20fbfa8023063702812c25d5de89ad5921",
+      "source_sha256": "5c733a554334733266e16d3b44ff34e26c05873292d427a84052ac5af333248d",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "bare_single_name",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/bare_single_name.json",
+      "fixture_sha256": "70a2f9dc498d6b0bcaea8b405d15dc91a0a8aa957b2913d0cb979aa63a375424",
+      "source_sha256": "ca1cf82ce13b8c802f2d37709ede8e37e45b12f38c5ac6aeb6d09de820c93909",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 4,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "bare_multiple_names",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/bare_multiple_names.json",
+      "fixture_sha256": "e6004dce7bc50c1271f3e3c4ceff162d3606b310f9967ec9193e6ade77af0464",
+      "source_sha256": "930d0c4affc7c5c390b5665c2a2937be76a9aad130ba8439f026ed09a5306f3b",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 5,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "mixed_repeated_names",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/mixed_repeated_names.json",
+      "fixture_sha256": "d2244fee28c39a29e627e64527701b2659cb363730dce6f113d04882559ef7e8",
+      "source_sha256": "74f670213f13666e9f066a8526d4f4bd9b96b6610c3b8282dff6910e8354e68a",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "typed_no_default",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/typed_no_default.json",
+      "fixture_sha256": "f5786d28d3fb801f597caeafa655b29dc8366ebcbccf28b2aa5c513229cf9518",
+      "source_sha256": "6a70e63114caa9963667d82611574ab368cd4b0ad534be303b26d28df1ce3ce3",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 6,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "typed_bool_default",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/typed_bool_default.json",
+      "fixture_sha256": "ed6a27bc23582cc093bc6faa52772c0b9da138e9a4cc644f57ae40dcd748928f",
+      "source_sha256": "558400fef829712255a560265fdd7a25562217ea93454a6cf0378ea169ad1ea5",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "typed_nilable_default",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/typed_nilable_default.json",
+      "fixture_sha256": "320b18120666baac5054c23ce3cc77868cbf69830aa40a766e9ed4e112eb655d",
+      "source_sha256": "da79d69fdd3cbc182173cb0db5edfe03b98a8f7c49bb7372e2a20dcd93ded059",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 9,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "typed_generic",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/typed_generic.json",
+      "fixture_sha256": "c8ebdfee1c8508f6f97ab9aadfa33e9888eb348a4585d25222a78c804e0bfc96",
+      "source_sha256": "8fd98b92b4d8aeffe68677fa87e992ee17b6a892393806e10126a86ff2c33d64",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "typed_nilable_generic",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/typed_nilable_generic.json",
+      "fixture_sha256": "3e519b0c74331c1163ca49496c3b2f33ac47026aecdfc80ea8351dadf5e3e9de",
+      "source_sha256": "c6d4ef0a75d9d830472e048c84372b34b1f5e6761d494e79c8fe4ce719414d49",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 10,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "untyped_number_default",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/untyped_number_default.json",
+      "fixture_sha256": "6432ed60487f95a8f3ab0a8c1a8ec65208cc23dfe5237ac1a11f3e487af88c93",
+      "source_sha256": "365aefe116b59776841b84fca32d1565c2373f5a65bf584b31882fd91d6ae97e",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 6,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "module_bare_property",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/module_bare_property.json",
+      "fixture_sha256": "ef6e8a0c1413ff9fc662cfa9a5846a54102deb9eed9aae154ceab851fb2593cb",
+      "source_sha256": "e94a42ac5851100a121ecc3588b05d8cf6d5a2058b537a5104e8302e0c8bff35",
+      "root_kind": "Crystal::ModuleDef",
+      "pin_node_count": 4,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "struct_typed_property",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/struct_typed_property.json",
+      "fixture_sha256": "1349226c470561f12211a553cc8ec9d9082185d558d315eb34af3d66b92ae843",
+      "source_sha256": "87da506a75279d034d16d739f7782da671b208eb59b6fbf02614826d300769bb",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 6,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "private_property",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/private_property.json",
+      "fixture_sha256": "05ffc142dee780a520343c5a8417c54da81c50d4bc0d1a4c5db2445261e38f2e",
+      "source_sha256": "cbf3ecbf5292135b5f456d8204ece5053a562d5df3922d0dfe4af6e08103bbd7",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 5,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "protected_property",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/protected_property.json",
+      "fixture_sha256": "44bb6be537e2ffbd4dba8fb29c37c062e0d5b6ca7fc63522ff3beb6b770662f4",
+      "source_sha256": "537356f5d86aaf5fee8206d196af8da491c62e880906716db9a4c6104e32604f",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 5,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "method_property_command",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/method_property_command.json",
+      "fixture_sha256": "9d53d1f9e780cb13feccc8f91aaf96452f27cad3286018a2b38e20ba0989da1c",
+      "source_sha256": "951a9e792c00e437bec87fca421b9ef24eca95aabc592cbe7c0f52690c2ccc47",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 6,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "method_property_parentheses",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/method_property_parentheses.json",
+      "fixture_sha256": "0bc217c0c71d09030fb4c3b7a722ef699d18237212f362525a619a2da09b6483",
+      "source_sha256": "ba1bd491317d3afeb46af152964b20225e65f16d0f26e2cc96adde71aa1bc840",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 5,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "multiline_name_list",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/multiline_name_list.json",
+      "fixture_sha256": "ad401f9088365cb666fe2ecf7f1657ca822b07a80c7f18c485fde8d5056d7b83",
+      "source_sha256": "5c1ed95b5f3f11b39759dead8daabdb8f0f2d81d2c10f58a27a0d18718a60a31",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 5,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "commented_name_gap",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/commented_name_gap.json",
+      "fixture_sha256": "2a9158ebf275da4f4623f8af61810fd54d3f7e6aa58088249493ec368bc6876a",
+      "source_sha256": "9637232183107f2005887e071d44c6332cd1ba335a0e7249bb24eb6440949b19",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 5,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "method_property_without_arguments",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/method_property_without_arguments.json",
+      "fixture_sha256": "4d0c9657c8c5d17a72fc2860f96efdf2782169af22df8f38e5f1c037a46dcff3",
+      "source_sha256": "8d372b7e57e3722195f081ceee9dad0c978f00689e947ec950deb290f3c93e68",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 5,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "method_call_block_property",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/method_call_block_property.json",
+      "fixture_sha256": "fb7ec2fad5ead2b5eaab89c96b173d4f0d3c6e3ed3d62ff46bf37760316f7dda",
+      "source_sha256": "d282e5b71752fcff98a27e33f14ae390d3013eb96b416c96a4ce9940feda3827",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 9,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "missing_property_argument",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_v1/missing_property_argument.json",
+      "fixture_sha256": "2d252abc3ea0f5303db9fd110ae650dbcba6fafe81d9a2f72567a2e7fead964c",
+      "source_sha256": "1df9b64a51d33b658a8a38535248966b2de363abd54d47973dfed2d8daa37f80",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 3,
+      "capture_status": "Accepted"
+    }
+  ]
+}

@@ -22,6 +22,31 @@ class ProjectionError(ValueError):
     pass
 
 
+def validate_fixture_profile(
+    profile: Any,
+    *,
+    def_field_schema: str,
+    ast_field_schema: str,
+    property_schema: str | None,
+) -> None:
+    """Admit only the frozen fixture profiles and their explicit selectors."""
+    if profile == "source-span":
+        return
+    if profile != "property-nominal-full-ast-v1":
+        raise ProjectionError(f"unsupported SourceSpan pin fixture profile: {profile!r}")
+    if property_schema not in {None, "property-nominal-v1"}:
+        raise ProjectionError(f"unknown Property projection schema: {property_schema}")
+    if property_schema is None:
+        raise ProjectionError(
+            "property-nominal-full-ast-v1 fixture requires explicit property-nominal-v1 selector"
+        )
+    if def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2":
+        raise ProjectionError(
+            "property-nominal-full-ast-v1 fixture requires property-nominal-v1 with "
+            "call-block-full-ast-v1 Def and generic-types-v2 AST selectors"
+        )
+
+
 def _project_call_with_block(projector: Any, raw: dict[str, Any], context: str) -> Projected:
     """Load the optional, focused helper only when this syntax kind is used."""
     module_name = "_adamas_source_span_block_projection"
@@ -62,6 +87,50 @@ def _project_case(projector: Any, raw: dict[str, Any], context: str) -> Projecte
             raise
     try:
         return module.project_case(projector, raw, context)
+    except module.ProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _project_property(projector: Any, raw: dict[str, Any], context: str) -> Projected:
+    """Load the Property projector only under its explicit owner schema."""
+    module_name = "_adamas_source_span_property_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("source_span_property_projection.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the Property source-span projector")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+    try:
+        return module.project_property(projector, raw, context)
+    except module.ProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _project_visible_property(projector: Any, raw: dict[str, Any], context: str) -> Projected:
+    """Load the narrow direct-member visibility wrapper projector."""
+    module_name = "_adamas_source_span_property_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("source_span_property_projection.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the Property source-span projector")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+    try:
+        return module.project_visible_property(projector, raw, context)
     except module.ProjectionError as error:
         raise ProjectionError(str(error)) from error
 
@@ -221,6 +290,7 @@ class SourceSpanProjector:
         ast_field_schema: str = "legacy-v1",
         case_schema: str | None = None,
         case_control_schema: str | None = None,
+        property_schema: str | None = None,
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
@@ -246,11 +316,20 @@ class SourceSpanProjector:
             raise ProjectionError(
                 "case-when-control-full-ast-v1 requires case-when-full-ast-v1 and call-block-full-ast-v1 Def/AST schemas"
             )
+        if property_schema not in {None, "property-nominal-v1"}:
+            raise ProjectionError(f"unknown Property projection schema: {property_schema}")
+        if property_schema is not None and (
+            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "property-nominal-v1 requires generic-types-v2 AST and call-block-full-ast-v1 Def schemas"
+            )
         self.source = source
         self.def_field_schema = def_field_schema
         self.ast_field_schema = ast_field_schema
         self.case_schema = case_schema
         self.case_control_schema = case_control_schema
+        self.property_schema = property_schema
         self._case_control_body_refs: set[int] = set()
         self.positions = PositionMap(source)
         self.next_id = 0
@@ -1834,6 +1913,12 @@ class SourceSpanProjector:
                      not all(raw.get(flag) is False for flag in ("path_is_absolute", "is_struct", "is_abstract")))):
                 raise ProjectionError("VisibilityModifier carries unrelated metadata in the call-block full-AST schema")
             wrapped_kind = self._child_kind(children[0])
+            if (
+                self.property_schema == "property-nominal-v1"
+                and wrapped_kind == "Call"
+                and (children[0].get("name") == "property" or children[0].get("call_form") == "NominalProperty")
+            ):
+                return _project_visible_property(self, raw, context)
             if wrapped_kind == "MethodDef":
                 wrapped_method_children = self._children(children[0])
                 if wrapped_method_children and self._child_kind(wrapped_method_children[0]) == "MethodSelfReceiver":
@@ -1885,6 +1970,11 @@ class SourceSpanProjector:
         if kind == "Call":
             call_form = raw.get("call_form")
             name = raw.get("name")
+            if (
+                call_form == "NominalProperty"
+                or context in {"nominal-owner-property", "nominal-owner-property-visibility"}
+            ):
+                return _project_property(self, raw, context)
             if not isinstance(name, str) or call_form not in {
                 "Operator", "Implicit", "ParenthesizedDirect", "ImplicitArguments", "Receiver", "ReceiverParenthesized"
             }:
@@ -2224,6 +2314,10 @@ class SourceSpanProjector:
         if any(self._child_kind(child) == "Require" for child in declarations):
             raise ProjectionError("Require is outside the exact SourceSpan AST projection")
         def declaration_context(child: dict[str, Any]) -> str:
+            if self.property_schema == "property-nominal-v1":
+                kind = self._child_kind(child)
+                if kind == "Call" and (child.get("name") == "property" or child.get("call_form") == "NominalProperty"):
+                    return "nominal-owner-property"
             if self.ast_field_schema != "generic-types-v2":
                 return "nominal"
             kind = self._child_kind(child)
@@ -2254,22 +2348,32 @@ class SourceSpanProjector:
         children = self._children(raw)
         if len(children) < 2:
             raise ProjectionError("top-level Expressions requires outer-local bindings followed by nominal declarations")
-        contexts: list[str] = []
-        saw_nominal = False
-        for child in children:
-            kind = self._child_kind(child)
-            if kind == "Assign" and not saw_nominal:
-                assignment_children = self._children(child)
-                if len(assignment_children) != 2 or self._child_kind(assignment_children[0]) != "Var":
-                    raise ProjectionError("top-level binding must be a simple outer-local Assign")
-                contexts.append("expression")
-            elif kind in {"ClassDef", "ModuleDef"}:
-                saw_nominal = True
-                contexts.append("nominal")
-            else:
-                raise ProjectionError("top-level Expressions is outside the outer-local binding and nominal declaration corridor")
-        if not saw_nominal or "expression" not in contexts:
-            raise ProjectionError("top-level Expressions requires outer-local bindings followed by nominal declarations")
+        property_nominal_sequence = (
+            self.property_schema == "property-nominal-v1"
+            and self.def_field_schema == "call-block-full-ast-v1"
+            and self.ast_field_schema == "generic-types-v2"
+            and len(children) >= 2
+            and all(self._child_kind(child) in {"ClassDef", "ModuleDef"} for child in children)
+        )
+        if property_nominal_sequence:
+            contexts = ["nominal"] * len(children)
+        else:
+            contexts = []
+            saw_nominal = False
+            for child in children:
+                kind = self._child_kind(child)
+                if kind == "Assign" and not saw_nominal:
+                    assignment_children = self._children(child)
+                    if len(assignment_children) != 2 or self._child_kind(assignment_children[0]) != "Var":
+                        raise ProjectionError("top-level binding must be a simple outer-local Assign")
+                    contexts.append("expression")
+                elif kind in {"ClassDef", "ModuleDef"}:
+                    saw_nominal = True
+                    contexts.append("nominal")
+                else:
+                    raise ProjectionError("top-level Expressions is outside the outer-local binding and nominal declaration corridor")
+            if not saw_nominal or "expression" not in contexts:
+                raise ProjectionError("top-level Expressions requires outer-local bindings followed by nominal declarations")
 
         root_span = self._span(raw)
         first_start = self._span(children[0])[0]
@@ -2356,11 +2460,21 @@ def compare_files(
     ast_field_schema: str = "legacy-v1",
     case_schema: str | None = None,
     case_control_schema: str | None = None,
+    property_schema: str | None = None,
 ) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
-    if fixture.get("profile") != "source-span":
-        raise ProjectionError("expected the frozen source-span pin fixture")
+    validate_fixture_profile(
+        fixture.get("profile"),
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+        property_schema=property_schema,
+    )
+    if (
+        fixture.get("profile") == "property-nominal-full-ast-v1"
+        and (type(fixture.get("schema")) is not int or fixture.get("schema") != 1)
+    ):
+        raise ProjectionError("property-nominal-full-ast-v1 fixture requires schema 1")
     if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
         raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
     if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1":
@@ -2380,6 +2494,14 @@ def compare_files(
     ):
         raise ProjectionError(
             "case-when-control-full-ast-v1 requires case-when-full-ast-v1 and call-block-full-ast-v1 Def/AST schemas"
+        )
+    if property_schema not in {None, "property-nominal-v1"}:
+        raise ProjectionError(f"unknown Property projection schema: {property_schema}")
+    if property_schema is not None and (
+        def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+    ):
+        raise ProjectionError(
+            "property-nominal-v1 requires generic-types-v2 AST and call-block-full-ast-v1 Def schemas"
         )
     source = fixture["source"].encode("utf-8")
     if hashlib.sha256(source).hexdigest() != fixture["source_sha256"]:
@@ -2408,6 +2530,7 @@ def compare_files(
         ast_field_schema=ast_field_schema,
         case_schema=case_schema,
         case_control_schema=case_control_schema,
+        property_schema=property_schema,
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
@@ -2449,6 +2572,7 @@ def main() -> int:
     )
     parser.add_argument("--case-schema", choices=("case-when-full-ast-v1",))
     parser.add_argument("--case-control-schema", choices=("case-when-control-full-ast-v1",))
+    parser.add_argument("--property-schema", choices=("property-nominal-v1",))
     args = parser.parse_args()
     try:
         result = compare_files(
@@ -2458,6 +2582,7 @@ def main() -> int:
             ast_field_schema=args.ast_field_schema,
             case_schema=args.case_schema,
             case_control_schema=args.case_control_schema,
+            property_schema=args.property_schema,
         )
     except (ProjectionError, KeyError, TypeError) as error:
         print(f"source-span projection failed: {error}")

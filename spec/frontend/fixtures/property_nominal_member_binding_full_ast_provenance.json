@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "claim_scope": "Pin-side full AST fixtures copied without reconstruction from an authenticated Crystal 1.21.1 capture. This provenance establishes only the listed pin ASTs and their source identities; candidate equality, macro behavior, runtime semantics, whole-source compatibility, and bootstrap are separate claims.",
+  "profile": "property-nominal-full-ast-v1",
+  "source_encoding": "UTF-8",
+  "selectors": {
+    "property_schema": "property-nominal-v1",
+    "def_field_schema": "call-block-full-ast-v1",
+    "ast_field_schema": "generic-types-v2"
+  },
+  "pin": {
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+    "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+    "ast_source_sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912",
+    "parse_mode": "Normal"
+  },
+  "capture": {
+    "label": "property-nominal-binding-pin-20261004-02",
+    "record_path": ".cache/oracle/verification/property-nominal-member-design/preparation/binding-probes/runs/property-nominal-binding-pin-20261004-02/record.json",
+    "record_sha256": "ae908b0c11786b0d544698ac84debb6ec53bb86a06577cef9782c70e773e364d",
+    "stdout_path": ".cache/oracle/verification/property-nominal-member-design/preparation/binding-probes/runs/property-nominal-binding-pin-20261004-02/stdout.log",
+    "stdout_bytes": 30536,
+    "stdout_sha256": "632427a53ab7999f332307cf3a29fcf8807ca2564390164c9a33f0f53f6058c2",
+    "source_roster_sha256": "c33caab02dd9a707b13a70289976fede156e09e7d3e9b51ef0b06878a4c9e7a3",
+    "serializer_sha256": "bc6c29c7637316852205b10c13844617f56deb44b110426eb55bc8b8369688eb",
+    "head": "dfbbe75bac8c50e8baa85596c19c43e5986b2643",
+    "source_count": 52,
+    "source_bytes": 555920,
+    "maximum_source_member_bytes": 42660,
+    "inputs_stable": true,
+    "exit_code": 0
+  },
+  "fixture_count": 6,
+  "pin_node_count": 68,
+  "fixtures": [
+    {
+      "name": "property_argument_assignment_then_second_property",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_binding_v1/property_argument_assignment_then_second_property.json",
+      "fixture_sha256": "f73a0292fa2e55b865909bd6a2303f8c740560fb623ee491c1309ec9732405ee",
+      "source_sha256": "0bef0591859a4b09d0e7ac10e8c50126b8a872f09c8e9eface2e5612e5d3d80e",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 10,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "typed_property_then_repeated_name",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_binding_v1/typed_property_then_repeated_name.json",
+      "fixture_sha256": "f7ec5635d4862f916c564c7e003c7187ac19077131372459077ddc2909e2f0c7",
+      "source_sha256": "0bd94c0cb670f42f35020d97920d541917064e2fde31ab6dd8b4f1acd605f1c5",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 10,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "typed_self_read_initializer",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_binding_v1/typed_self_read_initializer.json",
+      "fixture_sha256": "396a1f09627b2e704504a43a03674136efae5831844aacc3514acf65b9100a46",
+      "source_sha256": "146170be093e527a48c4b8200899fe6af4f7c304a98a1bb5aecb0b2aa953787b",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "method_scope_does_not_leak_into_nominal_body",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_binding_v1/method_scope_does_not_leak_into_nominal_body.json",
+      "fixture_sha256": "acc2ff0a86957f45c11c6c0531cf2fc9ac339ac1c637aa72caed77cdcc7951fb",
+      "source_sha256": "fbe95aa4774276dd027ebe615882e7759cdd07e425e34b995ae517fd15645ec7",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 10,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "nested_nominal_scope_cross_reads",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_binding_v1/nested_nominal_scope_cross_reads.json",
+      "fixture_sha256": "fa4539ad08a3a3009090da5aafce5e38a34c8ec9f1f1e903fdb080766590985e",
+      "source_sha256": "9dfc909e8dce4742436b5de21bcc7f35b022c9d1e5825a3e24ea6d62b4f6b5c7",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 20,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "cross_class_assignment_then_property",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_property_nominal_binding_v1/cross_class_assignment_then_property.json",
+      "fixture_sha256": "8ccf9a0fbcea460bff266d96cbfbc72e949a96c76beea8404703028a81ddf13f",
+      "source_sha256": "7cf4e5d72f33e45d41a2dc188a33fc8d0021e543b8d217968ea46b9a16f49dbd",
+      "root_kind": "Crystal::Expressions",
+      "pin_node_count": 11,
+      "capture_status": "Accepted"
+    }
+  ]
+}

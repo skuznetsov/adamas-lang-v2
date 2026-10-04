@@ -78,24 +78,49 @@ module AdamasV2
       when .visibility_modifier?
         visibility = node.visibility
         unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.end_span.nil? && visibility && children.size == 1 &&
-               children.first.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::MethodDef) &&
+               (children.first.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::MethodDef) ||
+               property_visibility_call?(children.first)) &&
                node.span.end_byte == children.first.span.end_byte && children.first.span.start_byte > node.span.start_byte &&
                @layout.span_matches_at?(node.span.start_byte, visibility.private? ? "private" : "protected") &&
                @layout.skip_syntax_trivia(node.span.start_byte + (visibility.private? ? "private" : "protected").bytesize, children.first.span.start_byte) == children.first.span.start_byte
           raise ArgumentError.new("VisibilityModifier requires one supported declaration and exact private/protected metadata")
         end
       when .type_declaration?
-        unless children.size == 2 && no_payload && no_call_metadata &&
-               children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable) && type_node?(children.last.kind) &&
-               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
-               @layout.valid_colon_gap?(children.first.span, children.last.span)
-          raise ArgumentError.new("TypeDeclaration requires a variable target, type path, and exact colon layout")
+        valid_plain = children.size == 2 && children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable) &&
+                      type_node?(children.last.kind) && node.span.start_byte == children.first.span.start_byte &&
+                      node.span.end_byte == children.last.span.end_byte && @layout.valid_colon_gap?(children.first.span, children.last.span)
+        valid_property_default = children.size == 3 && children.first.kind.var? && type_node?(children[1].kind) &&
+                                 property_initializer_node?(children[2]) && node.span.start_byte == children.first.span.start_byte &&
+                                 node.span.end_byte == children.last.span.end_byte &&
+                                 @layout.valid_colon_gap?(children.first.span, children[1].span) &&
+                                 valid_property_initializer_layout?(children[1].span, children[2].span)
+        unless (valid_plain || valid_property_default) && no_payload && no_call_metadata
+          raise ArgumentError.new("TypeDeclaration requires a variable target, type slot, and exact optional Property initializer layout")
         end
       end
     end
 
     private def type_node?(kind : SyntaxNodeKind) : Bool
       kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType)
+    end
+
+    private def property_visibility_call?(node : SyntaxNode) : Bool
+      node.kind.call? && node.name == "property" && node.call_form.try(&.nominal_property?) == true
+    end
+
+    private def property_initializer_node?(node : SyntaxNode) : Bool
+      node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
+        SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
+        SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::ClassVariable,
+        SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::NilPredicate,
+        SyntaxNodeKind::NilableCast, SyntaxNodeKind::Or, SyntaxNodeKind::And)
+    end
+
+    private def valid_property_initializer_layout?(type : SourceSpan, value : SourceSpan) : Bool
+      operator = @layout.skip_syntax_trivia(type.end_byte, value.start_byte)
+      return false unless operator && operator < value.start_byte && @revision.byte_at(operator) == '='.ord.to_u8
+
+      @layout.skip_syntax_trivia(operator + 1, value.start_byte) == value.start_byte
     end
 
     private def valid_nominal_body_members?(input : SyntaxNodeShapeInput, children : Array(SyntaxNode)) : Bool

@@ -525,6 +525,20 @@ describe "SourceSpan lowering and native guard" do
     diagnostic.range.should eq(case_node.span)
   end
 
+  it "rejects an extracted NominalProperty Call at its exact source span" do
+    source = "class PropertyNativeGuard\n  property retries = 3\nend\n"
+    revision, tree = source_span_guard_parse(source, "property-native-guard")
+    property_call = tree.nodes.find do |node|
+      node.kind.call? && node.name == "property" && node.call_form.try(&.nominal_property?) == true
+    end.not_nil!
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [property_call.ref], property_call.span)
+    lowering.tree.should be_nil
+    diagnostic = lowering.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.range.should eq(property_call.span)
+  end
+
   it "keeps a nominal And tree outside scalar lowering and native artifact publication" do
     source = "class AndNativeGuard\n  def truth : Bool\n    true && false\n  end\nend\n"
     revision, tree = source_span_guard_parse(source, "logical-and-native-guard")

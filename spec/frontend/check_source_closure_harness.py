@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -12,7 +13,8 @@ import sys
 import tempfile
 import types
 import unittest
-from unittest.mock import patch
+from contextlib import redirect_stderr
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -366,12 +368,28 @@ class CanonicalClosureTests(unittest.TestCase):
             },
         )
         self.assertEqual(harness.DEFAULT_PROFILE, "source-closure-v1")
-        # The live 52-member tree may cross the unchanged schema-1 aggregate
-        # byte cap before traversal reaches its member-denominator guard.
-        with self.assertRaisesRegex(harness.ClosureError, "source closure exceeds"):
+        # The live Property-era tree is outside the legacy schema-1 byte
+        # envelope and the historical Case profile's byte/member contract.
+        with self.assertRaisesRegex(harness.ClosureError, "source closure exceeds 524288 byte total cap"):
             harness.enumerate_closure(ROOT)
+        with self.assertRaisesRegex(
+            harness.ClosureError,
+            r"source closure exceeds (?:557056 byte total cap|immutable 52 member denominator)",
+        ):
+            harness.enumerate_closure(ROOT, profile=profile)
 
-        manifest = harness.enumerate_closure(ROOT, profile=profile)
+        with tempfile.TemporaryDirectory(prefix="adamas-closure-case-profile-") as temp:
+            root = Path(temp)
+            local = [f'require "./f{index}"\n' for index in range(51)]
+            local.extend(['require "./f0"\n'] * 5)
+            names = ["digest/sha256", "file_utils", "json", "set", "sync/mutex"]
+            external = [f'require "{name}"\n' for name in names]
+            external.extend([f'require "{names[0]}"\n', f'require "{names[1]}"\n'])
+            files = {"src/adamas_v2.cr": "".join(local + external).encode()}
+            files.update({f"src/f{index}.cr": b"# leaf\n" for index in range(51)})
+            self.make_root(root, files)
+            with GitMetadataPatch():
+                manifest = harness.enumerate_closure(root, profile=profile)
         harness.validate_manifest_document(manifest, profile=profile)
         counts = manifest["closure"]["counts"]
         self.assertEqual(
@@ -393,6 +411,97 @@ class CanonicalClosureTests(unittest.TestCase):
         wrong_profile["profile"] = harness.DEFAULT_PROFILE
         with self.assertRaisesRegex(harness.ClosureError, "profile does not match"):
             harness.validate_manifest_document(wrong_profile, profile=profile)
+
+    def test_property_profile_is_explicit_schema2_with_its_own_source_envelope(self):
+        profile = harness.PROPERTY_NOMINAL_PROFILE
+        self.assertEqual(profile, "property-nominal-54-source-v1")
+        self.assertEqual(
+            harness.SOURCE_CLOSURE_PROFILES[profile],
+            {
+                "schema": 2,
+                "members": 54,
+                "local_edges": 58,
+                "external_edges": 7,
+                "external_names": 5,
+                "max_closure_bytes": 589_824,
+                "ready": True,
+            },
+        )
+        self.assertEqual(harness.MAX_MEMBERS, 50)
+        self.assertEqual(harness.DEFAULT_PROFILE, "source-closure-v1")
+        self.assertEqual(harness.CASE_WHEN_PROFILE, "case-when-v1")
+
+        manifest = harness.enumerate_closure(ROOT, profile=profile)
+        harness.validate_manifest_document(manifest, profile=profile)
+        counts = manifest["closure"]["counts"]
+        self.assertEqual(
+            (counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]),
+            (54, 58, 7, 5),
+        )
+        member_sizes = [member["bytes"] for member in manifest["closure"]["members"]]
+        self.assertEqual(counts["source_bytes"], sum(member_sizes))
+        self.assertLessEqual(max(member_sizes), 65_536)
+        self.assertLessEqual(counts["source_bytes"], 589_824)
+        self.assertEqual(manifest["schema"], 2)
+        self.assertEqual(manifest["profile"], profile)
+        self.assertEqual(manifest["limits"]["members"], 54)
+        self.assertEqual(manifest["limits"]["source_bytes_total"], 589_824)
+        with self.assertRaisesRegex(harness.ClosureError, "profile does not match"):
+            harness.validate_manifest_document(manifest, profile=harness.CASE_WHEN_PROFILE)
+
+    def test_property_profile_output_root_is_isolated_and_resolves_symlinks(self):
+        with tempfile.TemporaryDirectory(prefix="adamas-property-closure-roots-") as temp:
+            root = Path(temp)
+            property_root = (
+                root / ".cache/oracle/verification/property-nominal-member-design/preparation/source-closure"
+            ).resolve()
+            case_root = (root / ".cache/oracle/verification/case-when-design/closure").resolve()
+            default_roots = tuple((root / relative).resolve() for relative in (
+                ".cache/oracle/verification/bootstrap-source-inventory",
+                ".cache/oracle/verification/nil-predicate-integration",
+                ".cache/oracle/verification/nilable-cast-integration",
+                ".cache/oracle/verification/class-variable-call-block-implementation/closure",
+            ))
+            self.assertEqual(harness._allowed_output_roots(root, harness.PROPERTY_NOMINAL_PROFILE), (property_root,))
+            self.assertEqual(harness._allowed_output_roots(root, harness.CASE_WHEN_PROFILE), (case_root,))
+            self.assertEqual(harness._allowed_output_roots(root, harness.DEFAULT_PROFILE), default_roots)
+
+            def admitted(path: Path, allowed: tuple[Path, ...]) -> bool:
+                resolved = path.resolve()
+                return any(resolved == base or base in resolved.parents for base in allowed)
+
+            self.assertTrue(admitted(property_root / "runs" / "fresh", (property_root,)))
+            self.assertFalse(admitted(case_root / "runs" / "old", (property_root,)))
+            self.assertFalse(admitted(default_roots[0] / "old", (property_root,)))
+
+            outside = root / "outside"
+            outside.mkdir()
+            property_root.mkdir(parents=True)
+            escaped = property_root / "escaped"
+            try:
+                escaped.symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is unavailable")
+            self.assertFalse(admitted(escaped / "manifest.json", (property_root,)))
+
+            enumerate_closure = Mock(side_effect=AssertionError("enumeration must not run"))
+            atomic_write = Mock(side_effect=AssertionError("output must not be written"))
+            stderr = io.StringIO()
+            with (
+                patch.object(harness, "repository_root", return_value=root),
+                patch.object(harness, "enumerate_closure", enumerate_closure),
+                patch.object(harness, "_atomic_write", atomic_write),
+                redirect_stderr(stderr),
+            ):
+                status = harness.main([
+                    "--profile", harness.PROPERTY_NOMINAL_PROFILE,
+                    "--manifest-only", "--output", str(escaped / "manifest.json"),
+                ])
+            self.assertEqual(status, 2)
+            self.assertIn("manifest output must remain", stderr.getvalue())
+            enumerate_closure.assert_not_called()
+            atomic_write.assert_not_called()
+            self.assertFalse((escaped / "manifest.json").exists())
 
     def test_git_metadata_preserves_first_unstaged_path_and_later_dirty_paths(self):
         status = " M src/adamas_v2.cr\n?? src/lex_scan_candidate.cr\n"

@@ -6,12 +6,13 @@ module AdamasV2
     Default
     NominalStoredField
     NominalGetter
+    NominalProperty
     NominalMethodParameter
     NominalMethodResult
     GenericArgument
 
     def generic_application_allowed? : Bool
-      self.nominal_stored_field? || self.nominal_getter? || self.nominal_method_parameter? ||
+      self.nominal_stored_field? || self.nominal_getter? || self.nominal_property? || self.nominal_method_parameter? ||
         self.nominal_method_result? || self.generic_argument?
     end
   end

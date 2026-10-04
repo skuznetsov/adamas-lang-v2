@@ -1,0 +1,264 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "property-nominal-member-syntax",
+  "title": "Bounded Property nominal-member syntax",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The Property nominal-member frontend slice passes its declared parser, ownership, status, exact selected projection, native fail-closed, format, and full-suite gates within the measured syntax scope.",
+    "scope": "Exact direct nominal Property forms and measured argument binding/owner behavior; separate main31 and binding8 status matrices; 28 selected AST pairs (203 pin nodes, 282 candidate references); and status-only parser coverage for the 54-source production closure. Full-source AST projection/parity and general Crystal semantics remain open.",
+    "not_claimed": [
+      "Macro expansion, generated accessor behavior, initialization, runtime property semantics, name or type resolution, generic specialization, or native execution.",
+      "General expression, initializer, visibility-wrapper, block, macro, or TypeDeclaration grammar beyond the measured direct Property positions.",
+      "Whole-source AST projection or parity for the production closure; the closure result is status-only.",
+      "Complete Crystal 1.21.1 language or standard-library compatibility, LSP readiness, or S0-to-S3 bootstrap completion."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "Dirty production/spec/tool snapshot based on HEAD; publication docs, packet, and ignore exception were added after the verified code/test snapshot.",
+    "head": "dfbbe75bac8c50e8baa85596c19c43e5986b2643",
+    "production_closure": {
+      "profile": "property-nominal-54-source-v1",
+      "members": 54,
+      "source_bytes": 574383,
+      "largest_source_bytes": 42660,
+      "local_edges": 58,
+      "external_edges": 7,
+      "external_names": 5,
+      "closure_sha256": "737213d3712ff45521c694cf7763939817ca8e0933ae269a590ca04dcae214c5",
+      "manifest_path": ".cache/oracle/verification/property-nominal-member-design/preparation/source-closure/manifests/property-nominal-manifest-20261004-03.json",
+      "manifest_file_sha256": "9605dc1025ab55fb98818d4a6a20c37ae716775041b0e8df8d334e32ee1f46bd",
+      "canonical_manifest_sha256": "337590e4847588eefa5e7d60d9f6e7c1c79163a29aba4510ba9ff9471205c6ff",
+      "result_path": ".cache/oracle/verification/property-nominal-member-design/preparation/source-closure/runs/property-nominal-baseline-20261004-03/baseline/source-closure-result.json",
+      "result_file_sha256": "987e204657cdc383d6524e8b2d5a98e35697ca41bc84ad6c7af67cd9036b0ee3",
+      "candidate_status": {
+        "Complete": 2,
+        "Unsupported": 52,
+        "Unsupported_tree_free": true,
+        "prefix_inference": false
+      },
+      "pin_status": "Accepted for all 54 members",
+      "full_projection_and_parity": "Open for all 54 members; this status result does not establish full-source parsing or AST parity.",
+      "eager_observations": {
+        "invalid": 0,
+        "errors": 0,
+        "unsupported": 50,
+        "separate_from_candidate_status": true
+      }
+    },
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "compiler_binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "closure_limits": {
+      "members": 54,
+      "source_bytes_each": 65536,
+      "source_bytes_total": 589824,
+      "adapter_timeout_seconds": 120,
+      "captured_output_bytes": 1048576,
+      "changed": false,
+      "changed_basis": "Relative to the final approved Property source profile; the historical 52-member profile remains unchanged."
+    },
+    "historical_profile": {
+      "members": 52,
+      "source_bytes": 555920,
+      "aggregate_cap": 557056,
+      "changed": false
+    }
+  },
+  "contract": {
+    "admitted": [
+      "An exact direct nominal `property` member is represented as `CallForm::NominalProperty`, with an ordered zero-or-more argument list, under the final `NominalBody` of a `ClassDef` or `ModuleDef`.",
+      "The measured private/protected route is one exact `VisibilityModifier` wrapper around the Property Call. No arbitrary Call wrapper route is admitted.",
+      "Bare unbound names remain implicit `Call` nodes; earlier-bound names can be `Var`. Untyped assignment arguments have `Assign(Var, value)` shape and update the parser's later binding state. Typed declarations have `TypeDeclaration(Var, type[, value])` shape and do not bind the name.",
+      "The observed parser binding state carries across the measured nested and sibling nominal classes, including cross-class assignment then Property reference. Method-local assignment remains isolated from nominal-member binding state.",
+      "For typed declarations, `TypeParsePosition::NominalProperty` applies only to type child 1. Generic syntax is authorized there and its nested argument slots, never initializer child 2. Every Property TypeDeclaration and every three-child TypeDeclaration is checked by the final owner proof.",
+      "A native guard extracts the parsed Property Call and requires scalar lowering to reject at that exact Call span."
+    ],
+    "default_deny": [
+      "Ordinary `ImplicitArguments` Calls remain one child; method-body `property cache` keeps its existing ordinary Call form.",
+      "No new route for receiver or parenthesized Property expressions, block/predicate/nominal-control forms, arbitrary visibility-wrapped Calls, or unmeasured initializer grammar.",
+      "Generic type application in initializer child 2, including direct or Nilable-wrapped ancestry, is rejected; Property TypeDeclarations outside their exact owner are rejected.",
+      "No macro, accessor, runtime, type-resolution, generic-specialization, general lowering, or bootstrap behavior is claimed."
+    ],
+    "projection": {
+      "selector": "property-nominal-v1",
+      "required_def_field_schema": "call-block-full-ast-v1",
+      "required_ast_field_schema": "generic-types-v2",
+      "fixtures": 28,
+      "main_fixtures": 22,
+      "binding_fixtures": 6,
+      "pin_nodes": 203,
+      "candidate_refs": 282,
+      "captured_wire_files": 29,
+      "captured_wire_bytes": 67101,
+      "wire_capture_kind": "Freshly emitted by the authenticated current-source projection04 batch. The separate checker-only05 record consumed an earlier authenticated 29-wire batch.",
+      "legacy_default_control_pin_nodes": 125,
+      "historical_call_block_control_pin_nodes": 11,
+      "controls": 25,
+      "legacy_default_v1_omitted_equals_explicit": true
+    },
+    "evidence_policy": "This packet is a curated index, not proof. The referenced run records and authenticated inputs determine each claim's scope. No pending gate is promoted by this packet."
+  },
+  "verification": {
+    "public_red": {
+      "path": ".cache/oracle/verification/property-nominal-member-design/preparation/runs/property-nominal-red-20261004-01/record.json",
+      "record_sha256": "5ca8ba49529fe6eb98260233268ac10cea5b8c9c686c29fec6fdfb36a0f0336d",
+      "signal": "39 examples: exactly 28 intended status failures, 0 errors, 11 controls passed. Root authenticated this as the pre-implementation RED."
+    },
+    "delimiter_constructor_guard_red": {
+      "path": ".cache/oracle/verification/property-gap-guard-design/preparation/runs/property-gap-source-guard-red-20261004-02/record.json",
+      "record_sha256": "91e0a27dd05812becc35e75b115e95da2cc87d858a7c3b9f397b43f3b96237ae",
+      "signal": "8 examples: 6 intended failures, 0 errors, and 2 positive controls. Root authenticated the horizontal colon/equals source-gap guard RED."
+    },
+    "focused_public_guards": {
+      "path": ".cache/oracle/verification/property-gap-guard-design/preparation/runs/property-nominal-guard-focused-20261004-02/record.json",
+      "record_sha256": "5b1ce03017322b1bc91d492a93c7e46b44b90cbf52824b588b6e3b32c62c668d",
+      "signal": "17 examples passed with zero failures/errors over 139 stable inputs; root authenticated this corrected focused public-guard run."
+    },
+    "projection_checker": {
+      "path": ".cache/oracle/verification/property-nominal-member-design/preparation/postimplementation/runs/property-nominal-projection-check-20261004-05/record.json",
+      "record_sha256": "dcf7f6188d9760f71fa3a5860fb21d9366327b94acac048edb425d62bd011b15",
+      "signal": "Checker-only validation passed for 22 main plus 6 binding fixtures: 203 pin nodes, 282 candidate refs, 25 strict profile/schema/owner/source/order controls, legacy omitted-default versus explicit legacy-v1 equality at 125 pin nodes, and a separate historical 11-node CallWithBlock preservation control. It consumed 29 authenticated prior wires totaling 67,101 bytes; it is not a current-source recapture.",
+      "stdout_sha256": "ea0030f319cd7df4b2942e8a58564b517fcec42c82bb8be2114f57f30be68b53",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "format_check": {
+      "path": ".cache/oracle/verification/property-nominal-member-design/preparation/postimplementation/runs/property-nominal-format-20261004-04/record.json",
+      "record_sha256": "cde016cd22878b9f5e5f62df33cdc95336b3b81cd3c3e648534b7dd21c4a44a4",
+      "signal": "Passed current-source format for 16 paths over 185 stable physical inputs; root authenticated the record."
+    },
+    "status_matrices": {
+      "main31_path": ".cache/oracle/verification/property-nominal-member-design/preparation/postimplementation/runs/property-nominal-status-20261004-03/record.json",
+      "main31_sha256": "53280352c552ddf5b47a5bea267cd6f27df07b2fed4457a705548ee8ce7a0933",
+      "main31_signal": "22 Complete / 6 Unsupported / 3 Rejected across 31 rows; 198 candidate nodes; 191 stable inputs; root authenticated exact row, fixture, source-hash, and tree policy.",
+      "binding8_path": ".cache/oracle/verification/property-nominal-member-design/preparation/postimplementation/runs/property-nominal-binding-status-20261004-03/record.json",
+      "binding8_sha256": "acd2f567224173485ff58e5f39988d021e03fb7605b91309e322e87b8b0660c0",
+      "binding8_signal": "6 Complete / 1 Unsupported / 1 Rejected across eight rows; 84 candidate nodes; 190 stable inputs; root authenticated exact row, fixture, source-hash, and tree policy."
+    },
+    "fresh_wire_capture_and_projection": {
+      "path": ".cache/oracle/verification/property-nominal-member-design/preparation/postimplementation/runs/property-nominal-projection-20261004-04/record.json",
+      "record_sha256": "852a2997ad11aacfe603445259dc4b27e6ba066e48e330f845176a33416da09f",
+      "stdout_sha256": "04172b0c547afa45379b079c88a828872f07d336ef5a5a81617080c29ec94ba8",
+      "stdout_bytes": 1795,
+      "stderr_sha256": "2b9df2e03cca3e2d294faabce4a30df590e8ba4787ca8f48ff73df3e632aec14",
+      "stderr_bytes": 531,
+      "signal": "Root authenticated all three children exit 0, 194 stable physical inputs, exactly 29 fresh regular wire outputs totaling 67,101 bytes, 28 ordered Property pairs (203 pin nodes / 282 candidate refs), 25 controls, separate legacy 125-node control, and historical CallWithBlock 11-node control."
+    },
+    "fresh_source_closure": {
+      "manifest_record_path": ".cache/oracle/verification/property-nominal-member-design/preparation/source-closure/runs/property-nominal-manifest-20261004-03/record.json",
+      "manifest_record_sha256": "0f94cf01345b594a01ccdcc9c9c0eae7db587b7303031925f35182600a81d7e5",
+      "manifest_stable_physical_inputs": 186,
+      "baseline_record_path": ".cache/oracle/verification/property-nominal-member-design/preparation/source-closure/runs/property-nominal-baseline-20261004-03/record.json",
+      "baseline_record_sha256": "d25f6d8f3aeeeebe36c44c69c3492593c5886fc6c06976d4389abfec3dadfdae",
+      "baseline_stable_physical_inputs": 187,
+      "manifest_path": ".cache/oracle/verification/property-nominal-member-design/preparation/source-closure/manifests/property-nominal-manifest-20261004-03.json",
+      "manifest_sha256": "9605dc1025ab55fb98818d4a6a20c37ae716775041b0e8df8d334e32ee1f46bd",
+      "canonical_manifest_sha256": "337590e4847588eefa5e7d60d9f6e7c1c79163a29aba4510ba9ff9471205c6ff",
+      "result_path": ".cache/oracle/verification/property-nominal-member-design/preparation/source-closure/runs/property-nominal-baseline-20261004-03/baseline/source-closure-result.json",
+      "result_sha256": "987e204657cdc383d6524e8b2d5a98e35697ca41bc84ad6c7af67cd9036b0ee3",
+      "signal": "All three children exited 0. Pin status: 54 Accepted. Candidate status: 2 Complete and 52 tree-free Unsupported with no prefix inference. Full-source AST projection/parity remains open for all 54 sources.",
+      "eager_observations": {
+        "invalid": 0,
+        "errors": 0,
+        "unsupported": 50,
+        "separate_from_candidate_status": true
+      }
+    },
+    "adversary": {
+      "verdict": "ROBUST",
+      "attacks": [
+        "An ordinary method-body `property cache` must remain an ordinary one-child `ImplicitArguments` Call while direct nominal Property uses `NominalProperty`.",
+        "Forged Property calls, invalid visibility wrappers, renamed Var nodes, wrong argument spelling/comma gaps, swapped type/value slots, and Generic initializer smuggling must be rejected by their intended source, shape, or owner layer.",
+        "Omitted Property schema, incompatible selector composition, and unsupported fixture profiles must remain rejected; old/default projection behavior is preserved by strict controls."
+      ],
+      "limit": "Robust within the declared Property fixture, source-backed owner/shape guards, schema-selector, ordinary-call preservation, and bounded closure-status scopes. This is not arbitrary-wire authentication, whole-source AST parity, or general Crystal compatibility."
+    },
+    "focused_guard_compile01_setup_failure": {
+      "path": ".cache/oracle/verification/property-gap-guard-design/preparation/runs/property-nominal-guard-focused-20261004-01/record.json",
+      "record_sha256": "3d0548c3ac6f24e6b8303578ab672c445490158a4df65fe795f3f18ede3554c6",
+      "stderr_sha256": "333d7f708e2cb5c87baa861e8fe27ae1e6e0f4d8570a1d4dd2632c6c6120b36f",
+      "signal": "Setup/compile failure before examples ran (0 examples): the guard called String.includes, but the pinned API is includes?. Preserve this record as setup history, not a behavioral RED."
+    },
+    "full_suite": {
+      "path": ".cache/oracle/verification/property-nominal-member-design/preparation/postimplementation/runs/property-nominal-full-20261004-03/record.json",
+      "record_sha256": "d9bdf6de9eb9b071f9c4dd6cf2ca69f0dac9b90252dd2bcf666bcefa9229a710",
+      "stdout_sha256": "cb5150ab21bd2801f2b28e5960b9442d09ba69c6696c98919a07cf38ed26b553",
+      "stdout_bytes": 6748,
+      "stderr_sha256": "9d02a55f6b914931f7b2e10dad8021dc8a631612a18f89182e2908d5612dcc8a",
+      "stderr_bytes": 220,
+      "signal": "593 examples, 0 failures, 0 errors, 0 pending; 506 stable physical inputs including 54 production sources / 574,383 bytes. Stderr contains the recorded ld64 warning. Root authenticated the result."
+    }
+  },
+  "history": {
+    "profile_bridge": "The first checker bridge exposed a profile-alias mismatch: the immutable Property fixtures use `property-nominal-full-ast-v1`, while the old normalizer admitted only `source-span`. The repair admits only the exact Property profile under the explicit Property selector and required schema pair, with schema-1 enforcement; fixtures were not retagged and legacy behavior was not relaxed.",
+    "schema_composition": "Checker-only failures exposed that a measured Property Block and a root Expressions sequence containing two ClassDef nodes compose only under the exact Property selector plus `call-block-full-ast-v1` Def and `generic-types-v2` AST selectors. Old-schema and omitted-Property routes remain rejecting controls.",
+    "block_vocabulary": "The Property AST pin serializes Block fields as `has_call` / `has_unpacks`; the existing block projector emits `owner_call_id` / `unpack_indices`. Property-scoped emission was added while preserving the old-profile map. This is a selected schema mapping, not a general Block compatibility claim.",
+    "setup_and_diagnostic_repairs": [
+      "A Crystal batch-driver setup used an unavailable `tempfile` require; the ignored successor changed only to the actual `file/tempfile` API before execution.",
+      "An argument-order negative control expected a later comma-gap diagnostic, but the validator correctly rejected the earlier keyword-to-first-argument gap. The exact earlier reason is now expected, and independent negative failures accumulate before the checker returns failure; no success summary is emitted after a mismatch."
+    ],
+    "failed_records_policy": "Preserve failed records and streams as history. Setup, profile, and schema integration failures are not behavioral RED evidence and are not recast as successful current-source runs."
+  },
+  "links": {
+    "sdd": "docs/PROPERTY_NOMINAL_MEMBER_SDD.md",
+    "plan": "docs/PROPERTY_NOMINAL_MEMBER_IMPLEMENTATION_PLAN.md",
+    "feature_inventory": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "source_snapshot": ".cache/oracle/verification/property-nominal-member-design/preparation/postimplementation/source-snapshot-05.json",
+    "spec_inventory": ".cache/oracle/verification/property-nominal-member-design/preparation/postimplementation/spec-input-inventory-02.json",
+    "source_snapshot_sha256": "0395a59a142302dfef8f720898fa66649b6f4915fffb50dd4111a4fd5e196105",
+    "spec_input_inventory_sha256": "ba00659a580c4d5ea0f201cb55c244a9b3a626c78822d5484b331523000eaffa"
+  },
+  "boundaries": {
+    "changed_paths": "Production and executable-spec input paths are bound by source-snapshot-05.json and spec-input-inventory-02.json at the hashes in links. Publication-only paths added after the verified source/test snapshot: .gitignore, docs/PROPERTY_NOMINAL_MEMBER_SDD.md, docs/PROPERTY_NOMINAL_MEMBER_IMPLEMENTATION_PLAN.md, FEATURES.md, LANDMARKS.md, and this evidence packet.",
+    "implementation_surface": [
+      "src/adamas_v2/frontend/property_member_parser.cr",
+      "src/adamas_v2/frontend/property_member_ownership_validator.cr",
+      "src/adamas_v2/frontend/nominal_member_parser.cr",
+      "src/adamas_v2/frontend/nominal_declaration_parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/type_parser.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "tools/candidate/source_span_property_projection.py",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "tools/candidate/source_span_block_projection.py",
+      "spec/frontend/property_nominal_member_spec.cr",
+      "spec/frontend/property_nominal_member_binding_spec.cr",
+      "spec/frontend/property_nominal_member_guard_spec.cr",
+      "spec/native/source_span_guard_spec.cr"
+    ],
+    "implementation_surface_note": "Selected modular implementation surface; this list is not the complete changed-path inventory. The bound source and executable-spec inventories in links are authoritative."
+  },
+  "decay": {
+    "refresh_when": [
+      "Any admitted production or guard source changes after the final snapshot.",
+      "Any Property fixture, provenance group, wire serializer, normalizer, block projector, or checker changes.",
+      "The pinned Crystal binary/source, target/toolchain, or resource limits change.",
+      "The owner policy or admitted syntax scope expands."
+    ],
+    "failure_policy": "Reopen affected parser, owner, projection, status, and closure claims when their bound inputs change. Full-source AST projection, general Crystal compatibility, runtime property behavior, and bootstrap remain open regardless of this packet."
+  },
+  "return_pointer": {
+    "observed_barrier": {
+      "source_path": "src/adamas_v2.cr",
+      "source_span_bytes": [
+        61,
+        68
+      ],
+      "source_text": "VERSION",
+      "candidate_status": "Unsupported",
+      "diagnostic": "nominal member form is outside the SourceSpan slice",
+      "diagnostic_code": "UnsupportedSyntax"
+    },
+    "next_slice": {
+      "name": "Const syntax",
+      "status": "PROPOSED",
+      "scope": "Requires its own bounded pin, candidate, and owner evidence."
+    }
+  }
+}

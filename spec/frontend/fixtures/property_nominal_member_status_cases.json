@@ -1,0 +1,1843 @@
+{
+  "schema": 1,
+  "profile": "property-nominal-candidate-status-v1",
+  "capture_scope": "candidate expectations are proposed from the reviewed measured design; pin status is copied from the identified immutable pin capture; main current-parser baseline is included only as a separate observation",
+  "capture_group": "main",
+  "expected_candidate_partition": {
+    "Complete": 22,
+    "Unsupported": 6,
+    "Rejected": 3
+  },
+  "pin_record_path": ".cache/oracle/verification/property-nominal-member-design/preparation/runs/property-nominal-member-pin-full-ast-20261004-01/record.json",
+  "pin_record_sha256": "ef2fa06fde91393e4e778ae103d5a096482a8c92fafa06e2e033b1f4d50dd9cf",
+  "pin_stdout_path": ".cache/oracle/verification/property-nominal-member-design/preparation/runs/property-nominal-member-pin-full-ast-20261004-01/stdout.log",
+  "pin_stdout_sha256": "9a1a6e87b45432bd09cc4bb357b522efc147c4ef7f09d418e48d6c35be298eca",
+  "candidate_baseline_record_path": ".cache/oracle/verification/property-nominal-member-design/preparation/runs/property-nominal-member-candidate-baseline-20261004-01/record.json",
+  "candidate_baseline_scope": "status-only current parser observation; no AST parity claim",
+  "cases": [
+    {
+      "name": "self_property_bool_default",
+      "source": "class Box\n  property contains_case = false\nend\n",
+      "source_sha256": "7fa6502ebc5d2103f3b4fd22cf9d134da9b8bbf6af8915faa861278440540996",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 6,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            42
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "Assign",
+              "span": [
+                21,
+                42
+              ],
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    21,
+                    34
+                  ],
+                  "name": "contains_case"
+                },
+                {
+                  "kind": "BoolLiteral",
+                  "span": [
+                    37,
+                    42
+                  ],
+                  "value": false
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "self_property_nilable_type",
+      "source": "class Box\n  property first_semicolon : SourceSpan?\nend\n",
+      "source_sha256": "5c733a554334733266e16d3b44ff34e26c05873292d427a84052ac5af333248d",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 8,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            50
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "TypeDeclaration",
+              "span": [
+                21,
+                50
+              ],
+              "has_value": false,
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    21,
+                    36
+                  ],
+                  "name": "first_semicolon"
+                },
+                {
+                  "kind": "Union",
+                  "span": [
+                    39,
+                    50
+                  ],
+                  "children": [
+                    {
+                      "kind": "Path",
+                      "span": [
+                        39,
+                        49
+                      ],
+                      "global": false
+                    },
+                    {
+                      "kind": "Path",
+                      "span": [
+                        39,
+                        49
+                      ],
+                      "global": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "bare_single_name",
+      "source": "class Box\n  property cache\nend\n",
+      "source_sha256": "ca1cf82ce13b8c802f2d37709ede8e37e45b12f38c5ac6aeb6d09de820c93909",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 4,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            26
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                21,
+                26
+              ],
+              "name": "cache",
+              "global": false
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "bare_multiple_names",
+      "source": "class Box\n  property cache, count\nend\n",
+      "source_sha256": "930d0c4affc7c5c390b5665c2a2937be76a9aad130ba8439f026ed09a5306f3b",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 5,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            33
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                21,
+                26
+              ],
+              "name": "cache",
+              "global": false
+            },
+            {
+              "kind": "Call",
+              "span": [
+                28,
+                33
+              ],
+              "name": "count",
+              "global": false
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "mixed_repeated_names",
+      "source": "class Box\n  property a, b = false, b\nend\n",
+      "source_sha256": "74f670213f13666e9f066a8526d4f4bd9b96b6610c3b8282dff6910e8354e68a",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 8,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            36
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                21,
+                22
+              ],
+              "name": "a",
+              "global": false
+            },
+            {
+              "kind": "Assign",
+              "span": [
+                24,
+                33
+              ],
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    24,
+                    25
+                  ],
+                  "name": "b"
+                },
+                {
+                  "kind": "BoolLiteral",
+                  "span": [
+                    28,
+                    33
+                  ],
+                  "value": false
+                }
+              ]
+            },
+            {
+              "kind": "Var",
+              "span": [
+                35,
+                36
+              ],
+              "name": "b"
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "typed_no_default",
+      "source": "class Box\n  property title : String\nend\n",
+      "source_sha256": "6a70e63114caa9963667d82611574ab368cd4b0ad534be303b26d28df1ce3ce3",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 6,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            35
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "TypeDeclaration",
+              "span": [
+                21,
+                35
+              ],
+              "has_value": false,
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    21,
+                    26
+                  ],
+                  "name": "title"
+                },
+                {
+                  "kind": "Path",
+                  "span": [
+                    29,
+                    35
+                  ],
+                  "global": false
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "typed_bool_default",
+      "source": "class Box\n  property enabled : Bool = false\nend\n",
+      "source_sha256": "558400fef829712255a560265fdd7a25562217ea93454a6cf0378ea169ad1ea5",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 7,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            43
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "TypeDeclaration",
+              "span": [
+                21,
+                43
+              ],
+              "has_value": true,
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    21,
+                    28
+                  ],
+                  "name": "enabled"
+                },
+                {
+                  "kind": "Path",
+                  "span": [
+                    31,
+                    35
+                  ],
+                  "global": false
+                },
+                {
+                  "kind": "BoolLiteral",
+                  "span": [
+                    38,
+                    43
+                  ],
+                  "value": false
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "typed_nilable_default",
+      "source": "class Box\n  property label : String? = nil\nend\n",
+      "source_sha256": "da79d69fdd3cbc182173cb0db5edfe03b98a8f7c49bb7372e2a20dcd93ded059",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 9,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            42
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "TypeDeclaration",
+              "span": [
+                21,
+                42
+              ],
+              "has_value": true,
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    21,
+                    26
+                  ],
+                  "name": "label"
+                },
+                {
+                  "kind": "Union",
+                  "span": [
+                    29,
+                    36
+                  ],
+                  "children": [
+                    {
+                      "kind": "Path",
+                      "span": [
+                        29,
+                        35
+                      ],
+                      "global": false
+                    },
+                    {
+                      "kind": "Path",
+                      "span": [
+                        29,
+                        35
+                      ],
+                      "global": true
+                    }
+                  ]
+                },
+                {
+                  "kind": "NilLiteral",
+                  "span": [
+                    39,
+                    42
+                  ]
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "typed_generic",
+      "source": "class Box\n  property values : Array(Int32)\nend\n",
+      "source_sha256": "8fd98b92b4d8aeffe68677fa87e992ee17b6a892393806e10126a86ff2c33d64",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 8,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            42
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "TypeDeclaration",
+              "span": [
+                21,
+                42
+              ],
+              "has_value": false,
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    21,
+                    27
+                  ],
+                  "name": "values"
+                },
+                {
+                  "kind": "Generic",
+                  "span": [
+                    30,
+                    42
+                  ],
+                  "suffix": "None",
+                  "children": [
+                    {
+                      "kind": "Path",
+                      "span": [
+                        30,
+                        35
+                      ],
+                      "global": false
+                    },
+                    {
+                      "kind": "Path",
+                      "span": [
+                        36,
+                        41
+                      ],
+                      "global": false
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "typed_nilable_generic",
+      "source": "class Box\n  property values : Array(Int32)?\nend\n",
+      "source_sha256": "c6d4ef0a75d9d830472e048c84372b34b1f5e6761d494e79c8fe4ce719414d49",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 10,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            43
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "TypeDeclaration",
+              "span": [
+                21,
+                43
+              ],
+              "has_value": false,
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    21,
+                    27
+                  ],
+                  "name": "values"
+                },
+                {
+                  "kind": "Union",
+                  "span": [
+                    30,
+                    43
+                  ],
+                  "children": [
+                    {
+                      "kind": "Generic",
+                      "span": [
+                        30,
+                        42
+                      ],
+                      "suffix": "None",
+                      "children": [
+                        {
+                          "kind": "Path",
+                          "span": [
+                            30,
+                            35
+                          ],
+                          "global": false
+                        },
+                        {
+                          "kind": "Path",
+                          "span": [
+                            36,
+                            41
+                          ],
+                          "global": false
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "Path",
+                      "span": [
+                        30,
+                        42
+                      ],
+                      "global": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "untyped_number_default",
+      "source": "class Box\n  property retries = 3\nend\n",
+      "source_sha256": "365aefe116b59776841b84fca32d1565c2373f5a65bf584b31882fd91d6ae97e",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 6,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            32
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "Assign",
+              "span": [
+                21,
+                32
+              ],
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    21,
+                    28
+                  ],
+                  "name": "retries"
+                },
+                {
+                  "kind": "NumberLiteral",
+                  "span": [
+                    31,
+                    32
+                  ],
+                  "value": "3"
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "module_bare_property",
+      "source": "module Box\n  property cache\nend\n",
+      "source_sha256": "e94a42ac5851100a121ecc3588b05d8cf6d5a2058b537a5104e8302e0c8bff35",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ModuleDef",
+      "pin_node_count": 4,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            13,
+            27
+          ],
+          "name_span": [
+            13,
+            21
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                22,
+                27
+              ],
+              "name": "cache",
+              "global": false
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            13,
+            21
+          ]
+        }
+      }
+    },
+    {
+      "name": "struct_typed_property",
+      "source": "struct Box\n  property count : Int32\nend\n",
+      "source_sha256": "87da506a75279d034d16d739f7782da671b208eb59b6fbf02614826d300769bb",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 6,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            13,
+            35
+          ],
+          "name_span": [
+            13,
+            21
+          ],
+          "arguments": [
+            {
+              "kind": "TypeDeclaration",
+              "span": [
+                22,
+                35
+              ],
+              "has_value": false,
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    22,
+                    27
+                  ],
+                  "name": "count"
+                },
+                {
+                  "kind": "Path",
+                  "span": [
+                    30,
+                    35
+                  ],
+                  "global": false
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            13,
+            21
+          ]
+        }
+      }
+    },
+    {
+      "name": "private_property",
+      "source": "class Box\n  private property cache\nend\n",
+      "source_sha256": "cbf3ecbf5292135b5f456d8204ece5053a562d5df3922d0dfe4af6e08103bbd7",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 5,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            20,
+            34
+          ],
+          "name_span": [
+            20,
+            28
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                29,
+                34
+              ],
+              "name": "cache",
+              "global": false
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            12,
+            19
+          ]
+        }
+      }
+    },
+    {
+      "name": "protected_property",
+      "source": "class Box\n  protected property cache\nend\n",
+      "source_sha256": "537356f5d86aaf5fee8206d196af8da491c62e880906716db9a4c6104e32604f",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 5,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            22,
+            36
+          ],
+          "name_span": [
+            22,
+            30
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                31,
+                36
+              ],
+              "name": "cache",
+              "global": false
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            12,
+            21
+          ]
+        }
+      }
+    },
+    {
+      "name": "method_property_command",
+      "source": "class Box\n  def read : Nil\n    property cache\n  end\nend\n",
+      "source_sha256": "951a9e792c00e437bec87fca421b9ef24eca95aabc592cbe7c0f52690c2ccc47",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 6,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "ordinary-call-preservation",
+      "pin_property_calls": [
+        {
+          "span": [
+            31,
+            45
+          ],
+          "name_span": [
+            31,
+            39
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                40,
+                45
+              ],
+              "name": "cache",
+              "global": false
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Complete",
+        "tree_present": true,
+        "tree_node_count": 11,
+        "first_diagnostic": null
+      }
+    },
+    {
+      "name": "method_property_parentheses",
+      "source": "class Box\n  def read : Nil\n    property()\n  end\nend\n",
+      "source_sha256": "ba1bd491317d3afeb46af152964b20225e65f16d0f26e2cc96adde71aa1bc840",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 5,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "ordinary-call-preservation",
+      "pin_property_calls": [
+        {
+          "span": [
+            31,
+            41
+          ],
+          "name_span": [
+            31,
+            39
+          ],
+          "arguments": [],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": true,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Complete",
+        "tree_present": true,
+        "tree_node_count": 10,
+        "first_diagnostic": null
+      }
+    },
+    {
+      "name": "default_local_binding",
+      "source": "class Box\n  def read : Bool\n    property enabled = false\n    enabled\n  end\nend\n",
+      "source_sha256": "ef65e37c054cdaa6867633e9fd5128af5c00d6605f9623720ae26a2e3ac1a95d",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 10,
+      "candidate_status": "Unsupported",
+      "candidate_tree_present": false,
+      "classification": "valid-out-of-slice",
+      "pin_property_calls": [
+        {
+          "span": [
+            32,
+            56
+          ],
+          "name_span": [
+            32,
+            40
+          ],
+          "arguments": [
+            {
+              "kind": "Assign",
+              "span": [
+                41,
+                56
+              ],
+              "children": [
+                {
+                  "kind": "Var",
+                  "span": [
+                    41,
+                    48
+                  ],
+                  "name": "enabled"
+                },
+                {
+                  "kind": "BoolLiteral",
+                  "span": [
+                    51,
+                    56
+                  ],
+                  "value": false
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "same-line method body syntax is outside the SourceSpan slice",
+          "range": [
+            49,
+            50
+          ]
+        }
+      }
+    },
+    {
+      "name": "multiline_name_list",
+      "source": "class Box\n  property cache,\n    count\nend\n",
+      "source_sha256": "5c1ed95b5f3f11b39759dead8daabdb8f0f2d81d2c10f58a27a0d18718a60a31",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 5,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            37
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                21,
+                26
+              ],
+              "name": "cache",
+              "global": false
+            },
+            {
+              "kind": "Call",
+              "span": [
+                32,
+                37
+              ],
+              "name": "count",
+              "global": false
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "commented_name_gap",
+      "source": "class Box\n  property cache, # keep this gap\n    count\nend\n",
+      "source_sha256": "9637232183107f2005887e071d44c6332cd1ba335a0e7249bb24eb6440949b19",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 5,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            53
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                21,
+                26
+              ],
+              "name": "cache",
+              "global": false
+            },
+            {
+              "kind": "Call",
+              "span": [
+                48,
+                53
+              ],
+              "name": "count",
+              "global": false
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "property_block",
+      "source": "class Box\n  property cache do\n    1\n  end\nend\n",
+      "source_sha256": "bcaeb3a2aa1479fe9fef970bbaa3e0a3d21c7b3fa809c4014d27807e4845b9dc",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 6,
+      "candidate_status": "Unsupported",
+      "candidate_tree_present": false,
+      "classification": "valid-out-of-slice",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            41
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                21,
+                27
+              ],
+              "name": "cache",
+              "global": false
+            },
+            {
+              "kind": "Block",
+              "span": [
+                27,
+                41
+              ],
+              "children": [
+                {
+                  "kind": "NumberLiteral",
+                  "span": [
+                    34,
+                    35
+                  ],
+                  "value": "1"
+                }
+              ]
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": true,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "property_predicate_macro",
+      "source": "class Box\n  property? active\nend\n",
+      "source_sha256": "2ed132c46de8ada6a9183bf4d5c7b5f4c5eb5537754f0f87f2b40fb35ed665e5",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 4,
+      "candidate_status": "Unsupported",
+      "candidate_tree_present": false,
+      "classification": "valid-out-of-slice",
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            21
+          ]
+        }
+      }
+    },
+    {
+      "name": "parenthesized_property_call",
+      "source": "class Box\n  property(cache)\nend\n",
+      "source_sha256": "833ec52313c598c1f9053398b0ddb1f4c38b42790b01d9e6e6b85a6f060eadc1",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 4,
+      "candidate_status": "Unsupported",
+      "candidate_tree_present": false,
+      "classification": "valid-out-of-slice",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            27
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                21,
+                26
+              ],
+              "name": "cache",
+              "global": false
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": true,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "receiver_property_call",
+      "source": "class Box\n  def read : Nil\n    self.property cache\n  end\nend\n",
+      "source_sha256": "8a1103c585a062faf7c42f60d098764b86731d14ed145e0577c44742d1e49bc6",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 7,
+      "candidate_status": "Unsupported",
+      "candidate_tree_present": false,
+      "classification": "valid-out-of-slice",
+      "pin_property_calls": [
+        {
+          "span": [
+            31,
+            50
+          ],
+          "name_span": [
+            36,
+            44
+          ],
+          "arguments": [
+            {
+              "kind": "Var",
+              "span": [
+                31,
+                35
+              ],
+              "name": "self"
+            },
+            {
+              "kind": "Call",
+              "span": [
+                45,
+                50
+              ],
+              "name": "cache",
+              "global": false
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": true
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "keyword expression is outside the method expression slice",
+          "range": [
+            31,
+            35
+          ]
+        }
+      }
+    },
+    {
+      "name": "method_property_without_arguments",
+      "source": "class Box\n  def read : Nil\n    property\n  end\nend\n",
+      "source_sha256": "8d372b7e57e3722195f081ceee9dad0c978f00689e947ec950deb290f3c93e68",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 5,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "ordinary-call-preservation",
+      "pin_property_calls": [
+        {
+          "span": [
+            31,
+            39
+          ],
+          "name_span": [
+            31,
+            39
+          ],
+          "arguments": [],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Complete",
+        "tree_present": true,
+        "tree_node_count": 10,
+        "first_diagnostic": null
+      }
+    },
+    {
+      "name": "nominal_if_property",
+      "source": "class Box\n  if true\n    property cache\n  end\nend\n",
+      "source_sha256": "64819b1c254b95d65acb34c03a04f607fd9c49316c0c32cae2e5efb6f412c5c5",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 7,
+      "candidate_status": "Unsupported",
+      "candidate_tree_present": false,
+      "classification": "valid-out-of-slice",
+      "pin_property_calls": [
+        {
+          "span": [
+            24,
+            38
+          ],
+          "name_span": [
+            24,
+            32
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                33,
+                38
+              ],
+              "name": "cache",
+              "global": false
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            14
+          ]
+        }
+      }
+    },
+    {
+      "name": "method_call_block_property",
+      "source": "class Box\n  def read : Nil\n    service.fetch do\n      property cache\n    end\n  end\nend\n",
+      "source_sha256": "d282e5b71752fcff98a27e33f14ae390d3013eb96b416c96a4ce9940feda3827",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 9,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "ordinary-call-preservation",
+      "pin_property_calls": [
+        {
+          "span": [
+            54,
+            68
+          ],
+          "name_span": [
+            54,
+            62
+          ],
+          "arguments": [
+            {
+              "kind": "Call",
+              "span": [
+                63,
+                68
+              ],
+              "name": "cache",
+              "global": false
+            }
+          ],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Complete",
+        "tree_present": true,
+        "tree_node_count": 15,
+        "first_diagnostic": null
+      }
+    },
+    {
+      "name": "missing_property_argument",
+      "source": "class Box\n  property\nend\n",
+      "source_sha256": "1df9b64a51d33b658a8a38535248966b2de363abd54d47973dfed2d8daa37f80",
+      "pin_status": "Accepted",
+      "pin_root_kind": "ClassDef",
+      "pin_node_count": 3,
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "direct-target",
+      "pin_property_calls": [
+        {
+          "span": [
+            12,
+            20
+          ],
+          "name_span": [
+            12,
+            20
+          ],
+          "arguments": [],
+          "pin_fields": {
+            "name": "property",
+            "has_parentheses": false,
+            "has_block": false,
+            "has_obj": false
+          }
+        }
+      ],
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "trailing_property_comma",
+      "source": "class Box\n  property cache,\nend\n",
+      "source_sha256": "f658bd05301cc0e9e7f0d1d6e9ecf821e8204b4962a7b68a84222fbe13c2f918",
+      "pin_status": "Rejected",
+      "pin_root_kind": null,
+      "pin_node_count": 0,
+      "candidate_status": "Rejected",
+      "candidate_tree_present": false,
+      "classification": "pin-rejected",
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "doubled_property_comma",
+      "source": "class Box\n  property cache,, count\nend\n",
+      "source_sha256": "d4e50ae352b35f0e657b6cb4ae20f54c75b6285d724c2eac3468313454739823",
+      "pin_status": "Rejected",
+      "pin_root_kind": null,
+      "pin_node_count": 0,
+      "candidate_status": "Rejected",
+      "candidate_tree_present": false,
+      "classification": "pin-rejected",
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "name": "missing_property_type",
+      "source": "class Box\n  property cache :\nend\n",
+      "source_sha256": "96586ebe3e626dd8378a5453db3b8acd1472b219053466f4260b0d6b10831b9d",
+      "pin_status": "Rejected",
+      "pin_root_kind": null,
+      "pin_node_count": 0,
+      "candidate_status": "Rejected",
+      "candidate_tree_present": false,
+      "classification": "pin-rejected",
+      "baseline": {
+        "status": "Unsupported",
+        "tree_present": false,
+        "tree_node_count": null,
+        "first_diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "nominal member form is outside the SourceSpan slice",
+          "range": [
+            12,
+            20
+          ]
+        }
+      }
+    }
+  ],
+  "candidate_baseline_record_sha256": "a1e89b8c4fcb78354c71230e08ec798123436687bd6736326e04b2e9a9f58282"
+}
