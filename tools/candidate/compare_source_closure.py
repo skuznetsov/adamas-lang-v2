@@ -26,12 +26,41 @@ EXPECTED_MEMBERS = 50
 EXPECTED_LOCAL_EDGES = 54
 EXPECTED_EXTERNAL_EDGES = 7
 EXPECTED_EXTERNAL_NAMES = 5
+CASE_WHEN_EXPECTED_MEMBERS = 52
+CASE_WHEN_EXPECTED_LOCAL_EDGES = 56
+CASE_WHEN_EXPECTED_EXTERNAL_EDGES = 7
+CASE_WHEN_EXPECTED_EXTERNAL_NAMES = 5
 MAX_MEMBERS = 50
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_CLOSURE_BYTES = 512 * 1024
 MAX_CAPTURE_BYTES = 1024 * 1024
 ADAPTER_TIMEOUT_SECONDS = 120
 SAMPLE_LIMIT = 32
+DEFAULT_PROFILE = "source-closure-v1"
+CASE_WHEN_PROFILE = "case-when-v1"
+SOURCE_CLOSURE_PROFILES = {
+    DEFAULT_PROFILE: {
+        "schema": 1,
+        "members": EXPECTED_MEMBERS,
+        "local_edges": EXPECTED_LOCAL_EDGES,
+        "external_edges": EXPECTED_EXTERNAL_EDGES,
+        "external_names": EXPECTED_EXTERNAL_NAMES,
+        "max_closure_bytes": MAX_CLOSURE_BYTES,
+        "ready": True,
+    },
+    # Case/When has a separately reviewed schema and exact require graph. It
+    # must be requested explicitly; the legacy schema-1 default stays pinned to
+    # its original 50-member inventory and byte cap.
+    CASE_WHEN_PROFILE: {
+        "schema": 2,
+        "members": CASE_WHEN_EXPECTED_MEMBERS,
+        "local_edges": CASE_WHEN_EXPECTED_LOCAL_EDGES,
+        "external_edges": CASE_WHEN_EXPECTED_EXTERNAL_EDGES,
+        "external_names": CASE_WHEN_EXPECTED_EXTERNAL_NAMES,
+        "max_closure_bytes": 557_056,
+        "ready": True,
+    },
+}
 PARSE_ISSUE_CODES = {
     "InvalidEncoding",
     "LexicalError",
@@ -89,6 +118,33 @@ ROOT_PRELUDE = (
 
 class ClosureError(RuntimeError):
     pass
+
+
+def _profile_config(profile: str) -> dict[str, Any]:
+    if not isinstance(profile, str) or profile not in SOURCE_CLOSURE_PROFILES:
+        raise ClosureError(f"unknown source-closure profile: {profile!r}")
+    return SOURCE_CLOSURE_PROFILES[profile]
+
+
+def _require_ready_profile(profile: str) -> dict[str, Any]:
+    config = _profile_config(profile)
+    if not config["ready"]:
+        raise ClosureError(
+            f"{profile} is unavailable: exact local and external require-edge counts are not frozen"
+        )
+    return config
+
+
+def _allowed_output_roots(repo_root: Path, profile: str) -> tuple[Path, ...]:
+    _require_ready_profile(profile)
+    if profile == CASE_WHEN_PROFILE:
+        return ((repo_root / ".cache/oracle/verification/case-when-design/closure").resolve(),)
+    return (
+        (repo_root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
+        (repo_root / ".cache/oracle/verification/nil-predicate-integration").resolve(),
+        (repo_root / ".cache/oracle/verification/nilable-cast-integration").resolve(),
+        (repo_root / ".cache/oracle/verification/class-variable-call-block-implementation/closure").resolve(),
+    )
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -313,7 +369,18 @@ def _git_metadata(repo_root: Path, members: list[dict[str, Any]]) -> dict[str, A
     return {"head": head, "repo_root": str(repo_root.resolve()), "dirty_source_paths": dirty}
 
 
-def enumerate_closure(repo_root: Path | None = None, *, enforce_inventory: bool = True) -> dict[str, Any]:
+def enumerate_closure(
+    repo_root: Path | None = None,
+    *,
+    enforce_inventory: bool = True,
+    profile: str = DEFAULT_PROFILE,
+) -> dict[str, Any]:
+    profile_config = _require_ready_profile(profile)
+    profile_members = profile_config["members"]
+    profile_local_edges = profile_config["local_edges"]
+    profile_external_edges = profile_config["external_edges"]
+    profile_external_names = profile_config["external_names"]
+    profile_max_bytes = profile_config["max_closure_bytes"]
     root = (repo_root or repository_root()).resolve(strict=True)
     lexical_source_root = root / "src"
     if lexical_source_root.is_symlink():
@@ -348,8 +415,8 @@ def enumerate_closure(repo_root: Path | None = None, *, enforce_inventory: bool 
         if len(data) > MAX_SOURCE_BYTES:
             raise ClosureError(f"source exceeds {MAX_SOURCE_BYTES} byte per-file cap: {relative}")
         total_bytes += len(data)
-        if total_bytes > MAX_CLOSURE_BYTES:
-            raise ClosureError(f"source closure exceeds {MAX_CLOSURE_BYTES} byte total cap")
+        if total_bytes > profile_max_bytes:
+            raise ClosureError(f"source closure exceeds {profile_max_bytes} byte total cap")
         try:
             source = data.decode("utf-8")
         except UnicodeDecodeError as exc:
@@ -376,17 +443,17 @@ def enumerate_closure(repo_root: Path | None = None, *, enforce_inventory: bool 
         visited.add(canonical)
 
     visit(root_file)
-    if len(members) > MAX_MEMBERS:
-        raise ClosureError(f"source closure exceeds immutable {MAX_MEMBERS} member denominator")
+    if len(members) > profile_members:
+        raise ClosureError(f"source closure exceeds immutable {profile_members} member denominator")
     external_names = {edge["literal"] for edge in external_edges}
     if enforce_inventory and (
-        len(members) != EXPECTED_MEMBERS or len(local_edges) != EXPECTED_LOCAL_EDGES or
-        len(external_edges) != EXPECTED_EXTERNAL_EDGES or len(external_names) != EXPECTED_EXTERNAL_NAMES
+        len(members) != profile_members or len(local_edges) != profile_local_edges or
+        len(external_edges) != profile_external_edges or len(external_names) != profile_external_names
     ):
         raise ClosureError(
             f"source closure changed from reviewed inventory: {len(members)} members, "
             f"{len(local_edges)} local and {len(external_edges)} external edges over {len(external_names)} names; "
-            f"expected {EXPECTED_MEMBERS}/{EXPECTED_LOCAL_EDGES}/{EXPECTED_EXTERNAL_EDGES}/{EXPECTED_EXTERNAL_NAMES}"
+            f"expected {profile_members}/{profile_local_edges}/{profile_external_edges}/{profile_external_names}"
         )
     closure = {
         "root": "src/adamas_v2.cr",
@@ -402,30 +469,44 @@ def enumerate_closure(repo_root: Path | None = None, *, enforce_inventory: bool 
         },
     }
     manifest = {
-        "schema": 1,
+        "schema": profile_config["schema"],
         "git": _git_metadata(root, members),
         "closure": closure,
         "limits": {
-            "members": MAX_MEMBERS,
+            "members": profile_members,
             "source_bytes_each": MAX_SOURCE_BYTES,
-            "source_bytes_total": MAX_CLOSURE_BYTES,
+            "source_bytes_total": profile_max_bytes,
             "adapter_timeout_seconds": ADAPTER_TIMEOUT_SECONDS,
             "captured_output_bytes": MAX_CAPTURE_BYTES,
             "kind_sample_each": SAMPLE_LIMIT,
         },
         "pin": {"version": "1.21.1", "commit": PIN, "tree": PIN_TREE},
     }
+    if profile != DEFAULT_PROFILE:
+        manifest["profile"] = profile
     manifest["closure_sha256"] = sha256_bytes(canonical_json(closure))
     manifest["manifest_sha256"] = sha256_bytes(canonical_json(manifest))
     return manifest
 
 
-def validate_manifest_document(manifest: dict[str, Any]) -> None:
-    if manifest.get("schema") != 1:
+def validate_manifest_document(
+    manifest: dict[str, Any], *, profile: str = DEFAULT_PROFILE
+) -> None:
+    profile_config = _require_ready_profile(profile)
+    profile_members = profile_config["members"]
+    profile_local_edges = profile_config["local_edges"]
+    profile_external_edges = profile_config["external_edges"]
+    profile_external_names = profile_config["external_names"]
+    profile_max_bytes = profile_config["max_closure_bytes"]
+    if manifest.get("schema") != profile_config["schema"]:
         raise ClosureError("unsupported source-closure manifest schema")
+    if profile != DEFAULT_PROFILE and manifest.get("profile") != profile:
+        raise ClosureError("manifest profile does not match the requested source-closure profile")
+    if profile == DEFAULT_PROFILE and "profile" in manifest:
+        raise ClosureError("default source-closure manifest may not carry a profile")
     if manifest.get("pin") != {"version": "1.21.1", "commit": PIN, "tree": PIN_TREE}:
         raise ClosureError("manifest pin identity is not the accepted Crystal S0")
-    if manifest.get("limits", {}).get("members") != MAX_MEMBERS:
+    if manifest.get("limits", {}).get("members") != profile_members:
         raise ClosureError("manifest may not change the immutable source denominator")
     observed = manifest.get("manifest_sha256")
     without_hash = dict(manifest)
@@ -438,26 +519,26 @@ def validate_manifest_document(manifest: dict[str, Any]) -> None:
     members = closure.get("members")
     local_edges = closure.get("local_edges")
     external_edges = closure.get("external_edges")
-    if not isinstance(members, list) or len(members) != EXPECTED_MEMBERS:
+    if not isinstance(members, list) or len(members) != profile_members:
         raise ClosureError("manifest does not contain the complete immutable source set")
-    if not isinstance(local_edges, list) or len(local_edges) != EXPECTED_LOCAL_EDGES:
+    if not isinstance(local_edges, list) or len(local_edges) != profile_local_edges:
         raise ClosureError("manifest local require-edge accounting differs from the reviewed closure")
-    if not isinstance(external_edges, list) or len(external_edges) != EXPECTED_EXTERNAL_EDGES:
+    if not isinstance(external_edges, list) or len(external_edges) != profile_external_edges:
         raise ClosureError("manifest external require-edge accounting differs from the reviewed closure")
     paths = [member.get("path") for member in members if isinstance(member, dict)]
-    if len(paths) != EXPECTED_MEMBERS or len(set(paths)) != EXPECTED_MEMBERS:
+    if len(paths) != profile_members or len(set(paths)) != profile_members:
         raise ClosureError("manifest member paths are missing or duplicated")
-    if [member.get("order") for member in members] != list(range(EXPECTED_MEMBERS)):
+    if [member.get("order") for member in members] != list(range(profile_members)):
         raise ClosureError("manifest member order is not a contiguous deterministic traversal")
-    if closure.get("counts", {}).get("members") != EXPECTED_MEMBERS:
+    if closure.get("counts", {}).get("members") != profile_members:
         raise ClosureError("manifest count does not preserve all source members")
-    if closure.get("counts", {}).get("local_edges") != EXPECTED_LOCAL_EDGES:
+    if closure.get("counts", {}).get("local_edges") != profile_local_edges:
         raise ClosureError("manifest count does not preserve all local edges")
     external_names = {edge.get("literal") for edge in external_edges if isinstance(edge, dict)}
-    if len(external_names) != EXPECTED_EXTERNAL_NAMES or closure.get("counts", {}).get("external_edges") != EXPECTED_EXTERNAL_EDGES:
+    if len(external_names) != profile_external_names or closure.get("counts", {}).get("external_edges") != profile_external_edges:
         raise ClosureError("manifest external require names or counts differ from the reviewed closure")
     total_bytes = sum(member.get("bytes", -1) for member in members if isinstance(member, dict))
-    if total_bytes > MAX_CLOSURE_BYTES or closure.get("counts", {}).get("source_bytes") != total_bytes:
+    if total_bytes > profile_max_bytes or closure.get("counts", {}).get("source_bytes") != total_bytes:
         raise ClosureError("manifest byte total is invalid or exceeds the immutable closure cap")
     for member in members:
         if (
@@ -477,10 +558,15 @@ def validate_manifest_document(manifest: dict[str, Any]) -> None:
         raise ClosureError("closure digest does not match the manifest closure")
 
 
-def verify_current_inputs(manifest: dict[str, Any], repo_root: Path | None = None) -> None:
-    validate_manifest_document(manifest)
+def verify_current_inputs(
+    manifest: dict[str, Any],
+    repo_root: Path | None = None,
+    *,
+    profile: str = DEFAULT_PROFILE,
+) -> None:
+    validate_manifest_document(manifest, profile=profile)
     root = (repo_root or repository_root()).resolve(strict=True)
-    current = enumerate_closure(root, enforce_inventory=True)
+    current = enumerate_closure(root, enforce_inventory=True, profile=profile)
     if current["closure_sha256"] != manifest["closure_sha256"]:
         raise ClosureError("source closure changed since manifest capture")
     if current.get("git") != manifest.get("git"):
@@ -907,18 +993,20 @@ def _pinned_paths(root: Path, oracle: dict[str, Any]) -> tuple[Path, Path, Path]
     return crystal, pin_root / "src", pin_root / "lib"
 
 
-def run_baseline(manifest_path: Path, output_dir: Path, repo_root: Path | None = None) -> dict[str, Any]:
+def run_baseline(
+    manifest_path: Path,
+    output_dir: Path,
+    repo_root: Path | None = None,
+    *,
+    profile: str = DEFAULT_PROFILE,
+) -> dict[str, Any]:
+    _require_ready_profile(profile)
     root = (repo_root or repository_root()).resolve(strict=True)
     manifest = _load_json(manifest_path)
-    validate_manifest_document(manifest)
-    verify_current_inputs(manifest, root)
+    validate_manifest_document(manifest, profile=profile)
+    verify_current_inputs(manifest, root, profile=profile)
     resolved_output = output_dir.resolve()
-    allowed_output_roots = (
-        (root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
-        (root / ".cache/oracle/verification/nil-predicate-integration").resolve(),
-        (root / ".cache/oracle/verification/nilable-cast-integration").resolve(),
-        (root / ".cache/oracle/verification/class-variable-call-block-implementation/closure").resolve(),
-    )
+    allowed_output_roots = _allowed_output_roots(root, profile)
     if not any(resolved_output == allowed or allowed in resolved_output.parents for allowed in allowed_output_roots):
         raise ClosureError("baseline outputs must remain in an approved ignored source-inventory scratch directory")
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -990,7 +1078,7 @@ def run_baseline(manifest_path: Path, output_dir: Path, repo_root: Path | None =
         _atomic_write(output_dir / "oracle-verify.run.json", canonical_json(verify_record) + b"\n")
         if verify_result.returncode != 0:
             raise ClosureError(f"pinned Crystal verification exited {verify_result.returncode}; logs were preserved")
-        verify_current_inputs(manifest, root)
+        verify_current_inputs(manifest, root, profile=profile)
         verify_compiler_identity()
         verify_input_tools()
 
@@ -1012,7 +1100,7 @@ def run_baseline(manifest_path: Path, output_dir: Path, repo_root: Path | None =
         validate_candidate_document(manifest, candidate_doc)
         verify_compiler_identity()
         verify_input_tools()
-        verify_current_inputs(manifest, root)
+        verify_current_inputs(manifest, root, profile=profile)
         pin_doc, pin_record = _run_adapter(
             pin_command, cwd=root, env=env, label="pinned closure adapter",
             output_dir=output_dir, stem="pin",
@@ -1020,7 +1108,7 @@ def run_baseline(manifest_path: Path, output_dir: Path, repo_root: Path | None =
         validate_pin_document(manifest, pin_doc)
         verify_compiler_identity()
         input_tools_after = verify_input_tools()
-        verify_current_inputs(manifest, root)
+        verify_current_inputs(manifest, root, profile=profile)
 
         candidate_by_path = {row["path"]: row for row in candidate_doc["members"]}
         pin_by_path = {row["path"]: row for row in pin_doc["members"]}
@@ -1093,34 +1181,45 @@ def run_baseline(manifest_path: Path, output_dir: Path, repo_root: Path | None =
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--profile", choices=sorted(SOURCE_CLOSURE_PROFILES), default=DEFAULT_PROFILE,
+        help="explicit source-closure contract; the default remains the reviewed 50-member schema",
+    )
     parser.add_argument("--manifest", type=Path, help="manifest path for adapter or baseline run")
     parser.add_argument("--manifest-only", action="store_true", help="write a source closure manifest without invoking a compiler")
     parser.add_argument("--output", type=Path, help="manifest output path or ignored baseline output directory")
     parser.add_argument("--run", action="store_true", help="run the candidate and pinned parser adapters")
     args = parser.parse_args(argv)
-    root = repository_root()
     try:
+        # Fail before path resolution, input reads, directory creation, or any
+        # child process when a profile has not had its exact graph reviewed.
+        _require_ready_profile(args.profile)
+        root = repository_root()
         if args.manifest_only:
             if args.run or args.manifest is not None or args.output is None:
                 raise ClosureError("--manifest-only requires only --output")
             resolved_output = args.output.resolve()
-            allowed_output_roots = (
-                (root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
-                (root / ".cache/oracle/verification/nil-predicate-integration").resolve(),
-                (root / ".cache/oracle/verification/nilable-cast-integration").resolve(),
-                (root / ".cache/oracle/verification/class-variable-call-block-implementation/closure").resolve(),
-            )
+            allowed_output_roots = _allowed_output_roots(root, args.profile)
             if not any(resolved_output == allowed or allowed in resolved_output.parents for allowed in allowed_output_roots):
                 raise ClosureError("manifest output must remain in an approved ignored source-inventory scratch directory")
-            manifest = enumerate_closure(root)
+            manifest = enumerate_closure(root, profile=args.profile)
             _atomic_write(args.output, canonical_json(manifest) + b"\n")
-            print(json.dumps({"manifest_sha256": manifest["manifest_sha256"], "members": EXPECTED_MEMBERS}, sort_keys=True))
+            summary = {
+                "manifest_sha256": manifest["manifest_sha256"],
+                "members": SOURCE_CLOSURE_PROFILES[args.profile]["members"],
+            }
+            if args.profile != DEFAULT_PROFILE:
+                summary["profile"] = args.profile
+            print(json.dumps(summary, sort_keys=True))
             return 0
         if args.run:
             if args.manifest is None or args.output is None:
                 raise ClosureError("--run requires --manifest and --output")
-            run_baseline(args.manifest, args.output, root)
-            print(json.dumps({"runner_status": "completed", "output": str(args.output)}, sort_keys=True))
+            run_baseline(args.manifest, args.output, root, profile=args.profile)
+            summary = {"runner_status": "completed", "output": str(args.output)}
+            if args.profile != DEFAULT_PROFILE:
+                summary["profile"] = args.profile
+            print(json.dumps(summary, sort_keys=True))
             return 0
         raise ClosureError("select --manifest-only or --run")
     except (ClosureError, OSError, ValueError, KeyError) as exc:

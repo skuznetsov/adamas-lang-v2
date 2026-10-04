@@ -1,0 +1,467 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "case-when-syntax",
+  "title": "Bounded Case/When syntax and exact pin projection",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Adamas v2 parses and validates the measured ordinary subject-bearing Case/When forms only in direct method-body statement slots of a receiver-free MethodDef directly in the final ClassDef/ModuleDef NominalBody, with exact projection for five captured forms and fail-closed owner/native guards.",
+    "scope": [
+      "direct owner: receiver-free MethodDef directly in the final ClassDef/ModuleDef NominalBody; receiver-qualified and private/protected-wrapped methods excluded",
+      "14-row candidate status matrix: 5 Complete, 8 Unsupported, 1 Rejected",
+      "five exact candidate-wire to Crystal 1.21.1 AST comparisons covering 79 pin nodes",
+      "18 source-backed projection and ownership mutation controls",
+      "focused Case/native guard specs, formatting, full Adamas v2 spec suite, and a bounded 52-source closure capture"
+    ],
+    "not_claimed": [
+      "Case/When semantics, pattern matching, equality, or exhaustiveness",
+      "lowering or execution of Case trees",
+      "whole-source AST projection or parity across the 52-source closure",
+      "full Crystal/stdlib compatibility, LSP/HIR/MIR readiness, or S0-S3 bootstrap"
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty working tree",
+    "head": "b8ddb330622c24b4da10f48e75ba83905baf05da",
+    "pin_capture_head": "9295bf8c8e1a676633192ab7f2381079c982567f",
+    "pin": {
+      "compiler": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "production_inputs": [
+      {
+        "path": "src/adamas_v2/frontend/case_parser.cr",
+        "sha256": "ab89dc511449d2be61f29ae5c619133ac20fa27a0190eb16a82084de45e95727"
+      },
+      {
+        "path": "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+        "sha256": "c9fe62418d12e7e2eb83a2f3695419682e18db78a34ed52e24edd28aa5d987a5"
+      },
+      {
+        "path": "src/adamas_v2/frontend/control_flow_parser.cr",
+        "sha256": "a9bf263cd3a8ece77bce29a3566db720b27f61496c658250c09639ce13d3d5ff"
+      },
+      {
+        "path": "src/adamas_v2/frontend/parser.cr",
+        "sha256": "f24956896b3f54e44e4db99cec8c7271457d1b3c8a9b549e0be362e7de85555c"
+      },
+      {
+        "path": "src/adamas_v2/frontend/statement_body_parser.cr",
+        "sha256": "70eb463b4620deff4b9bf917fc22f70c3939c5cd32b5cca01de75bf1994c9d66"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node.cr",
+        "sha256": "755f1e96a78798a3c9bb75789f9905745c4ce984a1df632fb2db8811c918be9c"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "sha256": "c7efd406ce26d92dc42d1b18a861c85390c28f206944de8339c1a227b64766b0"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+        "sha256": "cc6a81c9571853cc15c9666315f7d3f086aec250520b10c74df032beb1a1be70"
+      },
+      {
+        "path": "src/adamas_v2/frontend/expression_parser.cr",
+        "sha256": "4b165d10f1bb77f56f791bafb077a6842f52f7d6b8c8991d42ed0a679c6bdc19"
+      },
+      {
+        "path": "src/adamas_v2/frontend/parser_types.cr",
+        "sha256": "6d77c216f1bda524fe9e5519500a71b8e0940ab33ac2d3feb2e89399177394d2"
+      }
+    ],
+    "tool_inputs": [
+      {
+        "path": "tools/candidate/source_span_case_projection.py",
+        "sha256": "1ee928e6281cc196f73d3ad7c381fd59b4de76897da54d460ef57498148623f3"
+      },
+      {
+        "path": "tools/candidate/source_span_pin_normalizer.py",
+        "sha256": "3dd11784c472c5f553ccd3f63318539e84769ca2eab0e49e6bf630823cb08851"
+      },
+      {
+        "path": "tools/candidate/compare_source_closure.py",
+        "sha256": "6627f5677f95b542c51d95d910858037356f26bed5e0a7f5aba53648cb5546cd"
+      }
+    ],
+    "spec_and_fixture_inputs": [
+      {
+        "path": "spec/frontend/case_when_spec.cr",
+        "sha256": "2b46a154b78876f0be8e457294576ac817c73e2bb1563e7843bac9e25a478f9e"
+      },
+      {
+        "path": "spec/native/source_span_guard_spec.cr",
+        "sha256": "f933d543c3d8b24ba581fe5ddb879a65400f12b58c8fe591c3c61b8b7c175939"
+      },
+      {
+        "path": "spec/frontend/check_case_when_projection.py",
+        "sha256": "d4b36200ea364e02e4a2cc08a196c525b5263c81934395640a6a333c2ae58332"
+      },
+      {
+        "path": "spec/frontend/fixtures/case_when_candidate_statuses.json",
+        "sha256": "db4fe39e7fac08f5061c5d136c0404113e56ff44618fdc7e380ce9593b441344"
+      },
+      {
+        "path": "spec/frontend/fixtures/case_when_full_ast_provenance.json",
+        "sha256": "02cc69e36bfabf10493219502c049b471e4cb00365be2589983c76596edace6e"
+      }
+    ],
+    "source_closure": {
+      "members": 52,
+      "source_bytes": 551304,
+      "largest_member_bytes": 42575,
+      "local_edges": 56,
+      "external_edges": 7,
+      "require_names": 5,
+      "closure_sha256": "754a98d0d8f51796488a510d416776b065c5eedb5ef72a342ca579b0bf447e76",
+      "manifest_path": ".cache/oracle/verification/case-when-design/closure/manifests/case-when-closure-manifest-20261003-01.json",
+      "manifest_file_sha256": "6d756c8c529a04b520eeb2fd366d1bbeb1e0747dbf8be0ad47f97f57be61bb9b",
+      "canonical_manifest_sha256": "0dbc62cf5733a2482321d9cafd6ecd17042262e99105c79d15118f0aa1ebd0f1",
+      "result_path": ".cache/oracle/verification/case-when-design/closure/runs/case-when-closure-baseline-20261003-02/source-closure-result.json",
+      "result_sha256": "24e8edf17759beac27015e97440df794c932d46c2c4f7b55d662a0c186bb3a76",
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-closure-baseline-20261003-02/record.json",
+      "record_sha256": "59df1a8de73a54592e702aa24d45e03809bdfb98e156ec4e60778d0d917c39ee",
+      "physical_input_count": 135,
+      "pin_status": {
+        "Accepted": 52
+      },
+      "candidate_status": {
+        "Complete": 2,
+        "Unsupported": 50
+      },
+      "growth_from_predecessor": {
+        "predecessor_source_bytes": 523233,
+        "current_source_bytes": 551304,
+        "increase_bytes": 28071,
+        "preliminary_estimate_bytes": [
+          12288,
+          20480
+        ],
+        "aggregate_cap_bytes": 557056,
+        "note": "Observed growth exceeded the preliminary 12–20 KiB estimate and remains below the approved aggregate cap."
+      },
+      "full_projection_and_parity": "open for all 52 sources"
+    }
+  },
+  "contract": {
+    "admitted": [
+      "ordinary subject-bearing Case with one or more nonempty, source-ordered When arms and optional final nonempty Else",
+      "measured assignment subject, comma/newline When conditions, recursive Case arm bodies, and a following sibling statement outside the Case span",
+      "direct method-body statement slots only in a receiver-free MethodDef that is a direct member of the final ClassDef or ModuleDef NominalBody, plus recursive WhenBody/ElseArm statement slots"
+    ],
+    "tree_shape": [
+      "Case owns the required subject, ordered WhenArm nodes, optional final ElseArm, and an end_span for the closing end",
+      "Each WhenArm owns exactly [WhenHeader, WhenBody]; WhenHeader owns ordered condition references and ends at the final condition",
+      "ElseArm stores the exact else keyword span and owns its direct ordered statements"
+    ],
+    "default_deny": [
+      "receiver-qualified methods and private/protected method wrappers; Case under If, Unless, call-block body, assignment/RHS or value position, declaration or type slot",
+      "subjectless Case, empty When/Else bodies, same-line then or semicolon forms, case/in and mixed pattern mode"
+    ],
+    "projection": {
+      "schema": "case-when-full-ast-v1",
+      "fixtures": 5,
+      "pin_nodes": 79,
+      "candidate_references": 131,
+      "case_nodes": 6,
+      "when_nodes": 9,
+      "general_arbitrary_wire_authentication": false
+    },
+    "native_policy": "Parser-produced Case trees remain fail-closed in the native scalar lowering path."
+  },
+  "verification": {
+    "pin_boundary": {
+      "record_path": ".cache/oracle/verification/case-when-design/preparation/runs/case-when-pin-full-ast-20261003-01/record.json",
+      "record_sha256": "7ffc2fb26b2ac58cdd63a3516a2fad8f59dd0205a3491b0f68b9ea7c67cb4d86",
+      "cases_path": ".cache/oracle/verification/case-when-design/preparation/cases.json",
+      "cases_sha256": "e410d15e8da1629cc5f18161e37abed68abb70b6a0b4b91838a33c64f9c9bc65",
+      "stdout_sha256": "2b28a768c062df3c1b4c3d19736a77f6b5593ec979b44d2bf04a827cf38e6be6",
+      "rows": 14,
+      "pin_status": {
+        "Accepted": 11,
+        "Rejected": 3
+      },
+      "pin_nodes": 167,
+      "capture_head": "9295bf8c8e1a676633192ab7f2381079c982567f"
+    },
+    "candidate_status": {
+      "fixture_path": "spec/frontend/fixtures/case_when_candidate_statuses.json",
+      "fixture_sha256": "db4fe39e7fac08f5061c5d136c0404113e56ff44618fdc7e380ce9593b441344",
+      "rows": 14,
+      "candidate_status": {
+        "Complete": 5,
+        "Unsupported": 8,
+        "Rejected": 1
+      },
+      "corrected_expectation": "if_unless_return_preservation remains Unsupported because this immutable source contains an explicit else; a separate no-else If/Unless/Return control passes."
+    },
+    "focused_specs": {
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-focused-spec-20261003-07/record.json",
+      "record_sha256": "0392e86d137d4afdac4ecf2308702be35ae12000b70238cdf271f6498b60570a",
+      "examples": 43,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0,
+      "exit_code": 0
+    },
+    "public_behavioral_red": {
+      "record_path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/case-when-public-red-20261003-01/record.json",
+      "record_sha256": "13a1eb5dc8eb7ab7dd9c3562b321972673a8a6223a5c0e796a92aa62a381ac77",
+      "argv_source": "record_path#argv",
+      "expected_argv": [
+        ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "spec",
+        "spec/frontend/case_when_spec.cr"
+      ],
+      "examples": 5,
+      "behavior_failures": 5,
+      "errors": 0,
+      "pending": 0,
+      "exit_code": 1,
+      "signal": "All five intended syntax examples failed their Complete assertions before implementation."
+    },
+    "format_check": {
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-format-20261003-01/record.json",
+      "record_sha256": "0c2b4ef984b2bd100f1387ffafd274f602470635e991c0881ed3312c6e795a69",
+      "files": 15,
+      "exit_code": 0
+    },
+    "full_adamas_v2_specs": {
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-full-spec-20261003-01/record.json",
+      "record_sha256": "da4ae33f23f6d3dee918feacf15caf8ee331c92f4a7c73c8b8600142fab82243",
+      "examples": 518,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0,
+      "exit_code": 0,
+      "description": "Full Adamas v2 spec suite, not the upstream Crystal suite."
+    },
+    "candidate_wire_captures": [
+      {
+        "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-wire-01-ordinary-multiple-else/record.json",
+        "record_sha256": "a34746066ff4964b1e14a5a18c53270e11689be6f2ea489c4b6ffbdbd318adf0",
+        "wire_path": ".cache/oracle/verification/case-when-design/runs/case-when-wire-01-ordinary-multiple-else/candidate-wire.json",
+        "wire_bytes": 4163,
+        "wire_sha256": "939d8f8559e43ab976048a903a8fb948df1b3c283eb9da5aaa6ec348ff1af556"
+      },
+      {
+        "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-wire-02-ordinary-no-else/record.json",
+        "record_sha256": "2c8ac0fc8f3adadd6d96d7706f77d5fcad3e8aa2cabcad8aa192958f52b9f131",
+        "wire_path": ".cache/oracle/verification/case-when-design/runs/case-when-wire-02-ordinary-no-else/candidate-wire.json",
+        "wire_bytes": 2830,
+        "wire_sha256": "13b6b1a0f6696ca4d80d34f325a4fcbbc7ed0c8668d81b7deb5c078932272a6d"
+      },
+      {
+        "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-wire-03-assignment-subject/record.json",
+        "record_sha256": "4a48d5fd41d646c1a28f54d4b8de963540475e6e6c871bffe9d06e31204d81d4",
+        "wire_path": ".cache/oracle/verification/case-when-design/runs/case-when-wire-03-assignment-subject/candidate-wire.json",
+        "wire_bytes": 4458,
+        "wire_sha256": "c51e83b5c871021e98c93be1307e15857e34c8523e1b755f9fae81a67827e4b0"
+      },
+      {
+        "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-wire-04-comma-newline/record.json",
+        "record_sha256": "7e296ca459a6e87d20812d1ed83fe309b71cabfd2d68cc1b3228ba3c91785e5c",
+        "wire_path": ".cache/oracle/verification/case-when-design/runs/case-when-wire-04-comma-newline/candidate-wire.json",
+        "wire_bytes": 3598,
+        "wire_sha256": "22fbe5088ea95ee8330793bb6ca5f0bd2e51654ba636ddba8e42e01a52bbb2ac"
+      },
+      {
+        "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-wire-05-nested-then/record.json",
+        "record_sha256": "757872b32d5f4c448ff3f01c51ab04ae2f7f596faf01ef12ad12760270703276",
+        "wire_path": ".cache/oracle/verification/case-when-design/runs/case-when-wire-05-nested-then/candidate-wire.json",
+        "wire_bytes": 4710,
+        "wire_sha256": "46e2d062942f37498f7b096bff4f5941386c8694c2157187db609e8e0e4bb6d8"
+      },
+      {
+        "stderr_bytes": 184,
+        "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      }
+    ],
+    "retained_schema_preservation": {
+      "historical_wire_report_path": ".cache/oracle/verification/case-when-design/multiline-typed-parameter-retained-wire-preservation-20261003-01.json",
+      "historical_wire_report_sha256": "d8304ab545b93a3a25d50121bd8c527237a55ca5035b1a497063e23e4ac2763b",
+      "source_record_path": ".cache/oracle/verification/multiline-typed-parameter-implementation/preparation/runs/multiline-typed-parameter-source-span-20261003-01/record.json",
+      "source_record_sha256": "401f8150b50b2b1e0a77020b6facf1ac37cd6dc37265be45d66bcf5b67fc4845",
+      "retained_pairs": 50,
+      "exact_current_normalizer_ast_matches": 50,
+      "pin_nodes": 436,
+      "case_selector_omitted": true,
+      "limitation": "These are authenticated historical wires and fixtures rechecked in-process against the current normalizer/helper. No current parser wires were regenerated and no compiler ran; this is normalizer/default-schema preservation only, not current Case parser evidence."
+    },
+    "historical_no_def_default_control": {
+      "record_path": ".cache/oracle/verification/generic-annotation-owners-implementation/preparation/projections/runs/generic-annotation-owners-projection-20261003-02/record.json",
+      "record_sha256": "d20dc82ff0559e625ecad25e2cfbce7ccef2eb25bcdc0212b70254c541877f1c",
+      "limitation": "The NoDef omitted-versus-explicit legacy-default child passed inside this parent run, but the parent run itself failed; it is not reported as a passing batch."
+    },
+    "projection": {
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-projection-20261003-01/record.json",
+      "record_sha256": "2e792245d982c7816adbec0690788c864f631ab03fca9fc60e9d8a2a5c20223c",
+      "exact_ast_pairs": 5,
+      "pin_nodes": 79,
+      "candidate_references": 131,
+      "case_nodes": 6,
+      "when_nodes": 9,
+      "mutation_controls_rejected": 18,
+      "exit_code": 0
+    },
+    "closure_harness": {
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-closure-harness-20261003-01/record.json",
+      "record_sha256": "68f08c99112b99cfc47f48b3c822bd166dfb6c3641d941e699c395e7a6b46eea"
+    },
+    "closure_manifest": {
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-closure-manifest-20261003-01/record.json",
+      "record_sha256": "9afdc37483693bcdffa0fc1b0ccf1e4e5acce755581dc6a6490ec938b0a5fd25"
+    },
+    "closure_run": {
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-closure-baseline-20261003-02/record.json",
+      "record_sha256": "59df1a8de73a54592e702aa24d45e03809bdfb98e156ec4e60778d0d917c39ee",
+      "result_path": ".cache/oracle/verification/case-when-design/closure/runs/case-when-closure-baseline-20261003-02/source-closure-result.json",
+      "result_sha256": "24e8edf17759beac27015e97440df794c932d46c2c4f7b55d662a0c186bb3a76",
+      "physical_inputs_stable": true,
+      "pin_accepted": 52,
+      "candidate_complete": 2,
+      "candidate_unsupported": 50,
+      "first_case_diagnostic": {
+        "path": "src/adamas_v2/frontend/control_flow_parser.cr",
+        "span_bytes": [
+          635,
+          639
+        ],
+        "message": "case statements are outside the admitted statement slots"
+      },
+      "all_source_projection_and_parity_open": true
+    }
+  },
+  "retained_failures": [
+    {
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-closure-baseline-20261003-01/record.json",
+      "record_sha256": "2d93c747e88fe8225bcd0ab5158e3b6eea8b6a3b05ad6837877e4dc7db74afcd",
+      "outcome": "Python import setup failure before compiler execution: No module named compare_native_slice; not a parser result."
+    },
+    {
+      "observation": "The first candidate-status proposal expected 6/7/1. The unchanged pin-accepted if_unless_return_preservation source was already Unsupported because it contains explicit else. The measured and verified candidate matrix is 5/8/1; a separate no-else preservation control passes."
+    }
+  ],
+  "review": {
+    "adversary": "ROBUST within the measured syntax, owner validation, exact projection, preservation, and exercised fail-closed consumer boundary.",
+    "review_basis": "Root independently authenticated current production and fixture hashes, all gate records and wire outputs, exact five AST projections, and the 52-source closure snapshot. The captured snapshot is dirty working-tree content based at the stated HEAD.",
+    "scope_limit": "The packet is an index to executed evidence, not proof by structure; it does not establish arbitrary-wire authenticity or broader compiler behavior."
+  },
+  "wrapper_lineage": {
+    "earlier_focused_format_full_wire_and_projection_gates": {
+      "sha256": "8bdf5563c54490427cbb215358fefc606b56a43ade19130f286c35498a2ab6d0",
+      "scope": "Earlier bounded Case gate wrapper bytes; these records are not reclassified as using the later closure wrapper."
+    },
+    "closure_baseline_02": {
+      "sha256": "f13d373e2b3c1696fd8ec1f52e6b117930fb57a172baa8d14ef9b98f3efbb404",
+      "scope": "Fresh closure baseline wrapper with the branch-local canonical module alias. This does not imply blanket freshness of earlier records."
+    }
+  },
+  "change_scope": {
+    "allowed_paths": [
+      ".gitignore",
+      ".landmark/evidence/case-when-syntax.json",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/CASE_WHEN_IMPLEMENTATION_PLAN.md",
+      "docs/CASE_WHEN_SDD.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/SOURCE_CLOSURE_BASELINE.md",
+      "spec/frontend/case_when_spec.cr",
+      "spec/frontend/check_case_when_projection.py",
+      "spec/frontend/check_source_closure_harness.py",
+      "spec/frontend/fixtures/case_when_candidate_statuses.json",
+      "spec/frontend/fixtures/case_when_full_ast_provenance.json",
+      "spec/frontend/fixtures/parser_source_span_case_when/parser_source_span_case_when_assignment_subject_nil_trivia_token.json",
+      "spec/frontend/fixtures/parser_source_span_case_when/parser_source_span_case_when_comma_newline_when_conditions.json",
+      "spec/frontend/fixtures/parser_source_span_case_when/parser_source_span_case_when_nested_case_then_following_statement.json",
+      "spec/frontend/fixtures/parser_source_span_case_when/parser_source_span_case_when_ordinary_subject_multiple_when_else.json",
+      "spec/frontend/fixtures/parser_source_span_case_when/parser_source_span_case_when_ordinary_subject_without_else.json",
+      "spec/native/source_span_guard_spec.cr",
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/case_parser.cr",
+      "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+      "src/adamas_v2/frontend/control_flow_parser.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/nominal_member_parser.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/parser_types.cr",
+      "src/adamas_v2/frontend/statement_body_parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "tools/candidate/compare_source_closure.py",
+      "tools/candidate/source_span_case_projection.py",
+      "tools/candidate/source_span_pin_normalizer.py"
+    ],
+    "default_deny": "Case/When changes outside this exact path set are out of scope for this packet."
+  },
+  "definition_of_done": [
+    {
+      "record_path": ".cache/oracle/verification/class-variable-call-block-implementation/runs/case-when-public-red-20261003-01/record.json",
+      "record_sha256": "13a1eb5dc8eb7ab7dd9c3562b321972673a8a6223a5c0e796a92aa62a381ac77",
+      "argv_source": "record_path#argv",
+      "expected": "Five public syntax examples fail their Complete assertions with zero test errors before implementation."
+    },
+    {
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-focused-spec-20261003-07/record.json",
+      "record_sha256": "0392e86d137d4afdac4ecf2308702be35ae12000b70238cdf271f6498b60570a",
+      "argv_source": "record_path#argv",
+      "expected": "43 examples, zero failures/errors/pending."
+    },
+    {
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-format-20261003-01/record.json",
+      "record_sha256": "0c2b4ef984b2bd100f1387ffafd274f602470635e991c0881ed3312c6e795a69",
+      "argv_source": "record_path#argv",
+      "expected": "Pinned Crystal formatter check passes for the 15 listed Crystal source/spec files."
+    },
+    {
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-full-spec-20261003-01/record.json",
+      "record_sha256": "da4ae33f23f6d3dee918feacf15caf8ee331c92f4a7c73c8b8600142fab82243",
+      "argv_source": "record_path#argv",
+      "expected": "Full Adamas v2 spec suite passes: 518 examples, zero failures/errors/pending."
+    },
+    {
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-projection-20261003-01/record.json",
+      "record_sha256": "2e792245d982c7816adbec0690788c864f631ab03fca9fc60e9d8a2a5c20223c",
+      "argv_source": "record_path#argv",
+      "expected": "Five exact pin-AST comparisons, 79 pin nodes, 131 candidate refs, 18 mutation controls rejected."
+    },
+    {
+      "record_path": ".cache/oracle/verification/case-when-design/runs/case-when-closure-baseline-20261003-02/record.json",
+      "record_sha256": "59df1a8de73a54592e702aa24d45e03809bdfb98e156ec4e60778d0d917c39ee",
+      "expected": "Stable 135-input bounded closure; 52 pin Accepted; candidate 2 Complete/50 Unsupported; all 52 full projections/parity remain open.",
+      "action": "closure-baseline",
+      "label": "case-when-closure-baseline-20261003-02",
+      "invocation_source": "The bounded action and label are in record_path#action,label; the canonical pin and candidate child argv are in source-closure-result.json#pin_run.argv and #candidate_run.argv. record_path#argv is null for this in-process action."
+    }
+  ],
+  "frontier": {
+    "next_required": "Review the Case-under-If statement-slot barrier at control_flow_parser.cr bytes [635,639) before proposing an owner expansion.",
+    "open": [
+      "Case semantics, pattern matching, exhaustiveness, lowering, and execution",
+      "full-source AST projection and parity for all 52 closure members",
+      "full Crystal/stdlib compatibility, editor/compiler readiness, and S0-S3 bootstrap"
+    ]
+  },
+  "refresh": {
+    "decay_triggers": [
+      "any bound production, projection, normalizer, spec, checker, fixture, pin, or runner input changes",
+      "the source closure's membership, bytes, or edges change",
+      "the claim expands beyond measured Case/When syntax and fail-closed boundaries"
+    ],
+    "refresh_operation": "Rebind current input hashes, repeat only affected focused and exact projection checks, and capture a fresh bounded closure when reachable source membership or bytes change.",
+    "failure_policy": "Keep unsupported or rejected cases closed; invalidate dependent claims when a bound input or pinned oracle changes."
+  },
+  "evidence_artifacts": {
+    "sdd": "docs/CASE_WHEN_SDD.md",
+    "implementation_plan": "docs/CASE_WHEN_IMPLEMENTATION_PLAN.md",
+    "case_spec": "spec/frontend/case_when_spec.cr",
+    "candidate_status_fixture": "spec/frontend/fixtures/case_when_candidate_statuses.json",
+    "full_ast_provenance": "spec/frontend/fixtures/case_when_full_ast_provenance.json",
+    "fixture_directory": "spec/frontend/fixtures/parser_source_span_case_when"
+  }
+}

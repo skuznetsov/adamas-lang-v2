@@ -39,13 +39,15 @@ module AdamasV2
     @nominal_parser : NominalDeclarationParser
     @expressions : ExpressionParser
     @control_flow : ControlFlowParser
+    @case_parser : CaseParser
 
     def initialize(@session : ParseSession)
       @expressions = ExpressionParser.new(@session)
       @control_flow = ControlFlowParser.new(@session)
+      @case_parser = CaseParser.new(@session)
       @nominal_parser = NominalDeclarationParser.new(
         @session,
-        ->(context : StatementContext) { parse_statement(context, false) }
+        ->(context : StatementContext, _slot : StatementSlot) { parse_statement(context, StatementSlot::Disabled, false) }
       )
     end
 
@@ -58,7 +60,7 @@ module AdamasV2
       skip_separators
 
       while current_item
-        statements << parse_statement(StatementContext::TopLevel)
+        statements << parse_statement(StatementContext::TopLevel, StatementSlot::TopLevel)
         skip_horizontal_and_comments
         case item = current_item
         when nil
@@ -98,7 +100,11 @@ module AdamasV2
       end
     end
 
-    private def parse_statement(context : StatementContext, allow_specialized_assignments : Bool = true) : NodeRef
+    private def parse_statement(
+      context : StatementContext,
+      slot : StatementSlot,
+      allow_specialized_assignments : Bool = true,
+    ) : NodeRef
       skip_horizontal_and_comments
       item = current_item
       unless token = item.as?(ParseToken)
@@ -118,6 +124,19 @@ module AdamasV2
 
       if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless", "return")
         return @control_flow.parse_statement(token, context, expression_continuation, control_body_statement_continuation)
+      end
+
+      if token.kind.keyword? && token.value == "case"
+        unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::CaseArmBody)
+          @session.unsupported(token.span, "case statements are outside the admitted statement slots")
+        end
+        return @case_parser.parse(
+          token,
+          context,
+          case_body_statement_continuation,
+          case_condition_continuation,
+          case_subject_continuation
+        )
       end
 
       if token.kind.keyword? && token.value == "def"
@@ -174,7 +193,12 @@ module AdamasV2
       following_item.is_a?(ParseToken) && following_item.kind.assign?
     end
 
-    private def parse_assignment(target : ParseToken, context : StatementContext, allow_specialized_assignments : Bool) : NodeRef
+    private def parse_assignment(
+      target : ParseToken,
+      context : StatementContext,
+      allow_specialized_assignments : Bool,
+      allow_call_block : Bool = true,
+    ) : NodeRef
       assign = @session.peek_after_ignored(1).as?(ParseToken) || reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
       unless assign.kind.assign?
         reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
@@ -207,7 +231,7 @@ module AdamasV2
         reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
       end
 
-      value = parse_expression(context, allow_specialized_assignments)
+      value = parse_expression(context, allow_specialized_assignments, allow_call_block)
       @session.bind(target.value)
       target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
       value_span = @session.span_for(value)
@@ -215,11 +239,15 @@ module AdamasV2
       @session.append(SyntaxNodeKind::Assign, span, children: [target_ref, value])
     end
 
-    private def parse_expression(context : StatementContext, allow_specialized_assignments : Bool = true) : NodeRef
+    private def parse_expression(
+      context : StatementContext,
+      allow_specialized_assignments : Bool = true,
+      allow_call_block : Bool = true,
+    ) : NodeRef
       if context.method_body?
         return @control_flow.parse_expression(
           context,
-          method_statement_expression_continuation(allow_specialized_assignments),
+          method_statement_expression_continuation(allow_specialized_assignments, allow_call_block),
           expression_continuation
         )
       end
@@ -230,21 +258,43 @@ module AdamasV2
       ->(context : StatementContext) { @expressions.parse(context) }
     end
 
-    private def method_statement_expression_continuation(allow_specialized_assignments : Bool = true) : ExpressionContinuation
+    private def case_subject_continuation : CaseSubjectContinuation
+      ->(context : StatementContext) do
+        token = @session.current_token
+        if token && assignment_ahead?(token)
+          parse_assignment(token, context, false, false)
+        else
+          parse_expression(context, false, false)
+        end
+      end
+    end
+
+    private def case_condition_continuation : ExpressionContinuation
+      ->(context : StatementContext) { @expressions.parse(context) }
+    end
+
+    private def method_statement_expression_continuation(
+      allow_specialized_assignments : Bool = true,
+      allow_call_block : Bool = true,
+    ) : ExpressionContinuation
       statements = method_statement_continuation(allow_specialized_assignments)
-      ->(context : StatementContext) { @expressions.parse_statement(context, statements, allow_specialized_assignments) }
+      ->(context : StatementContext) { @expressions.parse_statement(context, statements, allow_specialized_assignments, allow_call_block) }
     end
 
     private def method_statement_continuation(allow_specialized_assignments : Bool) : StatementContinuation
-      ->(context : StatementContext) { parse_statement(context, allow_specialized_assignments) }
+      ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot, allow_specialized_assignments) }
     end
 
     private def statement_continuation : StatementContinuation
-      ->(context : StatementContext) { parse_statement(context) }
+      ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot) }
     end
 
     private def control_body_statement_continuation : StatementContinuation
-      ->(context : StatementContext) { parse_statement(context, false) }
+      ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot, false) }
+    end
+
+    private def case_body_statement_continuation : StatementContinuation
+      ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot, false) }
     end
 
     private def parse_equality(context : StatementContext) : NodeRef
@@ -912,7 +962,7 @@ module AdamasV2
           end
         end
 
-        statements << parse_statement(context)
+        statements << parse_statement(context, StatementSlot::ControlBody)
         skip_horizontal_and_comments
         case item = current_item
         when nil

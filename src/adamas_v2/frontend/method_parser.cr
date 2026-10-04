@@ -145,7 +145,8 @@ module AdamasV2
       consume_body_separator!(keyword)
 
       @session.with_bindings(names) do
-        body_statements = parse_method_body(statements)
+        statement_slot = receiver_ref ? StatementSlot::Disabled : StatementSlot::DirectMethodBody
+        body_statements = parse_method_body(statements, statement_slot)
         ending = consume_end!("method definition")
         body_ref = body_node(body_statements)
         body_span = body_ref ? @session.span_for(body_ref.not_nil!) : @session.source_span(ending.span.start_byte, ending.span.start_byte)
@@ -431,8 +432,8 @@ module AdamasV2
       @session.unsupported(keyword.span, "method header requires a statement separator") unless separated
     end
 
-    private def parse_method_body(statements : StatementContinuation) : Array(NodeRef)
-      StatementBodyParser.new(@session).parse_until_end(statements, "method")
+    private def parse_method_body(statements : StatementContinuation, slot : StatementSlot) : Array(NodeRef)
+      StatementBodyParser.new(@session).parse_until_end(statements, "method", slot)
     end
 
     private def consume_end!(construct : String) : ParseToken

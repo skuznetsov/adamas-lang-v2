@@ -307,6 +307,15 @@ class CanonicalClosureTests(unittest.TestCase):
             with GitMetadataPatch(), self.assertRaisesRegex(harness.ClosureError, "denominator"):
                 harness.enumerate_closure(root, enforce_inventory=False)
 
+        with tempfile.TemporaryDirectory(prefix="adamas-closure-legacy-52-members-") as temp:
+            root = Path(temp)
+            requires = "".join(f'require "./f{index}"\n' for index in range(51))
+            files = {"src/adamas_v2.cr": requires.encode()}
+            files.update({f"src/f{index}.cr": b"# leaf\n" for index in range(51)})
+            self.make_root(root, files)
+            with GitMetadataPatch(), self.assertRaisesRegex(harness.ClosureError, "50 member denominator"):
+                harness.enumerate_closure(root)
+
         with tempfile.TemporaryDirectory(prefix="adamas-closure-byte-cap-") as temp:
             root = Path(temp)
             requires = "".join(f'require "./f{index}"\n' for index in range(8))
@@ -316,12 +325,74 @@ class CanonicalClosureTests(unittest.TestCase):
             with GitMetadataPatch(), self.assertRaisesRegex(harness.ClosureError, "closure exceeds"):
                 harness.enumerate_closure(root, enforce_inventory=False)
 
-    def test_live_closure_matches_reviewed_denominator_and_edge_counts(self):
-        manifest = harness.enumerate_closure(ROOT)
-        harness.validate_manifest_document(manifest)
+    def test_legacy_profile_keeps_its_schema1_shape_and_caps(self):
+        with tempfile.TemporaryDirectory(prefix="adamas-closure-legacy-profile-") as temp:
+            root = Path(temp)
+            local = [f'require "./f{index}"\n' for index in range(49)]
+            local.extend(['require "./f0"\n'] * 5)
+            names = ["digest/sha256", "file_utils", "json", "set", "sync/mutex"]
+            external = [f'require "{name}"\n' for name in names]
+            external.extend([f'require "{names[0]}"\n', f'require "{names[1]}"\n'])
+            files = {"src/adamas_v2.cr": "".join(local + external).encode()}
+            files.update({f"src/f{index}.cr": b"# leaf\n" for index in range(49)})
+            self.make_root(root, files)
+            with GitMetadataPatch():
+                manifest = harness.enumerate_closure(root)
+            harness.validate_manifest_document(manifest)
+
         counts = manifest["closure"]["counts"]
-        self.assertEqual((counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]), (50, 54, 7, 5))
-        self.assertLessEqual(counts["source_bytes"], harness.MAX_CLOSURE_BYTES)
+        self.assertEqual(manifest["schema"], 1)
+        self.assertNotIn("profile", manifest)
+        self.assertEqual(
+            (counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]),
+            (50, 54, 7, 5),
+        )
+        self.assertEqual(manifest["limits"]["members"], 50)
+        self.assertEqual(manifest["limits"]["source_bytes_total"], 512 * 1024)
+
+    def test_case_profile_is_explicit_and_keeps_legacy_default_fail_closed(self):
+        profile = harness.CASE_WHEN_PROFILE
+        self.assertEqual(profile, "case-when-v1")
+        self.assertEqual(
+            harness.SOURCE_CLOSURE_PROFILES[profile],
+            {
+                "schema": 2,
+                "members": 52,
+                "local_edges": 56,
+                "external_edges": 7,
+                "external_names": 5,
+                "max_closure_bytes": 557_056,
+                "ready": True,
+            },
+        )
+        self.assertEqual(harness.DEFAULT_PROFILE, "source-closure-v1")
+        # The live 52-member tree may cross the unchanged schema-1 aggregate
+        # byte cap before traversal reaches its member-denominator guard.
+        with self.assertRaisesRegex(harness.ClosureError, "source closure exceeds"):
+            harness.enumerate_closure(ROOT)
+
+        manifest = harness.enumerate_closure(ROOT, profile=profile)
+        harness.validate_manifest_document(manifest, profile=profile)
+        counts = manifest["closure"]["counts"]
+        self.assertEqual(
+            (counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]),
+            (52, 56, 7, 5),
+        )
+        member_bytes = [member["bytes"] for member in manifest["closure"]["members"]]
+        self.assertEqual(counts["source_bytes"], sum(member_bytes))
+        self.assertTrue(all(0 <= size <= 65_536 for size in member_bytes))
+        self.assertLessEqual(counts["source_bytes"], 557_056)
+        self.assertEqual(manifest["schema"], 2)
+        self.assertEqual(manifest["profile"], profile)
+        self.assertEqual(manifest["limits"]["members"], 52)
+        self.assertEqual(manifest["limits"]["source_bytes_total"], 557_056)
+        with self.assertRaisesRegex(harness.ClosureError, "unsupported source-closure manifest schema"):
+            harness.validate_manifest_document(manifest)
+
+        wrong_profile = dict(manifest)
+        wrong_profile["profile"] = harness.DEFAULT_PROFILE
+        with self.assertRaisesRegex(harness.ClosureError, "profile does not match"):
+            harness.validate_manifest_document(wrong_profile, profile=profile)
 
     def test_git_metadata_preserves_first_unstaged_path_and_later_dirty_paths(self):
         status = " M src/adamas_v2.cr\n?? src/lex_scan_candidate.cr\n"

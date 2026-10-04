@@ -488,6 +488,29 @@ describe "SourceSpan lowering and native guard" do
     FileUtils.rm_rf(output) if output
   end
 
+  it "rejects a parsed Case root before scalar or native artifact publication" do
+    source = "class CaseNativeGuard\n  def choose(value : Int32) : Int32\n    case value\n    when 1\n      2\n    end\n  end\nend\n"
+    output = source_span_guard_output("case-native-guard")
+    FileUtils.rm_rf(output)
+    revision, tree = source_span_guard_parse(source, "case-native-guard")
+    case_node = tree.nodes.find(&.kind.case?).not_nil!
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [case_node.ref], case_node.span)
+    lowering.tree.should be_nil
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
   it "keeps a nominal And tree outside scalar lowering and native artifact publication" do
     source = "class AndNativeGuard\n  def truth : Bool\n    true && false\n  end\nend\n"
     revision, tree = source_span_guard_parse(source, "logical-and-native-guard")

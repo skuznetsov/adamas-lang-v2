@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "profile": "case-when-full-ast-v1",
+  "selectors": {
+    "case_schema": "case-when-full-ast-v1",
+    "def_field_schema": "call-block-full-ast-v1",
+    "ast_field_schema": "call-block-full-ast-v1"
+  },
+  "pin": {
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+    "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+    "ast_source_sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912",
+    "parse_mode": "Normal"
+  },
+  "capture": {
+    "record_path": ".cache/oracle/verification/case-when-design/preparation/runs/case-when-pin-full-ast-20261003-01/record.json",
+    "record_sha256": "7ffc2fb26b2ac58cdd63a3516a2fad8f59dd0205a3491b0f68b9ea7c67cb4d86",
+    "stdout_path": ".cache/oracle/verification/case-when-design/preparation/runs/case-when-pin-full-ast-20261003-01/stdout.log",
+    "stdout_sha256": "2b28a768c062df3c1b4c3d19736a77f6b5593ec979b44d2bf04a827cf38e6be6",
+    "source_roster_path": ".cache/oracle/verification/case-when-design/preparation/cases.json",
+    "source_roster_sha256": "e410d15e8da1629cc5f18161e37abed68abb70b6a0b4b91838a33c64f9c9bc65",
+    "capture_profile": "case-when-pin-full-ast-v1"
+  },
+  "fixture_count": 5,
+  "pin_node_count": 79,
+  "fixtures": [
+    {
+      "name": "ordinary_subject_multiple_when_else",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when/parser_source_span_case_when_ordinary_subject_multiple_when_else.json",
+      "fixture_sha256": "30543a0bc851317275081a9b1b02f652574cd24b3df854df54a0fc9eb6779ed6",
+      "source_sha256": "2e598bc0604516e6c04838da78d3e06208751e65cfb468d21d3f21ccd3f86791",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 16,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "ordinary_subject_without_else",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when/parser_source_span_case_when_ordinary_subject_without_else.json",
+      "fixture_sha256": "37eadde2dda02260984c64da9fc4e7cb4681191abfd7dce292798c68052a7c43",
+      "source_sha256": "951351cf3cb12177c438f4a203826b2c3775a4c379fbbdb809906b59aecefe17",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 11,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "assignment_subject_nil_trivia_token",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when/parser_source_span_case_when_assignment_subject_nil_trivia_token.json",
+      "fixture_sha256": "740e6f7f8cb39ae4d8e07c81ed36c7d591ef9e57fc5a1b45c5cfb1e11f03d0fc",
+      "source_sha256": "276e4b5363957ab7f4ef3bd18eb5a864d8654ec34a746796b7270b0034171a85",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 19,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "comma_newline_when_conditions",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when/parser_source_span_case_when_comma_newline_when_conditions.json",
+      "fixture_sha256": "b93480ff31b2216a8d799ae341deeeb0322a46d6d00c5bdf2df15e2a5bda3d15",
+      "source_sha256": "794008cee905b4fef1b1d9ab0df72dc000187f410be8d12298d14ecb005433a3",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 14,
+      "capture_status": "Accepted"
+    },
+    {
+      "name": "nested_case_then_following_statement",
+      "fixture_path": "spec/frontend/fixtures/parser_source_span_case_when/parser_source_span_case_when_nested_case_then_following_statement.json",
+      "fixture_sha256": "db8344212bdf7d5153e8e885ae447ac0a7ed205958cddc9cb1a0a52f590b72b4",
+      "source_sha256": "a974963e210f94c9405c06289b1a65e8532c1076ab461b294be8efdab8473a80",
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 19,
+      "capture_status": "Accepted"
+    }
+  ]
+}

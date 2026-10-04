@@ -151,7 +151,7 @@ module AdamasV2
           end
         end
 
-        result << statements.call(StatementContext::MethodBody)
+        result << statements.call(StatementContext::MethodBody, StatementSlot::ControlBody)
         @session.skip_horizontal_and_comments
         case item = @session.current_item
         when nil

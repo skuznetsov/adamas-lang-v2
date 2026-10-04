@@ -30,6 +30,7 @@ module AdamasV2
       context : StatementContext,
       statements : StatementContinuation,
       allow_specialized_assignments : Bool = true,
+      allow_call_block : Bool = true,
     ) : NodeRef
       if target = @session.current_token
         if allow_specialized_assignments && target.kind.class_variable? && (operator = class_variable_compound_assignment_ahead?)
@@ -45,6 +46,7 @@ module AdamasV2
       @session.skip_horizontal_and_comments
       opening = @session.current_token
       return expression unless opening && opening.kind.keyword? && opening.value == "do"
+      @session.unsupported(opening.span, "call blocks are outside this expression slot") unless allow_call_block
       unless @session.receiver_call?(expression)
         @session.unsupported(opening.span, "do block requires a receiver call expression")
       end
@@ -550,7 +552,7 @@ module AdamasV2
         body_parser = StatementBodyParser.new(@session)
         body_parser.consume_opening_separators
         body_refs = @session.with_call_block_binding_scope do
-          body_parser.parse_until_end(statements, "call block")
+          body_parser.parse_until_end(statements, "call block", StatementSlot::CallBlockBody)
         end
         ending = consume_call_block_end!
         block = @session.append(

@@ -1,0 +1,276 @@
+module AdamasV2
+  # Owns the bounded statement-form Case grammar. Statement dispatch supplies
+  # the existing expression/assignment routes and a Case-arm continuation.
+  private class CaseParser
+    @session : ParseSession
+
+    def initialize(@session : ParseSession)
+    end
+
+    def parse(
+      keyword : ParseToken,
+      context : StatementContext,
+      statements : StatementContinuation,
+      expressions : ExpressionContinuation,
+      subject_parser : CaseSubjectContinuation,
+    ) : NodeRef
+      @session.with_nesting(keyword.span, "case") do
+        @session.consume_item
+        @session.skip_horizontal_and_comments
+        reject_subjectless_case!
+        subject = subject_parser.call(context)
+        consume_required_line_breaks!("case subject requires a line break before its when arms")
+
+        arms = [] of NodeRef
+        else_arm : NodeRef? = nil
+        while token = @session.current_token
+          break unless token.kind.keyword? && token.value == "when"
+          arms << parse_when_arm(token, context, statements, expressions)
+        end
+
+        if token = @session.current_token
+          if token.kind.keyword? && token.value == "else"
+            else_arm = parse_else_arm(token, statements)
+          end
+        end
+
+        if arms.empty?
+          item = @session.current_item
+          @session.unsupported(item ? item.span : @session.eof_span, "ordinary case requires at least one when arm")
+        end
+
+        if token = @session.current_token
+          if token.kind.keyword? && token.value == "in"
+            @session.unsupported(token.span, "pattern-matching case is outside the ordinary case slice")
+          end
+        end
+
+        ending = consume_end!
+        children = [subject]
+        children.concat(arms)
+        children << else_arm.not_nil! if else_arm
+        @session.append(
+          SyntaxNodeKind::Case,
+          @session.source_span(keyword.span.start_byte, ending.span.end_byte),
+          children: children,
+          end_span: ending.span
+        )
+      end
+    end
+
+    private def reject_subjectless_case! : Nil
+      item = @session.current_item
+      if token = item.as?(ParseToken)
+        if token.kind.keyword? && token.value == "when"
+          @session.unsupported(token.span, "subjectless case is outside the ordinary case slice")
+        end
+      elsif item.is_a?(ParseTrivia) && item.kind.newline?
+        offset = 1
+        while following = @session.raw_item_at(offset)
+          case following
+          when ParseTrivia
+            offset += 1
+          when ParseToken
+            if following.kind.keyword? && following.value == "when"
+              @session.unsupported(following.span, "subjectless case is outside the ordinary case slice")
+            end
+            break
+          else
+            break
+          end
+        end
+      end
+    end
+
+    private def parse_when_arm(
+      keyword : ParseToken,
+      context : StatementContext,
+      statements : StatementContinuation,
+      expressions : ExpressionContinuation,
+    ) : NodeRef
+      @session.consume_item
+      @session.skip_horizontal_and_comments
+      conditions = parse_conditions(context, expressions)
+      header = @session.append(
+        SyntaxNodeKind::WhenHeader,
+        @session.source_span(keyword.span.start_byte, @session.span_for(conditions.last).end_byte),
+        children: conditions
+      )
+      consume_required_line_breaks!("when header requires a line break before its body")
+      body_statements = parse_arm_body(statements)
+      if body_statements.empty?
+        item = @session.current_item
+        @session.unsupported(item ? item.span : @session.eof_span, "empty when bodies are outside the case slice")
+      end
+      body = statement_body_node(SyntaxNodeKind::WhenBody, body_statements)
+      @session.append(
+        SyntaxNodeKind::WhenArm,
+        @session.source_span(keyword.span.start_byte, @session.span_for(body).end_byte),
+        children: [header, body]
+      )
+    end
+
+    private def parse_conditions(context : StatementContext, expressions : ExpressionContinuation) : Array(NodeRef)
+      conditions = [] of NodeRef
+      loop do
+        item = @session.current_item
+        if item.is_a?(ParseTrivia) && item.kind.newline?
+          @session.unsupported(item.span, "when requires a condition before its line break")
+        end
+        if token = item.as?(ParseToken)
+          if token.kind.keyword? && token.value.in?("then", "else", "end")
+            @session.unsupported(token.span, "when requires at least one condition")
+          end
+        end
+
+        conditions << expressions.call(context)
+        @session.skip_horizontal_and_comments
+        token = @session.current_token
+        break unless token && token.kind.comma?
+
+        @session.consume_item
+        @session.skip_horizontal_and_comments
+        consume_optional_line_breaks
+      end
+      conditions
+    end
+
+    private def parse_else_arm(
+      keyword : ParseToken,
+      statements : StatementContinuation,
+    ) : NodeRef
+      @session.consume_item
+      consume_required_line_breaks!("else requires a line break before its body")
+      body_statements = parse_else_body(statements)
+      if body_statements.empty?
+        item = @session.current_item
+        @session.unsupported(item ? item.span : @session.eof_span, "empty else bodies are outside the case slice")
+      end
+      body = body_statements
+      @session.append(
+        SyntaxNodeKind::ElseArm,
+        @session.source_span(keyword.span.start_byte, @session.span_for(body.last).end_byte),
+        children: body,
+        name_span: keyword.span
+      )
+    end
+
+    private def parse_arm_body(statements : StatementContinuation) : Array(NodeRef)
+      parse_body_until(statements, ["when", "else", "end"] of String, "when arm")
+    end
+
+    private def parse_else_body(statements : StatementContinuation) : Array(NodeRef)
+      parse_body_until(statements, ["end"] of String, "else arm")
+    end
+
+    private def parse_body_until(
+      statements : StatementContinuation,
+      stop_words : Array(String),
+      construct : String,
+    ) : Array(NodeRef)
+      result = [] of NodeRef
+      loop do
+        @session.skip_horizontal_and_comments
+        item = @session.current_item
+        break unless item
+        if token = item.as?(ParseToken)
+          break if token.kind.keyword? && stop_words.includes?(token.value)
+          if token.kind.keyword? && token.value.in?("then", "else", "elsif", "end", "when")
+            @session.unsupported(token.span, "unexpected keyword #{token.value} in #{construct}")
+          end
+        end
+
+        result << statements.call(StatementContext::MethodBody, StatementSlot::CaseArmBody)
+        consume_case_body_separators!(construct)
+      end
+      result
+    end
+
+    private def consume_case_body_separators!(construct : String) : Nil
+      @session.skip_horizontal_and_comments
+      separated = false
+      loop do
+        item = @session.current_item
+        case item
+        when ParseTrivia
+          if item.kind.newline?
+            @session.consume_item
+            separated = true
+            @session.skip_horizontal_and_comments
+          else
+            @session.unsupported(item.span, "unexpected trivia after #{construct} statement")
+          end
+        when ParseToken
+          if item.kind.semicolon?
+            @session.unsupported(item.span, "same-line #{construct} separators are outside the case slice")
+          end
+          break
+        else
+          break
+        end
+      end
+
+      unless separated
+        if item = @session.current_item
+          if token = item.as?(ParseToken)
+            if token.kind.keyword? && (construct == "when arm" ? token.value.in?("when", "else", "end") : token.value == "end")
+              @session.unsupported(token.span, "#{construct} statements require a line break")
+            end
+          end
+          @session.unsupported(item.span, "#{construct} statements require a line break")
+        end
+      end
+    end
+
+    private def statement_body_node(kind : SyntaxNodeKind, statements : Array(NodeRef)) : NodeRef
+      @session.append(
+        kind,
+        @session.source_span(@session.span_for(statements.first).start_byte, @session.span_for(statements.last).end_byte),
+        children: statements
+      )
+    end
+
+    private def consume_required_line_breaks!(message : String) : Nil
+      return if consume_optional_line_breaks
+
+      item = @session.current_item
+      @session.unsupported(item ? item.span : @session.eof_span, message)
+    end
+
+    private def consume_optional_line_breaks : Bool
+      separated = false
+      loop do
+        @session.skip_horizontal_and_comments
+        item = @session.current_item
+        case item
+        when ParseTrivia
+          if item.kind.newline?
+            @session.consume_item
+            separated = true
+          else
+            break
+          end
+        when ParseToken
+          if item.kind.semicolon?
+            @session.unsupported(item.span, "same-line case separators are outside the case slice")
+          end
+          break
+        else
+          break
+        end
+      end
+      separated
+    end
+
+    private def consume_end! : ParseToken
+      token = @session.current_token
+      if token && token.kind.keyword? && token.value == "end"
+        @session.consume_item.as(ParseToken)
+      elsif token
+        @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected 'end' to close case")
+      else
+        @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close case")
+      end
+    end
+  end
+end

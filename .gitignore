@@ -76,6 +76,8 @@ __pycache__/
 !/docs/MULTILINE_TYPED_PARAMETER_IMPLEMENTATION_PLAN.md
 !/docs/TRAILING_PARAMETER_COMMA_SDD.md
 !/docs/TRAILING_PARAMETER_COMMA_IMPLEMENTATION_PLAN.md
+!/docs/CASE_WHEN_SDD.md
+!/docs/CASE_WHEN_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/nil-predicate-syntax.json
 !/.landmark/evidence/nilable-cast-syntax.json
 !/.landmark/evidence/generic-type-syntax.json

@@ -11,7 +11,7 @@ module AdamasV2
       consume_separators
     end
 
-    def parse_until_end(statements : StatementContinuation, construct : String) : Array(NodeRef)
+    def parse_until_end(statements : StatementContinuation, construct : String, slot : StatementSlot) : Array(NodeRef)
       result = [] of NodeRef
       loop do
         @session.skip_horizontal_and_comments
@@ -24,7 +24,7 @@ module AdamasV2
           end
         end
 
-        result << statements.call(StatementContext::MethodBody)
+        result << statements.call(StatementContext::MethodBody, slot)
         @session.skip_horizontal_and_comments
         case item = @session.current_item
         when nil

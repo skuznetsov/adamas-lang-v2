@@ -77,6 +77,7 @@ module AdamasV2
       validate_receiver_method_ownership!(parent_index)
       validate_generic_type_ownership!(parent_index)
       validate_call_block_ownership!(parent_index)
+      CaseWhenOwnershipValidator.new(@revision).validate_ownership!(@nodes, parent_index)
       validate_class_variable_assignment_ownership!(parent_index)
     end
 

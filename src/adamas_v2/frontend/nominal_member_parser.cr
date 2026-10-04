@@ -50,13 +50,17 @@ module AdamasV2
       unless declaration && declaration.kind.keyword? && declaration.value == "def"
         @session.unsupported(keyword.span, "member visibility wrapper requires a method definition")
       end
-      method = @methods.parse_definition(declaration, statements)
+      method = @methods.parse_definition(declaration, case_disabled_statements(statements))
       @session.append(
         SyntaxNodeKind::VisibilityModifier,
         @session.source_span(keyword.span.start_byte, @session.span_for(method).end_byte),
         children: [method],
         visibility: visibility
       )
+    end
+
+    private def case_disabled_statements(statements : StatementContinuation) : StatementContinuation
+      ->(context : StatementContext, _slot : StatementSlot) { statements.call(context, StatementSlot::Disabled) }
     end
 
     private def parse_instance_variable_declaration(variable : ParseToken) : NodeRef

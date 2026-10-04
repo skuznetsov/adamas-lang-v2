@@ -52,6 +52,11 @@ module AdamasV2
     NilPredicate
     NilableCast
     GenericType
+    Case
+    WhenArm
+    WhenHeader
+    WhenBody
+    ElseArm
   end
 
   enum CallForm

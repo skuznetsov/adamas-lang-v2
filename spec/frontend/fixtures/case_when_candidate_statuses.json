@@ -1,0 +1,169 @@
+{
+  "schema": "adamas-v2.case-when-candidate-status.v1",
+  "derived_from_cases_sha256": "e410d15e8da1629cc5f18161e37abed68abb70b6a0b4b91838a33c64f9c9bc65",
+  "case_count": 14,
+  "expected_candidate_partition": {
+    "Complete": 5,
+    "Unsupported": 8,
+    "Rejected": 1
+  },
+  "pin_observation_partition": {
+    "Accepted": 11,
+    "Rejected": 3
+  },
+  "cases": [
+    {
+      "name": "ordinary_subject_multiple_when_else",
+      "pin_status": "Accepted",
+      "candidate_status": "Complete",
+      "source_sha256": "2e598bc0604516e6c04838da78d3e06208751e65cfb468d21d3f21ccd3f86791",
+      "source": "class Box\n  def f(value : Int32) : Int32\n    case value\n    when 0, 1\n      2\n    when 3\n      4\n    else\n      5\n    end\n  end\nend\n"
+    },
+    {
+      "name": "ordinary_subject_without_else",
+      "pin_status": "Accepted",
+      "candidate_status": "Complete",
+      "source_sha256": "951351cf3cb12177c438f4a203826b2c3775a4c379fbbdb809906b59aecefe17",
+      "source": "class Box\n  def f(value : Int32) : Int32\n    case value\n    when 0\n      1\n    end\n  end\nend\n"
+    },
+    {
+      "name": "assignment_subject_nil_trivia_token",
+      "pin_status": "Accepted",
+      "candidate_status": "Complete",
+      "source_sha256": "276e4b5363957ab7f4ef3bd18eb5a864d8654ec34a746796b7270b0034171a85",
+      "source": "class Box\n  def f\n    case item = @session.current_item\n    when nil\n      0\n    when ParseTrivia\n      1\n    when ParseToken\n      2\n    end\n    item\n  end\nend\n"
+    },
+    {
+      "name": "comma_newline_when_conditions",
+      "pin_status": "Accepted",
+      "candidate_status": "Complete",
+      "source_sha256": "794008cee905b4fef1b1d9ab0df72dc000187f410be8d12298d14ecb005433a3",
+      "source": "class Box\n  def f(value : Int32) : Int32\n    case value\n    when 0,\n         1,\n         2\n      3\n    else\n      4\n    end\n  end\nend\n"
+    },
+    {
+      "name": "nested_case_then_following_statement",
+      "pin_status": "Accepted",
+      "candidate_status": "Complete",
+      "source_sha256": "a974963e210f94c9405c06289b1a65e8532c1076ab461b294be8efdab8473a80",
+      "source": "class Box\n  def f(value : Int32) : Int32\n    case value\n    when 0\n      case value\n      when 0\n        1\n      else\n        2\n      end\n    else\n      3\n    end\n    4\n  end\nend\n"
+    },
+    {
+      "name": "subjectless_ordinary_case_boundary",
+      "pin_status": "Accepted",
+      "candidate_status": "Unsupported",
+      "source_sha256": "f868525884bae0be3f3ba7409f3cdd06ae3932c5615b18ab9930ab6e8b43e8f4",
+      "source": "class Box\n  def f : Int32\n    case\n    when 0\n      1\n    else\n      2\n    end\n  end\nend\n",
+      "diagnostic": {
+        "code": "UnsupportedSyntax",
+        "anchor": "when",
+        "occurrence": 0,
+        "message": "subjectless case is outside the ordinary case slice"
+      }
+    },
+    {
+      "name": "case_in_pattern_mode_boundary",
+      "pin_status": "Rejected",
+      "candidate_status": "Unsupported",
+      "source_sha256": "2a157b2b15ac7d67fd168b5d77b742f0673c0e21fdceb9300ca057d453ba9c8f",
+      "source": "class Box\n  def f(value : Int32) : Int32\n    case value\n    in 0\n      1\n    end\n  end\nend\n",
+      "diagnostic": {
+        "code": "UnsupportedSyntax",
+        "anchor": "in",
+        "occurrence": 0,
+        "message": "ordinary case requires at least one when arm",
+        "scope_note": "candidate Unsupported applies to this exact pin-rejected pattern source; no general case/in rejection claim"
+      }
+    },
+    {
+      "name": "mixed_when_and_in_boundary",
+      "pin_status": "Rejected",
+      "candidate_status": "Unsupported",
+      "source_sha256": "c953a0fc8c2f43324599b8b8c7756d77ce220b8a1d28deea1d2470678512a23d",
+      "source": "class Box\n  def f(value : Int32) : Int32\n    case value\n    when 0\n      1\n    in 1\n      2\n    end\n  end\nend\n",
+      "diagnostic": {
+        "code": "UnsupportedSyntax",
+        "anchor": "in",
+        "occurrence": 0,
+        "message": "keyword expression is outside the method expression slice",
+        "scope_note": "candidate Unsupported applies to this exact pin-rejected mixed source; no general case/in rejection claim"
+      }
+    },
+    {
+      "name": "case_in_assignment_value_boundary",
+      "pin_status": "Accepted",
+      "candidate_status": "Unsupported",
+      "source_sha256": "4c0cdece05ca508daa22293b8122e78a2200b03194594c1a4ccc81eede25112f",
+      "source": "class Box\n  def f(value : Int32) : Int32\n    result = case value\n             when 0\n               1\n             else\n               2\n             end\n    result\n  end\nend\n",
+      "diagnostic": {
+        "code": "UnsupportedSyntax",
+        "anchor": "case",
+        "occurrence": 0,
+        "message": "keyword expression is outside the method expression slice"
+      }
+    },
+    {
+      "name": "unterminated_nested_case_control",
+      "pin_status": "Rejected",
+      "candidate_status": "Rejected",
+      "source_sha256": "c7c5c112a9c6df749089adc69e3918b4890b8a2b356bae421562cd096828d7d2",
+      "source": "class Box\n  def f(value : Int32) : Int32\n    case value\n    when 0\n      1\n",
+      "diagnostic": {
+        "code": "UnexpectedToken",
+        "anchor": "<eof>",
+        "message": "expected 'end' to close case"
+      }
+    },
+    {
+      "name": "if_unless_return_preservation",
+      "pin_status": "Accepted",
+      "candidate_status": "Unsupported",
+      "source_sha256": "d36780dfd8f63cb271dfa613a596f1fc74adce60a187fd61edb75463d4415d5e",
+      "source": "class Box\n  def f(value : Int32) : Int32\n    if value == 0\n      return 1\n    else\n      unless value == 2\n        return 2\n      end\n    end\n    3\n  end\nend\n",
+      "diagnostic": {
+        "code": "UnsupportedSyntax",
+        "anchor": "else",
+        "occurrence": 0,
+        "message": "explicit else branches are outside the SourceSpan slice"
+      }
+    },
+    {
+      "name": "empty_when_body_before_next_arm",
+      "pin_status": "Accepted",
+      "candidate_status": "Unsupported",
+      "source_sha256": "48dda86a436125455e65442cb8ade70640de5325c2878c9d0c3dc13e0304b784",
+      "source": "class Box\n  def f(value : Int32) : Int32\n    case value\n    when 0\n    when 1\n      2\n    else\n      3\n    end\n  end\nend\n",
+      "diagnostic": {
+        "code": "UnsupportedSyntax",
+        "anchor": "when",
+        "occurrence": 1,
+        "message": "empty when bodies are outside the case slice"
+      }
+    },
+    {
+      "name": "explicit_empty_else_body",
+      "pin_status": "Accepted",
+      "candidate_status": "Unsupported",
+      "source_sha256": "dae141a57705a3dd3ca7a3668d009b662567ac0c17340296442f3b0eadfa9032",
+      "source": "class Box\n  def f(value : Int32) : Int32\n    case value\n    when 0\n      1\n    else\n    end\n  end\nend\n",
+      "diagnostic": {
+        "code": "UnsupportedSyntax",
+        "anchor": "end",
+        "occurrence": 0,
+        "message": "empty else bodies are outside the case slice"
+      }
+    },
+    {
+      "name": "then_semicolon_arm_control",
+      "pin_status": "Accepted",
+      "candidate_status": "Unsupported",
+      "source_sha256": "5874d274352efcfead5ca745f51fd18d61ffc5457a2b8940fb7f4cf3288e3ec4",
+      "source": "class Box\n  def f(value : Int32) : Int32\n    case value; when 0 then 1; when 1 then 2; else 3; end\n  end\nend\n",
+      "diagnostic": {
+        "code": "UnsupportedSyntax",
+        "anchor": ";",
+        "occurrence": 0,
+        "message": "same-line case separators are outside the case slice"
+      }
+    }
+  ]
+}

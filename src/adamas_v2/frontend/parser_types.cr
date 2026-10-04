@@ -7,8 +7,20 @@ module AdamasV2
     MethodBody
   end
 
-  private alias StatementContinuation = Proc(StatementContext, NodeRef)
+  # StatementContext controls existing method/function behavior. StatementSlot
+  # separately records the structural statement position for Case admission.
+  private enum StatementSlot
+    Disabled
+    TopLevel
+    DirectMethodBody
+    ControlBody
+    CallBlockBody
+    CaseArmBody
+  end
+
+  private alias StatementContinuation = Proc(StatementContext, StatementSlot, NodeRef)
   private alias ExpressionContinuation = Proc(StatementContext, NodeRef)
+  private alias CaseSubjectContinuation = Proc(StatementContext, NodeRef)
 
   enum ParseStatus
     Complete

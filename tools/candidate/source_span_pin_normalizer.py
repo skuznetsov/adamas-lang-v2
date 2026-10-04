@@ -44,6 +44,28 @@ def _project_call_with_block(projector: Any, raw: dict[str, Any], context: str) 
         raise ProjectionError(str(error)) from error
 
 
+def _project_case(projector: Any, raw: dict[str, Any], context: str) -> Projected:
+    """Load the Case projector only when its explicit schema is selected."""
+    module_name = "_adamas_source_span_case_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("source_span_case_projection.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the Case source-span projector")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+    try:
+        return module.project_case(projector, raw, context)
+    except module.ProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
 @dataclass(frozen=True)
 class SourcePosition:
     line: int
@@ -143,6 +165,7 @@ class SourceSpanProjector:
         *,
         def_field_schema: str = "legacy-v1",
         ast_field_schema: str = "legacy-v1",
+        case_schema: str | None = None,
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
@@ -152,9 +175,16 @@ class SourceSpanProjector:
             raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
         if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1":
             raise ProjectionError("generic-types-v2 requires the call-block-full-ast-v1 Def field schema")
+        if case_schema not in {None, "case-when-full-ast-v1"}:
+            raise ProjectionError(f"unknown Case projection schema: {case_schema}")
+        if case_schema is not None and (
+            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "call-block-full-ast-v1"
+        ):
+            raise ProjectionError("case-when-full-ast-v1 requires call-block-full-ast-v1 Def and AST schemas")
         self.source = source
         self.def_field_schema = def_field_schema
         self.ast_field_schema = ast_field_schema
+        self.case_schema = case_schema
         self.positions = PositionMap(source)
         self.next_id = 0
         self.derived: list[dict[str, Any]] = []
@@ -1470,6 +1500,10 @@ class SourceSpanProjector:
             return self._expressions([lambda child=child: self.emit(child, context="expression") for child in children])
         if kind == "ExpressionsParen":
             return self._expressions_paren(raw)
+        if kind == "Case":
+            if self.case_schema != "case-when-full-ast-v1":
+                raise ProjectionError("candidate syntax kind Case is outside SourceSpan projection")
+            return _project_case(self, raw, context)
         if kind == "ModuleDef":
             if context != "nominal" or len(children) != 2 or [self._child_kind(c) for c in children] != ["Path", "NominalBody"]:
                 raise ProjectionError("ModuleDef outside supported nominal slot or with unsupported layout")
@@ -2151,6 +2185,7 @@ def compare_files(
     *,
     def_field_schema: str = "legacy-v1",
     ast_field_schema: str = "legacy-v1",
+    case_schema: str | None = None,
 ) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
@@ -2160,6 +2195,12 @@ def compare_files(
         raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
     if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1":
         raise ProjectionError("generic-types-v2 requires the call-block-full-ast-v1 Def field schema")
+    if case_schema not in {None, "case-when-full-ast-v1"}:
+        raise ProjectionError(f"unknown Case projection schema: {case_schema}")
+    if case_schema is not None and (
+        def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "call-block-full-ast-v1"
+    ):
+        raise ProjectionError("case-when-full-ast-v1 requires call-block-full-ast-v1 Def and AST schemas")
     source = fixture["source"].encode("utf-8")
     if hashlib.sha256(source).hexdigest() != fixture["source_sha256"]:
         raise ProjectionError("fixture source SHA does not match its declared digest")
@@ -2181,6 +2222,7 @@ def compare_files(
         source,
         def_field_schema=def_field_schema,
         ast_field_schema=ast_field_schema,
+        case_schema=case_schema,
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
@@ -2220,6 +2262,7 @@ def main() -> int:
         choices=tuple(SourceSpanProjector._AST_FIELD_SCHEMAS),
         default="legacy-v1",
     )
+    parser.add_argument("--case-schema", choices=("case-when-full-ast-v1",))
     args = parser.parse_args()
     try:
         result = compare_files(
@@ -2227,6 +2270,7 @@ def main() -> int:
             args.fixture,
             def_field_schema=args.def_field_schema,
             ast_field_schema=args.ast_field_schema,
+            case_schema=args.case_schema,
         )
     except (ProjectionError, KeyError, TypeError) as error:
         print(f"source-span projection failed: {error}")
