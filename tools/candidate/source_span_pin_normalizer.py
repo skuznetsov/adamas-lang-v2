@@ -28,12 +28,31 @@ def validate_fixture_profile(
     def_field_schema: str,
     ast_field_schema: str,
     property_schema: str | None,
+    nominal_constant_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
+    if nominal_constant_schema not in {None, "nominal-constant-v1"}:
+        raise ProjectionError(f"unknown nominal constant projection schema: {nominal_constant_schema}")
     if profile == "source-span":
+        if nominal_constant_schema is not None:
+            raise ProjectionError("nominal-constant-v1 requires nominal-constant-full-ast-v1 fixture profile")
+        return
+    if profile == "nominal-constant-full-ast-v1":
+        if nominal_constant_schema != "nominal-constant-v1":
+            raise ProjectionError(
+                "nominal-constant-full-ast-v1 fixture requires explicit nominal-constant-v1 selector"
+            )
+        if (property_schema != "property-nominal-v1" or
+                def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"):
+            raise ProjectionError(
+                "nominal-constant-full-ast-v1 fixture requires nominal-constant-v1 with "
+                "property-nominal-v1, call-block-full-ast-v1 Def, and generic-types-v2 AST selectors"
+            )
         return
     if profile != "property-nominal-full-ast-v1":
         raise ProjectionError(f"unsupported SourceSpan pin fixture profile: {profile!r}")
+    if nominal_constant_schema is not None:
+        raise ProjectionError("Property fixture profile does not admit the nominal constant selector")
     if property_schema not in {None, "property-nominal-v1"}:
         raise ProjectionError(f"unknown Property projection schema: {property_schema}")
     if property_schema is None:
@@ -131,6 +150,41 @@ def _project_visible_property(projector: Any, raw: dict[str, Any], context: str)
             raise
     try:
         return module.project_visible_property(projector, raw, context)
+    except module.ProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _constant_projection_module() -> Any:
+    """Load the narrow nominal constant source-span projector on demand."""
+    module_name = "_adamas_source_span_constant_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("source_span_constant_projection.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the nominal constant source-span projector")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+    return module
+
+
+def _project_constant_assignment(projector: Any, raw: dict[str, Any], context: str) -> Projected:
+    module = _constant_projection_module()
+    try:
+        return module.project_constant_assignment(projector, raw, context)
+    except module.ProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _project_visible_constant_assignment(projector: Any, raw: dict[str, Any], context: str) -> Projected:
+    module = _constant_projection_module()
+    try:
+        return module.project_visible_constant_assignment(projector, raw, context)
     except module.ProjectionError as error:
         raise ProjectionError(str(error)) from error
 
@@ -291,6 +345,7 @@ class SourceSpanProjector:
         case_schema: str | None = None,
         case_control_schema: str | None = None,
         property_schema: str | None = None,
+        nominal_constant_schema: str | None = None,
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
@@ -324,12 +379,23 @@ class SourceSpanProjector:
             raise ProjectionError(
                 "property-nominal-v1 requires generic-types-v2 AST and call-block-full-ast-v1 Def schemas"
             )
+        if nominal_constant_schema not in {None, "nominal-constant-v1"}:
+            raise ProjectionError(f"unknown nominal constant projection schema: {nominal_constant_schema}")
+        if nominal_constant_schema is not None and (
+            property_schema != "property-nominal-v1" or
+            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "nominal-constant-v1 requires property-nominal-v1 with generic-types-v2 AST "
+                "and call-block-full-ast-v1 Def schemas"
+            )
         self.source = source
         self.def_field_schema = def_field_schema
         self.ast_field_schema = ast_field_schema
         self.case_schema = case_schema
         self.case_control_schema = case_control_schema
         self.property_schema = property_schema
+        self.nominal_constant_schema = nominal_constant_schema
         self._case_control_body_refs: set[int] = set()
         self.positions = PositionMap(source)
         self.next_id = 0
@@ -1906,13 +1972,19 @@ class SourceSpanProjector:
                 ],
             )
         if kind == "VisibilityModifier":
-            if context != "nominal" or len(children) != 1:
+            if context not in {"nominal", "nominal-root"} or len(children) != 1:
                 raise ProjectionError("visibility wrapper outside supported nominal declaration")
             if (self.uses_full_ast_fields and
                     (set(raw) != {"ref", "kind", "span", "visibility", "path_is_absolute", "is_struct", "is_abstract", "children"} or
                      not all(raw.get(flag) is False for flag in ("path_is_absolute", "is_struct", "is_abstract")))):
                 raise ProjectionError("VisibilityModifier carries unrelated metadata in the call-block full-AST schema")
             wrapped_kind = self._child_kind(children[0])
+            if wrapped_kind == "Assign":
+                if context != "nominal" or self.nominal_constant_schema != "nominal-constant-v1":
+                    raise ProjectionError(
+                        "visibility-wrapped Assign requires the explicit direct nominal constant owner schema"
+                    )
+                return _project_visible_constant_assignment(self, raw, context)
             if (
                 self.property_schema == "property-nominal-v1"
                 and wrapped_kind == "Call"
@@ -2115,6 +2187,18 @@ class SourceSpanProjector:
         if kind == "Assign":
             if len(children) != 2:
                 raise ProjectionError("Assign requires target and value")
+            if self._child_kind(children[0]) == "Path":
+                if (
+                    self.nominal_constant_schema == "nominal-constant-v1"
+                    and context in {
+                        "nominal-owner-constant",
+                        "nominal-owner-constant-visibility",
+                    }
+                ):
+                    return _project_constant_assignment(self, raw, context)
+                raise ProjectionError(
+                    "Path-target Assign requires the explicit direct nominal constant owner schema"
+                )
             if self._child_kind(children[0]) == "ClassVariable" and context != "nominal":
                 raise ProjectionError("ClassVariable Assign is only admitted as a direct nominal-body member")
             statement_context = context in {"method-statement", "method-block-statement"}
@@ -2318,6 +2402,10 @@ class SourceSpanProjector:
                 kind = self._child_kind(child)
                 if kind == "Call" and (child.get("name") == "property" or child.get("call_form") == "NominalProperty"):
                     return "nominal-owner-property"
+            if self.nominal_constant_schema == "nominal-constant-v1" and self._child_kind(child) == "Assign":
+                assignment_children = self._children(child)
+                if len(assignment_children) == 2 and self._child_kind(assignment_children[0]) == "Path":
+                    return "nominal-owner-constant"
             if self.ast_field_schema != "generic-types-v2":
                 return "nominal"
             kind = self._child_kind(child)
@@ -2411,7 +2499,10 @@ class SourceSpanProjector:
         elif root_kind == "Expressions":
             result = self._source_root_expressions(root)
         elif root_kind == "VisibilityModifier" and self.uses_full_ast_fields:
-            result = self.emit(root, context="nominal")
+            result = self.emit(
+                root,
+                context="nominal-root" if self.nominal_constant_schema == "nominal-constant-v1" else "nominal",
+            )
         else:
             raise ProjectionError("SourceSpan root must be a FunctionDef, ModuleDef, or ClassDef")
         return {
@@ -2461,6 +2552,7 @@ def compare_files(
     case_schema: str | None = None,
     case_control_schema: str | None = None,
     property_schema: str | None = None,
+    nominal_constant_schema: str | None = None,
 ) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
@@ -2469,12 +2561,13 @@ def compare_files(
         def_field_schema=def_field_schema,
         ast_field_schema=ast_field_schema,
         property_schema=property_schema,
+        nominal_constant_schema=nominal_constant_schema,
     )
     if (
-        fixture.get("profile") == "property-nominal-full-ast-v1"
+        fixture.get("profile") in {"property-nominal-full-ast-v1", "nominal-constant-full-ast-v1"}
         and (type(fixture.get("schema")) is not int or fixture.get("schema") != 1)
     ):
-        raise ProjectionError("property-nominal-full-ast-v1 fixture requires schema 1")
+        raise ProjectionError(f"{fixture.get('profile')} fixture requires schema 1")
     if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
         raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
     if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1":
@@ -2502,6 +2595,16 @@ def compare_files(
     ):
         raise ProjectionError(
             "property-nominal-v1 requires generic-types-v2 AST and call-block-full-ast-v1 Def schemas"
+        )
+    if nominal_constant_schema not in {None, "nominal-constant-v1"}:
+        raise ProjectionError(f"unknown nominal constant projection schema: {nominal_constant_schema}")
+    if nominal_constant_schema is not None and (
+        property_schema != "property-nominal-v1" or
+        def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+    ):
+        raise ProjectionError(
+            "nominal-constant-v1 requires property-nominal-v1 with generic-types-v2 AST "
+            "and call-block-full-ast-v1 Def schemas"
         )
     source = fixture["source"].encode("utf-8")
     if hashlib.sha256(source).hexdigest() != fixture["source_sha256"]:
@@ -2531,6 +2634,7 @@ def compare_files(
         case_schema=case_schema,
         case_control_schema=case_control_schema,
         property_schema=property_schema,
+        nominal_constant_schema=nominal_constant_schema,
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
@@ -2573,6 +2677,7 @@ def main() -> int:
     parser.add_argument("--case-schema", choices=("case-when-full-ast-v1",))
     parser.add_argument("--case-control-schema", choices=("case-when-control-full-ast-v1",))
     parser.add_argument("--property-schema", choices=("property-nominal-v1",))
+    parser.add_argument("--nominal-constant-schema", choices=("nominal-constant-v1",))
     args = parser.parse_args()
     try:
         result = compare_files(
@@ -2583,6 +2688,7 @@ def main() -> int:
             case_schema=args.case_schema,
             case_control_schema=args.case_control_schema,
             property_schema=args.property_schema,
+            nominal_constant_schema=args.nominal_constant_schema,
         )
     except (ProjectionError, KeyError, TypeError) as error:
         print(f"source-span projection failed: {error}")

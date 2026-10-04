@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "profile": "nominal-constant-full-ast-v1",
+  "source_sha256": "94eda6a4495dc34df8babb83f48e2e79afef03d856f26aa95f581483e990aa6a",
+  "source": "module M\n  ::Other::VALUE = 1\nend\n",
+  "pin": {
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "parse_mode": "Normal",
+    "compiler_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+    "parse_status": "accepted",
+    "root_kind": "Crystal::ModuleDef",
+    "node_count": 5,
+    "ast": {
+      "id": 0,
+      "kind": "Crystal::ModuleDef",
+      "location": {
+        "filename": "<source>",
+        "line": 1,
+        "column": 1,
+        "byte_offset": 0
+      },
+      "end_location": {
+        "filename": "<source>",
+        "line": 3,
+        "column": 3,
+        "byte_offset": 32
+      },
+      "name_location": {
+        "filename": "<source>",
+        "line": 1,
+        "column": 8,
+        "byte_offset": 7
+      },
+      "fields": {
+        "type_vars": null,
+        "splat_index": null,
+        "visibility": "Public",
+        "has_doc": false
+      },
+      "children": [
+        {
+          "edge": "name",
+          "node": {
+            "id": 1,
+            "kind": "Crystal::Path",
+            "location": {
+              "filename": "<source>",
+              "line": 1,
+              "column": 8,
+              "byte_offset": 7
+            },
+            "end_location": {
+              "filename": "<source>",
+              "line": 1,
+              "column": 8,
+              "byte_offset": 7
+            },
+            "name_location": null,
+            "fields": {
+              "names": [
+                "M"
+              ],
+              "global": false,
+              "visibility": "Public"
+            },
+            "children": []
+          }
+        },
+        {
+          "edge": "body",
+          "node": {
+            "id": 2,
+            "kind": "Crystal::Assign",
+            "location": {
+              "filename": "<source>",
+              "line": 2,
+              "column": 3,
+              "byte_offset": 11
+            },
+            "end_location": {
+              "filename": "<source>",
+              "line": 2,
+              "column": 20,
+              "byte_offset": 28
+            },
+            "name_location": null,
+            "fields": {
+              "has_doc": false
+            },
+            "children": [
+              {
+                "edge": "target",
+                "node": {
+                  "id": 3,
+                  "kind": "Crystal::Path",
+                  "location": {
+                    "filename": "<source>",
+                    "line": 2,
+                    "column": 3,
+                    "byte_offset": 11
+                  },
+                  "end_location": {
+                    "filename": "<source>",
+                    "line": 2,
+                    "column": 16,
+                    "byte_offset": 24
+                  },
+                  "name_location": null,
+                  "fields": {
+                    "names": [
+                      "Other",
+                      "VALUE"
+                    ],
+                    "global": true,
+                    "visibility": "Public"
+                  },
+                  "children": []
+                }
+              },
+              {
+                "edge": "value",
+                "node": {
+                  "id": 4,
+                  "kind": "Crystal::NumberLiteral",
+                  "location": {
+                    "filename": "<source>",
+                    "line": 2,
+                    "column": 20,
+                    "byte_offset": 28
+                  },
+                  "end_location": {
+                    "filename": "<source>",
+                    "line": 2,
+                    "column": 20,
+                    "byte_offset": 28
+                  },
+                  "name_location": null,
+                  "fields": {
+                    "value": "1",
+                    "number_kind": "i32"
+                  },
+                  "children": []
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

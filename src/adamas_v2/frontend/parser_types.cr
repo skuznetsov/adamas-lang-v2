@@ -165,6 +165,29 @@ module AdamasV2
       node.kind.call? && node.children.empty?
     end
 
+    def nominal_constant_rhs?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      node = @nodes[ref.index.to_i32]
+      return true if node.kind.in?(SyntaxNodeKind::StringLiteral, SyntaxNodeKind::NumberLiteral,
+                       SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::Path)
+
+      node.kind.call? && node.call_form == CallForm::Implicit && node.children.empty?
+    end
+
+    def valid_nominal_constant_path?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      node = @nodes[ref.index.to_i32]
+      return false unless node.kind.path?
+
+      children = node.children.map { |child| @nodes[child.index.to_i32] }
+      SyntaxSourceLayout.new(@revision).valid_constant_path_layout?(node, children)
+    end
+
+    def path_node?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @nodes[ref.index.to_i32].kind.path?
+    end
+
     def local_variable?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       @nodes[ref.index.to_i32].kind.var?

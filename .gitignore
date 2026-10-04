@@ -90,3 +90,6 @@ __pycache__/
 !/.landmark/evidence/property-nominal-member-syntax.json
 !/docs/PROPERTY_NOMINAL_MEMBER_SDD.md
 !/docs/PROPERTY_NOMINAL_MEMBER_IMPLEMENTATION_PLAN.md
+!/docs/NOMINAL_CONSTANT_SDD.md
+!/docs/NOMINAL_CONSTANT_IMPLEMENTATION_PLAN.md
+!/.landmark/evidence/nominal-constant-member-syntax.json

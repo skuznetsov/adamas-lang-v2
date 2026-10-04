@@ -6,7 +6,7 @@ module AdamasV2
     def initialize(@session : ParseSession)
     end
 
-    def parse(description : String) : NodeRef
+    def parse(description : String, stop_at_nominal_compound_assignment : Bool = false) : NodeRef
       @session.skip_horizontal_and_comments
       first = @session.current_item
       unless first
@@ -36,6 +36,11 @@ module AdamasV2
         end
         @session.consume_item
         segments << @session.append(SyntaxNodeKind::PathSegment, token.span, name: token.value)
+
+        if stop_at_nominal_compound_assignment &&
+           @session.nominal_constant_compound_assignment_ahead?(@session.span_for(segments.last).end_byte)
+          break
+        end
 
         separator = @session.current_token
         break unless separator && separator.kind.double_colon?

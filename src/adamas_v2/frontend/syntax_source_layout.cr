@@ -45,6 +45,55 @@ module AdamasV2
       cursor
     end
 
+    # Shared source geometry for Path nodes. The parser can use this before it
+    # publishes a Path into a larger construct, while tree validation uses the
+    # same rule for every completed Path.
+    def valid_constant_path_layout?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      return false if children.empty?
+
+      cursor = node.span.start_byte
+      if node.path_is_absolute
+        return false unless span_matches_at?(cursor, "::")
+        cursor += 2
+        first_start = skip_horizontal_only(cursor, children.first.span.start_byte)
+        return false unless first_start == children.first.span.start_byte
+        cursor = first_start
+      else
+        return false unless cursor == children.first.span.start_byte
+      end
+
+      children.each_with_index do |segment, index|
+        name = segment.name
+        return false unless name && valid_constant_segment_spelling?(name) && segment.span.start_byte == cursor
+        cursor = segment.span.end_byte
+        if index < children.size - 1
+          return false unless span_matches_at?(cursor, "::")
+          cursor += 2
+          next_start = skip_horizontal_only(cursor, children[index + 1].span.start_byte)
+          return false unless next_start == children[index + 1].span.start_byte
+          cursor = next_start
+        end
+      end
+      cursor == node.span.end_byte
+    end
+
+    def valid_horizontal_assignment_layout?(span : SourceSpan, target : SourceSpan, value : SourceSpan) : Bool
+      return false unless span.start_byte == target.start_byte && span.end_byte == value.end_byte
+
+      equals = skip_horizontal_only(target.end_byte, value.start_byte)
+      return false unless equals && equals < value.start_byte && @revision.byte_at(equals) == '='.ord.to_u8
+
+      skip_horizontal_only(equals + 1, value.start_byte) == value.start_byte
+    end
+
+    private def valid_constant_segment_spelling?(spelling : String) : Bool
+      chars = spelling.chars
+      return false if chars.empty?
+      first = chars.first
+      return false unless first.uppercase? || first.titlecase?
+      chars[1..].all? { |char| valid_identifier_part?(char.ord) }
+    end
+
     def valid_receiver_instance_variable_layout?(receiver_span : SourceSpan, name_span : SourceSpan) : Bool
       return false unless receiver_span.end_byte < name_span.start_byte
 

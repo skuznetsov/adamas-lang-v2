@@ -41,6 +41,21 @@ module AdamasV2
       @cursor.peek_after_ignored(offset)
     end
 
+    def nominal_constant_compound_assignment_ahead?(after_byte : Int64) : ParseUnsupported?
+      item = @cursor.peek_after_ignored(0).as?(ParseUnsupported)
+      return nil unless item
+
+      operator_start = item.span.start_byte
+      return nil unless SyntaxSourceLayout.new(@revision).skip_horizontal_only(after_byte, operator_start) == operator_start
+      return nil if operator_start + 1 >= @revision.byte_size
+
+      first = @revision.byte_at(operator_start)
+      second = @revision.byte_at(operator_start + 1)
+      return nil unless first.in?(0x2b_u8, 0x2d_u8, 0x2a_u8) && second == 0x3d_u8
+
+      item
+    end
+
     def skip_horizontal_and_comments : Nil
       @cursor.skip_horizontal_and_comments
     end
@@ -87,6 +102,18 @@ module AdamasV2
 
     def bare_call?(ref : NodeRef) : Bool
       @arena.bare_call?(ref)
+    end
+
+    def nominal_constant_rhs?(ref : NodeRef) : Bool
+      @arena.nominal_constant_rhs?(ref)
+    end
+
+    def valid_nominal_constant_path?(ref : NodeRef) : Bool
+      @arena.valid_nominal_constant_path?(ref)
+    end
+
+    def path_node?(ref : NodeRef) : Bool
+      @arena.path_node?(ref)
     end
 
     def local_variable?(ref : NodeRef) : Bool

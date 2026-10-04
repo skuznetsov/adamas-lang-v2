@@ -368,8 +368,8 @@ class CanonicalClosureTests(unittest.TestCase):
             },
         )
         self.assertEqual(harness.DEFAULT_PROFILE, "source-closure-v1")
-        # The live Property-era tree is outside the legacy schema-1 byte
-        # envelope and the historical Case profile's byte/member contract.
+        # The current live source set is captured only by the nominal-constant
+        # profile; these historical profiles must fail closed on its growth.
         with self.assertRaisesRegex(harness.ClosureError, "source closure exceeds 524288 byte total cap"):
             harness.enumerate_closure(ROOT)
         with self.assertRaisesRegex(
@@ -431,7 +431,22 @@ class CanonicalClosureTests(unittest.TestCase):
         self.assertEqual(harness.DEFAULT_PROFILE, "source-closure-v1")
         self.assertEqual(harness.CASE_WHEN_PROFILE, "case-when-v1")
 
-        manifest = harness.enumerate_closure(ROOT, profile=profile)
+        # Preserve the historical 54-source contract on a synthetic graph.
+        # The live tree has since grown to 56 members and must use its own
+        # isolated profile rather than being treated as this old denominator.
+        with tempfile.TemporaryDirectory(prefix="adamas-property-closure-historical-54-") as temp:
+            root = Path(temp)
+            local = [f'require "./f{index}"\n' for index in range(53)]
+            local.extend(['require "./f0"\n'] * 5)
+            names = ["digest/sha256", "file_utils", "json", "set", "sync/mutex"]
+            external = [f'require "{name}"\n' for name in names]
+            external.extend([f'require "{names[0]}"\n', f'require "{names[1]}"\n'])
+            files = {"src/adamas_v2.cr": "".join(local + external).encode()}
+            files.update({f"src/f{index}.cr": b"# historical source\n" for index in range(53)})
+            self.make_root(root, files)
+            with GitMetadataPatch():
+                manifest = harness.enumerate_closure(root, profile=profile)
+
         harness.validate_manifest_document(manifest, profile=profile)
         counts = manifest["closure"]["counts"]
         self.assertEqual(
@@ -448,6 +463,92 @@ class CanonicalClosureTests(unittest.TestCase):
         self.assertEqual(manifest["limits"]["source_bytes_total"], 589_824)
         with self.assertRaisesRegex(harness.ClosureError, "profile does not match"):
             harness.validate_manifest_document(manifest, profile=harness.CASE_WHEN_PROFILE)
+
+    def test_nominal_constant_profile_accepts_the_reviewed_56_source_contract(self):
+        profile = harness.NOMINAL_CONSTANT_PROFILE
+        self.assertEqual(profile, "nominal-constant-56-source-v1")
+        self.assertEqual(
+            harness.SOURCE_CLOSURE_PROFILES[profile],
+            {
+                "schema": 2,
+                "members": 56,
+                "local_edges": 60,
+                "external_edges": 7,
+                "external_names": 5,
+                "max_closure_bytes": 614_400,
+                "ready": True,
+            },
+        )
+        self.assertEqual(harness.MAX_SOURCE_BYTES, 65_536)
+        self.assertEqual(harness.NOMINAL_CONSTANT_MAX_CLOSURE_BYTES, 614_400)
+
+        with tempfile.TemporaryDirectory(prefix="adamas-nominal-constant-closure-56-") as temp:
+            root = Path(temp)
+            local = [f'require "./f{index}"\n' for index in range(55)]
+            local.extend(['require "./f0"\n'] * 5)
+            names = ["digest/sha256", "file_utils", "json", "set", "sync/mutex"]
+            external = [f'require "{name}"\n' for name in names]
+            external.extend([f'require "{names[0]}"\n', f'require "{names[1]}"\n'])
+            files = {"src/adamas_v2.cr": "".join(local + external).encode()}
+            files.update({f"src/f{index}.cr": b"# current source\n" for index in range(55)})
+            self.make_root(root, files)
+            with GitMetadataPatch():
+                manifest = harness.enumerate_closure(root, profile=profile)
+
+            root_file = root / "src/adamas_v2.cr"
+            root_file.write_bytes(root_file.read_bytes() + b'require "./f55"\n')
+            (root / "src/f55.cr").write_bytes(b"# outside denominator\n")
+            with GitMetadataPatch(), self.assertRaisesRegex(
+                harness.ClosureError, "immutable 56 member denominator"
+            ):
+                harness.enumerate_closure(root, profile=profile, enforce_inventory=False)
+
+        harness.validate_manifest_document(manifest, profile=profile)
+        counts = manifest["closure"]["counts"]
+        self.assertEqual(
+            (counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]),
+            (56, 60, 7, 5),
+        )
+        member_sizes = [member["bytes"] for member in manifest["closure"]["members"]]
+        self.assertEqual(counts["source_bytes"], sum(member_sizes))
+        self.assertLessEqual(max(member_sizes), 65_536)
+        self.assertLessEqual(counts["source_bytes"], 614_400)
+        self.assertEqual(manifest["schema"], 2)
+        self.assertEqual(manifest["profile"], profile)
+        self.assertEqual(manifest["limits"]["members"], 56)
+        self.assertEqual(manifest["limits"]["source_bytes_each"], 65_536)
+        self.assertEqual(manifest["limits"]["source_bytes_total"], 614_400)
+
+    def test_nominal_constant_profile_enforces_aggregate_byte_cap(self):
+        profile = harness.NOMINAL_CONSTANT_PROFILE
+        with tempfile.TemporaryDirectory(prefix="adamas-nominal-constant-closure-byte-cap-") as temp:
+            root = Path(temp)
+            local = [f'require "./f{index}"\n' for index in range(55)]
+            local.extend(['require "./f0"\n'] * 5)
+            files = {"src/adamas_v2.cr": "".join(local).encode()}
+            files.update({f"src/f{index}.cr": b"#" + b"x" * 11_999 for index in range(55)})
+            self.make_root(root, files)
+            with GitMetadataPatch(), self.assertRaisesRegex(
+                harness.ClosureError, "source closure exceeds 614400 byte total cap"
+            ):
+                harness.enumerate_closure(root, profile=profile, enforce_inventory=False)
+
+    def test_nominal_constant_profile_is_independent_and_preserves_historical_profiles(self):
+        def contract(profile):
+            config = harness.SOURCE_CLOSURE_PROFILES[profile]
+            return (
+                config["schema"], config["members"], config["local_edges"],
+                config["external_edges"], config["external_names"],
+                config["max_closure_bytes"], config["ready"],
+            )
+
+        self.assertEqual(contract(harness.DEFAULT_PROFILE), (1, 50, 54, 7, 5, 524_288, True))
+        self.assertEqual(contract(harness.CASE_WHEN_PROFILE), (2, 52, 56, 7, 5, 557_056, True))
+        self.assertEqual(contract(harness.PROPERTY_NOMINAL_PROFILE), (2, 54, 58, 7, 5, 589_824, True))
+        self.assertEqual(contract(harness.NOMINAL_CONSTANT_PROFILE), (2, 56, 60, 7, 5, 614_400, True))
+
+        self.assertEqual(harness.MAX_MEMBERS, 50)
+        self.assertEqual(harness.DEFAULT_PROFILE, "source-closure-v1")
 
     def test_property_profile_output_root_is_isolated_and_resolves_symlinks(self):
         with tempfile.TemporaryDirectory(prefix="adamas-property-closure-roots-") as temp:
@@ -495,6 +596,60 @@ class CanonicalClosureTests(unittest.TestCase):
             ):
                 status = harness.main([
                     "--profile", harness.PROPERTY_NOMINAL_PROFILE,
+                    "--manifest-only", "--output", str(escaped / "manifest.json"),
+                ])
+            self.assertEqual(status, 2)
+            self.assertIn("manifest output must remain", stderr.getvalue())
+            enumerate_closure.assert_not_called()
+            atomic_write.assert_not_called()
+            self.assertFalse((escaped / "manifest.json").exists())
+
+    def test_nominal_constant_profile_output_root_is_isolated_and_resolves_symlinks(self):
+        with tempfile.TemporaryDirectory(prefix="adamas-nominal-constant-closure-roots-") as temp:
+            root = Path(temp)
+            nominal_root = (
+                root / ".cache/oracle/verification/nominal-constant-design/preparation/source-closure"
+            ).resolve()
+            property_root = (
+                root / ".cache/oracle/verification/property-nominal-member-design/preparation/source-closure"
+            ).resolve()
+            case_root = (root / ".cache/oracle/verification/case-when-design/closure").resolve()
+            default_root = (root / ".cache/oracle/verification/bootstrap-source-inventory").resolve()
+            self.assertEqual(
+                harness._allowed_output_roots(root, harness.NOMINAL_CONSTANT_PROFILE),
+                (nominal_root,),
+            )
+
+            def admitted(path: Path) -> bool:
+                resolved = path.resolve()
+                return resolved == nominal_root or nominal_root in resolved.parents
+
+            self.assertTrue(admitted(nominal_root / "runs" / "fresh" / "manifest.json"))
+            self.assertFalse(admitted(property_root / "runs" / "old" / "manifest.json"))
+            self.assertFalse(admitted(case_root / "runs" / "old" / "manifest.json"))
+            self.assertFalse(admitted(default_root / "old" / "manifest.json"))
+
+            outside = root / "outside"
+            outside.mkdir()
+            nominal_root.mkdir(parents=True)
+            escaped = nominal_root / "escaped"
+            try:
+                escaped.symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is unavailable")
+            self.assertFalse(admitted(escaped / "manifest.json"))
+
+            enumerate_closure = Mock(side_effect=AssertionError("enumeration must not run"))
+            atomic_write = Mock(side_effect=AssertionError("output must not be written"))
+            stderr = io.StringIO()
+            with (
+                patch.object(harness, "repository_root", return_value=root),
+                patch.object(harness, "enumerate_closure", enumerate_closure),
+                patch.object(harness, "_atomic_write", atomic_write),
+                redirect_stderr(stderr),
+            ):
+                status = harness.main([
+                    "--profile", harness.NOMINAL_CONSTANT_PROFILE,
                     "--manifest-only", "--output", str(escaped / "manifest.json"),
                 ])
             self.assertEqual(status, 2)

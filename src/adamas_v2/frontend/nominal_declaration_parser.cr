@@ -55,6 +55,13 @@ module AdamasV2
         return @members.parse_visibility_modifier(keyword, @visibility_method_statements)
       end
 
+      if declaration.kind.constant? || declaration.kind.double_colon?
+        unless context.nominal_body?
+          @session.unsupported(keyword.span, "visible nominal constants are supported only in nominal bodies")
+        end
+        return @members.parse_visibility_modifier(keyword, @visibility_method_statements)
+      end
+
       visibility = keyword.value == "private" ? DeclarationVisibility::Private : DeclarationVisibility::Protected
       @session.consume_item
       @session.skip_horizontal_and_comments

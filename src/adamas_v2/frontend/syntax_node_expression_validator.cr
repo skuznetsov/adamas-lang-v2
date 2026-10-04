@@ -100,10 +100,22 @@ module AdamasV2
       when .block?
         validate_call_block_shape!(node, children)
       when .assign?
-        unless children.size == 2 && no_payload && no_call_metadata &&
-               children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ClassVariable) &&
-               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
-               valid_assignment_layout?(node.span, children.first.span, children.last.span)
+        target = children.first?
+        value = children.last?
+        nominal_constant = target.try(&.kind.path?) == true
+        valid_target = target && (target.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ClassVariable) || nominal_constant)
+        valid_layout = if target && value && nominal_constant
+                         @layout.valid_horizontal_assignment_layout?(node.span, target.span, value.span)
+                       elsif target && value
+                         valid_assignment_layout?(node.span, target.span, value.span)
+                       else
+                         false
+                       end
+        unless children.size == 2 && no_payload && no_call_metadata && valid_target && value &&
+               valid_layout && (!nominal_constant || nominal_constant_value?(value))
+          if nominal_constant && target && value && !nominal_constant_value?(value)
+            raise ArgumentError.new("nominal constant assignment value is outside the supported expression slice")
+          end
           raise ArgumentError.new("Assign nodes require a source-owned variable target, value, and no payload")
         end
       when .op_assign?
@@ -276,6 +288,13 @@ module AdamasV2
       return false unless equals && equals < value.start_byte && @revision.byte_at(equals) == '='.ord.to_u8
 
       @layout.skip_syntax_trivia(equals + 1, value.start_byte) == value.start_byte
+    end
+
+    private def nominal_constant_value?(node : SyntaxNode) : Bool
+      return true if node.kind.in?(SyntaxNodeKind::StringLiteral, SyntaxNodeKind::NumberLiteral,
+                       SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::Path)
+
+      node.kind.call? && node.call_form == CallForm::Implicit && node.children.empty?
     end
 
     private def valid_compound_assignment_layout?(span : SourceSpan, target : SourceSpan, operator_span : SourceSpan, value : SourceSpan, operator : String) : Bool

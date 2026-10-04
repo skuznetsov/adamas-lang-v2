@@ -55,8 +55,8 @@ module AdamasV2
     end
 
     # Shared by method/member grammar for syntax-only constant paths.
-    def parse_path(description : String) : NodeRef
-      @paths.parse(description)
+    def parse_path(description : String, stop_at_nominal_compound_assignment : Bool = false) : NodeRef
+      @paths.parse(description, stop_at_nominal_compound_assignment)
     end
 
     def parse_type(

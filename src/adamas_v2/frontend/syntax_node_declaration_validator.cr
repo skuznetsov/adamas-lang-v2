@@ -77,13 +77,20 @@ module AdamasV2
         end
       when .visibility_modifier?
         visibility = node.visibility
-        unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.end_span.nil? && visibility && children.size == 1 &&
-               (children.first.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::MethodDef) ||
-               property_visibility_call?(children.first)) &&
-               node.span.end_byte == children.first.span.end_byte && children.first.span.start_byte > node.span.start_byte &&
-               @layout.span_matches_at?(node.span.start_byte, visibility.private? ? "private" : "protected") &&
-               @layout.skip_syntax_trivia(node.span.start_byte + (visibility.private? ? "private" : "protected").bytesize, children.first.span.start_byte) == children.first.span.start_byte
-          raise ArgumentError.new("VisibilityModifier requires one supported declaration and exact private/protected metadata")
+        unless visibility && (visibility.private? || visibility.protected?)
+          raise ArgumentError.new("VisibilityModifier requires declared private/protected metadata")
+        end
+        if children.size == 1 && children.first.kind.assign?
+          validate_constant_visibility_shape!(node, children.first, visibility, no_payload)
+        else
+          unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.end_span.nil? && children.size == 1 &&
+                 (children.first.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::MethodDef) ||
+                 property_visibility_call?(children.first)) &&
+                 node.span.end_byte == children.first.span.end_byte && children.first.span.start_byte > node.span.start_byte &&
+                 @layout.span_matches_at?(node.span.start_byte, visibility.private? ? "private" : "protected") &&
+                 @layout.skip_syntax_trivia(node.span.start_byte + (visibility.private? ? "private" : "protected").bytesize, children.first.span.start_byte) == children.first.span.start_byte
+            raise ArgumentError.new("VisibilityModifier requires one supported declaration and exact private/protected metadata")
+          end
         end
       when .type_declaration?
         valid_plain = children.size == 2 && children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable) &&
@@ -108,6 +115,26 @@ module AdamasV2
       node.kind.call? && node.name == "property" && node.call_form.try(&.nominal_property?) == true
     end
 
+    private def validate_constant_visibility_shape!(
+      node : SyntaxNode,
+      child : SyntaxNode,
+      visibility : DeclarationVisibility,
+      no_payload : Bool,
+    ) : Nil
+      keyword = visibility.private? ? "private" : "protected"
+      unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute &&
+             !node.is_struct && !node.is_abstract && node.end_span.nil? &&
+             node.span.end_byte == child.span.end_byte && child.span.start_byte > node.span.start_byte
+        raise ArgumentError.new("VisibilityModifier requires one supported declaration and exact private/protected metadata")
+      end
+      unless @layout.keyword_matches_at?(node.span.start_byte, keyword)
+        raise ArgumentError.new("nominal constant visibility wrapper requires source-matching private/protected metadata")
+      end
+      unless @layout.skip_horizontal_only(node.span.start_byte + keyword.bytesize, child.span.start_byte) == child.span.start_byte
+        raise ArgumentError.new("nominal constant visibility wrapper requires a horizontal-only keyword gap")
+      end
+    end
+
     private def property_initializer_node?(node : SyntaxNode) : Bool
       node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
         SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
@@ -129,7 +156,7 @@ module AdamasV2
       children.each do |child|
         if child.kind.assign? || child.kind.op_assign?
           fact = assignments[assignment_index]?
-          return false unless fact && fact.member.ref == child.ref && fact.target.try(&.kind.class_variable?)
+          return false unless fact && fact.member.ref == child.ref && fact.target.try { |target| target.kind.class_variable? || target.kind.path? }
           assignment_index += 1
         else
           return false unless child.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable)
@@ -199,29 +226,7 @@ module AdamasV2
     end
 
     private def valid_path_layout?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
-      cursor = node.span.start_byte
-      if node.path_is_absolute
-        return false unless @layout.span_matches_at?(cursor, "::")
-        cursor += 2
-        first_start = @layout.skip_horizontal_only(cursor, children.first.span.start_byte)
-        return false unless first_start == children.first.span.start_byte
-      else
-        return false unless cursor == children.first.span.start_byte
-      end
-
-      children.each_with_index do |segment, index|
-        name = segment.name
-        return false unless name && valid_path_segment_spelling?(name) && segment.span.start_byte == (index == 0 && node.path_is_absolute ? children.first.span.start_byte : cursor)
-        cursor = segment.span.end_byte
-        if index < children.size - 1
-          return false unless @layout.span_matches_at?(cursor, "::")
-          cursor += 2
-          next_start = @layout.skip_horizontal_only(cursor, children[index + 1].span.start_byte)
-          return false unless next_start == children[index + 1].span.start_byte
-          cursor = next_start
-        end
-      end
-      cursor == node.span.end_byte
+      @layout.valid_constant_path_layout?(node, children)
     end
 
     private def valid_path_segment_spelling?(spelling : String) : Bool

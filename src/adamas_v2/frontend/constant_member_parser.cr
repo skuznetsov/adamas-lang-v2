@@ -1,0 +1,127 @@
+module AdamasV2
+  # Parses only a direct nominal Path assignment. It reuses the established
+  # Path and expression parsers, then admits a measured RHS node category.
+  private class ConstantMemberParser
+    @session : ParseSession
+    @expressions : ExpressionParser
+    @layout : SyntaxSourceLayout
+
+    def initialize(@session : ParseSession)
+      @expressions = ExpressionParser.new(@session)
+      @layout = SyntaxSourceLayout.new(@session.revision)
+    end
+
+    def handles?(token : ParseToken) : Bool
+      token.kind.constant? || token.kind.double_colon?
+    end
+
+    def parse(token : ParseToken) : NodeRef
+      target, operator = parse_target_and_operator(token)
+      target_span = @session.span_for(target)
+
+      rhs_token = @session.current_token
+      unless rhs_token
+        item = @session.current_item
+        if item.nil? || missing_value_after_line_break?(item)
+          @session.reject(operator.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+        end
+        @session.unsupported(item.not_nil!.span, "nominal constant assignment value must follow '=' on the same line")
+      end
+      unless @layout.skip_horizontal_only(operator.span.end_byte, rhs_token.span.start_byte) == rhs_token.span.start_byte
+        @session.unsupported(rhs_token.span, "nominal constant assignment value must follow '=' with horizontal spacing")
+      end
+
+      value = @session.with_bindings(Set(String).new) do
+        if rhs_token.kind.double_colon?
+          @expressions.parse_path("nominal constant value")
+        else
+          @expressions.parse(StatementContext::NominalBody)
+        end
+      end
+      value_span = @session.span_for(value)
+      unless @session.nominal_constant_rhs?(value)
+        @session.unsupported(value_span, "nominal constant assignment value is outside the supported expression slice")
+      end
+      if @session.path_node?(value) && !@session.valid_nominal_constant_path?(value)
+        @session.unsupported(value_span, "nominal constant Path trivia is outside the SourceSpan slice")
+      end
+
+      @session.append(
+        SyntaxNodeKind::Assign,
+        @session.source_span(target_span.start_byte, value_span.end_byte),
+        children: [target, value]
+      )
+    end
+
+    def parse_visibility_modifier(keyword : ParseToken) : NodeRef
+      @session.consume_item
+      target_token = @session.current_token
+      unless target_token && handles?(target_token)
+        item = @session.current_item
+        @session.unsupported(item ? item.span : keyword.span, "nominal member form is outside the SourceSpan slice")
+      end
+      unless @layout.skip_horizontal_only(keyword.span.end_byte, target_token.span.start_byte) == target_token.span.start_byte
+        @session.unsupported(keyword.span, "nominal member form is outside the SourceSpan slice")
+      end
+
+      visibility = keyword.value == "private" ? DeclarationVisibility::Private : DeclarationVisibility::Protected
+      assignment = parse(target_token)
+      @session.append(
+        SyntaxNodeKind::VisibilityModifier,
+        @session.source_span(keyword.span.start_byte, @session.span_for(assignment).end_byte),
+        children: [assignment],
+        visibility: visibility
+      )
+    end
+
+    private def parse_target_and_operator(token : ParseToken) : Tuple(NodeRef, ParseToken)
+      @session.with_scan_decision(LexScanDecision::TypeColon) do
+        target = @expressions.parse_path(
+          "nominal constant target",
+          stop_at_nominal_compound_assignment: true
+        )
+        target_span = @session.span_for(target)
+        unless @session.valid_nominal_constant_path?(target)
+          @session.unsupported(target_span, "nominal constant Path trivia is outside the SourceSpan slice")
+        end
+
+        if compound_assignment = @session.nominal_constant_compound_assignment_ahead?(target_span.end_byte)
+          @session.reject(
+            @session.source_span(compound_assignment.span.start_byte, compound_assignment.span.start_byte + 2),
+            ParseIssueCode::InvalidAssignmentTarget,
+            "nominal constant assignment requires '='"
+          )
+        end
+
+        operator = @session.current_token
+        if operator && operator.kind.colon?
+          @session.reject(operator.span, ParseIssueCode::UnexpectedToken, "typed nominal constants are outside the parser slice")
+        end
+        unless operator
+          item = @session.current_item
+          @session.unsupported(item ? item.span : target_span, "nominal member form is outside the SourceSpan slice")
+        end
+        unless operator.kind.assign?
+          @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "nominal constant assignment requires '='")
+        end
+        unless @layout.skip_horizontal_only(target_span.end_byte, operator.span.start_byte) == operator.span.start_byte
+          @session.unsupported(operator.span, "nominal constant target and '=' require horizontal-only spacing")
+        end
+
+        @session.consume_item
+        {target, operator}
+      end
+    end
+
+    private def missing_value_after_line_break?(item : ParseEvent) : Bool
+      trivia = item.as?(ParseTrivia)
+      return false unless trivia && trivia.kind.newline?
+
+      following = @session.peek_after_ignored(1)
+      return true unless following
+
+      token = following.as?(ParseToken)
+      token.try { |item| item.kind.keyword? && item.value == "end" } == true
+    end
+  end
+end

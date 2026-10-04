@@ -1,0 +1,116 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "nominal-constant-member-syntax",
+  "schema": 1,
+  "title": "Direct nominal constant-assignment syntax",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The measured direct nominal constant-assignment slice passes bounded parser, owner, source-geometry, selected-projection, native fail-closed, status, and current-source gates.",
+    "scope": "Assign(Path, value) beneath a final ClassDef/ModuleDef NominalBody, its exact private/protected wrapper, measured RHS and binding behavior, 40-row status matrix, 22 selected AST projections, and status-only 56-source closure.",
+    "not_claimed": [
+      "Constant evaluation, macros, accessors, initialization, name/type resolution, inference, native assignment lowering, runtime, ABI, or bootstrap.",
+      "General expression, TypeDeclaration, visibility-wrapper, control-flow, or constant-assignment grammar beyond measured forms.",
+      "Full-source AST parity, arbitrary-wire authenticity, or complete Crystal compatibility."
+    ]
+  },
+  "source_state": {
+    "base_head": "18c64247ff78e252464349efcabb11c8e6d7a6d6",
+    "capture_note": "Authenticated uncommitted production/spec/tool snapshot anchored at this HEAD; publication-only docs and packet followed the tested source snapshot.",
+    "profile": "nominal-constant-56-source-v1",
+    "closure": {"members": 56, "bytes": 590258, "max_member_bytes": 42660, "local_edges": 60, "external_edges": 7, "external_names": 5, "sha256": "80fbed68bb8087a72b2c169c1ae6791a632615ce313d6a00de8d1955864e3d97"},
+    "manifest": {"path": ".cache/oracle/verification/nominal-constant-design/preparation/source-closure/runs/nominal-constant-56-source-20261004-01/source-closure-manifest.json", "sha256": "8ca5f575bbc3e69ea606a81376ae2959cab6af972d0dc097a12676eb9737e71d"},
+    "closure_result": {"path": ".cache/oracle/verification/nominal-constant-design/preparation/source-closure/runs/nominal-constant-56-source-20261004-01/baseline-20261004-01/source-closure-result.json", "sha256": "fd69503470db98f4dc73aa2cf5fbaab99cfcd23fcefb5d4d7303b1d06e35c819"},
+    "status": {"pin": "Accepted all 56", "candidate": {"Complete": 3, "Unsupported": 53}, "incomplete_tree_free": true, "prefix_inference": false, "full_ast_parity": "Open"},
+    "resource_profile": {"member_cap": 65536, "aggregate_cap": 614400, "timeout_seconds": 120, "output_cap": 1048576, "historical_property_profile": "property-nominal-54-source-v1 / 589824-byte cap unchanged"},
+    "eager_lexer_observation": {"invalid_encoding": 0, "errors": 0, "unsupported": 52, "separate_from_parser_status": true},
+    "pin": {"crystal": "1.21.1", "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"}
+  },
+  "contract": {
+    "admitted": [
+      "Direct Assign(Path, value) in final nominal body ownership, for measured module/class/struct/abstract/nested owners and relative, qualified, or global Paths; sibling order is preserved.",
+      "One direct VisibilityModifier(Assign(Path, value)) route with matching private/protected source and metadata, horizontal-only prefix geometry, and the same owner proof. Unknown metadata and Var-target laundering reject.",
+      "RHS kinds StringLiteral, NumberLiteral, BoolLiteral, Path, or zero-child implicit Call. RHS parsing starts with empty bindings and restores the enclosing map; constants create no local binding.",
+      "Measured typed-colon and compound-assignment forms reject; unsupported RHS and invalid source geometry return tree-free Unsupported."
+    ],
+    "excluded": "No typed-constant route, control-flow/method/receiver-method/nested-dynamic/top-level/parenthesized local-assignment expansion, or widening of ordinary Legacy scanner/shared Path grammar.",
+    "candidate_status": {"rows": 40, "baseline": {"Complete": 4, "Unsupported": 36}, "current": {"Complete": 22, "Unsupported": 12, "Rejected": 6}, "errors": 0, "incomplete_tree_leaks": 0},
+    "projection": {"fixture_schema": 1, "profile": "nominal-constant-full-ast-v1", "provenance": "nominal-constant-full-ast-provenance-v1", "selectors": {"nominal_constant_schema": "nominal-constant-v1", "property_schema": "property-nominal-v1", "def_field_schema": "call-block-full-ast-v1", "ast_field_schema": "generic-types-v2"}, "fixtures": 22, "pin_nodes": 140, "candidate_nodes": 224, "controls": 22, "wire_bytes": 34335, "current_source_capture": true, "arbitrary_wire_authentication": false},
+    "native_guard": {"call": "ScalarLowerer#lower_roots(tree, [assign.ref], assign.span)", "result": "InvalidScalarTree: assignment target is not a local", "scalar_tree": false},
+    "evidence_note": "This packet indexes evidence; bound records and inputs determine claim scope. Closure status does not establish whole-source AST parity."
+  },
+  "verification": {
+    "public_red": {"record": ".cache/oracle/verification/nominal-constant-design/preparation/public-red-runs/nominal-constant-public-red-20261004-01/record.json", "sha256": "e905700c674663939c523bd5d3aca9bcf76123965a9fb87fde336733c8cfc30c", "signal": "48 examples; 24 intended status failures; 0 errors or pending, pre-implementation."},
+    "visibility_red": {"record": ".cache/oracle/verification/nominal-constant-design/preparation/bounded-gate-runs/nominal-constant-visibility-boundary-red-20261004-01/record.json", "sha256": "8334d410f1c15ec8bf2486743a7de4c4447c21cf08bac4bcb430543a33ddc1a8", "signal": "16 guard examples; 1 intended failure; reproduced private-keyword suffix forgery before repair."},
+    "format": {"record": ".cache/oracle/verification/nominal-constant-design/preparation/bounded-gate-runs/nominal-constant-format-visibility-20261004-01/record.json", "sha256": "1209217c0fea32c2284a75bf7e7e4717056b19a30cdba6e0d369ef77c3ba9be4", "signal": "Pinned formatter passed on 15 changed Crystal source/spec paths."},
+    "focused": {"record": ".cache/oracle/verification/nominal-constant-design/preparation/bounded-gate-runs/nominal-constant-focused-visibility-20261004-01/record.json", "sha256": "60822a25aa0e80a9db81be3361d4b23f4a496f4fd67124e036f65d00e375a52f", "signal": "93 examples, 0 failures/errors/pending."},
+    "full": {"record": ".cache/oracle/verification/nominal-constant-design/preparation/bounded-gate-runs/nominal-constant-full-visibility-20261004-01/record.json", "sha256": "4aff6a3cf177e814fd01cd7d2c60b43fa3eb33532229a49946ff6a375db6f154", "signal": "659 examples, 0 failures/errors/pending; 430 inputs stable; benign linker warning on stderr."},
+    "status": {"baseline_record": ".cache/oracle/verification/nominal-constant-design/preparation/candidate-runs/nominal-constant-candidate-status-20261004-02/record.json", "baseline_sha256": "756da074f5bb71de2921ee805eb803ec7ee04994cb670e78b02be79e920dfb6b", "current_record": ".cache/oracle/verification/nominal-constant-design/preparation/postimplementation/runs/nominal-constant-candidate-status-20261004-03/record.json", "current_sha256": "c32f9acd53a10c1f3dd16205aa3e112661f78efa9a61ff49846ef3714d4dd814", "signal": "40 rows: 22 Complete / 12 Unsupported / 6 Rejected; 0 observer errors or tree leaks."},
+    "projection": {"record": ".cache/oracle/verification/nominal-constant-design/preparation/postimplementation/runs/nominal-constant-projection-20261004-01/record.json", "sha256": "90617744fc21dd6ea2f955d0d91d9d43ffedc67c8a830ecd54fc1899143f9c76", "signal": "22 captures/checks passed; 140 pin / 224 candidate nodes; 22 controls; 34,335 wire bytes; 174 inputs stable."},
+    "closure": {"record": ".cache/oracle/verification/nominal-constant-design/preparation/source-closure/runs/nominal-constant-56-source-20261004-01/baseline-20261004-01/source-closure-result.json", "sha256": "fd69503470db98f4dc73aa2cf5fbaab99cfcd23fcefb5d4d7303b1d06e35c819", "signal": "Pin accepted 56; candidate 3 Complete / 53 tree-free Unsupported; AST parity remains open."}
+  },
+  "adversary": {"verdict": "ROBUST", "scope": "Measured status matrix, source-backed parser/owner guards, 22 selected projections and controls, native fail-closed consumer, and status-only closure.", "key_attack": "The visibility forgery used privateVALUE with a forged private prefix span; a RED reproduced acceptance before keyword-boundary guards, and the final source guard rejects it.", "residual": "No arbitrary-wire authentication, whole-source AST parity, runtime semantics, or full Crystal compatibility."},
+  "links": {"sdd": "docs/NOMINAL_CONSTANT_SDD.md", "plan": "docs/NOMINAL_CONSTANT_IMPLEMENTATION_PLAN.md", "features": "FEATURES.md", "landmarks": "LANDMARKS.md", "frontier": "docs/FRONTIER_SDD.md", "status_fixture": "spec/frontend/fixtures/nominal_constant_member_status_cases.json", "provenance": "spec/frontend/fixtures/nominal_constant_full_ast_provenance.json", "projection_fixtures": "spec/frontend/fixtures/parser_source_span_nominal_constant_v1/"},
+  "boundaries": {
+    "allowed_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/",
+      "spec/frontend/nominal_constant_member_spec.cr",
+      "spec/frontend/nominal_constant_member_guard_spec.cr",
+      "spec/frontend/check_nominal_constant_projection.py",
+      "spec/frontend/check_source_closure_harness.py",
+      "spec/frontend/fixtures/nominal_constant_member_status_cases.json",
+      "spec/frontend/fixtures/nominal_constant_full_ast_provenance.json",
+      "spec/frontend/fixtures/parser_source_span_nominal_constant_v1/",
+      "tools/candidate/compare_source_closure.py",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "tools/candidate/source_span_constant_projection.py",
+      "docs/NOMINAL_CONSTANT_SDD.md",
+      "docs/NOMINAL_CONSTANT_IMPLEMENTATION_PLAN.md",
+      "docs/FRONTIER_SDD.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".gitignore",
+      ".landmark/evidence/nominal-constant-member-syntax.json"
+    ],
+    "changed_paths": [
+      ".gitignore",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/NOMINAL_CONSTANT_SDD.md",
+      "docs/NOMINAL_CONSTANT_IMPLEMENTATION_PLAN.md",
+      ".landmark/evidence/nominal-constant-member-syntax.json",
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/nominal_declaration_parser.cr",
+      "src/adamas_v2/frontend/nominal_member_parser.cr",
+      "src/adamas_v2/frontend/parse_session.cr",
+      "src/adamas_v2/frontend/parser_types.cr",
+      "src/adamas_v2/frontend/path_parser.cr",
+      "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "src/adamas_v2/frontend/syntax_source_layout.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "src/adamas_v2/frontend/constant_assignment_ownership_validator.cr",
+      "src/adamas_v2/frontend/constant_member_parser.cr",
+      "spec/frontend/check_nominal_constant_projection.py",
+      "spec/frontend/check_source_closure_harness.py",
+      "spec/frontend/fixtures/nominal_constant_full_ast_provenance.json",
+      "spec/frontend/fixtures/nominal_constant_member_status_cases.json",
+      "spec/frontend/fixtures/parser_source_span_nominal_constant_v1/",
+      "spec/frontend/nominal_constant_member_guard_spec.cr",
+      "spec/frontend/nominal_constant_member_spec.cr",
+      "tools/candidate/compare_source_closure.py",
+      "tools/candidate/source_span_constant_projection.py",
+      "tools/candidate/source_span_pin_normalizer.py"
+    ],
+    "note": "These are the scoped implementation and publication paths; ignored run directories, captures, and toolchain binaries are evidence inputs, not changed source paths."
+  },
+  "decay": {"refresh_when": "Any parser/validator/source guard/spec, fixture/provenance/serializer/projection/selector, toolchain, 56-source closure, owner policy, or admitted RHS change.", "failure_policy": "Reopen affected parser, owner, status, projection, native fail-closed, or closure claims when bound inputs change; keep AST parity, runtime, and bootstrap open.", "rollback": "Revert only this feature's production, test, fixture, and projection additions; retain immutable baselines and failure records."},
+  "return_pointer": {
+    "first_ordered_unsupported": {"source_path": "src/adamas_v2/frontend/source_revision.cr", "source_span_bytes": [2154, 2155], "diagnostic": "same-line method body syntax is outside the SourceSpan slice"},
+    "selected_next_pointer": {"source_path": "src/adamas_v2/frontend/source_span_syntax_payloads.cr", "source_span_bytes": [337, 596], "status": "Unsupported/UnsupportedSyntax", "diagnostic": "source suffix is outside the parser slice", "selection_note": "Selected for next union-type syntax work; not the first Unsupported member in manifest order."},
+    "next_slice": {"name": "Union-type syntax", "status": "PROPOSED", "scope": "Requires separate bounded pin/candidate evidence and an owner/type-slot contract; this pointer admits no union syntax."}
+  }
+}

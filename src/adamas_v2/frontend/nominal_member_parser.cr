@@ -6,11 +6,13 @@ module AdamasV2
     @expressions : ExpressionParser
     @methods : MethodParser
     @properties : PropertyMemberParser
+    @constants : ConstantMemberParser
 
     def initialize(@session : ParseSession)
       @expressions = ExpressionParser.new(@session)
       @methods = MethodParser.new(@session, @expressions)
       @properties = PropertyMemberParser.new(@session)
+      @constants = ConstantMemberParser.new(@session)
     end
 
     def parse_statement(token : ParseToken, statements : StatementContinuation) : NodeRef
@@ -27,6 +29,10 @@ module AdamasV2
 
       if @properties.handles?(token)
         return @properties.parse(token)
+      end
+
+      if @constants.handles?(token)
+        return @constants.parse(token)
       end
 
       if token.kind.keyword? && token.value.in?("private", "protected")
@@ -49,6 +55,11 @@ module AdamasV2
     end
 
     def parse_visibility_modifier(keyword : ParseToken, statements : StatementContinuation) : NodeRef
+      next_member = @session.peek_after_ignored(1).as?(ParseToken)
+      if next_member && @constants.handles?(next_member)
+        return @constants.parse_visibility_modifier(keyword)
+      end
+
       visibility = keyword.value == "private" ? DeclarationVisibility::Private : DeclarationVisibility::Protected
       @session.consume_item
       @session.skip_horizontal_and_comments
