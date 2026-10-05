@@ -766,3 +766,39 @@ describe "wrapped-self ClassVariable OpAssign native boundary" do
     FileUtils.rm_rf(output) if output && !existed_before
   end
 end
+
+describe "contextual keyword receiver member native guard" do
+  it "rejects the source-owned keyword Call at its exact span and publishes no artifacts" do
+    source = "class KeywordMemberNativeGuard\n  private def self.probe(receiver : KeywordMemberNativeGuard) : KeywordMemberNativeGuard\n    receiver.select\n  end\nend\n"
+    output = nil.as(String?)
+    existed_before = true
+    revision, tree = source_span_guard_parse(source, "contextual-keyword-member-native-guard")
+    calls = tree.nodes.select { |node| node.kind.call? && node.name == "select" }
+    calls.size.should eq(1)
+    call = calls.first
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    name_span = call.name_span.not_nil!
+    String.new(revision.bytes[name_span.start_byte.to_i...name_span.end_byte.to_i]).should eq("select")
+    String.new(revision.bytes[call.span.start_byte.to_i...call.span.end_byte.to_i]).should eq("receiver.select")
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [call.ref], call.span)
+    lowering.tree.should be_nil
+    diagnostic = lowering.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.range.should eq(call.span)
+
+    output = source_span_guard_output("contextual-keyword-member-native-guard")
+    existed_before = File.exists?(output)
+    existed_before.should be_false
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output && !existed_before
+  end
+end

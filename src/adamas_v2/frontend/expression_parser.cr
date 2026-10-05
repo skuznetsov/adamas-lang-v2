@@ -305,7 +305,7 @@ module AdamasV2
           )
           next
         end
-        unless name && name.kind.identifier?
+        unless name && generic_receiver_method_name?(name)
           item = @session.current_item
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after '.'")
         end
@@ -338,6 +338,11 @@ module AdamasV2
         )
       end
       expression
+    end
+
+    private def generic_receiver_method_name?(token : ParseToken) : Bool
+      token.kind.identifier? ||
+        (token.kind.keyword? && !token.value.in?("as", "as?", "is_a?", "responds_to?", "nil?"))
     end
 
     private def parse_direct_call(name : ParseToken, context : StatementContext) : NodeRef

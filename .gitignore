@@ -20,6 +20,7 @@
 !/docs/COMPARISON_NORMALIZATION_SDD.md
 !/docs/COMPARISON_NORMALIZATION_PLAN.md
 /.cache/oracle/
+/.cache/keyword-member-emitter/
 /lib/
 /bin/
 /.shards/
@@ -98,9 +99,12 @@ __pycache__/
 !/.landmark/evidence/method-ivar-assignment-syntax.json
 !/docs/GENERIC_IVAR_PARAMETER_SDD.md
 !/docs/GENERIC_IVAR_PARAMETER_IMPLEMENTATION_PLAN.md
+!/docs/KEYWORD_MEMBER_RECEIVER_SDD.md
+!/docs/KEYWORD_MEMBER_RECEIVER_IMPLEMENTATION_PLAN.md
 !/docs/POSTFIX_INDEX_READ_SDD.md
 !/docs/POSTFIX_INDEX_READ_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/generic-ivar-parameter-syntax.json
 !/.landmark/evidence/postfix-index-read-syntax.json
+!/.landmark/evidence/keyword-member-receiver-syntax.json
 !/docs/VISIBILITY_RECEIVER_CLASS_VARIABLE_SDD.md
 !/docs/VISIBILITY_RECEIVER_CLASS_VARIABLE_IMPLEMENTATION_PLAN.md

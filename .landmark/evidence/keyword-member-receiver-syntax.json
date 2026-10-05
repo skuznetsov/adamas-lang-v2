@@ -1,0 +1,181 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "keyword-member-receiver-syntax",
+  "schema": 1,
+  "title": "Contextual keyword-valued receiver members",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded receiver-dot parser admits the 57 Pin-supported ordinary keyword spellings while preserving dedicated suffix dispatch, bare-keyword behavior, and the legacy Identifier path; selected AST, focused, fail-closed, full public-spec, formatting, and source-status gates pass.",
+    "scope": "Crystal 1.21.1 syntax and the measured 69-row corpus; 64 selected AST pairs / 578 Pin nodes, five non-Complete status/diagnostic guard rows, source/span/CallForm and Return falsifiers, focused/native/full/format gates, and a status-only 59-source comparison.",
+    "not_claimed": [
+      "Whole-source AST parity or projection; 52 candidate sources remain Unsupported in the current source census.",
+      "General Crystal or standard-library compatibility, semantic member resolution, execution, native lowering, or runtime behavior.",
+      "Full Crystal 1.21.1 S0 → S1 → S2 → S3 bootstrap."
+    ]
+  },
+  "source_state": {
+    "base_head": "93d69229c728b9d1342ee6f8036141bd74f652cd",
+    "capture_note": "The receiver-dot parser change was an uncommitted worktree input at the measured captures; source and test gates bind their recorded snapshots. The docs and evidence packet are publication-only follow-up.",
+    "production_inputs": {
+      "parser": "src/adamas_v2/frontend/expression_parser.cr",
+      "parser_sha256": "d298071d57c251bc0af7019bd223018430df8b7dcdd3d452a7b1315dce85a56b",
+      "scanner_keyword_source": "src/adamas_v2/frontend/lexer.cr",
+      "keyword_inventory_count": 62
+    },
+    "closure": {
+      "profile": "visibility-receiver-class-variable-source-v1",
+      "source_members": 59,
+      "source_bytes": 636343,
+      "pin_accepted": 59,
+      "candidate_status": {
+        "Complete": 7,
+        "Unsupported": 52,
+        "Rejected": 0
+      },
+      "whole_source_ast_parity": "Open",
+      "manifest_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/source-closure/runs/visibility-receiver-classvar-source-closure-20261005-03/source-closure-manifest.json",
+      "manifest_file_sha256": "1cff7937c68c6a29f2f84451bc801506365399edca934677a7862d017adf04a4",
+      "manifest_identity_sha256": "4415727da3e0a52df81c4c104fe9e8b15e2c84097089206f7cd9e5e2e8803034",
+      "closure_identity_sha256": "2dee7ad13acb5100760d4a6e67536a788d1e9101dc12e28cea48184137f4d2db",
+      "result_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/source-closure/runs/visibility-receiver-classvar-source-closure-20261005-03/source-closure-result.json",
+      "result_sha256": "ae693db8ee89eb283bef9cc35704feaf79bf36e4740e667140265aa9d37454a9",
+      "stderr_note": "Pin and candidate adapters each emitted the same 184-byte non-fatal linker warning about the pinned lib/crystal search directory."
+    }
+  },
+  "contract": {
+    "admitted": [
+      "After an ordinary receiver dot, preserve the existing Identifier member path and admit Keyword tokens for all 57 ordinary spellings observed in Crystal 1.21.1's keyword inventory.",
+      "Construct the existing receiver Call form with source-owned member spans; preserve existing trivia and call-form rules."
+    ],
+    "preserved": [
+      "The exact Keyword spellings is_a?, as, as?, responds_to?, and nil? remain on their dedicated suffix dispatch paths; this exclusion applies to Keyword token kind only.",
+      "Identifier spellings continue through their previous path, including the legacy Identifier nil? plus unsupported-suffix boundary.",
+      "Bare-keyword parsing, scanner classification, member resolution, call semantics, and the remaining parser slice are unchanged."
+    ],
+    "excluded": [
+      "Bare-keyword grammar admission, including bare select; member lookup or resolution; execution; runtime or native support.",
+      "The proposed &. shorthand-block syntax and whole-source AST parity."
+    ]
+  },
+  "verification": {
+    "pin_corpus": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/keyword-member-contract-v2/runs/visibility-receiver-keyword-member-pin-v2-20261005-02/record.json",
+      "record_sha256": "f2a5c89da9e97f5030b417486b76e63bf4e17091f296a5343c4c7b6e8d3fcc73",
+      "result": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/keyword-member-contract-v2/runs/visibility-receiver-keyword-member-pin-v2-20261005-02/pin.result.json",
+      "result_sha256": "0f1647bd8a668ac8a27032a0ac594c0b7e36b621ebba25cb13c8539fa9eb8503",
+      "signal": "69 rows; 68 Accepted, 1 Rejected, 67 AST payloads. All 57 ordinary spellings and all five suffix controls were accepted. Bare select was rejected with Crystal::SyntaxException: invalid select when expression: must be an assignment or call; bare return and the real source witness were accepted."
+    },
+    "candidate_red": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/keyword-member-contract-v2/runs/visibility-receiver-keyword-member-candidate-v2-20261005-02/record.json",
+      "record_sha256": "9decc6d8900af88b2cebcd03ca7e541c0eba4c3d2c1d0bd1af4e55a66370f438",
+      "result": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/keyword-member-contract-v2/runs/visibility-receiver-keyword-member-candidate-v2-20261005-02/candidate.result.json",
+      "result_sha256": "144842d1164364d0d3f6cb9d6d072a83f507e8835a36d631a633e43cb374b235",
+      "signal": "RED before the receiver-dot gate change: 5 Complete / 62 Rejected / 2 Unsupported; all 57 ordinary spellings were rejected at the member-name gate."
+    },
+    "candidate_green": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/keyword-member-contract-v2/runs/visibility-receiver-keyword-member-candidate-v2-20261005-04/record.json",
+      "record_sha256": "bfa2fcbf978d6a56fec8a01fa725d18277418ab0dd634ed8ed34fc7aaf250403",
+      "result": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/keyword-member-contract-v2/runs/visibility-receiver-keyword-member-candidate-v2-20261005-04/candidate.result.json",
+      "result_sha256": "2e78d5749bc1d07f12e9b1c1c38a67e11571190b08d14b00df778364254ec0d3",
+      "raw_stdout_sha256": "072bd8a177c1a7494160b139dca1b3e20ce201d37db13b2644f62b4fcf70fd60",
+      "signal": "64 Complete / 2 Rejected / 3 Unsupported with 64 AST payloads; all 57 ordinary spellings completed. Bare select remained Unsupported at [104,110); bare return completed. nominal_prefix_resolver.cr advanced Rejected → Unsupported at [790,791), 'method expression token is outside the SourceSpan slice'; this is status-only and has no candidate AST."
+    },
+    "selected_projection": {
+      "command": "python3.12 -B spec/frontend/check_keyword_member_receiver_projection.py --candidate-result .cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/keyword-member-contract-v2/runs/visibility-receiver-keyword-member-candidate-v2-20261005-04/candidate.result.json",
+      "validation_record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/keyword-member-spec-review/validation/root-green04-checker-20261005-01/validation.record.json",
+      "validation_record_sha256": "97f51e9aaa1f4a1af712330ecb31cce539e487c91f3cb2899b642873366ad64d",
+      "stdout": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/keyword-member-spec-review/validation/root-green04-checker-20261005-01/stdout.json",
+      "stdout_sha256": "99a3bdbd68617f5d61e54a3af39c6f04dd29ed067f0518d4f05cf6f0fff1a25a",
+      "signal": "Exit 0. 64 exact pairs / 578 Pin nodes: 63 non-Return pairs / 569 nodes and one Return pair / 9 nodes. The non-Return group contains 61 receiver-Call cases and two dedicated suffix controls. Five non-Complete status/diagnostic guard rows passed; source/span/CallForm and Return falsifiers passed. Root independently reran this checker; it launched no compiler child."
+    },
+    "focused_specs": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tests-green/runs/visibility-receiver-keyword-member-focused-green-20261005-02/record.json",
+      "record_sha256": "cc643726acfc6921c781de19a23d6515168982cc956edc5f89ef88511ebe7849",
+      "signal": "76 examples; zero failures, errors, or pending."
+    },
+    "native_fail_closed": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tests-green/runs/visibility-receiver-keyword-member-native-green-20261005-02/record.json",
+      "record_sha256": "8dbd85480c6f30d9d9f5e0b58198cb83c584417ebd3e52722832f86bfd54a4cd",
+      "signal": "34 fail-closed examples passed; this is not native execution support."
+    },
+    "format": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/keyword-member-spec-review/runs/visibility-keyword-member-format-20261005-04/record.json",
+      "record_sha256": "03d3352161b84345b99d04cb2fa0f0247546d6f183dfba5c2b47e2b0aad8504b",
+      "signal": "Pinned Crystal format --check passed on exactly three changed Crystal files. The full-suite runner's 13 paths were an inventory, not a formatter run."
+    },
+    "full_public_specs": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tests-green/runs/visibility-receiver-keyword-member-full-green-20261005-02/record.json",
+      "record_sha256": "d141ecb62de421c5017c0a952c9ada79e4cb47917621dc18750a0be2b5f3dd62",
+      "signal": "Explicit 46-spec public roster; 830 examples, zero failures, errors, or pending. stdout was 6,949 bytes, SHA-256 b9e7361c468b1b119ac4b089a19a915afacb30ded4202c50fd8ffcc16379460f; stderr was empty."
+    },
+    "historical_regression": {
+      "full_suite_failure_record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tests-green/runs/visibility-receiver-keyword-member-full-green-20261005-01/record.json",
+      "full_suite_failure_record_sha256": "0dee44abb7525e94291b931b68ec753aed3aa18a0ce24cb8ed398129cc95de27",
+      "signal": "The first full run had 830 examples and one failure at the legacy value.nil?? unsupported-boundary case. A four-case token-kind probe established that the scanner emits Identifier nil? [58,62) followed by LexUnsupported [62,74), not a standalone Question token. The fix preserves all Identifier spellings on the old path and applies the five suffix exclusions only to Keyword tokens; the follow-up and later full roster passed."
+    },
+    "historical_infrastructure_failures": [
+      "Pin attempt 01 failed before parsing because the generated source path exceeded the filesystem name limit.",
+      "Candidate attempt 01 failed before row capture during prototype compilation on Crystal JSON hash parsing ambiguity."
+    ],
+    "root_adversary_review": {
+      "verdict": "ROBUST",
+      "scope": "The bounded syntax, 64 selected AST pairs, fail-closed checks, explicit public-spec roster, exact formatter targets, and current 59-source status comparison only.",
+      "key_attack": "A Keyword suffix might leak into generic Call construction, a bare keyword might be admitted, or the new Keyword gate might alter the legacy Identifier nil? boundary. The suffix dispatch, bare-keyword controls, four-case regression probe, and full public roster preserve these boundaries.",
+      "residual": "Member semantics, runtime/native execution, complete Crystal/stdlib support, whole-source AST parity, and bootstrap remain open."
+    }
+  },
+  "links": {
+    "sdd": "docs/KEYWORD_MEMBER_RECEIVER_SDD.md",
+    "plan": "docs/KEYWORD_MEMBER_RECEIVER_IMPLEMENTATION_PLAN.md",
+    "features": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "frontier": "docs/FRONTIER_SDD.md",
+    "public_spec": "spec/frontend/keyword_member_receiver_spec.cr",
+    "projection_checker": "spec/frontend/check_keyword_member_receiver_projection.py",
+    "candidate_fixture": "spec/frontend/fixtures/keyword_member_receiver_candidate_green03_v1.json",
+    "pin_fixture": "spec/frontend/fixtures/keyword_member_receiver_pin_ast_v1.json",
+    "native_guard": "spec/native/source_span_guard_spec.cr"
+  },
+  "boundaries": {
+    "allowed_paths": [
+      ".gitignore",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/KEYWORD_MEMBER_RECEIVER_SDD.md",
+      "docs/KEYWORD_MEMBER_RECEIVER_IMPLEMENTATION_PLAN.md",
+      ".landmark/evidence/keyword-member-receiver-syntax.json",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "spec/frontend/keyword_member_receiver_spec.cr",
+      "spec/frontend/check_keyword_member_receiver_projection.py",
+      "spec/frontend/fixtures/keyword_member_receiver_candidate_green03_v1.json",
+      "spec/frontend/fixtures/keyword_member_receiver_pin_ast_v1.json",
+      "spec/native/source_span_guard_spec.cr"
+    ],
+    "changed_paths": [
+      ".gitignore",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/KEYWORD_MEMBER_RECEIVER_SDD.md",
+      "docs/KEYWORD_MEMBER_RECEIVER_IMPLEMENTATION_PLAN.md",
+      ".landmark/evidence/keyword-member-receiver-syntax.json",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "spec/frontend/keyword_member_receiver_spec.cr",
+      "spec/frontend/check_keyword_member_receiver_projection.py",
+      "spec/frontend/fixtures/keyword_member_receiver_candidate_green03_v1.json",
+      "spec/frontend/fixtures/keyword_member_receiver_pin_ast_v1.json",
+      "spec/native/source_span_guard_spec.cr"
+    ]
+  },
+  "decay": {
+    "stale_when": [
+      "The receiver-dot parser or scanner keyword inventory changes.",
+      "The corpus, Pin toolchain, selected fixtures, projection checker, or normalizer changes.",
+      "Any member of the 59-source manifest or its source-closure tools changes."
+    ],
+    "refresh": "Rebuild the frozen Pin/candidate corpus comparison, rerun the selected projection checker and relevant Crystal gates, and produce a new source-status manifest/result before reasserting this packet.",
+    "failure_policy": "Downgrade the affected claim to IN_PROGRESS and reopen only gates whose recorded inputs changed."
+  }
+}
