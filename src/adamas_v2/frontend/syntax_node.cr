@@ -69,6 +69,8 @@ module AdamasV2
     NominalProperty
     Receiver
     ReceiverParenthesized
+    IndexRead
+    IndexReadSafe
   end
 
   enum DeclarationVisibility

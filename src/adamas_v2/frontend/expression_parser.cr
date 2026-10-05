@@ -7,12 +7,14 @@ module AdamasV2
     @types : TypeParser
     @nil_predicates : NilPredicateParser
     @nilable_casts : NilableCastParser
+    @index_reads : IndexReadParser
 
     def initialize(@session : ParseSession)
       @paths = PathParser.new(@session)
       @types = TypeParser.new(@session, @paths)
       @nil_predicates = NilPredicateParser.new(@session)
       @nilable_casts = NilableCastParser.new(@session, @types)
+      @index_reads = IndexReadParser.new(@session)
     end
 
     def validated_class_variable_name(token : ParseToken) : String
@@ -175,17 +177,22 @@ module AdamasV2
     end
 
     private def parse_bitwise_and(context : StatementContext) : NodeRef
-      expression = parse_atom(context)
-      expression = parse_receiver_postfix(expression, context)
+      expression = parse_atom_with_postfix(context)
       while operator = @session.current_token
         break unless operator.kind.bitwise_and?
         @session.consume_item
         ensure_operand_after!(operator)
-        right = parse_atom(context)
-        right = parse_receiver_postfix(right, context)
+        right = parse_atom_with_postfix(context)
         expression = append_operator_call(operator, expression, right)
       end
       expression
+    end
+
+    private def parse_atom_with_postfix(context : StatementContext) : NodeRef
+      @session.with_scan_decision(LexScanDecision::IndexRead) do
+        expression = parse_atom(context)
+        parse_receiver_postfix(expression, context)
+      end
     end
 
     private def parse_atom(context : StatementContext) : NodeRef
@@ -254,6 +261,11 @@ module AdamasV2
     private def parse_receiver_postfix(initial : NodeRef, context : StatementContext) : NodeRef
       expression = initial
       loop do
+        if index_read = @index_reads.parse_after(expression) { parse(context) }
+          expression = index_read
+          next
+        end
+
         if predicate = @nil_predicates.parse_after(expression, @session.number_literal?(expression))
           expression = predicate
           next

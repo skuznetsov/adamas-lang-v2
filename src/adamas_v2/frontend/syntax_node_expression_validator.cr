@@ -357,7 +357,21 @@ module AdamasV2
                                      node.span.start_byte == children.first.span.start_byte &&
                                      valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
                                      valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..])
-      unless valid_binary || valid_unary || valid_implicit || valid_direct || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized
+      index_read = form.index_read? || form.index_read_safe?
+      safe_index_read = form.index_read_safe?
+      valid_index_read = if index_read && children.size == 2 && !operator
+                           receiver = children[0]
+                           index = children[1]
+                           name == (safe_index_read ? "[]?" : "[]") &&
+                             name_span && name_span.start_byte == name_span.end_byte &&
+                             and_expression_operand?(receiver) && and_expression_operand?(index) &&
+                             receiver.span.start_byte < receiver.span.end_byte &&
+                             index.span.start_byte < index.span.end_byte &&
+                             @layout.valid_index_read_layout?(receiver.span, index.span, name_span, node.span, safe_index_read)
+                         else
+                           false
+                         end
+      unless valid_binary || valid_unary || valid_implicit || valid_direct || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_index_read
         raise ArgumentError.new("Call form or arity does not match the bounded grammar")
       end
     end

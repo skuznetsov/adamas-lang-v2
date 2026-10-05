@@ -324,7 +324,8 @@ private def emit_node(
       if call_form_profile
         json.field "form", node.call_form.not_nil!.to_s
       end
-      receiver_call = node.call_form.try(&.receiver?) == true || node.call_form.try(&.receiver_parenthesized?) == true
+      index_read = node.call_form.try(&.in?(AdamasV2::CallForm::IndexRead, AdamasV2::CallForm::IndexReadSafe)) == true
+      receiver_call = node.call_form.try(&.receiver?) == true || node.call_form.try(&.receiver_parenthesized?) == true || index_read
       receiver = if call_form_profile
                    children.first if (node.call_form.try(&.operator?) || receiver_call) && !children.empty?
                  else

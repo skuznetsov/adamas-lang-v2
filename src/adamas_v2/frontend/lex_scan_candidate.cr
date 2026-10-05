@@ -41,6 +41,8 @@ module AdamasV2
     And
     Question
     Pipe
+    LeftBracket
+    RightBracket
   end
 
   enum TriviaKind
@@ -96,6 +98,7 @@ module AdamasV2
     TypeColon
     NotTypeColon
     TypeSyntax
+    IndexRead
   end
 
   private enum LexScanCandidateKind

@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "status": "PIN_OBSERVATION_DRAFT",
+  "claim_scope": "Exact pin-side AST drafts only. These fixtures do not establish candidate parsing, normalizer projection, admission, full-source AST parity, or native support.",
+  "profile": "source-span",
+  "source_encoding": "UTF-8",
+  "pin": {
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+    "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+    "ast_source_sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912",
+    "parse_mode": "Normal"
+  },
+  "corpus": {
+    "path": ".cache/oracle/verification/postfix-index-read-design/preparation/pin-corpus.proposed.json",
+    "sha256": "21b33f805ef7a48e8a049ca44c3cc46b8f22ddcbedd367afc56ddb4dae64849b",
+    "case_count": 30,
+    "ast_case_count": 19,
+    "aggregate_source_bytes": 5360
+  },
+  "capture": {
+    "label": "postfix-index-read-pin-20261005-03",
+    "record_path": ".cache/oracle/verification/postfix-index-read-design/preparation/runs/postfix-index-read-pin-20261005-03/record.json",
+    "record_sha256": "5d61f37a915f365f8b3f6d78f902221dbe6cf78d41f674912affe5ddc5fddd11",
+    "stdout_path": ".cache/oracle/verification/postfix-index-read-design/preparation/runs/postfix-index-read-pin-20261005-03/pin.stdout.raw",
+    "stdout_bytes": 81906,
+    "stdout_sha256": "aeb5d6c2f909be1bc4a52e91a37fa2b2de1a0ec7996d7051a6996660b04f255b",
+    "stderr_path": ".cache/oracle/verification/postfix-index-read-design/preparation/runs/postfix-index-read-pin-20261005-03/pin.stderr.raw",
+    "stderr_sha256": "8d29e21b6622b1cd3ad7a42419b2df93fc962f050828d097928f4b81c86efa86",
+    "case_count": 30,
+    "accepted_count": 26,
+    "rejected_count": 4,
+    "all_capture_inputs_stable": true,
+    "exit_code": 0
+  },
+  "fixture_count": 12,
+  "pin_node_count": 141,
+  "source_bytes": 1007,
+  "fixtures": [
+    {
+      "case_id": "source_revision_read_ast",
+      "fixture_path": "fixtures/source_revision_read_ast.json",
+      "fixture_sha256": "53f82f26b400f1bd0c8ed81ddcfa907e37cf5eac3274216d63ad5fb5b73ad3e8",
+      "source_sha256": "af430d5937d933baf92819a253e9d6413434560a5f3d96ae72a0b5dfcb942647",
+      "source_bytes": 85,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 10,
+      "bracket_read_call_count": 1,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "syntax_tree_read_ast",
+      "fixture_path": "fixtures/syntax_tree_read_ast.json",
+      "fixture_sha256": "ea6b1f6a5bdbb8aaeab297185c46851f43af1075306d1fae86313ef60555c5e6",
+      "source_sha256": "8ec005287b9319ef792b7bae210505ed3915ba4cbcd7f677f03c737ad0b3f215",
+      "source_bytes": 87,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 11,
+      "bracket_read_call_count": 1,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "identifier_index_ast",
+      "fixture_path": "fixtures/identifier_index_ast.json",
+      "fixture_sha256": "453d6d048e8ec639bba89829cfdd7a63c2a13908839a42812233b18d4de1d58c",
+      "source_sha256": "8a82006067f3128a4756b5463576ab6f28dc34d7afbc03785957de69a38fe375",
+      "source_bytes": 78,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 11,
+      "bracket_read_call_count": 1,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "instance_variable_index_ast",
+      "fixture_path": "fixtures/instance_variable_index_ast.json",
+      "fixture_sha256": "6f68ec2d5eb5da325f03d9d4939de85b993d04238369673bd756f686f6ec617c",
+      "source_sha256": "50ef4c0673098b40a6d2d853d953fe9d0dc419e8bc958d953d6b46f5b9ecb021",
+      "source_bytes": 57,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "bracket_read_call_count": 1,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "constant_path_index_ast",
+      "fixture_path": "fixtures/constant_path_index_ast.json",
+      "fixture_sha256": "fecdb9299e377b2eab9965990ff7dff0750be5f6162ccc0e7bec5441e95e8a0e",
+      "source_sha256": "662b6b91767bbb1629da97e14b3d582b1a40a8e3653b5de314c3d4fedb701d56",
+      "source_bytes": 80,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 9,
+      "bracket_read_call_count": 1,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "chained_index_ast",
+      "fixture_path": "fixtures/chained_index_ast.json",
+      "fixture_sha256": "4f27c97c09725785a43d2819c5d4cd45872c3f9d7c6083953b185a6099c4ceb3",
+      "source_sha256": "412fc175630e91d960531b5ffe8b78a2bc372d084e34cb02bb2facf624910923",
+      "source_bytes": 88,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 15,
+      "bracket_read_call_count": 2,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "member_then_index_ast",
+      "fixture_path": "fixtures/member_then_index_ast.json",
+      "fixture_sha256": "bb75d9563d908beb41ae534b4ed86a0aa3b261fa482bc4ccf6f618fd3c3f8e94",
+      "source_sha256": "a9ebbfdd8e683d0e0e0fc4cc8239e464611621ff54ab96f77e50ac931a58f3e9",
+      "source_bytes": 91,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 14,
+      "bracket_read_call_count": 1,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "index_then_member_ast",
+      "fixture_path": "fixtures/index_then_member_ast.json",
+      "fixture_sha256": "ada64f9c820684938011b3b252d61df843e79697ddb1eac2847e493832894473",
+      "source_sha256": "130e3a88dece93aef27922980a89a82e4e0e4bc58079025f8b52725393f3f5ae",
+      "source_bytes": 85,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 12,
+      "bracket_read_call_count": 1,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "grouped_receiver_ast",
+      "fixture_path": "fixtures/grouped_receiver_ast.json",
+      "fixture_sha256": "6a2c847346d0f22cb9b1f70bd0d697293f61a4d133ac701cb98fec3a4d966f27",
+      "source_sha256": "917bbf0cf146c8469c4b3cfd3b168074c124249c7fc49197d82d7d66c4775110",
+      "source_bytes": 80,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 12,
+      "bracket_read_call_count": 1,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "safe_index_ast",
+      "fixture_path": "fixtures/safe_index_ast.json",
+      "fixture_sha256": "052056d0ee0d8016341abc5e4d8e0add85d4688121a012203b8ef5f1dbaf33bc",
+      "source_sha256": "9ec0c8c1e9b855df71a8ea936ada8c03bf3e521efa518cd4f45206914e465b3d",
+      "source_bytes": 79,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 11,
+      "bracket_read_call_count": 1,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "safe_index_then_member_ast",
+      "fixture_path": "fixtures/safe_index_then_member_ast.json",
+      "fixture_sha256": "f0b4093cdfb5fb63b66ce745c2448c10ff9ba5af6ee750f28e601d15264f66d3",
+      "source_sha256": "396c0ecb195f75cc63a942c4f69352837e70827a40c66988aa5f41d0742dd41d",
+      "source_bytes": 86,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 12,
+      "bracket_read_call_count": 1,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "nested_index_operand_ast",
+      "fixture_path": "fixtures/nested_index_operand_ast.json",
+      "fixture_sha256": "bbb403e333156382792db209be716d0a606e877d5d598a1dab0ab50bdac2ba6c",
+      "source_sha256": "884bb4ed75b31a2fd01b0d4a1249d8b4e2d433fd829ae926ab42c872908fc5ed",
+      "source_bytes": 111,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 17,
+      "bracket_read_call_count": 2,
+      "pin_status": "Accepted"
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+require "../spec_helper"
+
+private def postfix_index_read_parse(
+  source : String,
+  budget : AdamasV2::ParseBudget = AdamasV2::ParseBudget.new,
+) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("postfix-index-read", "mem://postfix-index-read/spec", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision, budget).parse
+end
+
+private def postfix_index_read_method(body : String) : String
+  "class IndexReadSpec\n  def value(items : Array(Int32), indices : Array(Int32), value : Int32) : Int32\n    #{body}\n  end\nend\n"
+end
+
+private def postfix_index_read_node(tree : AdamasV2::SyntaxTree, form : AdamasV2::CallForm) : AdamasV2::SyntaxNode
+  tree.nodes.find { |node| node.kind.call? && node.call_form == form }.not_nil!
+end
+
+describe "source-owned postfix index reads" do
+  it "publishes ordinary reads as a distinct ordered Call form with a point name span" do
+    source = postfix_index_read_method("items[0]")
+    result = postfix_index_read_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    read = postfix_index_read_node(tree, AdamasV2::CallForm::IndexRead)
+
+    read.name.should eq("[]")
+    read.name_span.not_nil!.start_byte.should eq(source.index("[0]").not_nil!.to_i64)
+    read.name_span.not_nil!.end_byte.should eq(read.name_span.not_nil!.start_byte)
+    read.children.size.should eq(2)
+    tree.resolve(read.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    tree.resolve(read.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    source.byte_slice(read.span.start_byte.to_i32, (read.span.end_byte - read.span.start_byte).to_i32).should eq("items[0]")
+  end
+
+  it "keeps safe reads separate and permits only an immediate question suffix" do
+    source = postfix_index_read_method("items[0]?.to_i32")
+    result = postfix_index_read_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    safe_read = postfix_index_read_node(tree, AdamasV2::CallForm::IndexReadSafe)
+
+    safe_read.name.should eq("[]?")
+    safe_read.children.size.should eq(2)
+    source.byte_slice(safe_read.span.start_byte.to_i32, (safe_read.span.end_byte - safe_read.span.start_byte).to_i32).should eq("items[0]?")
+    tree.nodes.any? { |node| node.kind.call? && node.call_form.try(&.receiver?) && node.name == "to_i32" }.should be_true
+
+    spaced = postfix_index_read_parse(postfix_index_read_method("items[0] ?"))
+    spaced.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    spaced.tree.should be_nil
+  end
+
+  it "supports nested reads and the existing expression grammar inside the index" do
+    nested = postfix_index_read_parse(postfix_index_read_method("items[indices[0]]"))
+    nested.status.should eq(AdamasV2::ParseStatus::Complete), nested.issue.try(&.message)
+    nested_tree = nested.tree.not_nil!
+    nested_tree.nodes.count { |node| node.call_form.try(&.index_read?) == true }.should eq(2)
+
+    expression = postfix_index_read_parse(postfix_index_read_method("items[value.nil?]"))
+    expression.status.should eq(AdamasV2::ParseStatus::Complete), expression.issue.try(&.message)
+    expression_tree = expression.tree.not_nil!
+    outer = postfix_index_read_node(expression_tree, AdamasV2::CallForm::IndexRead)
+    expression_tree.resolve(outer.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::NilPredicate)
+
+    nested_type_mode = postfix_index_read_parse(postfix_index_read_method("items[value.as?(Int32)]"))
+    nested_type_mode.status.should eq(AdamasV2::ParseStatus::Complete), nested_type_mode.issue.try(&.message)
+    mode_tree = nested_type_mode.tree.not_nil!
+    mode_tree.nodes.any?(&.kind.nilable_cast?).should be_true
+    mode_tree.nodes.any? { |node| node.call_form == AdamasV2::CallForm::IndexRead }.should be_true
+  end
+
+  it "accepts complete existing trivia between the delimiters and index expression" do
+    body = "items[\n      # before the index\n      0 # before the closing bracket\n    ]"
+    source = postfix_index_read_method(body)
+    result = postfix_index_read_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    read = postfix_index_read_node(tree, AdamasV2::CallForm::IndexRead)
+    source.byte_slice(read.span.start_byte.to_i32, (read.span.end_byte - read.span.start_byte).to_i32).should eq(body)
+  end
+
+  it "applies the nesting budget to recursive index reads" do
+    budget = AdamasV2::ParseBudget.new(max_nesting: 8)
+    control = postfix_index_read_parse(postfix_index_read_method("items[0]"), budget)
+    control.status.should eq(AdamasV2::ParseStatus::Complete), control.issue.try(&.message)
+
+    nested_body = "items[items[items[items[items[items[items[items[0]]]]]]]]"
+    nested = postfix_index_read_parse(postfix_index_read_method(nested_body), budget)
+    nested.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    nested.tree.should be_nil
+    nested.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
+  end
+
+  it "keeps separated brackets and type brackets outside the read slice" do
+    bodies = [
+      "items [0]",
+      "items\n[0]",
+      "items # receiver comment\n[0]",
+    ]
+    bodies.each_with_index do |body, index|
+      result = postfix_index_read_parse(postfix_index_read_method(body))
+      result.status.should_not eq(AdamasV2::ParseStatus::Complete), "case #{index} unexpectedly parsed"
+      result.tree.should be_nil
+      result.issue.should_not be_nil
+    end
+
+    out_of_slice = ["items[]", "items[0, 1]", "items[0] = 1", "items[0] += 1"]
+    out_of_slice.each_with_index do |body, index|
+      result = postfix_index_read_parse(postfix_index_read_method(body))
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "case #{index}: #{body}"
+      result.tree.should be_nil
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    end
+
+    malformed = postfix_index_read_parse(postfix_index_read_method("items[0"))
+    malformed.status.should eq(AdamasV2::ParseStatus::Rejected)
+    malformed.tree.should be_nil
+    malformed.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+
+    empty_safe = postfix_index_read_parse(postfix_index_read_method("items[]?"))
+    empty_safe.status.should eq(AdamasV2::ParseStatus::Rejected)
+    empty_safe.tree.should be_nil
+    empty_safe.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+
+    type_brackets = postfix_index_read_parse("class IndexReadTypeControl\n  @items : Array[Int32]\nend\n")
+    type_brackets.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    type_brackets.tree.should be_nil
+  end
+
+  it "leaves eager Legacy bracket scanning opaque and byte preserving" do
+    source = "items[0]?"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("postfix-index-read-legacy", "mem://postfix-index-read/legacy", "root"),
+      source.to_slice
+    )
+    lexed = AdamasV2::Lexer.new(revision).lex
+
+    lexed.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax)
+    lexed.reconstruct(revision).should eq(source.to_slice)
+  end
+end

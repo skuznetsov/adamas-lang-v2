@@ -32,6 +32,7 @@ def validate_fixture_profile(
     union_type_schema: str | None = None,
     method_ivar_assignment_schema: str | None = None,
     method_ivar_generic_parameter_schema: str | None = None,
+    index_read_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
     if nominal_constant_schema not in {None, "nominal-constant-v1"}:
@@ -47,6 +48,24 @@ def validate_fixture_profile(
             "unknown method instance-variable Generic parameter projection schema: "
             f"{method_ivar_generic_parameter_schema}"
         )
+    if index_read_schema not in {None, "index-read-v1"}:
+        raise ProjectionError(f"unknown index-read projection schema: {index_read_schema}")
+    if index_read_schema is not None:
+        if (
+            profile != "source-span"
+            or property_schema is not None
+            or nominal_constant_schema is not None
+            or union_type_schema is not None
+            or method_ivar_assignment_schema is not None
+            or method_ivar_generic_parameter_schema is not None
+            or def_field_schema != "shared-types-v1"
+            or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "index-read-v1 requires source-span with shared-types-v1 Def and "
+                "generic-types-v2 AST schemas without other owner selectors"
+            )
+        return
     if method_ivar_generic_parameter_schema is not None:
         if (
             profile != "source-span"
@@ -146,6 +165,28 @@ def _project_call_with_block(projector: Any, raw: dict[str, Any], context: str) 
             raise
     try:
         return module.project_call_with_block(projector, raw, context)
+    except module.ProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _project_index_read(projector: Any, raw: dict[str, Any], context: str) -> Projected:
+    """Load the exact bracket-read projector only under its explicit selector."""
+    module_name = "_adamas_source_span_index_read_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("source_span_index_read_projection.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the index-read source-span projector")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+    try:
+        return module.project_index_read(projector, raw, context)
     except module.ProjectionError as error:
         raise ProjectionError(str(error)) from error
 
@@ -444,6 +485,7 @@ class SourceSpanProjector:
         union_type_schema: str | None = None,
         method_ivar_assignment_schema: str | None = None,
         method_ivar_generic_parameter_schema: str | None = None,
+        index_read_schema: str | None = None,
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
@@ -459,6 +501,18 @@ class SourceSpanProjector:
             raise ProjectionError(
                 "unknown method instance-variable Generic parameter projection schema: "
                 f"{method_ivar_generic_parameter_schema}"
+            )
+        if index_read_schema not in {None, "index-read-v1"}:
+            raise ProjectionError(f"unknown index-read projection schema: {index_read_schema}")
+        if index_read_schema is not None and (
+            property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+            method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
+            case_schema is not None or case_control_schema is not None or
+            def_field_schema != "shared-types-v1" or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "index-read-v1 requires shared-types-v1 Def and generic-types-v2 AST "
+                "schemas without other owner selectors"
             )
         if method_ivar_assignment_schema is not None and (
             property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
@@ -481,7 +535,8 @@ class SourceSpanProjector:
         if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
             raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
         if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1" and not (
-            union_type_schema == "union-type-v1" and def_field_schema == "shared-types-v1"
+            def_field_schema == "shared-types-v1" and
+            (union_type_schema == "union-type-v1" or index_read_schema == "index-read-v1")
         ):
             raise ProjectionError("generic-types-v2 requires the call-block-full-ast-v1 Def field schema")
         if case_schema not in {None, "case-when-full-ast-v1"}:
@@ -538,6 +593,7 @@ class SourceSpanProjector:
         self.union_type_schema = union_type_schema
         self.method_ivar_assignment_schema = method_ivar_assignment_schema
         self.method_ivar_generic_parameter_schema = method_ivar_generic_parameter_schema
+        self.index_read_schema = index_read_schema
         self._case_control_body_refs: set[int] = set()
         self.positions = PositionMap(source)
         self.next_id = 0
@@ -2386,6 +2442,9 @@ class SourceSpanProjector:
         if kind == "Call":
             call_form = raw.get("call_form")
             name = raw.get("name")
+            if (call_form in {"IndexRead", "IndexReadSafe"} and
+                    self.index_read_schema == "index-read-v1"):
+                return _project_index_read(self, raw, context)
             if (
                 call_form == "NominalProperty"
                 or context in {"nominal-owner-property", "nominal-owner-property-visibility"}
@@ -2741,7 +2800,8 @@ class SourceSpanProjector:
                 raise ProjectionError("unknown integer literal kind")
             kind_field = (
                 "number_kind"
-                if self.uses_full_ast_fields and self.union_type_schema != "union-type-v1"
+                if self.uses_full_ast_fields and self.union_type_schema != "union-type-v1" and
+                self.index_read_schema != "index-read-v1"
                 else "kind"
             )
             return self._make("Crystal::NumberLiteral", span, {"value": str(value), kind_field: kind_name})
@@ -2911,6 +2971,7 @@ def compare_files(
     union_type_schema: str | None = None,
     method_ivar_assignment_schema: str | None = None,
     method_ivar_generic_parameter_schema: str | None = None,
+    index_read_schema: str | None = None,
 ) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
@@ -2923,7 +2984,12 @@ def compare_files(
         union_type_schema=union_type_schema,
         method_ivar_assignment_schema=method_ivar_assignment_schema,
         method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+        index_read_schema=index_read_schema,
     )
+    if index_read_schema is not None and (
+        case_schema is not None or case_control_schema is not None
+    ):
+        raise ProjectionError("index-read-v1 does not combine Case owner selectors")
     if (
         fixture.get("profile") in {
             "property-nominal-full-ast-v1", "nominal-constant-full-ast-v1", "union-type-full-ast-v1",
@@ -2934,7 +3000,8 @@ def compare_files(
     if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
         raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
     if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1" and not (
-        union_type_schema == "union-type-v1" and def_field_schema == "shared-types-v1"
+        def_field_schema == "shared-types-v1" and
+        (union_type_schema == "union-type-v1" or index_read_schema == "index-read-v1")
     ):
         raise ProjectionError("generic-types-v2 requires the call-block-full-ast-v1 Def field schema")
     if case_schema not in {None, "case-when-full-ast-v1"}:
@@ -3040,6 +3107,7 @@ def compare_files(
         union_type_schema=union_type_schema,
         method_ivar_assignment_schema=method_ivar_assignment_schema,
         method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+        index_read_schema=index_read_schema,
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
@@ -3089,6 +3157,7 @@ def main() -> int:
         "--method-ivar-generic-parameter-schema",
         choices=("method-ivar-generic-parameter-v1",),
     )
+    parser.add_argument("--index-read-schema", choices=("index-read-v1",))
     args = parser.parse_args()
     try:
         result = compare_files(
@@ -3103,6 +3172,7 @@ def main() -> int:
             union_type_schema=args.union_type_schema,
             method_ivar_assignment_schema=args.method_ivar_assignment_schema,
             method_ivar_generic_parameter_schema=args.method_ivar_generic_parameter_schema,
+            index_read_schema=args.index_read_schema,
         )
     except (ProjectionError, KeyError, TypeError) as error:
         print(f"source-span projection failed: {error}")

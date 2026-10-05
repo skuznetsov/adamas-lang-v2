@@ -289,6 +289,63 @@ describe "SourceSpan lowering and native guard" do
     lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
   end
 
+  it "keeps a parsed index read outside scalar lowering and native artifact publication" do
+    source = "class IndexReadNativeGuard\n  def value(items : Array(Int32)) : Int32\n    items[0]\n  end\nend\n"
+    output = source_span_guard_output("index-read-native-guard")
+    FileUtils.rm_rf(output)
+    revision, tree = source_span_guard_parse(source, "index-read-native-guard")
+    read = tree.nodes.find do |node|
+      node.kind.call? && node.call_form.try(&.index_read?) == true
+    end.not_nil!
+    read.children.size.should eq(2)
+    tree.resolve(read.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [read.ref], read.span)
+    lowering.tree.should be_nil
+    diagnostic = lowering.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.range.should eq(read.span)
+
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
+  it "keeps a parsed safe index read outside scalar lowering and native artifact publication" do
+    source = "class SafeIndexReadNativeGuard\n  def value(items : Array(Int32)) : Int32\n    items[0]?\n  end\nend\n"
+    output = source_span_guard_output("safe-index-read-native-guard")
+    revision, tree = source_span_guard_parse(source, "safe-index-read-native-guard")
+    read = tree.nodes.find do |node|
+      node.kind.call? && node.call_form.try(&.index_read_safe?) == true
+    end.not_nil!
+    read.children.size.should eq(2)
+    tree.resolve(read.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [read.ref], read.span)
+    lowering.tree.should be_nil
+    diagnostic = lowering.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.range.should eq(read.span)
+
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
   it "keeps receiver-qualified instance-variable reads outside scalar lowering and native artifact publication" do
     source = "class ReceiverIvarNativeGuard\n  def read(receiver : Object)\n    receiver.@field\n  end\nend\n"
     revision, tree = source_span_guard_parse(source, "receiver-ivar-native-guard")

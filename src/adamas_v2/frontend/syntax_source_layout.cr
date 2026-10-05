@@ -145,6 +145,39 @@ module AdamasV2
       target_start == target_span.start_byte && target_end == closing
     end
 
+    def valid_index_read_layout?(
+      receiver_span : SourceSpan,
+      index_span : SourceSpan,
+      name_span : SourceSpan?,
+      node_span : SourceSpan,
+      safe : Bool,
+    ) : Bool
+      return false unless name_span
+
+      name_span.validate_for!(@revision)
+      return false unless name_span.start_byte == name_span.end_byte &&
+                          receiver_span.start_byte == node_span.start_byte &&
+                          receiver_span.end_byte == name_span.start_byte &&
+                          span_matches_at?(name_span.start_byte, "[") &&
+                          index_span.start_byte < index_span.end_byte
+
+      closing = node_span.end_byte - (safe ? 2 : 1)
+      return false unless closing > name_span.start_byte + 1 &&
+                          index_span.start_byte > name_span.start_byte &&
+                          index_span.end_byte <= closing &&
+                          node_span.end_byte > closing &&
+                          @revision.byte_at(closing) == ']'.ord.to_u8 &&
+                          skip_complete_syntax_trivia(name_span.end_byte + 1, index_span.start_byte) == index_span.start_byte &&
+                          skip_complete_syntax_trivia(index_span.end_byte, closing) == closing
+
+      if safe
+        @revision.byte_at(closing + 1) == '?'.ord.to_u8 && node_span.end_byte == closing + 2
+      else
+        node_span.end_byte == closing + 1 &&
+          (closing + 1 >= @revision.byte_size || @revision.byte_at(closing + 1) != '?'.ord.to_u8)
+      end
+    end
+
     private def horizontal_call_opener_after?(offset : Int64) : Bool
       cursor = offset
       while cursor < @revision.byte_size && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)

@@ -88,8 +88,22 @@ module AdamasV2
         add_token(LexTokenKind::Comma, ",", @position, @position + 1)
         @position += 1
       when 0x3f_u8
-        if @decision.type_syntax?
+        if @decision.type_syntax? || (@decision.index_read? && @position > 0 && @bytes[@position - 1] == 0x5d_u8)
           add_token(LexTokenKind::Question, "?", @position, @position + 1)
+          @position += 1
+        else
+          scan_unsupported(LexUnsupportedKind::Syntax)
+        end
+      when 0x5b_u8
+        if @decision.index_read?
+          add_token(LexTokenKind::LeftBracket, "[", @position, @position + 1)
+          @position += 1
+        else
+          scan_unsupported(LexUnsupportedKind::Syntax)
+        end
+      when 0x5d_u8
+        if @decision.index_read?
+          add_token(LexTokenKind::RightBracket, "]", @position, @position + 1)
           @position += 1
         else
           scan_unsupported(LexUnsupportedKind::Syntax)

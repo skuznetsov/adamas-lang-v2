@@ -1,0 +1,273 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "postfix-index-read-syntax",
+  "schema": 1,
+  "title": "Postfix index-read syntax and selected AST projection",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded postfix index-read slice passes its measured syntax, selected projection, preservation, guard, suite, formatting, current source-status, and fail-closed consumer gates.",
+    "scope": "One nonempty receiver[index] or receiver[index]? read in the measured nominal-method expression corridor; 12 exact pin/candidate AST pairs; source/layout/selector guards; seven historical Generic IVar and CallWithBlock preservation pairs; focused and full specs; pinned format check; and the current 58-source status census.",
+    "not_claimed": [
+      "Whole-source AST parity, arbitrary candidate-wire authenticity, full Crystal or standard-library compatibility, or bootstrap.",
+      "Index evaluation, bounds checks, arrays, slices, writes, mutation, type resolution, runtime behavior, or native lowering.",
+      "The whole-unit native diagnostic identifies IndexRead; whole-unit compilation can stop earlier at an enclosing nominal node."
+    ]
+  },
+  "source_state": {
+    "base_head": "2ccea2eb43f55ce3d94c86580c3c65c67571ea90",
+    "capture_note": "Parser, tests, fixtures, projection tools, and closure profile were captured from the implementation snapshot based at this HEAD. Those inputs were uncommitted at capture time; this packet and linked documentation are publication-only follow-up.",
+    "closure": {
+      "profile": "postfix-index-read-source-v1",
+      "members": 58,
+      "bytes": 626276,
+      "max_member_bytes": 43966,
+      "local_edges": 62,
+      "external_edges": 7,
+      "external_names": 5,
+      "pin_accepted": 58,
+      "candidate_status": {
+        "Complete": 6,
+        "Unsupported": 51,
+        "Rejected": 1
+      },
+      "full_source_ast_parity": "Open",
+      "manifest_path": ".cache/oracle/verification/postfix-index-read-design/preparation/source-closure/runs/postfix-index-read-20261005-01/source-closure-manifest.json",
+      "manifest_file_sha256": "33bdc94d090cb4d988fe0b379081f57f76f51fb380c0d8e1e74add05fa74a77f",
+      "manifest_identity_sha256": "9bb1bff54d7ab0d8357e2b087e03cdf65a91cf8c5b9438602139060c85cc1e2f",
+      "closure_identity_sha256": "5325d6c01c226f38feaa9b65512989c4b2ed73ff350d3bcdfdf4378ff3b8bbb9",
+      "result_path": ".cache/oracle/verification/postfix-index-read-design/preparation/source-closure/runs/postfix-index-read-20261005-01/source-closure-result.json",
+      "result_sha256": "fdb5ae6231ccbed6d2d49b2ee840d5b0f8bd37910093438f11eec8dac7e7928b",
+      "environment_scope_note": "This status capture used the stock environment, unlike the fixed-CC manifested suite and AST checks. It does not establish a fully resolved linker closure."
+    }
+  },
+  "contract": {
+    "admitted": [
+      "A source-authored receiver immediately followed by one nonempty bracket expression, optionally followed immediately by a safe-read question mark.",
+      "The bracket contents use the existing expression grammar and its trivia rules; the receiver-to-opening-bracket gap is adjacent.",
+      "Representation is the existing Call node with distinct IndexRead and IndexReadSafe forms, a zero-width source-owned name span at [, and ordered receiver/index children.",
+      "Bracket recognition is private to the parser scanner decision; the public eager Legacy token stream remains unchanged."
+    ],
+    "excluded": [
+      "Empty indexing, multiple indices, index writes, array literals, type-position brackets, and trivia between receiver and opening bracket.",
+      "Indexing semantics, field/type/name resolution, native execution, runtime behavior, and bootstrap."
+    ],
+    "candidate_source_status": {
+      "Complete": 6,
+      "Unsupported": 51,
+      "Rejected": 1
+    },
+    "pin_observation": {
+      "rows": 30,
+      "accepted": 26,
+      "rejected": 4,
+      "captured_trees": 18,
+      "captured_nodes": 207,
+      "source_bytes": 5360,
+      "selected_pairs": 12
+    },
+    "selected_projection": {
+      "pairs": 12,
+      "pin_nodes": 141,
+      "candidate_references": 226,
+      "source_layout_and_selector_guards": "Passed"
+    },
+    "legacy_preservation_pairs": {
+      "total": 7,
+      "generic_ivar": 4,
+      "call_with_block": 3
+    }
+  },
+  "verification": {
+    "pin_capture": {
+      "record": ".cache/oracle/verification/postfix-index-read-design/preparation/runs/postfix-index-read-pin-20261005-03/record.json",
+      "sha256": "5d61f37a915f365f8b3f6d78f902221dbe6cf78d41f674912affe5ddc5fddd11",
+      "signal": "30 rows; 26 Accepted / 4 Rejected; 18 trees / 207 nodes; 12 eligible selected reads."
+    },
+    "public_parser_red": {
+      "record": ".cache/oracle/verification/postfix-index-read-design/preparation/candidate-red/runs/postfix-index-read-candidate-public-red-20261005-01/record.json",
+      "sha256": "47f335d0e54afb87b7d302dbcd983d4f8ce56aeaecc18eb3b73b66da4436fb87",
+      "signal": "Five pin-accepted reads failed the Complete assertion at tree-free UnsupportedSyntax on the opening bracket; zero errors.",
+      "scope_note": "The RED snapshot omitted spec/spec_helper.cr, so this is behavioral RED evidence only, not a hermetic-run claim."
+    },
+    "selected_projection": {
+      "record": ".cache/oracle/verification/postfix-index-read-design/preparation/candidate-green-v1/runs/postfix-index-read-candidate-ast-20261005-01/projection-check-03-index-fields/record.json",
+      "sha256": "4e367590bbd8d47c3bb43f9f8ceee0d15bb4f5be4ba662232f4cc0a595d43614",
+      "checker_sha256": "b54f3a8e87af653dea4b32825918ad55c91486d5470680111e09fc93d8956690",
+      "normalizer_sha256": "2addd62f0cfe9b7b8379d941d0885e524d55118b4bc20dcb61fc37ad8168dc44",
+      "helper_sha256": "f885afa37743b6ae4d2612f2b5d4217c3125f38a3dc0ffcc35920c2f7796bde7",
+      "signal": "12 exact pairs; 141 pin nodes / 226 candidate references; source-authentic layout mutations and omitted-selector guards passed; seven legacy pairs also passed."
+    },
+    "legacy_preservation": {
+      "record": ".cache/oracle/verification/postfix-index-read-design/preparation/projection-design/runs/legacy-preservation-20261005-01/record.json",
+      "sha256": "b56b2243dff8fc060992555f8f3af781b3455acd50359a0c50b2b6da05162afd",
+      "signal": "Seven historical pairs: four Generic IVar and three CallWithBlock."
+    },
+    "focused_specs": {
+      "record": ".cache/oracle/verification/postfix-index-read-design/preparation/focused-validation/runs/postfix-index-focused-20261005-02/record.json",
+      "sha256": "fdc1249b170375d12104a7871dc1661362e8851ee3b944c0a21816a8172bd64b",
+      "signal": "109 examples; zero failures, errors, or pending."
+    },
+    "full_specs": {
+      "record": ".cache/oracle/verification/postfix-index-read-design/preparation/final-validation/runs/postfix-index-full-20261005-02/record.json",
+      "sha256": "fc14727913f096e874958b1142c4bc20d66d9d7bfdb158c07a7aeaa9538f68bb",
+      "signal": "781 examples; zero failures, errors, or pending; 2,285 physical inputs stable; 482 live source/spec/tool files matched."
+    },
+    "format_check": {
+      "record": ".cache/oracle/verification/postfix-index-read-design/preparation/final-validation/runs/postfix-index-format-20261005-01/record.json",
+      "sha256": "f3e11c5d7dbc2db6ba09c95f9ca6323c31c247a7dcdb022a379672eb3e3e7de7",
+      "signal": "Pinned Crystal format --check passed on 12 changed/new Crystal files without mutation."
+    },
+    "native_fail_closed": {
+      "record": ".cache/oracle/verification/postfix-index-read-design/preparation/final-validation/runs/postfix-index-full-20261005-02/record.json",
+      "sha256": "fc14727913f096e874958b1142c4bc20d66d9d7bfdb158c07a7aeaa9538f68bb",
+      "spec": "spec/native/source_span_guard_spec.cr",
+      "signal": "Direct scalar lowering rejects an extracted IndexRead at its exact span; whole-unit compilation publishes no artifact, though it may stop earlier at the enclosing nominal node."
+    },
+    "source_status": {
+      "record": ".cache/oracle/verification/postfix-index-read-design/preparation/source-closure/runs/postfix-index-read-20261005-01/source-closure-result.json",
+      "sha256": "fdb5ae6231ccbed6d2d49b2ee840d5b0f8bd37910093438f11eec8dac7e7928b",
+      "signal": "58 pin-accepted sources; candidate status 6 Complete / 51 Unsupported / 1 Rejected; whole-source AST parity remains open."
+    },
+    "candidate_wire_capture": {
+      "record": ".cache/oracle/verification/postfix-index-read-design/preparation/candidate-green-v1/runs/postfix-index-read-candidate-ast-20261005-01/record.json",
+      "sha256": "ee62845c4ce10b802156b39b9c60c0929fbac821d484ad5603126bd87aefdc12",
+      "capture_time_input_snapshot_sha256": "025571674f0db9d0d29d1f61defea8a899b849454c23ffee48fba37be2b3332b",
+      "signal": "12 candidate wires captured from the source snapshot; child exit 0; stdout 34,904 bytes.",
+      "tool_lineage": "The record binds capture-time serializer/runtime and source snapshot. The final Python checker, normalizer, and helper hashes under selected_projection are post-capture successors bound by the final projection check, not by this earlier capture."
+    },
+    "historical_lineage": {
+      "projection_check_01": {
+        "artifact": ".cache/oracle/verification/postfix-index-read-design/preparation/candidate-green-v1/runs/postfix-index-read-candidate-ast-20261005-01/projection-check-01/stdout.raw",
+        "sha256": "115b24c4a920077bb0ec766e78e25faf96a63ab2b0a65d74933dda9ed897e997",
+        "signal": "The checker stopped on missing Crystal Def fields; only raw output was persisted."
+      },
+      "projection_check_02": {
+        "record": ".cache/oracle/verification/postfix-index-read-design/preparation/candidate-green-v1/runs/postfix-index-read-candidate-ast-20261005-01/projection-check-02-selector-shared-types/record.json",
+        "sha256": "253b82dc50008e335bc126b80cebbd6e426d173214a4e5379ebcc9147c25f65d",
+        "stdout_sha256": "85a3908989f384d27855863d2469c0acba987c514952aac8698970874c68ad66",
+        "signal": "The checker stopped on a NumberLiteral kind-field alias mismatch."
+      },
+      "focused_01": {
+        "record": ".cache/oracle/verification/postfix-index-read-design/preparation/focused-validation/runs/postfix-index-focused-20261005-01/record.json",
+        "sha256": "952d82b69c32c1f450345631809b838bb06525a370a398f8664bf6291130fdfb",
+        "stdout_sha256": "c54575192de55584ecaf3dcb8e99afff50ec35fb346a47d578acbd6072b86680",
+        "signal": "The run reached 109 examples with 0 assertion failures and 9 errors: SourceSpan#validate_for! returns Nil, so placing it in the IndexRead layout boolean chain made valid shapes evaluate false. Moving validation to a statement before geometry checks preserved revision exceptions; focused-02 passed."
+      },
+      "full_01_wrapper_attempt": "The first full-suite wrapper attempt failed before launching a Crystal child. It is setup history, not a compiler result; no persisted run-record path is asserted here.",
+      "prepublication_documents": [
+        {
+          "path": ".cache/oracle/verification/postfix-index-read-design/preparation/publication-predecessor/POSTFIX_INDEX_READ_SDD.md",
+          "sha256": "eb21fe4d557e901908a465c9a42ccb0145dda7d640fb552cbb6fb89c2219222a"
+        },
+        {
+          "path": ".cache/oracle/verification/postfix-index-read-design/preparation/publication-predecessor/POSTFIX_INDEX_READ_IMPLEMENTATION_PLAN.md",
+          "sha256": "e5fe49f6defc4dde2a67f9e5029daa8fd2ce594cecfc47f4a8a064462af8bd77"
+        }
+      ],
+      "note": "Historical files and streams remain immutable. The final selected projection reused the original 12-wire capture; no AST recapture occurred."
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Measured ordinary/safe index-read syntax, 12 selected exact projections, scanner/source-layout/selector guards, seven historical preservation pairs, focused/full specs, formatting, direct scalar-lowering denial, and the status census.",
+    "key_attack": "The private bracket scanner decision could leak into the public eager Legacy stream or adjacent TypeSyntax and could confuse IndexRead with receiver-call ownership. The executed Legacy, TypeSyntax, cursor-restoration, source-layout, selector, and preservation checks retained their declared boundaries.",
+    "residual": "The evidence does not establish arbitrary-wire authenticity, full-source AST parity, index/runtime semantics, or general Crystal compatibility."
+  },
+  "links": {
+    "sdd": "docs/POSTFIX_INDEX_READ_SDD.md",
+    "plan": "docs/POSTFIX_INDEX_READ_IMPLEMENTATION_PLAN.md",
+    "features": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "frontier": "docs/FRONTIER_SDD.md",
+    "public_spec": "spec/frontend/postfix_index_read_spec.cr",
+    "guard_spec": "spec/frontend/postfix_index_read_guard_spec.cr",
+    "projection_checker": "spec/frontend/check_postfix_index_read_projection.py",
+    "pin_provenance": "spec/frontend/fixtures/index_read_full_ast_provenance.json",
+    "native_guard": "spec/native/source_span_guard_spec.cr"
+  },
+  "boundaries": {
+    "allowed_paths": [
+      ".gitignore",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/POSTFIX_INDEX_READ_SDD.md",
+      "docs/POSTFIX_INDEX_READ_IMPLEMENTATION_PLAN.md",
+      ".landmark/evidence/postfix-index-read-syntax.json",
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/index_read_parser.cr",
+      "src/adamas_v2/frontend/lex_scan_candidate.cr",
+      "src/adamas_v2/frontend/lex_scan_engine.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "src/adamas_v2/frontend/syntax_source_layout.cr",
+      "tools/candidate/compare_source_closure.py",
+      "tools/candidate/parser_slice_projection.cr",
+      "tools/candidate/source_span_index_read_projection.py",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "spec/frontend/check_postfix_index_read_projection.py",
+      "spec/frontend/fixtures/index_read_full_ast_provenance.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/chained_index_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/constant_path_index_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/grouped_receiver_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/identifier_index_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/index_then_member_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/instance_variable_index_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/member_then_index_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/nested_index_operand_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/safe_index_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/safe_index_then_member_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/source_revision_read_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/syntax_tree_read_ast.json",
+      "spec/frontend/postfix_index_read_guard_spec.cr",
+      "spec/frontend/postfix_index_read_spec.cr",
+      "spec/native/source_span_guard_spec.cr"
+    ],
+    "changed_paths": [
+      ".gitignore",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/POSTFIX_INDEX_READ_SDD.md",
+      "docs/POSTFIX_INDEX_READ_IMPLEMENTATION_PLAN.md",
+      ".landmark/evidence/postfix-index-read-syntax.json",
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/index_read_parser.cr",
+      "src/adamas_v2/frontend/lex_scan_candidate.cr",
+      "src/adamas_v2/frontend/lex_scan_engine.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "src/adamas_v2/frontend/syntax_source_layout.cr",
+      "tools/candidate/compare_source_closure.py",
+      "tools/candidate/parser_slice_projection.cr",
+      "tools/candidate/source_span_index_read_projection.py",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "spec/frontend/check_postfix_index_read_projection.py",
+      "spec/frontend/fixtures/index_read_full_ast_provenance.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/chained_index_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/constant_path_index_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/grouped_receiver_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/identifier_index_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/index_then_member_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/instance_variable_index_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/member_then_index_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/nested_index_operand_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/safe_index_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/safe_index_then_member_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/source_revision_read_ast.json",
+      "spec/frontend/fixtures/parser_source_span_index_read_v1/syntax_tree_read_ast.json",
+      "spec/frontend/postfix_index_read_guard_spec.cr",
+      "spec/frontend/postfix_index_read_spec.cr",
+      "spec/native/source_span_guard_spec.cr"
+    ],
+    "note": "This scope covers the parser representation, private scanner route, source/shape guards, selected projection and fixtures, bounded tests, source-status profile, and publication. It excludes cache run directories and generated wire/output files."
+  },
+  "decay": {
+    "refresh_when": "Refresh pin, selected projection, source-status, and consumer evidence if the parser/scanner, Call representation, source/layout validators, projection tools or selectors, fixture provenance, pinned Crystal version, or postfix-index-read-source-v1 profile changes.",
+    "failure_policy": "Reopen only affected syntax, projection, consumer, or closure claims when an input changes or a counterexample appears. Do not promote status-only Complete rows to whole-source AST parity.",
+    "rollback": "Revert the IndexRead parser/scanner/validation slice, its tests/projection fixtures, and this scoped publication together; preserve immutable run records."
+  }
+}

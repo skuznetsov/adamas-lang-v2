@@ -98,4 +98,7 @@ __pycache__/
 !/.landmark/evidence/method-ivar-assignment-syntax.json
 !/docs/GENERIC_IVAR_PARAMETER_SDD.md
 !/docs/GENERIC_IVAR_PARAMETER_IMPLEMENTATION_PLAN.md
+!/docs/POSTFIX_INDEX_READ_SDD.md
+!/docs/POSTFIX_INDEX_READ_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/generic-ivar-parameter-syntax.json
+!/.landmark/evidence/postfix-index-read-syntax.json
