@@ -47,7 +47,7 @@ module AdamasV2
       @case_parser = CaseParser.new(@session)
       @nominal_parser = NominalDeclarationParser.new(
         @session,
-        ->(context : StatementContext, _slot : StatementSlot) { parse_statement(context, StatementSlot::Disabled, false) }
+        ->(context : StatementContext, _slot : StatementSlot) { parse_statement(context, StatementSlot::Disabled, false, true) }
       )
     end
 
@@ -104,6 +104,7 @@ module AdamasV2
       context : StatementContext,
       slot : StatementSlot,
       allow_specialized_assignments : Bool = true,
+      allow_instance_variable_assignments : Bool? = nil,
     ) : NodeRef
       skip_horizontal_and_comments
       item = current_item
@@ -165,7 +166,12 @@ module AdamasV2
       if assignment_ahead?(token)
         parse_assignment(token, context, allow_specialized_assignments)
       else
-        parse_expression(context, allow_specialized_assignments)
+        instance_variable_assignments = if allow_instance_variable_assignments.nil?
+                                          allow_specialized_assignments
+                                        else
+                                          allow_instance_variable_assignments.not_nil!
+                                        end
+        parse_expression(context, allow_specialized_assignments, true, instance_variable_assignments)
       end
     end
 
@@ -244,11 +250,21 @@ module AdamasV2
       context : StatementContext,
       allow_specialized_assignments : Bool = true,
       allow_call_block : Bool = true,
+      allow_instance_variable_assignments : Bool? = nil,
     ) : NodeRef
       if context.method_body?
+        instance_variable_assignments = if allow_instance_variable_assignments.nil?
+                                          allow_specialized_assignments
+                                        else
+                                          allow_instance_variable_assignments.not_nil!
+                                        end
         return @control_flow.parse_expression(
           context,
-          method_statement_expression_continuation(allow_specialized_assignments, allow_call_block),
+          method_statement_expression_continuation(
+            allow_specialized_assignments,
+            allow_call_block,
+            instance_variable_assignments
+          ),
           expression_continuation
         )
       end
@@ -275,11 +291,23 @@ module AdamasV2
     end
 
     private def method_statement_expression_continuation(
-      allow_specialized_assignments : Bool = true,
-      allow_call_block : Bool = true,
+      allow_specialized_assignments : Bool,
+      allow_call_block : Bool,
+      allow_instance_variable_assignments : Bool,
     ) : ExpressionContinuation
+      # Nested statement callbacks inherit the old specialized-assignment
+      # permission. This keeps a direct visibility-body IVar allowance from
+      # flowing into a call block parsed as part of that statement.
       statements = method_statement_continuation(allow_specialized_assignments)
-      ->(context : StatementContext) { @expressions.parse_statement(context, statements, allow_specialized_assignments, allow_call_block) }
+      ->(context : StatementContext) do
+        @expressions.parse_statement(
+          context,
+          statements,
+          allow_specialized_assignments,
+          allow_call_block,
+          allow_instance_variable_assignments
+        )
+      end
     end
 
     private def method_statement_continuation(allow_specialized_assignments : Bool) : StatementContinuation

@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "status": "PROPOSED_UNEXECUTED",
+  "profile": "method-ivar-assignment-pin-v1",
+  "source_encoding": "ASCII",
+  "maximum_source_bytes": 65536,
+  "maximum_aggregate_source_bytes": 524288,
+  "cases": [
+    {
+      "id": "source_revision_private_initialize",
+      "role": "source-authentic motivating assignment inside a minimal private initializer shell",
+      "source": "class SourceRevision\n  private def initialize(@unit : SourceUnitKey, bytes : Bytes)\n    @id = SourceRevisionId.issue\n    @bytes = bytes.dup\n    @valid_utf8 = String.new(@bytes).valid_encoding?\n  end\nend\n"
+    },
+    {
+      "id": "public_nominal_method_assignment",
+      "role": "direct public nominal method target form",
+      "source": "class Holder\n  def set\n    @value = 1\n  end\nend\n"
+    },
+    {
+      "id": "private_nominal_method_assignment",
+      "role": "private direct nominal method owner control",
+      "source": "class Holder\n  private def set\n    @value = 1\n  end\nend\n"
+    },
+    {
+      "id": "protected_nominal_method_assignment",
+      "role": "protected direct nominal method owner control",
+      "source": "class Holder\n  protected def set\n    @value = 1\n  end\nend\n"
+    },
+    {
+      "id": "public_method_local_assignment_preservation",
+      "role": "ordinary public method body and local-assignment preservation control",
+      "source": "class Holder\n  def set\n    local = 1\n    local\n  end\nend\n"
+    },
+    {
+      "id": "public_receiver_call_do_block_assignment",
+      "role": "receiver-call do-block statement context",
+      "source": "class Holder\n  def set\n    @items.each do\n      @value = 1\n    end\n  end\nend\n"
+    },
+    {
+      "id": "receiver_qualified_method_assignment",
+      "role": "receiver-qualified method context with explicit result type",
+      "source": "class Holder\n  def self.set : Int32\n    @value = 1\n    1\n  end\nend\n"
+    },
+    {
+      "id": "top_level_assignment",
+      "role": "top-level expression context control",
+      "source": "@value = 1\n"
+    },
+    {
+      "id": "top_level_function_assignment",
+      "role": "top-level function context with admitted argument/result header",
+      "source": "def set() : Int32\n  @value = 1\n  1\nend\n"
+    },
+    {
+      "id": "direct_nominal_member_assignment",
+      "role": "nominal-body assignment outside a method",
+      "source": "class Holder\n  @value = 1\nend\n"
+    },
+    {
+      "id": "unbound_rhs_name_then_read",
+      "role": "unbound RHS name and subsequent bare-name classification",
+      "source": "class Holder\n  def set\n    @field = value\n    value\n  end\nend\n"
+    },
+    {
+      "id": "previously_bound_rhs_name_then_read",
+      "role": "existing local binding before IVar assignment and subsequent read",
+      "source": "class Holder\n  def set\n    value = 1\n    @field = value\n    value\n  end\nend\n"
+    },
+    {
+      "id": "semicolon_separated_method_statements",
+      "role": "existing semicolon-separated body statement corridor",
+      "source": "class Holder\n  def set; @field = 1; local = 2; local; end\nend\n"
+    },
+    {
+      "id": "missing_assignment_rhs",
+      "role": "incomplete simple assignment boundary",
+      "source": "class Holder\n  def set\n    @field =\n  end\nend\n"
+    },
+    {
+      "id": "malformed_instance_variable_target",
+      "role": "malformed target boundary",
+      "source": "class Holder\n  def set\n    @ = 1\n  end\nend\n"
+    },
+    {
+      "id": "compound_instance_variable_assignment",
+      "role": "compound-assignment non-widening control",
+      "source": "class Holder\n  def set\n    @field += 1\n  end\nend\n"
+    },
+    {
+      "id": "public_if_body_assignment",
+      "role": "public method assignment nested in existing if body",
+      "source": "class Holder\n  def set\n    if true\n      @value = 1\n    end\n  end\nend\n"
+    },
+    {
+      "id": "module_private_method_assignment",
+      "role": "module-owned private method context",
+      "source": "module Holder\n  private def set\n    @value = 1\n  end\nend\n"
+    },
+    {
+      "id": "private_method_class_variable_compound_preservation",
+      "role": "private receiver-free method class-variable compound-assignment preservation control",
+      "source": "class Holder\n  private def bump : Int32\n    @@value += 1\n    1\n  end\nend\n"
+    }
+  ]
+}

@@ -1,0 +1,244 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "method-ivar-assignment-syntax",
+  "schema": 1,
+  "title": "Visibility-method instance-variable assignment syntax",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded visibility-method IVar assignment parser slice passes its measured status, focused, full-suite, format, native fail-closed, and selected projection gates.",
+    "scope": "Simple source-authored @name = RHS statements at four measured direct visibility-method body entries, seven preserved Complete controls, the 19-row status matrix, 11 selected pin-to-candidate AST pairs (110 pin nodes / 823 source bytes), and the executed Crystal tests listed below.",
+    "not_claimed": [
+      "Whole-source AST parity, arbitrary wire authenticity, full Crystal compatibility, or complete frontend parsing.",
+      "Field lookup, assignment evaluation, type or name resolution, macros, accessors, runtime behavior, native assignment lowering, ABI, or bootstrap.",
+      "Nested-graft safety or receiver exclusion across arbitrary complete wires; receiver exclusion was codechecked only."
+    ]
+  },
+  "source_state": {
+    "base_head": "5e448548b76332629f8ecfc788b86f4e18bab57f",
+    "capture_note": "Implementation and test evidence were produced against an uncommitted source/spec snapshot based at this HEAD. Documentation and this packet are publication-only follow-up; this does not imply a clean working tree.",
+    "implementation": {
+      "parser": {
+        "path": "src/adamas_v2/frontend/parser.cr",
+        "sha256": "80f8b74ced6ec2d2229b71a6c12274e7dfb17aeaf3b74008421b8727d0078b79"
+      },
+      "expression_parser": {
+        "path": "src/adamas_v2/frontend/expression_parser.cr",
+        "sha256": "b5e7f1b133f55eee32e2b9e945ddcb3192e835dd1bc47465bc1f6a15388e3b99"
+      },
+      "public_spec": {
+        "path": "spec/frontend/method_ivar_assignment_spec.cr",
+        "sha256": "fd471ddf610b036ac23b8e89f821d1b8f29fa67986c8558657d43c17869723ba"
+      },
+      "status_fixture": {
+        "path": "spec/frontend/fixtures/method_ivar_assignment_status_cases.json",
+        "sha256": "77d31ec1c1c2c4c0c0d3ae717c536236adaf66141eb05a58709a9fedc47fbc1c"
+      }
+    },
+    "closure": {
+      "profile": "union-type-57-source-v1",
+      "members": 57,
+      "bytes": 618582,
+      "max_member_bytes": 43966,
+      "identity_sha256": "5c31474420e6bd8ff631be30cefa00caa4a0a0d55595ea813fe5c7853507d1b3",
+      "manifest_path": ".cache/oracle/verification/union-type-design/preparation/source-closure/runs/method-ivar-assignment-closure-20261004-01/source-closure-manifest.json",
+      "result_path": ".cache/oracle/verification/union-type-design/preparation/source-closure/runs/method-ivar-assignment-closure-20261004-01/current-closure-run/source-closure-result.json",
+      "result_sha256": "aabd8af956a3e536ae4a39c759a05cf1ca268232a3f70051b0c56003473982f5",
+      "status": {
+        "pin_accepted": 57,
+        "candidate_complete": 4,
+        "candidate_unsupported": 53,
+        "tree_free_unsupported": true,
+        "full_ast_parity": "Open"
+      },
+      "tool_snapshot_note": "This closure is parser-status evidence. Its captured Python tooling predates the later IVar projection-tool edits; all 57 Crystal source identities remain current, while selected projection requires a separate result bound to the revised tools.",
+      "manifest_file_sha256": "b925a298fc8d343c0cdf455b8947651ad19a13ad8fb6984492dd7d1a70904d43",
+      "manifest_identity_sha256": "32c3ec7ff55b44e534299a6431c4a62f7a1987d8c4c845a9f03bf55901307c45"
+    }
+  },
+  "contract": {
+    "admitted": [
+      "A simple authored Assign(InstanceVariable, RHS) directly in the measured private SourceRevision initializer, private and protected nominal methods, and private module method body entries.",
+      "RHS parsing reuses the existing expression grammar. The IVar target does not bind its unprefixed basename; candidate observations preserve unbound names as Call and previously bound names as Var.",
+      "The new visibility permission is separate from ClassVar specialized assignment and does not flow through local-assignment RHS, control, case, or nested call-block continuations. Private postfix if/unless assignment forms remain outside; existing public postfix behavior is preserved."
+    ],
+    "candidate_status": {
+      "rows": 19,
+      "baseline": {
+        "Complete": 7,
+        "Unsupported": 12
+      },
+      "current": {
+        "Complete": 11,
+        "Unsupported": 8
+      },
+      "observer_errors": 0,
+      "incomplete_tree_leaks": 0
+    },
+    "pin_observation": {
+      "accepted": 17,
+      "rejected": 2,
+      "ast_nodes": 150,
+      "crystal": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+    },
+    "excluded": [
+      "Top-level, function-body, and direct nominal-member IVar assignments; IVar compound operators; assignments in the measured if body; and private ClassVar compound assignment.",
+      "Setter, index, global, constant, or typed IVar assignment forms; evaluation, field declaration/lookup, inference, and semantic name/type resolution.",
+      "Native lowering or execution, runtime, ABI, macros, accessors, bootstrap, and full-source AST parity."
+    ]
+  },
+  "verification": {
+    "candidate_status": {
+      "record": ".cache/oracle/verification/method-ivar-assignment-design/preparation/runs/method-ivar-candidate-status-20261004-01/record.json",
+      "sha256": "df11ccf8104e3533b4b2744540ae394b76ce5c8451f0a8d2fb05e715c887251f",
+      "signal": "19 rows: 7 Complete / 12 Unsupported before implementation; no observer errors."
+    },
+    "pin_capture": {
+      "record": ".cache/oracle/verification/method-ivar-assignment-design/preparation/pin-only-v1/runs/method-ivar-assignment-pin-20261004-01/record.json",
+      "sha256": "44396dfefd8f7c1574d67985e78c36cb7aab5ea240075961162e625d634bdd5d",
+      "signal": "17 accepted / 2 rejected; 150 serialized AST nodes."
+    },
+    "public_red": {
+      "record": ".cache/oracle/verification/method-ivar-assignment-design/preparation/public-red-runs/method-ivar-public-red-20261004-02/record.json",
+      "sha256": "845b12c339246ade7b6cc8d11520c06966fcbcb518a0cf79105d7efaf9ba86f5",
+      "signal": "25 examples; 5 intended capability failures; 0 errors or pending."
+    },
+    "postfix_boundary_red": {
+      "record": ".cache/oracle/verification/method-ivar-assignment-design/preparation/postfix-boundary-red-20261004-01/runs/method-ivar-postfix-boundary-red-20261004-01/record.json",
+      "sha256": "5d19c3c852c2f02ec5fbc7bcb0a7909b57a1e4f477822e0c9b50fd33deb8a970",
+      "signal": "29 examples exposed the private postfix-if/unless leak; public postfix controls passed."
+    },
+    "format": {
+      "record": ".cache/oracle/verification/method-ivar-assignment-design/preparation/postfix-boundary-green-20261004-01/runs/method-ivar-postfix-format-20261004-01/record.json",
+      "sha256": "390ba95d608b25f2c82b2f5e904a6a103d6d48d1a1d33f877a4957d7e7776b67",
+      "signal": "Pinned format check passed on the changed Crystal paths."
+    },
+    "focused": {
+      "record": ".cache/oracle/verification/method-ivar-assignment-design/preparation/postfix-boundary-green-20261004-01/runs/method-ivar-postfix-focused-green-20261004-01/record.json",
+      "sha256": "5cd928c35a9d347e859abc2d1785e1a4b2c79500f6529b7579c988be17171e9f",
+      "signal": "29 examples; 0 failures, errors, or pending."
+    },
+    "native_fail_closed": {
+      "record": ".cache/oracle/verification/method-ivar-assignment-design/preparation/postfix-boundary-green-20261004-01/runs/method-ivar-postfix-native-guard-20261004-01/record.json",
+      "sha256": "5ff107804aa230d4ea5dcf46ec57812f7a8bc57cdbc4a448ea4b3c473837c926",
+      "signal": "28 examples; scalar lowering rejects the authored IVar Assign at its span and native compilation publishes no artifact."
+    },
+    "full_suite": {
+      "record": ".cache/oracle/verification/method-ivar-assignment-design/preparation/full-suite-20261004-01/runs/method-ivar-full-specs-20261004-01/record.json",
+      "sha256": "5b271b62b9318f79a7c9af97e7199ff8bac0907b992408e30472e7522c273122",
+      "signal": "754 examples; 0 failures, errors, or pending; 536 physical inputs stable before and after."
+    },
+    "selected_projection": {
+      "status": "VERIFIED_SELECTED_SCOPE",
+      "checker": "spec/frontend/check_method_ivar_assignment_projection.py",
+      "checker_sha256": "3710d6bfe3d4b79f6df888dd116df36e7e4751a38fcfecadc30057b09f3b0938",
+      "normalizer_sha256": "a2bec08787ba0650ee1e5a584546e1a0ece2d63d0757e28c9b193a1126c49d11",
+      "block_helper_sha256": "61c7948e7ecd04379c298999c38dd9ee0c4ecb5ad5634b82b3e5de7e28f30c02",
+      "tooling_contract": {
+        "profile": "method-ivar-assignment-v1",
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2"
+      },
+      "main_final": {
+        "record": ".cache/oracle/verification/method-ivar-assignment-design/preparation/candidate-ast-v1/runs/projection-checks-20261004-01/main-final-20261004-02/record.json",
+        "sha256": "e9ce451735f960ed659f426c8484a0a8e5f8d428cac79bd81c9194682e725298",
+        "signal": "11 exact pin fixtures; 110 nodes / 823 source bytes; 9 source/block mutations, 2 owner-position guards, and 4 selector denials rejected; exit 0."
+      },
+      "preservation": {
+        "record": ".cache/oracle/verification/method-ivar-assignment-design/preparation/candidate-ast-v1/runs/projection-checks-20261004-01/preservation/record.json",
+        "sha256": "a95caeb47bde447197919e2677a1818cffb504b116a2223045fd22f7844d378d",
+        "signal": "258 snapshots stable/live; 12 reference command/output comparisons matched."
+      },
+      "root_adversary": {
+        "record": ".cache/oracle/verification/method-ivar-assignment-design/preparation/candidate-ast-v1/root-adversary-20261004-01/record.json",
+        "sha256": "a1e9738f6a1016ce0a8e727dc75678d1379f6d6d63405d63b1d10df0b0b3994f",
+        "signal": "9-node positive; 4 independent leaf metadata/true-flag mutants and 5 Case/Case-control/unknown/wrong-Def/wrong-AST selector denials; 6 inputs stable."
+      },
+      "command": "PIN_PYTHON -B spec/frontend/check_method_ivar_assignment_projection.py CANDIDATE_WIRE",
+      "signal": "11 selected pairs matched exactly with candidate node/ref accounting; 823 source bytes and 110 pin nodes.",
+      "limits": "Fixed selected fixtures and checker controls only. Does not authenticate arbitrary wires, nested grafts, receiver exclusion over arbitrary complete wires, or whole-source AST parity.",
+      "predecessor": {
+        "record": ".cache/oracle/verification/method-ivar-assignment-design/preparation/candidate-ast-v1/projection-diagnostic-v1/record.json",
+        "sha256": "55b1bcb0431784080340d9d60a40e24109bdf218bcc857fa24426f7cf66f7bf0",
+        "signal": "Historical bounded comparison reported 10/11; the public receiver-call do-block row exposed the old block schema/statement guard. This was a tooling failure, not a parser failure."
+      }
+    },
+    "candidate_ast_capture": {
+      "record": ".cache/oracle/verification/method-ivar-assignment-design/preparation/candidate-ast-v1/runs/method-ivar-candidate-ast-20261004-01/record.json",
+      "sha256": "018943ef4b16c3233f0d6377406f53ea9bc6180ec8f63aa221365e48c0727770",
+      "signal": "Candidate capture has 11 Complete / 8 Unsupported; the predecessor tool mismatch is recorded above."
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The measured parser forms, binding preservation, private postfix boundary, baseline controls, bounded Crystal suite, native fail-closed consumer, and selected projection checker controls. Nested-graft and whole-wire receiver-exclusion claims are not established.",
+    "key_attack": "A private direct IVar assignment followed by postfix if/unless leaked through the new permission. A 29-example RED reproduced the leak; the final focused spec and public postfix controls pass after the direct-entry boundary fix.",
+    "residual": "No assignment semantics or field resolution are established; whole-source AST parity, full runtime behavior, and bootstrap remain open."
+  },
+  "links": {
+    "sdd": "docs/METHOD_IVAR_ASSIGNMENT_SDD.md",
+    "plan": "docs/METHOD_IVAR_ASSIGNMENT_IMPLEMENTATION_PLAN.md",
+    "features": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "frontier": "docs/FRONTIER_SDD.md",
+    "status_fixture": "spec/frontend/fixtures/method_ivar_assignment_status_cases.json",
+    "public_spec": "spec/frontend/method_ivar_assignment_spec.cr",
+    "native_guard": "spec/native/source_span_guard_spec.cr",
+    "projection_checker": "spec/frontend/check_method_ivar_assignment_projection.py"
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "spec/frontend/method_ivar_assignment_spec.cr",
+      "spec/frontend/fixtures/method_ivar_assignment_status_cases.json",
+      "spec/fixtures/oracle/method_ivar_assignment/",
+      "spec/frontend/check_method_ivar_assignment_projection.py",
+      "spec/native/source_span_guard_spec.cr",
+      "tools/candidate/source_span_block_projection.py",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "docs/METHOD_IVAR_ASSIGNMENT_SDD.md",
+      "docs/METHOD_IVAR_ASSIGNMENT_IMPLEMENTATION_PLAN.md",
+      "docs/FRONTIER_SDD.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".gitignore",
+      ".landmark/evidence/method-ivar-assignment-syntax.json"
+    ],
+    "changed_paths": [
+      ".gitignore",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/METHOD_IVAR_ASSIGNMENT_SDD.md",
+      "docs/METHOD_IVAR_ASSIGNMENT_IMPLEMENTATION_PLAN.md",
+      ".landmark/evidence/method-ivar-assignment-syntax.json",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "spec/frontend/method_ivar_assignment_spec.cr",
+      "spec/frontend/fixtures/method_ivar_assignment_status_cases.json",
+      "spec/fixtures/oracle/method_ivar_assignment/module_private_method_assignment.json",
+      "spec/fixtures/oracle/method_ivar_assignment/previously_bound_rhs_name_then_read.json",
+      "spec/fixtures/oracle/method_ivar_assignment/private_nominal_method_assignment.json",
+      "spec/fixtures/oracle/method_ivar_assignment/protected_nominal_method_assignment.json",
+      "spec/fixtures/oracle/method_ivar_assignment/public_method_local_assignment_preservation.json",
+      "spec/fixtures/oracle/method_ivar_assignment/public_nominal_method_assignment.json",
+      "spec/fixtures/oracle/method_ivar_assignment/public_receiver_call_do_block_assignment.json",
+      "spec/fixtures/oracle/method_ivar_assignment/receiver_qualified_method_assignment.json",
+      "spec/fixtures/oracle/method_ivar_assignment/semicolon_separated_method_statements.json",
+      "spec/fixtures/oracle/method_ivar_assignment/source_revision_private_initialize.json",
+      "spec/fixtures/oracle/method_ivar_assignment/unbound_rhs_name_then_read.json",
+      "spec/frontend/check_method_ivar_assignment_projection.py",
+      "spec/native/source_span_guard_spec.cr",
+      "tools/candidate/source_span_block_projection.py",
+      "tools/candidate/source_span_pin_normalizer.py"
+    ],
+    "note": "The list names scoped implementation, fixture, tooling, test, and publication paths; ignored run directories and compiler binaries are evidence inputs, not changed source paths."
+  },
+  "decay": {
+    "refresh_when": "Either parser file, the assignment permission boundary, the public/native specs, the 19-row status corpus, pin fixtures, projection selector/checker/normalizer, Crystal 1.21.1 pin, or 57-source profile changes.",
+    "failure_policy": "Reopen only the affected parser, status, test, native fail-closed, selected projection, or closure claim when a bound input changes or a counterexample appears.",
+    "rollback": "Revert only this feature's two parser changes and its corresponding tests, fixtures, projection tooling, and publication; retain immutable captures and failed adversary records."
+  }
+}

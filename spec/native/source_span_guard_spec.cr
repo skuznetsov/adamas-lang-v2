@@ -386,6 +386,43 @@ describe "SourceSpan lowering and native guard" do
     lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidScalarTree)
   end
 
+  it "keeps a newly admitted private InstanceVariable Assign outside scalar and native lowering" do
+    source = "class InstanceVariableAssignmentNativeGuard\n  private def set\n    @value = 1\n  end\nend\n"
+    output = source_span_guard_output("instance-variable-assignment")
+    FileUtils.rm_rf(output)
+    revision, tree = source_span_guard_parse(source, "instance-variable-assignment-lowering")
+
+    assignments = tree.nodes.select do |node|
+      next false unless node.kind.assign?
+
+      tree.resolve(node.children.first).kind.instance_variable?
+    end
+    assignments.size.should eq(1)
+    assignment = assignments.first
+    target = tree.resolve(assignment.children.first)
+    target.name.should eq("@value")
+    source.byte_slice(assignment.span.start_byte.to_i32, (assignment.span.end_byte - assignment.span.start_byte).to_i32).should eq("@value = 1")
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [assignment.ref], assignment.span)
+    lowering.tree.should be_nil
+    diagnostic = lowering.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidScalarTree)
+    range = diagnostic.range.not_nil!.as(AdamasV2::SourceSpan)
+    range.start_byte.should eq(assignment.span.start_byte)
+    range.end_byte.should eq(assignment.span.end_byte)
+
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
   it "keeps an owned ClassVariable OpAssign outside ScalarLowerer with typed UnsupportedSyntax" do
     source = "class A\n  @@value += 1_u64\nend\n"
     revision, tree = source_span_guard_parse(source, "class-variable-opassign-lowering")

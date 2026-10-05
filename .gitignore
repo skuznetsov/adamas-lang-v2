@@ -93,3 +93,6 @@ __pycache__/
 !/docs/NOMINAL_CONSTANT_SDD.md
 !/docs/NOMINAL_CONSTANT_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/nominal-constant-member-syntax.json
+!/docs/METHOD_IVAR_ASSIGNMENT_SDD.md
+!/docs/METHOD_IVAR_ASSIGNMENT_IMPLEMENTATION_PLAN.md
+!/.landmark/evidence/method-ivar-assignment-syntax.json

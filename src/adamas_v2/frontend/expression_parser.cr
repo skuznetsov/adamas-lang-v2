@@ -31,13 +31,22 @@ module AdamasV2
       statements : StatementContinuation,
       allow_specialized_assignments : Bool = true,
       allow_call_block : Bool = true,
+      allow_instance_variable_assignments : Bool = false,
     ) : NodeRef
       if target = @session.current_token
         if allow_specialized_assignments && target.kind.class_variable? && (operator = class_variable_compound_assignment_ahead?)
           return parse_class_variable_op_assignment(target, operator, context)
         end
-        if allow_specialized_assignments && target.kind.instance_variable? && assignment_ahead?
-          return parse_instance_variable_assignment(target, context)
+        if allow_instance_variable_assignments && target.kind.instance_variable? && assignment_ahead?
+          assignment = parse_instance_variable_assignment(target, context)
+          if !allow_specialized_assignments
+            if postfix = @session.current_token
+              if postfix.kind.keyword? && postfix.value.in?("if", "unless")
+                @session.unsupported(postfix.span, "postfix control cannot wrap a direct visibility instance-variable assignment")
+              end
+            end
+          end
+          return assignment
         end
       end
       expression = parse(context)

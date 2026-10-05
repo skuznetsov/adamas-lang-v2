@@ -25,6 +25,16 @@ _BLOCK_FIELDS = frozenset({
     "ref", "kind", "span", "end_span", "path_is_absolute", "is_struct", "is_abstract", "children",
 })
 _FALSE_FLAGS = ("path_is_absolute", "is_struct", "is_abstract")
+_ASSIGN_FIELDS = frozenset({
+    "ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children",
+})
+_INSTANCE_VARIABLE_FIELDS = frozenset({
+    "ref", "kind", "span", "name", "path_is_absolute", "is_struct", "is_abstract", "children",
+})
+_NUMBER_LITERAL_FIELDS = frozenset({
+    "ref", "kind", "span", "value", "integer_literal",
+    "path_is_absolute", "is_struct", "is_abstract", "children",
+})
 
 
 def _fail(message: str) -> None:
@@ -58,7 +68,58 @@ def _is_class_variable_op_assign(projector: Any, raw: dict[str, Any]) -> bool:
     return len(children) == 2 and _kind(projector, children[0]) == "ClassVariable"
 
 
-def _is_supported_statement(projector: Any, raw: dict[str, Any], *, nested: bool) -> bool:
+def _validate_method_ivar_assignment(projector: Any, raw: dict[str, Any]) -> None:
+    """Validate the one measured source-owned IVar assignment in a direct block."""
+    children = _children(projector, raw)
+    if (_kind(projector, raw) != "Assign" or set(raw) != _ASSIGN_FIELDS or
+            not _valid_flags(raw) or len(children) != 2 or
+            _kind(projector, children[0]) != "InstanceVariable" or
+            _kind(projector, children[1]) != "NumberLiteral"):
+        _fail("method-ivar block requires the exact Assign(InstanceVariable, NumberLiteral) wire shape")
+
+    target, number = children
+    if (set(target) != _INSTANCE_VARIABLE_FIELDS or not _valid_flags(target) or
+            _children(projector, target)):
+        _fail("method-ivar block target must be a leaf InstanceVariable with exact false flags and no metadata")
+    target_name = target.get("name")
+    target_span = _span(projector, target)
+    if (not isinstance(target_name, str) or not projector._valid_instance_variable_spelling(target_name) or
+            target_span[0] >= target_span[1] or
+            projector.source[target_span[0]:target_span[1]] != target_name.encode("utf-8")):
+        _fail("method-ivar block target must own its exact source instance-variable name")
+
+    if (set(number) != _NUMBER_LITERAL_FIELDS or not _valid_flags(number) or
+            _children(projector, number)):
+        _fail("method-ivar block value must be a leaf NumberLiteral with exact false flags and no metadata")
+    payload = number.get("integer_literal")
+    if (not isinstance(payload, dict) or set(payload) != {"kind", "raw_spelling", "value"} or
+            not isinstance(payload.get("kind"), str) or
+            not isinstance(payload.get("raw_spelling"), str) or
+            type(payload.get("value")) is not int or number.get("value") != str(payload.get("value"))):
+        _fail("method-ivar block NumberLiteral payload must use the exact measured integer fields")
+    number_span = _span(projector, number)
+    if (number_span[0] >= number_span[1] or
+            projector.source[number_span[0]:number_span[1]].decode("utf-8") != payload["raw_spelling"]):
+        _fail("method-ivar block NumberLiteral must own its exact source spelling")
+
+    assign_span = _span(projector, raw)
+    if assign_span != (target_span[0], number_span[1]):
+        _fail("method-ivar block Assign span must run from its target through its NumberLiteral")
+    gap_start, gap_end = target_span[1], number_span[0]
+    if gap_start >= gap_end:
+        _fail("method-ivar block assignment requires one source-owned equals token")
+    gap = projector.source[gap_start:gap_end]
+    if gap.count(b"=") != 1 or any(byte not in (0x20, 0x09, 0x3D) for byte in gap):
+        _fail("method-ivar block assignment gap must contain exactly one equals token and horizontal trivia")
+
+
+def _is_supported_statement(
+    projector: Any,
+    raw: dict[str, Any],
+    *,
+    nested: bool,
+    allow_method_ivar_assignment: bool = False,
+) -> bool:
     """Check the measured direct/local-RHS block statement grammar recursively."""
     kind = _kind(projector, raw)
     children = _children(projector, raw)
@@ -82,6 +143,9 @@ def _is_supported_statement(projector: Any, raw: dict[str, Any], *, nested: bool
         # exact source spans and token ownership after this structural gate.
         return True
     if kind == "Assign":
+        if allow_method_ivar_assignment:
+            _validate_method_ivar_assignment(projector, raw)
+            return True
         if len(children) != 2 or _kind(projector, children[0]) != "Var":
             return False
         value = children[1]
@@ -149,13 +213,22 @@ def _validate_call(projector: Any, call: dict[str, Any]) -> tuple[dict[str, Any]
     return receiver, call_span, name_span
 
 
-def _validate_block(projector: Any, block: dict[str, Any]) -> tuple[dict[str, Any], tuple[int, int]]:
+def _validate_block(
+    projector: Any,
+    block: dict[str, Any],
+    *,
+    allow_method_ivar_assignment: bool = False,
+) -> tuple[dict[str, Any], tuple[int, int]]:
     block_span = _span(projector, block)
     end_span = _span(projector, block, "end_span")
     body = _children(projector, block)[0]
     body_kind = _kind(projector, body)
     body_children = _children(projector, body)
-    if body_kind == "Expressions":
+    if allow_method_ivar_assignment:
+        if body_kind != "Assign":
+            _fail("method-ivar CallWithBlock requires one direct Assign body node")
+        statement = body
+    elif body_kind == "Expressions":
         if len(body_children) != 1:
             _fail("CallWithBlock Block supports one measured body statement")
         statement = body_children[0]
@@ -166,7 +239,12 @@ def _validate_block(projector: Any, block: dict[str, Any]) -> tuple[dict[str, An
     else:
         statement = body
 
-    if not _is_supported_statement(projector, statement, nested=True):
+    if not _is_supported_statement(
+        projector,
+        statement,
+        nested=True,
+        allow_method_ivar_assignment=allow_method_ivar_assignment,
+    ):
         _fail("CallWithBlock Block body is outside the admitted class-variable statement corridor")
 
     if (block_span[0] >= block_span[1] or end_span[0] >= end_span[1] or
@@ -196,16 +274,28 @@ def project_call_with_block(projector: Any, raw: dict[str, Any], context: str):
         projector.ast_field_schema == "generic-types-v2" and
         projector.property_schema == "property-nominal-v1"
     )
-    if not original_schema and not property_schema:
+    method_ivar_schema = (
+        projector.def_field_schema == "call-block-full-ast-v1" and
+        projector.ast_field_schema == "generic-types-v2" and
+        projector.method_ivar_assignment_schema == "method-ivar-assignment-v1"
+    )
+    if not original_schema and not property_schema and not method_ivar_schema:
         _fail("CallWithBlock requires the explicit call-block-full-ast-v1 Def and AST schemas")
-    if context not in {"method-statement", "method-block-statement", "method-block-assign-value"}:
+    if method_ivar_schema:
+        if context != "method-ivar-method-statement":
+            _fail("method-ivar CallWithBlock requires its direct nominal MethodBody owner slot")
+    elif context not in {"method-statement", "method-block-statement", "method-block-assign-value"}:
         _fail("CallWithBlock is only admitted in a method statement or local-assignment RHS slot")
     if not _valid_call_with_block_shape(projector, raw, nested=context != "method-statement"):
         _fail("CallWithBlock requires the exact measured receiver Call and Block children")
 
     call, block = _children(projector, raw)
     receiver, call_span, name_span = _validate_call(projector, call)
-    statement, block_span = _validate_block(projector, block)
+    statement, block_span = _validate_block(
+        projector,
+        block,
+        allow_method_ivar_assignment=method_ivar_schema and context == "method-ivar-method-statement",
+    )
     receiver_span = _span(projector, receiver)
     wrapper_span = _span(projector, raw)
     if (wrapper_span != (receiver_span[0], block_span[1]) or call_span[1] >= block_span[0] or
@@ -216,7 +306,7 @@ def project_call_with_block(projector: Any, raw: dict[str, Any], context: str):
     call_id = projector.next_id
     projector._claim_ref(call)
     projector._claim_ref(block)
-    if property_schema:
+    if property_schema or method_ivar_schema:
         # generic-types-v2 records the owning Call relationship as a Block
         # flag pair. The Call is emitted as this Block's direct parent below.
         block_fields = {
@@ -259,8 +349,13 @@ def project_call_with_block(projector: Any, raw: dict[str, Any], context: str):
                     "body",
                     lambda: projector.emit(
                         statement,
-                        context="method-block-statement" if _kind(projector, statement) in {"Assign", "CallWithBlock"}
-                        else "method-statement",
+                        context=(
+                            "method-ivar-block-statement"
+                            if method_ivar_schema and context == "method-ivar-method-statement"
+                            else "method-block-statement"
+                            if _kind(projector, statement) in {"Assign", "CallWithBlock"}
+                            else "method-statement"
+                        ),
                     ),
                 )],
             )),

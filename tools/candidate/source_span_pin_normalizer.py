@@ -30,13 +30,26 @@ def validate_fixture_profile(
     property_schema: str | None,
     nominal_constant_schema: str | None = None,
     union_type_schema: str | None = None,
+    method_ivar_assignment_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
     if nominal_constant_schema not in {None, "nominal-constant-v1"}:
         raise ProjectionError(f"unknown nominal constant projection schema: {nominal_constant_schema}")
     if union_type_schema not in {None, "union-type-v1"}:
         raise ProjectionError(f"unknown union type projection schema: {union_type_schema}")
+    if method_ivar_assignment_schema not in {None, "method-ivar-assignment-v1"}:
+        raise ProjectionError(
+            f"unknown method instance-variable assignment projection schema: {method_ivar_assignment_schema}"
+        )
     if profile == "source-span":
+        if method_ivar_assignment_schema is not None:
+            if (property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+                    def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"):
+                raise ProjectionError(
+                    "method-ivar-assignment-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST "
+                    "selectors without other owner extensions"
+                )
+            return
         if nominal_constant_schema is not None or union_type_schema is not None:
             if union_type_schema is not None:
                 raise ProjectionError("union-type-v1 requires union-type-full-ast-v1 fixture profile")
@@ -47,7 +60,7 @@ def validate_fixture_profile(
             raise ProjectionError(
                 "union-type-full-ast-v1 fixture requires explicit union-type-v1 selector"
             )
-        if property_schema is not None or nominal_constant_schema is not None:
+        if property_schema is not None or nominal_constant_schema is not None or method_ivar_assignment_schema is not None:
             raise ProjectionError("union-type-full-ast-v1 fixture does not combine other owner selectors")
         if def_field_schema != "shared-types-v1" or ast_field_schema != "generic-types-v2":
             raise ProjectionError(
@@ -55,7 +68,7 @@ def validate_fixture_profile(
             )
         return
     if profile == "nominal-constant-full-ast-v1":
-        if union_type_schema is not None:
+        if union_type_schema is not None or method_ivar_assignment_schema is not None:
             raise ProjectionError("nominal constant fixture profile does not admit the union type selector")
         if nominal_constant_schema != "nominal-constant-v1":
             raise ProjectionError(
@@ -72,6 +85,8 @@ def validate_fixture_profile(
         raise ProjectionError(f"unsupported SourceSpan pin fixture profile: {profile!r}")
     if union_type_schema is not None:
         raise ProjectionError("Property fixture profile does not admit the union type selector")
+    if method_ivar_assignment_schema is not None:
+        raise ProjectionError("Property fixture profile does not admit the method-ivar assignment selector")
     if nominal_constant_schema is not None:
         raise ProjectionError("Property fixture profile does not admit the nominal constant selector")
     if property_schema not in {None, "property-nominal-v1"}:
@@ -401,6 +416,7 @@ class SourceSpanProjector:
         property_schema: str | None = None,
         nominal_constant_schema: str | None = None,
         union_type_schema: str | None = None,
+        method_ivar_assignment_schema: str | None = None,
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
@@ -408,6 +424,19 @@ class SourceSpanProjector:
             raise ProjectionError(f"unknown AST field schema: {ast_field_schema}")
         if union_type_schema not in {None, "union-type-v1"}:
             raise ProjectionError(f"unknown union type projection schema: {union_type_schema}")
+        if method_ivar_assignment_schema not in {None, "method-ivar-assignment-v1"}:
+            raise ProjectionError(
+                f"unknown method instance-variable assignment projection schema: {method_ivar_assignment_schema}"
+            )
+        if method_ivar_assignment_schema is not None and (
+            property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+            case_schema is not None or case_control_schema is not None or
+            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "method-ivar-assignment-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST "
+                "schemas without other owner selectors"
+            )
         if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
             raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
         if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1" and not (
@@ -466,6 +495,7 @@ class SourceSpanProjector:
         self.property_schema = property_schema
         self.nominal_constant_schema = nominal_constant_schema
         self.union_type_schema = union_type_schema
+        self.method_ivar_assignment_schema = method_ivar_assignment_schema
         self._case_control_body_refs: set[int] = set()
         self.positions = PositionMap(source)
         self.next_id = 0
@@ -1096,6 +1126,7 @@ class SourceSpanProjector:
         prefix: list[Callable[[], Projected]] | None = None,
         case_control_scope: bool = False,
         union_nominal_point: bool = False,
+        method_ivar_assignment_scope: bool = False,
     ) -> Projected:
         self._claim_ref(body)
         children = self._children(body)
@@ -1123,10 +1154,15 @@ class SourceSpanProjector:
                 )
                 authored_count = len(nested)
             else:
+                authored_context = (
+                    "method-ivar-method-statement"
+                    if method_ivar_assignment_scope and authored_kind == "CallWithBlock"
+                    else "method-statement"
+                )
                 expressions.append(
                     lambda: self.emit(
                         authored,
-                        context="method-statement",
+                        context=authored_context,
                         case_control_scope=case_control_scope,
                     )
                 )
@@ -1449,6 +1485,7 @@ class SourceSpanProjector:
         allow_union_composition: bool = False,
         allow_multiline_typed_header: bool = False,
         allow_case_control: bool = False,
+        allow_method_ivar_assignment: bool = False,
     ) -> Projected:
         children = self._children(raw)
         has_receiver = len(children) == 3 and self._child_kind(children[0]) == "MethodSelfReceiver"
@@ -1627,6 +1664,14 @@ class SourceSpanProjector:
             and not synthetic
             and empty_body
         )
+        method_ivar_assignment_scope = (
+            self.method_ivar_assignment_schema == "method-ivar-assignment-v1"
+            and allow_method_ivar_assignment
+            and not has_receiver
+            and not synthetic
+            and len(body_children) == 1
+            and self._child_kind(body_children[0]) == "CallWithBlock"
+        )
         if union_empty_nop_point:
             body_start, body_end = self._span(method_body)
             method_start, method_end = self._span(raw)
@@ -1673,6 +1718,7 @@ class SourceSpanProjector:
                 union_nominal_point=(
                     union_empty_nop_point
                 ),
+                method_ivar_assignment_scope=method_ivar_assignment_scope,
             ),
         ))
         return self._make(
@@ -2238,6 +2284,7 @@ class SourceSpanProjector:
                 allow_union_composition=context == "nominal" and self.union_type_schema == "union-type-v1",
                 allow_multiline_typed_header=context == "nominal",
                 allow_case_control=context == "nominal",
+                allow_method_ivar_assignment=context == "nominal",
             )
         if kind == "FunctionDef":
             if context != "function-root":
@@ -2408,6 +2455,13 @@ class SourceSpanProjector:
         if kind == "Assign":
             if len(children) != 2:
                 raise ProjectionError("Assign requires target and value")
+            if context == "method-ivar-block-statement":
+                if (self.method_ivar_assignment_schema != "method-ivar-assignment-v1" or
+                        self._child_kind(children[0]) != "InstanceVariable" or
+                        self._child_kind(children[1]) != "NumberLiteral"):
+                    raise ProjectionError(
+                        "method-ivar block statement requires the explicit InstanceVariable/NumberLiteral assignment selector"
+                    )
             if self._child_kind(children[0]) == "Path":
                 if (
                     self.nominal_constant_schema == "nominal-constant-v1"
@@ -2779,6 +2833,7 @@ def compare_files(
     property_schema: str | None = None,
     nominal_constant_schema: str | None = None,
     union_type_schema: str | None = None,
+    method_ivar_assignment_schema: str | None = None,
 ) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
@@ -2789,6 +2844,7 @@ def compare_files(
         property_schema=property_schema,
         nominal_constant_schema=nominal_constant_schema,
         union_type_schema=union_type_schema,
+        method_ivar_assignment_schema=method_ivar_assignment_schema,
     )
     if (
         fixture.get("profile") in {
@@ -2847,6 +2903,19 @@ def compare_files(
             "union-type-v1 requires shared-types-v1 Def and generic-types-v2 AST schemas "
             "without other owner selectors"
         )
+    if method_ivar_assignment_schema not in {None, "method-ivar-assignment-v1"}:
+        raise ProjectionError(
+            f"unknown method instance-variable assignment projection schema: {method_ivar_assignment_schema}"
+        )
+    if method_ivar_assignment_schema is not None and (
+        property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+        case_schema is not None or case_control_schema is not None or
+        def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+    ):
+        raise ProjectionError(
+            "method-ivar-assignment-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST "
+            "schemas without other owner selectors"
+        )
     source = fixture["source"].encode("utf-8")
     if hashlib.sha256(source).hexdigest() != fixture["source_sha256"]:
         raise ProjectionError("fixture source SHA does not match its declared digest")
@@ -2877,6 +2946,7 @@ def compare_files(
         property_schema=property_schema,
         nominal_constant_schema=nominal_constant_schema,
         union_type_schema=union_type_schema,
+        method_ivar_assignment_schema=method_ivar_assignment_schema,
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
@@ -2921,6 +2991,7 @@ def main() -> int:
     parser.add_argument("--property-schema", choices=("property-nominal-v1",))
     parser.add_argument("--nominal-constant-schema", choices=("nominal-constant-v1",))
     parser.add_argument("--union-type-schema", choices=("union-type-v1",))
+    parser.add_argument("--method-ivar-assignment-schema", choices=("method-ivar-assignment-v1",))
     args = parser.parse_args()
     try:
         result = compare_files(
@@ -2933,6 +3004,7 @@ def main() -> int:
             property_schema=args.property_schema,
             nominal_constant_schema=args.nominal_constant_schema,
             union_type_schema=args.union_type_schema,
+            method_ivar_assignment_schema=args.method_ivar_assignment_schema,
         )
     except (ProjectionError, KeyError, TypeError) as error:
         print(f"source-span projection failed: {error}")
