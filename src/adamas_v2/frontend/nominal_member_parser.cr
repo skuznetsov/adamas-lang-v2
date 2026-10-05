@@ -37,7 +37,7 @@ module AdamasV2
       end
 
       if token.kind.keyword? && token.value.in?("private", "protected")
-        return parse_visibility_modifier(token, statements)
+        return parse_visibility_modifier(token, statements, statements)
       end
 
       if token.kind.instance_variable?
@@ -55,7 +55,11 @@ module AdamasV2
       @session.unsupported(token.span, "nominal member form is outside the SourceSpan slice")
     end
 
-    def parse_visibility_modifier(keyword : ParseToken, statements : StatementContinuation) : NodeRef
+    def parse_visibility_modifier(
+      keyword : ParseToken,
+      statements : StatementContinuation,
+      receiver_statements : StatementContinuation,
+    ) : NodeRef
       next_member = @session.peek_after_ignored(1).as?(ParseToken)
       if next_member && @constants.handles?(next_member)
         return @constants.parse_visibility_modifier(keyword)
@@ -78,14 +82,15 @@ module AdamasV2
         @session.unsupported(keyword.span, "member visibility wrapper requires a method definition")
       end
       receiver_header = visibility_self_receiver_header?(declaration)
+      selected_statements = receiver_header ? receiver_statements : statements
       method = if receiver_header
                  @methods.parse_definition(
                    declaration,
-                   case_disabled_statements(statements),
+                   case_disabled_statements(selected_statements),
                    allow_self_receiver: true
                  )
                else
-                 @methods.parse_definition(declaration, case_disabled_statements(statements))
+                 @methods.parse_definition(declaration, case_disabled_statements(selected_statements))
                end
       @session.append(
         SyntaxNodeKind::VisibilityModifier,

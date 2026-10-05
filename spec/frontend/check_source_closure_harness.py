@@ -689,6 +689,81 @@ class CanonicalClosureTests(unittest.TestCase):
         self.assertEqual(manifest["schema"], 2)
         self.assertEqual(manifest["profile"], profile)
 
+    def test_visibility_receiver_class_variable_profile_is_a_separate_59_member_contract(self):
+        profile = harness.VISIBILITY_RECEIVER_CLASS_VARIABLE_PROFILE
+        self.assertEqual(profile, "visibility-receiver-class-variable-source-v1")
+        self.assertEqual(
+            harness.SOURCE_CLOSURE_PROFILES[profile],
+            {
+                "schema": 2,
+                "members": 59,
+                "local_edges": 63,
+                "external_edges": 7,
+                "external_names": 5,
+                "max_closure_bytes": 692_224,
+                "ready": True,
+            },
+        )
+        self.assertEqual(harness.SOURCE_CLOSURE_PROFILES[harness.VISIBILITY_RECEIVER_METHOD_PROFILE]["members"], 58)
+        self.assertEqual(harness.SOURCE_CLOSURE_PROFILES[harness.VISIBILITY_RECEIVER_METHOD_PROFILE]["local_edges"], 62)
+        self.assertEqual(harness.SOURCE_CLOSURE_PROFILES[harness.POSTFIX_INDEX_READ_PROFILE]["members"], 58)
+        self.assertEqual(harness.MAX_MEMBERS, 50)
+
+        with tempfile.TemporaryDirectory(prefix="adamas-visibility-classvar-closure-59-") as temp:
+            root = Path(temp)
+            local = [f'require "./f{index}"\n' for index in range(58)]
+            local.extend(['require "./f0"\n'] * 5)
+            names = ["digest/sha256", "file_utils", "json", "set", "sync/mutex"]
+            external = [f'require "{name}"\n' for name in names]
+            external.extend([f'require "{names[0]}"\n', f'require "{names[1]}"\n'])
+            files = {"src/adamas_v2.cr": "".join(local + external).encode()}
+            files.update({f"src/f{index}.cr": b"# visibility receiver class-variable source\n" for index in range(58)})
+            self.make_root(root, files)
+            with GitMetadataPatch():
+                manifest = harness.enumerate_closure(root, profile=profile)
+
+        harness.validate_manifest_document(manifest, profile=profile)
+        counts = manifest["closure"]["counts"]
+        self.assertEqual(
+            (counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]),
+            (59, 63, 7, 5),
+        )
+        self.assertLessEqual(counts["source_bytes"], 692_224)
+        self.assertEqual(manifest["schema"], 2)
+        self.assertEqual(manifest["profile"], profile)
+        with self.assertRaisesRegex(harness.ClosureError, "profile does not match"):
+            harness.validate_manifest_document(manifest, profile=harness.VISIBILITY_RECEIVER_METHOD_PROFILE)
+
+    def test_visibility_receiver_class_variable_profile_keeps_actual_adapter_inputs(self):
+        with tempfile.TemporaryDirectory(prefix="adamas-visibility-classvar-inputs-") as temp:
+            root = Path(temp)
+            for relative in harness.BASELINE_INPUT_PATHS:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"input\n")
+            for pattern in harness.BASELINE_INPUT_GLOBS:
+                path = root / pattern.replace("*", "sample")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"fixture\n")
+            legacy = harness._baseline_input_identity(root)
+            selected = harness._baseline_input_identity(
+                root, profile=harness.VISIBILITY_RECEIVER_CLASS_VARIABLE_PROFILE
+            )
+        self.assertEqual(selected, legacy)
+
+    def test_visibility_receiver_class_variable_profile_output_root_is_isolated(self):
+        profile = harness.VISIBILITY_RECEIVER_CLASS_VARIABLE_PROFILE
+        with tempfile.TemporaryDirectory(prefix="adamas-visibility-classvar-closure-roots-") as temp:
+            root = Path(temp)
+            new_root = (
+                root / ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/source-closure"
+            ).resolve()
+            legacy_root = (
+                root / ".cache/oracle/verification/visibility-receiver-method-design/preparation/source-closure"
+            ).resolve()
+            self.assertEqual(harness._allowed_output_roots(root, profile), (new_root,))
+            self.assertNotEqual(harness._allowed_output_roots(root, profile), (legacy_root,))
+
     def test_visibility_receiver_method_profile_output_root_is_isolated(self):
         profile = harness.VISIBILITY_RECEIVER_METHOD_PROFILE
         with tempfile.TemporaryDirectory(prefix="adamas-visibility-receiver-closure-roots-") as temp:

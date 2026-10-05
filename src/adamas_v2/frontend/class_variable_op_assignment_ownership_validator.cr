@@ -5,7 +5,11 @@ module AdamasV2
   private class ClassVariableOpAssignmentOwnershipValidator
     FAILURE_MESSAGE = "ClassVariable OpAssign must be a direct nominal member or occupy an admitted MethodBody statement corridor"
 
-    def initialize(@nodes : Array(SyntaxNode), @parent_index : Array(Int32))
+    def initialize(
+      @nodes : Array(SyntaxNode),
+      @parent_index : Array(Int32),
+      @visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?),
+    )
     end
 
     def validate!(node : SyntaxNode, index : Int32) : Nil
@@ -116,10 +120,28 @@ module AdamasV2
         reject_owner!
       end
 
-      nominal_body_index = @parent_index[method_index]
-      unless nominal_body_index >= 0 && @nodes[nominal_body_index].kind.nominal_body?
-        reject_owner!
-      end
+      member_index = @parent_index[method_index]
+      reject_owner! unless member_index >= 0
+      member = @nodes[member_index]
+      nominal_body_index = if member.kind.nominal_body?
+                             member_index
+                           elsif member.kind.visibility_modifier?
+                             fact = @visibility_receiver_method_owner_facts[method_index]
+                             reject_owner! unless fact
+                             fact = fact.not_nil!
+                             body_index = @parent_index[member_index]
+                             reject_owner! unless body_index >= 0 && @nodes[body_index].kind.nominal_body?
+                             owner_index = @parent_index[body_index]
+                             reject_owner! unless owner_index >= 0
+                             unless fact.method_ref == @nodes[method_index].ref && fact.visibility_ref == member.ref &&
+                                    fact.nominal_body_ref == @nodes[body_index].ref &&
+                                    fact.nominal_owner_ref == @nodes[owner_index].ref
+                               reject_owner!
+                             end
+                             body_index
+                           else
+                             reject_owner!
+                           end
 
       nominal_owner_index = @parent_index[nominal_body_index]
       nominal_body = @nodes[nominal_body_index]

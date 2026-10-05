@@ -34,6 +34,7 @@ def validate_fixture_profile(
     method_ivar_generic_parameter_schema: str | None = None,
     index_read_schema: str | None = None,
     visibility_receiver_method_schema: str | None = None,
+    visibility_receiver_class_variable_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
     if nominal_constant_schema not in {None, "nominal-constant-v1"}:
@@ -55,6 +56,34 @@ def validate_fixture_profile(
         raise ProjectionError(
             "unknown visibility receiver method projection schema: "
             f"{visibility_receiver_method_schema}"
+        )
+    if visibility_receiver_class_variable_schema not in {None, "visibility-receiver-class-variable-v1"}:
+        raise ProjectionError(
+            "unknown visibility receiver ClassVariable projection schema: "
+            f"{visibility_receiver_class_variable_schema}"
+        )
+    if visibility_receiver_class_variable_schema is not None:
+        if (
+            profile != "visibility-receiver-class-variable-full-ast-v1"
+            or visibility_receiver_method_schema is not None
+            or property_schema is not None
+            or nominal_constant_schema is not None
+            or union_type_schema is not None
+            or method_ivar_assignment_schema is not None
+            or method_ivar_generic_parameter_schema is not None
+            or index_read_schema is not None
+            or def_field_schema != "call-block-full-ast-v1"
+            or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "visibility-receiver-class-variable-v1 requires its isolated full-AST fixture profile, "
+                "call-block-full-ast-v1 Def, and generic-types-v2 AST schemas"
+            )
+        return
+    if profile == "visibility-receiver-class-variable-full-ast-v1":
+        raise ProjectionError(
+            "visibility-receiver-class-variable-full-ast-v1 fixture requires explicit "
+            "visibility-receiver-class-variable-v1 selector"
         )
     if visibility_receiver_method_schema is not None:
         if (
@@ -237,6 +266,28 @@ def _project_visible_receiver_method(projector: Any, raw: dict[str, Any], contex
             raise
     try:
         return module.project_visible_receiver_method(projector, raw, context)
+    except module.ProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _project_visible_receiver_class_variable(projector: Any, raw: dict[str, Any], context: str) -> Projected:
+    """Load the distinct direct nominal visibility/self/ClassVariable projector."""
+    module_name = "_adamas_source_span_visibility_receiver_method_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("visibility_receiver_method_projection.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the visibility receiver ClassVariable source-span projector")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+    try:
+        return module.project_visible_receiver_class_variable(projector, raw, context)
     except module.ProjectionError as error:
         raise ProjectionError(str(error)) from error
 
@@ -537,6 +588,7 @@ class SourceSpanProjector:
         method_ivar_generic_parameter_schema: str | None = None,
         index_read_schema: str | None = None,
         visibility_receiver_method_schema: str | None = None,
+        visibility_receiver_class_variable_schema: str | None = None,
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
@@ -559,6 +611,22 @@ class SourceSpanProjector:
             raise ProjectionError(
                 "unknown visibility receiver method projection schema: "
                 f"{visibility_receiver_method_schema}"
+            )
+        if visibility_receiver_class_variable_schema not in {None, "visibility-receiver-class-variable-v1"}:
+            raise ProjectionError(
+                "unknown visibility receiver ClassVariable projection schema: "
+                f"{visibility_receiver_class_variable_schema}"
+            )
+        if visibility_receiver_class_variable_schema is not None and (
+            visibility_receiver_method_schema is not None or property_schema is not None or
+            nominal_constant_schema is not None or union_type_schema is not None or
+            method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
+            index_read_schema is not None or case_schema is not None or case_control_schema is not None or
+            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "visibility-receiver-class-variable-v1 requires call-block-full-ast-v1 Def and "
+                "generic-types-v2 AST schemas without other owner selectors"
             )
         if visibility_receiver_method_schema is not None and (
             property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
@@ -661,6 +729,8 @@ class SourceSpanProjector:
         self.method_ivar_generic_parameter_schema = method_ivar_generic_parameter_schema
         self.index_read_schema = index_read_schema
         self.visibility_receiver_method_schema = visibility_receiver_method_schema
+        self.visibility_receiver_class_variable_schema = visibility_receiver_class_variable_schema
+        self._active_visibility_receiver_class_variable_owner: object | None = None
         self._case_control_body_refs: set[int] = set()
         self.positions = PositionMap(source)
         self.next_id = 0
@@ -1298,6 +1368,7 @@ class SourceSpanProjector:
         union_nominal_point: bool = False,
         visibility_receiver_self_result_point: bool = False,
         method_ivar_assignment_scope: bool = False,
+        visibility_receiver_class_variable_scope: bool = False,
     ) -> Projected:
         self._claim_ref(body)
         children = self._children(body)
@@ -1308,6 +1379,10 @@ class SourceSpanProjector:
         if children:
             authored = children[0]
             authored_kind = self._child_kind(authored)
+            visibility_class_variable_context = (
+                "visibility-classvar-method-statement"
+                if visibility_receiver_class_variable_scope else "method-statement"
+            )
             if authored_kind == "Nop":
                 # The candidate uses an explicit empty-body sentinel; Crystal's
                 # AST body is Nop unless shorthand parameters synthesize writes.
@@ -1318,7 +1393,7 @@ class SourceSpanProjector:
                 expressions.extend(
                     lambda child=child: self.emit(
                         child,
-                        context="method-statement",
+                        context=visibility_class_variable_context,
                         case_control_scope=case_control_scope,
                     )
                     for child in nested
@@ -1328,7 +1403,7 @@ class SourceSpanProjector:
                 authored_context = (
                     "method-ivar-method-statement"
                     if method_ivar_assignment_scope and authored_kind == "CallWithBlock"
-                    else "method-statement"
+                    else visibility_class_variable_context
                 )
                 expressions.append(
                     lambda: self.emit(
@@ -1686,7 +1761,20 @@ class SourceSpanProjector:
         allow_method_ivar_assignment: bool = False,
         allow_generic_ivar_types: bool = False,
         allow_visibility_receiver_self_result_point: bool = False,
+        allow_visibility_receiver_class_variable: bool = False,
     ) -> Projected:
+        if allow_visibility_receiver_class_variable:
+            owner = self._active_visibility_receiver_class_variable_owner
+            authenticates_method = getattr(owner, "authenticates_method", None)
+            if (
+                self.visibility_receiver_class_variable_schema != "visibility-receiver-class-variable-v1"
+                or owner is None
+                or not callable(authenticates_method)
+                or not authenticates_method(raw)
+            ):
+                raise ProjectionError(
+                    "visible ClassVariable body requires the active certificate for this exact wrapper and MethodDef"
+                )
         children = self._children(raw)
         has_receiver = len(children) == 3 and self._child_kind(children[0]) == "MethodSelfReceiver"
         generic_types_in_method = allow_generic_types and not has_receiver
@@ -1867,7 +1955,10 @@ class SourceSpanProjector:
         )
         visibility_receiver_self_result_empty_nop_point = (
             allow_visibility_receiver_self_result_point
-            and self.visibility_receiver_method_schema == "visibility-receiver-method-v1"
+            and (
+                self.visibility_receiver_method_schema == "visibility-receiver-method-v1" or
+                self.visibility_receiver_class_variable_schema == "visibility-receiver-class-variable-v1"
+            )
             and has_receiver
             and return_type is not None
             and self._child_kind(return_type) == "SelfType"
@@ -1937,6 +2028,11 @@ class SourceSpanProjector:
                     visibility_receiver_self_result_empty_nop_point
                 ),
                 method_ivar_assignment_scope=method_ivar_assignment_scope,
+                visibility_receiver_class_variable_scope=(
+                    self.visibility_receiver_class_variable_schema == "visibility-receiver-class-variable-v1"
+                    and allow_visibility_receiver_class_variable
+                    and has_receiver
+                ),
             ),
         ))
         return self._make(
@@ -2170,6 +2266,22 @@ class SourceSpanProjector:
         kind = self._child_kind(raw)
         children = self._children(raw)
         span = self._span(raw)
+
+        visibility_class_variable_contexts = {
+            "visibility-classvar-method-statement": {"Assign", "CallWithBlock", "OpAssign"},
+            "visibility-classvar-method-local-assign-value": {"OpAssign"},
+            "visibility-classvar-block-statement": {"Assign", "CallWithBlock", "OpAssign"},
+            "visibility-classvar-block-local-assign-value": {"OpAssign"},
+        }
+        if context in visibility_class_variable_contexts:
+            if (
+                self.visibility_receiver_class_variable_schema != "visibility-receiver-class-variable-v1"
+                or self._active_visibility_receiver_class_variable_owner is None
+                or kind not in visibility_class_variable_contexts[context]
+            ):
+                raise ProjectionError(
+                    "ClassVariable statement context requires the exact active visible-self owner and admitted node kind"
+                )
 
         if kind == "Nop":
             if children:
@@ -2476,6 +2588,8 @@ class SourceSpanProjector:
                 if wrapped_method_children and self._child_kind(wrapped_method_children[0]) == "MethodSelfReceiver":
                     if self.visibility_receiver_method_schema == "visibility-receiver-method-v1":
                         return _project_visible_receiver_method(self, raw, context)
+                    if self.visibility_receiver_class_variable_schema == "visibility-receiver-class-variable-v1":
+                        return _project_visible_receiver_class_variable(self, raw, context)
                     raise ProjectionError("visibility-wrapped receiver MethodDef is outside this exact SourceSpan grammar")
                 if wrapped_method_children and self._has_direct_class_variable_op_assignment(wrapped_method_children[-1]):
                     raise ProjectionError("visibility-wrapped ClassVariable OpAssign is outside the admitted method-owner corridor")
@@ -2682,6 +2796,16 @@ class SourceSpanProjector:
         if kind == "Assign":
             if len(children) != 2:
                 raise ProjectionError("Assign requires target and value")
+            if context in {
+                "visibility-classvar-method-statement",
+                "visibility-classvar-block-statement",
+            } and (
+                self._child_kind(children[0]) != "Var"
+                or self._child_kind(children[1]) != "OpAssign"
+            ):
+                raise ProjectionError(
+                    "visible ClassVariable local RHS requires exactly one Var = ClassVariable OpAssign layer"
+                )
             if context == "method-ivar-block-statement":
                 if (self.method_ivar_assignment_schema != "method-ivar-assignment-v1" or
                         self._child_kind(children[0]) != "InstanceVariable" or
@@ -2703,17 +2827,31 @@ class SourceSpanProjector:
                 )
             if self._child_kind(children[0]) == "ClassVariable" and context != "nominal":
                 raise ProjectionError("ClassVariable Assign is only admitted as a direct nominal-body member")
-            statement_context = context in {"method-statement", "method-block-statement"}
+            statement_context = context in {
+                "method-statement", "method-block-statement",
+                "visibility-classvar-method-statement", "visibility-classvar-block-statement",
+            }
             value_kind = self._child_kind(children[1])
             if statement_context and value_kind == "OpAssign":
-                value_context = "method-local-assign-value"
+                value_context = (
+                    "visibility-classvar-method-local-assign-value"
+                    if context == "visibility-classvar-method-statement" else
+                    "visibility-classvar-block-local-assign-value"
+                    if context == "visibility-classvar-block-statement" else
+                    "method-local-assign-value"
+                )
             elif statement_context and value_kind == "CallWithBlock":
                 value_context = "method-block-assign-value"
             else:
                 value_context = "expression"
-            if value_context == "method-local-assign-value" and self._child_kind(children[0]) != "Var":
+            if value_context in {
+                "method-local-assign-value", "visibility-classvar-method-local-assign-value",
+                "visibility-classvar-block-local-assign-value",
+            } and self._child_kind(children[0]) != "Var":
                 raise ProjectionError("method-local OpAssign value requires an ordinary Var assignment target")
-            if value_context == "method-block-assign-value" and self._child_kind(children[0]) != "Var":
+            if value_context in {
+                "method-block-assign-value",
+            } and self._child_kind(children[0]) != "Var":
                 raise ProjectionError("method CallWithBlock value requires an ordinary Var assignment target")
             return self._make(
                 "Crystal::Assign", span, {"has_doc": False},
@@ -2725,7 +2863,11 @@ class SourceSpanProjector:
         if kind == "OpAssign":
             if len(children) != 2 or self._child_kind(children[0]) != "ClassVariable":
                 raise ProjectionError("OpAssign requires exactly one ClassVariable target and one value")
-            if context not in {"nominal", "method-statement", "method-local-assign-value"}:
+            if context not in {
+                "nominal", "method-statement", "method-local-assign-value",
+                "visibility-classvar-method-statement", "visibility-classvar-method-local-assign-value",
+                "visibility-classvar-block-statement", "visibility-classvar-block-local-assign-value",
+            }:
                 raise ProjectionError("ClassVariable OpAssign is outside an admitted direct statement slot")
             if (raw.get("value") is not None or raw.get("integer_literal") is not None or
                     raw.get("call_form") is not None or raw.get("path_is_absolute") or raw.get("is_struct") or
@@ -2734,6 +2876,12 @@ class SourceSpanProjector:
             operator = raw.get("name")
             if operator not in {"+", "-", "*"}:
                 raise ProjectionError("ClassVariable OpAssign has an unsupported operator")
+            if context.startswith("visibility-classvar-") and (
+                operator != "+" or self._child_kind(children[1]) != "NumberLiteral"
+            ):
+                raise ProjectionError(
+                    "visible ClassVariable OpAssign requires the measured += NumberLiteral form"
+                )
             name_span = self._span(raw, "name_span")
             target_span = self._span(children[0])
             value_span = self._span(children[1])
@@ -3006,7 +3154,10 @@ class SourceSpanProjector:
         elif root_kind == "Expressions":
             result = self._source_root_expressions(root)
         elif root_kind == "VisibilityModifier" and self.uses_full_ast_fields:
-            if self.visibility_receiver_method_schema == "visibility-receiver-method-v1":
+            if (
+                self.visibility_receiver_method_schema == "visibility-receiver-method-v1" or
+                self.visibility_receiver_class_variable_schema == "visibility-receiver-class-variable-v1"
+            ):
                 raise ProjectionError("visibility receiver MethodDef requires a direct nominal declaration owner")
             result = self.emit(
                 root,
@@ -3067,6 +3218,7 @@ def compare_files(
     method_ivar_generic_parameter_schema: str | None = None,
     index_read_schema: str | None = None,
     visibility_receiver_method_schema: str | None = None,
+    visibility_receiver_class_variable_schema: str | None = None,
 ) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
@@ -3081,6 +3233,7 @@ def compare_files(
         method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
         index_read_schema=index_read_schema,
         visibility_receiver_method_schema=visibility_receiver_method_schema,
+        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
     )
     if index_read_schema is not None and (
         case_schema is not None or case_control_schema is not None
@@ -3089,7 +3242,7 @@ def compare_files(
     if (
         fixture.get("profile") in {
             "property-nominal-full-ast-v1", "nominal-constant-full-ast-v1", "union-type-full-ast-v1",
-            "visibility-receiver-method-full-ast-v1",
+            "visibility-receiver-method-full-ast-v1", "visibility-receiver-class-variable-full-ast-v1",
         }
         and (type(fixture.get("schema")) is not int or fixture.get("schema") != 1)
     ):
@@ -3182,6 +3335,17 @@ def compare_files(
             "visibility-receiver-method-v1 requires call-block-full-ast-v1 Def and "
             "generic-types-v2 AST schemas without other owner selectors"
         )
+    if visibility_receiver_class_variable_schema is not None and (
+        visibility_receiver_method_schema is not None or property_schema is not None or
+        nominal_constant_schema is not None or union_type_schema is not None or
+        method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
+        index_read_schema is not None or case_schema is not None or case_control_schema is not None or
+        def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+    ):
+        raise ProjectionError(
+            "visibility-receiver-class-variable-v1 requires call-block-full-ast-v1 Def and "
+            "generic-types-v2 AST schemas without other owner selectors"
+        )
     source = fixture["source"].encode("utf-8")
     if hashlib.sha256(source).hexdigest() != fixture["source_sha256"]:
         raise ProjectionError("fixture source SHA does not match its declared digest")
@@ -3216,6 +3380,7 @@ def compare_files(
         method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
         index_read_schema=index_read_schema,
         visibility_receiver_method_schema=visibility_receiver_method_schema,
+        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
@@ -3270,6 +3435,10 @@ def main() -> int:
         "--visibility-receiver-method-schema",
         choices=("visibility-receiver-method-v1",),
     )
+    parser.add_argument(
+        "--visibility-receiver-class-variable-schema",
+        choices=("visibility-receiver-class-variable-v1",),
+    )
     args = parser.parse_args()
     try:
         result = compare_files(
@@ -3286,6 +3455,7 @@ def main() -> int:
             method_ivar_generic_parameter_schema=args.method_ivar_generic_parameter_schema,
             index_read_schema=args.index_read_schema,
             visibility_receiver_method_schema=args.visibility_receiver_method_schema,
+            visibility_receiver_class_variable_schema=args.visibility_receiver_class_variable_schema,
         )
     except (ProjectionError, KeyError, TypeError) as error:
         print(f"source-span projection failed: {error}")

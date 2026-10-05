@@ -102,3 +102,5 @@ __pycache__/
 !/docs/POSTFIX_INDEX_READ_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/generic-ivar-parameter-syntax.json
 !/.landmark/evidence/postfix-index-read-syntax.json
+!/docs/VISIBILITY_RECEIVER_CLASS_VARIABLE_SDD.md
+!/docs/VISIBILITY_RECEIVER_CLASS_VARIABLE_IMPLEMENTATION_PLAN.md

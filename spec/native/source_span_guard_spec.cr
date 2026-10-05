@@ -721,3 +721,48 @@ describe "SourceSpan lowering and native guard" do
     FileUtils.rm_rf(output) if output
   end
 end
+
+describe "wrapped-self ClassVariable OpAssign native boundary" do
+  it "rejects a newly admitted wrapped-self ClassVariable OpAssign at its exact source-owned span" do
+    source = "class Box\n  private def self.bump : UInt64\n    @@counter += 1_u64\n  end\nend\n"
+    revision, tree = source_span_guard_parse(source, "wrapped-self-classvar-opassign-direct-root")
+    writes = tree.nodes.select(&.kind.op_assign?)
+    writes.size.should eq(1)
+    assignment = writes.first
+    tree.resolve(assignment.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    String.new(revision.bytes[assignment.span.start_byte.to_i...assignment.span.end_byte.to_i]).should eq("@@counter += 1_u64")
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [assignment.ref], assignment.span)
+    lowering.tree.should be_nil
+    diagnostic = lowering.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.range.should eq(assignment.span)
+  end
+
+  it "rejects the complete wrapped-self source before publishing native or staging artifacts" do
+    output = nil.as(String?)
+    existed_before = true
+    source = "class Box\n  private def self.bump : UInt64\n    @@mutex.synchronize do\n      @@counter += 1_u64\n    end\n  end\nend\n"
+    revision, tree = source_span_guard_parse(source, "wrapped-self-classvar-opassign-whole-unit")
+    tree.nodes.count(&.kind.op_assign?).should eq(1)
+
+    lowering = AdamasV2::ScalarProgramLowerer.new(revision, tree).lower
+    lowering.success?.should be_false
+    lowering.program.should be_nil
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+
+    output = source_span_guard_output("wrapped-self-classvar-opassign-whole-unit")
+    existed_before = File.exists?(output)
+    existed_before.should be_false
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output && !existed_before
+  end
+end

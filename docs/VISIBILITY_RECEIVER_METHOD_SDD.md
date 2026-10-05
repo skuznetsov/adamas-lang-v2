@@ -5,6 +5,12 @@ This slice admits direct `private` or `protected def self.name` methods in a
 ClassDef or ModuleDef nominal body. It does not close the Adamas frontend or
 the full S0→S1→S2→S3 compiler path.
 
+This document and its 24-row matrix and 58-source closure describe the
+historical `visibility-receiver-method-v1` packet. They are not the current
+whole-source frontier. Visibility-wrapped ClassVariable OpAssign is a separate verified
+syntax-and-selected-projection slice documented in
+[the ClassVariable SDD](VISIBILITY_RECEIVER_CLASS_VARIABLE_SDD.md).
+
 ## Admitted boundary
 
 The required owner chain is `ClassDef|ModuleDef -> final NominalBody -> one
@@ -53,7 +59,8 @@ Python checker/helper/normalizer hashes.
 
 Focused syntax, ownership and native fail-closed tests passed (47 examples);
 the full suite passed (798 examples); the six-path pinned format check passed.
-The fresh `visibility-receiver-method-source-v1` closure has 58 members,
+The historical `visibility-receiver-method-source-v1` closure recorded by
+this packet has 58 members,
 630,561 bytes, and status-only comparison of pin Accepted 58 against candidate
 Complete 6 / Unsupported 51 / Rejected 1. Six prior Complete paths remain
 Complete. Its full AST parity and projection fields remain open. The closure
@@ -77,7 +84,7 @@ native execution, or bootstrap claim follows.
 
 The evidence is scoped to the recorded implementation/spec snapshot based at
 HEAD `7f0445c89dda4b416bd5a100b1477d54f829c989`, Crystal 1.21.1 pin, 24-row
-corpus, and current 58-member closure. Refresh the affected gate if parser or
-validator code, source fixtures, projection tools, pinned compiler, or closure
-profile changes. Reopen only the dependent claim when a bound input changes or
-a counterexample appears.
+corpus, and the 58-member closure captured by this historical packet. Refresh
+the affected gate if parser or validator code, source fixtures, projection
+tools, pinned compiler, or closure profile changes. Reopen only the dependent
+claim when a bound input changes or a counterexample appears.

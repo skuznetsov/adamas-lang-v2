@@ -8,6 +8,7 @@ typed-header permission enabled.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 
@@ -21,6 +22,29 @@ _NODE_FIELDS = frozenset({
 _VISIBILITY_FIELDS = _NODE_FIELDS | {"visibility"}
 _METHOD_FIELDS = _NODE_FIELDS | {"name", "name_span", "end_span"}
 _RECEIVER_FIELDS = _NODE_FIELDS | {"value"}
+
+
+@dataclass(frozen=True, slots=True)
+class _VisibilityClassVariableOwnerCertificate:
+    """Scoped proof binding one projected method to its exact wrapper pair."""
+
+    wrapper: dict[str, Any]
+    method: dict[str, Any]
+    wrapper_ref: int
+    method_ref: int
+
+    def authenticates_method(self, method: dict[str, Any]) -> bool:
+        children = self.wrapper.get("children")
+        return (
+            method is self.method
+            and type(self.wrapper.get("ref")) is int
+            and self.wrapper.get("ref") == self.wrapper_ref
+            and type(method.get("ref")) is int
+            and method.get("ref") == self.method_ref
+            and isinstance(children, list)
+            and len(children) == 1
+            and children[0] is method
+        )
 
 
 def _fail(message: str) -> None:
@@ -133,18 +157,34 @@ def _layout(projector: Any, wrapper: dict[str, Any], method: dict[str, Any]) -> 
     return visibility, (wrapper_start, wrapper_end)
 
 
-def project_visible_receiver_method(projector: Any, raw: dict[str, Any], context: str) -> Any:
-    """Project one exact Private/Protected → receiver MethodDef owner pair."""
-    if projector.visibility_receiver_method_schema != SCHEMA:
-        _fail("visibility-wrapped receiver MethodDef requires the explicit selector")
+def validate_visible_receiver_method_owner(
+    projector: Any,
+    raw: dict[str, Any],
+    context: str,
+    *,
+    selector: str,
+) -> tuple[str, tuple[int, int], dict[str, Any], _VisibilityClassVariableOwnerCertificate | None]:
+    """Authenticate the shared exact visibility → direct self-MethodDef owner."""
+    if selector == SCHEMA:
+        selected = projector.visibility_receiver_method_schema == SCHEMA
+        selector_name = "visibility-receiver-method-v1"
+    elif selector == "visibility-receiver-class-variable-v1":
+        selected = projector.visibility_receiver_class_variable_schema == selector
+        selector_name = selector
+    else:
+        _fail("unknown visibility receiver MethodDef owner selector")
+    if not selected:
+        _fail("visibility-wrapped receiver MethodDef requires its explicit selector")
     if (
         projector.def_field_schema != DEF_SCHEMA or projector.ast_field_schema != AST_SCHEMA or
         projector.property_schema is not None or projector.nominal_constant_schema is not None or
         projector.union_type_schema is not None or projector.method_ivar_assignment_schema is not None or
         projector.method_ivar_generic_parameter_schema is not None or projector.index_read_schema is not None or
-        projector.case_schema is not None or projector.case_control_schema is not None
+        projector.case_schema is not None or projector.case_control_schema is not None or
+        (selector == SCHEMA and projector.visibility_receiver_class_variable_schema is not None) or
+        (selector != SCHEMA and projector.visibility_receiver_method_schema is not None)
     ):
-        _fail("visibility-receiver-method-v1 requires its isolated call-block-full-ast-v1/generic-types-v2 profile")
+        _fail(f"{selector_name} requires its isolated call-block-full-ast-v1/generic-types-v2 profile")
     if context != "nominal":
         _fail("visibility-wrapped receiver MethodDef requires a direct nominal owner")
     _strict_node(projector, raw, _VISIBILITY_FIELDS, "VisibilityModifier")
@@ -161,7 +201,7 @@ def project_visible_receiver_method(projector: Any, raw: dict[str, Any], context
         projector._child_kind(method_children[2]) != "MethodBody"
     ):
         _fail("visibility wrapper only admits a receiver MethodDef with one signature and one body")
-    if projector._has_direct_class_variable_op_assignment(method_children[2]):
+    if selector == SCHEMA and projector._has_direct_class_variable_op_assignment(method_children[2]):
         _fail("visibility-wrapped ClassVariable OpAssign is outside the admitted method-owner corridor")
     receiver = method_children[0]
     _strict_node(projector, receiver, _RECEIVER_FIELDS, "MethodSelfReceiver")
@@ -169,6 +209,23 @@ def project_visible_receiver_method(projector: Any, raw: dict[str, Any], context
         _fail("visibility-wrapped receiver must be the exact self leaf")
 
     visibility, span = _layout(projector, raw, method)
+    certificate = None
+    if selector == "visibility-receiver-class-variable-v1":
+        wrapper_ref = raw.get("ref")
+        method_ref = method.get("ref")
+        if type(wrapper_ref) is not int or type(method_ref) is not int:
+            _fail("visible ClassVariable owner certificate requires authenticated integer candidate refs")
+        certificate = _VisibilityClassVariableOwnerCertificate(
+            raw, method, wrapper_ref, method_ref,
+        )
+    return visibility, span, method, certificate
+
+
+def project_visible_receiver_method(projector: Any, raw: dict[str, Any], context: str) -> Any:
+    """Project one exact Private/Protected → receiver MethodDef owner pair."""
+    visibility, span, method, _certificate = validate_visible_receiver_method_owner(
+        projector, raw, context, selector=SCHEMA,
+    )
     fields = {"modifier": visibility, "has_doc": False}
 
     def emit_method() -> Any:
@@ -186,6 +243,43 @@ def project_visible_receiver_method(projector: Any, raw: dict[str, Any], context
             allow_generic_ivar_types=False,
             allow_visibility_receiver_self_result_point=True,
         )
+
+    return projector._make(
+        "Crystal::VisibilityModifier",
+        span,
+        fields,
+        children=[("exp", emit_method)],
+    )
+
+
+def project_visible_receiver_class_variable(projector: Any, raw: dict[str, Any], context: str) -> Any:
+    """Project a selected visible self method with its narrow ClassVariable body corridor."""
+    visibility, span, method, certificate = validate_visible_receiver_method_owner(
+        projector, raw, context, selector="visibility-receiver-class-variable-v1",
+    )
+    if certificate is None:
+        _fail("visible ClassVariable body requires its exact owner certificate")
+    fields = {"modifier": visibility, "has_doc": False}
+
+    def emit_method() -> Any:
+        previous_certificate = projector._active_visibility_receiver_class_variable_owner
+        projector._active_visibility_receiver_class_variable_owner = certificate
+        try:
+            projector._claim_ref(method)
+            return projector._method(
+                method,
+                allow_self_parameters=False,
+                allow_generic_types=False,
+                allow_union_composition=False,
+                allow_multiline_typed_header=True,
+                allow_case_control=False,
+                allow_method_ivar_assignment=False,
+                allow_generic_ivar_types=False,
+                allow_visibility_receiver_self_result_point=True,
+                allow_visibility_receiver_class_variable=True,
+            )
+        finally:
+            projector._active_visibility_receiver_class_variable_owner = previous_certificate
 
     return projector._make(
         "Crystal::VisibilityModifier",

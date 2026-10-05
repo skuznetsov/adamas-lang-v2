@@ -34,9 +34,15 @@ module AdamasV2
       allow_specialized_assignments : Bool = true,
       allow_call_block : Bool = true,
       allow_instance_variable_assignments : Bool = false,
+      allow_class_variable_op_assignments : Bool? = nil,
     ) : NodeRef
+      class_variable_op_assignments = if allow_class_variable_op_assignments.nil?
+                                        allow_specialized_assignments
+                                      else
+                                        allow_class_variable_op_assignments.not_nil!
+                                      end
       if target = @session.current_token
-        if allow_specialized_assignments && target.kind.class_variable? && (operator = class_variable_compound_assignment_ahead?)
+        if class_variable_op_assignments && target.kind.class_variable? && (operator = class_variable_compound_assignment_ahead?)
           return parse_class_variable_op_assignment(target, operator, context)
         end
         if allow_instance_variable_assignments && target.kind.instance_variable? && assignment_ahead?

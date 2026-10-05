@@ -157,6 +157,36 @@ def _is_supported_statement(
     return False
 
 
+def _is_supported_visibility_class_variable_statement(
+    projector: Any,
+    raw: dict[str, Any],
+    *,
+    nested: bool,
+) -> bool:
+    """Admit only the measured ClassVariable write and CallWithBlock composition."""
+    kind = _kind(projector, raw)
+    children = _children(projector, raw)
+    if kind == "OpAssign":
+        return (
+            len(children) == 2
+            and _kind(projector, children[0]) == "ClassVariable"
+            and _kind(projector, children[1]) == "NumberLiteral"
+            and raw.get("name") == "+"
+        )
+    if kind == "Assign":
+        return (
+            len(children) == 2
+            and _kind(projector, children[0]) == "Var"
+            and _kind(projector, children[1]) == "OpAssign"
+            and _is_supported_visibility_class_variable_statement(
+                projector, children[1], nested=False,
+            )
+        )
+    if kind == "CallWithBlock":
+        return nested and _valid_call_with_block_shape(projector, raw, nested=True)
+    return False
+
+
 def _valid_call_with_block_shape(projector: Any, raw: dict[str, Any], *, nested: bool) -> bool:
     if (_kind(projector, raw) != "CallWithBlock" or set(raw) != _CALL_BLOCK_FIELDS or
             not _valid_flags(raw)):
@@ -218,6 +248,7 @@ def _validate_block(
     block: dict[str, Any],
     *,
     allow_method_ivar_assignment: bool = False,
+    visibility_class_variable: bool = False,
 ) -> tuple[dict[str, Any], tuple[int, int]]:
     block_span = _span(projector, block)
     end_span = _span(projector, block, "end_span")
@@ -239,12 +270,17 @@ def _validate_block(
     else:
         statement = body
 
-    if not _is_supported_statement(
-        projector,
-        statement,
-        nested=True,
-        allow_method_ivar_assignment=allow_method_ivar_assignment,
-    ):
+    supported = (
+        _is_supported_visibility_class_variable_statement(projector, statement, nested=True)
+        if visibility_class_variable else
+        _is_supported_statement(
+            projector,
+            statement,
+            nested=True,
+            allow_method_ivar_assignment=allow_method_ivar_assignment,
+        )
+    )
+    if not supported:
         _fail("CallWithBlock Block body is outside the admitted class-variable statement corridor")
 
     if (block_span[0] >= block_span[1] or end_span[0] >= end_span[1] or
@@ -279,14 +315,31 @@ def project_call_with_block(projector: Any, raw: dict[str, Any], context: str):
         projector.ast_field_schema == "generic-types-v2" and
         projector.method_ivar_assignment_schema == "method-ivar-assignment-v1"
     )
-    if not original_schema and not property_schema and not method_ivar_schema:
+    visibility_class_variable_schema = (
+        projector.def_field_schema == "call-block-full-ast-v1" and
+        projector.ast_field_schema == "generic-types-v2" and
+        projector.visibility_receiver_class_variable_schema == "visibility-receiver-class-variable-v1"
+    )
+    visibility_class_variable_owner_context = (
+        visibility_class_variable_schema
+        and context in {
+            "visibility-classvar-method-statement",
+            "visibility-classvar-block-statement",
+        }
+        and projector._active_visibility_receiver_class_variable_owner is not None
+    )
+    if not original_schema and not property_schema and not method_ivar_schema and not visibility_class_variable_schema:
         _fail("CallWithBlock requires the explicit call-block-full-ast-v1 Def and AST schemas")
     if method_ivar_schema:
         if context != "method-ivar-method-statement":
             _fail("method-ivar CallWithBlock requires its direct nominal MethodBody owner slot")
+    elif visibility_class_variable_schema and context.startswith("visibility-classvar-"):
+        if not visibility_class_variable_owner_context:
+            _fail("visibility ClassVariable CallWithBlock requires its active exact visible-self method owner")
     elif context not in {"method-statement", "method-block-statement", "method-block-assign-value"}:
         _fail("CallWithBlock is only admitted in a method statement or local-assignment RHS slot")
-    if not _valid_call_with_block_shape(projector, raw, nested=context != "method-statement"):
+    direct_method_statement = context in {"method-statement", "visibility-classvar-method-statement"}
+    if not _valid_call_with_block_shape(projector, raw, nested=not direct_method_statement):
         _fail("CallWithBlock requires the exact measured receiver Call and Block children")
 
     call, block = _children(projector, raw)
@@ -295,6 +348,7 @@ def project_call_with_block(projector: Any, raw: dict[str, Any], context: str):
         projector,
         block,
         allow_method_ivar_assignment=method_ivar_schema and context == "method-ivar-method-statement",
+        visibility_class_variable=visibility_class_variable_owner_context,
     )
     receiver_span = _span(projector, receiver)
     wrapper_span = _span(projector, raw)
@@ -306,7 +360,7 @@ def project_call_with_block(projector: Any, raw: dict[str, Any], context: str):
     call_id = projector.next_id
     projector._claim_ref(call)
     projector._claim_ref(block)
-    if property_schema or method_ivar_schema:
+    if property_schema or method_ivar_schema or visibility_class_variable_schema:
         # generic-types-v2 records the owning Call relationship as a Block
         # flag pair. The Call is emitted as this Block's direct parent below.
         block_fields = {
@@ -352,6 +406,8 @@ def project_call_with_block(projector: Any, raw: dict[str, Any], context: str):
                         context=(
                             "method-ivar-block-statement"
                             if method_ivar_schema and context == "method-ivar-method-statement"
+                            else "visibility-classvar-block-statement"
+                            if visibility_class_variable_owner_context
                             else "method-block-statement"
                             if _kind(projector, statement) in {"Assign", "CallWithBlock"}
                             else "method-statement"

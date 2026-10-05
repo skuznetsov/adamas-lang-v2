@@ -47,7 +47,8 @@ module AdamasV2
       @case_parser = CaseParser.new(@session)
       @nominal_parser = NominalDeclarationParser.new(
         @session,
-        ->(context : StatementContext, _slot : StatementSlot) { parse_statement(context, StatementSlot::Disabled, false, true) }
+        ->(context : StatementContext, _slot : StatementSlot) { parse_statement(context, StatementSlot::Disabled, false, true) },
+        ->(context : StatementContext, _slot : StatementSlot) { parse_statement(context, StatementSlot::Disabled, false, true, true) }
       )
     end
 
@@ -105,6 +106,7 @@ module AdamasV2
       slot : StatementSlot,
       allow_specialized_assignments : Bool = true,
       allow_instance_variable_assignments : Bool? = nil,
+      allow_class_variable_op_assignments : Bool? = nil,
     ) : NodeRef
       skip_horizontal_and_comments
       item = current_item
@@ -163,15 +165,32 @@ module AdamasV2
         unsupported(token.span, "nested require is outside the parser slice")
       end
 
+      class_variable_op_assignments = if allow_class_variable_op_assignments.nil?
+                                        allow_specialized_assignments
+                                      else
+                                        allow_class_variable_op_assignments.not_nil!
+                                      end
+
       if assignment_ahead?(token)
-        parse_assignment(token, context, allow_specialized_assignments)
+        parse_assignment(
+          token,
+          context,
+          allow_specialized_assignments,
+          allow_class_variable_op_assignments: class_variable_op_assignments
+        )
       else
         instance_variable_assignments = if allow_instance_variable_assignments.nil?
                                           allow_specialized_assignments
                                         else
                                           allow_instance_variable_assignments.not_nil!
                                         end
-        parse_expression(context, allow_specialized_assignments, true, instance_variable_assignments)
+        parse_expression(
+          context,
+          allow_specialized_assignments,
+          true,
+          instance_variable_assignments,
+          class_variable_op_assignments
+        )
       end
     end
 
@@ -205,6 +224,7 @@ module AdamasV2
       context : StatementContext,
       allow_specialized_assignments : Bool,
       allow_call_block : Bool = true,
+      allow_class_variable_op_assignments : Bool? = nil,
     ) : NodeRef
       assign = @session.peek_after_ignored(1).as?(ParseToken) || reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
       unless assign.kind.assign?
@@ -238,7 +258,12 @@ module AdamasV2
         reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
       end
 
-      value = parse_expression(context, allow_specialized_assignments, allow_call_block)
+      value = parse_expression(
+        context,
+        allow_specialized_assignments,
+        allow_call_block,
+        allow_class_variable_op_assignments: allow_class_variable_op_assignments
+      )
       @session.bind(target.value)
       target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
       value_span = @session.span_for(value)
@@ -251,6 +276,7 @@ module AdamasV2
       allow_specialized_assignments : Bool = true,
       allow_call_block : Bool = true,
       allow_instance_variable_assignments : Bool? = nil,
+      allow_class_variable_op_assignments : Bool? = nil,
     ) : NodeRef
       if context.method_body?
         instance_variable_assignments = if allow_instance_variable_assignments.nil?
@@ -258,12 +284,18 @@ module AdamasV2
                                         else
                                           allow_instance_variable_assignments.not_nil!
                                         end
+        class_variable_op_assignments = if allow_class_variable_op_assignments.nil?
+                                          allow_specialized_assignments
+                                        else
+                                          allow_class_variable_op_assignments.not_nil!
+                                        end
         return @control_flow.parse_expression(
           context,
           method_statement_expression_continuation(
             allow_specialized_assignments,
             allow_call_block,
-            instance_variable_assignments
+            instance_variable_assignments,
+            class_variable_op_assignments
           ),
           expression_continuation
         )
@@ -294,24 +326,35 @@ module AdamasV2
       allow_specialized_assignments : Bool,
       allow_call_block : Bool,
       allow_instance_variable_assignments : Bool,
+      allow_class_variable_op_assignments : Bool,
     ) : ExpressionContinuation
-      # Nested statement callbacks inherit the old specialized-assignment
-      # permission. This keeps a direct visibility-body IVar allowance from
-      # flowing into a call block parsed as part of that statement.
-      statements = method_statement_continuation(allow_specialized_assignments)
+      # Nested callbacks inherit the old specialized/IVar policy separately
+      # from the explicit visibility-self ClassVariable permission.
+      statements = method_statement_continuation(allow_specialized_assignments, allow_class_variable_op_assignments)
       ->(context : StatementContext) do
         @expressions.parse_statement(
           context,
           statements,
           allow_specialized_assignments,
           allow_call_block,
-          allow_instance_variable_assignments
+          allow_instance_variable_assignments,
+          allow_class_variable_op_assignments
         )
       end
     end
 
-    private def method_statement_continuation(allow_specialized_assignments : Bool) : StatementContinuation
-      ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot, allow_specialized_assignments) }
+    private def method_statement_continuation(
+      allow_specialized_assignments : Bool,
+      allow_class_variable_op_assignments : Bool? = nil,
+    ) : StatementContinuation
+      ->(context : StatementContext, slot : StatementSlot) do
+        parse_statement(
+          context,
+          slot,
+          allow_specialized_assignments,
+          allow_class_variable_op_assignments: allow_class_variable_op_assignments
+        )
+      end
     end
 
     private def statement_continuation : StatementContinuation

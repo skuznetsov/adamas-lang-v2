@@ -50,6 +50,10 @@ VISIBILITY_RECEIVER_METHOD_EXPECTED_MEMBERS = 58
 VISIBILITY_RECEIVER_METHOD_EXPECTED_LOCAL_EDGES = 62
 VISIBILITY_RECEIVER_METHOD_EXPECTED_EXTERNAL_EDGES = 7
 VISIBILITY_RECEIVER_METHOD_EXPECTED_EXTERNAL_NAMES = 5
+VISIBILITY_RECEIVER_CLASS_VARIABLE_EXPECTED_MEMBERS = 59
+VISIBILITY_RECEIVER_CLASS_VARIABLE_EXPECTED_LOCAL_EDGES = 63
+VISIBILITY_RECEIVER_CLASS_VARIABLE_EXPECTED_EXTERNAL_EDGES = 7
+VISIBILITY_RECEIVER_CLASS_VARIABLE_EXPECTED_EXTERNAL_NAMES = 5
 MAX_MEMBERS = 50
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_CLOSURE_BYTES = 512 * 1024
@@ -57,6 +61,7 @@ NOMINAL_CONSTANT_MAX_CLOSURE_BYTES = 614_400
 UNION_TYPE_MAX_CLOSURE_BYTES = 655_360
 POSTFIX_INDEX_READ_MAX_CLOSURE_BYTES = 692_224
 VISIBILITY_RECEIVER_METHOD_MAX_CLOSURE_BYTES = 692_224
+VISIBILITY_RECEIVER_CLASS_VARIABLE_MAX_CLOSURE_BYTES = 692_224
 MAX_CAPTURE_BYTES = 1024 * 1024
 ADAPTER_TIMEOUT_SECONDS = 120
 SAMPLE_LIMIT = 32
@@ -67,6 +72,7 @@ NOMINAL_CONSTANT_PROFILE = "nominal-constant-56-source-v1"
 UNION_TYPE_PROFILE = "union-type-57-source-v1"
 POSTFIX_INDEX_READ_PROFILE = "postfix-index-read-source-v1"
 VISIBILITY_RECEIVER_METHOD_PROFILE = "visibility-receiver-method-source-v1"
+VISIBILITY_RECEIVER_CLASS_VARIABLE_PROFILE = "visibility-receiver-class-variable-source-v1"
 SOURCE_CLOSURE_PROFILES = {
     DEFAULT_PROFILE: {
         "schema": 1,
@@ -146,6 +152,18 @@ SOURCE_CLOSURE_PROFILES = {
         "external_edges": VISIBILITY_RECEIVER_METHOD_EXPECTED_EXTERNAL_EDGES,
         "external_names": VISIBILITY_RECEIVER_METHOD_EXPECTED_EXTERNAL_NAMES,
         "max_closure_bytes": VISIBILITY_RECEIVER_METHOD_MAX_CLOSURE_BYTES,
+        "ready": True,
+    },
+    # The class-variable owner corridor adds one authenticated production
+    # helper. Keep this 59-member status-only source profile separate from the
+    # historical 58-member visibility-method profile and its output lineage.
+    VISIBILITY_RECEIVER_CLASS_VARIABLE_PROFILE: {
+        "schema": 2,
+        "members": VISIBILITY_RECEIVER_CLASS_VARIABLE_EXPECTED_MEMBERS,
+        "local_edges": VISIBILITY_RECEIVER_CLASS_VARIABLE_EXPECTED_LOCAL_EDGES,
+        "external_edges": VISIBILITY_RECEIVER_CLASS_VARIABLE_EXPECTED_EXTERNAL_EDGES,
+        "external_names": VISIBILITY_RECEIVER_CLASS_VARIABLE_EXPECTED_EXTERNAL_NAMES,
+        "max_closure_bytes": VISIBILITY_RECEIVER_CLASS_VARIABLE_MAX_CLOSURE_BYTES,
         "ready": True,
     },
 }
@@ -237,6 +255,8 @@ def _allowed_output_roots(repo_root: Path, profile: str) -> tuple[Path, ...]:
         return ((repo_root / ".cache/oracle/verification/postfix-index-read-design/preparation/source-closure").resolve(),)
     if profile == VISIBILITY_RECEIVER_METHOD_PROFILE:
         return ((repo_root / ".cache/oracle/verification/visibility-receiver-method-design/preparation/source-closure").resolve(),)
+    if profile == VISIBILITY_RECEIVER_CLASS_VARIABLE_PROFILE:
+        return ((repo_root / ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/source-closure").resolve(),)
     return (
         (repo_root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
         (repo_root / ".cache/oracle/verification/nil-predicate-integration").resolve(),
@@ -249,7 +269,7 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _baseline_input_identity(root: Path) -> list[dict[str, Any]]:
+def _baseline_input_identity(root: Path, *, profile: str = DEFAULT_PROFILE) -> list[dict[str, Any]]:
     identities = []
     relative_paths = list(BASELINE_INPUT_PATHS)
     for pattern in BASELINE_INPUT_GLOBS:
@@ -1145,10 +1165,10 @@ def run_baseline(
     try:
         from compare_native_slice import run_bounded
 
-        input_tools_before = _baseline_input_identity(root)
+        input_tools_before = _baseline_input_identity(root, profile=profile)
 
         def verify_input_tools() -> list[dict[str, Any]]:
-            current = _baseline_input_identity(root)
+            current = _baseline_input_identity(root, profile=profile)
             if current != input_tools_before:
                 raise ClosureError("baseline adapter, harness, runner, or oracle manifest changed during the run")
             return current

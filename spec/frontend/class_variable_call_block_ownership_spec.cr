@@ -788,3 +788,291 @@ describe "independently constructed class-variable call-block ownership" do
     error.message.should eq("source span belongs to a different source revision")
   end
 end
+
+# These trees use SourceSpan/SyntaxNode values from independent builder helpers;
+# none uses Parser output as its owner witness.
+
+private def class_variable_wrapped_receiver_call(
+  builder : IndependentClassVariableCallBlockBuilder,
+  block : AdamasV2::NodeRef,
+  receiver_text : String,
+  receiver_occurrence : Int32 = 0,
+  call_occurrence : Int32 = 0,
+) : AdamasV2::NodeRef
+  receiver_span = builder.span(receiver_text, receiver_occurrence)
+  receiver = builder.append(AdamasV2::SyntaxNodeKind::ClassVariable, receiver_span, name: receiver_text)
+  name_span = builder.span("synchronize", call_occurrence)
+  call = builder.append(
+    AdamasV2::SyntaxNodeKind::Call,
+    builder.between(receiver_span, name_span),
+    [receiver],
+    name: "synchronize",
+    call_form: AdamasV2::CallForm::Receiver,
+    name_span: name_span
+  )
+  builder.append(
+    AdamasV2::SyntaxNodeKind::CallWithBlock,
+    builder.between(builder.node(call).span, builder.node(block).span),
+    [call, block]
+  )
+end
+
+private def class_variable_wrapped_receiver_owner_tree(role : Symbol) : {IndependentClassVariableCallBlockBuilder, AdamasV2::NodeRef}
+  source = case role
+           when :private_class_direct
+             "class Owner\n  private def self.bump : UInt64\n    @@counter += 1_u64\n  end\nend\n"
+           when :protected_class_block
+             "class Owner\n  protected def self.bump : UInt64\n    @@mutex.synchronize do\n      @@counter += 1_u64\n    end\n  end\nend\n"
+           when :private_module_local_rhs
+             "module Owner\n  private def self.bump : UInt64\n    value = @@counter += 1_u64\n  end\nend\n"
+           when :private_class_block_local_rhs
+             "class Owner\n  private def self.bump : UInt64\n    @@mutex.synchronize do\n      value = @@counter += 1_u64\n    end\n  end\nend\n"
+           when :protected_module_nested_blocks
+             "module Owner\n  protected def self.bump : UInt64\n    @@outer.synchronize do\n      @@inner.synchronize do\n        @@counter += 1_u64\n      end\n    end\n  end\nend\n"
+           when :ordinary_private_block
+             "class Owner\n  private def bump : UInt64\n    @@mutex.synchronize do\n      @@counter += 1_u64\n    end\n  end\nend\n"
+           when :detached_wrapper
+             "class Owner\n  private def self.bump : UInt64\n    @@counter += 1_u64\n  end\nend\n"
+           when :wrapper_visibility_mismatch
+             "class Owner\n  protected def self.bump : UInt64\n    @@counter += 1_u64\n  end\nend\n"
+           when :wrapper_extra_child
+             "class Owner\n  private def self.bump : UInt64\n    @@counter += 1_u64\n  end\nend\n"
+           when :second_local_rhs
+             "class Owner\n  private def self.bump : UInt64\n    @@mutex.synchronize do\n      outer = inner = @@counter += 1_u64\n    end\n  end\nend\n"
+           when :expression_wrapped_block_statement
+             "class Owner\n  private def self.bump : UInt64\n    @@mutex.synchronize do\n      @@counter += 1_u64\n      2\n    end\n  end\nend\n"
+           when :wrong_receiver_header
+             "class Owner\n  private def Owner.bump : UInt64\n    @@counter += 1_u64\n  end\nend\n"
+           when :wrong_nominal_owner
+             "class Owner\n  private def self.bump : UInt64\n    @@counter += 1_u64\n  end\nend\n"
+           else
+             raise "unknown wrapped receiver owner case #{role}"
+           end
+
+  builder = IndependentClassVariableCallBlockBuilder.new(source, "wrapped-#{role}")
+  write = class_variable_call_block_write(builder)
+  nested = role == :protected_module_nested_blocks
+  call_block = role == :protected_class_block || role == :private_class_block_local_rhs ||
+               role == :protected_module_nested_blocks || role == :ordinary_private_block ||
+               role == :second_local_rhs || role == :expression_wrapped_block_statement
+  statement = case role
+              when :ordinary_private_block, :protected_class_block
+                block = class_variable_call_block_block(builder, [write])
+                class_variable_wrapped_receiver_call(builder, block, "@@mutex")
+              when :private_class_block_local_rhs
+                local = class_variable_call_block_local(builder, "value", write)
+                block = class_variable_call_block_block(builder, [local])
+                class_variable_wrapped_receiver_call(builder, block, "@@mutex")
+              when :protected_module_nested_blocks
+                inner_block = class_variable_call_block_block(builder, [write], 1, 0)
+                inner_call = class_variable_wrapped_receiver_call(builder, inner_block, "@@inner", call_occurrence: 1)
+                outer_block = class_variable_call_block_block(builder, [inner_call], 0, 1)
+                class_variable_wrapped_receiver_call(builder, outer_block, "@@outer", call_occurrence: 0)
+              when :private_module_local_rhs
+                class_variable_call_block_local(builder, "value", write)
+              when :second_local_rhs
+                inner = class_variable_call_block_local(builder, "inner", write)
+                outer = class_variable_call_block_local(builder, "outer", inner)
+                block = class_variable_call_block_block(builder, [outer])
+                class_variable_wrapped_receiver_call(builder, block, "@@mutex")
+              when :expression_wrapped_block_statement
+                number_span = builder.span("2")
+                number = builder.append(
+                  AdamasV2::SyntaxNodeKind::NumberLiteral,
+                  number_span,
+                  value: "2",
+                  integer_literal: AdamasV2::IntegerLiteralPayload.new("2", 2_i64, AdamasV2::IntegerLiteralKind::Decimal)
+                )
+                expression = builder.append(
+                  AdamasV2::SyntaxNodeKind::Expressions,
+                  builder.between(builder.node(write).span, number_span),
+                  [write, number]
+                )
+                block = class_variable_call_block_block(builder, [expression])
+                class_variable_wrapped_receiver_call(builder, block, "@@mutex")
+              else
+                write
+              end
+
+  method_name = builder.span("bump")
+  result_name = builder.span("UInt64")
+  result_segment = builder.append(AdamasV2::SyntaxNodeKind::PathSegment, result_name, name: "UInt64")
+  result_path = builder.append(AdamasV2::SyntaxNodeKind::Path, result_name, [result_segment])
+  colon = builder.span(":")
+  signature = builder.append(
+    AdamasV2::SyntaxNodeKind::MethodSignature,
+    AdamasV2::SourceSpan.new(builder.revision, colon.start_byte, result_name.end_byte),
+    [result_path]
+  )
+  body = builder.append(AdamasV2::SyntaxNodeKind::MethodBody, builder.node(statement).span, [statement])
+  method_end_occurrence = nested ? 2 : call_block ? 1 : 0
+  method_end = builder.span("end", method_end_occurrence)
+  method_children = [] of AdamasV2::NodeRef
+  if role != :ordinary_private_block && role != :wrong_receiver_header
+    receiver_span = builder.span("self")
+    method_children << builder.append(AdamasV2::SyntaxNodeKind::MethodSelfReceiver, receiver_span, value: "self")
+  end
+  method_children << signature
+  method_children << body
+  method = builder.append(
+    AdamasV2::SyntaxNodeKind::MethodDef,
+    AdamasV2::SourceSpan.new(builder.revision, builder.span("def").start_byte, method_end.end_byte),
+    method_children,
+    name: "bump",
+    name_span: method_name,
+    end_span: method_end
+  )
+
+  visibility_text = role == :protected_class_block || role == :protected_module_nested_blocks || role == :wrapper_visibility_mismatch ? "protected" : "private"
+  visibility_start = builder.span(visibility_text).start_byte
+  wrapper_visibility = if role == :wrapper_visibility_mismatch
+                         AdamasV2::DeclarationVisibility::Private
+                       elsif visibility_text == "protected"
+                         AdamasV2::DeclarationVisibility::Protected
+                       else
+                         AdamasV2::DeclarationVisibility::Private
+                       end
+  wrapper_children = [method]
+  if role == :wrapper_extra_child
+    wrapper_children << builder.append(AdamasV2::SyntaxNodeKind::Nop, builder.point(method_end.end_byte))
+  end
+  wrapper = builder.append(
+    AdamasV2::SyntaxNodeKind::VisibilityModifier,
+    AdamasV2::SourceSpan.new(builder.revision, visibility_start, method_end.end_byte),
+    wrapper_children,
+    visibility: wrapper_visibility
+  )
+
+  return {builder, wrapper} if role == :detached_wrapper
+
+  nominal_body = builder.append(AdamasV2::SyntaxNodeKind::NominalBody, builder.node(wrapper).span, [wrapper])
+  owner_name_span = builder.span("Owner")
+  owner_name = builder.append(AdamasV2::SyntaxNodeKind::PathSegment, owner_name_span, name: "Owner")
+  owner_path = builder.append(AdamasV2::SyntaxNodeKind::Path, owner_name_span, [owner_name])
+  owner_end_occurrence = nested ? 3 : call_block ? 2 : 1
+  owner_end = builder.span("end", owner_end_occurrence)
+  owner_keyword = builder.span(role == :private_module_local_rhs || role == :protected_module_nested_blocks ? "module" : "class")
+  owner_kind = if role == :wrong_nominal_owner
+                 AdamasV2::SyntaxNodeKind::ModuleDef
+               elsif role == :private_module_local_rhs || role == :protected_module_nested_blocks
+                 AdamasV2::SyntaxNodeKind::ModuleDef
+               else
+                 AdamasV2::SyntaxNodeKind::ClassDef
+               end
+  owner = builder.append(
+    owner_kind,
+    AdamasV2::SourceSpan.new(builder.revision, owner_keyword.start_byte, owner_end.end_byte),
+    [owner_path, nominal_body],
+    end_span: owner_end
+  )
+  {builder, owner}
+end
+
+private def class_variable_wrapped_receiver_owner_expect_valid!(
+  role : Symbol,
+  expected_blocks : Int32,
+  expected_owner_kind : AdamasV2::SyntaxNodeKind,
+  expected_visibility : AdamasV2::DeclarationVisibility,
+) : Nil
+  builder, root = class_variable_wrapped_receiver_owner_tree(role)
+  tree = builder.finish(root)
+  tree.resolve(root).kind.should eq(expected_owner_kind)
+  wrapper = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+  wrapper.visibility.should eq(expected_visibility)
+  tree.nodes.count(&.kind.op_assign?).should eq(1)
+  tree.nodes.count(&.kind.call_with_block?).should eq(expected_blocks)
+end
+
+private def class_variable_wrapped_receiver_owner_expect_invalid!(role : Symbol, expected_message : String) : Nil
+  builder, root = class_variable_wrapped_receiver_owner_tree(role)
+  error = expect_raises(ArgumentError) { builder.finish(root) }
+  error.message.should eq(expected_message)
+end
+
+describe "independent wrapped receiver ClassVariable owner facts" do
+  it "admits a private direct self-method OpAssign in a ClassDef" do
+    class_variable_wrapped_receiver_owner_expect_valid!(
+      :private_class_direct, 0, AdamasV2::SyntaxNodeKind::ClassDef, AdamasV2::DeclarationVisibility::Private
+    )
+  end
+
+  it "admits a protected self-method receiver call block in a ClassDef" do
+    class_variable_wrapped_receiver_owner_expect_valid!(
+      :protected_class_block, 1, AdamasV2::SyntaxNodeKind::ClassDef, AdamasV2::DeclarationVisibility::Protected
+    )
+  end
+
+  it "admits a private one-local-RHS OpAssign in a ModuleDef" do
+    class_variable_wrapped_receiver_owner_expect_valid!(
+      :private_module_local_rhs, 0, AdamasV2::SyntaxNodeKind::ModuleDef, AdamasV2::DeclarationVisibility::Private
+    )
+  end
+
+  it "admits a private one-local-RHS OpAssign in a ClassDef call block" do
+    class_variable_wrapped_receiver_owner_expect_valid!(
+      :private_class_block_local_rhs, 1, AdamasV2::SyntaxNodeKind::ClassDef, AdamasV2::DeclarationVisibility::Private
+    )
+  end
+
+  it "admits protected nested receiver-call blocks in a ModuleDef" do
+    class_variable_wrapped_receiver_owner_expect_valid!(
+      :protected_module_nested_blocks, 2, AdamasV2::SyntaxNodeKind::ModuleDef, AdamasV2::DeclarationVisibility::Protected
+    )
+  end
+
+  it "rejects a receiver-free private method at the ClassVariable statement owner" do
+    class_variable_wrapped_receiver_owner_expect_invalid!(
+      :ordinary_private_block,
+      "ClassVariable OpAssign must be a direct nominal member or occupy an admitted MethodBody statement corridor"
+    )
+  end
+
+  it "rejects a visibility-wrapped receiver method detached from its NominalBody" do
+    class_variable_wrapped_receiver_owner_expect_invalid!(
+      :detached_wrapper,
+      "visibility-wrapped receiver MethodDef must be a direct NominalBody member"
+    )
+  end
+
+  it "rejects source and metadata disagreement in the visibility keyword" do
+    class_variable_wrapped_receiver_owner_expect_invalid!(
+      :wrapper_visibility_mismatch,
+      "VisibilityModifier requires one supported declaration and exact private/protected metadata"
+    )
+  end
+
+  it "rejects a visibility wrapper with an extra child at its shape boundary" do
+    class_variable_wrapped_receiver_owner_expect_invalid!(
+      :wrapper_extra_child,
+      "VisibilityModifier requires one supported declaration and exact private/protected metadata"
+    )
+  end
+
+  it "rejects a ModuleDef node whose source owner keyword is class" do
+    class_variable_wrapped_receiver_owner_expect_invalid!(
+      :wrong_nominal_owner,
+      "ModuleDef requires a name Path, optional type parameters, a body, and its owned end"
+    )
+  end
+
+  it "rejects a non-self receiver header at the MethodDef source-shape boundary" do
+    class_variable_wrapped_receiver_owner_expect_invalid!(
+      :wrong_receiver_header,
+      "MethodDef requires its exact name, signature, body, and owned end"
+    )
+  end
+
+  it "rejects a second local-RHS Assign at the ClassVariable owner corridor" do
+    class_variable_wrapped_receiver_owner_expect_invalid!(
+      :second_local_rhs,
+      "ClassVariable OpAssign must be a direct nominal member or occupy an admitted MethodBody statement corridor"
+    )
+  end
+
+  it "rejects an Expressions wrapper around a Block statement at the ClassVariable owner corridor" do
+    class_variable_wrapped_receiver_owner_expect_invalid!(
+      :expression_wrapped_block_statement,
+      "ClassVariable OpAssign must be a direct nominal member or occupy an admitted MethodBody statement corridor"
+    )
+  end
+end

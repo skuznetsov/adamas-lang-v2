@@ -1,0 +1,133 @@
+{
+  "schema": 1,
+  "title": "Visibility-wrapped self ClassVariable OpAssign syntax",
+  "status": "VERIFIED",
+  "adversary_verdict": "ROBUST",
+  "claim_scope": "The measured source-authentic parser/owner corridor admits the listed ClassVariable OpAssign placements under private/protected self methods. Seven selected Pin/candidate AST pairs match exactly, the listed projector and owner-certificate falsifiers pass, and the legacy visibility-receiver selector retains its prior wrapped-ClassVariable denial. The Adamas v2 public-spec roster, native fail-closed guards, format check, and source-closure harness pass at their recorded inputs. This bounded evidence does not establish full-source AST parity, update semantics, native lowering, runtime, general Crystal/stdlib compatibility, or bootstrap.",
+  "contract": {
+    "sdd": "docs/VISIBILITY_RECEIVER_CLASS_VARIABLE_SDD.md",
+    "plan": "docs/VISIBILITY_RECEIVER_CLASS_VARIABLE_IMPLEMENTATION_PLAN.md",
+    "admitted": "Pin-measured += in direct MethodBody statements, one local-assignment RHS, receiver-call Block/nested Block statements, and the measured protected ModuleDef owner; all inside a direct private/protected def self.name in the final ClassDef/ModuleDef NominalBody.",
+    "preservation": "Public specs preserve wrapped -= direct and wrapped *= receiver-call Block parsing; Pin measured += ownership composition only.",
+    "guard_only": "The exact two-statement issue_nonce witness (22 Pin nodes / 30 candidate references) is retained as a guard and excluded from the seven projection pairs.",
+    "consumer_boundary": "Direct native lowering of the newly parsed OpAssign raises UnsupportedSyntax at that node source span; whole-unit compilation produces no artifact.",
+    "excluded": [
+      "ClassVariable update semantics, execution, native OpAssign lowering, or ABI behavior.",
+      "Full-source AST parity, complete Crystal language or stdlib compatibility, and S0 to S3 bootstrap completion."
+    ]
+  },
+  "current_whole_source_boundary": {
+    "source": "src/adamas_v2/semantic/nominal_prefix_resolver.cr",
+    "source_sha256": "79a18a5bf104ac6c115dfe6c58207188ce1948dbb2945e8928554f71861c9de2",
+    "candidate_status": "Rejected",
+    "span_bytes": [
+      783,
+      789
+    ],
+    "diagnostic": "expected a method name after .",
+    "spelling": "select",
+    "caveat": "Pin accepted the whole source in the status profile; no isolated receiver.select AST pair was captured. Contextual after-dot keyword handling is a research proposal, not an admitted change. A later &. barrier is unmeasured."
+  },
+  "review": {
+    "verdict": "ROBUST",
+    "strongest_attack": "A permission leak into receiver-free siblings, wrong owners, additional RHS layers, body-self writes, or nested IVar writes would invalidate the admission boundary.",
+    "covered_guard": "Parser and owner specs preserve ordinary-visibility, body-self, argument, wrong-owner, extra-RHS-layer, control/postfix, nested-IVar, and same-unit sibling denials. The selected projection checker rejects ten projector falsifiers and verifies owner-certificate identity; the legacy selector still denies wrapped ClassVariable OpAssign. The native guard independently anchors UnsupportedSyntax at the direct OpAssign span and checks no whole-unit artifact.",
+    "remaining": "Full-source AST parity, update semantics, native OpAssign support, runtime, general Crystal/stdlib compatibility, and S0 to S3 bootstrap remain open. The exact two-statement issue_nonce witness is guard-only. The separate select member-name proposal remains unmeasured."
+  },
+  "refresh_on": "Refresh this packet if any captured production/spec/tool/fixture input, pinned compiler artifact, source profile, candidate emitter lineage, projection input, or projection decision changes. Status-only closure evidence does not decay into AST parity. If an input drifts, reopen dependent claims and rerun the affected DoD gate before reusing this evidence.",
+  "verification_identity": {
+    "base_head": "a4711742af9af937ad2d57ea9ab5b4a3f24e1385",
+    "capture_note": "The verification records bind the reviewed uncommitted implementation, spec, tool, and fixture inputs at this base HEAD. This packet indexes evidence for the same feature tranche; it does not assert a clean tree or imply a docs-only change.",
+    "pin_compiler": {
+      "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "version": "Crystal 1.21.1",
+      "sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    }
+  },
+  "checks_detail": {
+    "focused_parser_owner": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tests-green/runs/visibility-receiver-classvar-focused-green-20261005-01/record.json",
+      "record_sha256": "003e3261b77797a60d8ce17789683f7b62a190dba8b8870ea692b021c28b4691",
+      "signal": "62 examples, zero failures/errors/pending; recorded input snapshots matched."
+    },
+    "native_fail_closed": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tests-green/runs/visibility-receiver-classvar-native-green-20261005-01/record.json",
+      "record_sha256": "2c7960b19ee9f54e98bea7234df2ab8fadce6c2315e728c95743a65fc90df0c4",
+      "signal": "33 examples; direct OpAssign source-span rejection and whole-unit no-artifact guard passed."
+    },
+    "crystal_format_12_files": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tests-green/format-20261005-01/record.format-check.json",
+      "record_sha256": "8bd834ca4cac96778582c0ea80783541ba378c002831886b1a753d6cd369bdfa",
+      "signal": "Pinned format check passed for the exact 12 changed Crystal files; the direct exec record reports empty output and has no separate persisted stream files."
+    },
+    "adamas_public_specs": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tests-green/runs/visibility-receiver-classvar-full-20261005-01/record.json",
+      "record_sha256": "bca38e0f93a8cf1ac69a7bdf6153beecd203692c25c622b784ee17eb13ebdee5",
+      "stdout_sha256": "bc22cd50b408c364a2bb63439121cb9c0142cbc9bfda7c64aeaabe64eb19ceb7",
+      "signal": "Adamas v2's explicit 45-file public-spec roster, executed with pinned Crystal 1.21.1: 825 examples, zero failures/errors/pending; 2,300 captured inputs matched before/after at the recorded source state."
+    },
+    "source_closure_harness": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tool-gates/runs/visibility-receiver-source-closure-harness-20261005-02/record.json",
+      "record_sha256": "752a340fc0ce695a12d83bb16d6ef539f040827f08746c0e6905c2832f8c1296",
+      "signal": "47 Python tests passed; four recorded inputs matched before/after."
+    },
+    "pin_corpus": {
+      "corpus": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/research/pin-corpus.proposed.json",
+      "corpus_sha256": "bb8ec59fd83d776f91c7475295a7e986d1ab49dd3ae665c85be19431b64f0988",
+      "record_sha256": "d2f51271e8a70f2747cc34d8e1f4d2b51514457eb2697c13a36ee07aad071622",
+      "result_sha256": "6729bb799b35782019beff5176c5a52c1d8974fa3f2afdf1a832f3bde4dab7f8",
+      "signal": "17/17 Pin Accepted; eight selected ASTs / 106 nodes. Upstream AST observation only."
+    },
+    "source_closure_status_only": {
+      "profile": "visibility-receiver-class-variable-source-v1",
+      "manifest": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/source-closure/source-closure-manifest.json",
+      "manifest_sha256": "6bf61c5e309ef1539b7d4bba5f074853776652522cd5008c4270a9159e12977d",
+      "manifest_identity_sha256": "5ad7deccb38afc44451aea1f75cfe82fd7167e0d5c5f00e0c3edc0de5ad7b815",
+      "closure_sha256": "0cecb4b926e41d3c28a7121c16b0d8eef36b0e478a54f50e2e402e9f183ef475",
+      "result": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/source-closure/runs/visibility-receiver-classvar-source-closure-20261005-01/source-closure-result.json",
+      "result_sha256": "67bd9d9a31d661c3887dd75512c7686757df7c5eadb0efba917086a29e563d93",
+      "signal": "59 sources / 636,119 bytes; Pin accepted all 59; candidate 7 Complete / 51 Unsupported / 1 Rejected. Six prior Complete paths preserved; NodeRef advanced to Complete by status only. All full-source AST parity fields remain open."
+    },
+    "candidate_capture": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/candidate-capture-v1/runs/visibility-receiver-classvar-candidate-20261005-01/record.json",
+      "record_sha256": "a64160cf1b4af90d5de58329da02233e43b1f9de8a0d19eb6967732843070e1e",
+      "result_sha256": "4291a79326cf20206fd3a48764a641e0e20d77d48c002debd9c351154a765173",
+      "capture_emitter_sha256": "98afdf236f84687bb41b69c3f9b992519b5381839549728202591805c0e322ac",
+      "signal": "17 rows; 9 Complete / 8 Unsupported; eight candidate ASTs / 155 references. Seven selected pairs were eligible; their independent exact comparison passed, while the issue_nonce witness remains guard-only."
+    },
+    "candidate_emitter_format": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tool-gates/runs/visibility-receiver-classvar-candidate-format-20261005-02/record.json",
+      "record_sha256": "c00b6e38e5448d5cc510c3d991c3bd3c50111f33ae8a30ae8842252875486a32",
+      "current_emitter_sha256": "590378b28c7b0ba0f411948963fbcdddd3c650584017f5dcf303c9f7498576a6",
+      "signal": "A separate current emitter format check passed after whitespace-only alignment; the AST capture remains bound to the pre-alignment emitter bytes above."
+    },
+    "selected_projection": {
+      "checker": "spec/frontend/check_visibility_receiver_class_variable_projection.py",
+      "checker_sha256": "3da64defc8f6f39237fdb6f9a7304ea17605d90b09eba35523d85b614d1d35bd",
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/projection-review/gates-v1/runs/classvar-projection-20261005-02/record.json",
+      "record_sha256": "e6dd20e57c62d870412e33efc2a31d5d1799ef30322f63cf5cd8d770a09815aa",
+      "stdout_sha256": "2d55bb9043579bf744df9e97a3befd468e222f892b4712e36a57b308d681f78b",
+      "signal": "Exit 0; seven exact Pin/candidate AST pairs / 84 Pin nodes / 125 candidate references; ten projector falsifiers; owner-certificate identity checks passed; exact issue_nonce remains guard-only. Ninety-five recorded inputs were unchanged."
+    },
+    "legacy_projection_preservation": {
+      "checker": "spec/frontend/check_visibility_receiver_method_projection.py",
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/projection-review/gates-v1/runs/method-projection-preservation-20261005-01/record.json",
+      "record_sha256": "86aaf5694ff8d14e8bf51a912cde16b85b74eb8c0a9b26d937e42b6f7ce3e32b",
+      "stdout_sha256": "a87c8e2cc9958f7d2bcf53414324c44451ffa1ec2c91de6fa66d5869ef5a6f27",
+      "signal": "Exit 0; nine exact projection pairs / 70 Pin nodes; three omitted-selector controls; six old-guard denials; six source/owner/body falsifiers. The legacy selector continues to deny wrapped ClassVariable OpAssign. Twenty recorded inputs were unchanged."
+    }
+  },
+  "checks": [
+    "focused_parser_owner",
+    "native_fail_closed",
+    "crystal_format_12_files",
+    "adamas_public_specs",
+    "source_closure_harness",
+    "pin_corpus",
+    "source_closure_status_only",
+    "candidate_capture",
+    "candidate_emitter_format",
+    "selected_projection",
+    "legacy_projection_preservation"
+  ]
+}

@@ -90,6 +90,41 @@ private def visibility_receiver_method_assert_wrapped(
   method
 end
 
+private def visibility_receiver_method_assert_classvar_opassign!(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  operator : String,
+  expected_parent : AdamasV2::SyntaxNodeKind,
+  expected_call_blocks : Int32,
+) : AdamasV2::SyntaxNode
+  writes = tree.nodes.select(&.kind.op_assign?)
+  writes.size.should eq(1)
+  write = writes.first
+  write.name.should eq(operator)
+  write.children.size.should eq(2)
+
+  target = tree.resolve(write.children.first)
+  target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+  target.name.should eq("@@count")
+  value = tree.resolve(write.children.last)
+  value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+  visibility_receiver_method_text(tree, value.span).should eq("1")
+  value.integer_literal.not_nil!.kind.should eq(AdamasV2::IntegerLiteralKind::Decimal)
+
+  operator_span = write.name_span.not_nil!
+  operator_text = "#{operator}="
+  visibility_receiver_method_text(tree, operator_span).should eq(operator_text)
+  operator_start = source.index(operator_text).not_nil!.to_i64
+  operator_span.start_byte.should eq(operator_start)
+  operator_span.end_byte.should eq(operator_start + operator_text.bytesize)
+  visibility_receiver_method_text(tree, write.span).should eq("@@count #{operator_text} 1")
+
+  parent = tree.nodes.find { |node| node.children.includes?(write.ref) }.not_nil!
+  parent.kind.should eq(expected_parent)
+  tree.nodes.count(&.kind.call_with_block?).should eq(expected_call_blocks)
+  write
+end
+
 describe "visibility-wrapped direct self methods" do
   it "uses the byte-identical measured 24-row pin corpus" do
     corpus = File.read("spec/frontend/fixtures/visibility_receiver_method_cases.json")
@@ -243,21 +278,29 @@ describe "visibility-wrapped direct self methods" do
     end
   end
 
-  it "keeps ClassVariable compound assignments out of a wrapped receiver method body" do
+  it "admits a ClassVariable compound assignment in a wrapped receiver method body" do
     source = "class Box\n  private def self.bump : Int32\n    @@count += 1\n  end\nend\n"
     result = visibility_receiver_method_parse(source, "class-variable-opassign-body")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
-    result.root.should be_nil
-    result.issue.not_nil!.code.to_s.should eq("UnsupportedSyntax")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    visibility_receiver_method_assert_wrapped(
+      tree, source, "bump", AdamasV2::DeclarationVisibility::Private, AdamasV2::SyntaxNodeKind::ClassDef
+    )
+    visibility_receiver_method_assert_classvar_opassign!(
+      tree, source, "+", AdamasV2::SyntaxNodeKind::MethodBody, 0
+    )
   end
 
-  it "keeps ClassVariable compound assignments out of a wrapped receiver call block" do
+  it "admits a ClassVariable compound assignment in a wrapped receiver call block" do
     source = "class Box\n  private def self.bump : Int32\n    values.each do\n      @@count += 1\n    end\n  end\nend\n"
     result = visibility_receiver_method_parse(source, "class-variable-call-block-opassign")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
-    result.root.should be_nil
-    result.issue.not_nil!.code.to_s.should eq("UnsupportedSyntax")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    visibility_receiver_method_assert_wrapped(
+      tree, source, "bump", AdamasV2::DeclarationVisibility::Private, AdamasV2::SyntaxNodeKind::ClassDef
+    )
+    visibility_receiver_method_assert_classvar_opassign!(
+      tree, source, "+", AdamasV2::SyntaxNodeKind::Block, 1
+    )
   end
 end
