@@ -190,6 +190,12 @@ module AdamasV2
             end
             validate_generic_method_owner!(owner_index, parent_index)
             break
+          when .instance_variable_parameter?
+            unless child_slot == 0 && owner.children.size == 1
+              raise ArgumentError.new("GenericType must be the sole restriction of an instance-variable MethodParameter")
+            end
+            validate_generic_method_owner!(owner_index, parent_index)
+            break
           when .method_signature?
             unless child_slot == owner.children.size - 1
               raise ArgumentError.new("GenericType must occupy the result slot of MethodSignature")
@@ -267,7 +273,7 @@ module AdamasV2
     end
 
     private def validate_generic_method_owner!(slot_index : Int32, parent_index : Array(Int32)) : Nil
-      signature_index = if @nodes[slot_index].kind.method_parameter?
+      signature_index = if @nodes[slot_index].kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter)
                           parent_index[slot_index]
                         else
                           slot_index

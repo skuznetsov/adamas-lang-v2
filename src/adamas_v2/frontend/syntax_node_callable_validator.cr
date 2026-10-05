@@ -71,7 +71,7 @@ module AdamasV2
                               if node.kind.method_parameter?
                                 restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType, SyntaxNodeKind::GenericType)
                               else
-                                type_node?(restriction.kind)
+                                type_node?(restriction.kind) || restriction.kind.generic_type?
                               end
                             else
                               node.kind.method_parameter?

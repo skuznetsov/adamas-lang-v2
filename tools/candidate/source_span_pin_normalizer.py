@@ -31,6 +31,7 @@ def validate_fixture_profile(
     nominal_constant_schema: str | None = None,
     union_type_schema: str | None = None,
     method_ivar_assignment_schema: str | None = None,
+    method_ivar_generic_parameter_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
     if nominal_constant_schema not in {None, "nominal-constant-v1"}:
@@ -41,6 +42,27 @@ def validate_fixture_profile(
         raise ProjectionError(
             f"unknown method instance-variable assignment projection schema: {method_ivar_assignment_schema}"
         )
+    if method_ivar_generic_parameter_schema not in {None, "method-ivar-generic-parameter-v1"}:
+        raise ProjectionError(
+            "unknown method instance-variable Generic parameter projection schema: "
+            f"{method_ivar_generic_parameter_schema}"
+        )
+    if method_ivar_generic_parameter_schema is not None:
+        if (
+            profile != "source-span"
+            or property_schema is not None
+            or nominal_constant_schema is not None
+            or union_type_schema is not None
+            or method_ivar_assignment_schema is not None
+            or def_field_schema != "call-block-full-ast-v1"
+            or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "method-ivar-generic-parameter-v1 requires source-span with "
+                "call-block-full-ast-v1 Def and generic-types-v2 AST schemas "
+                "without other owner selectors"
+            )
+        return
     if profile == "source-span":
         if method_ivar_assignment_schema is not None:
             if (property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
@@ -60,7 +82,8 @@ def validate_fixture_profile(
             raise ProjectionError(
                 "union-type-full-ast-v1 fixture requires explicit union-type-v1 selector"
             )
-        if property_schema is not None or nominal_constant_schema is not None or method_ivar_assignment_schema is not None:
+        if (property_schema is not None or nominal_constant_schema is not None or
+                method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None):
             raise ProjectionError("union-type-full-ast-v1 fixture does not combine other owner selectors")
         if def_field_schema != "shared-types-v1" or ast_field_schema != "generic-types-v2":
             raise ProjectionError(
@@ -68,7 +91,8 @@ def validate_fixture_profile(
             )
         return
     if profile == "nominal-constant-full-ast-v1":
-        if union_type_schema is not None or method_ivar_assignment_schema is not None:
+        if (union_type_schema is not None or method_ivar_assignment_schema is not None or
+                method_ivar_generic_parameter_schema is not None):
             raise ProjectionError("nominal constant fixture profile does not admit the union type selector")
         if nominal_constant_schema != "nominal-constant-v1":
             raise ProjectionError(
@@ -87,6 +111,8 @@ def validate_fixture_profile(
         raise ProjectionError("Property fixture profile does not admit the union type selector")
     if method_ivar_assignment_schema is not None:
         raise ProjectionError("Property fixture profile does not admit the method-ivar assignment selector")
+    if method_ivar_generic_parameter_schema is not None:
+        raise ProjectionError("Property fixture profile does not admit the method-ivar Generic parameter selector")
     if nominal_constant_schema is not None:
         raise ProjectionError("Property fixture profile does not admit the nominal constant selector")
     if property_schema not in {None, "property-nominal-v1"}:
@@ -417,6 +443,7 @@ class SourceSpanProjector:
         nominal_constant_schema: str | None = None,
         union_type_schema: str | None = None,
         method_ivar_assignment_schema: str | None = None,
+        method_ivar_generic_parameter_schema: str | None = None,
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
@@ -428,6 +455,11 @@ class SourceSpanProjector:
             raise ProjectionError(
                 f"unknown method instance-variable assignment projection schema: {method_ivar_assignment_schema}"
             )
+        if method_ivar_generic_parameter_schema not in {None, "method-ivar-generic-parameter-v1"}:
+            raise ProjectionError(
+                "unknown method instance-variable Generic parameter projection schema: "
+                f"{method_ivar_generic_parameter_schema}"
+            )
         if method_ivar_assignment_schema is not None and (
             property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
             case_schema is not None or case_control_schema is not None or
@@ -436,6 +468,15 @@ class SourceSpanProjector:
             raise ProjectionError(
                 "method-ivar-assignment-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST "
                 "schemas without other owner selectors"
+            )
+        if method_ivar_generic_parameter_schema is not None and (
+            property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+            method_ivar_assignment_schema is not None or case_schema is not None or case_control_schema is not None or
+            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "method-ivar-generic-parameter-v1 requires call-block-full-ast-v1 Def and "
+                "generic-types-v2 AST schemas without other owner selectors"
             )
         if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
             raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
@@ -496,6 +537,7 @@ class SourceSpanProjector:
         self.nominal_constant_schema = nominal_constant_schema
         self.union_type_schema = union_type_schema
         self.method_ivar_assignment_schema = method_ivar_assignment_schema
+        self.method_ivar_generic_parameter_schema = method_ivar_generic_parameter_schema
         self._case_control_body_refs: set[int] = set()
         self.positions = PositionMap(source)
         self.next_id = 0
@@ -953,6 +995,11 @@ class SourceSpanProjector:
             raise ProjectionError("candidate child is missing its syntax kind")
         return kind
 
+    def _contains_child_kind(self, raw: dict[str, Any], kind: str) -> bool:
+        if self._child_kind(raw) == kind:
+            return True
+        return any(self._contains_child_kind(child, kind) for child in self._children(raw))
+
     def _claim_ref(self, raw: dict[str, Any]) -> None:
         ref = raw.get("ref")
         if type(ref) is not int or ref < 0:
@@ -1190,6 +1237,7 @@ class SourceSpanProjector:
         *,
         allow_generic_types: bool = False,
         allow_union_ivar_type: bool = False,
+        allow_generic_ivar_types: bool = False,
         allow_multiline_typed_header: bool = False,
     ) -> Projected:
         kind = self._child_kind(raw)
@@ -1213,9 +1261,26 @@ class SourceSpanProjector:
         restriction = parameter_children[0]
         default_wrapper = parameter_children[1] if len(parameter_children) == 2 else None
         restriction_kind = self._child_kind(restriction)
+        generic_ivar_owner = (
+            self.method_ivar_generic_parameter_schema == "method-ivar-generic-parameter-v1"
+            and allow_generic_ivar_types
+            and kind == "InstanceVariableParameter"
+        )
+        has_generic_restriction = (
+            generic_ivar_owner and self._contains_child_kind(restriction, "GenericType")
+        )
+        if generic_ivar_owner and default_wrapper is not None and has_generic_restriction:
+            raise ProjectionError(
+                "a Generic-containing instance-variable parameter restriction cannot have a default"
+            )
+        generic_ivar_parameter_type = (
+            generic_ivar_owner and default_wrapper is None and has_generic_restriction
+        )
         self_parameter = kind == "MethodParameter" and restriction_kind == "SelfType"
         allowed_restriction_kinds = {"Path", "NilableType"}
         if allow_generic_types and kind == "MethodParameter":
+            allowed_restriction_kinds.add("GenericType")
+        if generic_ivar_parameter_type:
             allowed_restriction_kinds.add("GenericType")
         union_ivar_parameter = (
             self.union_type_schema == "union-type-v1"
@@ -1281,6 +1346,11 @@ class SourceSpanProjector:
             restriction_context = "self-parameter"
         elif union_ivar_parameter:
             restriction_context = "union-ivar-parameter"
+        elif generic_ivar_parameter_type:
+            # Reuse the existing generic type grammar recursively. This context
+            # admits only Path/GenericType/NilableType children; it does not
+            # carry Union/Grouped/Self ownership into Generic arguments.
+            restriction_context = "method-type"
         elif union_method_generic_root:
             restriction_context = "union-method-generic-root"
         else:
@@ -1486,6 +1556,7 @@ class SourceSpanProjector:
         allow_multiline_typed_header: bool = False,
         allow_case_control: bool = False,
         allow_method_ivar_assignment: bool = False,
+        allow_generic_ivar_types: bool = False,
     ) -> Projected:
         children = self._children(raw)
         has_receiver = len(children) == 3 and self._child_kind(children[0]) == "MethodSelfReceiver"
@@ -1623,6 +1694,7 @@ class SourceSpanProjector:
                 parameter,
                 allow_generic_types=generic_types_in_method and self._child_kind(parameter) == "MethodParameter",
                 allow_union_ivar_type=allow_union_composition and not has_receiver,
+                allow_generic_ivar_types=allow_generic_ivar_types and not has_receiver,
                 allow_multiline_typed_header=allow_multiline_typed_header,
             )
             for parameter in params
@@ -2285,6 +2357,10 @@ class SourceSpanProjector:
                 allow_multiline_typed_header=context == "nominal",
                 allow_case_control=context == "nominal",
                 allow_method_ivar_assignment=context == "nominal",
+                allow_generic_ivar_types=(
+                    context == "nominal"
+                    and self.method_ivar_generic_parameter_schema == "method-ivar-generic-parameter-v1"
+                ),
             )
         if kind == "FunctionDef":
             if context != "function-root":
@@ -2834,6 +2910,7 @@ def compare_files(
     nominal_constant_schema: str | None = None,
     union_type_schema: str | None = None,
     method_ivar_assignment_schema: str | None = None,
+    method_ivar_generic_parameter_schema: str | None = None,
 ) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
@@ -2845,6 +2922,7 @@ def compare_files(
         nominal_constant_schema=nominal_constant_schema,
         union_type_schema=union_type_schema,
         method_ivar_assignment_schema=method_ivar_assignment_schema,
+        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
     )
     if (
         fixture.get("profile") in {
@@ -2916,6 +2994,20 @@ def compare_files(
             "method-ivar-assignment-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST "
             "schemas without other owner selectors"
         )
+    if method_ivar_generic_parameter_schema not in {None, "method-ivar-generic-parameter-v1"}:
+        raise ProjectionError(
+            "unknown method instance-variable Generic parameter projection schema: "
+            f"{method_ivar_generic_parameter_schema}"
+        )
+    if method_ivar_generic_parameter_schema is not None and (
+        property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+        method_ivar_assignment_schema is not None or case_schema is not None or case_control_schema is not None or
+        def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+    ):
+        raise ProjectionError(
+            "method-ivar-generic-parameter-v1 requires call-block-full-ast-v1 Def and "
+            "generic-types-v2 AST schemas without other owner selectors"
+        )
     source = fixture["source"].encode("utf-8")
     if hashlib.sha256(source).hexdigest() != fixture["source_sha256"]:
         raise ProjectionError("fixture source SHA does not match its declared digest")
@@ -2947,6 +3039,7 @@ def compare_files(
         nominal_constant_schema=nominal_constant_schema,
         union_type_schema=union_type_schema,
         method_ivar_assignment_schema=method_ivar_assignment_schema,
+        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
@@ -2992,6 +3085,10 @@ def main() -> int:
     parser.add_argument("--nominal-constant-schema", choices=("nominal-constant-v1",))
     parser.add_argument("--union-type-schema", choices=("union-type-v1",))
     parser.add_argument("--method-ivar-assignment-schema", choices=("method-ivar-assignment-v1",))
+    parser.add_argument(
+        "--method-ivar-generic-parameter-schema",
+        choices=("method-ivar-generic-parameter-v1",),
+    )
     args = parser.parse_args()
     try:
         result = compare_files(
@@ -3005,6 +3102,7 @@ def main() -> int:
             nominal_constant_schema=args.nominal_constant_schema,
             union_type_schema=args.union_type_schema,
             method_ivar_assignment_schema=args.method_ivar_assignment_schema,
+            method_ivar_generic_parameter_schema=args.method_ivar_generic_parameter_schema,
         )
     except (ProjectionError, KeyError, TypeError) as error:
         print(f"source-span projection failed: {error}")

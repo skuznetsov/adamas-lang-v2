@@ -236,6 +236,7 @@ module AdamasV2
 
           restriction : NodeRef? = nil
           type_contains_composition = false
+          type_contains_generic = false
           if colon
             skip_admitted_header_gap!(colon.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
             type_token = @session.current_token
@@ -251,6 +252,7 @@ module AdamasV2
                      type_position = is_instance_variable ? instance_variable_parameter_type_position : parameter_type_position
                      parsed_type = @expressions.parse_type_with_details("method parameter", type_position)
                      type_contains_composition = parsed_type.contains_composition
+                     type_contains_generic = parsed_type.contains_generic
                      parsed_type.ref
                    end
             restriction = type
@@ -277,6 +279,7 @@ module AdamasV2
             if equals.kind.assign?
               @session.unsupported(equals.span, "receiver-qualified methods do not admit parameter defaults") if receiver_parameters
               @session.unsupported(equals.span, "type composition with a parameter default is outside the parser slice") if type_contains_composition
+              @session.unsupported(equals.span, "Generic instance-variable parameter defaults are outside the parser slice") if is_instance_variable && type_contains_generic
               @session.consume_item
               @session.skip_horizontal_and_comments
               if item = @session.current_item

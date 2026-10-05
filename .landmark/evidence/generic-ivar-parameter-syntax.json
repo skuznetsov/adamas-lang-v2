@@ -1,0 +1,243 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "generic-ivar-parameter-syntax",
+  "title": "Generic restrictions on nominal instance-variable parameters",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Nested positional Generic restrictions on direct receiver-free nominal @ivar parameters pass the measured parser, normalized projection, guard, native fail-closed, regression, format, and current source-status gates.",
+    "scope": "The stable V4 working-tree capture based at HEAD 4151250a8ded621df9f15c2f86b3ed3d998820cb, pinned Crystal 1.21.1, 18 exact status cases, four exact full-AST cases, seven selected production witnesses, the named specs and projection successor below.",
+    "not_claimed": [
+      "Full Crystal 1.21.1 language or standard-library compatibility, or S0-to-S1-to-S2-to-S3 self-hosting.",
+      "Generic name resolution, type checking, inference, specialization, layout, ABI, runtime behavior, lowering, or code generation for this syntax.",
+      "Full-source candidate-to-pin AST parity, arbitrary serialized-wire authenticity, or unmeasured Generic owner contexts.",
+      "That the candidate parser itself emits Crystal's synthetic IVar-parameter Assign nodes; those are reconstructed by the measured normalizer for projection."
+    ]
+  },
+  "source_state": {
+    "base_head": "4151250a8ded621df9f15c2f86b3ed3d998820cb",
+    "capture_note": "Evidence was captured against a stable working-tree snapshot based at this HEAD. Publication documents are post-capture updates; exact pre-capture copies are bound below.",
+    "capture_binding": {
+      "path": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/admission-v4/frozen-inputs.json",
+      "sha256": "d226040c68b4a2749ae99481e567b4115dbc23a1e35aa0431cbddf78b1a4de75",
+      "physical_inputs": 1910,
+      "production_sources": 57,
+      "production_source_bytes": 619345,
+      "maximum_source_bytes": 43966,
+      "snapshot_sha256": "a3bc583486bdde55caacfd50c9c0cfb150a7c405fbf7c6d04105cca1a91606d2"
+    },
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "compiler_binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "publication_predecessor": {
+      "directory": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/admission-v4/docs-pre-capture-20261005-01/",
+      "sdd_sha256": "c41e657eb0d635a23c72cfc8f9fa50fe4b21cd675c82baa6d804ba5e046ffeea",
+      "plan_sha256": "be9dc609c1ac026eee402637c6ef882273e41fe8d5e754563304a144da7df5e2",
+      "note_sha256": "85bc10761a493f894c2751f3a31f5f3af5e570c5748c78db61db6479b12bdeca",
+      "publication_note": "These copies preserve the document inputs at capture time. Current SDD and plan are later publication updates; capture records remain immutable."
+    }
+  },
+  "contract": {
+    "admitted": [
+      "A nested positional Generic restriction, including nullable nested arguments, on an @ivar parameter in a direct receiver-free nominal MethodDef under the final NominalBody of a ClassDef or ModuleDef. The method name is unrestricted; a measured non-initialize build method is included.",
+      "The InstanceVariableParameter has exactly one restriction and no default when the restriction contains Generic. Generic-containing defaults stop as source-level Unsupported at the authored equals sign; existing Path and Nilable defaults remain preserved.",
+      "The per-parameter Generic capability resets for the next parameter and does not widen ordinary MethodParameter or other type slots.",
+      "The selected normalized projection reconstructs Crystal's synthetic Assign(InstanceVar, Var) parameter initialization with source child order and spans."
+    ],
+    "denied_or_outside": [
+      "Receiver-bearing methods, methods under private/protected wrappers, Generic-containing IVar defaults, and Generic Union/Grouped composition remain outside this slice.",
+      "Other Generic owner slots and all Generic semantics, specialization, runtime, native lowering, and code generation are outside the admitted contract.",
+      "Full-file AST projection/parity, arbitrary-wire authenticity, and whole-language or stdlib completeness remain open."
+    ]
+  },
+  "verification": {
+    "public_red": {
+      "record": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/public-red-v1/runs/generic-ivar-public-red-20261005-01/record.json",
+      "sha256": "bf87dd7efa4fb44c2d34ea5a49e1966760f65ed277da25cb827816f5349a8981",
+      "signal": "12 examples, 5 intended behavior assertion failures, 0 errors, 0 pending; this is the pre-implementation RED."
+    },
+    "paired_status": {
+      "record": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/admission-v4/runs/generic-ivar-status-20261005-04/record.json",
+      "sha256": "382f29102edb2e715131bcc7539e2ee5a1f6337a4086e46d8af231c15755786c",
+      "signal": "18 pin Accepted; candidate 4 Complete / 14 Unsupported; no observer errors. Each of seven selected production witnesses advanced beyond its prior Generic-annotation barrier to a later Unsupported point."
+    },
+    "full_ast_capture": {
+      "record": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/admission-v4/runs/generic-ivar-full-ast-20261005-04/record.json",
+      "sha256": "cafadda633755d4ecdbee18c3864020f86668549323667511819fee510767853",
+      "signal": "Four pin and candidate ASTs captured; pin corpus has 56 nodes / 328 source bytes."
+    },
+    "normalized_projection": {
+      "record": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/projection-green-v1/runs/generic-ivar-green-20261005-02/record.json",
+      "sha256": "9eb1df54e72ec9c67810529e42a997791ad3714e6375261ab570b127be1e018a",
+      "signal": "Exit 0: four normalized pin/candidate projections match (56 pin nodes / 66 candidate references / 328 source bytes); five synthetic IVar assignments reconstructed. Selector, preservation, default, owner, recursive-child, and source-name controls passed.",
+      "post_capture_tools": {
+        "normalizer_sha256": "89a44f071af23dddf57b5b39b689cfb564ad0c17a1ca2ce89aedfa39021a4d34",
+        "checker_sha256": "1f6ca9790c329edf2a47c89104e085a0d33b99ecc035b370cea273d2ad635815",
+        "lineage_note": "This checker is a post-capture successor and is not retroactively claimed as part of the V4 capture binding."
+      }
+    },
+    "projection_attempt_lineage": {
+      "first_attempt": {
+        "record": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/projection-green-v1/runs/generic-ivar-green-20261005-01/record.json",
+        "record_sha256": "c68bce86bfd0aec32b5cf9cd00e5df6096a0bf0c6240d90dc4675fdb21265df4",
+        "result": "Failed because combination 2 expected the new Generic IVar selector guard prefix, while the existing method-ivar-assignment selector guard ran first. The complete projection gate did not pass."
+      },
+      "restored_checker_input": {
+        "path": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/projection-green-v1/runs/generic-ivar-green-20261005-01/checker.input.py",
+        "sha256": "9eb7c0f97bda0d56fe3f2f312c03cf53b9cdc9423c9831073b9e6763c3705998",
+        "lineage": "The GREEN-02 successor changed only the expected combination-2 guard prefix; its successful result is recorded above."
+      }
+    },
+    "focused_specs": {
+      "record": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/public-green-v3/runs/generic-ivar-focused-green-clean-20261005-03/record.json",
+      "sha256": "d676970e84c358aa9582f709dbd93ec67039c46c063abb337fc5177dfd925ea5",
+      "signal": "12 examples; 0 failures, 0 errors, 0 pending."
+    },
+    "guard_and_native_fail_closed": {
+      "record": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/public-guards-v3/runs/generic-ivar-guard-green-clean-20261005-03/record.json",
+      "sha256": "e34ee592310ea6d50b58baf8db6c9375b25790fb94060d9e69d57ae00a2f8486",
+      "signal": "13 examples; 0 failures, 0 errors, 0 pending. Includes an actual source-authored Generic IVar donor for the tested native fail-closed consumer."
+    },
+    "existing_regression": {
+      "record": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/regression-v1/runs/generic-ivar-regression-relevant-20261005-01/record.json",
+      "sha256": "531dbf672144fe10eb8505e2d34323e58d90e2aa08e7f8babd54dabda25173e0",
+      "signal": "406 examples; 0 failures, 0 errors, 0 pending."
+    },
+    "full_suite": {
+      "record": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/regression-v1/runs/generic-ivar-regression-full-20261005-01/record.json",
+      "sha256": "ec6c5235d548a96afc96e7ceefaa8c9b368fd799ba697c99c2ae7941a87f8074",
+      "signal": "769 examples; 0 failures, 0 errors, 0 pending."
+    },
+    "format": {
+      "record": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/format-check-v1/runs/generic-ivar-format-check-20261005-01/record.json",
+      "sha256": "62bd7da61c5604c2f162518ffa8c9d6fdbae8748108fab59203814afce0d3c5a",
+      "signal": "Exit 0 on eight declared targets; stable inputs and empty streams."
+    },
+    "source_closure": {
+      "result": ".cache/oracle/verification/union-type-design/preparation/source-closure/runs/generic-ivar-closure-20261005-01/baseline-20261005-01/source-closure-result.json",
+      "result_sha256": "f8b4b8895ec5ddea13e8207f2af5c0805b4d4ff1b120cc002a5cbdbfe0da26e5",
+      "manifest": ".cache/oracle/verification/union-type-design/preparation/source-closure/runs/generic-ivar-closure-20261005-01/source-closure-manifest.json",
+      "manifest_file_sha256": "cc1794792daa8f8dff38f2ed166e919a7a4825fc29f44e40b0e8bc62e99308c5",
+      "manifest_identity_sha256": "fc17da08f042651198f6d7361d2608600ecb5dad53f20e78c98ff51bb2043534",
+      "closure_sha256": "4a68645a4b1a75c8ba49040d61d62b9c29e8b3bc978d7ae699de95efbe943a71",
+      "signal": "Status-only closure: 57 pin Accepted; candidate 4 Complete / 53 Unsupported; 61 local require edges and 7 external edges over 5 names. Full-source projection and parity remain open."
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Measured source grammar, seven production-witness barrier advances, four selected normalized projections, source-authentic default/owner/composition guards, preserved Path/Nilable defaults, and the tested native fail-closed consumer.",
+    "residual": "This does not certify arbitrary serialized trees, unmeasured owner/caller combinations, complete source AST parity, Generic semantics, or bootstrap."
+  },
+  "history": {
+    "admission_v2": "The pin child failed during link setup before emitting cases; this is not a language observation.",
+    "v3_projection": "The first full-AST projection stopped because absent optional candidate fields were serialized as null. V4 adopted the established omission convention; the failure is tooling history, not a parser result.",
+    "red_checker": "An older standalone RED checker source was not retained. A later prior-API-absence probe is not substituted for it; the source-authentic public RED record above is the behavior evidence."
+  },
+  "frontier": {
+    "first_current_unsupported": {
+      "source": "src/adamas_v2/frontend/source_revision.cr",
+      "source_sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+      "diagnostic": "UnsupportedSyntax: source suffix is outside the parser slice",
+      "range_bytes": [2594, 2628]
+    },
+    "other_current_suffix": {
+      "source": "src/adamas_v2/semantic/nominal_inventory.cr",
+      "range_bytes": [2266, 7155],
+      "status": "Unsupported"
+    },
+    "next_goal": "Continue toward complete Crystal 1.21.1 language and stdlib compatibility, then S0 → S1 → S2 → S3. The current 57-source result is status coverage, not closure."
+  },
+  "refresh": {
+    "triggers": [
+      "Changes to the bound production sources, relevant specs or fixtures, projector/normalizer/checker, pinned Crystal sources/compiler, source membership, or child environment.",
+      "A new Generic owner or parameter context, changed default behavior, altered native consumer behavior, or a source witness advancing to a different parser barrier."
+    ],
+    "response": "Rebind and rerun only the affected syntax, projection, consumer, suite, or source-closure gate before reusing this scoped claim."
+  },
+  "packet_edit_scope": [
+    ".gitignore",
+    "FEATURES.md",
+    "LANDMARKS.md",
+    "docs/GENERIC_IVAR_PARAMETER_SDD.md",
+    "docs/GENERIC_IVAR_PARAMETER_IMPLEMENTATION_PLAN.md",
+    ".landmark/evidence/generic-ivar-parameter-syntax.json"
+  ],
+  "edit_scope": {
+    "allowed_paths": [
+      ".gitignore",
+      ".landmark/evidence/generic-ivar-parameter-syntax.json",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/GENERIC_IVAR_PARAMETER_IMPLEMENTATION_PLAN.md",
+      "docs/GENERIC_IVAR_PARAMETER_SDD.md",
+      "spec/frontend/check_generic_ivar_parameter_projection.py",
+      "spec/frontend/fixtures/method_ivar_generic_parameter_status_cases.json",
+      "spec/frontend/fixtures/parser_source_span_method_ivar_generic_parameter_v1/direct_generic_root.json",
+      "spec/frontend/fixtures/parser_source_span_method_ivar_generic_parameter_v1/direct_noninitialize_generic_parameter.json",
+      "spec/frontend/fixtures/parser_source_span_method_ivar_generic_parameter_v1/nested_nullable_generic.json",
+      "spec/frontend/fixtures/parser_source_span_method_ivar_generic_parameter_v1/path_and_nilable_defaults_preservation.json",
+      "spec/frontend/generic_ivar_parameter_guard_spec.cr",
+      "spec/frontend/generic_ivar_parameter_spec.cr",
+      "spec/frontend/generic_type_guard_spec.cr",
+      "spec/native/source_span_guard_spec.cr",
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "src/adamas_v2/frontend/type_parser.cr",
+      "tools/candidate/source_span_pin_normalizer.py"
+    ],
+    "changed_paths": [
+      ".gitignore",
+      ".landmark/evidence/generic-ivar-parameter-syntax.json",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/GENERIC_IVAR_PARAMETER_IMPLEMENTATION_PLAN.md",
+      "docs/GENERIC_IVAR_PARAMETER_SDD.md",
+      "spec/frontend/check_generic_ivar_parameter_projection.py",
+      "spec/frontend/fixtures/method_ivar_generic_parameter_status_cases.json",
+      "spec/frontend/fixtures/parser_source_span_method_ivar_generic_parameter_v1/direct_generic_root.json",
+      "spec/frontend/fixtures/parser_source_span_method_ivar_generic_parameter_v1/direct_noninitialize_generic_parameter.json",
+      "spec/frontend/fixtures/parser_source_span_method_ivar_generic_parameter_v1/nested_nullable_generic.json",
+      "spec/frontend/fixtures/parser_source_span_method_ivar_generic_parameter_v1/path_and_nilable_defaults_preservation.json",
+      "spec/frontend/generic_ivar_parameter_guard_spec.cr",
+      "spec/frontend/generic_ivar_parameter_spec.cr",
+      "spec/frontend/generic_type_guard_spec.cr",
+      "spec/native/source_span_guard_spec.cr",
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "src/adamas_v2/frontend/type_parser.cr",
+      "tools/candidate/source_span_pin_normalizer.py"
+    ],
+    "rollback": "If the feature claim is withdrawn, selectively revert this feature's atomic commit within these 21 paths. Preserve later or unrelated edits even within the same files, and retain immutable .cache evidence."
+  },
+  "dod_command_index": {
+    "full_pinned_spec": {
+      "argv": ["/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal", "spec"],
+      "expected_signal": "Exit 0; 769 examples, 0 failures, 0 errors, 0 pending.",
+      "record": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/regression-v1/runs/generic-ivar-regression-full-20261005-01/record.json",
+      "record_sha256": "ec6c5235d548a96afc96e7ceefaa8c9b368fd799ba697c99c2ae7941a87f8074"
+    },
+    "pinned_format_check": {
+      "argv": ["/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal", "tool", "format", "--check", "src/adamas_v2/frontend/type_parser.cr", "src/adamas_v2/frontend/method_parser.cr", "src/adamas_v2/frontend/syntax_node_callable_validator.cr", "src/adamas_v2/frontend/syntax_tree_validator.cr", "spec/frontend/generic_ivar_parameter_spec.cr", "spec/frontend/generic_ivar_parameter_guard_spec.cr", "spec/frontend/generic_type_guard_spec.cr", "spec/native/source_span_guard_spec.cr"],
+      "expected_signal": "Exit 0 for the eight recorded source/spec targets.",
+      "record": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/format-check-v1/runs/generic-ivar-format-check-20261005-01/record.json",
+      "record_sha256": "62bd7da61c5604c2f162518ffa8c9d6fdbae8748108fab59203814afce0d3c5a"
+    },
+    "projection_green": {
+      "argv": ["/opt/homebrew/Caskroom/miniconda/base/bin/python3.12", "-B", "spec/frontend/check_generic_ivar_parameter_projection.py", "--green", ".cache/oracle/verification/generic-ivar-parameter-design/preparation/admission-v4/runs/generic-ivar-status-20261005-04/candidate.stdout.raw", ".cache/oracle/verification/generic-ivar-parameter-design/preparation/admission-v4/runs/generic-ivar-full-ast-20261005-04/candidate.stdout.raw"],
+      "expected_signal": "Exit 0; four exact pin/candidate normalized projections match, with four pin trees totaling 56 nodes and five reconstructed synthetic assignments; scoped controls pass.",
+      "record": ".cache/oracle/verification/generic-ivar-parameter-design/preparation/projection-green-v1/runs/generic-ivar-green-20261005-02/record.json",
+      "record_sha256": "9eb1df54e72ec9c67810529e42a997791ad3714e6375261ab570b127be1e018a"
+    }
+  },
+  "links": {
+    "sdd": "docs/GENERIC_IVAR_PARAMETER_SDD.md",
+    "implementation_plan": "docs/GENERIC_IVAR_PARAMETER_IMPLEMENTATION_PLAN.md",
+    "features": "FEATURES.md",
+    "landmarks": "LANDMARKS.md"
+  }
+}

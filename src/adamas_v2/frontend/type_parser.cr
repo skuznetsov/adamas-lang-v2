@@ -15,7 +15,7 @@ module AdamasV2
 
     def generic_application_allowed? : Bool
       self.nominal_stored_field? || self.nominal_getter? || self.nominal_property? || self.nominal_method_parameter? ||
-        self.nominal_method_result? || self.generic_argument?
+        self.nominal_instance_variable_parameter? || self.nominal_method_result? || self.generic_argument?
     end
   end
 

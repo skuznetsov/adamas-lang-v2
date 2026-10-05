@@ -464,7 +464,7 @@ describe "SourceSpan lowering and native guard" do
   end
 
   it "rejects parser-produced GenericType roots and nominal owners before native publication" do
-    source = "class GenericTypeNativeGuard\n  def take(values : Array(Int32))\n    values\n  end\nend\n"
+    source = "class GenericTypeNativeGuard\n  def take(@items : Array(Int32), values : Array(Int32))\n    values\n  end\nend\n"
     output = source_span_guard_output("generic-type-native-guard")
     FileUtils.rm_rf(output)
     revision, tree = source_span_guard_parse(source, "generic-type-native-guard")
@@ -474,9 +474,19 @@ describe "SourceSpan lowering and native guard" do
     tree.resolve(generic.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
     tree.resolve(generic.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
 
+    ivar_parameter = tree.nodes.find(&.kind.instance_variable_parameter?).not_nil!
+    ivar_parameter.name.should eq("items")
+    name_span = ivar_parameter.name_span.not_nil!
+    source.byte_slice(name_span.start_byte.to_i32, (name_span.end_byte - name_span.start_byte).to_i32).should eq("@items")
+    tree.resolve(ivar_parameter.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+
     direct = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [generic.ref], generic.span)
     direct.tree.should be_nil
     direct.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+
+    ivar_lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [ivar_parameter.ref], ivar_parameter.span)
+    ivar_lowering.tree.should be_nil
+    ivar_lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
 
     method = tree.nodes.find { |node| node.kind.method_def? && node.name == "take" }.not_nil!
     method_lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [method.ref], method.span)

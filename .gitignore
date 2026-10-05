@@ -96,3 +96,6 @@ __pycache__/
 !/docs/METHOD_IVAR_ASSIGNMENT_SDD.md
 !/docs/METHOD_IVAR_ASSIGNMENT_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/method-ivar-assignment-syntax.json
+!/docs/GENERIC_IVAR_PARAMETER_SDD.md
+!/docs/GENERIC_IVAR_PARAMETER_IMPLEMENTATION_PLAN.md
+!/.landmark/evidence/generic-ivar-parameter-syntax.json
