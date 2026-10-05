@@ -527,7 +527,7 @@ describe "SourceSpan whole-unit syntax contract" do
       "class Probe\n  def A.issue : Int32\n    1\n  end\nend\n",
       "class Probe\n  def issue : self\n    1\n  end\nend\n",
       "class Probe\n  def issue\n    self\n  end\nend\n",
-      "class Probe\n  private def self.issue : Int32\n    1\n  end\nend\n",
+      "class Probe\n  private def self.issue\n    1\n  end\nend\n",
     ]
     sources.each do |source|
       result = parse_source_span_probe(source)

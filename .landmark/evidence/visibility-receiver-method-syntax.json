@@ -1,0 +1,294 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "visibility-receiver-method-syntax",
+  "schema": 1,
+  "title": "Visibility-wrapped direct self-method syntax",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded parser admission and fixed-fixture selected projection for direct private/protected self methods pass their declared gates.",
+    "scope": "Twenty-four parser-status rows; six measured wrapped receiver-method additions; three preserved selected controls; two receiver-free multiline tree-free Unsupported guards; nine exact pin/candidate AST pairs (70 pin nodes); focused syntax/owner/native guards, pinned format, full suite, and status-only 58-source closure.",
+    "not_claimed": [
+      "Full frontend completion, S0-to-S3 compiler closure, whole-source AST parity, arbitrary wire authenticity, runtime behavior, native execution, ABI, or bootstrap.",
+      "Resultless receiver methods, untyped/defaulted/instance-variable/self parameters, a self result with parameters, other receivers, or transplanted/non-nominal owners.",
+      "Completion of node_ref.cr or nominal_prefix_resolver.cr; both retain later measured barriers."
+    ]
+  },
+  "source_state": {
+    "base_head": "7f0445c89dda4b416bd5a100b1477d54f829c989",
+    "capture_note": "Implementation and test evidence were produced against an uncommitted source/spec snapshot based at this HEAD. Documentation and this packet are publication follow-up; this does not imply a clean working tree.",
+    "implementation": {
+      "nominal_member_parser": {
+        "path": "src/adamas_v2/frontend/nominal_member_parser.cr",
+        "sha256": "c8657ed40ef4ff3952c5eccb0621c2b64eb76d649497c2c13fd948f8ff643e08"
+      },
+      "syntax_tree_validator": {
+        "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "sha256": "c6b77df723e1acc1e487a743534fb7ebfd363a6289302a20466324d8ac6483eb"
+      },
+      "public_spec": {
+        "path": "spec/frontend/visibility_receiver_method_spec.cr",
+        "sha256": "34825ce3dc4b0f004da595669f72b85837f846b13caa76a83fd01d2bff6159e1"
+      },
+      "owner_guard_spec": {
+        "path": "spec/frontend/visibility_receiver_method_guard_spec.cr",
+        "sha256": "021fd409f8b47ecff7bb9a04eba55f6cb026bb53d798c85e329e7d942fe053cc"
+      },
+      "source_span_parser_spec": {
+        "path": "spec/frontend/source_span_parser_spec.cr",
+        "sha256": "fdee283350786d21e9b8de542c116077cfe7ccbd730807dbc6f78f40aea7cbf6"
+      },
+      "native_guard_spec": {
+        "path": "spec/native/source_span_guard_spec.cr",
+        "sha256": "7e309f733fded699ee25f066cddc8ccd7155699423c38a2ab98474e33ea32b58"
+      },
+      "status_corpus": {
+        "path": "spec/frontend/fixtures/visibility_receiver_method_cases.json",
+        "sha256": "2922308fe8a5ce112c698dded553fdb59a96bc3620c42ed6640dbd0530e78646"
+      },
+      "selected_provenance": {
+        "path": "spec/frontend/fixtures/visibility_receiver_method_full_ast_provenance.json",
+        "sha256": "f8660b119c531068819730e1c8d15d488b1fcbfe6347356c411d817767ad1b0f"
+      }
+    },
+    "selected_projection_tools": {
+      "checker": {
+        "path": "spec/frontend/check_visibility_receiver_method_projection.py",
+        "sha256": "f78496a5ddaa32b39d53a9e6a9f69239a619b8749668f1cc8204cb77ca672802"
+      },
+      "projection_helper": {
+        "path": "tools/candidate/visibility_receiver_method_projection.py",
+        "sha256": "fac9283ece3cd4a1e38ca78f75e7cb1906aee3b81908301d6d245cbb2037be52"
+      },
+      "pin_normalizer": {
+        "path": "tools/candidate/source_span_pin_normalizer.py",
+        "sha256": "f89345683f757b48675ec671deaa091eaba97e4128c42d6d7538110af32906d4"
+      }
+    },
+    "closure": {
+      "profile": "visibility-receiver-method-source-v1",
+      "members": 58,
+      "local_edges": 62,
+      "external_edges": 7,
+      "names": 5,
+      "bytes": 630561,
+      "max_member_bytes": 43966,
+      "identity_sha256": "9d7a5ac6bc3f6ba62e7c6114864db58c9277ec1ba4a55f1c81314adff3ddd638",
+      "manifest_path": ".cache/oracle/verification/visibility-receiver-method-design/preparation/source-closure/source-closure-manifest-20261005.json",
+      "manifest_file_sha256": "69143d40e5ae354316db67e456faf5da4650c3a991092a0daf2a8c673a49cf0d",
+      "manifest_identity_sha256": "4375df28efd3fd8895c9a513084f8d865b1c62e528ceff6fe807c5c9fdc3d445",
+      "result_path": ".cache/oracle/verification/visibility-receiver-method-design/preparation/source-closure/runs/visibility-receiver-method-source-closure-20261005-01/source-closure-result.json",
+      "result_sha256": "2871764910f41a1feb287830c9b7ff89ebac9336c7fc9c8f91585503cc1a6c2a",
+      "status": {
+        "pin_accepted": 58,
+        "candidate_complete": 6,
+        "candidate_unsupported": 51,
+        "candidate_rejected": 1,
+        "six_prior_complete_paths_preserved": true,
+        "full_ast_parity": "Open",
+        "full_projection": "Open"
+      },
+      "tool_snapshot_note": "Status-only comparison. The candidate AST capture snapshot was stable at capture time, but final Python projection hashes were refreshed after the capture; do not infer that all 1,887 captured physical-input rows remain identical to the final worktree."
+    }
+  },
+  "contract": {
+    "admitted": [
+      "One source-authentic private or protected VisibilityModifier directly in the final NominalBody of a ClassDef or ModuleDef, wrapping a MethodDef whose receiver token is exactly self.",
+      "The wrapped Def retains Public visibility. Existing explicit-result and receiver-header restrictions remain in force; measured parameterized forms use ordinary typed parenthesized parameters, while the established no-parameter form is also admitted.",
+      "Modifier-to-def source ownership and keyword boundary are checked. The body entry and existing case_disabled_statements policy are unchanged.",
+      "The new empty-body selector projects a zero-width Nop only when the authenticated candidate body point equals the source-owned closing end. The normalizer still contains the prior union empty-body selector branch; this slice did not run a fresh union projection and makes no preservation claim."
+    ],
+    "candidate_status": {
+      "rows": 24,
+      "baseline_public_red": "6 intended receiver-barrier failures in 24 examples",
+      "current": {
+        "Complete": 9,
+        "Unsupported": 12,
+        "Rejected": 3
+      },
+      "selected_exact_pairs": 9,
+      "pin_nodes": 70,
+      "receiver_free_multiline_guards": "2 tree-free Unsupported"
+    },
+    "pin_observation": {
+      "accepted": 20,
+      "rejected": 4,
+      "selected_ast_rows": 12,
+      "accepted_selected_ast_rows": 11,
+      "selected_pin_nodes": 96,
+      "corpus_bytes": 4101,
+      "crystal": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794"
+    },
+    "excluded": [
+      "Resultless receiver methods, untyped/defaulted/instance-variable/self parameters, self result with parameters, other receiver expressions, and non-nominal or transplanted owners.",
+      "Whole-source AST parity and all unmeasured parser forms; method dispatch, visibility enforcement, type/name resolution, macro expansion, and method execution.",
+      "Runtime, native execution, ABI, bootstrap, and completion of the full Crystal1.21.1 S0-to-S3 route."
+    ],
+    "residual_barriers": [
+      {
+        "path": "src/adamas_v2/frontend/node_ref.cr",
+        "sha256": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
+        "status": "Unsupported, tree-free",
+        "span_bytes": [770, 772],
+        "source": "The bytes [770,772) are the += operator in @@next_nonce += 1_u64, within the private self.issue_nonce call block.",
+        "barrier": "ClassVariable OpAssign is admitted only at a method statement or local-assignment RHS entry."
+      },
+      {
+        "path": "src/adamas_v2/semantic/nominal_prefix_resolver.cr",
+        "sha256": "79a18a5bf104ac6c115dfe6c58207188ce1948dbb2945e8928554f71861c9de2",
+        "status": "Rejected",
+        "span_bytes": [783, 789],
+        "barrier": "expected a method name after '.'"
+      }
+    ]
+  },
+  "verification": {
+    "pin_capture": {
+      "record": ".cache/oracle/verification/visibility-receiver-method-design/preparation/research/runs/visibility-receiver-method-pin-20261005-01/record.json",
+      "sha256": "365454706d8d743103f548430b2e4880d041bb5501d2f27e3ec99388ac5377a9",
+      "stdout_sha256": "9528fd8517640c81e764e6683f9ddd69b9544274d52434eb3007ee33c8b4f23a",
+      "signal": "24 cases; 20 Accepted / 4 Rejected; 11 selected ASTs / 96 nodes."
+    },
+    "public_red": {
+      "record": ".cache/oracle/verification/visibility-receiver-method-design/preparation/candidate-design/runs/visibility-receiver-method-public-red-20261005-01/record.json",
+      "sha256": "4998721c092eb6f1cd8a73a54546c030e86dd46e9e6bd8ccbf1bcc402b676e52",
+      "signal": "24 examples; 6 intended failures; 0 errors or pending."
+    },
+    "candidate_ast_capture": {
+      "record": ".cache/oracle/verification/visibility-receiver-method-design/preparation/candidate-ast-v1/runs/visibility-receiver-method-candidate-ast-20261005-01/record.json",
+      "sha256": "58759b0c69b80ed17bab6308911d3e0db62e414c19faf9a09e5baf7324eb7ccd",
+      "wire_sha256": "1388ca4ba2e14ee1151227b9757d8b7d8560b94d25ffee7050c16d77163edb7f",
+      "stdout_sha256": "d0b9ba704385d87298ce754426e0c071e6e9988c82ff93ccb2e21921a79f294f",
+      "candidate_record_status_at_capture": "PROPOSED_UNADMITTED",
+      "signal": "24 rows; 9 selected AST rows; capture-time inputs stable (1,887 physical files / 74,021,768 bytes). This records the capture snapshot only, not final-worktree equality for every row."
+    },
+    "selected_projection": {
+      "record": ".cache/oracle/verification/visibility-receiver-method-design/preparation/candidate-ast-v1/python-check/runs/visibility-receiver-method-projection-python-20261005-03/record.json",
+      "sha256": "ec0de0daf833ac641a2e1f38db6217586ec38f1279b30f03c0bc8aff8668064d",
+      "exit_code": 0,
+      "empty_body_nop": {
+        "fixture": "private_class_self_result",
+        "pin_nop_location_byte": 48,
+        "candidate_method_body_span_bytes": [48, 48],
+        "candidate_method_def_end_span_bytes": [48, 51],
+        "falsifier": "Relocating the candidate zero-width body point to byte 47 is rejected by the authenticated source-end guard."
+      },
+      "union_selector_note": "The scoped normalizer change retains the prior union empty-body branch. This slice did not run a fresh union projection and makes no new union-projection preservation claim.",
+      "signal": "9 exact pairs / 70 pin nodes; 3 omitted-selector controls; 6 old-selector denials; 6 source/owner/body falsifiers. Final checker/helper/normalizer hashes are bound by this record."
+    },
+    "focused_failed_routes": [
+      {
+        "record": ".cache/oracle/verification/visibility-receiver-method-design/preparation/focused-green/runs/visibility-receiver-method-focused-20261005-01/record.json",
+        "sha256": "1ff28b51d2b8bddfeb4d40c29dfc8b03df16fbacf17a7d8c09d006ba3a412764",
+        "signal": "Compile failed at a comma in the guard helper signature."
+      },
+      {
+        "record": ".cache/oracle/verification/visibility-receiver-method-design/preparation/focused-green/runs/visibility-receiver-method-focused-20261005-02/record.json",
+        "sha256": "148ab0ab6f9c940a2c0196aa8cd1a5ada6b42a7b9912203799d4b6c861e00b70",
+        "signal": "47 examples; 0 failures, 1 error from an assertion assuming a nested ModuleDef name field rather than stored path children."
+      }
+    ],
+    "focused_final": {
+      "record": ".cache/oracle/verification/visibility-receiver-method-design/preparation/focused-green/runs/visibility-receiver-method-focused-20261005-03/record.json",
+      "sha256": "0e395748ee1cd72b2c5ba577411d42ee274022d6301d7c11ee180e872a68dd03",
+      "argv": "Pinned Crystal spec on visibility_receiver_method_spec.cr, visibility_receiver_method_guard_spec.cr, and source_span_guard_spec.cr",
+      "signal": "47 examples; 0 failures, errors, or pending; exit 0."
+    },
+    "format": {
+      "record": ".cache/oracle/verification/visibility-receiver-method-design/preparation/full-format/runs/visibility-receiver-format-20261005-01/record.json",
+      "sha256": "647900ec9929a6fd0c03000f962f498ce514feaaae1f89d5ca1f870817122ce1",
+      "signal": "Pinned Crystal tool format --check on the six recorded changed Crystal paths; zero exit, stable inputs, empty stdout/stderr."
+    },
+    "full_suite_failed_route": {
+      "record": ".cache/oracle/verification/visibility-receiver-method-design/preparation/full-format/runs/visibility-receiver-full-20261005-01/record.json",
+      "sha256": "30a9781ce7e30396ae7f37ed2290ad907e9cdfa7c009c78216710b3ac9aec394",
+      "signal": "798 examples; one stale negative fixture failed. Source private def self.issue : Int32 with body 1 became legitimately admitted; the source was changed to private def self.issue with no required result restriction, and its Unsupported assertion remained unchanged."
+    },
+    "full_suite_final": {
+      "record": ".cache/oracle/verification/visibility-receiver-method-design/preparation/full-format/runs/visibility-receiver-full-20261005-02/record.json",
+      "sha256": "0a6267a096d8160d9ee89bb721748e443e600d0315c7f42300f34562f08aa7a6",
+      "signal": "798 examples; 0 failures, errors, or pending; exit 0; stable inputs."
+    },
+    "source_closure_harness": {
+      "record": ".cache/oracle/verification/visibility-receiver-method-design/preparation/source-closure/harness-check/runs/visibility-receiver-source-closure-harness-20261005-01/record.json",
+      "sha256": "83b1baefa888ac8b5603b8e6c2cf80f51a0e0127c951d3ebdf54cdf37a9ce999",
+      "argv": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -B spec/frontend/check_source_closure_harness.py",
+      "signal": "44 Python tests passed; exit 0; current harness and compare_source_closure.py hashes are recorded and inputs were stable."
+    },
+    "source_closure": {
+      "result": ".cache/oracle/verification/visibility-receiver-method-design/preparation/source-closure/runs/visibility-receiver-method-source-closure-20261005-01/source-closure-result.json",
+      "sha256": "2871764910f41a1feb287830c9b7ff89ebac9336c7fc9c8f91585503cc1a6c2a",
+      "signal": "Pin accepted 58; candidate 6 Complete / 51 Unsupported / 1 Rejected; six prior Complete paths preserved. Parity and full projection remain open."
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The exact measured direct private/protected self-method syntax, owner/source corridor guards, selected fixed-fixture pin projection, two multiline preservation guards, current focused/full/format signals, and status-only closure result.",
+    "key_attack": "A receiver-policy leak, transplanted wrapper, forged modifier token, incorrect empty-body Nop point, unrelated selector widening, or malformed ClassVariable OpAssign tree could produce a false projection or widen syntax. The final guard/checker set rejects those measured mutations; within visibility-wrapped receiver methods, ClassVariable OpAssign remains outside nested call-block entries.",
+    "residual": "No arbitrary wire authenticity, full closure AST parity, full-file completion, runtime, native execution, or bootstrap has been established."
+  },
+  "links": {
+    "sdd": "docs/VISIBILITY_RECEIVER_METHOD_SDD.md",
+    "plan": "docs/VISIBILITY_RECEIVER_METHOD_IMPLEMENTATION_PLAN.md",
+    "features": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "status_corpus": "spec/frontend/fixtures/visibility_receiver_method_cases.json",
+    "source_span_fixtures": "spec/frontend/fixtures/parser_source_span_visibility_receiver_method_v1/",
+    "public_spec": "spec/frontend/visibility_receiver_method_spec.cr",
+    "owner_guard": "spec/frontend/visibility_receiver_method_guard_spec.cr",
+    "projection_checker": "spec/frontend/check_visibility_receiver_method_projection.py",
+    "closure_harness": "spec/frontend/check_source_closure_harness.py"
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "src/adamas_v2/frontend/nominal_member_parser.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "spec/frontend/visibility_receiver_method_spec.cr",
+      "spec/frontend/visibility_receiver_method_guard_spec.cr",
+      "spec/frontend/source_span_parser_spec.cr",
+      "spec/native/source_span_guard_spec.cr",
+      "spec/frontend/fixtures/visibility_receiver_method_cases.json",
+      "spec/frontend/fixtures/visibility_receiver_method_full_ast_provenance.json",
+      "spec/frontend/fixtures/parser_source_span_visibility_receiver_method_v1/",
+      "spec/frontend/check_visibility_receiver_method_projection.py",
+      "spec/frontend/check_source_closure_harness.py",
+      "tools/candidate/visibility_receiver_method_projection.py",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "tools/candidate/compare_source_closure.py",
+      "docs/VISIBILITY_RECEIVER_METHOD_SDD.md",
+      "docs/VISIBILITY_RECEIVER_METHOD_IMPLEMENTATION_PLAN.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/visibility-receiver-method-syntax.json"
+    ],
+    "changed_paths": [
+      "src/adamas_v2/frontend/nominal_member_parser.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "spec/frontend/visibility_receiver_method_spec.cr",
+      "spec/frontend/visibility_receiver_method_guard_spec.cr",
+      "spec/frontend/source_span_parser_spec.cr",
+      "spec/native/source_span_guard_spec.cr",
+      "spec/frontend/fixtures/visibility_receiver_method_cases.json",
+      "spec/frontend/fixtures/visibility_receiver_method_full_ast_provenance.json",
+      "spec/frontend/fixtures/parser_source_span_visibility_receiver_method_v1/",
+      "spec/frontend/check_visibility_receiver_method_projection.py",
+      "spec/frontend/check_source_closure_harness.py",
+      "tools/candidate/visibility_receiver_method_projection.py",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "tools/candidate/compare_source_closure.py",
+      "docs/VISIBILITY_RECEIVER_METHOD_SDD.md",
+      "docs/VISIBILITY_RECEIVER_METHOD_IMPLEMENTATION_PLAN.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/visibility-receiver-method-syntax.json"
+    ],
+    "note": "Ignored capture records, raw streams, manifests, and compiler binaries are evidence inputs; they are not tracked changed paths. No unrelated legacy source path is included."
+  },
+  "decay": {
+    "refresh_when": "Parser or validator behavior, the 24-row corpus or source-span fixtures, selected projection checker/helper/normalizer, pinned Crystal 1.21.1 inputs, or the 58-member source-closure profile changes.",
+    "failure_policy": "Reopen only the affected syntax, ownership, selected projection, test, or source-status claim when a bound input changes or a counterexample appears. Keep full-source parity and S0-to-S3 completion open until separately measured.",
+    "rollback": "Revert only this feature's parser/validator slice, corresponding specs/fixtures/tools, and publication; preserve immutable captures and failed-run records."
+  }
+}

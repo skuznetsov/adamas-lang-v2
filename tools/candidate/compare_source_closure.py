@@ -46,12 +46,17 @@ POSTFIX_INDEX_READ_EXPECTED_MEMBERS = 58
 POSTFIX_INDEX_READ_EXPECTED_LOCAL_EDGES = 62
 POSTFIX_INDEX_READ_EXPECTED_EXTERNAL_EDGES = 7
 POSTFIX_INDEX_READ_EXPECTED_EXTERNAL_NAMES = 5
+VISIBILITY_RECEIVER_METHOD_EXPECTED_MEMBERS = 58
+VISIBILITY_RECEIVER_METHOD_EXPECTED_LOCAL_EDGES = 62
+VISIBILITY_RECEIVER_METHOD_EXPECTED_EXTERNAL_EDGES = 7
+VISIBILITY_RECEIVER_METHOD_EXPECTED_EXTERNAL_NAMES = 5
 MAX_MEMBERS = 50
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_CLOSURE_BYTES = 512 * 1024
 NOMINAL_CONSTANT_MAX_CLOSURE_BYTES = 614_400
 UNION_TYPE_MAX_CLOSURE_BYTES = 655_360
 POSTFIX_INDEX_READ_MAX_CLOSURE_BYTES = 692_224
+VISIBILITY_RECEIVER_METHOD_MAX_CLOSURE_BYTES = 692_224
 MAX_CAPTURE_BYTES = 1024 * 1024
 ADAPTER_TIMEOUT_SECONDS = 120
 SAMPLE_LIMIT = 32
@@ -61,6 +66,7 @@ PROPERTY_NOMINAL_PROFILE = "property-nominal-54-source-v1"
 NOMINAL_CONSTANT_PROFILE = "nominal-constant-56-source-v1"
 UNION_TYPE_PROFILE = "union-type-57-source-v1"
 POSTFIX_INDEX_READ_PROFILE = "postfix-index-read-source-v1"
+VISIBILITY_RECEIVER_METHOD_PROFILE = "visibility-receiver-method-source-v1"
 SOURCE_CLOSURE_PROFILES = {
     DEFAULT_PROFILE: {
         "schema": 1,
@@ -128,6 +134,18 @@ SOURCE_CLOSURE_PROFILES = {
         "external_edges": POSTFIX_INDEX_READ_EXPECTED_EXTERNAL_EDGES,
         "external_names": POSTFIX_INDEX_READ_EXPECTED_EXTERNAL_NAMES,
         "max_closure_bytes": POSTFIX_INDEX_READ_MAX_CLOSURE_BYTES,
+        "ready": True,
+    },
+    # Visibility-wrapped receiver methods reuse the existing source closure;
+    # this opt-in profile keeps its output lineage isolated without changing
+    # any historical member or byte contract.
+    VISIBILITY_RECEIVER_METHOD_PROFILE: {
+        "schema": 2,
+        "members": VISIBILITY_RECEIVER_METHOD_EXPECTED_MEMBERS,
+        "local_edges": VISIBILITY_RECEIVER_METHOD_EXPECTED_LOCAL_EDGES,
+        "external_edges": VISIBILITY_RECEIVER_METHOD_EXPECTED_EXTERNAL_EDGES,
+        "external_names": VISIBILITY_RECEIVER_METHOD_EXPECTED_EXTERNAL_NAMES,
+        "max_closure_bytes": VISIBILITY_RECEIVER_METHOD_MAX_CLOSURE_BYTES,
         "ready": True,
     },
 }
@@ -217,6 +235,8 @@ def _allowed_output_roots(repo_root: Path, profile: str) -> tuple[Path, ...]:
         return ((repo_root / ".cache/oracle/verification/union-type-design/preparation/source-closure").resolve(),)
     if profile == POSTFIX_INDEX_READ_PROFILE:
         return ((repo_root / ".cache/oracle/verification/postfix-index-read-design/preparation/source-closure").resolve(),)
+    if profile == VISIBILITY_RECEIVER_METHOD_PROFILE:
+        return ((repo_root / ".cache/oracle/verification/visibility-receiver-method-design/preparation/source-closure").resolve(),)
     return (
         (repo_root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
         (repo_root / ".cache/oracle/verification/nil-predicate-integration").resolve(),

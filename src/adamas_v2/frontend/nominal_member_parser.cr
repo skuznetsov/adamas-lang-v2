@@ -77,7 +77,16 @@ module AdamasV2
       unless declaration && declaration.kind.keyword? && declaration.value == "def"
         @session.unsupported(keyword.span, "member visibility wrapper requires a method definition")
       end
-      method = @methods.parse_definition(declaration, case_disabled_statements(statements))
+      receiver_header = visibility_self_receiver_header?(declaration)
+      method = if receiver_header
+                 @methods.parse_definition(
+                   declaration,
+                   case_disabled_statements(statements),
+                   allow_self_receiver: true
+                 )
+               else
+                 @methods.parse_definition(declaration, case_disabled_statements(statements))
+               end
       @session.append(
         SyntaxNodeKind::VisibilityModifier,
         @session.source_span(keyword.span.start_byte, @session.span_for(method).end_byte),
@@ -88,6 +97,37 @@ module AdamasV2
 
     private def case_disabled_statements(statements : StatementContinuation) : StatementContinuation
       ->(context : StatementContext, _slot : StatementSlot) { statements.call(context, StatementSlot::Disabled) }
+    end
+
+    private def visibility_self_receiver_header?(declaration : ParseToken) : Bool
+      first = @session.raw_item_at(0).as?(ParseToken)
+      return false unless first && first.same_occurrence?(declaration) && first.kind.keyword? && first.value == "def"
+
+      receiver_event = next_visibility_header_token(1)
+      return false unless receiver_event
+      self_token, offset = receiver_event
+      return false unless self_token && self_token.kind.keyword? && self_token.value == "self"
+
+      dot_event = next_visibility_header_token(offset)
+      return false unless dot_event
+      dot, _ = dot_event
+      dot.kind.dot?
+    end
+
+    private def next_visibility_header_token(offset : Int32) : {ParseToken, Int32}?
+      loop do
+        item = @session.raw_item_at(offset)
+        return nil unless item
+
+        if trivia = item.as?(ParseTrivia)
+          return nil if trivia.kind.newline?
+          offset += 1
+        elsif token = item.as?(ParseToken)
+          return {token, offset + 1}
+        else
+          return nil
+        end
+      end
     end
 
     private def parse_instance_variable_declaration(variable : ParseToken) : NodeRef

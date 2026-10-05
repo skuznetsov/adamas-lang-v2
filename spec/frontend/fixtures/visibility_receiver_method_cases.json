@@ -1,0 +1,234 @@
+{
+  "schema": 1,
+  "profile": "visibility-receiver-method-pin-observation-v1",
+  "source_encoding": "ASCII",
+  "oracle": {
+    "version": "1.21.1",
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794"
+  },
+  "status_semantics": "Each row receives the parser status actually returned by this pin run; no candidate completion or rejection is predeclared. AST-selected rows serialize a tree only when accepted. Process/serialization failures remain capture failures, not parser statuses.",
+  "case_count": 24,
+  "ast_case_count": 12,
+  "maximum_source_bytes": 65536,
+  "maximum_aggregate_source_bytes": 524288,
+  "aggregate_source_bytes": 4101,
+  "cases": [
+    {
+      "id": "private_class_self_typed_parameter",
+      "group": "visibility-self-header",
+      "source": "class Box\n  private def self.fetch(value : Int32) : Int32\n    value\n  end\nend\n",
+      "source_bytes": 78,
+      "source_sha256": "f302c063c54dddd1f4c96b64f195a5d10b3d74672089eaa8f25cf09d4e72be46",
+      "ast_capture": true,
+      "purpose": "Private ClassDef VisibilityModifier wrapping the established parenthesized receiver method form."
+    },
+    {
+      "id": "protected_class_self_empty_parentheses",
+      "group": "visibility-self-header",
+      "source": "class Box\n  protected def self.version() : Int32\n    1\n  end\nend\n",
+      "source_bytes": 65,
+      "source_sha256": "fae183d482f23fc89f9b051f32e1c6cdef5c00e499eae4b51cc94d59fbcfd6ae",
+      "ast_capture": true,
+      "purpose": "Protected ClassDef wrapper; empty authored parentheses and explicit Path result."
+    },
+    {
+      "id": "private_module_self_no_parameters",
+      "group": "visibility-self-header",
+      "source": "module Box\n  private def self.key : String\n    \"key\"\n  end\nend\n",
+      "source_bytes": 63,
+      "source_sha256": "b3bd6756fe0cd595379ab99faa297f528599b9b217fe39132d4bdb91cfa57240",
+      "ast_capture": true,
+      "purpose": "Private ModuleDef wrapper using the established no-parentheses, no-parameter receiver header."
+    },
+    {
+      "id": "protected_module_self_multiline_parameter",
+      "group": "visibility-self-header",
+      "source": "module Box\n  protected def self.lookup(\n    key : String\n  ) : String\n    key\n  end\nend\n",
+      "source_bytes": 88,
+      "source_sha256": "8f15ffde1095df403d1df32489c5a1d4adedc3a83222d563b1b13a10a2265f0b",
+      "ast_capture": true,
+      "purpose": "Protected ModuleDef wrapper with the existing multiline typed receiver-header layout."
+    },
+    {
+      "id": "private_class_self_result",
+      "group": "visibility-self-header",
+      "source": "class Box\n  private def self.factory() : self\n  end\nend\n",
+      "source_bytes": 56,
+      "source_sha256": "315c32454230e6ae3effabb26069469b3acbe6e1dfb4157785d3c0ae9346aebf",
+      "ast_capture": true,
+      "purpose": "Isolates the Self result annotation with the existing empty-method-body path."
+    },
+    {
+      "id": "private_class_plain_method_control",
+      "group": "visibility-preservation",
+      "source": "class Box\n  private def fetch(value : Int32) : Int32\n    value\n  end\nend\n",
+      "source_bytes": 73,
+      "source_sha256": "a45c60b4d345da45ca8eeeeada383e2ba5b0cdbf567d636a6b2faa1c083094ed",
+      "ast_capture": true,
+      "purpose": "Existing visibility-wrapped receiver-free method control."
+    },
+    {
+      "id": "direct_class_self_method_control",
+      "group": "receiver-preservation",
+      "source": "class Box\n  def self.fetch(value : Int32) : Int32\n    value\n  end\nend\n",
+      "source_bytes": 70,
+      "source_sha256": "8c7e088e80094fe42d2e165dc410b049eb79ae0e1c53b6f7ee39f0babb71110e",
+      "ast_capture": true,
+      "purpose": "Existing unwrapped ClassDef receiver-method control."
+    },
+    {
+      "id": "direct_module_self_method_control",
+      "group": "receiver-preservation",
+      "source": "module Box\n  def self.ready : Bool\n    true\n  end\nend\n",
+      "source_bytes": 54,
+      "source_sha256": "6b6788f5ce5f5ce06d7a36463fa3ec6642fcb25d70e0d9ea500820e74a6118d4",
+      "ast_capture": true,
+      "purpose": "Existing unwrapped ModuleDef receiver-method control."
+    },
+    {
+      "id": "protected_nested_module_self_method",
+      "group": "nominal-owner",
+      "source": "class Outer\n  module Inner\n    protected def self.ready : Bool\n      true\n    end\n  end\nend\n",
+      "source_bytes": 92,
+      "source_sha256": "0f45db28d4ad337212d1aebd1b276e60d1a5d8411bbe6f17c9d0eca73d835166",
+      "ast_capture": true,
+      "purpose": "Visibility-wrapped receiver method owned by a nested ModuleDef, distinguishing direct lexical owner from top level."
+    },
+    {
+      "id": "private_comment_gap_layout",
+      "group": "source-layout",
+      "source": "class Box\n  private # modifier comment\n  def self.ready : Bool\n    true\n  end\nend\n",
+      "source_bytes": 82,
+      "source_sha256": "d793f96a4f6c45b42f2bec3700045f5599e2f35534bd4707c83916f011e09eb7",
+      "ast_capture": true,
+      "purpose": "Measures whether Crystal attaches a comment/newline-separated def to the visibility wrapper."
+    },
+    {
+      "id": "private_unqualified_multiline_default_guard",
+      "group": "visibility-preservation",
+      "source": "class Box\n  private def fetch(first : Int32,\n                    second : Int32 = 1) : Int32\n    first\n  end\nend\n",
+      "source_bytes": 113,
+      "source_sha256": "da6ec0d9e3c2f4a1237dde35f7390ae764942bf224c25891080ecc53316b7f59",
+      "ast_capture": true,
+      "purpose": "Pin-valid receiver-free visibility method with a required parameter followed by a defaulted final parameter across a multiline header; detects accidental activation of receiver-only header policy."
+    },
+    {
+      "id": "protected_unqualified_multiline_ivar_guard",
+      "group": "visibility-preservation",
+      "source": "class Box\n  protected def initialize(@first : Int32,\n                           @second : Int32)\n  end\nend\n",
+      "source_bytes": 107,
+      "source_sha256": "2ffaebe03088386be2f1a55fc862348ce472678cd17010e74bb1c06acbdf2b26",
+      "ast_capture": true,
+      "purpose": "Guard against unconditional receiver-policy forwarding widening a receiver-free visibility method with multiline instance-variable parameters."
+    },
+    {
+      "id": "receiver_missing_result",
+      "group": "receiver-boundary",
+      "source": "class Box\n  private def self.fetch(value : Int32)\n    value\n  end\nend\n",
+      "source_bytes": 70,
+      "source_sha256": "eea520f3d0239356310d0e9d5b73dfc62508fe2c47d004d9ba354bc150eb2a44",
+      "ast_capture": false,
+      "purpose": "Receiver method without required explicit result restriction."
+    },
+    {
+      "id": "receiver_unparenthesized_parameter_probe",
+      "group": "receiver-boundary",
+      "source": "class Box\n  private def self.fetch value : Int32\n    value\n  end\nend\n",
+      "source_bytes": 69,
+      "source_sha256": "b2bf936c6d68095ed2f9ea5bbb85174b48e9f51f126b26df48c0bf45f8980c92",
+      "ast_capture": false,
+      "purpose": "Measures pin behavior for a receiver method with a parameter but no authored parentheses; candidate admission is not inferred from pin status."
+    },
+    {
+      "id": "receiver_untyped_parameter",
+      "group": "receiver-boundary",
+      "source": "class Box\n  protected def self.fetch(value) : Int32\n    1\n  end\nend\n",
+      "source_bytes": 68,
+      "source_sha256": "2420aa01777054d68e43f39f19c8bba565a2a5d271a4b0100d9543e7b033bde5",
+      "ast_capture": false,
+      "purpose": "Receiver method with untyped parameter."
+    },
+    {
+      "id": "receiver_default_parameter",
+      "group": "receiver-boundary",
+      "source": "class Box\n  private def self.fetch(value : Int32 = 1) : Int32\n    value\n  end\nend\n",
+      "source_bytes": 82,
+      "source_sha256": "a3054f566fedabbe3dae6e6e72e5ab494ae4d7b8a158bd4fb5f99b79326d8aec",
+      "ast_capture": false,
+      "purpose": "Receiver method parameter default remains outside the established receiver policy."
+    },
+    {
+      "id": "receiver_ivar_parameter",
+      "group": "receiver-boundary",
+      "source": "class Box\n  protected def self.initialize(@value : Int32) : Int32\n    @value\n  end\nend\n",
+      "source_bytes": 87,
+      "source_sha256": "260377933730ca52df9c37ded95660bd955217aa92f0bbe5a5e73d013901d6cd",
+      "ast_capture": false,
+      "purpose": "Receiver method instance-variable parameter remains outside the established receiver policy."
+    },
+    {
+      "id": "receiver_self_parameter",
+      "group": "receiver-boundary",
+      "source": "class Box\n  private def self.fetch(value : self) : Int32\n    1\n  end\nend\n",
+      "source_bytes": 73,
+      "source_sha256": "23b96f32431cf63aa6f6259e4561faf8aac31be2bb3b49c9843dcd5f24df8469",
+      "ast_capture": false,
+      "purpose": "Self parameter remains outside the receiver-method policy."
+    },
+    {
+      "id": "receiver_self_result_with_parameter",
+      "group": "receiver-boundary",
+      "source": "class Box\n  protected def self.fetch(value : Int32) : self\n    self\n  end\nend\n",
+      "source_bytes": 78,
+      "source_sha256": "2e5ca46d0eb507484b0877493ed85cbd181387cd36b68c35aaa3245361b4056d",
+      "ast_capture": false,
+      "purpose": "Self result with a parameter remains outside the receiver-method policy."
+    },
+    {
+      "id": "nonself_qualified_receiver",
+      "group": "receiver-boundary",
+      "source": "class Box\n  private def Box.fetch() : Int32\n    1\n  end\nend\n",
+      "source_bytes": 60,
+      "source_sha256": "d083184d98becf4e5a4f6b8d409b07075c6b6ba2417e1c1658b72aaca1747a67",
+      "ast_capture": false,
+      "purpose": "A Path receiver is distinct from the admitted self receiver."
+    },
+    {
+      "id": "top_level_visibility_receiver",
+      "group": "owner-boundary",
+      "source": "private def self.fetch() : Int32\n  1\nend\n",
+      "source_bytes": 41,
+      "source_sha256": "452372904a3aa442ef13e667e43716f4779924724e9342e69f9409b105ca54fb",
+      "ast_capture": false,
+      "purpose": "Top-level visibility/self method tests nominal-owner requirement."
+    },
+    {
+      "id": "visibility_keyword_newline",
+      "group": "source-layout",
+      "source": "class Box\n  private\n  def self.ready : Bool\n    true\n  end\nend\n",
+      "source_bytes": 63,
+      "source_sha256": "bac4edd2a808bd07d4ba9b6318e4306c29eb579adfd41396bf1e9d17949ac5c9",
+      "ast_capture": false,
+      "purpose": "Measures newline between visibility modifier and wrapped declaration."
+    },
+    {
+      "id": "malformed_self_receiver",
+      "group": "malformed-input",
+      "source": "class Box\n  private def self.\nend\n",
+      "source_bytes": 34,
+      "source_sha256": "a1e9e2c2f662384de2fa597d9c0183fc89fd800d46d7982814067b58bc8ed3b1",
+      "ast_capture": false,
+      "purpose": "Malformed receiver header; parser diagnostic must remain distinct from process/emitter failure."
+    },
+    {
+      "id": "node_ref_full_source_status",
+      "group": "whole-source-status-only",
+      "source": "require \"sync/mutex\"\n\nmodule AdamasV2\n  # An arena owner bound to one valid source revision and an opaque role.\n  # Every creation receives a distinct process-local nonce.\n  class ArenaId\n    @@mutex = Sync::Mutex.new\n    @@next_nonce = 0_u64\n\n    @unit : SourceUnitKey\n    @source_revision_id : SourceRevisionId\n    @role : String\n    @nonce : UInt64\n\n    def self.create(revision : SourceRevision, role : String) : ArenaId\n      raise ArgumentError.new(\"arena requires a valid UTF-8 source revision\") unless revision.valid_utf8?\n\n      new(revision, role, issue_nonce)\n    end\n\n    private def self.issue_nonce : UInt64\n      @@mutex.synchronize do\n        raise OverflowError.new(\"arena identity space exhausted\") if @@next_nonce == UInt64::MAX\n\n        @@next_nonce += 1_u64\n      end\n    end\n\n    private def initialize(revision : SourceRevision, @role : String, @nonce : UInt64)\n      @unit = revision.unit\n      @source_revision_id = revision.id\n    end\n\n    def validate_for!(revision : SourceRevision) : Nil\n      unless @unit == revision.unit && @source_revision_id == revision.id\n        raise ArgumentError.new(\"arena belongs to a different source revision\")\n      end\n    end\n\n    def ==(other : self) : Bool\n      @unit == other.@unit &&\n        @source_revision_id == other.@source_revision_id &&\n        @role == other.@role &&\n        @nonce == other.@nonce\n    end\n\n    def hash(hasher)\n      @unit.hash(hasher)\n      @source_revision_id.hash(hasher)\n      @role.hash(hasher)\n      @nonce.hash(hasher)\n    end\n  end\n\n  # A candidate arena reference. The owner and index are immutable; a table\n  # must call validate_for! before indexing with it.\n  class NodeRef\n    class OwnerMismatchError < ArgumentError\n    end\n\n    class InvalidIndexError < ArgumentError\n    end\n\n    getter owner : ArenaId\n    getter index : Int64\n\n    def initialize(@owner : ArenaId, @index : Int64)\n    end\n\n    def ==(other : self) : Bool\n      @owner == other.@owner && @index == other.@index\n    end\n\n    def hash(hasher)\n      @owner.hash(hasher)\n      @index.hash(hasher)\n    end\n\n    def validate_for!(expected_owner : ArenaId, node_count : Int64) : Nil\n      unless @owner == expected_owner\n        raise OwnerMismatchError.new(\"node reference belongs to a different arena\")\n      end\n\n      if @index < 0 || @index >= node_count\n        raise InvalidIndexError.new(\"node reference index is out of range\")\n      end\n    end\n  end\nend\n",
+      "source_bytes": 2435,
+      "source_sha256": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
+      "ast_capture": false,
+      "purpose": "Exact current first-barrier source as status-only context; does not assert candidate whole-file completion after header admission."
+    }
+  ]
+}

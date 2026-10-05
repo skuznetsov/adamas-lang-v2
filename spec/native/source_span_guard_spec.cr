@@ -152,6 +152,41 @@ describe "SourceSpan lowering and native guard" do
     FileUtils.rm_rf(output) if output
   end
 
+  it "keeps a visibility-wrapped receiver MethodDef outside native lowering and artifact publication" do
+    source = "class VisibilityWrappedReceiverNativeGuard\n  private def self.issue : self\n  end\nend\n"
+    output = source_span_guard_output("visibility-wrapped-receiver-method-native-guard")
+    FileUtils.rm_rf(output)
+    revision, tree = source_span_guard_parse(source, "visibility-wrapped-receiver-method-native-guard")
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "issue" }.not_nil!
+    wrapper = tree.nodes.find { |node| node.kind.visibility_modifier? && node.children == [method.ref] }.not_nil!
+    wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+    receiver = tree.resolve(method.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    source.byte_slice(receiver.span.start_byte.to_i32, (receiver.span.end_byte - receiver.span.start_byte).to_i32).should eq("self")
+
+    [method.ref, wrapper.ref].each do |root_ref|
+      root = tree.resolve(root_ref)
+      lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [root_ref], root.span)
+      lowering.tree.should be_nil
+      diagnostic = lowering.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.range.should eq(root.span)
+    end
+
+    # The whole-unit compiler rejects this nominal unit before lowering its
+    # MethodDef; this assertion records artifact refusal, not a receiver-span diagnostic.
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
   it "keeps typed getter calls outside the scalar lowering boundary" do
     source = JSON.parse(File.read("#{__DIR__}/../frontend/fixtures/parser_source_span.json"))["source"].as_s
     revision, tree = source_span_guard_parse(source, "getter-lowering")

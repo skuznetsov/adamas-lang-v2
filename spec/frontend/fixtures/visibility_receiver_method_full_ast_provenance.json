@@ -1,0 +1,131 @@
+{
+  "schema": 1,
+  "status": "PIN_OBSERVATION_DRAFT",
+  "claim_scope": "Exact pin-side AST fixtures copied from one authenticated Crystal 1.21.1 capture. They do not establish candidate projection, syntax admission, full-source AST parity, runtime behavior, or bootstrap support.",
+  "profile": "visibility-receiver-method-full-ast-v1",
+  "source_encoding": "UTF-8",
+  "pin": {
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+    "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+    "parse_mode": "Normal"
+  },
+  "corpus": {
+    "path": ".cache/oracle/verification/visibility-receiver-method-design/preparation/research/pin-corpus.proposed.json",
+    "sha256": "2922308fe8a5ce112c698dded553fdb59a96bc3620c42ed6640dbd0530e78646",
+    "case_count": 24,
+    "ast_case_count": 12,
+    "aggregate_source_bytes": 4101
+  },
+  "capture": {
+    "label": "visibility-receiver-method-pin-20261005-01",
+    "record_path": ".cache/oracle/verification/visibility-receiver-method-design/preparation/research/runs/visibility-receiver-method-pin-20261005-01/record.json",
+    "record_sha256": "365454706d8d743103f548430b2e4880d041bb5501d2f27e3ec99388ac5377a9",
+    "stdout_path": ".cache/oracle/verification/visibility-receiver-method-design/preparation/research/runs/visibility-receiver-method-pin-20261005-01/private/pin.stdout.raw",
+    "stdout_bytes": 45211,
+    "stdout_sha256": "9528fd8517640c81e764e6683f9ddd69b9544274d52434eb3007ee33c8b4f23a",
+    "case_count": 24,
+    "accepted_count": 20,
+    "rejected_count": 4,
+    "selected_ast_row_count": 9,
+    "selected_node_count": 70,
+    "selected_source_bytes": 639,
+    "all_capture_inputs_stable": true,
+    "exit_code": 0
+  },
+  "fixture_count": 9,
+  "pin_node_count": 70,
+  "source_bytes": 639,
+  "fixtures": [
+    {
+      "case_id": "private_class_self_typed_parameter",
+      "fixture_path": "parser_source_span_visibility_receiver_method_v1/private_class_self_typed_parameter.json",
+      "fixture_sha256": "d3544ce753830aa03c67fe9bdb05b577e44ae4b9a061cc827df14865cd01cf58",
+      "source_sha256": "f302c063c54dddd1f4c96b64f195a5d10b3d74672089eaa8f25cf09d4e72be46",
+      "source_bytes": 78,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 9,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "protected_class_self_empty_parentheses",
+      "fixture_path": "parser_source_span_visibility_receiver_method_v1/protected_class_self_empty_parentheses.json",
+      "fixture_sha256": "759b29032dc11960aaba7d7452e409a0a1d814f1a32d4b85fc81cc9333191c05",
+      "source_sha256": "fae183d482f23fc89f9b051f32e1c6cdef5c00e499eae4b51cc94d59fbcfd6ae",
+      "source_bytes": 65,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "private_module_self_no_parameters",
+      "fixture_path": "parser_source_span_visibility_receiver_method_v1/private_module_self_no_parameters.json",
+      "fixture_sha256": "90279da852f14f16dc8887fe0b8b7c3809ac22d3f58779fce49fa0b62621aeab",
+      "source_sha256": "b3bd6756fe0cd595379ab99faa297f528599b9b217fe39132d4bdb91cfa57240",
+      "source_bytes": 63,
+      "root_kind": "Crystal::ModuleDef",
+      "pin_node_count": 7,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "protected_module_self_multiline_parameter",
+      "fixture_path": "parser_source_span_visibility_receiver_method_v1/protected_module_self_multiline_parameter.json",
+      "fixture_sha256": "e3dde1604c1ef03001e26915e2a49ef06d9e03e0711e8ca1d5c283b94a645449",
+      "source_sha256": "8f15ffde1095df403d1df32489c5a1d4adedc3a83222d563b1b13a10a2265f0b",
+      "source_bytes": 88,
+      "root_kind": "Crystal::ModuleDef",
+      "pin_node_count": 9,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "private_class_self_result",
+      "fixture_path": "parser_source_span_visibility_receiver_method_v1/private_class_self_result.json",
+      "fixture_sha256": "22e9c8a5c7f7b00487f5f963946261e2f85523ab9ab6f8e3ac3c3bbe61bfd588",
+      "source_sha256": "315c32454230e6ae3effabb26069469b3acbe6e1dfb4157785d3c0ae9346aebf",
+      "source_bytes": 56,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 7,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "private_class_plain_method_control",
+      "fixture_path": "parser_source_span_visibility_receiver_method_v1/private_class_plain_method_control.json",
+      "fixture_sha256": "bd358fc6d91fd164d053daebd6599c3b989d296f77a9b7b20039783d9e10f762",
+      "source_sha256": "a45c60b4d345da45ca8eeeeada383e2ba5b0cdbf567d636a6b2faa1c083094ed",
+      "source_bytes": 73,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "direct_class_self_method_control",
+      "fixture_path": "parser_source_span_visibility_receiver_method_v1/direct_class_self_method_control.json",
+      "fixture_sha256": "df27110164cdbc0f009ea4affe004fdaf2ba7d841ebb1f66fc8acd240cbdb8b3",
+      "source_sha256": "8c7e088e80094fe42d2e165dc410b049eb79ae0e1c53b6f7ee39f0babb71110e",
+      "source_bytes": 70,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 8,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "direct_module_self_method_control",
+      "fixture_path": "parser_source_span_visibility_receiver_method_v1/direct_module_self_method_control.json",
+      "fixture_sha256": "9ffd6548b23001cef112d23b189a43c3eca3e48c61da720b8d72dddd537e732e",
+      "source_sha256": "6b6788f5ce5f5ce06d7a36463fa3ec6642fcb25d70e0d9ea500820e74a6118d4",
+      "source_bytes": 54,
+      "root_kind": "Crystal::ModuleDef",
+      "pin_node_count": 6,
+      "pin_status": "Accepted"
+    },
+    {
+      "case_id": "protected_nested_module_self_method",
+      "fixture_path": "parser_source_span_visibility_receiver_method_v1/protected_nested_module_self_method.json",
+      "fixture_sha256": "9a43731cb5b26ec328991f10dd4612761181097b28743b7383b105e5e5ed29a2",
+      "source_sha256": "0f45db28d4ad337212d1aebd1b276e60d1a5d8411bbe6f17c9d0eca73d835166",
+      "source_bytes": 92,
+      "root_kind": "Crystal::ClassDef",
+      "pin_node_count": 9,
+      "pin_status": "Accepted"
+    }
+  ]
+}

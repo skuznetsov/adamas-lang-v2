@@ -405,17 +405,78 @@ module AdamasV2
           end
         elsif node.kind.method_def? && receiver_bearing_method?(node)
           validate_receiver_method_signature!(node)
-          body_index = parent_index[index]
-          unless body_index >= 0 && @nodes[body_index].kind.nominal_body?
+          member_index = parent_index[index]
+          unless member_index >= 0
             raise ArgumentError.new("receiver-bearing MethodDef must be a direct NominalBody member")
           end
-          owner_index = parent_index[body_index]
-          body = @nodes[body_index]
-          unless owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
-                 @nodes[owner_index].children.last? == body.ref
-            raise ArgumentError.new("receiver-bearing MethodDef requires the final NominalBody of a ModuleDef/ClassDef owner")
+
+          member = @nodes[member_index]
+          if member.kind.nominal_body?
+            validate_receiver_nominal_body_owner!(member_index, parent_index)
+          elsif member.kind.visibility_modifier?
+            validate_visibility_wrapped_receiver_owner!(index, member_index, parent_index)
+          else
+            raise ArgumentError.new("receiver-bearing MethodDef must be a direct NominalBody member")
           end
         end
+      end
+    end
+
+    private def validate_visibility_wrapped_receiver_owner!(
+      method_index : Int32,
+      visibility_index : Int32,
+      parent_index : Array(Int32),
+    ) : Nil
+      method = @nodes[method_index]
+      wrapper = @nodes[visibility_index]
+      unless wrapper.children.size == 1 && wrapper.children.first == method.ref && wrapper.visibility
+        raise ArgumentError.new("visibility-wrapped receiver MethodDef requires one exact Private/Protected wrapper")
+      end
+
+      keyword = wrapper.visibility.not_nil!.private? ? "private" : "protected"
+      unless @layout.keyword_matches_at?(wrapper.span.start_byte, keyword)
+        raise ArgumentError.new("visibility-wrapped receiver MethodDef requires a source-matching private/protected keyword")
+      end
+
+      keyword_end = wrapper.span.start_byte + keyword.bytesize
+      unless method.span.start_byte > keyword_end &&
+             @layout.skip_horizontal_only(keyword_end, method.span.start_byte) == method.span.start_byte
+        raise ArgumentError.new("visibility-wrapped receiver MethodDef requires a nonempty horizontal-only keyword gap")
+      end
+
+      unless @layout.keyword_matches_at?(method.span.start_byte, "def")
+        raise ArgumentError.new("visibility-wrapped receiver MethodDef requires a source-matching def keyword")
+      end
+
+      receiver = @nodes[method.children.first.index.to_i32]
+      definition_end = method.span.start_byte + "def".bytesize
+      unless receiver.span.start_byte > definition_end &&
+             @layout.skip_horizontal_only(definition_end, receiver.span.start_byte) == receiver.span.start_byte
+        raise ArgumentError.new("visibility-wrapped receiver MethodDef requires a nonempty horizontal-only def/receiver gap")
+      end
+
+      body_index = parent_index[visibility_index]
+      unless body_index >= 0 && @nodes[body_index].kind.nominal_body? &&
+             @nodes[body_index].children.includes?(wrapper.ref)
+        raise ArgumentError.new("visibility-wrapped receiver MethodDef must be a direct NominalBody member")
+      end
+
+      validate_receiver_nominal_body_owner!(body_index, parent_index, visibility_wrapped: true)
+    end
+
+    private def validate_receiver_nominal_body_owner!(
+      body_index : Int32,
+      parent_index : Array(Int32),
+      visibility_wrapped : Bool = false,
+    ) : Nil
+      body = @nodes[body_index]
+      owner_index = parent_index[body_index]
+      unless owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
+             @nodes[owner_index].children.last? == body.ref
+        if visibility_wrapped
+          raise ArgumentError.new("visibility-wrapped receiver MethodDef requires the final NominalBody of a ModuleDef/ClassDef owner")
+        end
+        raise ArgumentError.new("receiver-bearing MethodDef requires the final NominalBody of a ModuleDef/ClassDef owner")
       end
     end
 
