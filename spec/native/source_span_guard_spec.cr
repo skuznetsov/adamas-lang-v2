@@ -802,3 +802,52 @@ describe "contextual keyword receiver member native guard" do
     FileUtils.rm_rf(output) if output && !existed_before
   end
 end
+
+describe "receiver shorthand block native boundary" do
+  it "rejects a newly admitted shorthand-owned node at its exact authored span" do
+    source = "class ShorthandProbe\n  def probe : Int32\n    @values.map(&.strip.downcase).size\n  end\nend\n"
+    revision, tree = source_span_guard_parse(source, "receiver-shorthand-block-direct-root")
+    blocks = tree.nodes.select(&.kind.shorthand_block?)
+    blocks.size.should eq(1)
+    block = blocks.first
+    String.new(revision.bytes[block.span.start_byte.to_i...block.span.end_byte.to_i]).should start_with("&.")
+    block.children.size.should eq(1)
+    body = tree.resolve(block.children.first)
+    block.span.end_byte.should eq(body.span.end_byte)
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [block.ref], block.span)
+    lowering.tree.should be_nil
+    diagnostic = lowering.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.range.should eq(block.span)
+  end
+
+  it "rejects the full shorthand source before publishing native or staging artifacts" do
+    output = nil.as(String?)
+    existed_before = true
+    source = "class ShorthandProbe\n  def probe : Int32\n    @values.map(&.strip.downcase).size\n  end\nend\n"
+    revision, tree = source_span_guard_parse(source, "receiver-shorthand-block-whole-unit")
+    tree.nodes.count(&.kind.shorthand_block?).should eq(1)
+
+    lowering = AdamasV2::ScalarProgramLowerer.new(revision, tree).lower
+    lowering.success?.should be_false
+    lowering.program.should be_nil
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+
+    output = source_span_guard_output("receiver-shorthand-block-whole-unit")
+    existed_before = File.exists?(output)
+    existed_before.should be_false
+    staging_glob = File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")
+    Dir.glob(staging_glob).should be_empty
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(staging_glob).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output && !existed_before
+  end
+end

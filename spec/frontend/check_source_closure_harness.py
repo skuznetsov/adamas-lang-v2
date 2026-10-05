@@ -764,6 +764,79 @@ class CanonicalClosureTests(unittest.TestCase):
             self.assertEqual(harness._allowed_output_roots(root, profile), (new_root,))
             self.assertNotEqual(harness._allowed_output_roots(root, profile), (legacy_root,))
 
+    def test_receiver_shorthand_profile_has_an_independent_exact_61_member_contract(self):
+        profile = harness.RECEIVER_SHORTHAND_SOURCE_PROFILE
+        self.assertEqual(profile, "receiver-shorthand-source-v1")
+        self.assertEqual(
+            harness.SOURCE_CLOSURE_PROFILES[profile],
+            {
+                "schema": 2,
+                "members": 61,
+                "local_edges": 65,
+                "external_edges": 7,
+                "external_names": 5,
+                "max_closure_bytes": 692_224,
+                "ready": True,
+            },
+        )
+        # Adding a new profile must not repin the existing class-variable
+        # profile or any earlier member denominator.
+        self.assertEqual(
+            harness.SOURCE_CLOSURE_PROFILES[harness.VISIBILITY_RECEIVER_CLASS_VARIABLE_PROFILE],
+            {
+                "schema": 2,
+                "members": 59,
+                "local_edges": 63,
+                "external_edges": 7,
+                "external_names": 5,
+                "max_closure_bytes": 692_224,
+                "ready": True,
+            },
+        )
+        self.assertEqual(harness.SOURCE_CLOSURE_PROFILES[harness.VISIBILITY_RECEIVER_METHOD_PROFILE]["members"], 58)
+        self.assertEqual(harness.SOURCE_CLOSURE_PROFILES[harness.POSTFIX_INDEX_READ_PROFILE]["members"], 58)
+
+        with tempfile.TemporaryDirectory(prefix="adamas-receiver-shorthand-closure-61-") as temp:
+            root = Path(temp)
+            local = [f'require "./f{index}"\n' for index in range(60)]
+            local.extend(['require "./f0"\n'] * 5)
+            names = ["digest/sha256", "file_utils", "json", "set", "sync/mutex"]
+            external = [f'require "{name}"\n' for name in names]
+            external.extend([f'require "{names[0]}"\n', f'require "{names[1]}"\n'])
+            files = {"src/adamas_v2.cr": "".join(local + external).encode()}
+            files.update({f"src/f{index}.cr": b"# receiver shorthand source\n" for index in range(60)})
+            self.make_root(root, files)
+            with GitMetadataPatch():
+                manifest = harness.enumerate_closure(root, profile=profile)
+
+        harness.validate_manifest_document(manifest, profile=profile)
+        counts = manifest["closure"]["counts"]
+        self.assertEqual(
+            (counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]),
+            (61, 65, 7, 5),
+        )
+        self.assertLessEqual(counts["source_bytes"], 692_224)
+        self.assertEqual(manifest["schema"], 2)
+        self.assertEqual(manifest["profile"], profile)
+        with self.assertRaisesRegex(harness.ClosureError, "profile does not match"):
+            harness.validate_manifest_document(
+                manifest,
+                profile=harness.VISIBILITY_RECEIVER_CLASS_VARIABLE_PROFILE,
+            )
+
+    def test_receiver_shorthand_profile_output_root_is_its_own_preparation_directory(self):
+        profile = harness.RECEIVER_SHORTHAND_SOURCE_PROFILE
+        with tempfile.TemporaryDirectory(prefix="adamas-receiver-shorthand-closure-roots-") as temp:
+            root = Path(temp)
+            expected = (
+                root / ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/receiver-shorthand-source-closure-green"
+            ).resolve()
+            historical = (
+                root / ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/source-closure"
+            ).resolve()
+            self.assertEqual(harness._allowed_output_roots(root, profile), (expected,))
+            self.assertNotEqual(harness._allowed_output_roots(root, profile), (historical,))
+
     def test_visibility_receiver_method_profile_output_root_is_isolated(self):
         profile = harness.VISIBILITY_RECEIVER_METHOD_PROFILE
         with tempfile.TemporaryDirectory(prefix="adamas-visibility-receiver-closure-roots-") as temp:

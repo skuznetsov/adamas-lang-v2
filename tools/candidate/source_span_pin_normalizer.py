@@ -22,6 +22,28 @@ class ProjectionError(ValueError):
     pass
 
 
+def _build_shorthand_projection_plan(source: bytes, root: dict[str, Any]) -> Any:
+    """Load the receiver-shorthand owner proof only for its isolated selector."""
+    module_name = "_adamas_source_span_shorthand_block_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("source_span_shorthand_block_projection.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the receiver-shorthand source-span projector")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+    try:
+        return module.build_projection_plan(source, root)
+    except module.ShorthandProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
 def validate_fixture_profile(
     profile: Any,
     *,
@@ -589,6 +611,7 @@ class SourceSpanProjector:
         index_read_schema: str | None = None,
         visibility_receiver_method_schema: str | None = None,
         visibility_receiver_class_variable_schema: str | None = None,
+        shorthand_block_schema: str | None = None,
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
@@ -616,6 +639,20 @@ class SourceSpanProjector:
             raise ProjectionError(
                 "unknown visibility receiver ClassVariable projection schema: "
                 f"{visibility_receiver_class_variable_schema}"
+            )
+        if shorthand_block_schema not in {None, "receiver-shorthand-block-projection-v1"}:
+            raise ProjectionError(f"unknown shorthand-block projection schema: {shorthand_block_schema}")
+        if shorthand_block_schema is not None and (
+            property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+            method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
+            index_read_schema is not None or visibility_receiver_method_schema is not None or
+            visibility_receiver_class_variable_schema is not None or case_schema is not None or
+            case_control_schema is not None or def_field_schema != "call-block-full-ast-v1" or
+            ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "receiver-shorthand-block-projection-v1 requires call-block-full-ast-v1 Def and "
+                "generic-types-v2 AST schemas without other owner selectors"
             )
         if visibility_receiver_class_variable_schema is not None and (
             visibility_receiver_method_schema is not None or property_schema is not None or
@@ -730,6 +767,8 @@ class SourceSpanProjector:
         self.index_read_schema = index_read_schema
         self.visibility_receiver_method_schema = visibility_receiver_method_schema
         self.visibility_receiver_class_variable_schema = visibility_receiver_class_variable_schema
+        self.shorthand_block_schema = shorthand_block_schema
+        self._shorthand_projection_plan: Any | None = None
         self._active_visibility_receiver_class_variable_owner: object | None = None
         self._case_control_body_refs: set[int] = set()
         self.positions = PositionMap(source)
@@ -1452,6 +1491,14 @@ class SourceSpanProjector:
         name = raw.get("name")
         if not isinstance(name, str) or not name:
             raise ProjectionError("typed method parameter has no name")
+        projected_name = name
+        if kind == "InstanceVariableParameter" and self.shorthand_block_schema is not None:
+            if self._shorthand_projection_plan is None:
+                raise ProjectionError("receiver-shorthand parameter has no authenticated source-order plan")
+            try:
+                projected_name = self._shorthand_projection_plan.binding_plan.parameter_name(raw)
+            except ValueError as error:
+                raise ProjectionError(str(error)) from error
         name_span = self._span(raw, "name_span")
         parameter_children = self._children(raw)
         if kind == "MethodParameter" and (
@@ -1465,7 +1512,10 @@ class SourceSpanProjector:
         default_wrapper = parameter_children[1] if len(parameter_children) == 2 else None
         restriction_kind = self._child_kind(restriction)
         generic_ivar_owner = (
-            self.method_ivar_generic_parameter_schema == "method-ivar-generic-parameter-v1"
+            (
+                self.method_ivar_generic_parameter_schema == "method-ivar-generic-parameter-v1"
+                or self.shorthand_block_schema == "receiver-shorthand-block-projection-v1"
+            )
             and allow_generic_ivar_types
             and kind == "InstanceVariableParameter"
         )
@@ -1568,7 +1618,7 @@ class SourceSpanProjector:
             "Crystal::Arg",
             (start, start),
             {
-                "name": name,
+                "name": projected_name,
                 "external_name": name,
                 "has_annotations": False,
                 "has_default_value": default_wrapper is not None,
@@ -1689,7 +1739,12 @@ class SourceSpanProjector:
             )],
         )
 
-    def _shorthand_assignment(self, raw: dict[str, Any], *, assignment_point: int | None = None) -> Projected:
+    def _shorthand_assignment(
+        self,
+        raw: dict[str, Any],
+        *,
+        assignment_point: int | None = None,
+    ) -> Projected:
         name = raw.get("name")
         if not isinstance(name, str) or not name:
             raise ProjectionError("instance-variable parameter has no name")
@@ -1701,6 +1756,14 @@ class SourceSpanProjector:
         if not 0 <= point <= len(self.source):
             raise ProjectionError("shorthand assignment point is outside its source revision")
         target_name = "@" + name
+        value_name = name
+        if self.shorthand_block_schema is not None:
+            if self._shorthand_projection_plan is None:
+                raise ProjectionError("receiver-shorthand assignment has no authenticated source-order plan")
+            try:
+                value_name = self._shorthand_projection_plan.binding_plan.parameter_name(raw)
+            except ValueError as error:
+                raise ProjectionError(str(error)) from error
         projected = self._make(
             "Crystal::Assign",
             (point, point),
@@ -1708,7 +1771,7 @@ class SourceSpanProjector:
             point=True,
             children=[
                 ("target", lambda: self._make("Crystal::InstanceVar", (anchor, anchor), {"name": target_name}, point=True)),
-                ("value", lambda: self._make("Crystal::Var", (anchor, anchor), {"name": name, "has_doc": False}, point=True)),
+                ("value", lambda: self._make("Crystal::Var", (anchor, anchor), {"name": value_name, "has_doc": False}, point=True)),
             ],
         )
         children = projected.node["children"]
@@ -2267,6 +2330,59 @@ class SourceSpanProjector:
         children = self._children(raw)
         span = self._span(raw)
 
+        if kind == "ImplicitBlockReceiver":
+            if (
+                self.shorthand_block_schema != "receiver-shorthand-block-projection-v1"
+                or self._shorthand_projection_plan is None
+                or not self._shorthand_projection_plan.is_implicit_receiver(raw)
+            ):
+                raise ProjectionError("ImplicitBlockReceiver requires its explicit authenticated shorthand owner selector")
+            try:
+                internal_name = self._shorthand_projection_plan.binding_plan.receiver_name(raw)
+            except ValueError as error:
+                raise ProjectionError(str(error)) from error
+            # Crystal creates this Var while expanding the shorthand. It has no
+            # authored source location; only the candidate point proves which
+            # shorthand body owns it.
+            return self._make("Crystal::Var", None, {"name": internal_name, "has_doc": False})
+
+        if kind == "ShorthandBlock":
+            if (
+                self.shorthand_block_schema != "receiver-shorthand-block-projection-v1"
+                or self._shorthand_projection_plan is None
+                or not self._shorthand_projection_plan.is_block(raw)
+            ):
+                raise ProjectionError("ShorthandBlock requires its explicit authenticated receiver-call owner selector")
+            if len(children) != 1:
+                raise ProjectionError("ShorthandBlock must project exactly one measured body expression")
+            try:
+                internal_name = self._shorthand_projection_plan.binding_plan.shorthand_name(raw)
+            except ValueError as error:
+                raise ProjectionError(str(error)) from error
+            return self._make(
+                "Crystal::Block",
+                span,
+                {
+                    "arg_count": 1,
+                    "splat_index": None,
+                    "has_unpacks": False,
+                    "unpack_indices": [],
+                    "has_call": True,
+                    "call_is_parent": True,
+                },
+                point=True,
+                children=[
+                    (
+                        "args[0]",
+                        lambda: self._make(
+                            "Crystal::Var", None,
+                            {"name": internal_name, "has_doc": False},
+                        ),
+                    ),
+                    ("body", lambda: self.emit(children[0], context="expression")),
+                ],
+            )
+
         visibility_class_variable_contexts = {
             "visibility-classvar-method-statement": {"Assign", "CallWithBlock", "OpAssign"},
             "visibility-classvar-method-local-assign-value": {"OpAssign"},
@@ -2459,11 +2575,14 @@ class SourceSpanProjector:
                 )
                 for index, child in enumerate(children[1:])
             )
-            return self._make(
-                "Crystal::Generic", span,
-                {"named_args_present": False, "suffix": "None"},
-                children=edges,
-            )
+            generic_fields = {"named_args_present": False, "suffix": "None"}
+            if self.shorthand_block_schema == "receiver-shorthand-block-projection-v1":
+                generic_fields = {
+                    "suffix": "None",
+                    "has_named_args": False,
+                    "type_var_count": len(children) - 1,
+                }
+            return self._make("Crystal::Generic", span, generic_fields, children=edges)
         if kind == "NilableType":
             expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
             allowed_children = {"Path", "NilableType"}
@@ -2621,7 +2740,10 @@ class SourceSpanProjector:
                 allow_method_ivar_assignment=context == "nominal",
                 allow_generic_ivar_types=(
                     context == "nominal"
-                    and self.method_ivar_generic_parameter_schema == "method-ivar-generic-parameter-v1"
+                    and (
+                        self.method_ivar_generic_parameter_schema == "method-ivar-generic-parameter-v1"
+                        or self.shorthand_block_schema == "receiver-shorthand-block-projection-v1"
+                    )
                 ),
             )
         if kind == "FunctionDef":
@@ -2648,6 +2770,42 @@ class SourceSpanProjector:
         if kind == "Call":
             call_form = raw.get("call_form")
             name = raw.get("name")
+            if call_form == "ReceiverParenthesizedShorthand":
+                if (
+                    self.shorthand_block_schema != "receiver-shorthand-block-projection-v1"
+                    or self._shorthand_projection_plan is None
+                    or not self._shorthand_projection_plan.is_shorthand_owner(raw)
+                    or len(children) != 2
+                    or self._child_kind(children[1]) != "ShorthandBlock"
+                ):
+                    raise ProjectionError(
+                        "ReceiverParenthesizedShorthand requires its explicit authenticated owner selector"
+                    )
+                name_span = self._span(raw, "name_span")
+                if not isinstance(name, str) or not name:
+                    raise ProjectionError("receiver shorthand Call requires its exact source-owned method name")
+                return self._make(
+                    "Crystal::Call", span,
+                    {
+                        "name": name,
+                        "name_size": len(name) - int(name.endswith(("=", "@"))),
+                        "has_obj": True,
+                        "visibility": "Public",
+                        "global": False,
+                        "expansion": False,
+                        "args_in_brackets": False,
+                        "has_parentheses": True,
+                        "has_named_args": False,
+                        "has_block": True,
+                        "has_block_arg": False,
+                        "has_doc": False,
+                    },
+                    name_span=name_span,
+                    children=[
+                        ("obj", lambda: self.emit(children[0], context="expression")),
+                        ("block", lambda: self.emit(children[1], context="expression")),
+                    ],
+                )
             if (call_form in {"IndexRead", "IndexReadSafe"} and
                     self.index_read_schema == "index-read-v1"):
                 return _project_index_read(self, raw, context)
@@ -2712,8 +2870,15 @@ class SourceSpanProjector:
             }
             if self.uses_full_ast_fields and self.union_type_schema != "union-type-v1":
                 fields["name_size"] = len(name) - int(name.endswith(("=", "@")))
+            output_span = span
+            if (
+                self.shorthand_block_schema == "receiver-shorthand-block-projection-v1"
+                and self._shorthand_projection_plan is not None
+                and self._shorthand_projection_plan.is_body_spine(raw)
+            ):
+                output_span = self._shorthand_projection_plan.projected_body_span(raw)
             return self._make(
-                "Crystal::Call", span,
+                "Crystal::Call", output_span,
                 fields,
                 name_span=name_span,
                 children=edges,
@@ -2721,36 +2886,64 @@ class SourceSpanProjector:
         if kind == "CallWithBlock":
             return _project_call_with_block(self, raw, context)
         if kind == "NilPredicate":
+            shorthand_body_spine = (
+                self.shorthand_block_schema == "receiver-shorthand-block-projection-v1"
+                and self._shorthand_projection_plan is not None
+                and self._shorthand_projection_plan.is_body_spine(raw)
+            )
+            shorthand_implicit_receiver = (
+                shorthand_body_spine
+                and len(children) == 1
+                and self._shorthand_projection_plan.is_implicit_receiver(children[0])
+            )
             expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
             if (context not in {"expression", "method-statement"} or set(raw) != expected_fields or
                     raw.get("path_is_absolute") is not False or raw.get("is_struct") is not False or
                     raw.get("is_abstract") is not False or len(children) != 1 or
-                    self._child_kind(children[0]) not in self._AND_OPERAND_KINDS):
+                    (self._child_kind(children[0]) not in self._AND_OPERAND_KINDS and not shorthand_implicit_receiver)):
                 raise ProjectionError("NilPredicate requires one admitted expression receiver and no unrelated metadata")
             receiver_span = self._span(children[0])
-            if not self._valid_nil_predicate_layout(receiver_span, span):
+            if not shorthand_body_spine and not self._valid_nil_predicate_layout(receiver_span, span):
                 raise ProjectionError("NilPredicate must own its exact receiver, dot/trivia, nil? token, and optional adjacent empty parentheses")
+            output_span = (
+                self._shorthand_projection_plan.projected_body_span(raw)
+                if shorthand_body_spine else span
+            )
             return self._make(
-                "Crystal::IsA", span, {"nil_check": True},
+                "Crystal::IsA", output_span, {"nil_check": True},
                 children=[
                     ("obj", lambda: self.emit(children[0], context="expression")),
                     ("const", self._synthetic_unlocated_global_nil_path),
                 ],
             )
         if kind == "NilableCast":
+            shorthand_body_spine = (
+                self.shorthand_block_schema == "receiver-shorthand-block-projection-v1"
+                and self._shorthand_projection_plan is not None
+                and self._shorthand_projection_plan.is_body_spine(raw)
+            )
+            shorthand_implicit_receiver = (
+                shorthand_body_spine
+                and len(children) == 2
+                and self._shorthand_projection_plan.is_implicit_receiver(children[0])
+            )
             expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
             if (context not in {"expression", "method-statement"} or set(raw) != expected_fields or
                     raw.get("path_is_absolute") is not False or raw.get("is_struct") is not False or
                     raw.get("is_abstract") is not False or len(children) != 2 or
-                    self._child_kind(children[0]) not in self._AND_OPERAND_KINDS or
+                    (self._child_kind(children[0]) not in self._AND_OPERAND_KINDS and not shorthand_implicit_receiver) or
                     self._child_kind(children[1]) not in {"Path", "NilableType"}):
                 raise ProjectionError("NilableCast requires one admitted expression receiver, one Path/NilableType target, and no unrelated metadata")
             receiver_span = self._span(children[0])
             target_span = self._span(children[1])
-            if not self._valid_nilable_cast_layout(receiver_span, target_span, span):
+            if not shorthand_body_spine and not self._valid_nilable_cast_layout(receiver_span, target_span, span):
                 raise ProjectionError("NilableCast must own its exact receiver, dot/trivia, as? token, target, and closing parenthesis")
+            output_span = (
+                self._shorthand_projection_plan.projected_body_span(raw)
+                if shorthand_body_spine else span
+            )
             return self._make(
-                "Crystal::NilableCast", span, {},
+                "Crystal::NilableCast", output_span, {},
                 children=[
                     ("obj", lambda: self.emit(children[0], context="expression")),
                     ("to", lambda: self.emit(children[1], context="type")),
@@ -3098,7 +3291,12 @@ class SourceSpanProjector:
             and len(children) >= 2
             and all(self._child_kind(child) in {"ClassDef", "ModuleDef"} for child in children)
         )
-        if property_nominal_sequence:
+        shorthand_nominal_sequence = (
+            self.shorthand_block_schema == "receiver-shorthand-block-projection-v1"
+            and len(children) >= 2
+            and all(self._child_kind(child) in {"ClassDef", "ModuleDef"} for child in children)
+        )
+        if property_nominal_sequence or shorthand_nominal_sequence:
             contexts = ["nominal"] * len(children)
         else:
             contexts = []
@@ -3146,6 +3344,8 @@ class SourceSpanProjector:
         return projected
 
     def project(self, root: dict[str, Any]) -> dict[str, Any]:
+        if self.shorthand_block_schema == "receiver-shorthand-block-projection-v1":
+            self._shorthand_projection_plan = _build_shorthand_projection_plan(self.source, root)
         root_kind = self._child_kind(root)
         if root_kind == "FunctionDef":
             result = self.emit(root, context="function-root")
@@ -3165,6 +3365,17 @@ class SourceSpanProjector:
             )
         else:
             raise ProjectionError("SourceSpan root must be a FunctionDef, ModuleDef, or ClassDef")
+        if self._shorthand_projection_plan is not None:
+            expected_refs = self._shorthand_projection_plan.candidate_ref_ids
+            observed_refs = frozenset(self.seen_refs)
+            if observed_refs != expected_refs:
+                missing = sorted(expected_refs - observed_refs)
+                extra = sorted(observed_refs - expected_refs)
+                raise ProjectionError(
+                    f"receiver-shorthand candidate ref accounting mismatch: missing={missing} extra={extra}"
+                )
+            if expected_refs != frozenset(range(len(expected_refs))):
+                raise ProjectionError("receiver-shorthand candidate refs must be dense from zero")
         return {
             "ast": result.node,
             "projected_node_count": self.next_id,
@@ -3172,6 +3383,30 @@ class SourceSpanProjector:
             "candidate_refs_seen": len(self.seen_refs),
             "candidate_ref_ids": sorted(self.seen_refs),
         }
+
+
+def project_candidate_tree(
+    source: bytes,
+    root: dict[str, Any],
+    *,
+    shorthand_block_schema: str = "receiver-shorthand-block-projection-v1",
+    def_field_schema: str = "call-block-full-ast-v1",
+    ast_field_schema: str = "generic-types-v2",
+) -> dict[str, Any]:
+    """Project a candidate tree using only the isolated shorthand profile."""
+    if shorthand_block_schema != "receiver-shorthand-block-projection-v1":
+        raise ProjectionError(f"unknown shorthand-block projection schema: {shorthand_block_schema}")
+    if def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2":
+        raise ProjectionError(
+            "receiver-shorthand-block-projection-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST schemas"
+        )
+    projector = SourceSpanProjector(
+        source,
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+        shorthand_block_schema=shorthand_block_schema,
+    )
+    return projector.project(root)
 
 
 def validate_pin_def_field_schema(ast: Any, schema: str) -> None:

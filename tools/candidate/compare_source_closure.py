@@ -54,6 +54,10 @@ VISIBILITY_RECEIVER_CLASS_VARIABLE_EXPECTED_MEMBERS = 59
 VISIBILITY_RECEIVER_CLASS_VARIABLE_EXPECTED_LOCAL_EDGES = 63
 VISIBILITY_RECEIVER_CLASS_VARIABLE_EXPECTED_EXTERNAL_EDGES = 7
 VISIBILITY_RECEIVER_CLASS_VARIABLE_EXPECTED_EXTERNAL_NAMES = 5
+RECEIVER_SHORTHAND_SOURCE_EXPECTED_MEMBERS = 61
+RECEIVER_SHORTHAND_SOURCE_EXPECTED_LOCAL_EDGES = 65
+RECEIVER_SHORTHAND_SOURCE_EXPECTED_EXTERNAL_EDGES = 7
+RECEIVER_SHORTHAND_SOURCE_EXPECTED_EXTERNAL_NAMES = 5
 MAX_MEMBERS = 50
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_CLOSURE_BYTES = 512 * 1024
@@ -62,6 +66,7 @@ UNION_TYPE_MAX_CLOSURE_BYTES = 655_360
 POSTFIX_INDEX_READ_MAX_CLOSURE_BYTES = 692_224
 VISIBILITY_RECEIVER_METHOD_MAX_CLOSURE_BYTES = 692_224
 VISIBILITY_RECEIVER_CLASS_VARIABLE_MAX_CLOSURE_BYTES = 692_224
+RECEIVER_SHORTHAND_SOURCE_MAX_CLOSURE_BYTES = 692_224
 MAX_CAPTURE_BYTES = 1024 * 1024
 ADAPTER_TIMEOUT_SECONDS = 120
 SAMPLE_LIMIT = 32
@@ -73,6 +78,7 @@ UNION_TYPE_PROFILE = "union-type-57-source-v1"
 POSTFIX_INDEX_READ_PROFILE = "postfix-index-read-source-v1"
 VISIBILITY_RECEIVER_METHOD_PROFILE = "visibility-receiver-method-source-v1"
 VISIBILITY_RECEIVER_CLASS_VARIABLE_PROFILE = "visibility-receiver-class-variable-source-v1"
+RECEIVER_SHORTHAND_SOURCE_PROFILE = "receiver-shorthand-source-v1"
 SOURCE_CLOSURE_PROFILES = {
     DEFAULT_PROFILE: {
         "schema": 1,
@@ -166,6 +172,18 @@ SOURCE_CLOSURE_PROFILES = {
         "max_closure_bytes": VISIBILITY_RECEIVER_CLASS_VARIABLE_MAX_CLOSURE_BYTES,
         "ready": True,
     },
+    # Receiver-shorthand adds two production modules. Keep its exact 61-member
+    # graph and output lineage separate; the historical 59-member classvar
+    # profile remains immutable.
+    RECEIVER_SHORTHAND_SOURCE_PROFILE: {
+        "schema": 2,
+        "members": RECEIVER_SHORTHAND_SOURCE_EXPECTED_MEMBERS,
+        "local_edges": RECEIVER_SHORTHAND_SOURCE_EXPECTED_LOCAL_EDGES,
+        "external_edges": RECEIVER_SHORTHAND_SOURCE_EXPECTED_EXTERNAL_EDGES,
+        "external_names": RECEIVER_SHORTHAND_SOURCE_EXPECTED_EXTERNAL_NAMES,
+        "max_closure_bytes": RECEIVER_SHORTHAND_SOURCE_MAX_CLOSURE_BYTES,
+        "ready": True,
+    },
 }
 PARSE_ISSUE_CODES = {
     "InvalidEncoding",
@@ -257,6 +275,8 @@ def _allowed_output_roots(repo_root: Path, profile: str) -> tuple[Path, ...]:
         return ((repo_root / ".cache/oracle/verification/visibility-receiver-method-design/preparation/source-closure").resolve(),)
     if profile == VISIBILITY_RECEIVER_CLASS_VARIABLE_PROFILE:
         return ((repo_root / ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/source-closure").resolve(),)
+    if profile == RECEIVER_SHORTHAND_SOURCE_PROFILE:
+        return ((repo_root / ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/receiver-shorthand-source-closure-green").resolve(),)
     return (
         (repo_root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
         (repo_root / ".cache/oracle/verification/nil-predicate-integration").resolve(),

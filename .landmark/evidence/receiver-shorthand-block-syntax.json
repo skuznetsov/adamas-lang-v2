@@ -1,0 +1,154 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "receiver-shorthand-block-syntax",
+  "schema": 1,
+  "title": "Receiver shorthand block syntax and selected projection",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Adamas v2 admits the measured receiver shorthand block syntax and exactly projects its 11 selected Pin ASTs under the bounded contract below.",
+    "scope": "Crystal 1.21.1 Pin captures, 11 exact selected AST pairs / 205 Pin nodes, measured ownership and allocation guards, pinned focused/native/format checks, Adamas v2's explicit public-spec roster, and a status-only 61-source closure.",
+    "not_claimed": [
+      "Whole-source AST parity or complete Crystal and standard-library compatibility.",
+      "Block capture semantics, execution semantics, native execution, or runtime support.",
+      "Crystal upstream's full spec suite or full S0 -> S1 -> S2 -> S3 bootstrap."
+    ]
+  },
+  "source_state": {
+    "base_head": "0ad8e2cbfbc8cfc4a7e8b076c5325476f0415060",
+    "capture_note": "Evidence binds the measured precommit worktree. The candidate parser capture and downstream projection checker are separate producer and consumer steps; the checker consumed immutable captured AST bytes with the recorded current normalizer. Committing changes the HEAD/worktree identity used by the live source qualification.",
+    "pin": {
+      "version": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+    },
+    "source_closure": {
+      "profile": "receiver-shorthand-source-v1",
+      "manifest_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/receiver-shorthand-source-closure-green/source-closure-manifest-v2.json",
+      "manifest_file_sha256": "e0011912581d94e84f12599a8ea3651dd3efd3d732d792b887b3d621feb67549",
+      "manifest_sha256": "d91f4b1d599287b5a86c7e7a3412cccde9a88e856d9a92755feb512882ba5eec",
+      "closure_sha256": "957a3398997711b55d024e79c704e44e8209d2167bb0fef336438667244ce03e",
+      "source_members": 61,
+      "source_bytes": 658545,
+      "local_edges": 65,
+      "external_edges": 7,
+      "external_names": 5
+    }
+  },
+  "contract": {
+    "admitted": [
+      "Adjacent &. as the sole argument of a parenthesized receiver call in direct method-body expression or assignment slots under unwrapped def name headers.",
+      "A source-authentic ShorthandBlock with one body child and an ImplicitBlockReceiver point at the authored dot; synthetic Pin names are allocated from validated source-ordered events during projection.",
+      "Ordinary measured receiver suffix calls and the dedicated NilPredicate/NilableCast representations, with body arguments only in the measured forms."
+    ],
+    "guard_only": [
+      "Shorthand in parameter defaults, nested shorthand bodies, do/end blocks, command-call arguments, binary and postfix-control expressions, ClassVariable OpAssign RHS, index-read suffixes, or directly on an implicit-receiver instance-variable suffix remains tree-free Unsupported.",
+      "The candidate resolver source is Pin-accepted but remains UnsupportedSyntax at [914,921) on private; it has no AST and does not establish broader prefix support."
+    ],
+    "excluded": [
+      "Parser admission for explicit def self.name or visibility-wrapped method headers.",
+      "Block capture or call execution semantics, type checking, native execution, runtime, whole-source AST parity, full Crystal/stdlib compatibility, and bootstrap."
+    ]
+  },
+  "verification": {
+    "pin_base": {
+      "corpus_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/receiver-shorthand-block/probe-corpus.proposed.v2.json",
+      "corpus_sha256": "4d88af913a5c99c55b20dbefc9a821938ab11859e367573168a4b076bf306f85",
+      "result_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/receiver-shorthand-block/pin-capture-v3/runs/receiver-shorthand-block-pin-20261005-03/pin.result.json",
+      "result_sha256": "16cd7e3c23ddb65b7c389dc5cf1345fbb03b38534096180867d3c7ecad1fd918",
+      "record_sha256": "b5c62e57ebd9cae1b9cd16250521beffcc29c794c4764618cbc031d6f97dfc33",
+      "signal": "18 rows: 16 Accepted / 2 Rejected; 15 selected ASTs / 204 nodes."
+    },
+    "pin_allocator_supplement": {
+      "result_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/receiver-shorthand-block/allocator-supplement-v1/runs/receiver-shorthand-allocator-pin-20261005-01/pin.result.json",
+      "result_sha256": "8c55fe9d786b61ed8eeff43a99988095ff6bafaa16353fac4731ec1c3f80346b",
+      "record_sha256": "23b4bf7351fadf5d46fe89855f47b1b6170abb7b56034f912a7a9a859a4b4c66",
+      "signal": "Five accepted ASTs / 102 nodes. The two positive cross-method allocator rows match source-order names in the candidate projection."
+    },
+    "candidate_capture": {
+      "result_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/receiver-shorthand-block/candidate-capture-v2/runs/receiver-shorthand-candidate-v3-20261005-01/candidate.result.json",
+      "result_sha256": "831a4a528a2f39969bcff5428723c38eacab59c9342dbdfc10f386ccdb91b76d",
+      "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/receiver-shorthand-block/candidate-capture-v2/runs/receiver-shorthand-candidate-v3-20261005-01/record.json",
+      "record_sha256": "c99af251efb58a1e846eba5f77e6d8cb83f19d931e659fb51352eb1ba1bbbb3b",
+      "signal": "23 rows / 22 selectors; 13 Complete ASTs / 10 Unsupported. All 61 source inputs were stable before and after capture."
+    },
+    "selected_projection": {
+      "checker": "spec/frontend/check_receiver_shorthand_block_projection.py",
+      "checker_sha256": "17bcd53374170a3a86485ef9433b529688d2e68e64b3f29922ca2845ffabfb13",
+      "normalizer_sha256": "c10197eb4ae6db6b4732d6549a08dbe28cdb8a611d0c0d78fc8e5a674bd7c787",
+      "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/receiver-shorthand-block/candidate-capture-v2/checker-runs/receiver-shorthand-projection-check-20261005-02/record.json",
+      "record_sha256": "3984e5e01eaee8d9f1103657be4bca2024ee9e84aff254c63c5c1bbf5bcc4f16",
+      "stdout_sha256": "873be048cfc6fdca74756babb61777c4ae31bd45d5ab9cc41ff5605ac95a480a",
+      "signal": "Exit 0; 11 exact AST pairs / 205 Pin nodes; two Complete controls; source, selector, owner, marker, placeholder, allocator, and dedicated-suffix falsifiers rejected. 71 inputs, including all 61 sources, were unchanged."
+    },
+    "focused_specs": {
+      "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tests-green/runs/receiver-shorthand-focused-green-20261005-04/record.json",
+      "record_sha256": "efdd28b974855c6e11047d9cb5cb9e04e72428e3f9082777de42eaa70bb217f5",
+      "signal": "Pinned Crystal 1.21.1; 33 examples, zero failures, errors, or pending."
+    },
+    "native_fail_closed": {
+      "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tests-green/runs/receiver-shorthand-native-green-20261005-03/record.json",
+      "record_sha256": "4c85a02c37f52d6142db21b02da369b07fb1cf27f469641dbc66f4265f977d0b",
+      "signal": "Pinned Crystal 1.21.1; 36 examples passed. Direct new-node lowering and whole-unit compilation remain fail-closed; this is not native execution support."
+    },
+    "format": {
+      "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/keyword-member-spec-review/runs/visibility-receiver-shorthand-format-20261005-04/record.json",
+      "record_sha256": "40caf73c32704ce2f4b35ef467bb4ead4fc58209c5fe9e71a322db371e1d1865",
+      "signal": "Pinned Crystal format --check passed for exactly the 16 changed Crystal files."
+    },
+    "adamas_v2_public_specs": {
+      "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/keyword-member-spec-review/runs/visibility-receiver-shorthand-full-20261005-01/record.json",
+      "record_sha256": "925458b555a88a22ccd0517346bd34967995d05cd18787441f096413908dd96a",
+      "stdout_sha256": "df35cdfc89cd5580e97e88cef00a110d41246a82cd905b566e42e8f1a56a2757",
+      "signal": "Pinned Crystal 1.21.1; Adamas v2 explicit 48-file public-spec roster, 865 examples, zero failures, errors, or pending. This is not Crystal upstream's complete suite."
+    },
+    "source_status_closure": {
+      "capture_record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/receiver-shorthand-source-closure-green/runs/receiver-shorthand-source-closure-v3-20261005-01/capture-record.json",
+      "capture_record_sha256": "d192c5b85e54767eeca4747c8baa7c06a12b08991774e3d4e31303dbfd760fe8",
+      "result_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/receiver-shorthand-source-closure-green/runs/receiver-shorthand-source-closure-v3-20261005-01/source-closure-result.json",
+      "result_sha256": "17d647d8a772191abbc32a78308081029399ccefc053c064a3e2e336413d9f33",
+      "signal": "Pin accepted all 61 sources; candidate statuses: 7 Complete / 54 Unsupported / 0 Rejected. The seven Complete paths match the previous measured set; status-only, all full-source AST parity fields remain open.",
+      "resolver_witness": {
+        "path": "src/adamas_v2/semantic/nominal_prefix_resolver.cr",
+        "source_sha256": "79a18a5bf104ac6c115dfe6c58207188ce1948dbb2945e8928554f71861c9de2",
+        "status": "UnsupportedSyntax",
+        "span": [
+          914,
+          921
+        ],
+        "source": "private",
+        "candidate_ast": false
+      }
+    },
+    "current_helper_preservation": {
+      "helper_path": "tools/candidate/source_span_pin_normalizer.py",
+      "helper_sha256": "c10197eb4ae6db6b4732d6549a08dbe28cdb8a611d0c0d78fc8e5a674bd7c787",
+      "historical_generic_ivar_and_call_with_block": {
+        "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/receiver-shorthand-block/normalizer-validation-20261005-01/comparison.record.json",
+        "record_sha256": "a4fe919a10d24b4a939c3b0b4b51c485962e1b14fc6fd9829782c23444da4f0e",
+        "signal": "Seven historical GenericIVar/CallWithBlock AST pairs / 88 Pin nodes passed under the current helper."
+      },
+      "historical_keyword_member": {
+        "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/keyword-member-projection-review/runs/root-shorthand-current-helper-preservation-20261005-01/comparison.record.json",
+        "record_sha256": "b3de1e7baf56138ea587ee1e492b792a6297d1020753b6c2caf53ce6aefca41c",
+        "signal": "Sixty-three historical KeywordMember AST pairs / 569 Pin nodes and the measured Return control passed under the current helper, with the original falsifiers. These checks preserve a historical profile; they are not fresh parser captures or source-status requalification."
+      }
+    }
+  },
+  "root_adversary_review": {
+    "verdict": "ROBUST",
+    "scope": "Measured syntax and 11 selected AST projections, with source/owner/allocation attacks, parser/native fail-closed gates, explicit Adamas v2 public specs, and 61-source status only.",
+    "residual": "Whole-source parity, general Crystal/stdlib compatibility, block semantics, native execution, runtime, and bootstrap remain open."
+  },
+  "links": {
+    "inventory": "FEATURES.md",
+    "sdd": "docs/RECEIVER_SHORTHAND_BLOCK_SDD.md",
+    "implementation_plan": "docs/RECEIVER_SHORTHAND_BLOCK_IMPLEMENTATION_PLAN.md",
+    "frontier": "docs/FRONTIER_SDD.md",
+    "landmarks": "LANDMARKS.md"
+  },
+  "decay": {
+    "stale_when": "Any tracked source, spec, fixture, checker/helper, Pin binary/tree, manifest, or capture input changes; or when the HEAD/worktree identity changes at commit.",
+    "refresh": "Regenerate and validate the receiver-shorthand-source-v1 manifest for the current tree, then rerun the affected bounded status, projection, parser, native, format, and Adamas v2 public-spec gates against pinned Crystal 1.21.1.",
+    "failure_policy": "Preserve prior records as historical evidence and reopen the affected scoped claim as IN_PROGRESS until the refreshed gate passes."
+  }
+}

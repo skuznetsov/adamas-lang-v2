@@ -150,8 +150,12 @@ module AdamasV2
       keyword = @session.current_token
       return expression unless keyword && keyword.kind.keyword? && keyword.value.in?("if", "unless")
 
+      if @session.contains_receiver_shorthand_marker?(expression)
+        @session.unsupported(keyword.span, "postfix control around receiver shorthand is outside the method expression slice")
+      end
+
       @session.consume_item
-      condition = expressions.call(context)
+      condition = @session.with_receiver_shorthand_suppressed { expressions.call(context) }
       expression_span = @session.span_for(expression)
       condition_span = @session.span_for(condition)
       nop = @session.append(SyntaxNodeKind::Nop, @session.source_span(condition_span.end_byte, condition_span.end_byte))

@@ -72,6 +72,7 @@ module AdamasV2
       end
       raise ArgumentError.new("syntax tree contains unreachable nodes") unless reachable.all?
 
+      ShorthandBlockOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       validate_parameter_default_ownership!(parent_index)
       validate_multiline_default_and_ivar_method_owner!(parent_index)
       visibility_receiver_method_owner_facts = validate_receiver_method_ownership!(parent_index)

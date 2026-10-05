@@ -290,7 +290,9 @@ module AdamasV2
               else
                 @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected one expression after method parameter default '='")
               end
-              expression = @expressions.parse(StatementContext::MethodBody)
+              expression = @session.with_receiver_shorthand_suppressed do
+                @expressions.parse(StatementContext::MethodBody)
+              end
               expression_span = @session.span_for(expression)
               layout = SyntaxSourceLayout.new(@session.revision)
               default_span = @session.source_span(equals.span.start_byte, expression_span.end_byte)

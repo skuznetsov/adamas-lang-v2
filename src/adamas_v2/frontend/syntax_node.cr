@@ -51,6 +51,8 @@ module AdamasV2
     ParameterDefault
     NilPredicate
     NilableCast
+    ShorthandBlock
+    ImplicitBlockReceiver
     GenericType
     Case
     WhenArm
@@ -69,6 +71,7 @@ module AdamasV2
     NominalProperty
     Receiver
     ReceiverParenthesized
+    ReceiverParenthesizedShorthand
     IndexRead
     IndexReadSafe
   end

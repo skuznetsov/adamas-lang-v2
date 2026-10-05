@@ -172,25 +172,37 @@ module AdamasV2
                                       end
 
       if assignment_ahead?(token)
-        parse_assignment(
-          token,
-          context,
-          allow_specialized_assignments,
-          allow_class_variable_op_assignments: class_variable_op_assignments
-        )
+        parse_body_expression_slot(context, slot) do
+          parse_assignment(
+            token,
+            context,
+            allow_specialized_assignments,
+            allow_class_variable_op_assignments: class_variable_op_assignments
+          )
+        end
       else
         instance_variable_assignments = if allow_instance_variable_assignments.nil?
                                           allow_specialized_assignments
                                         else
                                           allow_instance_variable_assignments.not_nil!
                                         end
-        parse_expression(
-          context,
-          allow_specialized_assignments,
-          true,
-          instance_variable_assignments,
-          class_variable_op_assignments
-        )
+        parse_body_expression_slot(context, slot) do
+          parse_expression(
+            context,
+            allow_specialized_assignments,
+            true,
+            instance_variable_assignments,
+            class_variable_op_assignments
+          )
+        end
+      end
+    end
+
+    private def parse_body_expression_slot(context : StatementContext, slot : StatementSlot, &block : -> NodeRef) : NodeRef
+      if context.method_body? && slot.direct_method_body?
+        @session.with_receiver_shorthand_context { yield }
+      else
+        yield
       end
     end
 

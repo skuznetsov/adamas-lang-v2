@@ -8,6 +8,7 @@ module AdamasV2
     @nil_predicates : NilPredicateParser
     @nilable_casts : NilableCastParser
     @index_reads : IndexReadParser
+    @shorthand_blocks : ShorthandBlockParser
 
     def initialize(@session : ParseSession)
       @paths = PathParser.new(@session)
@@ -15,6 +16,7 @@ module AdamasV2
       @nil_predicates = NilPredicateParser.new(@session)
       @nilable_casts = NilableCastParser.new(@session, @types)
       @index_reads = IndexReadParser.new(@session)
+      @shorthand_blocks = ShorthandBlockParser.new(@session)
     end
 
     def validated_class_variable_name(token : ParseToken) : String
@@ -63,6 +65,9 @@ module AdamasV2
       @session.skip_horizontal_and_comments
       opening = @session.current_token
       return expression unless opening && opening.kind.keyword? && opening.value == "do"
+      if @session.contains_receiver_shorthand_marker?(expression)
+        @session.unsupported(opening.span, "call blocks after receiver shorthand are outside the method expression slice")
+      end
       @session.unsupported(opening.span, "call blocks are outside this expression slot") unless allow_call_block
       unless @session.receiver_call?(expression)
         @session.unsupported(opening.span, "do block requires a receiver call expression")
@@ -97,9 +102,10 @@ module AdamasV2
       expression = parse_and(context)
       while operator = @session.current_token
         break unless operator.kind.or?
+        reject_shorthand_operator!(expression, operator)
         @session.consume_item
         ensure_operand_after!(operator)
-        right = parse_and(context)
+        right = @session.with_receiver_shorthand_suppressed { parse_and(context) }
         left_span = @session.span_for(expression)
         right_span = @session.span_for(right)
         expression = @session.append(
@@ -115,10 +121,11 @@ module AdamasV2
       expression = parse_relational(context)
       while operator = @session.current_token
         break unless operator.kind.and?
+        reject_shorthand_operator!(expression, operator)
         @session.consume_item
         skip_and_continuation_trivia!
         ensure_and_operand_after!(operator)
-        right = parse_relational(context)
+        right = @session.with_receiver_shorthand_suppressed { parse_relational(context) }
         left_span = @session.span_for(expression)
         right_span = @session.span_for(right)
         expression = @session.append(
@@ -162,9 +169,10 @@ module AdamasV2
       expression = parse_equality(context)
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
+        reject_shorthand_operator!(expression, operator)
         @session.consume_item
         ensure_operand_after!(operator)
-        right = parse_equality(context)
+        right = @session.with_receiver_shorthand_suppressed { parse_equality(context) }
         expression = append_operator_call(operator, expression, right)
       end
       expression
@@ -174,9 +182,10 @@ module AdamasV2
       expression = parse_bitwise_and(context)
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
+        reject_shorthand_operator!(expression, operator)
         @session.consume_item
         ensure_operand_after!(operator)
-        right = parse_bitwise_and(context)
+        right = @session.with_receiver_shorthand_suppressed { parse_bitwise_and(context) }
         expression = append_operator_call(operator, expression, right)
       end
       expression
@@ -186,9 +195,10 @@ module AdamasV2
       expression = parse_atom_with_postfix(context)
       while operator = @session.current_token
         break unless operator.kind.bitwise_and?
+        reject_shorthand_operator!(expression, operator)
         @session.consume_item
         ensure_operand_after!(operator)
-        right = parse_atom_with_postfix(context)
+        right = @session.with_receiver_shorthand_suppressed { parse_atom_with_postfix(context) }
         expression = append_operator_call(operator, expression, right)
       end
       expression
@@ -199,6 +209,12 @@ module AdamasV2
         expression = parse_atom(context)
         parse_receiver_postfix(expression, context)
       end
+    end
+
+    private def reject_shorthand_operator!(expression : NodeRef, operator : ParseToken) : Nil
+      return unless @session.contains_receiver_shorthand_marker?(expression)
+
+      @session.unsupported(operator.span, "binary operators with receiver shorthand are outside the method expression slice")
     end
 
     private def parse_atom(context : StatementContext) : NodeRef
@@ -267,7 +283,14 @@ module AdamasV2
     private def parse_receiver_postfix(initial : NodeRef, context : StatementContext) : NodeRef
       expression = initial
       loop do
-        if index_read = @index_reads.parse_after(expression) { parse(context) }
+        if opening = @session.current_token
+          if opening.kind.left_bracket? && @session.contains_receiver_shorthand_marker?(expression)
+            @session.unsupported(opening.span, "index reads on receiver shorthand expressions are outside the method expression slice")
+          end
+        end
+        if index_read = @index_reads.parse_after(expression) do
+             @session.with_receiver_shorthand_suppressed { parse(context) }
+           end
           expression = index_read
           next
         end
@@ -287,6 +310,9 @@ module AdamasV2
         @session.consume_item
         name = @session.current_token
         if name && name.kind.instance_variable?
+          if @session.contains_receiver_shorthand_marker?(expression)
+            @session.unsupported(name.span, "instance-variable suffixes on receiver shorthand are outside the method expression slice")
+          end
           layout = SyntaxSourceLayout.new(@session.revision)
           unless layout.valid_instance_variable_spelling?(name.value)
             @session.unsupported(name.span, "receiver instance-variable spelling is outside the SourceSpan slice")
@@ -306,6 +332,9 @@ module AdamasV2
           next
         end
         unless name && generic_receiver_method_name?(name)
+          if @session.in_receiver_shorthand_body? && name && name.value.in?("as", "is_a?", "responds_to?")
+            @session.unsupported(name.span, "special receiver shorthand suffix is outside the admitted expression slice")
+          end
           item = @session.current_item
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after '.'")
         end
@@ -313,14 +342,15 @@ module AdamasV2
         @session.consume_item
         if opening = @session.current_token
           if opening.kind.left_paren?
-            arguments, closing = parse_arguments(opening, context)
+            slot = @shorthand_blocks.argument_slot(expression, name, opening)
+            arguments, closing, shorthand = parse_arguments(opening, context, receiver_slot: slot)
             receiver_span = @session.span_for(expression)
             expression = @session.append(
               SyntaxNodeKind::Call,
               @session.source_span(receiver_span.start_byte, closing.span.end_byte),
               name: name.value,
               children: [expression] + arguments,
-              call_form: CallForm::ReceiverParenthesized,
+              call_form: shorthand ? CallForm::ReceiverParenthesizedShorthand : CallForm::ReceiverParenthesized,
               name_span: name.span
             )
             next
@@ -348,7 +378,7 @@ module AdamasV2
     private def parse_direct_call(name : ParseToken, context : StatementContext) : NodeRef
       @session.consume_item
       opening = @session.current_token || @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected '(' after method name")
-      arguments, closing = parse_arguments(opening, context)
+      arguments, closing, _ = parse_arguments(opening, context)
       @session.append(
         SyntaxNodeKind::Call,
         @session.source_span(name.span.start_byte, closing.span.end_byte),
@@ -362,7 +392,7 @@ module AdamasV2
     private def parse_command_call(name : ParseToken, context : StatementContext) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
-      argument = parse(context)
+      argument = @session.with_receiver_shorthand_suppressed { parse(context) }
       @session.append(
         SyntaxNodeKind::Call,
         @session.source_span(name.span.start_byte, @session.span_for(argument).end_byte),
@@ -373,7 +403,11 @@ module AdamasV2
       )
     end
 
-    private def parse_arguments(opening : ParseToken, context : StatementContext) : Tuple(Array(NodeRef), ParseToken)
+    private def parse_arguments(
+      opening : ParseToken,
+      context : StatementContext,
+      receiver_slot : ReceiverArgumentSlot? = nil,
+    ) : Tuple(Array(NodeRef), ParseToken, Bool)
       @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '(' before arguments") unless opening.kind.left_paren?
       @session.consume_item
       @session.with_nesting(opening.span, "call arguments") do
@@ -382,40 +416,26 @@ module AdamasV2
           @session.unsupported(item.span, "multiline calls are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
         end
         arguments = [] of NodeRef
+        shorthand = false
         unless @session.current_token.try(&.kind.right_paren?)
-          loop do
-            if token = @session.current_token
-              if token.kind.comma? || token.kind.right_paren?
-                @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected a call argument")
-              end
-            else
-              @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
-            end
-            arguments << parse(context)
-            @session.skip_horizontal_and_comments
-            item = @session.current_item
-            case item
-            when ParseToken
-              if item.kind.comma?
-                @session.consume_item
-                @session.skip_horizontal_and_comments
-                if @session.current_token.try(&.kind.right_paren?)
-                  @session.unsupported(@session.current_token.not_nil!.span, "trailing call comma is outside the SourceSpan slice")
+          if slot = receiver_slot
+            if @shorthand_blocks.adjacent_marker?(slot, opening)
+              arguments << @shorthand_blocks.parse(slot) do |receiver|
+                @session.with_receiver_shorthand_suppressed do
+                  parse_receiver_postfix(receiver, context)
                 end
-              elsif item.kind.right_paren?
-                break
-              else
-                @session.unsupported(item.span, "call argument form is outside the SourceSpan slice")
               end
-            when ParseTrivia
-              @session.unsupported(item.span, "multiline calls are outside the SourceSpan slice") if item.kind.newline?
-              @session.unsupported(item.span, "call argument form is outside the SourceSpan slice")
-            when nil
-              @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
+              shorthand = true
+              @session.skip_horizontal_and_comments
+              item = @session.current_item
+              unless item.as?(ParseToken).try(&.kind.right_paren?)
+                @session.unsupported(item ? item.span : @session.eof_span, "shorthand block must be the sole receiver-call argument")
+              end
             else
-              @session.unsupported(item.span, "call argument form is outside the SourceSpan slice")
+              parse_regular_arguments(arguments, context)
             end
-            break if @session.current_token.try(&.kind.right_paren?)
+          else
+            parse_regular_arguments(arguments, context)
           end
         end
 
@@ -423,7 +443,47 @@ module AdamasV2
         @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call") unless closing
         @session.reject(closing.span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call") unless closing.kind.right_paren?
         @session.consume_item
-        {arguments, closing}
+        {arguments, closing, shorthand}
+      end
+    end
+
+    private def parse_regular_arguments(arguments : Array(NodeRef), context : StatementContext) : Nil
+      loop do
+        if token = @session.current_token
+          if token.kind.comma? || token.kind.right_paren?
+            @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected a call argument")
+          end
+          if @shorthand_blocks.marker_at_argument_start?
+            @session.unsupported(token.span, "receiver shorthand is outside an authorized receiver-call argument slot")
+          end
+        else
+          @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
+        end
+        arguments << @session.with_receiver_shorthand_suppressed { parse(context) }
+        @session.skip_horizontal_and_comments
+        item = @session.current_item
+        case item
+        when ParseToken
+          if item.kind.comma?
+            @session.consume_item
+            @session.skip_horizontal_and_comments
+            if @session.current_token.try(&.kind.right_paren?)
+              @session.unsupported(@session.current_token.not_nil!.span, "trailing call comma is outside the SourceSpan slice")
+            end
+          elsif item.kind.right_paren?
+            break
+          else
+            @session.unsupported(item.span, "call argument form is outside the SourceSpan slice")
+          end
+        when ParseTrivia
+          @session.unsupported(item.span, "multiline calls are outside the SourceSpan slice") if item.kind.newline?
+          @session.unsupported(item.span, "call argument form is outside the SourceSpan slice")
+        when nil
+          @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
+        else
+          @session.unsupported(item.span, "call argument form is outside the SourceSpan slice")
+        end
+        break if @session.current_token.try(&.kind.right_paren?)
       end
     end
 
@@ -434,7 +494,7 @@ module AdamasV2
         if item = @session.current_item
           @session.unsupported(item.span, "multiline parentheses are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
         end
-        inner = parse(context)
+        inner = @session.with_receiver_shorthand_suppressed { parse(context) }
         @session.skip_horizontal_and_comments
         closing = @session.current_token
         unless closing && closing.kind.right_paren?
@@ -571,7 +631,7 @@ module AdamasV2
         @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
       end
 
-      value = parse(context)
+      value = @session.with_receiver_shorthand_suppressed { parse(context) }
       target_ref = @session.append(SyntaxNodeKind::ClassVariable, target.span, name: name)
       value_span = @session.span_for(value)
       op = operator.value.byte_slice(0, 1)

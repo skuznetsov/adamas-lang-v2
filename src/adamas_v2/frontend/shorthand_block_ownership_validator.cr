@@ -1,0 +1,177 @@
+module AdamasV2
+  # Reconstructs the source-backed receiver-slot proof from the final immutable
+  # tree. Parse-time ReceiverArgumentSlot is intentionally not serialized.
+  private class ShorthandBlockOwnershipValidator
+    @revision : SourceRevision
+    @nodes : Array(SyntaxNode)
+
+    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode))
+    end
+
+    def validate_ownership!(parent_index : Array(Int32)) : Nil
+      owned_receivers = {} of Int32 => Int32
+
+      @nodes.each_with_index do |node, index|
+        case node.kind
+        when .call?
+          validate_shorthand_call_owner!(index) if node.call_form.try(&.receiver_parenthesized_shorthand?) == true
+        when .shorthand_block?
+          validate_block_owner!(index, parent_index, owned_receivers)
+        end
+      end
+
+      @nodes.each_with_index do |node, index|
+        next unless node.kind.implicit_block_receiver?
+        unless owned_receivers.has_key?(index)
+          raise ArgumentError.new("ImplicitBlockReceiver must be the leaf of its owning shorthand body")
+        end
+      end
+    end
+
+    private def validate_shorthand_call_owner!(call_index : Int32) : Nil
+      call = @nodes[call_index]
+      children = call.children
+      unless children.size == 2 && @nodes[children[1].index.to_i32].kind.shorthand_block?
+        raise ArgumentError.new("ReceiverParenthesizedShorthand must own exactly [receiver, ShorthandBlock]")
+      end
+      block = @nodes[children[1].index.to_i32]
+      unless block.span.start_byte > call.span.start_byte && block.span.end_byte < call.span.end_byte
+        raise ArgumentError.new("ShorthandBlock must occupy the source-owned sole argument of its receiver Call")
+      end
+    end
+
+    private def validate_block_owner!(
+      block_index : Int32,
+      parent_index : Array(Int32),
+      owned_receivers : Hash(Int32, Int32),
+    ) : Nil
+      block = @nodes[block_index]
+      parent = parent_index[block_index]
+      unless parent >= 0
+        raise ArgumentError.new("ShorthandBlock requires a direct ReceiverParenthesizedShorthand owner")
+      end
+
+      owner = @nodes[parent]
+      owner_children = owner.children
+      unless owner.kind.call? && owner.call_form.try(&.receiver_parenthesized_shorthand?) == true &&
+             owner_children.size == 2 && owner_children[1].index == block_index
+        raise ArgumentError.new("ShorthandBlock requires a direct ReceiverParenthesizedShorthand owner")
+      end
+
+      unless block.span.start_byte + 1 < block.span.end_byte &&
+             @revision.byte_at(block.span.start_byte) == '&'.ord.to_u8 &&
+             @revision.byte_at(block.span.start_byte + 1) == '.'.ord.to_u8
+        raise ArgumentError.new("ShorthandBlock must own exact adjacent '&.' source bytes")
+      end
+
+      body_ref = block.children.first
+      body_index = body_ref.index.to_i32
+      body = @nodes[body_index]
+      placeholder_index = body_receiver_placeholder(body_index)
+      unless placeholder_index && body_placeholder_indices(body_index).size == 1
+        raise ArgumentError.new("ShorthandBlock body must have one source-owned implicit receiver on its receiver spine")
+      end
+
+      placeholder_node_index = placeholder_index.not_nil!
+      placeholder = @nodes[placeholder_node_index]
+      unless placeholder.kind.implicit_block_receiver? &&
+             placeholder.span.start_byte == block.span.start_byte + 1 &&
+             placeholder.span.end_byte == placeholder.span.start_byte &&
+             @revision.byte_at(placeholder.span.start_byte) == '.'.ord.to_u8
+        raise ArgumentError.new("ImplicitBlockReceiver must be the leaf of its owning shorthand body")
+      end
+
+      if owned_receivers.has_key?(placeholder_node_index)
+        raise ArgumentError.new("ImplicitBlockReceiver must be the leaf of its owning shorthand body")
+      end
+      owned_receivers[placeholder_node_index] = block_index
+
+      validate_owner_ancestry!(parent, parent_index)
+    end
+
+    private def body_receiver_placeholder(body_index : Int32) : Int32?
+      current = body_index
+      loop do
+        node = @nodes[current]
+        return current if node.kind.implicit_block_receiver?
+
+        receiver_index = case node.kind
+                         when .call?
+                           if name = node.name
+                             if name.in?("is_a?", "as", "responds_to?", "nil?", "as?")
+                               raise ArgumentError.new("ShorthandBlock body cannot represent a dedicated suffix as an ordinary Call")
+                             end
+                           end
+                           form = node.call_form
+                           unless form && (form.receiver? || form.receiver_parenthesized?)
+                             return nil
+                           end
+                           return nil unless node.children.any?
+                           node.children.first.index.to_i32
+                         when .nil_predicate?, .nilable_cast?
+                           return nil unless node.children.any?
+                           node.children.first.index.to_i32
+                         else
+                           return nil
+                         end
+        current = receiver_index
+      end
+    end
+
+    private def body_placeholder_indices(root_index : Int32) : Array(Int32)
+      found = [] of Int32
+      pending = [root_index]
+      until pending.empty?
+        index = pending.pop
+        node = @nodes[index]
+        found << index if node.kind.implicit_block_receiver?
+        node.children.each { |child| pending << child.index.to_i32 }
+      end
+      found
+    end
+
+    private def validate_owner_ancestry!(owner_call_index : Int32, parent_index : Array(Int32)) : Nil
+      current = owner_call_index
+      loop do
+        parent = parent_index[current]
+        if parent < 0
+          raise ArgumentError.new("ShorthandBlock requires a MethodBody ancestor")
+        end
+
+        container = @nodes[parent]
+        slot = container.children.index(@nodes[current].ref)
+        case container.kind
+        when .method_signature?, .parameter_default?
+          raise ArgumentError.new("ShorthandBlock cannot be owned from a MethodSignature or ParameterDefault")
+        when .shorthand_block?
+          raise ArgumentError.new("nested shorthand blocks are outside the method-body expression slice")
+        when .method_body?
+          unless slot == 0
+            raise ArgumentError.new("ShorthandBlock requires a direct MethodBody expression slot")
+          end
+          return
+        when .call?
+          form = container.call_form
+          unless slot == 0 && form &&
+                 (form.receiver? || form.receiver_parenthesized? || form.receiver_parenthesized_shorthand?)
+            raise ArgumentError.new("ShorthandBlock requires a direct method-body receiver-expression path")
+          end
+        when .nil_predicate?, .nilable_cast?
+          unless slot == 0
+            raise ArgumentError.new("ShorthandBlock requires a direct method-body receiver-expression path")
+          end
+        when .assign?
+          unless slot == 1
+            raise ArgumentError.new("ShorthandBlock requires a direct method-body assignment value")
+          end
+        when .expressions?
+          # Expressions is the method-body statement container. Its ordered
+          # children are independently source-validated by shape validation.
+        else
+          raise ArgumentError.new("ShorthandBlock requires a direct MethodBody expression slot")
+        end
+        current = parent
+      end
+    end
+  end
+end

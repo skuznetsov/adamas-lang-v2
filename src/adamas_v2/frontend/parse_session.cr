@@ -10,6 +10,9 @@ module AdamasV2
     @bindings : Hash(String, ParseBindingState)
     @nesting : Int32
     @call_block_depth : Int32
+    @receiver_shorthand_context_depth : Int32
+    @receiver_shorthand_suppression_depth : Int32
+    @receiver_shorthand_body_depth : Int32
 
     def initialize(@revision : SourceRevision, @budget : ParseBudget)
       @cursor = TokenCursor.new(@revision)
@@ -17,6 +20,9 @@ module AdamasV2
       @bindings = {} of String => ParseBindingState
       @nesting = 0
       @call_block_depth = 0
+      @receiver_shorthand_context_depth = 0
+      @receiver_shorthand_suppression_depth = 0
+      @receiver_shorthand_body_depth = 0
     end
 
     def current_item : ParseEvent?
@@ -132,8 +138,47 @@ module AdamasV2
       @arena.call_with_block?(ref)
     end
 
+    def contains_receiver_shorthand_marker?(ref : NodeRef) : Bool
+      @arena.contains_receiver_shorthand_marker?(ref)
+    end
+
     def in_call_block_scope? : Bool
       @call_block_depth > 0
+    end
+
+    def receiver_shorthand_context_active? : Bool
+      @receiver_shorthand_context_depth > 0 && @receiver_shorthand_suppression_depth == 0 && @call_block_depth == 0
+    end
+
+    def in_receiver_shorthand_body? : Bool
+      @receiver_shorthand_body_depth > 0
+    end
+
+    def with_receiver_shorthand_context(&block : -> T) : T forall T
+      @receiver_shorthand_context_depth += 1
+      begin
+        yield
+      ensure
+        @receiver_shorthand_context_depth -= 1
+      end
+    end
+
+    def with_receiver_shorthand_suppressed(&block : -> T) : T forall T
+      @receiver_shorthand_suppression_depth += 1
+      begin
+        yield
+      ensure
+        @receiver_shorthand_suppression_depth -= 1
+      end
+    end
+
+    def with_receiver_shorthand_body(&block : -> T) : T forall T
+      @receiver_shorthand_body_depth += 1
+      begin
+        yield
+      ensure
+        @receiver_shorthand_body_depth -= 1
+      end
     end
 
     def parenthesized_expression?(ref : NodeRef) : Bool

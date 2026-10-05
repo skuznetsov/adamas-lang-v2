@@ -71,8 +71,9 @@ module AdamasV2
         end
       when .nil_predicate?
         receiver = children.first?
-        unless children.size == 1 && receiver && and_expression_operand?(receiver) &&
-               receiver.span.start_byte < receiver.span.end_byte && no_payload && no_call_metadata &&
+        receiver_is_point = receiver.try(&.kind.implicit_block_receiver?) == true && valid_implicit_block_receiver?(receiver.not_nil!)
+        receiver_is_expression = receiver.try { |candidate| and_expression_operand?(candidate) && candidate.span.start_byte < candidate.span.end_byte } == true
+        unless children.size == 1 && receiver && (receiver_is_expression || receiver_is_point) && no_payload && no_call_metadata &&
                node.span.start_byte == receiver.span.start_byte &&
                @layout.valid_nil_predicate_layout?(receiver.span, node.span)
           raise ArgumentError.new("NilPredicate requires one source-owned expression receiver and exact nil? suffix with no metadata")
@@ -80,9 +81,10 @@ module AdamasV2
       when .nilable_cast?
         receiver = children[0]?
         target = children[1]?
-        unless children.size == 2 && receiver && target && and_expression_operand?(receiver) &&
+        receiver_is_point = receiver.try(&.kind.implicit_block_receiver?) == true && valid_implicit_block_receiver?(receiver.not_nil!)
+        receiver_is_expression = receiver.try { |candidate| and_expression_operand?(candidate) && candidate.span.start_byte < candidate.span.end_byte } == true
+        unless children.size == 2 && receiver && target && (receiver_is_expression || receiver_is_point) &&
                target.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType) &&
-               receiver.span.start_byte < receiver.span.end_byte &&
                target.span.start_byte < target.span.end_byte && no_payload && no_call_metadata &&
                node.span.start_byte == receiver.span.start_byte &&
                @layout.valid_nilable_cast_layout?(receiver.span, target.span, node.span)
@@ -95,6 +97,20 @@ module AdamasV2
         end
       when .call?
         validate_call_shape!(node, children)
+      when .shorthand_block?
+        unless children.size == 1 && no_payload && no_call_metadata &&
+               node.span.start_byte + 1 == children.first.span.start_byte &&
+               node.span.end_byte == children.first.span.end_byte &&
+               @revision.byte_at(node.span.start_byte) == '&'.ord.to_u8 &&
+               @revision.byte_at(node.span.start_byte + 1) == '.'.ord.to_u8 &&
+               children.first.span.start_byte < children.first.span.end_byte &&
+               children.first.kind.in?(SyntaxNodeKind::Call, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast)
+          raise ArgumentError.new("ShorthandBlock requires one source-owned receiver suffix body and no metadata")
+        end
+      when .implicit_block_receiver?
+        unless children.empty? && no_payload && no_call_metadata && valid_implicit_block_receiver?(node)
+          raise ArgumentError.new("ImplicitBlockReceiver requires a source-owned dot point and no metadata or children")
+        end
       when .call_with_block?
         validate_call_with_block_shape!(node, children)
       when .block?
@@ -357,6 +373,11 @@ module AdamasV2
                                      node.span.start_byte == children.first.span.start_byte &&
                                      valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
                                      valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..])
+      valid_receiver_parenthesized_shorthand = !operator && valid_named && form.receiver_parenthesized_shorthand? &&
+                                               children.size == 2 && children.last.kind.shorthand_block? &&
+                                               node.span.start_byte == children.first.span.start_byte &&
+                                               valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
+                                               valid_direct_call_tail?(node.span, name_span.not_nil!, [children.last])
       index_read = form.index_read? || form.index_read_safe?
       safe_index_read = form.index_read_safe?
       valid_index_read = if index_read && children.size == 2 && !operator
@@ -371,9 +392,14 @@ module AdamasV2
                          else
                            false
                          end
-      unless valid_binary || valid_unary || valid_implicit || valid_direct || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_index_read
+      unless valid_binary || valid_unary || valid_implicit || valid_direct || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_index_read
         raise ArgumentError.new("Call form or arity does not match the bounded grammar")
       end
+    end
+
+    private def valid_implicit_block_receiver?(node : SyntaxNode) : Bool
+      point = node.span.start_byte
+      node.span.end_byte == point && point < @revision.byte_size && @revision.byte_at(point) == '.'.ord.to_u8
     end
 
     private def validate_call_with_block_shape!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil

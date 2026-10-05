@@ -108,3 +108,6 @@ __pycache__/
 !/.landmark/evidence/keyword-member-receiver-syntax.json
 !/docs/VISIBILITY_RECEIVER_CLASS_VARIABLE_SDD.md
 !/docs/VISIBILITY_RECEIVER_CLASS_VARIABLE_IMPLEMENTATION_PLAN.md
+!/docs/RECEIVER_SHORTHAND_BLOCK_SDD.md
+!/docs/RECEIVER_SHORTHAND_BLOCK_IMPLEMENTATION_PLAN.md
+!/.landmark/evidence/receiver-shorthand-block-syntax.json

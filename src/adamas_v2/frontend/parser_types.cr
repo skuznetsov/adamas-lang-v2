@@ -112,11 +112,13 @@ module AdamasV2
 
     @nodes : Array(SyntaxNode)
     @depths : Array(Int32)
+    @contains_receiver_shorthand_marker : Array(Bool)
 
     def initialize(@revision : SourceRevision, @budget : ParseBudget)
       @arena_id = ArenaId.create(@revision, "syntax")
       @nodes = [] of SyntaxNode
       @depths = [] of Int32
+      @contains_receiver_shorthand_marker = [] of Bool
     end
 
     def append(
@@ -140,9 +142,11 @@ module AdamasV2
       end
 
       depth = 1
+      contains_receiver_shorthand_marker = kind.in?(SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::ImplicitBlockReceiver)
       children.each do |child|
         child.validate_for!(@arena_id, @nodes.size.to_i64)
         depth = Math.max(depth, @depths[child.index.to_i32] + 1)
+        contains_receiver_shorthand_marker ||= @contains_receiver_shorthand_marker[child.index.to_i32]
       end
       if depth > @budget.max_ast_depth
         fail_budget(ParseIssueCode::AstDepthLimit, "published AST depth budget exceeded", span)
@@ -151,6 +155,7 @@ module AdamasV2
       ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
       @nodes << SyntaxNode.new(ref, kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal)
       @depths << depth
+      @contains_receiver_shorthand_marker << contains_receiver_shorthand_marker
       ref
     end
 
@@ -207,6 +212,11 @@ module AdamasV2
     def call_with_block?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       @nodes[ref.index.to_i32].kind.call_with_block?
+    end
+
+    def contains_receiver_shorthand_marker?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @contains_receiver_shorthand_marker[ref.index.to_i32]
     end
 
     def parenthesized_expression?(ref : NodeRef) : Bool
