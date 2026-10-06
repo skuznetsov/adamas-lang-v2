@@ -62,6 +62,10 @@ TOP_LEVEL_PATH_RECEIVER_CALL_SOURCE_EXPECTED_MEMBERS = 62
 TOP_LEVEL_PATH_RECEIVER_CALL_SOURCE_EXPECTED_LOCAL_EDGES = 66
 TOP_LEVEL_PATH_RECEIVER_CALL_SOURCE_EXPECTED_EXTERNAL_EDGES = 7
 TOP_LEVEL_PATH_RECEIVER_CALL_SOURCE_EXPECTED_EXTERNAL_NAMES = 5
+OWNER_STATIC_METHOD_EXPECTED_MEMBERS = 68
+OWNER_STATIC_METHOD_EXPECTED_LOCAL_EDGES = 72
+OWNER_STATIC_METHOD_EXPECTED_EXTERNAL_EDGES = 10
+OWNER_STATIC_METHOD_EXPECTED_EXTERNAL_NAMES = 5
 MAX_MEMBERS = 50
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_CLOSURE_BYTES = 512 * 1024
@@ -72,6 +76,7 @@ VISIBILITY_RECEIVER_METHOD_MAX_CLOSURE_BYTES = 692_224
 VISIBILITY_RECEIVER_CLASS_VARIABLE_MAX_CLOSURE_BYTES = 692_224
 RECEIVER_SHORTHAND_SOURCE_MAX_CLOSURE_BYTES = 692_224
 TOP_LEVEL_PATH_RECEIVER_CALL_SOURCE_MAX_CLOSURE_BYTES = 692_224
+OWNER_STATIC_METHOD_MAX_CLOSURE_BYTES = 786_432
 MAX_CAPTURE_BYTES = 1024 * 1024
 ADAPTER_TIMEOUT_SECONDS = 120
 SAMPLE_LIMIT = 32
@@ -85,6 +90,7 @@ VISIBILITY_RECEIVER_METHOD_PROFILE = "visibility-receiver-method-source-v1"
 VISIBILITY_RECEIVER_CLASS_VARIABLE_PROFILE = "visibility-receiver-class-variable-source-v1"
 RECEIVER_SHORTHAND_SOURCE_PROFILE = "receiver-shorthand-source-v1"
 TOP_LEVEL_PATH_RECEIVER_CALL_SOURCE_PROFILE = "top-level-path-receiver-call-source-v1"
+OWNER_STATIC_METHOD_SOURCE_PROFILE = "owner-static-method-source-v1"
 SOURCE_CLOSURE_PROFILES = {
     DEFAULT_PROFILE: {
         "schema": 1,
@@ -202,6 +208,18 @@ SOURCE_CLOSURE_PROFILES = {
         "max_closure_bytes": TOP_LEVEL_PATH_RECEIVER_CALL_SOURCE_MAX_CLOSURE_BYTES,
         "ready": True,
     },
+    # The committed owner-static-method slice adds six native/compiler
+    # modules. Keep its exact 68-member graph and output lineage separate from
+    # the prior 62-member source-call profile and all earlier denominators.
+    OWNER_STATIC_METHOD_SOURCE_PROFILE: {
+        "schema": 2,
+        "members": OWNER_STATIC_METHOD_EXPECTED_MEMBERS,
+        "local_edges": OWNER_STATIC_METHOD_EXPECTED_LOCAL_EDGES,
+        "external_edges": OWNER_STATIC_METHOD_EXPECTED_EXTERNAL_EDGES,
+        "external_names": OWNER_STATIC_METHOD_EXPECTED_EXTERNAL_NAMES,
+        "max_closure_bytes": OWNER_STATIC_METHOD_MAX_CLOSURE_BYTES,
+        "ready": True,
+    },
 }
 PARSE_ISSUE_CODES = {
     "InvalidEncoding",
@@ -297,6 +315,8 @@ def _allowed_output_roots(repo_root: Path, profile: str) -> tuple[Path, ...]:
         return ((repo_root / ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/receiver-shorthand-source-closure-green").resolve(),)
     if profile == TOP_LEVEL_PATH_RECEIVER_CALL_SOURCE_PROFILE:
         return ((repo_root / ".cache/oracle/vertical-v1-20261005-01/next-frontier/top-level-path-receiver-call/source-closure-v1").resolve(),)
+    if profile == OWNER_STATIC_METHOD_SOURCE_PROFILE:
+        return ((repo_root / ".cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/source-closure-v1").resolve(),)
     return (
         (repo_root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
         (repo_root / ".cache/oracle/verification/nil-predicate-integration").resolve(),

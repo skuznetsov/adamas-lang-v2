@@ -219,6 +219,92 @@ class CanonicalClosureTests(unittest.TestCase):
             path.write_bytes(content)
         return directory
 
+    def test_owner_static_method_profile_freezes_68_member_graph_and_isolates_62_profile(self):
+        profile = "owner-static-method-source-v1"
+        expected = {
+            "schema": 2,
+            "members": 68,
+            "local_edges": 72,
+            "external_edges": 10,
+            "external_names": 5,
+            "max_closure_bytes": 786_432,
+            "ready": True,
+        }
+        self.assertEqual(harness.SOURCE_CLOSURE_PROFILES[profile], expected)
+
+        previous = harness.SOURCE_CLOSURE_PROFILES[harness.TOP_LEVEL_PATH_RECEIVER_CALL_SOURCE_PROFILE]
+        self.assertEqual(
+            previous,
+            {
+                "schema": 2,
+                "members": 62,
+                "local_edges": 66,
+                "external_edges": 7,
+                "external_names": 5,
+                "max_closure_bytes": 692_224,
+                "ready": True,
+            },
+        )
+
+        external_names = ["digest/sha256", "file_utils", "json", "set", "sync/mutex"]
+
+        def make_graph(root: Path, *, leaf_count: int, leaf_bytes: int = 32, external_duplicates: int = 5):
+            local = [f'require "./f{index}"\n' for index in range(leaf_count)]
+            local.extend(['require "./f0"\n'] * 5)
+            external = [f'require "{name}"\n' for name in external_names]
+            external.extend([f'require "{name}"\n' for name in external_names[:external_duplicates]])
+            files = {"src/adamas_v2.cr": "".join(local + external).encode()}
+            files.update({f"src/f{index}.cr": b"#" + b"x" * (leaf_bytes - 1) for index in range(leaf_count)})
+            return self.make_root(root, files)
+
+        with tempfile.TemporaryDirectory(prefix="adamas-owner-static-68-accepted-") as temp:
+            root = Path(temp)
+            make_graph(root, leaf_count=67)
+            with GitMetadataPatch():
+                manifest = harness.enumerate_closure(root, profile=profile)
+            harness.validate_manifest_document(manifest, profile=profile)
+            counts = manifest["closure"]["counts"]
+            self.assertEqual(
+                (counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]),
+                (68, 72, 10, 5),
+            )
+            self.assertEqual(manifest["limits"]["members"], 68)
+            self.assertEqual(manifest["limits"]["source_bytes_total"], 786_432)
+            with self.assertRaisesRegex(harness.ClosureError, "profile does not match"):
+                harness.validate_manifest_document(
+                    manifest,
+                    profile=harness.TOP_LEVEL_PATH_RECEIVER_CALL_SOURCE_PROFILE,
+                )
+
+        with tempfile.TemporaryDirectory(prefix="adamas-owner-static-69-rejected-") as temp:
+            root = Path(temp)
+            make_graph(root, leaf_count=68)
+            with GitMetadataPatch(), self.assertRaisesRegex(harness.ClosureError, "immutable 68 member denominator"):
+                harness.enumerate_closure(root, profile=profile)
+
+        with tempfile.TemporaryDirectory(prefix="adamas-owner-static-edge-drift-") as temp:
+            root = Path(temp)
+            make_graph(root, leaf_count=67, external_duplicates=4)
+            with GitMetadataPatch(), self.assertRaisesRegex(harness.ClosureError, "source closure changed from reviewed inventory"):
+                harness.enumerate_closure(root, profile=profile)
+
+        with tempfile.TemporaryDirectory(prefix="adamas-owner-static-aggregate-cap-") as temp:
+            root = Path(temp)
+            make_graph(root, leaf_count=67, leaf_bytes=12_000)
+            with GitMetadataPatch(), self.assertRaisesRegex(harness.ClosureError, "source closure exceeds 786432 byte total cap"):
+                harness.enumerate_closure(root, profile=profile, enforce_inventory=False)
+
+        with tempfile.TemporaryDirectory(prefix="adamas-owner-static-output-root-") as temp:
+            root = Path(temp)
+            expected_root = (
+                root / ".cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/source-closure-v1"
+            ).resolve()
+            previous_root = (
+                root / ".cache/oracle/vertical-v1-20261005-01/next-frontier/top-level-path-receiver-call/source-closure-v1"
+            ).resolve()
+            self.assertEqual(harness._allowed_output_roots(root, profile), (expected_root,))
+            self.assertNotEqual(harness._allowed_output_roots(root, profile), (previous_root,))
+
     def test_depth_first_order_deduplicates_files_but_keeps_each_edge(self):
         with tempfile.TemporaryDirectory(prefix="adamas-closure-graph-") as temp:
             root = Path(temp)
