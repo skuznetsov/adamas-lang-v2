@@ -1,0 +1,636 @@
+{
+  "schema": 1,
+  "profile": "NativeDefaultProfileV1",
+  "authority": "authenticated Crystal 1.21.1 default-prelude empty-source Program root registrations",
+  "pin_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+  "pin_binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+  "pin_source_fingerprint": "d95e6e459d8d93fa75db3909abf8971c93ed6357a08dbc16a614ff919e9bac28",
+  "driver_sha256": "985c8630df32b3d1cd79345eea4a96c9876d0108372d4c7f8a81c08a3afcc101",
+  "serializer_sha256": "91cb39fb247c8e46df47e3c642f399eb45d9127e84f9b7761de245fdf24c1971",
+  "fixture_sha256": "401c49e5c19c780bc69dd8fe49725525ceafb0e8565844e27e9ab9bc1926e4e6",
+  "capture_record_sha256": "3e60970961f8ba22f484de7d9b48841490035332f445c3f9b288b436e820d792",
+  "capture_result_sha256": "2edbced22590bdc32edc448769098e259392a64ef288c27afc20146b2c3da0a6",
+  "root_registration_count": 124,
+  "root_registrations": [
+    {
+      "name": "$Slice:0",
+      "kind": "Crystal::Const",
+      "alias": false
+    },
+    {
+      "name": "$Slice:1",
+      "kind": "Crystal::Const",
+      "alias": false
+    },
+    {
+      "name": "ARGC_UNSAFE",
+      "kind": "Crystal::Const",
+      "alias": false
+    },
+    {
+      "name": "ARGF",
+      "kind": "Crystal::Const",
+      "alias": false
+    },
+    {
+      "name": "ARGV",
+      "kind": "Crystal::Const",
+      "alias": false
+    },
+    {
+      "name": "ARGV_UNSAFE",
+      "kind": "Crystal::Const",
+      "alias": false
+    },
+    {
+      "name": "AlwaysInline",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "ArgumentError",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Array",
+      "kind": "Crystal::GenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Atomic",
+      "kind": "Crystal::GenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Base64",
+      "kind": "Crystal::NonGenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "Bool",
+      "kind": "Crystal::BoolType",
+      "alias": false
+    },
+    {
+      "name": "Box",
+      "kind": "Crystal::GenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Bytes",
+      "kind": "Crystal::AliasType",
+      "alias": true
+    },
+    {
+      "name": "CallConvention",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "Channel",
+      "kind": "Crystal::GenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Char",
+      "kind": "Crystal::CharType",
+      "alias": false
+    },
+    {
+      "name": "Class",
+      "kind": "Crystal::MetaclassType",
+      "alias": false
+    },
+    {
+      "name": "Comparable",
+      "kind": "Crystal::GenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "Crystal",
+      "kind": "Crystal::NonGenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "Deprecated",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "Deque",
+      "kind": "Crystal::GenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Dir",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "DivisionByZeroError",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "ENV",
+      "kind": "Crystal::NonGenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "EOL",
+      "kind": "Crystal::Const",
+      "alias": false
+    },
+    {
+      "name": "Enum",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Enumerable",
+      "kind": "Crystal::GenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "Errno",
+      "kind": "Crystal::EnumType",
+      "alias": false
+    },
+    {
+      "name": "Exception",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Experimental",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "Extern",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "Fiber",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "File",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Flags",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "Float",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Float32",
+      "kind": "Crystal::FloatType",
+      "alias": false
+    },
+    {
+      "name": "Float64",
+      "kind": "Crystal::FloatType",
+      "alias": false
+    },
+    {
+      "name": "GC",
+      "kind": "Crystal::NonGenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "Hash",
+      "kind": "Crystal::GenericClassType",
+      "alias": false
+    },
+    {
+      "name": "IO",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "IndexError",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Indexable",
+      "kind": "Crystal::GenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "Int",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Int128",
+      "kind": "Crystal::IntegerType",
+      "alias": false
+    },
+    {
+      "name": "Int16",
+      "kind": "Crystal::IntegerType",
+      "alias": false
+    },
+    {
+      "name": "Int32",
+      "kind": "Crystal::IntegerType",
+      "alias": false
+    },
+    {
+      "name": "Int64",
+      "kind": "Crystal::IntegerType",
+      "alias": false
+    },
+    {
+      "name": "Int8",
+      "kind": "Crystal::IntegerType",
+      "alias": false
+    },
+    {
+      "name": "Intrinsics",
+      "kind": "Crystal::NonGenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "InvalidByteSequenceError",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Iterable",
+      "kind": "Crystal::GenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "Iterator",
+      "kind": "Crystal::GenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "KeyError",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "LLVM",
+      "kind": "Crystal::NonGenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "LibC",
+      "kind": "Crystal::LibType",
+      "alias": false
+    },
+    {
+      "name": "LibCrystalMain",
+      "kind": "Crystal::LibType",
+      "alias": false
+    },
+    {
+      "name": "LibGC",
+      "kind": "Crystal::LibType",
+      "alias": false
+    },
+    {
+      "name": "LibIntrinsics",
+      "kind": "Crystal::LibType",
+      "alias": false
+    },
+    {
+      "name": "LibM",
+      "kind": "Crystal::LibType",
+      "alias": false
+    },
+    {
+      "name": "LibPCRE2",
+      "kind": "Crystal::LibType",
+      "alias": false
+    },
+    {
+      "name": "LibUnwind",
+      "kind": "Crystal::LibType",
+      "alias": false
+    },
+    {
+      "name": "Link",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "Math",
+      "kind": "Crystal::NonGenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "Mutex",
+      "kind": "Crystal::AliasType",
+      "alias": true
+    },
+    {
+      "name": "Naked",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "NamedTuple",
+      "kind": "Crystal::NamedTupleType",
+      "alias": false
+    },
+    {
+      "name": "Nil",
+      "kind": "Crystal::NilType",
+      "alias": false
+    },
+    {
+      "name": "NilAssertionError",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "NoInline",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "NoReturn",
+      "kind": "Crystal::NoReturnType",
+      "alias": false
+    },
+    {
+      "name": "NotImplementedError",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Number",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Object",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "OverflowError",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "PROGRAM_NAME",
+      "kind": "Crystal::Const",
+      "alias": false
+    },
+    {
+      "name": "Packed",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "Path",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Pointer",
+      "kind": "Crystal::PointerType",
+      "alias": false
+    },
+    {
+      "name": "PrettyPrint",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Primitive",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "Proc",
+      "kind": "Crystal::ProcType",
+      "alias": false
+    },
+    {
+      "name": "Process",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Raises",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "Random",
+      "kind": "Crystal::NonGenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "Range",
+      "kind": "Crystal::GenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Reference",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "ReferenceStorage",
+      "kind": "Crystal::GenericReferenceStorageType",
+      "alias": false
+    },
+    {
+      "name": "Regex",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "ReturnsTwice",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "RuntimeError",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "STDERR",
+      "kind": "Crystal::Const",
+      "alias": false
+    },
+    {
+      "name": "STDIN",
+      "kind": "Crystal::Const",
+      "alias": false
+    },
+    {
+      "name": "STDOUT",
+      "kind": "Crystal::Const",
+      "alias": false
+    },
+    {
+      "name": "Set",
+      "kind": "Crystal::GenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Signal",
+      "kind": "Crystal::EnumType",
+      "alias": false
+    },
+    {
+      "name": "Slice",
+      "kind": "Crystal::GenericClassType",
+      "alias": false
+    },
+    {
+      "name": "StaticArray",
+      "kind": "Crystal::StaticArrayType",
+      "alias": false
+    },
+    {
+      "name": "Steppable",
+      "kind": "Crystal::NonGenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "String",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Struct",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Symbol",
+      "kind": "Crystal::SymbolType",
+      "alias": false
+    },
+    {
+      "name": "Sync",
+      "kind": "Crystal::NonGenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "System",
+      "kind": "Crystal::NonGenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "SystemError",
+      "kind": "Crystal::NonGenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "TargetFeature",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "Termios",
+      "kind": "Crystal::NonGenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "Thread",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "ThreadLocal",
+      "kind": "Crystal::AnnotationType",
+      "alias": false
+    },
+    {
+      "name": "Time",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Tuple",
+      "kind": "Crystal::TupleType",
+      "alias": false
+    },
+    {
+      "name": "TypeCastError",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "UInt128",
+      "kind": "Crystal::IntegerType",
+      "alias": false
+    },
+    {
+      "name": "UInt16",
+      "kind": "Crystal::IntegerType",
+      "alias": false
+    },
+    {
+      "name": "UInt32",
+      "kind": "Crystal::IntegerType",
+      "alias": false
+    },
+    {
+      "name": "UInt64",
+      "kind": "Crystal::IntegerType",
+      "alias": false
+    },
+    {
+      "name": "UInt8",
+      "kind": "Crystal::IntegerType",
+      "alias": false
+    },
+    {
+      "name": "Unicode",
+      "kind": "Crystal::NonGenericModuleType",
+      "alias": false
+    },
+    {
+      "name": "Union",
+      "kind": "Crystal::GenericUnionType",
+      "alias": false
+    },
+    {
+      "name": "VaList",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Value",
+      "kind": "Crystal::NonGenericClassType",
+      "alias": false
+    },
+    {
+      "name": "Void",
+      "kind": "Crystal::VoidType",
+      "alias": false
+    },
+    {
+      "name": "WasiError",
+      "kind": "Crystal::EnumType",
+      "alias": false
+    },
+    {
+      "name": "WinError",
+      "kind": "Crystal::EnumType",
+      "alias": false
+    }
+  ]
+}

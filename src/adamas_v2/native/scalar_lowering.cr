@@ -32,6 +32,7 @@ module AdamasV2
     @control_depth : Int32
     @call_resolver : ScalarCallResolver?
     @budget : ScalarCompileBudget?
+    @nominal_method_index : NominalStaticMethodIndex?
 
     def initialize(@revision : SourceRevision)
       @nodes = [] of ScalarNode
@@ -43,6 +44,7 @@ module AdamasV2
       @control_depth = 0
       @call_resolver = nil
       @budget = nil
+      @nominal_method_index = nil
     end
 
     def lower(syntax_tree : SyntaxTree) : ScalarLoweringResult
@@ -69,6 +71,7 @@ module AdamasV2
       parameters : Array(ScalarParameter) = [] of ScalarParameter,
       call_resolver : ScalarCallResolver? = nil,
       budget : ScalarCompileBudget? = nil,
+      nominal_method_index : NominalStaticMethodIndex? = nil,
     ) : ScalarLoweringResult
       unless syntax_tree.revision.id == @revision.id
         return failure(NativeDiagnosticCode::InvalidScalarTree, "syntax tree belongs to another source revision")
@@ -82,7 +85,15 @@ module AdamasV2
       @control_depth = 0
       @call_resolver = call_resolver
       @budget = budget
+      @nominal_method_index = nominal_method_index
       @arena_id = ArenaId.create(@revision, "scalar")
+
+      if index = nominal_method_index
+        unless index.revision.same?(@revision) && index.syntax_tree.same?(syntax_tree) &&
+               index.parse_result.status.complete? && index.parse_result.tree.try(&.same?(syntax_tree)) == true
+          return failure(NativeDiagnosticCode::InvalidScalarTree, "nominal method index is bound to another parse tree")
+        end
+      end
 
       parameters.each do |parameter|
         parameter.name_span.validate_for!(@revision)
@@ -310,6 +321,64 @@ module AdamasV2
         )
       end
 
+      if form.receiver_parenthesized?
+        index = @nominal_method_index || fail_lowering(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "explicit receiver calls are outside the scalar slice",
+          syntax_node.span
+        )
+        children = syntax_node.children
+        owner_ref = children.first? || fail_lowering(
+          NativeDiagnosticCode::InvalidScalarTree,
+          "explicit receiver call has no owner expression",
+          syntax_node.span
+        )
+        syntax_name_span = syntax_node.name_span || fail_lowering(
+          NativeDiagnosticCode::InvalidScalarTree,
+          "explicit receiver call has no source name span",
+          syntax_node.span
+        )
+        argument_count = (children.size - 1).to_i32
+        resolution = index.resolve_source_call(
+          index.parse_result,
+          owner_ref,
+          syntax_node.ref,
+          name,
+          argument_count,
+          syntax_node.span,
+          syntax_name_span
+        )
+        unless resolution.success?
+          raise ScalarCallResolutionError.new(resolution.diagnostic || NativeDiagnostic.new(
+            NativeDiagnosticCode::UnsupportedSyntax,
+            "explicit receiver call is unavailable in the nominal method slice",
+            syntax_node.span
+          ))
+        end
+        reference = resolution.reference || fail_lowering(
+          NativeDiagnosticCode::InvalidScalarTree,
+          "resolved explicit receiver call has no method reference",
+          syntax_node.span
+        )
+        result_type = resolution.result_type || fail_lowering(
+          NativeDiagnosticCode::InvalidScalarTree,
+          "resolved explicit receiver call has no result type",
+          syntax_node.span
+        )
+        return append(
+          ScalarNodeKind::FunctionCall,
+          syntax_node.span,
+          nil,
+          nil,
+          name,
+          [] of NodeRef,
+          call_result_type: result_type,
+          function_name_span: syntax_name_span,
+          function_syntax_ref: syntax_node.ref,
+          call_target: ScalarCallTarget.new(reference)
+        )
+      end
+
       if form.implicit?
         fail_lowering(NativeDiagnosticCode::UnresolvedImplicitCall, "unresolved implicit call #{name}", syntax_node.span)
       end
@@ -417,6 +486,7 @@ module AdamasV2
       call_result_type : ScalarValueType? = nil,
       function_name_span : SourceSpan? = nil,
       function_syntax_ref : NodeRef? = nil,
+      call_target : ScalarCallTarget? = nil,
     ) : NodeRef
       if budget = @budget
         budget.consume!(span)
@@ -425,7 +495,7 @@ module AdamasV2
       ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
       @nodes << ScalarNode.new(ref, kind, span, value, local_slot, name, children, bool_value,
         comparison_operators, comparison_middle_policies, function_ref, call_result_type,
-        function_name_span, function_syntax_ref)
+        function_name_span, function_syntax_ref, call_target)
       node_type = case kind
                   when .sequence?
                     children.empty? ? ScalarValueType::NoValue : type_of(children.last)

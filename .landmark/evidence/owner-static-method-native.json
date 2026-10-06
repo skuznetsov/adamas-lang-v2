@@ -1,0 +1,163 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "owner-static-method-native",
+  "schema": 1,
+  "title": "Owner-qualified static methods in the bounded native slice",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The manifested native slice executes explicitly owner-qualified direct static methods for the bounded fresh-class profile, including Left.answer() + Right.answer() == 42.",
+    "scope": "Only the source, profile, tests, and exact gates recorded here on the manifested macOS ARM64 Crystal 1.21.1 toolchain. Method bodies must be accepted by both the nominal method parser and scalar lowerer.",
+    "not_claimed": [
+      "General Crystal method lookup, overload resolution, inherited or missing-method semantics, implicit calls, constructors, generics, object layout, or general method-body arithmetic.",
+      "Full Crystal 1.21.1 language/stdlib compatibility or completion of any S0 -> S1 -> S2 -> S3 bootstrap stage."
+    ]
+  },
+  "source_state": {
+    "base_head": "08831db8a7f582c995bfddc451dd949fb0088bd0",
+    "qualification": "Final gates bind the feature working tree based on this HEAD; the full-gate snapshot records all 2,173 inputs stable before and after. This is not a claim that the implementation was already committed at that HEAD.",
+    "final_gate_sha256": "95ae19b6be58e8fb51bd4f5649a8e7a232f5a454831ad7a9f8cdc896f22ca591",
+    "full_gate_input_snapshot_sha256": "a0427c08e5e585b49dfc87ccce2c0a4e5143a1c372a0c13536247d4e524b1a88",
+    "stable_input_count": 2173,
+    "pin": {
+      "version": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+    },
+    "target": "Manifested macOS ARM64 native profile"
+  },
+  "evidence_availability": {
+    "ignored_local_records_exist": true,
+    "committed": false,
+    "note": "The referenced gate records and captures are currently available under the local ignored .cache tree and are not committed. If a referenced capture is absent, refresh the measurement; hashes alone do not reconstruct the captured evidence."
+  },
+  "contract": {
+    "admitted": [
+      "A bounded number of source-authenticated fresh, non-generic root class owners, each with one direct public self.<name> method, explicit Int32 result, zero parameters, no explicit superclass, and no class-body effects.",
+      "Explicit owner-qualified calls to those methods, composed with the existing top-level scalar arithmetic and function lane.",
+      "Supported method-body expressions in the intersection of the nominal method parser and scalar lowerer."
+    ],
+    "guard_only": [
+      "Additive and multiplicative expressions inside nominal method bodies, constructors/new, unsupported profiles, incomplete owner context, and unknown or ambiguous method resolution fail closed.",
+      "Missing owner/method and wrong-arity calls are not claimed to be Crystal-defined absence; they remain unsupported without complete lookup authority."
+    ],
+    "excluded": [
+      "General method dispatch, inheritance misses, macros, implicit calls, object layout, full standard-library semantics, and the full Crystal/stdlib/bootstrap goal."
+    ]
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/semantic/owner_context_profile.cr",
+      "src/adamas_v2/semantic/owner_context_certificate.cr",
+      "src/adamas_v2/semantic/profiles/owner_context_default_v1.json",
+      "src/adamas_v2/native/nominal_static_method_index.cr",
+      "src/adamas_v2/native/nominal_static_method_ref.cr",
+      "src/adamas_v2/native/scalar_call_target.cr",
+      "src/adamas_v2/native/scalar_ir.cr",
+      "src/adamas_v2/native/scalar_program.cr",
+      "src/adamas_v2/native/scalar_lowering.cr",
+      "src/adamas_v2/native/scalar_function_lowering.cr",
+      "src/adamas_v2/native/scalar_emission_plan.cr",
+      "src/adamas_v2/native/llvm_scalar_backend.cr",
+      "src/adamas_v2/native/native_slice.cr",
+      "tools/candidate/owner_static_method_gate.py",
+      "spec/semantic/owner_context_certificate_spec.cr",
+      "spec/native/nominal_static_method_index_spec.cr",
+      "spec/native/scalar_call_target_spec.cr",
+      "spec/native/scalar_emission_plan_spec.cr",
+      "spec/native/owner_static_method_spec.cr",
+      "FEATURES.md",
+      "docs/OWNER_STATIC_METHOD_SDD.md",
+      "docs/OWNER_STATIC_METHOD_IMPLEMENTATION_PLAN.md",
+      "docs/FRONTIER_SDD.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/owner-static-method-native.json"
+    ],
+    "changed_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/semantic/owner_context_profile.cr",
+      "src/adamas_v2/semantic/owner_context_certificate.cr",
+      "src/adamas_v2/semantic/profiles/owner_context_default_v1.json",
+      "src/adamas_v2/native/nominal_static_method_index.cr",
+      "src/adamas_v2/native/nominal_static_method_ref.cr",
+      "src/adamas_v2/native/scalar_call_target.cr",
+      "src/adamas_v2/native/scalar_ir.cr",
+      "src/adamas_v2/native/scalar_program.cr",
+      "src/adamas_v2/native/scalar_lowering.cr",
+      "src/adamas_v2/native/scalar_function_lowering.cr",
+      "src/adamas_v2/native/scalar_emission_plan.cr",
+      "src/adamas_v2/native/llvm_scalar_backend.cr",
+      "src/adamas_v2/native/native_slice.cr",
+      "tools/candidate/owner_static_method_gate.py",
+      "spec/semantic/owner_context_certificate_spec.cr",
+      "spec/native/nominal_static_method_index_spec.cr",
+      "spec/native/scalar_call_target_spec.cr",
+      "spec/native/scalar_emission_plan_spec.cr",
+      "spec/native/owner_static_method_spec.cr",
+      "FEATURES.md",
+      "docs/OWNER_STATIC_METHOD_SDD.md",
+      "docs/OWNER_STATIC_METHOD_IMPLEMENTATION_PLAN.md",
+      "docs/FRONTIER_SDD.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/owner-static-method-native.json"
+    ]
+  },
+  "verification": {
+    "format": {
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261006-03/record.json",
+      "record_sha256": "e604767a8eac758fd3d57ad3da97f982a1ba9c1a379f4ec516d207397ff50380",
+      "signal": "Pinned Crystal formatter --check passed for the exact 18 changed Crystal paths; child exit 0, no output.",
+      "exact_argv": "Recorded verbatim in record.json#argv."
+    },
+    "focused_specs": {
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-plan-20261006-02/record.json",
+      "record_sha256": "6b3596daa4db2c4eebbfab98a23f33057c0f8a8f2c4f22cf70f30ccac5a32739",
+      "stdout_bytes": 112,
+      "stdout_sha256": "b1707fbc6785072294bf48b79c4942ed6d72de54b11547709a73e3b7c249bb04",
+      "signal": "Pinned Crystal focused owner/function/emission-plan specs: 39 examples, 0 failures, 0 errors, 0 pending; child exit 0.",
+      "exact_argv": "Recorded verbatim in record.json#argv."
+    },
+    "public_specs": {
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261006-01/record.json",
+      "record_sha256": "a7988305218f1e56a9bea1b91913b421b1487aae606b4ac77b62c9d339617662",
+      "input_snapshot_sha256": "a0427c08e5e585b49dfc87ccce2c0a4e5143a1c372a0c13536247d4e524b1a88",
+      "roster_count": 54,
+      "roster_sha256": "4d05df84f1e929e455b5c13a78486a2594c82900f9c8f6df1fd808b95976ca78",
+      "stdout_bytes": 7065,
+      "stdout_sha256": "239a48e0b3ee0ec0274623fb1c71f5c445394376c42454b49fe2a7f7983fe762",
+      "signal": "The explicitly sorted 54-file Adamas v2 public-spec roster passed 947 examples with 0 failures, 0 errors, 0 pending; child and wrapper exited 0.",
+      "exact_argv_and_roster": "Recorded verbatim in record.json#argv and record.json#public_spec_roster."
+    },
+    "runtime_and_adversary": {
+      "signal": "Debug and Release native checks observed Left.answer() + Right.answer() = 42, noncommutative/mixed/repeated call behavior including 19*2+23 = 61, and checked Int32 overflow. Wrong-owner/missing/arity, builtin/prelude collision, class-body effect, foreign/ref/bounds/subtype, copied-plan/program-binding, and cross-lane slot-zero controls fail closed.",
+      "native_examples": 21,
+      "root_adversary_verdict": "ROBUST within the bounded slice"
+    },
+    "limits": {
+      "child_timeout_seconds": 115,
+      "whole_run_seconds": 120,
+      "postprocessing_reserve_seconds": 5,
+      "combined_raw_output_cap_bytes": 1048576,
+      "warning": "Focused and full runs emitted the same nonfatal ld64.lld missing .build/../lib/crystal search-directory warning on stderr (184 bytes; SHA-256 7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743). It did not change child or wrapper exit status."
+    }
+  },
+  "root_adversary_review": {
+    "verdict": "ROBUST",
+    "scope": "The measured owner/method profile, Debug/Release value probes, reference and authority falsifiers, class-effect guards, exact format gate, focused tests, and explicit 54-file public roster only.",
+    "residual": "General method resolution, full Crystal/stdlib compatibility, whole-source semantic closure, and the S0 -> S1 -> S2 -> S3 bootstrap remain open."
+  },
+  "links": {
+    "inventory": "FEATURES.md",
+    "sdd": "docs/OWNER_STATIC_METHOD_SDD.md",
+    "implementation_plan": "docs/OWNER_STATIC_METHOD_IMPLEMENTATION_PLAN.md",
+    "frontier": "docs/FRONTIER_SDD.md",
+    "landmarks": "LANDMARKS.md",
+    "bootstrap": "docs/BOOTSTRAP_SDD.md",
+    "base_gate_record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261006-03/record.json"
+  },
+  "decay": {
+    "stale_when": "Any implementation, profile, spec, fixture, gate, compiler, target, SDK, LLVM/linker, semantic-option, or source-inventory input changes; the recorded input snapshot or base revision no longer describes the tested state.",
+    "refresh": "Requalify the affected source/profile inputs, rerun the exact-path formatter and focused owner/function roster for related edits, then rerun the explicit public roster and Debug/Release native value/guard checks when their inputs change. Preserve old records and issue a new run identity.",
+    "failure_policy": "Keep all captured records immutable. Downgrade this scoped claim and rerun the affected gates when a bound input drifts; do not infer broader language support from this result."
+  }
+}

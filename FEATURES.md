@@ -89,7 +89,17 @@ limited to the recorded primitive `Int32`/`Bool` profile. The shared-type
 candidate preserves existing `Int32`/`Bool` scalar function behavior while
 qualified, global, and nilable annotations remain outside the native slice.
 This does not provide general type resolution or inference,
-method dispatch, exception unwinding, or general LLVM correctness.
+general method dispatch, exception unwinding, or general LLVM correctness.
+
+A separate bounded native slice executes source-owned methods called through
+explicit fresh class owners: each owner has one direct public zero-argument
+`self.<name> : Int32` method, no explicit superclass or class-body effects,
+and a body accepted by both the nominal method parser and scalar lowerer.
+The measured `Left.answer() + Right.answer()` returns `42`; renamed owners,
+repeated and mixed function/method calls, and checked overflow are covered.
+This does not extend the historical syntax-only Path row into general method
+lookup, inheritance, generics, implicit calls, object layout, or full Crystal
+compatibility ([SDD](docs/OWNER_STATIC_METHOD_SDD.md), [plan](docs/OWNER_STATIC_METHOD_IMPLEMENTATION_PLAN.md), [evidence](.landmark/evidence/owner-static-method-native.json)).
 
 [Native slice](.landmark/evidence/native-slice.json), [scalar control](.landmark/evidence/scalar-control.json), [signed arithmetic](.landmark/evidence/signed-arithmetic.json), [comparison chains](.landmark/evidence/comparison-normalization.json), [typed functions](.landmark/evidence/scalar-functions.json), [toolchain manifest](tools/native/toolchain-manifest.json)
 

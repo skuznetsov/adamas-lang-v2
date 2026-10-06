@@ -10,8 +10,12 @@ module AdamasV2
   class ScalarProgramLowerer < ScalarCallResolver
     @revision : SourceRevision
     @syntax_tree : SyntaxTree
+    @parse_result : ParseResult?
     @owner : FunctionProgramOwner
     @budget : ScalarCompileBudget
+    @nominal_snapshot : NominalIndexSnapshot?
+    @owner_context_certificate : OwnerContextCertificate?
+    @nominal_method_index : NominalStaticMethodIndex?
     @definitions_by_name : Hash(String, Array(NodeRef))
     @definition_nodes : Hash(NodeRef, SyntaxNode)
     @states : Array(ScalarFunctionState)
@@ -26,7 +30,12 @@ module AdamasV2
       @revision : SourceRevision,
       @syntax_tree : SyntaxTree,
       @budget : ScalarCompileBudget = ScalarCompileBudget.new,
+      parse_result : ParseResult? = nil,
     )
+      @parse_result = parse_result
+      @nominal_snapshot = nil
+      @owner_context_certificate = nil
+      @nominal_method_index = nil
       @owner = FunctionProgramOwner.issue
       @definitions_by_name = Hash(String, Array(NodeRef)).new do |hash, key|
         hash[key] = [] of NodeRef
@@ -46,6 +55,26 @@ module AdamasV2
         return failure(NativeDiagnosticCode::InvalidScalarTree, "syntax tree belongs to another or invalid source revision")
       end
 
+      @nominal_snapshot = nil
+      @owner_context_certificate = nil
+      @nominal_method_index = nil
+
+      if parse_result = @parse_result
+        unless parse_result.class == ParseResult && parse_result.status.complete? && parse_result.issue.nil? &&
+               parse_result.revision.same?(@revision) && parse_result.tree.try(&.same?(@syntax_tree)) == true
+          return failure(NativeDiagnosticCode::InvalidScalarTree, "parse result must own the exact source revision and syntax tree")
+        end
+      end
+
+      if @syntax_tree.nodes.any?(&.kind.class_def?)
+        unless parse_result = @parse_result
+          return failure(NativeDiagnosticCode::UnsupportedSyntax, "class declarations require the actual parser result for owner validation")
+        end
+        if diagnostic = prepare_nominal_context(parse_result)
+          return ScalarProgramLoweringResult.new(nil, diagnostic)
+        end
+      end
+
       top_level_refs.each do |ref|
         definition = @syntax_tree.resolve(ref)
         next unless definition.kind.function_def?
@@ -55,14 +84,24 @@ module AdamasV2
         @definition_nodes[ref] = definition
       end
 
-      main_refs = top_level_refs.reject { |ref| @syntax_tree.resolve(ref).kind.function_def? }
+      nominal_owner_refs = if index = @nominal_method_index
+                             parse_result = @parse_result || raise ArgumentError.new("nominal method index has no bound parser result")
+                             index.certified_nominal_declaration_refs(parse_result)
+                           else
+                             [] of NodeRef
+                           end
+      main_refs = top_level_refs.reject do |ref|
+        node = @syntax_tree.resolve(ref)
+        node.kind.function_def? || (node.kind.class_def? && nominal_owner_refs.includes?(ref))
+      end
       main_span = sequence_span(main_refs)
       main_result = ScalarLowerer.new(@revision).lower_roots(
         @syntax_tree,
         main_refs,
         main_span,
         call_resolver: self,
-        budget: @budget
+        budget: @budget,
+        nominal_method_index: @nominal_method_index
       )
       unless main_tree = main_result.tree
         return ScalarProgramLoweringResult.new(nil, main_result.diagnostic)
@@ -78,7 +117,24 @@ module AdamasV2
       functions = @records.map do |record|
         record || raise ArgumentError.new("reachable function was not fully lowered")
       end
-      program = ScalarProgram.new(@revision, @syntax_tree, main_tree, @owner, functions)
+      if snapshot = @nominal_snapshot
+        parse_result = @parse_result || raise ArgumentError.new("nominal owner context has no parser result")
+        certificate = @owner_context_certificate || raise ArgumentError.new("nominal owner context has no certificate")
+        index = @nominal_method_index || raise ArgumentError.new("nominal owner context has no method index")
+        program = ScalarProgram.new(
+          @revision,
+          @syntax_tree,
+          main_tree,
+          @owner,
+          functions,
+          parse_result,
+          snapshot,
+          certificate,
+          index
+        )
+      else
+        program = ScalarProgram.new(@revision, @syntax_tree, main_tree, @owner, functions)
+      end
       ScalarProgramLoweringResult.new(program, nil)
     rescue abort : ScalarCallResolutionError
       ScalarProgramLoweringResult.new(nil, abort.diagnostic)
@@ -165,7 +221,8 @@ module AdamasV2
         body_span,
         parameters,
         self,
-        @budget
+        @budget,
+        @nominal_method_index
       )
       unless body_tree = body_result.tree
         diagnostic = body_result.diagnostic.not_nil!
@@ -194,6 +251,58 @@ module AdamasV2
     rescue error : Exception
       @states[slot] = ScalarFunctionState::Unseen if slot < @states.size
       raise error
+    end
+
+    private def prepare_nominal_context(parse_result : ParseResult) : NativeDiagnostic?
+      snapshot_result = NominalIndexBuilder.build(parse_result)
+      snapshot = case snapshot_result
+                 when NominalIndexIndexed
+                   snapshot_result.index
+                 when NominalIndexUnavailable
+                   return NativeDiagnostic.new(
+                     NativeDiagnosticCode::InvalidScalarTree,
+                     snapshot_result.reason,
+                     snapshot_result.issue.try(&.range)
+                   )
+                 when NominalIndexRejected
+                   return NativeDiagnostic.new(
+                     NativeDiagnosticCode::UnsupportedSyntax,
+                     "nominal declarations cannot be registered as one source unit"
+                   )
+                 else
+                   return NativeDiagnostic.new(NativeDiagnosticCode::InvalidScalarTree, "nominal index returned an unknown result")
+                 end
+      @nominal_snapshot = snapshot
+
+      certificate_result = OwnerContextCertificate.issue(parse_result, @nominal_snapshot.not_nil!)
+      certificate = case certificate_result
+                    when OwnerContextIssued
+                      certificate_result.certificate
+                    when OwnerContextUnavailable
+                      code = case certificate_result.reason
+                             when OwnerContextUnavailableReason::InvalidParseResult,
+                                  OwnerContextUnavailableReason::SnapshotMismatch,
+                                  OwnerContextUnavailableReason::OwnerNotCertified
+                               NativeDiagnosticCode::InvalidScalarTree
+                             else
+                               NativeDiagnosticCode::UnsupportedSyntax
+                             end
+                      return NativeDiagnostic.new(code, certificate_result.message)
+                    else
+                      return NativeDiagnostic.new(NativeDiagnosticCode::InvalidScalarTree, "owner context returned an unknown result")
+                    end
+      @owner_context_certificate = certificate
+
+      index_result = NominalStaticMethodIndex.build(parse_result, @nominal_snapshot.not_nil!, certificate, @budget)
+      case index_result
+      when NominalStaticMethodIndexBuilt
+        @nominal_method_index = index_result.index
+        nil
+      when NominalStaticMethodIndexUnavailable
+        index_result.diagnostic
+      else
+        NativeDiagnostic.new(NativeDiagnosticCode::InvalidScalarTree, "nominal method index returned an unknown result")
+      end
     end
 
     private def issue_or_get_slot(definition_ref : NodeRef, call_span : SourceSpan) : Int32

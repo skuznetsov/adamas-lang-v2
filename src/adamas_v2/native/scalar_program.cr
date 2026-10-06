@@ -67,6 +67,31 @@ module AdamasV2
     end
   end
 
+  # Result of the explicit-owner method lane. A failed resolution carries no
+  # reference or result type, so callers cannot accidentally treat a diagnostic
+  # as a partially valid table entry.
+  class NominalStaticMethodResolution
+    getter reference : NominalStaticMethodRef?
+    getter result_type : ScalarValueType?
+    getter diagnostic : NativeDiagnostic?
+
+    def initialize(@reference : NominalStaticMethodRef?, @result_type : ScalarValueType?, @diagnostic : NativeDiagnostic?)
+      if @diagnostic.nil?
+        unless @reference && @result_type && !@result_type.not_nil!.no_value?
+          raise ArgumentError.new("resolved nominal method requires a reference and value result type")
+        end
+      else
+        unless @reference.nil? && @result_type.nil?
+          raise ArgumentError.new("unavailable nominal method cannot carry a target or result type")
+        end
+      end
+    end
+
+    def success? : Bool
+      @diagnostic.nil?
+    end
+  end
+
   abstract class ScalarCallResolver
     abstract def resolve(name : String, argument_count : Int32, span : SourceSpan) : ScalarResolvedCall
   end
@@ -107,9 +132,13 @@ module AdamasV2
     getter syntax_tree : SyntaxTree
     getter main : ScalarTree
     getter owner : FunctionProgramOwner
+    getter nominal_method_index : NominalStaticMethodIndex?
 
     @functions : Array(ScalarFunction)
     @syntax_node_count : Int64
+    @parse_result : ParseResult?
+    @nominal_snapshot : NominalIndexSnapshot?
+    @owner_context_certificate : OwnerContextCertificate?
 
     def initialize(
       @revision : SourceRevision,
@@ -117,6 +146,10 @@ module AdamasV2
       @main : ScalarTree,
       @owner : FunctionProgramOwner,
       functions : Array(ScalarFunction),
+      @parse_result : ParseResult? = nil,
+      @nominal_snapshot : NominalIndexSnapshot? = nil,
+      @owner_context_certificate : OwnerContextCertificate? = nil,
+      @nominal_method_index : NominalStaticMethodIndex? = nil,
     )
       @functions = functions.dup
       @syntax_node_count = @syntax_tree.nodes.size.to_i64
@@ -143,9 +176,18 @@ module AdamasV2
       end
       raise ArgumentError.new("function count exceeds supported indexing") if @functions.size > Int32::MAX
 
+      validate_nominal_context!
+
       arenas = Set(ArenaId).new
       unless arenas.add?(@main.arena_id)
         raise ArgumentError.new("scalar program trees must have distinct arenas")
+      end
+      if index = @nominal_method_index
+        index.records.each do |record|
+          unless record.body.revision.id == @revision.id && arenas.add?(record.body.arena_id)
+            raise ArgumentError.new("nominal method bodies must use distinct arenas on the program revision")
+          end
+        end
       end
       top_level_refs = all_top_level_refs
       top_level_function_refs = Set(NodeRef).new(top_level_refs.select do |ref|
@@ -192,6 +234,9 @@ module AdamasV2
 
       validate_calls!(@main)
       @functions.each { |function| validate_calls!(function.body) }
+      if index = @nominal_method_index
+        index.records.each { |record| validate_calls!(record.body) }
+      end
     end
 
     private def validate_signature!(function : ScalarFunction, definition : SyntaxNode) : Nil
@@ -257,11 +302,7 @@ module AdamasV2
       tree.nodes.each do |node|
         next unless node.kind.function_call?
 
-        reference = node.function_ref || raise ArgumentError.new("FunctionCall has no target reference")
-        target = resolve(reference) # owner and bounds are checked before table access
-        unless node.name == target.name && node.call_result_type == target.result_type
-          raise ArgumentError.new("FunctionCall name or result hint differs from its target")
-        end
+        call_target = node.call_target || raise ArgumentError.new("FunctionCall has no target reference")
         syntax_ref = node.function_syntax_ref || raise ArgumentError.new("FunctionCall has no source call reference")
         syntax_ref.validate_for!(@syntax_tree.arena_id, syntax_count)
         syntax_call = @syntax_tree.resolve(syntax_ref)
@@ -269,31 +310,177 @@ module AdamasV2
         name_span.validate_for!(@revision)
         syntax_name_span = syntax_call.name_span
         call_form = syntax_call.call_form
-        unless syntax_call.kind.call? && call_form && call_form.parenthesized_direct? &&
-               syntax_call.name == node.name && syntax_name_span && same_span?(syntax_name_span, name_span) &&
-               same_span?(syntax_call.span, node.span)
-          raise ArgumentError.new("FunctionCall does not match its parenthesized source call")
+        unless syntax_call.kind.call? && call_form && syntax_call.name == node.name && syntax_name_span &&
+               same_span?(syntax_name_span, name_span) && same_span?(syntax_call.span, node.span)
+          raise ArgumentError.new("FunctionCall does not match its source call")
         end
-        arguments = node.children
-        syntax_arguments = syntax_call.children
-        target_parameters = target.parameters
-        unless arguments.size == target_parameters.size && syntax_arguments.size == arguments.size
-          raise ArgumentError.new("FunctionCall argument count differs from its target")
-        end
-        arguments.each_with_index do |argument, index|
-          ir_argument = tree.resolve(argument)
-          syntax_argument = @syntax_tree.resolve(syntax_arguments[index])
-          unless same_span?(ir_argument.span, syntax_argument.span) &&
-                 tree.value_type(argument) == target_parameters[index].value_type
-            raise ArgumentError.new("FunctionCall argument type differs from its target")
+
+        case reference = call_target.reference
+        when FunctionRef
+          target = resolve(reference) # owner and bounds are checked before table access
+          unless call_form.parenthesized_direct? && node.name == target.name && node.call_result_type == target.result_type
+            raise ArgumentError.new("FunctionCall function target differs from its direct source call")
           end
+          validate_function_call_arguments!(tree, node, syntax_call, target.parameters.map(&.value_type))
+        when NominalStaticMethodRef
+          validate_nominal_static_method_call!(node, syntax_call, reference, name_span, call_form)
+        end
+      end
+    end
+
+    private def validate_nominal_static_method_call!(
+      node : ScalarNode,
+      syntax_call : SyntaxNode,
+      reference : NominalStaticMethodRef,
+      name_span : SourceSpan,
+      call_form : CallForm,
+    ) : Nil
+      unless call_form.receiver_parenthesized? && syntax_call.children.size == 1 && node.children.empty?
+        raise ArgumentError.new("nominal static method call must be an explicit zero-argument receiver call")
+      end
+      parse_result = @parse_result || raise ArgumentError.new("nominal static method call has no bound parse result")
+      index = @nominal_method_index || raise ArgumentError.new("nominal static method call has no bound method index")
+      owner_ref = syntax_call.children.first
+      method_name = node.name || raise ArgumentError.new("nominal static method call has no name")
+      resolution = index.resolve_source_call(
+        parse_result,
+        owner_ref,
+        syntax_call.ref,
+        method_name,
+        0,
+        node.span,
+        name_span
+      )
+      unless resolution.success? && resolution.reference == reference && resolution.result_type == node.call_result_type
+        raise ArgumentError.new("nominal static method target does not match its authenticated source owner and member")
+      end
+    end
+
+    private def validate_function_call_arguments!(
+      tree : ScalarTree,
+      node : ScalarNode,
+      syntax_call : SyntaxNode,
+      parameter_types : Array(ScalarValueType),
+    ) : Nil
+      arguments = node.children
+      syntax_arguments = syntax_call.children
+      unless arguments.size == parameter_types.size && syntax_arguments.size == arguments.size
+        raise ArgumentError.new("FunctionCall argument count differs from its target")
+      end
+      arguments.each_with_index do |argument, index|
+        ir_argument = tree.resolve(argument)
+        syntax_argument = @syntax_tree.resolve(syntax_arguments[index])
+        unless same_span?(ir_argument.span, syntax_argument.span) && tree.value_type(argument) == parameter_types[index]
+          raise ArgumentError.new("FunctionCall argument type differs from its target")
         end
       end
     end
 
     private def main_statement_refs : Array(NodeRef)
+      covered_nominal_refs = certified_nominal_declaration_refs
       all_top_level_refs.reject do |ref|
-        @syntax_tree.resolve(ref).kind.function_def?
+        node = @syntax_tree.resolve(ref)
+        node.kind.function_def? || (node.kind.class_def? && covered_nominal_refs.includes?(ref))
+      end
+    end
+
+    private def certified_nominal_declaration_refs : Array(NodeRef)
+      index = @nominal_method_index
+      return [] of NodeRef unless index
+
+      parse_result = @parse_result || raise ArgumentError.new("nominal declaration partition has no bound parse result")
+      refs = index.certified_nominal_declaration_refs(parse_result)
+      record_refs = index.records.map(&.owner_declaration_ref)
+      unless Set(NodeRef).new(refs) == Set(NodeRef).new(record_refs)
+        raise ArgumentError.new("nominal index declaration refs differ from its immutable records")
+      end
+      raise ArgumentError.new("nominal method index returned duplicate owner declarations") unless refs.uniq.size == refs.size
+      top_level = Set(NodeRef).new(all_top_level_refs)
+      source_class_refs = all_top_level_refs.select { |ref| @syntax_tree.resolve(ref).kind.class_def? }
+      unless Set(NodeRef).new(source_class_refs) == Set(NodeRef).new(refs)
+        raise ArgumentError.new("nominal index must cover every direct top-level ClassDef exactly once")
+      end
+      refs.each do |ref|
+        ref.validate_for!(@syntax_tree.arena_id, @syntax_node_count)
+        unless top_level.includes?(ref) && @syntax_tree.resolve(ref).kind.class_def?
+          raise ArgumentError.new("nominal index may consume only direct top-level ClassDef nodes")
+        end
+      end
+      refs
+    end
+
+    private def validate_nominal_context! : Nil
+      supplied = [!@parse_result.nil?, !@nominal_snapshot.nil?, !@owner_context_certificate.nil?, !@nominal_method_index.nil?]
+      if supplied.none?
+        return
+      end
+      unless supplied.all?
+        raise ArgumentError.new("nominal program context must be supplied as one complete binding")
+      end
+
+      parse_result = @parse_result.not_nil!
+      snapshot = @nominal_snapshot.not_nil!
+      certificate = @owner_context_certificate.not_nil!
+      index = @nominal_method_index.not_nil!
+      unless certificate.class == OwnerContextCertificate
+        raise ArgumentError.new("nominal publication requires the concrete issuer-owned owner certificate")
+      end
+      unless index.class == NominalStaticMethodIndex
+        raise ArgumentError.new("nominal publication requires the concrete issuer-built method index")
+      end
+      unless parse_result.status.complete? && parse_result.tree.try(&.same?(@syntax_tree)) == true &&
+             parse_result.revision.id == @revision.id && snapshot.source_revision.id == @revision.id &&
+             snapshot.arena_id == @syntax_tree.arena_id && certificate.bound_to?(@revision, @syntax_tree, snapshot) &&
+             index.bound_to?(@revision, @syntax_tree, snapshot, certificate) &&
+             index.revision.same?(@revision) && index.syntax_tree.same?(@syntax_tree) &&
+             index.parse_result.same?(parse_result) && index.snapshot.same?(snapshot) &&
+             index.certificate.same?(certificate)
+        raise ArgumentError.new("nominal method index is not bound to this parse, snapshot, and owner certificate")
+      end
+      index.validate_publication!(parse_result, @revision, @syntax_tree, snapshot, certificate)
+      validate_nominal_records!(index, certificate)
+      certified_nominal_declaration_refs
+    end
+
+    private def validate_nominal_records!(index : NominalStaticMethodIndex, certificate : OwnerContextCertificate) : Nil
+      seen_references = Set(NominalStaticMethodRef).new
+      seen_owners = Set(NodeRef).new
+      index.records.each do |record|
+        unless record.class == NominalStaticMethodRecord && seen_references.add?(record.reference) &&
+               seen_owners.add?(record.owner_declaration_ref)
+          raise ArgumentError.new("nominal index records must be exact, unique value records")
+        end
+        record.reference.validate_for!(index.table_owner, index.records.size.to_i64)
+        resolved_record = index.resolve(record.reference)
+        unless resolved_record.reference == record.reference &&
+               resolved_record.owner_declaration_ref == record.owner_declaration_ref &&
+               resolved_record.definition_ref == record.definition_ref &&
+               resolved_record.body.same?(record.body)
+          raise ArgumentError.new("nominal method ref does not resolve to its immutable source record")
+        end
+        proof = record.owner_proof
+        unless proof.class == FreshRootClassOwner && proof.owned_by?(certificate) &&
+               proof.declaration_ref == record.owner_declaration_ref && proof.name == record.owner_name
+          raise ArgumentError.new("nominal method record does not carry its issuer-owned root-class proof")
+        end
+        owner_node = @syntax_tree.resolve(record.owner_declaration_ref)
+        unless owner_node.kind.class_def? && owner_node.children.size == 2
+          raise ArgumentError.new("nominal method record does not match its source owner")
+        end
+        owner_path = @syntax_tree.resolve(owner_node.children.first)
+        unless owner_path.kind.path? && !owner_path.path_is_absolute && owner_path.children.size == 1 &&
+               owner_path.ref == proof.name_path_ref && owner_path.children.first == proof.name_ref
+          raise ArgumentError.new("nominal method owner proof does not match its source path")
+        end
+        owner_name = @syntax_tree.resolve(owner_path.children.first)
+        unless owner_name.kind.path_segment? && owner_name.name == record.owner_name &&
+               same_span?(owner_node.span, record.owner_span) && record.body.revision.id == @revision.id &&
+               record.body.result_type == record.result_type
+          raise ArgumentError.new("nominal method record does not match its source owner or typed body")
+        end
+      end
+      unless index.records.size == seen_owners.size
+        raise ArgumentError.new("nominal index contains incomplete method records")
       end
     end
 

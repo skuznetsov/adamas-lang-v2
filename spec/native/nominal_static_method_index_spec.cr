@@ -1,0 +1,359 @@
+require "../spec_helper"
+require "../../src/adamas_v2"
+
+private def nominal_method_index_parse(source : String, label : String) : AdamasV2::ParseResult
+  unit = AdamasV2::SourceUnitKey.new("nominal-method-index-spec", "mem://nominal-method-index/#{label}", "native-default-profile")
+  revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def nominal_method_index_context(
+  parsed : AdamasV2::ParseResult,
+) : Tuple(AdamasV2::NominalIndexSnapshot, AdamasV2::OwnerContextCertificate)
+  snapshot_result = AdamasV2::NominalIndexBuilder.build(parsed)
+  snapshot_result.should be_a(AdamasV2::NominalIndexIndexed)
+  snapshot = snapshot_result.as(AdamasV2::NominalIndexIndexed).index
+  issue = AdamasV2::OwnerContextIssuer.issue(parsed, snapshot)
+  issue.should be_a(AdamasV2::OwnerContextIssued)
+  {snapshot, issue.as(AdamasV2::OwnerContextIssued).certificate}
+end
+
+private def nominal_method_index_build(parsed : AdamasV2::ParseResult) : AdamasV2::NominalStaticMethodIndex
+  snapshot, certificate = nominal_method_index_context(parsed)
+  result = AdamasV2::NominalStaticMethodIndex.build(parsed, snapshot, certificate)
+  result.should be_a(AdamasV2::NominalStaticMethodIndexBuilt)
+  result.as(AdamasV2::NominalStaticMethodIndexBuilt).index
+end
+
+private def nominal_method_index_call(tree : AdamasV2::SyntaxTree, name : String) : AdamasV2::SyntaxNode
+  node = tree.nodes.find do |candidate|
+    candidate.kind.call? && candidate.name == name && candidate.call_form.try(&.receiver_parenthesized?) == true
+  end
+  node.not_nil!
+end
+
+private def nominal_method_index_resolution(
+  index : AdamasV2::NominalStaticMethodIndex,
+  parsed : AdamasV2::ParseResult,
+  call : AdamasV2::SyntaxNode,
+  owner_ref : AdamasV2::NodeRef? = nil,
+  argument_count : Int32 = 0,
+) : AdamasV2::NominalStaticMethodResolution
+  index.resolve_source_call(
+    parsed,
+    owner_ref || call.children.first,
+    call.ref,
+    call.name.not_nil!,
+    argument_count,
+    call.span,
+    call.name_span.not_nil!,
+  )
+end
+
+module AdamasV2
+  private class ForgedIndexOwnerContextCertificate < OwnerContextCertificate
+    getter dispatched : Bool
+
+    def initialize(unit : OwnerContextValidatedUnit)
+      super(unit, NativeSemanticProfile::NativeDefaultProfileV1)
+      @dispatched = false
+    end
+
+    def bound_to?(revision : SourceRevision, tree : SyntaxTree, snapshot : NominalIndexSnapshot) : Bool
+      @dispatched = true
+      true
+    end
+  end
+
+  def self.forged_index_owner_context_certificate(
+    parsed : ParseResult,
+    snapshot : NominalIndexSnapshot,
+  ) : OwnerContextCertificate
+    validated = OwnerContextUnitValidator.validate(parsed, snapshot)
+    raise "test fixture failed owner-context validation" unless validated.is_a?(OwnerContextValidatedUnit)
+    ForgedIndexOwnerContextCertificate.new(validated.as(OwnerContextValidatedUnit))
+  end
+
+  def self.forged_index_owner_context_certificate_dispatched?(certificate : OwnerContextCertificate) : Bool
+    certificate.as(ForgedIndexOwnerContextCertificate).dispatched
+  end
+
+  private class EqualityForgingNominalMethodOwner < NominalStaticMethodTableOwner
+    getter equality_calls : Int32
+
+    def initialize(nonce : UInt64)
+      super(nonce)
+      @equality_calls = 0
+    end
+
+    def ==(other : NominalStaticMethodTableOwner) : Bool
+      @equality_calls += 1
+      true
+    end
+  end
+
+  private class DispatchingNominalMethodRef < NominalStaticMethodRef
+    getter validation_calls : Int32
+    getter slot_reads : Int32
+
+    def initialize(owner : NominalStaticMethodTableOwner, slot : Int64)
+      super(owner, slot)
+      @validation_calls = 0
+      @slot_reads = 0
+    end
+
+    def validate_for!(expected_owner : NominalStaticMethodTableOwner, record_count : Int64) : Nil
+      @validation_calls += 1
+    end
+
+    def slot : Int64
+      @slot_reads += 1
+      0_i64
+    end
+  end
+
+  def self.forged_method_owner(nonce : UInt64) : NominalStaticMethodTableOwner
+    EqualityForgingNominalMethodOwner.new(nonce)
+  end
+
+  def self.forged_method_owner_equality_calls(owner : NominalStaticMethodTableOwner) : Int32
+    owner.as(EqualityForgingNominalMethodOwner).equality_calls
+  end
+
+  def self.dispatching_method_ref(owner : NominalStaticMethodTableOwner, slot : Int64) : NominalStaticMethodRef
+    DispatchingNominalMethodRef.new(owner, slot)
+  end
+
+  def self.dispatching_method_ref_calls(reference : NominalStaticMethodRef) : Tuple(Int32, Int32)
+    forged = reference.as(DispatchingNominalMethodRef)
+    {forged.validation_calls, forged.slot_reads}
+  end
+end
+
+private def nominal_method_index_source : String
+  <<-CR
+    class South
+      def self.combine : Int32
+        19
+      end
+    end
+
+    class North
+      def self.merge : Int32
+        32
+      end
+    end
+
+    North.merge() + South.combine()
+    CR
+end
+
+describe AdamasV2::NominalStaticMethodIndex do
+  it "binds renamed owner methods in declaration order and resolves distinct call-site Paths" do
+    parsed = nominal_method_index_parse(nominal_method_index_source, "valid-renamed-owners")
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    index = nominal_method_index_build(parsed)
+
+    index.records.map(&.owner_name).should eq(["South", "North"])
+    index.records.map(&.definition_name).should eq(["combine", "merge"])
+    index.records.map(&.body.result_type).should eq([AdamasV2::ScalarValueType::Int32, AdamasV2::ScalarValueType::Int32])
+
+    {"merge", "combine"}.each do |method_name|
+      call = nominal_method_index_call(tree, method_name)
+      declaration = index.records.find { |record| record.definition_name == method_name }.not_nil!
+      call.children.first.should_not eq(declaration.owner_proof.name_path_ref)
+      resolution = nominal_method_index_resolution(index, parsed, call)
+      resolution.success?.should be_true
+      resolution.reference.should eq(declaration.reference)
+      resolution.result_type.should eq(AdamasV2::ScalarValueType::Int32)
+    end
+
+    index.validate_publication!(parsed, parsed.revision, tree, index.snapshot, index.certificate)
+    index.certified_nominal_declaration_refs(parsed).should eq(index.records.map(&.owner_declaration_ref))
+  end
+
+  it "fails closed for wrong owners, missing methods, arity, and a forged receiver ref" do
+    wrong_owner = nominal_method_index_parse(<<-CR, "wrong-owner")
+      class South
+        def self.combine : Int32
+          10
+        end
+      end
+      class North
+        def self.merge : Int32
+          32
+        end
+      end
+      South.merge()
+      CR
+    index = nominal_method_index_build(wrong_owner)
+    wrong_owner_call = nominal_method_index_call(wrong_owner.tree.not_nil!, "merge")
+    nominal_method_index_resolution(index, wrong_owner, wrong_owner_call).success?.should be_false
+
+    missing = nominal_method_index_parse(<<-CR, "missing-method")
+      class Cedar
+        def self.total : Int32
+          42
+        end
+      end
+      Cedar.absent()
+      CR
+    missing_index = nominal_method_index_build(missing)
+    missing_call = nominal_method_index_call(missing.tree.not_nil!, "absent")
+    nominal_method_index_resolution(missing_index, missing, missing_call).success?.should be_false
+
+    wrong_arity = nominal_method_index_parse(<<-CR, "wrong-arity")
+      class Maple
+        def self.finish : Int32
+          42
+        end
+      end
+      Maple.finish(1)
+      CR
+    arity_index = nominal_method_index_build(wrong_arity)
+    arity_call = nominal_method_index_call(wrong_arity.tree.not_nil!, "finish")
+    nominal_method_index_resolution(arity_index, wrong_arity, arity_call, argument_count: 1).success?.should be_false
+
+    valid = nominal_method_index_parse(nominal_method_index_source, "forged-receiver")
+    valid_tree = valid.tree.not_nil!
+    valid_index = nominal_method_index_build(valid)
+    north_call = nominal_method_index_call(valid_tree, "merge")
+    south_call = nominal_method_index_call(valid_tree, "combine")
+    forged = nominal_method_index_resolution(valid_index, valid, north_call, south_call.children.first)
+    forged.success?.should be_false
+    wrong_kind = nominal_method_index_resolution(valid_index, valid, north_call, north_call.ref)
+    wrong_kind.success?.should be_false
+  end
+
+  it "rejects foreign parse/tree contexts and foreign or out-of-bounds method refs" do
+    parsed = nominal_method_index_parse(nominal_method_index_source, "bound-context")
+    tree = parsed.tree.not_nil!
+    snapshot, certificate = nominal_method_index_context(parsed)
+    built = AdamasV2::NominalStaticMethodIndex.build(parsed, snapshot, certificate)
+      .as(AdamasV2::NominalStaticMethodIndexBuilt).index
+    built.bound_to?(parsed.revision, tree, snapshot, certificate).should be_true
+
+    copied_tree = AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, tree.nodes)
+    built.bound_to?(parsed.revision, copied_tree, snapshot, certificate).should be_false
+    other_snapshot, other_certificate = nominal_method_index_context(parsed)
+    built.bound_to?(parsed.revision, tree, other_snapshot, other_certificate).should be_false
+
+    foreign = nominal_method_index_parse(nominal_method_index_source, "foreign-context")
+    foreign_call = nominal_method_index_call(foreign.tree.not_nil!, "merge")
+    nominal_method_index_resolution(built, foreign, foreign_call).success?.should be_false
+    expect_raises(ArgumentError) do
+      built.certified_nominal_declaration_refs(foreign)
+    end
+
+    owner_ref = built.owner
+    foreign_ref = AdamasV2::NominalStaticMethodRef.issue(AdamasV2::NominalStaticMethodTableOwner.issue, 0_i64)
+    expect_raises(AdamasV2::NominalStaticMethodRef::OwnerMismatchError) { built.resolve(foreign_ref) }
+    expect_raises(AdamasV2::NominalStaticMethodRef::InvalidIndexError) do
+      built.resolve(AdamasV2::NominalStaticMethodRef.issue(owner_ref, -1_i64))
+    end
+    expect_raises(AdamasV2::NominalStaticMethodRef::InvalidIndexError) do
+      built.resolve(AdamasV2::NominalStaticMethodRef.issue(owner_ref, Int64::MAX))
+    end
+  end
+
+  it "rejects forged owner and ref subclasses before equality, dispatch, or table access" do
+    parsed = nominal_method_index_parse(nominal_method_index_source, "forged-table-identities")
+    index = nominal_method_index_build(parsed)
+    count = index.records.size.to_i64
+
+    forged_owner = AdamasV2.forged_method_owner(0_u64)
+    forged_owner_ref = AdamasV2::NominalStaticMethodRef.issue(forged_owner, 0_i64)
+    expect_raises(AdamasV2::NominalStaticMethodRef::OwnerMismatchError) do
+      forged_owner_ref.validate_for!(index.table_owner, count)
+    end
+    expect_raises(AdamasV2::NominalStaticMethodRef::OwnerMismatchError) do
+      index.resolve(forged_owner_ref)
+    end
+    AdamasV2.forged_method_owner_equality_calls(forged_owner).should eq(0)
+
+    forged_expected_owner = AdamasV2.forged_method_owner(0_u64)
+    expect_raises(AdamasV2::NominalStaticMethodRef::OwnerMismatchError) do
+      index.records.first.reference.validate_for!(forged_expected_owner, count)
+    end
+    AdamasV2.forged_method_owner_equality_calls(forged_expected_owner).should eq(0)
+
+    dispatching_ref = AdamasV2.dispatching_method_ref(index.table_owner, 0_i64)
+    expect_raises(ArgumentError) { index.resolve(dispatching_ref) }
+    AdamasV2.dispatching_method_ref_calls(dispatching_ref).should eq({0, 0})
+  end
+
+  it "rejects unused, effectful, reopened, inherited, and multi-method owner units before publication" do
+    empty = nominal_method_index_parse("class EmptyOwner\nend\n", "empty-class")
+    empty_snapshot, empty_certificate = nominal_method_index_context(empty)
+    empty_result = AdamasV2::NominalStaticMethodIndex.build(empty, empty_snapshot, empty_certificate)
+    empty_result.should be_a(AdamasV2::NominalStaticMethodIndexUnavailable)
+
+    effectful = nominal_method_index_parse(<<-CR, "class-effect")
+      class EffectOwner
+        @@seed = 19
+        def self.answer : Int32
+          42
+        end
+      end
+      EffectOwner.answer()
+      CR
+    effect_snapshot = AdamasV2::NominalIndexBuilder.build(effectful).as(AdamasV2::NominalIndexIndexed).index
+    effect_context = AdamasV2::OwnerContextIssuer.issue(effectful, effect_snapshot)
+    effect_context.should be_a(AdamasV2::OwnerContextUnavailable)
+
+    extra_method = nominal_method_index_parse(<<-CR, "extra-method")
+      class ExtraOwner
+        def self.answer : Int32
+          42
+        end
+        def self.other : Int32
+          1
+        end
+      end
+      ExtraOwner.answer()
+      CR
+    extra_snapshot, extra_certificate = nominal_method_index_context(extra_method)
+    extra_certificate.bound_to?(extra_method.revision, extra_method.tree.not_nil!, extra_snapshot).should be_true
+    extra_index_result = AdamasV2::NominalStaticMethodIndex.build(extra_method, extra_snapshot, extra_certificate)
+    extra_index_result.should be_a(AdamasV2::NominalStaticMethodIndexUnavailable)
+    extra_index_result.as(AdamasV2::NominalStaticMethodIndexUnavailable).diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+
+    constructor = nominal_method_index_parse(<<-CR, "constructor-guard")
+      class ConstructorOwner
+        def self.new : Int32
+          1
+        end
+      end
+      CR
+    constructor.status.should eq(AdamasV2::ParseStatus::Complete)
+    constructor_snapshot, constructor_certificate = nominal_method_index_context(constructor)
+    constructor_result = AdamasV2::NominalStaticMethodIndex.build(constructor, constructor_snapshot, constructor_certificate)
+    constructor_result.should be_a(AdamasV2::NominalStaticMethodIndexUnavailable)
+    constructor_result.as(AdamasV2::NominalStaticMethodIndexUnavailable).diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+
+    ineligible = nominal_method_index_parse("class ChildOwner < Object\nend\n", "explicit-parent")
+    ineligible_snapshot = AdamasV2::NominalIndexBuilder.build(ineligible).as(AdamasV2::NominalIndexIndexed).index
+    AdamasV2::OwnerContextIssuer.issue(ineligible, ineligible_snapshot).should be_a(AdamasV2::OwnerContextUnavailable)
+
+    reopened = nominal_method_index_parse("class Reopened\nend\nclass Reopened\nend\n", "reopened")
+    reopened_snapshot = AdamasV2::NominalIndexBuilder.build(reopened).as(AdamasV2::NominalIndexIndexed).index
+    AdamasV2::OwnerContextIssuer.issue(reopened, reopened_snapshot).should be_a(AdamasV2::OwnerContextUnavailable)
+  end
+
+  it "rejects a certificate subtype before invoking its overridden authority methods" do
+    parsed = nominal_method_index_parse(<<-CR, "forged-certificate")
+      class ForgedOwner
+        def self.answer : Int32
+          42
+        end
+      end
+      ForgedOwner.answer()
+      CR
+    snapshot = AdamasV2::NominalIndexBuilder.build(parsed).as(AdamasV2::NominalIndexIndexed).index
+    forged = AdamasV2.forged_index_owner_context_certificate(parsed, snapshot)
+    result = AdamasV2::NominalStaticMethodIndex.build(parsed, snapshot, forged)
+    result.should be_a(AdamasV2::NominalStaticMethodIndexUnavailable)
+    AdamasV2.forged_index_owner_context_certificate_dispatched?(forged).should be_false
+  end
+end

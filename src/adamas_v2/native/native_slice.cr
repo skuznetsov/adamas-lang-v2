@@ -53,7 +53,7 @@ module AdamasV2
       end
 
       syntax_tree = parse_result.tree.not_nil!
-      lowering = ScalarProgramLowerer.new(revision, syntax_tree).lower
+      lowering = ScalarProgramLowerer.new(revision, syntax_tree, parse_result: parse_result).lower
       unless program = lowering.program
         return NativeCompileResult.new(nil, lowering.diagnostic)
       end

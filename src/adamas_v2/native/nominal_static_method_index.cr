@@ -1,0 +1,560 @@
+module AdamasV2
+  # One source-bound scalar body together with its direct static method and
+  # issuer-authenticated nominal owner. Records are values; authority remains
+  # in the concrete index that issued their method-table references.
+  struct NominalStaticMethodRecord
+    getter reference : NominalStaticMethodRef
+    getter owner_proof : FreshRootClassOwner
+    getter owner_declaration_ref : NodeRef
+    getter owner_span : SourceSpan
+    getter definition_ref : NodeRef
+    getter definition_name_span : SourceSpan
+    getter definition_span : SourceSpan
+    getter receiver_ref : NodeRef
+    getter signature_ref : NodeRef
+    getter body_source_ref : NodeRef
+    getter body_source_span : SourceSpan
+    getter result_type : ScalarValueType
+    getter body : ScalarTree
+
+    @owner_name : String
+    @definition_name : String
+
+    def initialize(
+      @reference : NominalStaticMethodRef,
+      @owner_proof : FreshRootClassOwner,
+      @owner_declaration_ref : NodeRef,
+      owner_name : String,
+      @owner_span : SourceSpan,
+      @definition_ref : NodeRef,
+      definition_name : String,
+      @definition_name_span : SourceSpan,
+      @definition_span : SourceSpan,
+      @receiver_ref : NodeRef,
+      @signature_ref : NodeRef,
+      @body_source_ref : NodeRef,
+      @body_source_span : SourceSpan,
+      @result_type : ScalarValueType,
+      @body : ScalarTree,
+    )
+      @owner_name = owner_name.dup
+      @definition_name = definition_name.dup
+    end
+
+    def owner_name : String
+      @owner_name.dup
+    end
+
+    def definition_name : String
+      @definition_name.dup
+    end
+  end
+
+  abstract class NominalStaticMethodIndexBuildResult
+  end
+
+  class NominalStaticMethodIndexBuilt < NominalStaticMethodIndexBuildResult
+    getter index : NominalStaticMethodIndex
+
+    def initialize(@index : NominalStaticMethodIndex)
+    end
+  end
+
+  class NominalStaticMethodIndexUnavailable < NominalStaticMethodIndexBuildResult
+    getter diagnostic : NativeDiagnostic
+
+    def initialize(@diagnostic : NativeDiagnostic)
+    end
+  end
+
+  # A source-ordered, immutable second call-target lane. This index deliberately
+  # has no string lookup API: callers must present the exact parsed receiver
+  # Path and Call refs, which are joined to an issuer-owned fresh class proof.
+  struct NominalStaticMethodIndex
+    getter parse_result : ParseResult
+    getter revision : SourceRevision
+    getter syntax_tree : SyntaxTree
+    getter snapshot : NominalIndexSnapshot
+    getter certificate : OwnerContextCertificate
+    getter table_owner : NominalStaticMethodTableOwner
+
+    @records : Array(NominalStaticMethodRecord)
+    @node_count : Int64
+
+    private def initialize(
+      @parse_result : ParseResult,
+      @revision : SourceRevision,
+      @syntax_tree : SyntaxTree,
+      @snapshot : NominalIndexSnapshot,
+      @certificate : OwnerContextCertificate,
+      @table_owner : NominalStaticMethodTableOwner,
+      records : Array(NominalStaticMethodRecord),
+    )
+      @records = records.dup
+      @node_count = @syntax_tree.nodes.size.to_i64
+    end
+
+    def self.build(
+      parse_result : ParseResult,
+      snapshot : NominalIndexSnapshot,
+      certificate : OwnerContextCertificate,
+      budget : ScalarCompileBudget = ScalarCompileBudget.new,
+    ) : NominalStaticMethodIndexBuildResult
+      unless certificate.class == OwnerContextCertificate
+        return unavailable(NativeDiagnosticCode::InvalidScalarTree, "nominal methods require an exact issuer certificate")
+      end
+
+      tree = parse_result.tree
+      unless parse_result.status.complete? && parse_result.issue.nil? && tree
+        return unavailable(NativeDiagnosticCode::ParseFailure, "nominal methods require a complete source parse")
+      end
+
+      revision = parse_result.revision
+      syntax_tree = tree.not_nil!
+      unless syntax_tree.revision.same?(revision) && snapshot.source_revision.same?(revision) &&
+             snapshot.arena_id == syntax_tree.arena_id && certificate.bound_to?(revision, syntax_tree, snapshot)
+        return unavailable(NativeDiagnosticCode::InvalidScalarTree, "nominal method inputs do not share one parse, tree, snapshot, and owner certificate")
+      end
+      unless revision.valid_utf8?
+        return unavailable(NativeDiagnosticCode::InvalidScalarTree, "nominal method source must be valid UTF-8")
+      end
+
+      top_level_refs = top_level_refs(syntax_tree)
+      owner_refs = top_level_refs.select { |ref| syntax_tree.resolve(ref).kind.class_def? }
+      all_class_refs = syntax_tree.nodes.select(&.kind.class_def?).map(&.ref)
+      unless Set(NodeRef).new(owner_refs) == Set(NodeRef).new(all_class_refs) && owner_refs.size == all_class_refs.size
+        return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "only direct root classes can contribute nominal method records")
+      end
+
+      prepared = [] of PreparedNominalMethod
+      owner_refs.each do |owner_ref|
+        owner = syntax_tree.resolve(owner_ref)
+        proof_result = certificate.certify_fresh_root_class(syntax_tree, owner_ref)
+        proof = proof_result.as?(FreshRootClassOwner)
+        unless proof && proof.not_nil!.class == FreshRootClassOwner && proof.not_nil!.owned_by?(certificate)
+          return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "class declaration has no issuer-authenticated fresh root owner", owner.span)
+        end
+
+        owner_diagnostic = validate_owner_slot(parse_result, syntax_tree, snapshot, certificate, proof.not_nil!, owner)
+        if owner_diagnostic
+          return NominalStaticMethodIndexUnavailable.new(owner_diagnostic)
+        end
+
+        body = syntax_tree.resolve(owner.children[1])
+        members = body.children
+        unless members.size == 1
+          return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "each nominal class must contain exactly one direct static method", body.span)
+        end
+
+        method_result = prepare_method(syntax_tree, revision, proof.not_nil!, owner, syntax_tree.resolve(members.first), budget)
+        return method_result if method_result.is_a?(NominalStaticMethodIndexUnavailable)
+        prepared << method_result.as(PreparedNominalMethod)
+      end
+
+      table_owner = NominalStaticMethodTableOwner.issue
+      records = prepared.each_with_index.map do |entry, slot|
+        reference = NominalStaticMethodRef.issue(table_owner, slot.to_i64)
+        NominalStaticMethodRecord.new(
+          reference,
+          entry.owner_proof,
+          entry.owner_ref,
+          entry.owner_name,
+          entry.owner_span,
+          entry.definition_ref,
+          entry.definition_name,
+          entry.definition_name_span,
+          entry.definition_span,
+          entry.receiver_ref,
+          entry.signature_ref,
+          entry.body_source_ref,
+          entry.body_source_span,
+          ScalarValueType::Int32,
+          entry.body,
+        )
+      end.to_a
+
+      index = new(parse_result, revision, syntax_tree, snapshot, certificate, table_owner, records)
+      index.validate_publication!(parse_result, revision, syntax_tree, snapshot, certificate)
+      NominalStaticMethodIndexBuilt.new(index)
+    rescue ex : ArgumentError | IndexError
+      unavailable(NativeDiagnosticCode::InvalidScalarTree, "nominal method source or snapshot failed structural validation")
+    rescue ex : ScalarBudgetExceeded
+      unavailable(NativeDiagnosticCode::BudgetExceeded, ex.message.not_nil!, ex.range)
+    end
+
+    # Compatibility alias for callers that describe the table identity as its
+    # owner. The opaque owner is shared only by this index's refs.
+    def owner : NominalStaticMethodTableOwner
+      @table_owner
+    end
+
+    def records : Array(NominalStaticMethodRecord)
+      @records.dup
+    end
+
+    def bound_to?(
+      revision : SourceRevision,
+      tree : SyntaxTree,
+      snapshot : NominalIndexSnapshot,
+      certificate : OwnerContextCertificate,
+    ) : Bool
+      return false unless @certificate.class == OwnerContextCertificate && certificate.class == OwnerContextCertificate
+
+      @revision.same?(revision) && @syntax_tree.same?(tree) && @snapshot.same?(snapshot) &&
+        @certificate.same?(certificate) && @parse_result.revision.same?(revision) &&
+        @parse_result.tree.try(&.same?(tree)) == true && @certificate.bound_to?(revision, tree, snapshot) &&
+        @node_count == tree.nodes.size.to_i64 && tree.arena_id == @snapshot.arena_id
+    end
+
+    def validate_publication!(
+      parse_result : ParseResult,
+      revision : SourceRevision,
+      tree : SyntaxTree,
+      snapshot : NominalIndexSnapshot,
+      certificate : OwnerContextCertificate,
+    ) : Nil
+      unless @certificate.class == OwnerContextCertificate && certificate.class == OwnerContextCertificate
+        raise ArgumentError.new("nominal method index requires an exact issuer certificate")
+      end
+
+      unless @parse_result.same?(parse_result) && bound_to?(revision, tree, snapshot, certificate)
+        raise ArgumentError.new("nominal method index is not bound to this exact parse and semantic context")
+      end
+
+      source_owner_refs = top_level_refs(tree).select { |ref| tree.resolve(ref).kind.class_def? }
+      record_owner_refs = @records.map(&.owner_declaration_ref)
+      unless source_owner_refs == record_owner_refs && record_owner_refs.uniq.size == record_owner_refs.size
+        raise ArgumentError.new("nominal method records must cover every direct ClassDef in source order")
+      end
+
+      unless @records.each_with_index.all? do |record, slot|
+               record.class == NominalStaticMethodRecord &&
+               record.reference.class == NominalStaticMethodRef && record.reference.slot == slot.to_i64
+             end
+        raise ArgumentError.new("nominal method records must be exact and source-ordered")
+      end
+
+      @records.each do |record|
+        unless record.reference.class == NominalStaticMethodRef
+          raise ArgumentError.new("nominal method records require exact method references")
+        end
+        record.reference.validate_for!(@table_owner, @records.size.to_i64)
+        owner = tree.resolve(record.owner_declaration_ref)
+        proof_result = certificate.certify_fresh_root_class(tree, record.owner_declaration_ref)
+        proof = proof_result.as?(FreshRootClassOwner)
+        unless owner.kind.class_def? && proof && proof.not_nil!.class == FreshRootClassOwner &&
+               record.owner_proof.class == FreshRootClassOwner && proof.not_nil!.owned_by?(certificate) &&
+               proof.not_nil!.declaration_ref == record.owner_declaration_ref &&
+               proof.not_nil!.name == record.owner_name && record.owner_proof.owned_by?(certificate) &&
+               record.owner_proof.declaration_ref == record.owner_declaration_ref &&
+               same_span?(owner.span, record.owner_span) &&
+               record.body.revision.same?(revision) && record.body.result_type == record.result_type &&
+               record.result_type == ScalarValueType::Int32
+          raise ArgumentError.new("nominal method record does not match its source-owned class and typed body")
+        end
+
+        resolved = resolve(record.reference)
+        unless resolved.definition_ref == record.definition_ref && resolved.body.same?(record.body)
+          raise ArgumentError.new("nominal method ref does not resolve to its exact immutable record")
+        end
+      end
+    end
+
+    def certified_nominal_declaration_refs(parse_result : ParseResult) : Array(NodeRef)
+      unless @certificate.class == OwnerContextCertificate
+        raise ArgumentError.new("nominal declaration refs require an exact issuer certificate")
+      end
+      unless @parse_result.same?(parse_result)
+        raise ArgumentError.new("nominal declaration refs require the exact indexed ParseResult")
+      end
+      @records.map(&.owner_declaration_ref)
+    end
+
+    def resolve(reference : NominalStaticMethodRef) : NominalStaticMethodRecord
+      unless @certificate.class == OwnerContextCertificate
+        raise ArgumentError.new("nominal method index has an invalid certificate authority")
+      end
+      unless @table_owner.class == NominalStaticMethodTableOwner
+        raise ArgumentError.new("nominal method index has an invalid table owner")
+      end
+      unless reference.class == NominalStaticMethodRef
+        raise ArgumentError.new("nominal method index requires an exact method reference")
+      end
+
+      reference.validate_for!(@table_owner, @records.size.to_i64)
+      slot = reference.slot
+      record = @records[slot.to_i32]
+      unless record.class == NominalStaticMethodRecord && record.reference.class == NominalStaticMethodRef &&
+             record.owner_proof.class == FreshRootClassOwner &&
+             record.owner_proof.owned_by?(@certificate) && record.reference == reference
+        raise ArgumentError.new("nominal method table entry does not match its opaque reference")
+      end
+      record
+    end
+
+    def resolve_source_call(
+      parse_result : ParseResult,
+      owner_ref : NodeRef,
+      call_ref : NodeRef,
+      method_name : String,
+      argument_count : Int32,
+      call_span : SourceSpan,
+      name_span : SourceSpan,
+    ) : NominalStaticMethodResolution
+      unless @certificate.class == OwnerContextCertificate &&
+             @parse_result.same?(parse_result) && @parse_result.tree.try(&.same?(@syntax_tree)) == true
+        return unresolved("nominal method call belongs to another parse result", call_span)
+      end
+
+      owner_ref.validate_for!(@syntax_tree.arena_id, @node_count)
+      call_ref.validate_for!(@syntax_tree.arena_id, @node_count)
+      owner_path = @syntax_tree.resolve(owner_ref)
+      call = @syntax_tree.resolve(call_ref)
+      unless owner_path.kind.path? && !owner_path.path_is_absolute && owner_path.children.size == 1 &&
+             call.kind.call? && call.call_form.try(&.receiver_parenthesized?) == true &&
+             call.children == [owner_ref] && call.name == method_name &&
+             argument_count == 0 && same_span?(call.span, call_span) && call.name_span.try { |span| same_span?(span, name_span) } == true &&
+             call.name_span.try(&.start_byte) == name_span.start_byte && call.name_span.try(&.end_byte) == name_span.end_byte
+        return unresolved("source call does not match one direct zero-argument owner method", call_span)
+      end
+
+      receiver_name = @syntax_tree.resolve(owner_path.children.first)
+      receiver_name_text = receiver_name.name
+      unless receiver_name.kind.path_segment? && receiver_name_text
+        return unresolved("explicit receiver is not one source-owned root name", call_span)
+      end
+      receiver_name_text = receiver_name_text.not_nil!
+      record = @records.find do |candidate|
+        candidate.class == NominalStaticMethodRecord && candidate.owner_proof.class == FreshRootClassOwner &&
+          candidate.owner_proof.owned_by?(@certificate) && candidate.owner_name == receiver_name_text &&
+          candidate.owner_proof.name == receiver_name_text
+      end
+      return unresolved("explicit receiver does not name a certified source owner", call_span) unless record
+      record = record.not_nil!
+      return unresolved("owner has no direct method with this name", call_span) unless record.definition_name == method_name
+
+      NominalStaticMethodResolution.new(record.reference, record.result_type, nil)
+    rescue ex : ArgumentError | IndexError
+      unresolved("source call reference is not owned by the indexed syntax tree", call_span)
+    end
+
+    private def self.prepare_method(
+      tree : SyntaxTree,
+      revision : SourceRevision,
+      owner_proof : FreshRootClassOwner,
+      owner : SyntaxNode,
+      definition : SyntaxNode,
+      budget : ScalarCompileBudget,
+    ) : PreparedNominalMethod | NominalStaticMethodIndexUnavailable
+      unless definition.kind.method_def? && definition.visibility.nil? && definition.children.size == 3
+        return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "class body must contain one direct public def self method", definition.span)
+      end
+
+      children = definition.children
+      receiver = tree.resolve(children[0])
+      signature = tree.resolve(children[1])
+      body_source = tree.resolve(children[2])
+      name = definition.name
+      name_span = definition.name_span
+      unless receiver.kind.method_self_receiver? && receiver.value == "self" && signature.kind.method_signature? &&
+             signature.children.size == 1 && body_source.kind.method_body? && body_source.children.size == 1 &&
+             name && name_span
+        return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "method must be explicit self, zero-argument, and have one body", definition.span)
+      end
+
+      if name == "new"
+        return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "constructor dispatch is outside the nominal static-method slice", name_span.not_nil!)
+      end
+
+      result_ref = signature.children.first
+      result_node = tree.resolve(result_ref)
+      unless int32_type_path?(tree, result_node)
+        return unavailable(NativeDiagnosticCode::InvalidType, "nominal static methods require an explicit Int32 result type", result_node.span)
+      end
+
+      statements = body_source.children.flat_map do |ref|
+        expression = tree.resolve(ref)
+        expression.kind.expressions? ? expression.children : [ref]
+      end
+      if statements.empty?
+        return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "nominal static method body must produce a scalar value", body_source.span)
+      end
+      first = tree.resolve(statements.first).span
+      last = tree.resolve(statements.last).span
+      sequence_span = SourceSpan.new(revision, first.start_byte, last.end_byte)
+      budget.consume!(definition.span)
+      lowered = ScalarLowerer.new(revision).lower_roots(tree, statements, sequence_span, budget: budget)
+      return NominalStaticMethodIndexUnavailable.new(lowered.diagnostic.not_nil!) unless lowered.success?
+
+      scalar_body = lowered.tree.not_nil!
+      unless scalar_body.result_type == ScalarValueType::Int32
+        return unavailable(NativeDiagnosticCode::InvalidType, "nominal static method body must have Int32 type", body_source.span)
+      end
+
+      PreparedNominalMethod.new(
+        owner_proof,
+        owner.ref,
+        owner_proof.name,
+        owner.span,
+        definition.ref,
+        name.not_nil!,
+        name_span.not_nil!,
+        definition.span,
+        receiver.ref,
+        signature.ref,
+        body_source.ref,
+        body_source.span,
+        scalar_body,
+      )
+    rescue ex : ScalarBudgetExceeded
+      unavailable(NativeDiagnosticCode::BudgetExceeded, ex.message.not_nil!, ex.range)
+    end
+
+    private def self.validate_owner_slot(
+      parse_result : ParseResult,
+      tree : SyntaxTree,
+      snapshot : NominalIndexSnapshot,
+      certificate : OwnerContextCertificate,
+      proof : FreshRootClassOwner,
+      owner : SyntaxNode,
+    ) : NativeDiagnostic?
+      unless certificate.class == OwnerContextCertificate && proof.class == FreshRootClassOwner &&
+             proof.declaration_ref == owner.ref && proof.owned_by?(certificate)
+        return NativeDiagnostic.new(
+          NativeDiagnosticCode::InvalidScalarTree,
+          "owner proof does not match its declaration",
+          owner.span
+        )
+      end
+
+      children = owner.children
+      unless owner.kind.class_def? && children.size == 2
+        return NativeDiagnostic.new(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "owner declaration must have one path and one nominal body",
+          owner.span
+        )
+      end
+      path = tree.resolve(children[0])
+      unless path.ref == proof.name_path_ref && path.kind.path? && path.children.size == 1 &&
+             path.children.first == proof.name_ref
+        return NativeDiagnostic.new(
+          NativeDiagnosticCode::InvalidScalarTree,
+          "owner proof does not match the source class path",
+          owner.span
+        )
+      end
+
+      event = snapshot.events.find { |candidate| candidate.source_node_ref == owner.ref }
+      unless event && event.not_nil!.state.registered? && event.not_nil!.slot_id && event.not_nil!.footprints.empty?
+        return NativeDiagnostic.new(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "class registration is not a direct resolved nominal event",
+          owner.span
+        )
+      end
+      slot_id = event.not_nil!.slot_id.not_nil!
+      slot = snapshot.slot_for_declaration(owner.ref)
+      unless slot && slot.not_nil!.id == slot_id && slot.not_nil!.name == proof.name &&
+             slot.not_nil!.kind.class? && slot.not_nil!.generic_header.nil? &&
+             slot.not_nil!.parent_slot_id == 0_i64 && slot.not_nil!.namespace_ref.id == slot.not_nil!.id &&
+             slot.not_nil!.namespace_ref.owned_by?(snapshot.snapshot_id)
+        return NativeDiagnostic.new(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "class is not a unique fresh root nominal slot",
+          owner.span
+        )
+      end
+
+      contributions = slot.not_nil!.contributions
+      contribution = contributions.first?
+      unless contributions.size == 1 && contribution && contribution.node_ref == owner.ref &&
+             contribution.name_path_ref == path.ref && contribution.source_revision.same?(parse_result.revision) &&
+             contribution.arena_id == tree.arena_id && same_span?(contribution.span, owner.span) &&
+             contribution.event_ordinal == event.not_nil!.event_ordinal && event.not_nil!.path_segment_refs == path.children
+        return NativeDiagnostic.new(
+          NativeDiagnosticCode::InvalidScalarTree,
+          "nominal slot contribution does not match the exact source owner",
+          owner.span
+        )
+      end
+      nil
+    rescue ex : ArgumentError | IndexError
+      NativeDiagnostic.new(
+        NativeDiagnosticCode::InvalidScalarTree,
+        "nominal owner registration failed source binding",
+        owner.span
+      )
+    end
+
+    private def self.int32_type_path?(tree : SyntaxTree, node : SyntaxNode) : Bool
+      return false unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
+
+      segment = tree.resolve(node.children.first)
+      segment.kind.path_segment? && segment.name == "Int32"
+    end
+
+    private def self.top_level_refs(tree : SyntaxTree) : Array(NodeRef)
+      root = tree.resolve(tree.root)
+      root.kind.nop? ? [] of NodeRef : root.kind.expressions? ? root.children : [tree.root]
+    end
+
+    private def self.same_span?(left : SourceSpan, right : SourceSpan) : Bool
+      left.start_byte == right.start_byte && left.end_byte == right.end_byte
+    end
+
+    private def self.unavailable(
+      code : NativeDiagnosticCode,
+      message : String,
+      range : SourceSpan? = nil,
+    ) : NominalStaticMethodIndexUnavailable
+      NominalStaticMethodIndexUnavailable.new(NativeDiagnostic.new(code, message, range))
+    end
+
+    private def top_level_refs(tree : SyntaxTree) : Array(NodeRef)
+      root = tree.resolve(tree.root)
+      root.kind.nop? ? [] of NodeRef : root.kind.expressions? ? root.children : [tree.root]
+    end
+
+    private def same_span?(left : SourceSpan, right : SourceSpan) : Bool
+      left.start_byte == right.start_byte && left.end_byte == right.end_byte
+    end
+
+    private def unresolved(message : String, range : SourceSpan) : NominalStaticMethodResolution
+      NominalStaticMethodResolution.new(nil, nil, NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax, message, range))
+    end
+  end
+
+  private struct PreparedNominalMethod
+    getter owner_proof : FreshRootClassOwner
+    getter owner_ref : NodeRef
+    getter owner_name : String
+    getter owner_span : SourceSpan
+    getter definition_ref : NodeRef
+    getter definition_name : String
+    getter definition_name_span : SourceSpan
+    getter definition_span : SourceSpan
+    getter receiver_ref : NodeRef
+    getter signature_ref : NodeRef
+    getter body_source_ref : NodeRef
+    getter body_source_span : SourceSpan
+    getter body : ScalarTree
+
+    def initialize(
+      @owner_proof : FreshRootClassOwner,
+      @owner_ref : NodeRef,
+      @owner_name : String,
+      @owner_span : SourceSpan,
+      @definition_ref : NodeRef,
+      @definition_name : String,
+      @definition_name_span : SourceSpan,
+      @definition_span : SourceSpan,
+      @receiver_ref : NodeRef,
+      @signature_ref : NodeRef,
+      @body_source_ref : NodeRef,
+      @body_source_span : SourceSpan,
+      @body : ScalarTree,
+    )
+    end
+  end
+end

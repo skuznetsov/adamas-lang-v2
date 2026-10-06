@@ -1,20 +1,22 @@
 # Owner-qualified static methods in the scalar native slice
 
-**Status: PROPOSED; semantic and native method admission remains guard-only.**
-The syntax prerequisite for a relative `Path.member(...)` receiver call is
-verified, including five selected AST comparisons. No owner lookup, method
-binding, method execution, or bootstrap step has been admitted by that syntax
-evidence. The full Crystal 1.21.1 language and standard library remain the
-compatibility goal.
+**Status: VERIFIED within the bounded native slice.** The implementation
+executes source-owned direct static methods for the measured fresh-owner
+profile, including `Left.answer() + Right.answer() == 42`, while preserving the
+function lane and rejecting the recorded authority attacks. This does not
+establish general Crystal method lookup, whole-source compatibility, or any
+bootstrap stage. The full Crystal 1.21.1 language and standard library remain
+the compatibility goal.
 
 ## Target and boundary
 
-The candidate vertical is a source-owned, direct public class method with an
-explicit `Int32` result, zero parameters, and a body wholly accepted by the
-existing scalar lowerer. A top-level expression such as
-`Left.answer() + Right.answer()` is the motivating case. The eventual positive
-must execute and return `42`; parsing, AST projection, lowering, linking, or
-artifact creation alone is not that result.
+The admitted vertical is a source-owned, direct public class method with an
+explicit `Int32` result, zero parameters, a fresh non-generic owner, and a body
+accepted by both the nominal method-body parser and scalar lowerer. Their
+grammar intersection is narrower than top-level scalar grammar: nominal method
+bodies do not currently admit additive or multiplicative expressions such as
+`10 + 9`; top-level arithmetic remains supported. The measured positive
+`Left.answer() + Right.answer()` executes and returns `42`.
 
 The first family is deliberately narrow: fresh non-generic class owners, one
 eligible direct `def self.<name> : Int32` per owner, no explicit superclass,
@@ -25,14 +27,19 @@ does select a direct source-local `self.new`; inherited and generated
 constructor behavior, and candidate modeling of that special path, remain open.
 No global-function fallback is permitted for an owner-qualified miss.
 
-Before any future partition removes nominal declarations from executable
-roots, it must validate every `ClassDef` and every class-body member. The
-current `ScalarProgramLowerer` only extracts top-level `FunctionDef` nodes;
-classes remain in the main roots and fail closed today
-([`scalar_function_lowering.cr`](../src/adamas_v2/native/scalar_function_lowering.cr#L49-L68)).
-Thus class-body erasure is a prospective hazard of this feature, not a current
-bug. An unclassified assignment, expression, macro/include/require, extra
-method, wrapper, or other effect rejects the entire unit before partition.
+Before a partition removes nominal declarations from executable roots, it must
+validate every `ClassDef` and every class-body member. The earlier
+function-only implementation kept classes in the main roots and failed closed;
+that behavior is historical, not the current source shape. The implemented
+orchestration requires the actual `ParseResult`, builds the nominal
+snapshot, owner certificate, and complete method index once, and only then
+filters declarations certified by that index
+([`scalar_function_lowering.cr`](../src/adamas_v2/native/scalar_function_lowering.cr#L53-L105),
+[`ScalarProgram` publication checks](../src/adamas_v2/native/scalar_program.cr#L411-L442)).
+The final gates below verify this bounded native path, not general method
+resolution. An unclassified
+assignment, expression, macro/include/require, extra method, wrapper, or other
+effect must reject the entire unit before partition.
 
 ## Current authority and semantic context
 
@@ -47,9 +54,10 @@ builtin, prelude, or another unit
 Registration records `ImplicitSemanticParentLookup` for an explicit
 superclass, but does not establish the omitted default parent
 ([`nominal_registration.cr`](../src/adamas_v2/semantic/nominal_registration.cr#L244-L258)).
-No current Adamas native or nominal API proves that a source `ClassDef` name
-is a fresh class identity rather than a builtin-kind collision, prelude
-reopening, or declaration from another loaded unit.
+Before the owner-context work described below, no Adamas native or nominal API
+proved that a source `ClassDef` name was a fresh class identity rather than a
+builtin-kind collision, prelude reopening, or declaration from another loaded
+unit.
 
 For this one-segment root-owner slice, pinned `PathLookup` checks the
 same-source `FileModule` first, then performs direct `Program` lookup and
@@ -57,7 +65,7 @@ recursively searches the ordered parent layers
 ([`path_lookup.cr`](https://github.com/crystal-lang/crystal/blob/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/src/compiler/crystal/semantic/path_lookup.cr#L98-L141)).
 `Program.types` is the direct registration map, not the complete root lookup;
 it contains classes, modules, aliases, constants, and other registered
-entries. A future certificate for this slice therefore needs exhaustive root
+entries. The certificate obligation for this slice therefore includes exhaustive root
 registration, the reachable lookup parent layers, and the filename-private
 layer. It need not enumerate unrelated nested namespaces; generic namespace
 coverage remains a later obligation. The v2 probe measured 290 global file
@@ -112,15 +120,18 @@ null/unallocated on the instance and metaclass nodes. The owner and
 `Object` instance superclass was nil while its metaclass stored a `Class`
 parent, and both scenarios' `finished_hooks` arrays were empty. This is raw
 transport evidence for these exact source/configuration rows. Strict v3
-consumer validation remains pending. These rows do not prove applicable macro
-or hook absence for arbitrary owner names, every mixin-parent layer, or
-another configuration. Strict consumption and a source-backed sufficiency
-proof for the actual tables remain the first unresolved profile gate. A
-nominal slot or syntax receiver is necessary evidence, never that certificate.
-The certificate is a separate authority input to resolution and expires when
-its source graph, compiler pin/build, target/options, prelude/configuration,
-or relevant semantic inventory changes. If it cannot establish a fresh
-compatible owner, the result remains `Unknown`/`Unsupported`.
+consumption at
+`.cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/owner-context-hook-v3/consumer-v3/validate_owner_context_hook_v3.py`
+(SHA-256 `ac5e4fab1df23a33d9c88784826aed88de41f741a1548866b18e1c664aa4f1c8`)
+passed and rejected 66 integrated mutations; root also rejected six coherent
+graph, macro, and cutoff attacks. This closes consumption and the
+source-backed sufficiency gate for the exact local-hit profile described here.
+It does not prove applicable macro or hook absence for arbitrary owner names,
+every mixin-parent layer, or another configuration. The certificate remains a
+separate authority input to resolution and expires when its source graph,
+compiler pin/build, semantic options, prelude/configuration, or relevant
+semantic inventory changes. If it cannot establish a fresh compatible owner,
+the result remains `Unknown`/`Unsupported`.
 
 This does not require enumerating every ancestor method before a positive
 exact local hit. In pinned Crystal 1.21.1, `lookup_matches` first searches the
@@ -181,8 +192,8 @@ The raw record is
 (SHA-256 `68dea267f4843ed4325c634d7f00202f198fd194a6fac5cfc7ac4ba88f9d08ed`);
 its stdout is SHA-256
 `165e6703ce0c83b17148671dc58cc869c991a2ef853d7986ac986e820ce62163`.
-The record defers strict semantic-result validation; these are bounded Pin
-observations, not candidate semantic or native evidence.
+The raw record is transport evidence, not candidate semantic or native
+evidence; strict semantic-result validation was performed separately.
 That immutable record remains `completed_transport_only`. A separate consumer
 validation was subsequently run with
 `.cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/semantic-probe-v1/validate_semantic_owner_identity_capture.py`
@@ -253,12 +264,10 @@ namespace/type path.
 Both result rows have an empty `finished_hooks` output. Pin's completed
 semantic pass queues encountered `Finished` definitions and materializes
 `Program.finished_hooks`, so that observation means no such definition was
-encountered in these two scenarios. The separate v3 transport observed the
-inherited tables on the two exact `Reference`/`Object` chains, but strict
-consumption is pending and neither capture proves that the observed tables
-suffice for arbitrary fresh owners or every lookup parent layer. That
-applicability proof remains the first unresolved profile gate before a profile
-can authorize fresh-owner registration.
+encountered in these two scenarios. The v3 transport separately observed
+inherited tables on the exact `Reference`/`Object` chains. Its strict consumer
+passed for that fixed profile; neither capture proves table sufficiency for
+arbitrary fresh owners or every mixin-parent layer.
 
 The measured root census is useful for name-and-kind freshness only. A
 same-named registered alias is a collision and must prevent declaring that
@@ -274,110 +283,74 @@ extracted source, runner, fixture, and target/configuration identities remain
 unchanged. They do not establish complete ambient namespace coverage or a
 pointer-identity edge between an owner instance and its metaclass.
 
-The candidate still lacks a reusable semantic-context certificate. A future
-profile can be generated once from an authenticated default-prelude baseline
-instead of delegating each compilation to Pin, but it must carry a complete
-root name/kind census, relevant lookup and filename-private layers, default
-parent/metaclass facts, and the applicable compile-time hook/effect inventory.
-Candidate registration must reconcile every admitted top-level source owner
-and every class-body member before calling an owner fresh. A same-named alias
-can block freshness without resolving its target. The profile need not resolve
-all generic or nested namespace forms in this narrow root-owner slice; such
-queries remain unknown. The certificate must bind the measured compiler
-binary and source fingerprint, build and target, invocation options and
-environment, prelude/source closure, profile schema, and canonical inventory
-digest. A profile may authorize only the captured configuration; an unrecorded
-flag, SDK, environment, or prelude variant remains `Unknown`. Any mismatch or
-incomplete hook/owner data remains `Unknown`; neither
-the seven-name sample nor the two-owner v2 capture can stand in for that
-certificate. This profile would describe one default environment, not replace
-full Crystal/stdlib compatibility.
+The candidate's fixed-profile foundation is now represented by
+[`owner_context_default_v1.json`](../src/adamas_v2/semantic/profiles/owner_context_default_v1.json)
+(SHA-256 `e7ad6d1a7151f83ad4268eed1aaf5e4129d2dd1034cf0a5327d349b5974e5898`),
+which contains the authenticated 124-entry root name/kind census. Every alias
+spelling is a freshness collision even when its target is unresolved.
+`OwnerContextCertificate` binds the exact parse result, source revision, tree,
+and nominal snapshot; the method index separately validates source-owned
+owner/method records before partition. The historical foundation roster passed
+19 examples with stable inputs (record
+`c839ed9feb63078ab8736ff1fdb12d5edc40dc758074c9df4be135497499c804`). This
+closed the fixed-profile authority foundation, not the then-pending integrated
+native resolution or execution. The profile is limited to its authenticated default
+environment, semantic configuration, and compiler-owned logical source
+origin. Missing or mismatched facts remain `Unknown`; generic and nested
+namespace resolution, alias target resolution, and the full Crystal/stdlib
+goal remain open.
 
-## Typed authority and modular responsibilities
+## Implemented authority and execution boundary
 
-Keep the existing top-level function lane intact. `FunctionRef` is owned by
-one function table, and `ScalarProgram` validates it against top-level
-`FunctionDef` records
-([`scalar_ir.cr`](../src/adamas_v2/native/scalar_ir.cr#L33-L94),
-[`scalar_program.cr`](../src/adamas_v2/native/scalar_program.cr#L103-L187)).
-A method is not a fabricated `FunctionDef`, and a method ref must never
-resolve through that table.
+The top-level function lane remains separate. `FunctionRef` is validated
+against top-level `FunctionDef` records; nominal methods use their own
+`NominalStaticMethodRef` and typed call-target arm. The source-owned index
+validates every class root and member before partitioning. The fixed-profile
+certificate binds the actual parse result, revision, tree, and nominal
+snapshot; stale, foreign, colliding, or unsupported context fails closed. A
+deterministic emission plan assigns globally unique backend symbols over both
+target lanes, so function slot zero and method slot zero cannot alias. The
+implementation boundaries are [`owner_context_certificate.cr`](../src/adamas_v2/semantic/owner_context_certificate.cr),
+[`nominal_static_method_index.cr`](../src/adamas_v2/native/nominal_static_method_index.cr),
+[`scalar_call_target.cr`](../src/adamas_v2/native/scalar_call_target.cr),
+[`scalar_emission_plan.cr`](../src/adamas_v2/native/scalar_emission_plan.cr),
+and [`scalar_program.cr`](../src/adamas_v2/native/scalar_program.cr).
 
-The eventual representation needs a typed target sum such as
-`TopLevelFunctionTarget(FunctionRef) | NominalStaticMethodTarget(MethodRef)`.
-The nominal method ref is bound to its own program owner/table and to the
-validated nominal owner, method declaration, signature, and body in the same
-revision and arena. Program validation checks those references before any
-backend use. Calls preserve which lane they target; names and integer slots
-alone carry no authority.
+The admitted vertical is a source-owned direct public class method with an
+explicit `Int32` result, zero parameters, a fresh non-generic owner, one
+eligible method per owner, no explicit superclass, no class-body effects, and
+a body in the intersection of the nominal method parser and scalar lowerer.
+The measured `Left.answer() + Right.answer()` returns `42`; a renamed and
+permuted third owner, a noncommutative value (`61`), weighted/repeated calls,
+mixed function/method programs, and checked `Int32` overflow were also tested
+in Debug and Release. Top-level arithmetic remains available; additive and
+multiplicative expressions inside nominal method bodies remain unsupported.
+This is a bounded runtime capability, not merely the earlier syntax-only
+`Path.member(...)` admission.
 
-Keep the responsibilities separate:
+## Verification and guard-only boundary
 
-- A semantic-context/inventory boundary certifies owner identity, kind,
-  declaration freshness, default ancestry facts, and relevant effects.
-- A source validator binds each eligible direct method record to exact tree
-  refs, spans, owner-child relation, signature, and body.
-- An owner-qualified resolver handles only the explicit relative owner call;
-  it never consults the top-level function resolver as fallback.
-- The typed program validates both target arms and all declarations before
-  partitioning roots. Every class-body member is accounted for first.
-- A deterministic emission plan assigns globally unique transport slots over
-  both target tables. Current LLVM names use table-local function slots
-  (`@adamas_fn#{slot}`), so two valid tables can each have slot zero and
-  collide if emitted directly
-  ([`llvm_scalar_backend.cr`](../src/adamas_v2/native/llvm_scalar_backend.cr#L224-L240),
-  [`FunctionCall` emission](../src/adamas_v2/native/llvm_scalar_backend.cr#L384-L410)).
-  Transport slots are backend names only, not semantic refs.
+The focused owner/function suite passed 39 examples; the exact-path formatter
+check passed for 18 Crystal files; the explicit sorted 54-file public spec
+roster passed 947 examples. The gates used the authenticated private native
+environment, exact argv, raw-stream capture, and stable input snapshots; the
+full suite completed with child and wrapper exit 0. The final gate identity is
+`95ae19b6be58e8fb51bd4f5649a8e7a232f5a454831ad7a9f8cdc896f22ca591`, and the
+roster identity is
+`4d05df84f1e929e455b5c13a78486a2594c82900f9c8f6df1fd808b95976ca78`. A
+curated record index is in
+[`owner-static-method-native.json`](../.landmark/evidence/owner-static-method-native.json).
 
-The existing `ScalarLowerer` may be reused for the method body's supported
-Int32 expression subset after source and owner validation. Calls inside method
-bodies, implicit receiver lookup, object construction, instance layout, and
-runtime dispatch remain unsupported in this proposal. `NativeSliceCompiler`
-already parses/lowers before creating its staging directory, so failures must
-remain typed diagnostics with no published output
-([`native_slice.cr`](../src/adamas_v2/native/native_slice.cr#L48-L75)).
+Root's adversarial review was **ROBUST within this slice**: it exercised
+foreign owner and ref rejection, bounds/subtype no-dispatch, copied-plan and
+exact-program binding, unclassified class-effect guards, cross-lane slot-zero
+separation, noncommutative evaluation, and overflow. The earlier native RED
+and syntax-only fail-closed checks remain historical evidence, not the final
+behavior.
 
-## Guard-only cases and executable discriminators
-
-The Pin observations above do not measure candidate outcomes or native method
-admission. The following remain proposed candidate discriminators:
-
-| Probe | Required boundary |
-|---|---|
-| Fresh non-generic `Left` and `Right`, each with one direct public zero-arg `Int32` method | Exact owner-local method records; later positive executes to `42`. |
-| `String`, `Int32`, `Object`, or `Reference` as candidate owners; source reopening or a third loaded declaration of the same owner | The semantic context must distinguish builtin/prelude identity and reopening from a fresh owner; otherwise `Unknown`/`Unsupported`. In particular, try `class String; def self.answer : Int32; 19; end; end; String.answer()` so an eligible result/body cannot hide missing owner authority behind an unsupported return type. This is unmeasured. |
-| Missing owner, missing method, wrong owner, or wrong arity | No global-name fallback and no invented language-level absence; remain `Unknown`/`Unsupported` absent complete lookup. |
-| Direct source-local `self.new` and inherited/generated `new` candidates | Pin selected one direct source-local `self.new` target in the measured row above. Candidate support and inherited/generated constructor behavior remain guard-only until that special path is modeled; ordinary-name exact-hit reasoning cannot silently cover it. |
-| A top-level function and a nominal method both assigned local slot zero | Typed refs resolve to their own tables and the emission plan gives distinct LLVM symbols; no cross-lane alias. |
-| Class-body assignment, call, macro/include, extra method, or unknown wrapper followed by a top-level scalar expression | Whole-unit validation rejects before declaration filtering; no class-body effect disappears. |
-| Rename both owners/methods and add a third owner in a permutation | Resolution follows source owner/method identities and deterministic source order, not spellings or fixed counts. |
-| Same method name/signature on an ancestor with a direct exact local declaration | The local exact method is selected under the pinned exact-cover rule; removing or changing the local declaration must not produce a false positive. |
-
-The strongest early falsifier is a source-authentic `class String` or
-`class Int32` owner that the candidate mistakes for a fresh class. Another is
-a discarded class-level assignment or call becoming invisible after
-partition. Either invalidates the semantic authority path before backend
-testing. A mixed slot-zero program attacks the separate IR/backend identity
-boundary.
-
-## Stop rules and scope
-
-Until the semantic-context certificate, source-bound method record, both typed
-target lanes, pre-partition class-body validation, and global emission-slot
-plan are independently validated, owner calls stay `Unknown`/`Unsupported`.
-The measured Pin rows characterize only their listed cases; they neither
-implement candidate registration nor establish native method execution. No
-runtime value `42`, candidate semantic resolution, or native method execution
-is currently established. Candidate result validation and runtime admission
-remain separate gates.
-
-This proposal does not implement general Crystal lookup, overloads,
-inheritance misses, generics, macros, reflection, implicit calls, constructors,
-object layout, or the standard library. It establishes no stage of the
-same-source `S0 → S1 → S2 → S3` bootstrap ladder; it is only a prerequisite
-toward the unchanged goal. Full Crystal 1.21.1
-compatibility remains open. The companion implementation plan is still
-`PROPOSED`: it begins with strict consumption and a sufficiency check for the
-measured inherited tables, and requires the non-macro explicit-Path dispatch
-trace before it can admit arbitrary ordinary method names. Until those checks
-pass, this SDD grants no candidate semantic or native method authority.
+`new`, same-owner macro/Def ambiguity, unsupported profiles, and incomplete
+lookup remain fail-closed. This implementation does not provide overloads,
+inheritance misses, generics, macros, reflection, implicit calls,
+constructors, object layout, full standard-library semantics, or full Crystal
+1.21.1 compatibility. It establishes no bootstrap stage; it is a prerequisite
+toward the unchanged `S0 → S1 → S2 → S3` goal.

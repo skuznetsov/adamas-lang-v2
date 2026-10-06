@@ -1,3 +1,5 @@
+require "./scalar_call_target"
+
 module AdamasV2
   enum ScalarValueType
     NoValue
@@ -28,69 +30,6 @@ module AdamasV2
     ReuseNumber
     ReadLocalAgain
     MaterializeOnce
-  end
-
-  # A unique compiler-issued owner for one typed function table.
-  class FunctionProgramOwner
-    @@mutex = Sync::Mutex.new
-    @@next_nonce = 0_u64
-
-    @nonce : UInt64
-
-    def self.issue : FunctionProgramOwner
-      nonce = @@mutex.synchronize do
-        raise OverflowError.new("function program owner space exhausted") if @@next_nonce == UInt64::MAX
-
-        @@next_nonce += 1_u64
-      end
-      new(nonce)
-    end
-
-    private def initialize(@nonce : UInt64)
-    end
-
-    def ==(other : self) : Bool
-      @nonce == other.@nonce
-    end
-
-    def hash(hasher)
-      @nonce.hash(hasher)
-    end
-  end
-
-  # A candidate function-table handle. Programs validate both owner and slot
-  # before indexing; possession of a handle is never table authority by itself.
-  class FunctionRef
-    class OwnerMismatchError < ArgumentError
-    end
-
-    class InvalidIndexError < ArgumentError
-    end
-
-    getter owner : FunctionProgramOwner
-    getter slot : Int64
-
-    def initialize(@owner : FunctionProgramOwner, @slot : Int64)
-    end
-
-    def ==(other : self) : Bool
-      @owner == other.@owner && @slot == other.@slot
-    end
-
-    def hash(hasher)
-      @owner.hash(hasher)
-      @slot.hash(hasher)
-    end
-
-    def validate_for!(expected_owner : FunctionProgramOwner, function_count : Int64) : Nil
-      unless @owner == expected_owner
-        raise OwnerMismatchError.new("function reference belongs to a different program")
-      end
-
-      if @slot < 0 || @slot >= function_count
-        raise InvalidIndexError.new("function reference slot is out of range")
-      end
-    end
   end
 
   enum NativeDiagnosticCode
@@ -124,7 +63,7 @@ module AdamasV2
     getter local_slot : Int32?
     getter name : String?
     getter bool_value : Bool?
-    getter function_ref : FunctionRef?
+    getter call_target : ScalarCallTarget?
     getter call_result_type : ScalarValueType?
     getter function_name_span : SourceSpan?
     getter function_syntax_ref : NodeRef?
@@ -145,14 +84,28 @@ module AdamasV2
       @bool_value : Bool? = nil,
       comparison_operators : Array(String)? = nil,
       comparison_middle_policies : Array(CompareMiddlePolicy)? = nil,
-      @function_ref : FunctionRef? = nil,
+      function_ref : FunctionRef? = nil,
       @call_result_type : ScalarValueType? = nil,
       @function_name_span : SourceSpan? = nil,
       @function_syntax_ref : NodeRef? = nil,
+      call_target : ScalarCallTarget? = nil,
     )
+      if function_ref && call_target
+        raise ArgumentError.new("scalar call cannot carry two target lanes")
+      end
+      @call_target = call_target || (function_ref ? ScalarCallTarget.new(function_ref) : nil)
       @children = children.dup
       @comparison_operators = (comparison_operators || [] of String).map(&.dup)
       @comparison_middle_policies = (comparison_middle_policies || [] of CompareMiddlePolicy).dup
+    end
+
+    # Kept for function-slice callers while the IR transports a tagged target.
+    def function_ref : FunctionRef?
+      @call_target.try(&.function_ref)
+    end
+
+    def nominal_static_method_ref : NominalStaticMethodRef?
+      @call_target.try(&.nominal_static_method_ref)
     end
 
     def children : Array(NodeRef)
@@ -254,7 +207,7 @@ module AdamasV2
         unless node.kind.compare_chain? || node.comparison_metadata_empty?
           raise ArgumentError.new("comparison metadata is only valid on CompareChain nodes")
         end
-        unless node.kind.function_call? || (node.function_ref.nil? && node.call_result_type.nil? && node.function_name_span.nil? && node.function_syntax_ref.nil?)
+        unless node.kind.function_call? || (node.call_target.nil? && node.call_result_type.nil? && node.function_name_span.nil? && node.function_syntax_ref.nil?)
           raise ArgumentError.new("function-call metadata is only valid on FunctionCall nodes")
         end
 
@@ -455,19 +408,26 @@ module AdamasV2
           raise ArgumentError.new("CompareChain middle policy does not match its lowered operand kind") unless compatible
         end
       when .function_call?
-        ref = node.function_ref
+        target = node.call_target
         result_type = node.call_result_type
         name = node.name
         name_span = node.function_name_span
         syntax_ref = node.function_syntax_ref
-        unless node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && ref && result_type && name && !name.empty? &&
+        unless node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && target && result_type && name && !name.empty? &&
                name_span && syntax_ref && (result_type.int32? || result_type.bool?) &&
                children.all? { |child| type_for(child).int32? || type_for(child).bool? } &&
                node.span.start_byte < node.span.end_byte
           raise ArgumentError.new("FunctionCall requires a name, owner reference, supported result hint, and value arguments")
         end
         name_span.validate_for!(@revision)
-        unless name_span.start_byte == node.span.start_byte && name_span.end_byte <= node.span.end_byte - 2 &&
+        target_ref = target.reference
+        source_name_position_valid = case target_ref
+                                     when FunctionRef
+                                       name_span.start_byte == node.span.start_byte
+                                     when NominalStaticMethodRef
+                                       name_span.start_byte > node.span.start_byte
+                                     end
+        unless source_name_position_valid && name_span.end_byte <= node.span.end_byte - 2 &&
                bytes_equal?(source, name_span.start_byte, name_span.end_byte, name)
           raise ArgumentError.new("FunctionCall name does not match its source span")
         end
@@ -544,7 +504,7 @@ module AdamasV2
 
     private def no_payload?(node : ScalarNode) : Bool
       node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && node.name.nil? &&
-        node.comparison_metadata_empty? && node.function_ref.nil? && node.call_result_type.nil? &&
+        node.comparison_metadata_empty? && node.call_target.nil? && node.call_result_type.nil? &&
         node.function_name_span.nil? && node.function_syntax_ref.nil?
     end
 

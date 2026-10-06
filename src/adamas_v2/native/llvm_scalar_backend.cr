@@ -182,13 +182,25 @@ module AdamasV2
   private class ScalarLLVMEmitter
     @tree : ScalarTree
     @program : ScalarProgram?
+    @emission_plan : ScalarEmissionPlan?
     @harness : Bool
     @local_types : Array(ScalarValueType)
     @lines : Array(String)
     @next_temporary : Int32
     @next_label : Int32
 
-    def initialize(@tree : ScalarTree, @harness : Bool, @program : ScalarProgram? = nil)
+    def initialize(
+      @tree : ScalarTree,
+      @harness : Bool,
+      @program : ScalarProgram? = nil,
+      @emission_plan : ScalarEmissionPlan? = nil,
+    )
+      if program = @program
+        plan = @emission_plan || raise ArgumentError.new("program emission requires a scalar emission plan")
+        raise ArgumentError.new("scalar emission plan belongs to another program") unless plan.bound_to?(program)
+      elsif @emission_plan
+        raise ArgumentError.new("scalar emission plan requires its bound program")
+      end
       @local_types = @tree.local_types
       @lines = [] of String
       @next_temporary = 0
@@ -212,7 +224,8 @@ module AdamasV2
       end
       @lines << ""
       if program = @program
-        program.functions.each { |function| emit_function(function) }
+        plan = @emission_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "program has no scalar emission plan")
+        plan.callable_entries.each { |entry| emit_callable(entry) }
         @lines << ""
       end
       emit_evaluator
@@ -221,32 +234,32 @@ module AdamasV2
       @lines.join("\n") + "\n"
     end
 
-    private def emit_function(function : ScalarFunction) : Nil
-      @tree = function.body
+    private def emit_callable(entry : ScalarEmissionEntry) : Nil
+      @tree = entry.body
       @local_types = @tree.local_types
       @next_temporary = 0
       @next_label = 0
 
-      parameters = function.parameters
-      arguments = parameters.map_with_index do |parameter, index|
-        "#{llvm_type(parameter.value_type)} %arg#{index}"
+      parameter_types = entry.parameter_types
+      arguments = parameter_types.map_with_index do |type, index|
+        "#{llvm_type(type)} %arg#{index}"
       end
       arguments << "ptr %result"
-      @lines << "define internal i1 @adamas_fn#{function.reference.slot}(#{arguments.join(", ")}) {"
+      @lines << "define internal i1 @#{entry.symbol}(#{arguments.join(", ")}) {"
       @lines << "entry:"
       emit_local_allocations
-      parameters.each_with_index do |parameter, index|
-        @lines << "  store #{llvm_type(parameter.value_type)} %arg#{index}, ptr %local#{index}, align #{llvm_alignment(parameter.value_type)}"
+      parameter_types.each_with_index do |type, index|
+        @lines << "  store #{llvm_type(type)} %arg#{index}, ptr %local#{index}, align #{llvm_alignment(type)}"
       end
       emit_tree_scratch_allocations
 
       root = @tree.resolve(@tree.root)
       last_value = nil.as(String?)
       root.children.each { |child| last_value = emit_value(child) }
-      case function.result_type
+      case entry.result_type
       when .int32?, .bool?
         value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function result has no LLVM value")
-        @lines << "  store #{llvm_type(function.result_type)} #{value}, ptr %result, align #{llvm_alignment(function.result_type)}"
+        @lines << "  store #{llvm_type(entry.result_type)} #{value}, ptr %result, align #{llvm_alignment(entry.result_type)}"
       else
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function has no supported result storage")
       end
@@ -382,23 +395,29 @@ module AdamasV2
     end
 
     private def emit_function_call(node : ScalarNode) : String
-      program = @program || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall requires a validated ScalarProgram")
-      reference = node.function_ref || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no target reference")
-      target = program.resolve(reference)
-      parameters = target.parameters
+      plan = @emission_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall requires a validated ScalarEmissionPlan")
+      call_target = node.call_target || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no tagged target")
+      target = plan.resolve(call_target)
+      parameter_types = target.parameter_types
       arguments = node.children
-      unless arguments.size == parameters.size
+      unless arguments.size == parameter_types.size
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall argument count differs from validated target")
+      end
+      unless node.call_result_type == target.result_type
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall result type differs from validated target")
       end
 
       values = [] of String
       arguments.each_with_index do |argument, index|
         value = emit_value(argument).not_nil!
-        values << "#{llvm_type(parameters[index].value_type)} #{value}"
+        unless @tree.value_type(argument) == parameter_types[index]
+          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall argument type differs from validated target")
+        end
+        values << "#{llvm_type(parameter_types[index])} #{value}"
       end
       values << "ptr %callout#{node.ref.index}"
       status = temp
-      @lines << "  #{status} = call i1 @adamas_fn#{reference.slot}(#{values.join(", ")})"
+      @lines << "  #{status} = call i1 @#{target.symbol}(#{values.join(", ")})"
       label_id = @next_label
       @next_label += 1
       overflow_label = "call.overflow.#{label_id}"
@@ -748,8 +767,8 @@ module AdamasV2
     end
 
     def compile(program : ScalarProgram, staging : String, harness : Bool, mode : String) : String
-      program.validate!
-      compile_emitter(ScalarLLVMEmitter.new(program.main, harness, program), staging, mode)
+      plan = ScalarEmissionPlan.build(program)
+      compile_emitter(ScalarLLVMEmitter.new(program.main, harness, program, plan), staging, mode)
     rescue error : ArgumentError
       raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar program validation failed: #{error.message}")
     end
