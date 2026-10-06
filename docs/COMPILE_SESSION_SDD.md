@@ -21,67 +21,96 @@ This is smaller than the full project snapshot in the frontend design: macro exp
 
 ## Proposed modular contract
 
-The session coordinates narrow components and immutable values. It does not own file parsing, path policy, syntax walking, semantic resolution, and code generation in one mutable object.
+One `CompileSession` owns project-level orchestration. It receives a `SourceProvider`, a per-revision `SingleUnitParserPort`, and explicit `CompileSessionBudget`; it captures the root, discovers and resolves admitted local requires, parses each unique captured revision once, revalidates inputs, then returns an immutable `ParsedSourceSnapshot`. These are proposed types and signatures, not current product APIs.
 
 ```text
-CapturedUnit {
-  key: SourceUnitKey
-  revision: SourceRevision
-  contentDigest: Digest
-  discoveryOrdinal: UInt64
+SourceProviderContext {
+  canonical_project_root: String
+  workspace_id: String
+  resolution_root_id: String  # caller-selected opaque identity
+  key_for(canonical_absolute_path): SourceUnitKey
 }
 
+CapturedUnit {
+  canonical_absolute_path: String
+  revision: SourceRevision
+  discovery_ordinal: UInt64
+  key: SourceUnitKey          # derived from revision.unit
+  byte_count: Int64           # derived from revision-owned bytes
+  content_sha256: String      # derived from the same bytes
+}
+
+SourceProvider.capture(path, ordinal, max_bytes)
+  -> CapturedUnit | SourceCaptureFailure
+SourceProvider.revalidate(captured, max_bytes)
+  -> Unchanged | Changed | SourceRevalidationFailure
+SingleUnitParserPort.parse(revision, exact_parse_budget) -> ParseResult
+CompileSession(source_provider, unit_parser, budget).run(root_path)
+  -> ParsedSourceSnapshot
+
+CompileSessionBudget {
+  max_units: Int32
+  max_require_edges: Int32
+  max_dependency_depth: Int32
+  max_file_bytes: Int64
+  max_aggregate_bytes: Int64
+  parse_budget: ParseBudget
+}
 LocalRequireEdge {
   consumer: SourceUnitKey
   literal: String
-  sourceRange: SourceSpan
+  source_range: SourceSpan
   ordinal: UInt64
   result: Resolved(SourceUnitKey) | Missing | Cycle | UnsupportedPath
 }
-
-ProjectSourceSnapshot {
-  id: SnapshotId
-  root: SourceUnitKey
-  units: OrderedMap<SourceUnitKey, CapturedUnit>
-  localRequires: [LocalRequireEdge]
-  closureStatus: CapturedForLocalProfile | Unknown(reason) | Rejected(reason) | BudgetExceeded
-  captureStatus: Stable | ChangedDuringCapture
-}
-
-ParsedSourceSnapshot {
-  sources: ProjectSourceSnapshot
-  parses: OrderedMap<SourceUnitKey, ParseResult>
-  diagnostics: [CompileDiagnostic]
-  readiness: ReadyForSemanticPhase | NotReady(reason)
-}
-
 CompileDiagnostic {
-  phase: Discovery | Parse | Semantic | Lowering
+  phase: Discovery | Parse
   code: StructuredDiagnosticCode
   message: String
   unit: SourceUnitKey?
   revision: SourceRevision?
   range: SourceSpan | RawByteRange | None
 }
+
+ProjectSourceSnapshot {
+  root: SourceUnitKey
+  units: OrderedMap<SourceUnitKey, CapturedUnit>
+  localRequires: [LocalRequireEdge]
+  closureStatus: CapturedForLocalProfile | Unknown(reason) | Rejected(reason) | BudgetExceeded
+  captureStatus: Stable | ChangedDuringCapture
+}
+ParsedSourceSnapshot {
+  sources: ProjectSourceSnapshot
+  parses: OrderedMap<SourceUnitKey, ParseResult>
+  diagnostics: [CompileDiagnostic]
+  readiness: ReadyForSemanticPhase | NotReady(reason)
+}
 ```
 
-These are proposed records, not current public types. Keep modules separate:
+`CapturedUnit` has no caller-supplied key, byte count, or digest. `SourceRevision.capture` owns a copy of its source bytes and returns copies from its accessor; derive all three values from that revision's bytes. `SourceProviderContext` is immutable. `CompileSession` obtains it from the provider, checks that the root and each target are canonical absolute paths below its root, derives the expected key with `context.key_for(path)`, and rejects a captured path/key/revision-unit/ordinal mismatch as `CaptureOwnershipMismatch`. `resolution_root_id` is opaque and caller-selected; it is not synthesized from the canonical filesystem root. All configured session caps are positive, and `CompileSessionBudget` has no implicit/unlimited session defaults.
 
-- `SourceProvider` performs one content read per path to create a `SourceRevision` and derives the captured digest from those same bytes. A pre-publication stale check may reread the path only to compare digests; it reports a change and never replaces the revision. Parsing, discovery, and later consumers accept captured revisions and cannot reread paths. The provider owns no parser or require policy.
-- `LocalRequireDiscovery` walks only a `Complete` tree and returns source-ordered literal edges. It does not read disk or perform semantic lookup.
-- `LocalRequireResolver` resolves only the declared local-relative subset against the captured root policy and reports every miss, cycle, escape, or unsupported form. The bounded Pin observation measured selected extension, alias, escape, symlink, wildcard, and external cases, but not enough to widen these rules or claim general path-identity parity.
-- `ProjectSourceCapture` coordinates depth-first, source-ordered discovery, deduplicates already captured units, enforces explicit work/size budgets, and freezes the source snapshot. The initial Adamas profile detects a cycle using the active resolution path and always returns `NotReady(Cycle)`. The measured Pin dependency listing for the tested two-file cycle lists each file once and reports the root as a duplicate; cycle support, if later admitted, remains a separate profile change.
-- `ProjectParser` invokes `Parser` once per captured revision and retains each whole `ParseResult`. It never reparses a path or splices trees from different revisions.
-- `CompileSession` composes capture and parsing, aggregates structured diagnostics, and returns `ParsedSourceSnapshot`. It has no long-lived mutable global state. A later `ProductCompiler` can consume the snapshot and call semantic/lowering components.
+The `CompileSession` coordinator uses an explicit depth-first frame stack to preserve source order without relying on the host call stack. Root depth is zero. Every authored require edge consumes an edge slot, including duplicates; the root counts as one unit; unique captures alone consume aggregate bytes. The initial candidate detects cycles on the active path and returns `NotReady(Cycle)` even though the measured Pin dependency listing skips the tested root as a duplicate. Cycle support remains a separate candidate-profile change.
+
+The five proposed modules have distinct responsibilities:
+
+- `compile_session_types.cr`: immutable capture, edge, snapshot, and result values; positive session budgets; structured diagnostics.
+- `source_provider.cr`: typed bounded file capture, revision-derived digest, and bounded stale revalidation; no parser or require authority.
+- `local_require_discovery.cr`: source-ordered literal edges from a `Complete` tree only; no I/O or semantic lookup.
+- `local_require_resolver.cr`: the admitted local path/root/symlink policy and canonical target selection.
+- `compile_session.cr`: the sole orchestration path for DFS discovery, deduplication, cycle/budget outcomes, parser-port calls, revalidation, and publication.
+
+The parser port receives the exact session `ParseBudget`; its production adapter is only `Parser.new(revision, budget).parse`. The session checks both the returned revision ID and unit key before retaining a parse. A wrong-owner result produces `ParserOwnershipMismatch` and prevents ready publication. There is no separate `ProjectParser` or `ProjectSourceCapture` service, and neither port can discover project inputs on its own.
+
+The provider reads captured source incrementally. Its effective byte limit is the minimum of configured per-file bytes, remaining aggregate bytes, and `Int32::MAX`, which is the current `Bytes`/`SourceRevision` size limit. It checks aggregate arithmetic before subtraction. A zero effective limit admits an empty file only; an `Int64::MAX` configured limit remains valid for a small source. A narrow internal `FileSourceProvider.read_bounded(io, limit)` helper grows its buffer only as bytes arrive, then probes with a separate one-byte sentinel. It never reserves the whole cap, computes cap-plus-one for loop bounds, or appends the sentinel to a revision; the file caller disables read buffering before the first read. `IO::Memory` tests inspect the helper's final position: a multi-byte input with cap 3 consumes exactly 4 bytes, while a nonempty input with cap 0 consumes exactly 1 sentinel byte. Revalidation is separately bounded and never replaces captured bytes; growth beyond its cap returns typed `TooLarge` after no more than the cap plus one sentinel. Before opening, the provider checks each path component with no-follow metadata and rejects a nonregular leaf; after opening, it verifies the descriptor is regular. It repeats root/canonical/symlink checks before revalidation and returns typed failure even for an identical-content outside symlink. Expected filesystem errors are mapped narrowly around I/O operations. A checked leaf can still be replaced by a FIFO before an ordinary blocking open; byte/work limits do not promise a wall-clock deadline or eliminate this precheck/open race. This design does not add a platform-specific nonblocking-open layer.
 
 `CapturedForLocalProfile` means only that the declared root and every discovered dependency in this profile were captured without a known gap. It does not mean the complete Crystal dependency closure is known, that macros were expanded, or that semantics are complete. `ReadyForSemanticPhase` requires this bounded capture status and `Complete` parse results for every captured unit. It is not `ReadyForCodegen`.
 
 ## Discovery and status boundaries
 
-1. Capture the explicitly selected root bytes into a `SourceRevision`; derive its `SourceUnitKey` from the caller's workspace, canonical URI, and declared resolution-root identity.
+1. Obtain the provider's immutable context and validate the explicitly selected root as a canonical absolute path below the declared project root. Capture its bytes into a `SourceRevision`; `context.key_for(path)` supplies the expected `SourceUnitKey`, while workspace and resolution-root identities remain caller-selected opaque values.
 2. Parse that immutable revision. Only a `Complete` result may supply authoritative syntax for require discovery. Do not infer a complete closure from a prefix when parsing is `Rejected`, `Unsupported`, or `BudgetExceeded`.
 3. Walk top-level literal local `require` nodes in source order. Resolve the admitted relative-path subset, capture each target as a new revision, and repeat. Record edge order and resolution context. Preserve source order when parsing is parallelized in a later implementation.
-4. Revalidate captured file digests before publishing the session result. If capture or revalidation observes changed inputs, return `ChangedDuringCapture`/`StaleSnapshot` diagnostics and do not publish a current result. No filesystem transaction is promised; every result names the exact captured revisions it used.
+4. Revalidate captured file digests before publishing the session result. If capture or revalidation observes changed inputs, return `ChangedDuringCapture`/`StaleSnapshot` diagnostics and do not publish a current result. Capture creates the revision once; revalidation may reread only for change detection. No filesystem transaction or wall-clock filesystem deadline is promised; every result names the exact captured revisions it used.
 5. Return all unit parse statuses and diagnostics. Do not feed a non-`Complete` tree into project semantic analysis or native code generation.
 
 The initial profile has explicit boundaries:
@@ -105,8 +134,9 @@ The bounded Pin dependency-list observations for all 13 cases, with raw record/p
 - Capture reads each source path once into its `SourceRevision`; the digest is tied to that captured byte sequence. Pre-publication revalidation may reread only for stale detection, and a changed digest prevents publication without substituting bytes. Parsing, require walking, and later consumers exclusively use captured revision bytes.
 - Every `ParseResult.revision` must equal the captured unit's revision. Keep parse results indexed by `SourceUnitKey`; do not store a `NodeRef` without its owning parse result/tree. Cross-unit relations carry owner-qualified references, not arena slot integers.
 - Diagnostics preserve phase, code, source unit, revision, and source range. A discovery diagnostic points to the require spelling in its consumer revision; a parse diagnostic retains the original `ParseIssue` and its `SourceSpan` or `RawByteRange`.
-- A new capture creates new revisions and a new snapshot identity, even when bytes happen to match. Results from a changed snapshot cannot be installed as current or silently merged with results from the prior snapshot.
+- A new capture creates new revisions and a distinct snapshot value, even when bytes happen to match. Results from a changed snapshot cannot be installed as current or silently merged with results from the prior snapshot.
 - `Unknown` is not absence. A missing, cyclic, external, macro-dependent, changed, or over-budget input cannot be converted to an empty dependency set.
+- Published snapshot collections are immutable or returned as defensive copies. Mutating a returned units/edges/parses/diagnostics collection cannot alter a subsequent read of the same result.
 - The first implementation reparses each captured unit in full. Parse caching, incremental parsing, warm snapshot reuse, parallel publication, and LSP lifecycle behavior remain guard-only under the frontend SDD.
 
 ## Falsifiers and future product route
@@ -118,6 +148,7 @@ The first product tests must distinguish a frozen, owner-correct input session f
 | Root contains `require "./missing"` | Return one structured missing-input diagnostic at the root revision's require range; do not mark the snapshot ready or invoke a backend. |
 | `a.cr` requires `b.cr`, and `b.cr` requires `a.cr` | Terminate within the discovery budget, identify the ordered cycle, and return `NotReady(Cycle)`. This initial candidate result does not depend on whether `S0` accepts the cycle; compare with `S0` before any later profile admits cycle support. |
 | Edit a captured dependency after capture and before parsing/use | The session parses only the original captured `SourceRevision`; revalidation detects the changed digest and prevents current-result publication. A retry produces a new revision/snapshot. No tree or diagnostic may mix the two byte versions. |
+| A captured file grows beyond its per-file cap before revalidation | Return typed `TooLarge` after at most the cap plus one sentinel; retain the captured revision and withhold readiness. |
 | Pass a `NodeRef` from unit A to unit B's `SyntaxTree.resolve` where the slot is in range | Owner validation rejects it with an owner mismatch. No declaration lookup may interpret the same numeric slot in B's arena. |
 | Run a supported multi-unit source through the eventual product CLI with an upstream compiler wrapper on `PATH`, then with the upstream executable hidden/poisoned and an absolute-path process monitor | The positive control proves the monitor sees attempted delegation; the product run succeeds through Adamas-owned parsing/semantics/backend and starts no Crystal compiler process. If semantic/backend support is not yet available, report that e2e as unimplemented rather than passing a parser-only run as compilation. |
 
