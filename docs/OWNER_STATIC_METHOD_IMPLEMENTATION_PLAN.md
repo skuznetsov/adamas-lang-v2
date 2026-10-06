@@ -9,10 +9,15 @@ frontier. It does not claim general Crystal method resolution or bootstrap.
 A complete source unit may contain fresh non-generic class owners with one
 direct public `self.<name>` method each, explicit `Int32` result, zero
 parameters, no explicit superclass, no class-body effects, and method bodies
-accepted by both the nominal method parser and scalar lowerer. The top-level
-scalar grammar is wider than the nominal method-body grammar; additive and
-multiplicative method-body expressions remain unsupported. Owner-qualified
-misses never fall back to global functions.
+accepted by both the nominal method parser and scalar lowerer. The verified
+owner slice remains bounded to its recorded method-body grammar. The shared
+nominal-expression implementation adds `+`, `-`, and `*` inside those bodies;
+this extension is VERIFIED at its measured scope after the focused 146-example
+gate, explicit 55-spec public roster (965 examples), exact 10-path format
+check, 25 exact Pin AST pairs (210 nodes / 309 candidate references), current
+input hash rechecks, and authenticated preservation checks passed. One selected
+AST row remains tree-free Unsupported. Operators beyond that set remain open.
+Owner-qualified misses never fall back to global functions.
 
 The compiler-issued fixed-profile context certificate binds the actual
 `ParseResult`, revision, tree, and nominal snapshot. The whole-unit nominal
@@ -46,8 +51,10 @@ publication.
 
 ## Executed definition of done
 
-At source base `08831db8a7f582c995bfddc451dd949fb0088bd0`, the authenticated
-final gate `95ae19b6be58e8fb51bd4f5649a8e7a232f5a454831ad7a9f8cdc896f22ca591`
+The **historical base owner-method gate, before the arithmetic extension**,
+was run at source base `08831db8a7f582c995bfddc451dd949fb0088bd0`. Its
+authenticated final gate
+`95ae19b6be58e8fb51bd4f5649a8e7a232f5a454831ad7a9f8cdc896f22ca591`
 completed with stable inputs and no timeout or output-cap event:
 
 - Focused owner/function roster: 39 examples, zero failures/errors/pending;
@@ -83,9 +90,12 @@ or fixed source order.
 `new`, same-owner macro/Def ambiguity, unsupported semantic profiles, missing
 or ambiguous owners/methods, and incomplete lookup stay fail-closed. General
 overloads, inheritance misses, generics, macros, implicit calls, constructors,
-object layout, general method-body arithmetic, full Crystal/stdlib compatibility,
-and all bootstrap stages remain open. This result establishes no bootstrap
-stage; it is a prerequisite toward the unchanged `S0 → S1 → S2 → S3` goal.
+object layout, and operators beyond bounded method-body `+`, `-`, and `*`
+remain open, as do full Crystal/stdlib compatibility and all bootstrap stages.
+The broader decoder/raw-range vertical remains IN_PROGRESS/PROPOSED: full-file
+AST parity and unchanged-decoder execution have not been established. This result establishes
+no bootstrap stage; it is a prerequisite toward the unchanged
+`S0 → S1 → S2 → S3` goal.
 
 ## Rollback and refresh
 

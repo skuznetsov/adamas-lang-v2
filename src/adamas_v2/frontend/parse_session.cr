@@ -110,6 +110,10 @@ module AdamasV2
       @arena.bare_call?(ref)
     end
 
+    def unparenthesized_command_call?(ref : NodeRef) : Bool
+      @arena.unparenthesized_command_call?(ref)
+    end
+
     def nominal_constant_rhs?(ref : NodeRef) : Bool
       @arena.nominal_constant_rhs?(ref)
     end

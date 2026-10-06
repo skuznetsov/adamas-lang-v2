@@ -170,6 +170,24 @@ module AdamasV2
       node.kind.call? && node.children.empty?
     end
 
+    # Distinguishes command-call candidates from completed calls. A childless
+    # ParenthesizedDirect call is a complete expression, while only a plain
+    # implicit call or receiver call can absorb an adjacent signed/splat token.
+    def unparenthesized_command_call?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      node = @nodes[ref.index.to_i32]
+      return false unless node.kind.call?
+
+      case node.call_form
+      when CallForm::Implicit
+        node.children.empty?
+      when CallForm::Receiver
+        node.children.size == 1
+      else
+        false
+      end
+    end
+
     def nominal_constant_rhs?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       node = @nodes[ref.index.to_i32]

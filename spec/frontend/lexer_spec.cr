@@ -21,6 +21,28 @@ private def fixture_range(range : JSON::Any) : Tuple(Int64, Int64)
 end
 
 describe AdamasV2::Lexer do
+  it "splits numeric member suffixes into the existing public token vocabulary" do
+    source = "2.to_i32"
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://legacy-numeric-suffix", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::Complete)
+    tokens = result.items.select(AdamasV2::LexToken)
+    tokens.map(&.kind).should eq([
+      AdamasV2::LexTokenKind::IntegerLiteral,
+      AdamasV2::LexTokenKind::Dot,
+      AdamasV2::LexTokenKind::Identifier,
+    ])
+    tokens.map(&.value).should eq(["2", ".", "to_i32"])
+    tokens.map { |token| {token.span.start_byte, token.span.end_byte} }.should eq([
+      {0_i64, 1_i64},
+      {1_i64, 2_i64},
+      {2_i64, 8_i64},
+    ])
+    result.reconstruct(revision).should eq(source.to_slice)
+  end
+
   it "classifies double-colon separators and retains whitespace spans" do
     source = "Foo:: Bar"
     unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://qualified-path-tokens", "root")

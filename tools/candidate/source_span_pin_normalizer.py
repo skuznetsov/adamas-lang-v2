@@ -248,6 +248,21 @@ def _project_call_with_block(projector: Any, raw: dict[str, Any], context: str) 
         raise ProjectionError(str(error)) from error
 
 
+def _pin_location_compat_module() -> Any:
+    """Load the narrowly scoped, source-authenticated Pin location replay."""
+    module_name = "_adamas_pin_location_compat"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("pin_location_compat.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the Pin location compatibility helper")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        spec.loader.exec_module(module)
+    return module
+
+
 def _project_index_read(projector: Any, raw: dict[str, Any], context: str) -> Projected:
     """Load the exact bracket-read projector only under its explicit selector."""
     module_name = "_adamas_source_span_index_read_projection"
@@ -775,6 +790,7 @@ class SourceSpanProjector:
         self.next_id = 0
         self.derived: list[dict[str, Any]] = []
         self.seen_refs: set[int] = set()
+        self._pin_location_replay_events: list[Any] = []
 
     @property
     def uses_full_ast_fields(self) -> bool:
@@ -1122,6 +1138,28 @@ class SourceSpanProjector:
         if len(candidates) != 1:
             raise ProjectionError("Operator Call must own one exact source token between its operands")
         return candidates[0]
+
+    def _unary_operator_name_span(
+        self,
+        name: str,
+        call_span: tuple[int, int],
+        operand_span: tuple[int, int],
+    ) -> tuple[int, int]:
+        """Validate a source-owned unary +/- token directly before its operand."""
+        token = name.encode("ascii", errors="strict") if name in {"+", "-"} else b""
+        start, end = call_span
+        operand_start, operand_end = operand_span
+        token_end = start + len(token)
+        if (
+            not token
+            or start >= token_end
+            or token_end > operand_start
+            or end != operand_end
+            or self.source[start:token_end] != token
+            or self._skip_syntax_trivia(token_end, operand_start) != operand_start
+        ):
+            raise ProjectionError("unary Operator Call must own one leading +/- token and its operand")
+        return start, token_end
 
     def _skip_method_header_trivia(self, start: int, end: int) -> int | None:
         """Skip only the horizontal space/comments accepted in a method header."""
@@ -2836,14 +2874,34 @@ class SourceSpanProjector:
                 self._child_kind(getter_declaration_children[0]) != "Var"
             ):
                 raise ProjectionError("generic getter type requires one direct receiver-free getter declaration with a local target")
-            if call_form == "Operator" and len(arguments) != 1:
-                raise ProjectionError("binary operator Call must have exactly one right operand")
             if call_form == "Operator":
                 if receiver is None:
-                    raise ProjectionError("binary operator Call is missing its receiver")
-                name_span = self._operator_name_span(
-                    name, span, self._span(receiver), self._span(arguments[0])
-                )
+                    raise ProjectionError("Operator Call is missing its receiver")
+                if not arguments and name in {"+", "-"}:
+                    if any(key in raw for key in ("value", "integer_literal", "end_span", "visibility")):
+                        raise ProjectionError("unary Operator Call cannot carry payload or declaration metadata")
+                    if raw.get("name_span") is not None:
+                        raise ProjectionError("unary Operator Call must leave name_span absent for the candidate schema")
+                    name_span = self._unary_operator_name_span(name, span, self._span(receiver))
+                else:
+                    if len(arguments) != 1:
+                        raise ProjectionError("binary operator Call must have exactly one right operand")
+                    name_span = self._operator_name_span(
+                        name, span, self._span(receiver), self._span(arguments[0])
+                    )
+                    if name in {"+", "-"}:
+                        try:
+                            event = _pin_location_compat_module().leading_decimal_replay(
+                                self.source,
+                                name_span[1],
+                                arguments[0],
+                                self._span,
+                                self._child_kind,
+                            )
+                        except ValueError as error:
+                            raise ProjectionError(str(error)) from error
+                        if event is not None:
+                            self._pin_location_replay_events.append(event)
                 if raw.get("name_span") is not None and self._span(raw, "name_span") != name_span:
                     raise ProjectionError("Operator Call name_span disagrees with its source-owned operator token")
             else:
@@ -3217,6 +3275,14 @@ class SourceSpanProjector:
                 if not 0 <= value <= 255:
                     raise ProjectionError("HexUInt8 value is outside 0..255")
             elif literal_kind == "Decimal":
+                if (
+                    not isinstance(raw_spelling, str)
+                    or re.fullmatch(r"[+-]?(?:0|[1-9][0-9]*)", raw_spelling) is None
+                    or len(raw_spelling) > 11
+                    or raw.get("value") != raw_spelling
+                    or int(raw_spelling) != value
+                ):
+                    raise ProjectionError("Decimal value fields disagree with the source-owned integer spelling")
                 if not -(2**31) <= value < 2**31:
                     raise ProjectionError("decimal literal outside Int32 is not admitted by this profile")
                 kind_name = "i32"
@@ -3376,6 +3442,15 @@ class SourceSpanProjector:
                 )
             if expected_refs != frozenset(range(len(expected_refs))):
                 raise ProjectionError("receiver-shorthand candidate refs must be dense from zero")
+        if self._pin_location_replay_events:
+            try:
+                _pin_location_compat_module().apply_signed_decimal_replays(
+                    result.node,
+                    self.source,
+                    self._pin_location_replay_events,
+                )
+            except ValueError as error:
+                raise ProjectionError(str(error)) from error
         return {
             "ast": result.node,
             "projected_node_count": self.next_id,

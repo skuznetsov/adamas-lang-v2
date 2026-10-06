@@ -121,6 +121,19 @@ private def owner_static_two_owner_source : String
 end
 
 describe "owner-static native boundary" do
+  it "keeps numeric receiver calls parsed but unsupported by the scalar native slice" do
+    source = <<-CRYSTAL
+      class NumericReceiver
+        def self.answer : Int32
+          2.to_i32
+        end
+      end
+
+      NumericReceiver.answer()
+      CRYSTAL
+    owner_static_expect_guard(source, "guard-numeric-receiver-call")
+  end
+
   it "executes the measured two-owner source as VALUE 42" do
     source = owner_static_two_owner_source
     source.bytesize.should eq(142)
@@ -132,13 +145,13 @@ describe "owner-static native boundary" do
     source = <<-CRYSTAL
       class Left
         def self.answer : Int32
-          19
+          10 + 9
         end
       end
 
       class Right
         def self.answer : Int32
-          23
+          3 * 7 + 2
         end
       end
 
@@ -380,8 +393,8 @@ describe "owner-static native boundary" do
       CRYSTAL
   end
 
-  it "keeps arithmetic in a receiver-qualified method body parser-unsupported" do
-    owner_static_expect_unsupported_parse(<<-CRYSTAL, "guard-owner-method-body-arithmetic")
+  it "executes arithmetic in a receiver-qualified method body" do
+    owner_static_assert_native_value(<<-CRYSTAL, "owner-method-body-arithmetic-value42", "VALUE 42\n")
       class ArithmeticBody
         def self.answer : Int32
           19 + 23
@@ -390,6 +403,33 @@ describe "owner-static native boundary" do
 
       ArithmeticBody.answer()
       CRYSTAL
+  end
+
+  it "preserves precedence and left association inside an owner method body" do
+    owner_static_assert_native_value(<<-CRYSTAL, "owner-method-body-arithmetic-precedence", "VALUE 9\n")
+      class ArithmeticPrecedence
+        def self.answer : Int32
+          10 - 3 * 2 + (10 - 3 - 2)
+        end
+      end
+
+      ArithmeticPrecedence.answer()
+      CRYSTAL
+  end
+
+  it "propagates checked overflow raised inside an owner method body" do
+    source = <<-CRYSTAL
+      class ArithmeticOverflow
+        def self.answer : Int32
+          2147483647 + 1
+        end
+      end
+
+      ArithmeticOverflow.answer()
+      CRYSTAL
+    {"debug", "release"}.each do |mode|
+      owner_static_assert_native_value(source, "owner-method-body-overflow-#{mode}", "OVERFLOW\n", mode)
+    end
   end
 
   it "keeps a nominal kind collision parser-complete and native fail-closed" do

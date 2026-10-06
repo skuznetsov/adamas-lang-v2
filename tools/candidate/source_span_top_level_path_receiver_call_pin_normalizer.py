@@ -19,7 +19,10 @@ from typing import Any
 
 PROFILE = "top-level-path-receiver-call-v1"
 FIXTURE_PROFILE = "top-level-path-receiver-call-pin-ast-fixture-v1"
-BASE_NORMALIZER_SHA256 = "c10197eb4ae6db6b4732d6549a08dbe28cdb8a611d0c0d78fc8e5a674bd7c787"
+# Reviewed dependency refresh: the original projection used c10197eb… before
+# the arithmetic source-span work; this frozen Pin fixture and adapter are now
+# qualified against the reviewed current normalizer bytes below.
+BASE_NORMALIZER_SHA256 = "667289c96eda0f052c5f3c42f6c1cde51c039a6bc123f1b465abe1aba0471efd"
 DEF_FIELD_SCHEMA = "call-block-full-ast-v1"
 AST_FIELD_SCHEMA = "generic-types-v2"
 
@@ -38,7 +41,7 @@ def _load_base_normalizer():
     try:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError as error:
-        raise ProjectionError("cannot read the frozen shared SourceSpan normalizer") from error
+        raise ProjectionError("cannot read the shared SourceSpan normalizer") from error
     if digest != BASE_NORMALIZER_SHA256:
         raise ProjectionError(
             "shared SourceSpan normalizer identity changed; this isolated adapter must be reviewed"

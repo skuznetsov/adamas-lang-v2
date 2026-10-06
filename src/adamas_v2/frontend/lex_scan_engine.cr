@@ -553,12 +553,23 @@ module AdamasV2
     private def numeric_extension_at?(position : Int32) : Bool
       return false if position >= @bytes.size
       byte = @bytes[position]
-      return true if byte.in?(0x2e_u8, 0x3f_u8, 0x5f_u8)
+      if byte == 0x2e_u8
+        # A dot followed by an identifier starts a member suffix, not a
+        # decimal fraction. Fractions, trailing dots, and range-like dots
+        # remain opaque to this scanner.
+        return !identifier_start_after_dot?(position)
+      end
+      return true if byte.in?(0x3f_u8, 0x5f_u8)
       return true if byte == 0x21_u8 && !(position + 1 < @bytes.size && @bytes[position + 1] == 0x3d_u8)
       return true if ascii_letter?(byte.to_i32)
 
       codepoint = codepoint_at(position)[0]
       identifier_start?(codepoint)
+    end
+
+    private def identifier_start_after_dot?(position : Int32) : Bool
+      next_position = position + 1
+      next_position < @bytes.size && identifier_start?(codepoint_at(next_position)[0])
     end
 
     private def decimal_digit?(codepoint : Int32) : Bool

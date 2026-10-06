@@ -1,0 +1,326 @@
+require "../spec_helper"
+
+private def nominal_arithmetic_result(source : String) : AdamasV2::ParseResult
+  unit = AdamasV2::SourceUnitKey.new("nominal-arithmetic-spec", "mem://nominal-arithmetic-spec", "root")
+  revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def nominal_arithmetic_source_text(result : AdamasV2::ParseResult, span : AdamasV2::SourceSpan) : String
+  String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def nominal_arithmetic_method_expression(result : AdamasV2::ParseResult) : AdamasV2::SyntaxNode
+  tree = result.tree.not_nil!
+  method = tree.nodes.find(&.kind.method_def?).not_nil!
+  body = tree.resolve(method.children.last)
+  body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+  body.children.size.should eq(1)
+  tree.resolve(body.children.first)
+end
+
+private def nominal_arithmetic_last_method_expression(result : AdamasV2::ParseResult, expected_statements : Int32) : AdamasV2::SyntaxNode
+  tree = result.tree.not_nil!
+  method = tree.nodes.find(&.kind.method_def?).not_nil!
+  body = tree.resolve(method.children.last)
+  body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+  body.children.size.should eq(1)
+  expression = tree.resolve(body.children.first)
+  if expected_statements > 1
+    expression.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    expression.children.size.should eq(expected_statements)
+    tree.resolve(expression.children.last)
+  else
+    expression.kind.should_not eq(AdamasV2::SyntaxNodeKind::Expressions)
+    expression
+  end
+end
+
+describe "nominal arithmetic expressions" do
+  it "builds product before sum and preserves operator source spans" do
+    source = "class Arithmetic\n  def value\n    1 + 2 * 3 - 4\n  end\nend\n"
+    result = nominal_arithmetic_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    subtraction = nominal_arithmetic_method_expression(result)
+    subtraction.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    subtraction.call_form.should eq(AdamasV2::CallForm::Operator)
+    subtraction.name.should eq("-")
+    nominal_arithmetic_source_text(result, subtraction.name_span.not_nil!).should eq("-")
+
+    addition = tree.resolve(subtraction.children.first)
+    addition.name.should eq("+")
+    nominal_arithmetic_source_text(result, addition.name_span.not_nil!).should eq("+")
+    product = tree.resolve(addition.children.last)
+    product.name.should eq("*")
+    nominal_arithmetic_source_text(result, product.name_span.not_nil!).should eq("*")
+
+    left = tree.resolve(addition.children.first)
+    right = tree.resolve(product.children.last)
+    nominal_arithmetic_source_text(result, left.span).should eq("1")
+    nominal_arithmetic_source_text(result, right.span).should eq("3")
+  end
+
+  it "keeps subtraction left-associative and parentheses explicit" do
+    left_source = "class Arithmetic\n  def value\n    10 - 3 - 2\n  end\nend\n"
+    left_result = nominal_arithmetic_result(left_source)
+    left_result.status.should eq(AdamasV2::ParseStatus::Complete), left_result.issue.try(&.message)
+    left_tree = left_result.tree.not_nil!
+    outer_subtraction = nominal_arithmetic_method_expression(left_result)
+    outer_subtraction.name.should eq("-")
+    inner_subtraction = left_tree.resolve(outer_subtraction.children.first)
+    inner_subtraction.name.should eq("-")
+    inner_subtraction.children.map { |ref| left_tree.resolve(ref).value }.should eq(["10", "3"])
+    left_tree.resolve(outer_subtraction.children.last).value.should eq("2")
+
+    grouped_source = "class Arithmetic\n  def value\n    10 - (3 - 2)\n  end\nend\n"
+    grouped_result = nominal_arithmetic_result(grouped_source)
+    grouped_result.status.should eq(AdamasV2::ParseStatus::Complete), grouped_result.issue.try(&.message)
+    grouped_tree = grouped_result.tree.not_nil!
+    grouped_subtraction = nominal_arithmetic_method_expression(grouped_result)
+    grouped_subtraction.name.should eq("-")
+    grouped_right = grouped_tree.resolve(grouped_subtraction.children.last)
+    grouped_right.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    grouped_tree.resolve(grouped_right.children.first).name.should eq("-")
+  end
+
+  it "keeps signed integer payloads and digit spans separate from binary operators" do
+    ["1-2", "1 -2", "1- 2", "1 - 2"].each do |expression|
+      source = "class Arithmetic\n  def value\n    #{expression}\n  end\nend\n"
+      result = nominal_arithmetic_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{expression}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      root = nominal_arithmetic_method_expression(result)
+      root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      root.name.should eq("-")
+      nominal_arithmetic_source_text(result, root.name_span.not_nil!).should eq("-")
+      right = tree.resolve(root.children.last)
+      right.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      right.value.should eq("2")
+      nominal_arithmetic_source_text(result, right.span).should eq("2")
+    end
+
+    signed_right = nominal_arithmetic_result("class Arithmetic\n  def value\n    1 + -2\n  end\nend\n")
+    signed_right.status.should eq(AdamasV2::ParseStatus::Complete), signed_right.issue.try(&.message)
+    signed_tree = signed_right.tree.not_nil!
+    plus = nominal_arithmetic_method_expression(signed_right)
+    plus.name.should eq("+")
+    negative = signed_tree.resolve(plus.children.last)
+    negative.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    negative.value.should eq("-2")
+    nominal_arithmetic_source_text(signed_right, negative.span).should eq("-2")
+
+    minimum_source = "class Arithmetic\n  def value\n    -9223372036854775808\n  end\nend\n"
+    minimum = nominal_arithmetic_result(minimum_source)
+    minimum.status.should eq(AdamasV2::ParseStatus::Complete), minimum.issue.try(&.message)
+    literal = nominal_arithmetic_method_expression(minimum)
+    literal.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    literal.value.should eq("-9223372036854775808")
+    nominal_arithmetic_source_text(minimum, literal.span).should eq("-9223372036854775808")
+
+    signed_receiver = nominal_arithmetic_result("class Arithmetic\n  def value\n    1-2.to_i32\n  end\nend\n")
+    signed_receiver.status.should eq(AdamasV2::ParseStatus::Complete), signed_receiver.issue.try(&.message)
+    signed_receiver_tree = signed_receiver.tree.not_nil!
+    subtraction = nominal_arithmetic_method_expression(signed_receiver)
+    subtraction.name.should eq("-")
+    signed_receiver_tree.resolve(subtraction.children.first).value.should eq("1")
+    cast = signed_receiver_tree.resolve(subtraction.children.last)
+    cast.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    cast.name.should eq("to_i32")
+    cast.call_form.should eq(AdamasV2::CallForm::Receiver)
+    nominal_arithmetic_source_text(signed_receiver, cast.name_span.not_nil!).should eq("to_i32")
+    signed_receiver_tree.resolve(cast.children.first).value.should eq("2")
+
+    numeric_receiver = nominal_arithmetic_result("class Arithmetic\n  def value\n    2.to_i32\n  end\nend\n")
+    numeric_receiver.status.should eq(AdamasV2::ParseStatus::Complete), numeric_receiver.issue.try(&.message)
+    numeric_cast = nominal_arithmetic_method_expression(numeric_receiver)
+    numeric_cast.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    numeric_cast.name.should eq("to_i32")
+    numeric_receiver.tree.not_nil!.resolve(numeric_cast.children.first).value.should eq("2")
+
+    leading_zero_source = "class Arithmetic\n  def value\n    01.to_i32\n  end\nend\n"
+    leading_zero_receiver = nominal_arithmetic_result(leading_zero_source)
+    leading_zero_receiver.status.should eq(AdamasV2::ParseStatus::Rejected), leading_zero_receiver.issue.try(&.message)
+    leading_zero_receiver.tree.should be_nil
+    leading_zero_issue = leading_zero_receiver.issue.not_nil!
+    leading_zero_issue.code.should eq(AdamasV2::ParseIssueCode::LeadingZeroInteger)
+    leading_zero_range = leading_zero_issue.range.as(AdamasV2::RawByteRange)
+    leading_zero_start = leading_zero_source.index("01").not_nil!.to_i64
+    leading_zero_range.start_byte.should eq(leading_zero_start)
+    leading_zero_range.end_byte.should eq(leading_zero_start + 1)
+
+    local_receiver = nominal_arithmetic_result("class Arithmetic\n  def value\n    converted = 2.to_i32\n  end\nend\n")
+    local_receiver.status.should eq(AdamasV2::ParseStatus::Complete), local_receiver.issue.try(&.message)
+    local_assignment = local_receiver.tree.not_nil!.nodes.find(&.kind.assign?).not_nil!
+    local_receiver.tree.not_nil!.resolve(local_assignment.children.last).name.should eq("to_i32")
+
+    default_receiver = nominal_arithmetic_result("class Arithmetic\n  def value(converted : Int32 = 2.to_i32)\n    converted\n  end\nend\n")
+    default_receiver.status.should eq(AdamasV2::ParseStatus::Complete), default_receiver.issue.try(&.message)
+    default_parameter = default_receiver.tree.not_nil!.nodes.find(&.kind.method_parameter?).not_nil!
+    default_value = default_receiver.tree.not_nil!.resolve(default_parameter.children.last)
+    default_receiver.tree.not_nil!.resolve(default_value.children.first).name.should eq("to_i32")
+  end
+
+  it "parses unary signs through the product tier without folding source spans" do
+    source = "class Arithmetic\n  def value\n    - 1 * + 2\n  end\nend\n"
+    result = nominal_arithmetic_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    product = nominal_arithmetic_method_expression(result)
+    product.name.should eq("*")
+
+    negative = tree.resolve(product.children.first)
+    negative.name.should eq("-")
+    negative.name_span.should be_nil
+    nominal_arithmetic_source_text(result, negative.span).should eq("- 1")
+    tree.resolve(negative.children.first).value.should eq("1")
+
+    positive = tree.resolve(product.children.last)
+    positive.name.should eq("+")
+    positive.name_span.should be_nil
+    nominal_arithmetic_source_text(result, positive.span).should eq("+ 2")
+    tree.resolve(positive.children.first).value.should eq("2")
+  end
+
+  it "uses the same arithmetic grammar in method bodies, arguments, and grouped expressions" do
+    source = <<-CRYSTAL
+      class Arithmetic
+        def value
+          combine((1 + 2) * 3, 10 - 4 * 2)
+        end
+      end
+      CRYSTAL
+    result = nominal_arithmetic_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    root = nominal_arithmetic_method_expression(result)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    root.name.should eq("combine")
+    root.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    root.children.size.should eq(2)
+
+    first_group = tree.resolve(root.children.first)
+    first_group.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    first_group.name.should eq("*")
+    grouped_sum = tree.resolve(first_group.children.first)
+    grouped_sum.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    tree.resolve(grouped_sum.children.first).name.should eq("+")
+
+    second_argument = tree.resolve(root.children.last)
+    second_argument.name.should eq("-")
+    tree.resolve(second_argument.children.last).name.should eq("*")
+  end
+
+  it "admits shared arithmetic in local, class-variable, Property, and parameter-default values" do
+    local = nominal_arithmetic_result("class Arithmetic\n  def value\n    answer = 1 + 2 * 3\n  end\nend\n")
+    local.status.should eq(AdamasV2::ParseStatus::Complete), local.issue.try(&.message)
+    local_tree = local.tree.not_nil!
+    assignment = local_tree.nodes.find(&.kind.assign?).not_nil!
+    local_tree.resolve(assignment.children.last).name.should eq("+")
+
+    class_variable = nominal_arithmetic_result("class Arithmetic\n  @@answer = 1 + 2 * 3\nend\n")
+    class_variable.status.should eq(AdamasV2::ParseStatus::Complete), class_variable.issue.try(&.message)
+    cvar_tree = class_variable.tree.not_nil!
+    cvar_assignment = cvar_tree.nodes.find(&.kind.assign?).not_nil!
+    cvar_tree.resolve(cvar_assignment.children.last).name.should eq("+")
+
+    property = nominal_arithmetic_result("class Arithmetic\n  property answer : Int32 = 1 + 2 * 3\nend\n")
+    property.status.should eq(AdamasV2::ParseStatus::Complete), property.issue.try(&.message)
+    property_node = property.tree.not_nil!.nodes.find(&.kind.type_declaration?).not_nil!
+    property_tree = property.tree.not_nil!
+    property_tree.resolve(property_node.children.last).name.should eq("+")
+
+    default = nominal_arithmetic_result("class Arithmetic\n  def value(answer : Int32 = 1 + 2 * 3)\n    answer\n  end\nend\n")
+    default.status.should eq(AdamasV2::ParseStatus::Complete), default.issue.try(&.message)
+    default_tree = default.tree.not_nil!
+    parameter = default_tree.nodes.find(&.kind.method_parameter?).not_nil!
+    default_node = default_tree.resolve(parameter.children.last)
+    default_tree.resolve(default_node.children.first).name.should eq("+")
+  end
+
+  it "keeps arithmetic constant initializers, unsupported operators, and newline continuations guarded" do
+    constant = nominal_arithmetic_result("class Arithmetic\n  Answer = 1 + 2\nend\n")
+    constant.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    constant.tree.should be_nil
+
+    ["1 / 2", "1 // 2", "1 % 2", "1 +\n2", "1.0", "1.2", "1.", "1..", "1..2", "1_u32.to_i32"].each do |expression|
+      source = "class Arithmetic\n  def value\n    #{expression}\n  end\nend\n"
+      result = nominal_arithmetic_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), expression
+      result.tree.should be_nil, expression
+    end
+
+    numeric_nil_predicate = nominal_arithmetic_result("class Arithmetic\n  def value\n    2.nil?\n  end\nend\n")
+    numeric_nil_predicate.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    numeric_nil_predicate.tree.should be_nil
+  end
+
+  it "does not let arithmetic wrap or escape the guarded receiver-shorthand owner" do
+    [
+      "@values.map(&.positive?) + 1",
+      "1 + @values.map(&.positive?)",
+      "-@values.map(&.positive?)",
+      "@values.map(&.positive?)-1",
+      "@values.map(&.positive?) * 2",
+    ].each do |expression|
+      source = "class Arithmetic\n  def value\n    #{expression}\n  end\nend\n"
+      result = nominal_arithmetic_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), expression
+      result.tree.should be_nil, expression
+    end
+  end
+
+  it "keeps receiver signed arguments outside binary arithmetic" do
+    result = nominal_arithmetic_result("class Arithmetic\n  def value\n    obj.foo -1\n  end\nend\n")
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+  end
+
+  it "keeps receiver splat arguments outside binary arithmetic" do
+    result = nominal_arithmetic_result("class Arithmetic\n  def value\n    obj.foo *1\n  end\nend\n")
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+  end
+
+  it "keeps bound-local splat arguments outside binary arithmetic" do
+    result = nominal_arithmetic_result("class Arithmetic\n  def value\n    foo = 2\n    foo *1\n  end\nend\n")
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+  end
+
+  it "retains binary arithmetic for adjacent, explicitly spaced, and completed calls" do
+    [
+      {"obj.foo-1", "receiver adjacent subtraction"},
+      {"obj.foo * 1", "receiver spaced multiplication"},
+      {"obj.foo*1", "receiver adjacent multiplication"},
+      {"foo() -2", "completed direct call subtraction"},
+      {"foo() *2", "completed direct call multiplication"},
+      {"foo(1) -2", "completed argument call subtraction"},
+      {"obj.foo() -2", "completed receiver call subtraction"},
+      {"obj.foo() *2", "completed receiver call multiplication"},
+    ].each do |expression, label|
+      source = "class Arithmetic\n  def value\n    #{expression}\n  end\nend\n"
+      result = nominal_arithmetic_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      expression_node = nominal_arithmetic_method_expression(result)
+      expression_node.kind.should eq(AdamasV2::SyntaxNodeKind::Call), label
+      expression_node.call_form.should eq(AdamasV2::CallForm::Operator), label
+    end
+  end
+
+  it "retains binary arithmetic after a bound local" do
+    [
+      {"foo -1", "bound-local adjacent subtraction"},
+      {"foo * 1", "bound-local spaced multiplication"},
+      {"foo*1", "bound-local adjacent multiplication"},
+    ].each do |expression, label|
+      source = "class Arithmetic\n  def value\n    foo = 2\n    #{expression}\n  end\nend\n"
+      result = nominal_arithmetic_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      expression_node = nominal_arithmetic_last_method_expression(result, 2)
+      expression_node.kind.should eq(AdamasV2::SyntaxNodeKind::Call), label
+      expression_node.call_form.should eq(AdamasV2::CallForm::Operator), label
+    end
+  end
+end

@@ -43,12 +43,30 @@ Explicit-receiver `nil?` syntax is **VERIFIED only** for the admitted nominal me
 
 ## Current frontier and return pointer
 
-The current return pointer is the owner-qualified static-method slice
+The verified base remains the owner-qualified static-method slice
 ([SDD](docs/OWNER_STATIC_METHOD_SDD.md), [plan](docs/OWNER_STATIC_METHOD_IMPLEMENTATION_PLAN.md),
-[packet](.landmark/evidence/owner-static-method-native.json)). Refresh the
-bootstrap source closure and inspect its earliest unsupported witness before
-choosing the next capability. Full Crystal/stdlib compatibility and the
-`S0 → S1 → S2 → S3` bootstrap remain the goal.
+[packet](.landmark/evidence/owner-static-method-native.json)). Its shared
+nominal method-body `+`, `-`, and `*` extension is **VERIFIED within its
+measured bounded profile**: the focused 146-example gate, explicit 55-spec
+public roster (965 examples), exact 10-path format check, and 25 exact Pin AST
+pairs (210 nodes / 309 candidate references) passed. The authenticated
+preservation receipt passed all six children, all 14 raw-stream hashes, and
+the current three helper hashes; root also rechecked 69 captured production
+sources and 523 source/spec entries in each full and focused gate record. The
+five-row Path preservation comparison covers historical frozen wires against
+the reviewed current helper, not current source-manifest qualification.
+A two-file unchanged-source witness moved the next frontier to two distinct
+`do` routes: the decoder's block is inside a postfix `unless` condition, before
+the expression parser's ordinary statement-level block attachment; the
+`raw_byte_range.cr` block is an ordinary call statement needing block-parameter
+parsing/binding. Pin accepted 276 and 128 nodes, while candidate parsing stopped
+tree-free at `do` `[1178,1180)` and `|index|` `[957,1368)`. This is not closure
+census or AST parity. The measured decimal `digits.identifier` scanner boundary
+is also VERIFIED at its token and byte-coverage scope. See the [decoder
+vertical SDD](docs/DECIMAL_LITERAL_VERTICAL_SDD.md); the wider decoder
+vertical remains IN_PROGRESS/PROPOSED, and full decoder AST/execution seals,
+full Crystal/stdlib compatibility, and the `S0 → S1 → S2 → S3` bootstrap
+remain open.
 
 The bounded typed first-order function slice is **VERIFIED** on the manifested profile ([evidence](.landmark/evidence/scalar-functions.json)); the comparison-chain predecessor remains admitted at its separate bounded scope ([evidence](.landmark/evidence/comparison-normalization.json)). Function support is limited to top-level definitions with explicit Int32/Bool parameters and results, direct parenthesized calls, and the admitted scalar/control grammar. The comparison implementation follows the pinned receiver-spine rewrite, checks every operand and edge statically, preserves pair order and lazy evaluation, rereads plain variable middles, materializes other supported middles according to source kind, and keeps parentheses opaque to spine collection. Neither result establishes overload or general Crystal semantics.
 

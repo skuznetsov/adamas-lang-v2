@@ -9,6 +9,7 @@ module AdamasV2
     @nilable_casts : NilableCastParser
     @index_reads : IndexReadParser
     @shorthand_blocks : ShorthandBlockParser
+    @arithmetic : NominalArithmeticParser
 
     def initialize(@session : ParseSession)
       @paths = PathParser.new(@session)
@@ -17,6 +18,11 @@ module AdamasV2
       @nilable_casts = NilableCastParser.new(@session, @types)
       @index_reads = IndexReadParser.new(@session)
       @shorthand_blocks = ShorthandBlockParser.new(@session)
+      @arithmetic = NominalArithmeticParser.new(
+        @session,
+        ->(context : StatementContext) { parse_atom_with_postfix(context) },
+        ->(receiver : NodeRef, context : StatementContext) { parse_receiver_postfix(receiver, context) }
+      )
     end
 
     def validated_class_variable_name(token : ParseToken) : String
@@ -192,13 +198,13 @@ module AdamasV2
     end
 
     private def parse_bitwise_and(context : StatementContext) : NodeRef
-      expression = parse_atom_with_postfix(context)
+      expression = @arithmetic.parse(context)
       while operator = @session.current_token
         break unless operator.kind.bitwise_and?
         reject_shorthand_operator!(expression, operator)
         @session.consume_item
         ensure_operand_after!(operator)
-        right = @session.with_receiver_shorthand_suppressed { parse_atom_with_postfix(context) }
+        right = @session.with_receiver_shorthand_suppressed { @arithmetic.parse(context) }
         expression = append_operator_call(operator, expression, right)
       end
       expression

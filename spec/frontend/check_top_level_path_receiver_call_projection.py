@@ -19,7 +19,10 @@ FIXTURE_SHA256 = "5a119bce62d1053fbb18db22b20ad8a548048949348803dc0e01ee30d81084
 PROFILE = "top-level-path-receiver-call-v1"
 CAPTURE_PROFILE = "top-level-path-receiver-call-candidate-capture-v1"
 SOURCE_PROFILE = "top-level-path-receiver-call-source-v1"
-BASE_NORMALIZER_SHA256 = "c10197eb4ae6db6b4732d6549a08dbe28cdb8a611d0c0d78fc8e5a674bd7c787"
+# Reviewed dependency refresh: historical projection hash c10197eb… is
+# preserved in the earlier RED record; current checks bind to the reviewed
+# arithmetic-compatible normalizer below.
+BASE_NORMALIZER_SHA256 = "667289c96eda0f052c5f3c42f6c1cde51c039a6bc123f1b465abe1aba0471efd"
 PIN_FIXTURE_PROFILE = "top-level-path-receiver-call-pin-ast-fixture-v1"
 EXPECTED_CASES = (
     "two-owner-same-name-positive",
@@ -151,7 +154,7 @@ def load_and_validate_fixture(path: Path) -> tuple[dict[str, Any], Any, str]:
 
     normalizer_path = ROOT / "tools/candidate/source_span_pin_normalizer.py"
     if _sha256(normalizer_path) != BASE_NORMALIZER_SHA256:
-        raise CheckError("shared historical normalizer changed; fixture schema validation must be reviewed")
+        raise CheckError("shared normalizer identity changed; fixture schema validation must be reviewed")
     normalizer = _load_module("_top_level_path_receiver_base_normalizer", normalizer_path)
     total_nodes = 0
     total_source_bytes = 0
@@ -336,7 +339,7 @@ def check_candidate(
         raise CheckError("candidate projection adapter is unavailable")
     adapter = _load_module("_top_level_path_receiver_candidate_adapter", adapter_path)
     if adapter.BASE_NORMALIZER_SHA256 != BASE_NORMALIZER_SHA256:
-        raise CheckError("isolated adapter is not bound to the reviewed historical normalizer")
+        raise CheckError("isolated adapter is not bound to the reviewed current normalizer")
     closure_helper = _load_closure_helper()
     manifest = _read_json(manifest_path, "current source manifest")
     try:

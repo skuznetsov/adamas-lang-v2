@@ -1,0 +1,171 @@
+module AdamasV2
+  # Shared arithmetic precedence for nominal expression slots. Atom parsing
+  # remains owned by ExpressionParser so existing postfix, call, and receiver
+  # admission stays in one place.
+  private class NominalArithmeticParser
+    @session : ParseSession
+    @parse_atom_with_postfix : Proc(StatementContext, NodeRef)
+    @parse_receiver_postfix : Proc(NodeRef, StatementContext, NodeRef)
+
+    def initialize(
+      @session : ParseSession,
+      @parse_atom_with_postfix : Proc(StatementContext, NodeRef),
+      @parse_receiver_postfix : Proc(NodeRef, StatementContext, NodeRef),
+    )
+    end
+
+    def parse(context : StatementContext) : NodeRef
+      parse_sum(context)
+    end
+
+    private def parse_sum(context : StatementContext) : NodeRef
+      expression = parse_product(context)
+      loop do
+        operator = @session.current_token
+        break unless operator
+
+        if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus)
+          reject_shorthand_operator!(expression, operator.span)
+          @session.consume_item
+          @session.skip_horizontal_and_comments
+          ensure_operand_after!(operator)
+          right = @session.with_receiver_shorthand_suppressed { parse_product(context) }
+          left_span = @session.span_for(expression)
+          right_span = @session.span_for(right)
+          if @session.unparenthesized_command_call?(expression) && left_span.end_byte < operator.span.start_byte &&
+             operator.span.end_byte == right_span.start_byte
+            @session.unsupported(operator.span, "signed argument call syntax is outside the method expression slice")
+          end
+          expression = append_operator_call(operator.value, operator.span, expression, right)
+        elsif signed_integer_token?(operator)
+          sign = operator.value.byte_slice(0, 1)
+          sign_span = @session.source_span(operator.span.start_byte, operator.span.start_byte + 1)
+          reject_shorthand_operator!(expression, sign_span)
+          left_span = @session.span_for(expression)
+          if @session.unparenthesized_command_call?(expression) && left_span.end_byte < operator.span.start_byte
+            @session.unsupported(sign_span, "signed argument call syntax is outside the method expression slice")
+          end
+
+          @session.consume_item
+          right = unsigned_signed_integer(operator)
+          right = @session.with_receiver_shorthand_suppressed do
+            right = @session.with_scan_decision(LexScanDecision::IndexRead) do
+              @parse_receiver_postfix.call(right, context)
+            end
+            parse_product_tail(right, context)
+          end
+          expression = append_operator_call(sign, sign_span, expression, right)
+        else
+          break
+        end
+      end
+      expression
+    end
+
+    private def parse_product(context : StatementContext) : NodeRef
+      parse_product_tail(parse_unary_or_atom(context), context)
+    end
+
+    private def parse_product_tail(initial : NodeRef, context : StatementContext) : NodeRef
+      expression = initial
+      while operator = @session.current_token
+        break unless operator.kind.star?
+
+        reject_shorthand_operator!(expression, operator.span)
+        @session.consume_item
+        @session.skip_horizontal_and_comments
+        ensure_operand_after!(operator)
+        right = @session.with_receiver_shorthand_suppressed { parse_unary_or_atom(context) }
+        left_span = @session.span_for(expression)
+        right_span = @session.span_for(right)
+        splat_call_receiver = @session.unparenthesized_command_call?(expression) || @session.local_variable?(expression)
+        if splat_call_receiver && !@session.parenthesized_expression?(expression) &&
+           left_span.end_byte < operator.span.start_byte && operator.span.end_byte == right_span.start_byte
+          @session.unsupported(operator.span, "splat argument call syntax is outside the method expression slice")
+        end
+        expression = append_operator_call(operator.value, operator.span, expression, right)
+      end
+      expression
+    end
+
+    private def parse_unary_or_atom(context : StatementContext) : NodeRef
+      if operator = @session.current_token
+        if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus)
+          return parse_unary(operator, context)
+        end
+      end
+      @parse_atom_with_postfix.call(context)
+    end
+
+    private def parse_unary(operator : ParseToken, context : StatementContext) : NodeRef
+      @session.with_nesting(operator.span, "unary") do
+        @session.consume_item
+        @session.skip_horizontal_and_comments
+        ensure_operand_after!(operator)
+        operand = parse_unary_or_atom(context)
+        if @session.contains_receiver_shorthand_marker?(operand)
+          @session.unsupported(operator.span, "unary operators with receiver shorthand are outside the method expression slice")
+        end
+        operand_span = @session.span_for(operand)
+        @session.append(
+          SyntaxNodeKind::Call,
+          @session.source_span(operator.span.start_byte, operand_span.end_byte),
+          name: operator.value,
+          children: [operand],
+          call_form: CallForm::Operator
+        )
+      end
+    end
+
+    private def append_operator_call(operator : String, operator_span : SourceSpan, left : NodeRef, right : NodeRef) : NodeRef
+      left_span = @session.span_for(left)
+      right_span = @session.span_for(right)
+      @session.append(
+        SyntaxNodeKind::Call,
+        @session.source_span(left_span.start_byte, right_span.end_byte),
+        name: operator,
+        children: [left, right],
+        call_form: CallForm::Operator,
+        name_span: operator_span
+      )
+    end
+
+    private def signed_integer_token?(token : ParseToken) : Bool
+      token.kind.integer_literal? && token.value.bytesize > 1 &&
+        token.value.byte_at(0).in?(0x2b_u8, 0x2d_u8)
+    end
+
+    private def unsigned_signed_integer(token : ParseToken) : NodeRef
+      spelling = token.value.byte_slice(1, token.value.bytesize - 1)
+      value = spelling.to_i64?
+      @session.unsupported(token.span, "integer is outside the admitted Int64 range") unless value
+      digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)
+      payload = IntegerLiteralPayload.new(spelling, value.not_nil!, IntegerLiteralKind::Decimal)
+      @session.append(SyntaxNodeKind::NumberLiteral, digit_span, value: spelling, integer_literal: payload)
+    end
+
+    private def reject_shorthand_operator!(expression : NodeRef, operator_span : SourceSpan) : Nil
+      return unless @session.contains_receiver_shorthand_marker?(expression)
+
+      @session.unsupported(operator_span, "binary operators with receiver shorthand are outside the method expression slice")
+    end
+
+    private def ensure_operand_after!(operator : ParseToken) : Nil
+      if item = @session.current_item
+        if item.is_a?(ParseTrivia) && item.kind.newline?
+          @session.unsupported(item.span, "line continuation after #{operator.value} is outside the SourceSpan slice")
+        end
+        if token = item.as?(ParseToken)
+          if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
+               LexTokenKind::Or, LexTokenKind::BitwiseAnd, LexTokenKind::EqualEqual,
+               LexTokenKind::NotEqual, LexTokenKind::Less, LexTokenKind::LessEqual,
+               LexTokenKind::Greater, LexTokenKind::GreaterEqual)
+            @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
+          end
+        end
+      else
+        @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
+      end
+    end
+  end
+end

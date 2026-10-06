@@ -1,0 +1,185 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "nominal-arithmetic",
+  "schema": 1,
+  "title": "Shared nominal arithmetic and decimal decoder frontier",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "At pinned Crystal 1.21.1, the measured decimal digits.identifier scanner boundary and bounded shared nominal method-body +, -, and * parsing/lowering are VERIFIED within their selected source, fixture, and consumer scopes. The broader decoder/raw-range vertical remains IN_PROGRESS/PROPOSED because neither production unit has full-file AST parity and unchanged-decoder execution is not established.",
+    "scope": "The focused 146-example and explicit 55-spec/965-example gates, exact 10-path format gate, 25 exact selected AST pairs (210 Pin nodes / 309 candidate references plus one tree-free Unsupported row), authenticated preservation receipt, direct current-input rehash of 69 captured production Crystal sources and 523 source/spec entries in each full and focused gate record, and two unchanged-source status witnesses. The historical five-row top-level Path comparison is frozen-wire preservation only, not current source-manifest qualification.",
+    "not_claimed": [
+      "Whole-file AST parity or candidate execution of decimal_uint64_literal.cr or raw_byte_range.cr.",
+      "Complete Crystal or standard-library compatibility, general numeric suffix support, or all arithmetic syntax.",
+      "Any S0 -> S1 -> S2 -> S3 bootstrap stage."
+    ]
+  },
+  "source_state": {
+    "captured_head": "f287a81434ee741ae42cb10ecc769d78280311d0",
+    "freshness": "Root rehashed the 69 live production Crystal sources represented by the candidate capture with no drift, and revalidated 523 source/spec entries in each full and focused gate record. This is a direct current-input check, not a newly issued source manifest or closure census.",
+    "pin": {
+      "version": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+    },
+    "production_hashes": {
+      "src/adamas_v2/frontend/expression_parser.cr": "291a4cb3ae6342d7ac2bc3252d6d9af666c14e85c1b1ee6bbb2703fd5eb41e91",
+      "src/adamas_v2/frontend/nominal_arithmetic_parser.cr": "0b9ceb8d8fe7ad5bba1066bb96c44e4206ec9df54cbb2bf385971c331dcfb4ea",
+      "src/adamas_v2/frontend/lex_scan_engine.cr": "4cd9cba234f5e62de9e484c5ca6748385c04c0d0c447246f372fd0a0c08f185d",
+      "src/adamas_v2/frontend/parse_session.cr": "f1e0721f0109d85ed5cde78a239c89ced93eda0a0952f3a6c04d94675bccfa2d",
+      "src/adamas_v2/frontend/parser_types.cr": "4282bb9831aa081806a2fa23baf6e8d986d7975a113c3e85fc07f3edcf5ce8eb",
+      "src/adamas_v2/frontend/decimal_uint64_literal.cr": "db080963a95038f0cb4980574431bdb118c29b16264437c667c2e72a6feb906c",
+      "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
+      "src/adamas_v2.cr": "8886232175873da495d8b6ba764d96a0dac84dadd996e8f8d442554c731194af"
+    },
+    "fixture_sha256": "f5c5017325cb9d2d487727438a95b15a4203c3f2d6323eb03f1799161f57e782"
+  },
+  "contract": {
+    "admitted": [
+      "VERIFIED measured scanner boundary: adjacent decimal digits followed by dot and identifier start split into existing integer, Dot, and identifier tokens, preserving token vocabulary and exact source-byte coverage.",
+      "VERIFIED bounded parser/lowering increment: shared nominal expressions use left-associative + and - at one sum tier, with tighter left-associative * below the existing bitwise-and tier; existing scalar consumers and scalar lowering are reused.",
+      "Only measured syntax and selected projection rows are covered; existing call spacing, unary, command-call, splat, numeric nil?, fractional, trailing-dot, range, suffix, and leading-zero guards remain in force."
+    ],
+    "guard_only": [
+      "Division, integer //, remainder, broader literal bases/suffixes, LF continuation, and receiver forms outside existing consumer contexts.",
+      "One selected subtraction form, nominal_receiver_minus_signed, remains tree-free Unsupported at [36,37); nominal_unbound_minus_signed is a genuine foo(-1) command-call AST and is not a binary-minus acceptance."
+    ],
+    "excluded": [
+      "Full AST parity for the 276-node decimal decoder and 128-node raw-range helper, and execution of the unchanged decoder.",
+      "UInt8/UInt64 scalar representation, checked integer division, byte-string operations, general block parameters, Return/Next, postfix control, enum/struct/nilable ABI, full Crystal/stdlib compatibility, and bootstrap."
+    ]
+  },
+  "verification": {
+    "focused": {
+      "record": ".cache/oracle/verification/decimal-vertical/nominal-arithmetic/runs/nominal-arithmetic-focused-20261006-05/record.json",
+      "record_sha256": "c286d4cc4d27547fdc08b5676c724213442cf24a70e62be4bc0d998e22916bec",
+      "signal": "146 examples, zero failures, errors, or pending."
+    },
+    "public_specs": {
+      "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261006-02/record.json",
+      "record_sha256": "57eb6c3f788a25dec2fa77b9b9a3431abbbb083624c8afe2e59062f92da17634",
+      "signal": "The explicit sorted 55-spec Adamas v2 roster passed 965/0/0/0; root revalidated 2,175 input hashes. This is not the upstream Crystal suite."
+    },
+    "format": {
+      "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261006-04/record.json",
+      "record_sha256": "481824f70fcaa7fdec69c0ab553e6a402c9fe049f8b3e29594c3321fee757d19",
+      "signal": "Exact 10-path pinned `crystal tool format --check` passed."
+    },
+    "pin_fixture": {
+      "record": ".cache/oracle/verification/decimal-vertical/nominal-arithmetic/pin-full-ast-enclosing-v3/runs/nominal-arithmetic-enclosing-full-ast-20261006-01/record.json",
+      "record_sha256": "43d9c7994a3f42d2c1e3b06dd63a925fde3419eadd32eacf72c4a9158fb42f3c",
+      "stdout_sha256": "6cf1a918b22a21232c38368dd0cb9d95611d027821629dbfd7d481653aae1eb8",
+      "signal": "All 26 frozen fixtures matched their Pin source identities; selected fixtures contain 216 Pin nodes in total."
+    },
+    "candidate_projection": {
+      "record": ".cache/oracle/verification/decimal-vertical/nominal-arithmetic/candidate-full-ast-v1/runs/nominal-arithmetic-candidate-full-ast-20261006-01/record.json",
+      "record_sha256": "c1896ddaf595236ce001d94ea592c5b4a0203bf94dbfce392a9bd9c33a2968af",
+      "checker": "spec/frontend/check_nominal_arithmetic_projection.py",
+      "checker_sha256": "68995cbb6fb76559663385bb841c900785fec703c2a9cdd417df8b7a7d9bb810",
+      "command": "python3 -I spec/frontend/check_nominal_arithmetic_projection.py --candidate-dir .cache/oracle/verification/decimal-vertical/nominal-arithmetic/candidate-full-ast-v1/runs/nominal-arithmetic-candidate-full-ast-20261006-01",
+      "signal": "Exit 0; 25 exact AST pairs, 210 Pin nodes, 309 candidate references, and one tree-free Unsupported row. Thirteen integrated raw-wire mutations, two synthetic unary name-span attacks, and three replay controls were rejected/passed as scoped by the checker. This is not universal raw-schema authentication.",
+      "capture_wrapper_note": "The capture wrapper recorded expected_status_counts_observed=false because its expected counts were stale. Preserve that fact; the separate raw projection checker passed."
+    },
+    "unchanged_source_witness": {
+      "input_sha256": "188f513653188daef807b6c65589cbbf75750abc56399ba2eaaaf1301255b852",
+      "pin_record": ".cache/oracle/verification/decimal-vertical/nominal-arithmetic/runs/source-witness-pin-two-files-20261006-01/record.json",
+      "pin_record_sha256": "d3450108f2a479cdcbb1a8c6afa26c3b4d8a6670b575ef5a4efc78d2f2f4fe05",
+      "candidate_record": ".cache/oracle/verification/decimal-vertical/nominal-arithmetic/runs/source-witness-candidate-two-files-20261006-01/record.json",
+      "candidate_record_sha256": "cf4a0f1e3006c57f4c9b02cd0c37f7d4876bf0efaba9357254502af0a68701b9",
+      "signal": "Pin accepted the unchanged decimal decoder (276 nodes) and raw-range helper (128 nodes). Candidate parsing is tree-free Unsupported at decoder [1178,1180) on `do`, and raw-range [957,1368) beginning `|index|`. Both children exited 0 with 1,783 input hashes stable; wrappers exited 1 on a known 184-byte linker warning. This is a two-file witness, not a closure census or parity result."
+    },
+    "historical_top_level_projection_preservation": {
+      "status": "PASS_HISTORICAL_ONLY",
+      "record": ".cache/oracle/verification/decimal-vertical/nominal-arithmetic/python-preservation-current-20261006-01/record.json",
+      "record_sha256": "5f200597c7feb25a1ebb70d7b988ef306cef604fe73d0c416e4d6e9171ce7bb6",
+      "command": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B .cache/oracle/verification/decimal-vertical/nominal-arithmetic/python-preservation-current-20261006-01/compare_top_frozen_candidate_wire.py",
+      "paths": [
+        "tools/candidate/source_span_top_level_path_receiver_call_pin_normalizer.py",
+        "spec/frontend/check_top_level_path_receiver_call_projection.py"
+      ],
+      "prior_fingerprint": "c10197eb4ae6db6b4732d6549a08dbe28cdb8a611d0c0d78fc8e5a674bd7c787",
+      "prior_result": "The old frozen checker fingerprint gate rejected the current shared normalizer identity before comparing candidate trees; this was a checker dependency mismatch, not evidence of parser regression. That RED remains historical and unchanged.",
+      "signal": "Fixture-only check passed 5 rows/55 Pin nodes. Direct same-frozen-wire/current-normalizer comparison passed 5 exact full trees/55 Pin nodes/90 candidate refs and 22 mutation guards; both child commands exited 0 with empty stderr. This is a historical frozen-wire preservation check, not current source-manifest qualification.",
+      "fixture_sha256": "5a119bce62d1053fbb18db22b20ad8a548048949348803dc0e01ee30d8108482",
+      "candidate_result_sha256": "5a0cf81eb32eb6b50d50c4afbf55891a50c8b24463f61ea2255ee54de0e9589d",
+      "raw_stdout_sha256": "8acadbd1fdcf2d93c37554d8f58f2008a041065e13a8829822d73fc47625376b",
+      "current_dependencies": {
+        "tools/candidate/source_span_pin_normalizer.py": "667289c96eda0f052c5f3c42f6c1cde51c039a6bc123f1b465abe1aba0471efd",
+        "tools/candidate/source_span_top_level_path_receiver_call_pin_normalizer.py": "48cdf261b5a73ceb2846a0d33ad5b4ff6ceada3f0c60b413773a7690e317dd52",
+        "spec/frontend/check_top_level_path_receiver_call_projection.py": "56e18f5d292a16d8f6569ba362d704d2c796991a83e285a9f0d3beb794877bcc"
+      },
+      "source_manifest_currentness_checked": false,
+      "decay": "This check binds unchanged historical candidate wires and Pin fixtures to the listed Python normalizer/checker bytes. It does not qualify current Crystal source; refresh if any listed helper, checker, fixture, wire, or schema changes."
+    },
+    "authenticated_preservation_receipt": {
+      "record": ".cache/oracle/verification/decimal-vertical/nominal-arithmetic/python-preservation-current-20261006-01/record.json",
+      "record_sha256": "5f200597c7feb25a1ebb70d7b988ef306cef604fe73d0c416e4d6e9171ce7bb6",
+      "child_exit_codes": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "raw_stream_hash_count": 14,
+      "current_helper_hash_count": 3,
+      "signal": "Root authenticated all six child exits, all 14 raw-stream hashes, and all three current helper hashes. Arithmetic mutations and generic/default/ClassVariable plus five-path frozen-wire preservation all passed.",
+      "scope_note": "The five-row top-level Path comparison is historical frozen-wire preservation against the reviewed current helper; source_manifest_currentness_checked remains false for that comparison. The old c10197 fingerprint RED remains historical and unchanged; the intentional reviewed current adapter dependency refresh is valid."
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST within the selected nominal arithmetic and raw projection checks; overall vertical remains IN_PROGRESS.",
+    "scope": "Focused and explicit public specs, exact format gate, 25 selected full-AST pairs, scoped raw-wire falsifiers, authenticated preservation receipt, direct current-input hash rechecks, and the two unchanged-source status witnesses.",
+    "residual": "The five-row Path preservation check binds historical frozen wires to the reviewed current helper only, not a current source manifest. Decoder full-file parity and execution, raw-range parsing/execution, general block binding, wider numeric types/operators, complete Crystal compatibility, and bootstrap remain open."
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/nominal_arithmetic_parser.cr",
+      "src/adamas_v2/frontend/lex_scan_engine.cr",
+      "src/adamas_v2/frontend/parse_session.cr",
+      "src/adamas_v2/frontend/parser_types.cr",
+      "spec/frontend/nominal_arithmetic_spec.cr",
+      "spec/frontend/lexer_spec.cr",
+      "spec/frontend/parser_slice_spec.cr",
+      "spec/frontend/typed_parameter_defaults_spec.cr",
+      "spec/native/owner_static_method_spec.cr",
+      "spec/frontend/check_nominal_arithmetic_projection.py",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "tools/candidate/pin_location_compat.py",
+      "tools/candidate/source_span_top_level_path_receiver_call_pin_normalizer.py",
+      "spec/frontend/check_top_level_path_receiver_call_projection.py"
+    ],
+    "changed_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/nominal_arithmetic_parser.cr",
+      "src/adamas_v2/frontend/lex_scan_engine.cr",
+      "src/adamas_v2/frontend/parse_session.cr",
+      "src/adamas_v2/frontend/parser_types.cr",
+      "spec/frontend/nominal_arithmetic_spec.cr",
+      "spec/frontend/lexer_spec.cr",
+      "spec/frontend/typed_parameter_defaults_spec.cr",
+      "spec/native/owner_static_method_spec.cr",
+      "spec/frontend/check_nominal_arithmetic_projection.py",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "tools/candidate/pin_location_compat.py",
+      "tools/candidate/source_span_top_level_path_receiver_call_pin_normalizer.py",
+      "spec/frontend/check_top_level_path_receiver_call_projection.py"
+    ]
+  },
+  "decay": {
+    "stale_when": "Changes to arithmetic/scanner/parser sources, fixture bytes, Pin or candidate normalizers, checker logic/schema, candidate capture, toolchain, or selected public test inputs invalidate the corresponding scoped claim; drift or mismatch in a relevant current-input hash reopens that claim.",
+    "refresh": "Re-run affected focused, format, roster, projection, and preservation checks against changed inputs. Keep old captures immutable. If an ignored raw capture is unavailable, reproduce a new authenticated capture. A HEAD-only change does not convert historical captures into a current manifest or closure result.",
+    "failure_policy": "On evidence drift or a failed check, reopen the affected scoped claim and fail closed. An intentional reviewed current adapter dependency refresh is valid when its exact helper hashes match the authenticated receipt. Raw .cache captures and receipts are ignored local artifacts; if unavailable, their comparisons cannot be re-audited from this packet alone, so reproduce a new authenticated capture rather than treating missing raw logs as proof. Keep historical captures and completed gates immutable; do not loosen fingerprint gates or call a two-file source witness whole-unit parity."
+  },
+  "links": {
+    "inventory": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "frontier": "docs/FRONTIER_SDD.md",
+    "decimal_vertical_sdd": "docs/DECIMAL_LITERAL_VERTICAL_SDD.md",
+    "owner_method_sdd": "docs/OWNER_STATIC_METHOD_SDD.md",
+    "owner_method_plan": "docs/OWNER_STATIC_METHOD_IMPLEMENTATION_PLAN.md"
+  }
+}

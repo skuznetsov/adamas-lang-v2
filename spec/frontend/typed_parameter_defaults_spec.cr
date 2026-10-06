@@ -315,10 +315,9 @@ describe "typed method parameter defaults" do
     end
   end
 
-  it "keeps valid but unadmitted assignment, arithmetic, conditional, and super defaults tree-free" do
+  it "keeps valid but unadmitted assignment, conditional, and super defaults tree-free" do
     sources = [
       "class Probe\n  def value(item : Int32 = other = 1)\n  end\nend\n",
-      "class Probe\n  def value(item : Int32 = 1 + 2)\n  end\nend\n",
       "class Probe\n  def value(item : Int32 = if true\n    1\n  else\n    2\n  end)\n  end\nend\n",
       "class Probe\n  def value(item : Int32 = super)\n  end\nend\n",
     ]
@@ -328,6 +327,18 @@ describe "typed method parameter defaults" do
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), "case #{index}: #{result.issue.try(&.message)}"
       result.tree.should be_nil
     end
+  end
+
+  it "admits shared arithmetic in a typed parameter default" do
+    result = typed_parameter_default_result("class Probe\n  def value(item : Int32 = 1 + 2 * 3)\n  end\nend\n")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    parameter = tree.nodes.find(&.kind.method_parameter?).not_nil!
+    default = tree.resolve(parameter.children.last)
+    default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+    expression = tree.resolve(default.children.first)
+    expression.name.should eq("+")
+    tree.resolve(expression.children.last).name.should eq("*")
   end
 
   it "keeps missing and doubled equals rejected with no tree" do

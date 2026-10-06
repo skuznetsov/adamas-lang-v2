@@ -1,6 +1,6 @@
 # Owner-qualified static methods in the scalar native slice
 
-**Status: VERIFIED within the bounded native slice.** The implementation
+**Status: VERIFIED within the bounded native slice; bounded nominal-body arithmetic extension VERIFIED.** The implementation
 executes source-owned direct static methods for the measured fresh-owner
 profile, including `Left.answer() + Right.answer() == 42`, while preserving the
 function lane and rejecting the recorded authority attacks. This does not
@@ -12,10 +12,15 @@ the compatibility goal.
 
 The admitted vertical is a source-owned, direct public class method with an
 explicit `Int32` result, zero parameters, a fresh non-generic owner, and a body
-accepted by both the nominal method-body parser and scalar lowerer. Their
-grammar intersection is narrower than top-level scalar grammar: nominal method
-bodies do not currently admit additive or multiplicative expressions such as
-`10 + 9`; top-level arithmetic remains supported. The measured positive
+accepted by both the nominal method-body parser and scalar lowerer. The shared nominal expression path implements measured `+`, `-`, and `*`
+precedence, and the focused 146-example arithmetic gate passed. The explicit
+55-spec public roster passed 965 examples, and the exact 10-path format check
+passed. The selected full-AST checker matched 25 exact Pin trees (210 Pin nodes /
+309 candidate references) and retained one tree-free Unsupported row. Root
+rechecked the current captured production and gate inputs; the authenticated
+preservation receipt passed all six children, all 14 raw-stream hashes, and the
+current three helper hashes. The arithmetic extension is VERIFIED within this
+measured parser/lowering and preservation scope. The measured positive
 `Left.answer() + Right.answer()` executes and returns `42`.
 
 The first family is deliberately narrow: fresh non-generic class owners, one
@@ -323,16 +328,24 @@ a body in the intersection of the nominal method parser and scalar lowerer.
 The measured `Left.answer() + Right.answer()` returns `42`; a renamed and
 permuted third owner, a noncommutative value (`61`), weighted/repeated calls,
 mixed function/method programs, and checked `Int32` overflow were also tested
-in Debug and Release. Top-level arithmetic remains available; additive and
-multiplicative expressions inside nominal method bodies remain unsupported.
+in Debug and Release. The shared nominal expression parser now admits method-
+body `+`, `-`, and `*` with measured precedence, and those AST forms reach the
+existing scalar lowerer; no code-generation path changed. Focused/full spec
+gates and formatting passed. The selected candidate full-AST checker matched
+25 exact Pin trees (210 Pin nodes / 309 candidate references), rejected its
+13 integrated raw-wire mutations, and retained one tree-free Unsupported row.
+The authenticated preservation receipt covers the arithmetic mutations and
+selected frozen-wire preservation at its recorded scope; it does not establish
+whole-decoder parity or execution.
 This is a bounded runtime capability, not merely the earlier syntax-only
 `Path.member(...)` admission.
 
 ## Verification and guard-only boundary
 
-The focused owner/function suite passed 39 examples; the exact-path formatter
-check passed for 18 Crystal files; the explicit sorted 54-file public spec
-roster passed 947 examples. The gates used the authenticated private native
+The **historical base owner-method gate, before the arithmetic extension**,
+passed 39 focused examples; its exact-path formatter check covered 18 Crystal
+files; its explicit sorted 54-file public spec roster passed 947 examples.
+The gates used the authenticated private native
 environment, exact argv, raw-stream capture, and stable input snapshots; the
 full suite completed with child and wrapper exit 0. The final gate identity is
 `95ae19b6be58e8fb51bd4f5649a8e7a232f5a454831ad7a9f8cdc896f22ca591`, and the
@@ -349,8 +362,10 @@ and syntax-only fail-closed checks remain historical evidence, not the final
 behavior.
 
 `new`, same-owner macro/Def ambiguity, unsupported profiles, and incomplete
-lookup remain fail-closed. This implementation does not provide overloads,
-inheritance misses, generics, macros, reflection, implicit calls,
-constructors, object layout, full standard-library semantics, or full Crystal
-1.21.1 compatibility. It establishes no bootstrap stage; it is a prerequisite
-toward the unchanged `S0 → S1 → S2 → S3` goal.
+lookup remain fail-closed. Operators beyond method-body `+`, `-`, and `*` remain
+open. The wider decoder/raw-range vertical remains IN_PROGRESS/PROPOSED because
+full-file AST parity and unchanged-decoder execution are open. This implementation
+does not provide overloads, inheritance misses, generics, macros, reflection,
+implicit calls, constructors, object layout, full standard-library semantics,
+or full Crystal 1.21.1 compatibility. It establishes no bootstrap stage; it is
+a prerequisite toward the unchanged `S0 → S1 → S2 → S3` goal.
