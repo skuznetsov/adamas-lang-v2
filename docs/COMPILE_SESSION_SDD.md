@@ -1,13 +1,13 @@
 # Product Compile Session SDD
 
-**Status:** PROPOSED. No product compile-session API or product compiler CLI is admitted. The source-revision, parser, and one-unit nominal-index components are reusable only within their recorded scopes.
+**Status:** The bounded local source-capture and parse session is **VERIFIED** within the exact API, local-require profile, input identities, and gates recorded in the [evidence packet](../.landmark/evidence/compile-session-source-capture.json). This does not admit a product compile CLI, project-wide semantic resolver, full Crystal compatibility, or an `S1` stage.
 **Boundary:** A product-owned batch entry path from one declared source root to an immutable, parsed local-source snapshot and structured diagnostics. This is the input boundary for later semantic compilation; it does not resolve general names or types, expand macros, lower programs, emit binaries, or establish an `S1` stage.
 **Compatibility goal:** Preserve Crystal 1.21.1 language and standard-library behavior at the pinned source revision in the [Bootstrap SDD](BOOTSTRAP_SDD.md), with extensions opt-in. This slice admits only a fail-closed local-require profile.
 **Related contracts:** [Frontend and Project Snapshot SDD](FRONTEND_SDD.md), [Semantic Kernel SDD](SEMANTIC_SDD.md), and [Compiler + LSP Frontier SDD](FRONTIER_SDD.md).
 
 ## Problem and smallest product boundary
 
-The repository has a production module aggregator, a bounded `Parser`, and a candidate scalar CLI. It does not yet have a product-owned path that captures a project's sources, binds each parse to the captured source revision, and hands a coherent input set to later compiler phases. A compile session should make that boundary explicit without turning it into a parser, resolver, or code generator of its own.
+The repository now has a product-owned path that captures a project's bounded local-require source set, binds each parse to the captured source revision, and returns the result for a later compiler phase. The session owns this boundary without becoming a parser, semantic resolver, or code generator.
 
 The first session is a batch preflight. It captures one root and the literal local `require` closure discoverable from complete parse trees, parses every captured unit, and returns a frozen source/parse result plus diagnostics. A result may be ready for a future semantic phase while still being insufficient for code generation. The session never upgrades `Unknown`, `Unsupported`, or incomplete input into a successful compilation.
 
@@ -19,79 +19,35 @@ This is smaller than the full project snapshot in the frontend design: macro exp
 
 `NominalIndexBuilder.build` consumes exactly one complete `ParseResult`; it does not merge declarations across a project or resolve ordinary types and calls ([nominal_index.cr](/Users/sergey/Projects/Adamas/adamas_v2/src/adamas_v2/semantic/nominal_index.cr:9)). The compile session may use these existing objects but must not imply that the one-unit index is a project semantic engine.
 
-## Proposed modular contract
+## Implemented modular contract
 
-One `CompileSession` owns project-level orchestration. It receives a `SourceProvider`, a per-revision `SingleUnitParserPort`, and explicit `CompileSessionBudget`; it captures the root, discovers and resolves admitted local requires, parses each unique captured revision once, revalidates inputs, then returns an immutable `ParsedSourceSnapshot`. These are proposed types and signatures, not current product APIs.
+`CompileSession` owns project-level orchestration. It receives a `SourceProvider`, a caller-supplied per-revision `SingleUnitParserPort`, and explicit `CompileSessionBudget`; `run(root_path:)` captures the root, discovers and resolves admitted local requires, parses each unique captured revision once, revalidates inputs, then returns a `ParsedSourceSnapshot`. The spec's `RecordingSingleUnitParser` delegates to the in-process `Parser.new(revision, budget).parse`; there is no default product parser adapter.
 
 ```text
-SourceProviderContext {
-  canonical_project_root: String
-  workspace_id: String
-  resolution_root_id: String  # caller-selected opaque identity
-  key_for(canonical_absolute_path): SourceUnitKey
-}
+SourceProviderContext.new(project_root, workspace_id, resolution_root_id)
+  # canonical root; caller-selected IDs stay opaque
+  .key_for(canonical_absolute_path) -> SourceUnitKey # URI is the exact path
+FileSourceProvider.new(context)
+FileSourceProvider.new(project_root:, workspace_id:, resolution_root_id:)
+  .capture(path, discovery_ordinal, max_bytes) -> SourceCaptureResult
+  .revalidate(captured, max_bytes) -> SourceRevalidation
+SingleUnitParserPort#parse(revision, ParseBudget) -> ParseResult
+CompileSession.new(source_provider:, unit_parser:, budget:)
+  .run(root_path:) -> ParsedSourceSnapshot
 
-CapturedUnit {
-  canonical_absolute_path: String
-  revision: SourceRevision
-  discovery_ordinal: UInt64
-  key: SourceUnitKey          # derived from revision.unit
-  byte_count: Int64           # derived from revision-owned bytes
-  content_sha256: String      # derived from the same bytes
-}
-
-SourceProvider.capture(path, ordinal, max_bytes)
-  -> CapturedUnit | SourceCaptureFailure
-SourceProvider.revalidate(captured, max_bytes)
-  -> Unchanged | Changed | SourceRevalidationFailure
-SingleUnitParserPort.parse(revision, exact_parse_budget) -> ParseResult
-CompileSession(source_provider, unit_parser, budget).run(root_path)
-  -> ParsedSourceSnapshot
-
-CompileSessionBudget {
-  max_units: Int32
-  max_require_edges: Int32
-  max_dependency_depth: Int32
-  max_file_bytes: Int64
-  max_aggregate_bytes: Int64
-  parse_budget: ParseBudget
-}
-LocalRequireEdge {
-  consumer: SourceUnitKey
-  literal: String
-  source_range: SourceSpan
-  ordinal: UInt64
-  result: Resolved(SourceUnitKey) | Missing | Cycle | UnsupportedPath
-}
-CompileDiagnostic {
-  phase: Discovery | Parse
-  code: StructuredDiagnosticCode
-  message: String
-  unit: SourceUnitKey?
-  revision: SourceRevision?
-  range: SourceSpan | RawByteRange | None
-}
-
-ProjectSourceSnapshot {
-  root: SourceUnitKey
-  units: OrderedMap<SourceUnitKey, CapturedUnit>
-  localRequires: [LocalRequireEdge]
-  closureStatus: CapturedForLocalProfile | Unknown(reason) | Rejected(reason) | BudgetExceeded
-  captureStatus: Stable | ChangedDuringCapture
-}
-ParsedSourceSnapshot {
-  sources: ProjectSourceSnapshot
-  parses: OrderedMap<SourceUnitKey, ParseResult>
-  diagnostics: [CompileDiagnostic]
-  readiness: ReadyForSemanticPhase | NotReady(reason)
-}
+SourceCaptureResult = CapturedUnit | SourceCaptureFailure
+SourceRevalidation = SourceRevalidationUnchanged | SourceRevalidationChanged | SourceRevalidationFailure
+ProjectSourceSnapshot = root + units: Hash + local_requires: Array + closure/capture statuses
+ParsedSourceSnapshot = sources + parses: Hash + diagnostics: Array + CompileReadiness
 ```
+
+The concrete outcome names are part of the API. Capture failures use `SourceCaptureFailureCode::{Missing, Unreadable, NonCanonical, Symlink, TooLarge}`; revalidation failures use `SourceRevalidationFailureCode::{Missing, Unreadable, TooLarge, NonCanonical, OutsideRoot, Symlink}`. `SourceClosureStatus` is `CapturedForLocalProfile`, `UnknownExternalDependency`, `Missing`, `Unsupported`, `Rejected`, `BudgetExceeded`, or `Cycle`; `SourceCaptureStatus` is `Stable` or `ChangedDuringCapture`; readiness is `ReadyForSemanticPhase` or `NotReady`. Require edges use `LocalRequireResolution::{Pending, Resolved, Missing, Cycle, UnsupportedPath, UnknownExternalDependency, BudgetExceeded, CaptureFailure}`. Diagnostics use `CompileDiagnosticPhase::{Capture, Discovery, Parse, Revalidation}` and the concrete `CompileDiagnosticCode` enum in `compile_session_types.cr`.
 
 `CapturedUnit` has no caller-supplied key, byte count, or digest. `SourceRevision.capture` owns a copy of its source bytes and returns copies from its accessor; derive all three values from that revision's bytes. `SourceProviderContext` is immutable. `CompileSession` obtains it from the provider, checks that the root and each target are canonical absolute paths below its root, derives the expected key with `context.key_for(path)`, and rejects a captured path/key/revision-unit/ordinal mismatch as `CaptureOwnershipMismatch`. `resolution_root_id` is opaque and caller-selected; it is not synthesized from the canonical filesystem root. All configured session caps are positive, and `CompileSessionBudget` has no implicit/unlimited session defaults.
 
-The `CompileSession` coordinator uses an explicit depth-first frame stack to preserve source order without relying on the host call stack. Root depth is zero. Every authored require edge consumes an edge slot, including duplicates; the root counts as one unit; unique captures alone consume aggregate bytes. The initial candidate detects cycles on the active path and returns `NotReady(Cycle)` even though the measured Pin dependency listing skips the tested root as a duplicate. Cycle support remains a separate candidate-profile change.
+The `CompileSession` coordinator uses an explicit depth-first frame stack to preserve source order without relying on the host call stack. Root depth is zero. Every authored require edge consumes an edge slot, including duplicates; the root counts as one unit; unique captures alone consume aggregate bytes. Cycles on the active path are recorded and return `SourceClosureStatus::Cycle` with `CompileReadiness::NotReady`; this differs from the measured Pin dependency listing's duplicate-skipped result for the tested cycle.
 
-The five proposed modules have distinct responsibilities:
+The five production modules have distinct responsibilities:
 
 - `compile_session_types.cr`: immutable capture, edge, snapshot, and result values; positive session budgets; structured diagnostics.
 - `source_provider.cr`: typed bounded file capture, revision-derived digest, and bounded stale revalidation; no parser or require authority.
@@ -99,7 +55,7 @@ The five proposed modules have distinct responsibilities:
 - `local_require_resolver.cr`: the admitted local path/root/symlink policy and canonical target selection.
 - `compile_session.cr`: the sole orchestration path for DFS discovery, deduplication, cycle/budget outcomes, parser-port calls, revalidation, and publication.
 
-The parser port receives the exact session `ParseBudget`; its production adapter is only `Parser.new(revision, budget).parse`. The session checks both the returned revision ID and unit key before retaining a parse. A wrong-owner result produces `ParserOwnershipMismatch` and prevents ready publication. There is no separate `ProjectParser` or `ProjectSourceCapture` service, and neither port can discover project inputs on its own.
+The parser port receives the exact session `ParseBudget`; callers supply that port, and the exercised spec adapter delegates to `Parser.new(revision, budget).parse`. The session checks both the returned revision ID and unit key before retaining a parse. A wrong-owner result produces `ParserOwnershipMismatch` and prevents ready publication. There is no separate `ProjectParser` or `ProjectSourceCapture` service, and neither port can discover project inputs on its own.
 
 The provider reads captured source incrementally. Its effective byte limit is the minimum of configured per-file bytes, remaining aggregate bytes, and `Int32::MAX`, which is the current `Bytes`/`SourceRevision` size limit. It checks aggregate arithmetic before subtraction. A zero effective limit admits an empty file only; an `Int64::MAX` configured limit remains valid for a small source. A narrow internal `FileSourceProvider.read_bounded(io, limit)` helper grows its buffer only as bytes arrive, then probes with a separate one-byte sentinel. It never reserves the whole cap, computes cap-plus-one for loop bounds, or appends the sentinel to a revision; the file caller disables read buffering before the first read. `IO::Memory` tests inspect the helper's final position: a multi-byte input with cap 3 consumes exactly 4 bytes, while a nonempty input with cap 0 consumes exactly 1 sentinel byte. Revalidation is separately bounded and never replaces captured bytes; growth beyond its cap returns typed `TooLarge` after no more than the cap plus one sentinel. Before opening, the provider checks each path component with no-follow metadata and rejects a nonregular leaf; after opening, it verifies the descriptor is regular. It repeats root/canonical/symlink checks before revalidation and returns typed failure even for an identical-content outside symlink. Expected filesystem errors are mapped narrowly around I/O operations. A checked leaf can still be replaced by a FIFO before an ordinary blocking open; byte/work limits do not promise a wall-clock deadline or eliminate this precheck/open race. This design does not add a platform-specific nonblocking-open layer.
 
@@ -119,34 +75,35 @@ The initial profile has explicit boundaries:
 |---|---|
 | Literal local-relative `require` with a captured target | Record and recursively capture the edge. |
 | Missing local target | Structured `MissingRequire` diagnostic at the authored require range; closure is not ready. |
-| Require cycle | Record the ordered cycle and return `NotReady(Cycle)` without hanging or claiming readiness. This is the initial candidate's fail-closed policy even though the measured Pin dependency listing reports the tested two-file cycle as duplicate-skipped; admitting cycle support requires a separate profile change. |
-| Bare external `require` such as a standard-library name | `UnknownExternalDependency`; no ambient host lookup or implicit stdlib closure. A later resolver must bind the pinned library and resolution rules. |
-| Dynamic, interpolated, macro-generated, or otherwise undiscoverable require | `Unsupported` or `Unknown` with provenance; never omit it from the graph and call the closure complete. Macro expansion and effect capture are not implemented here. |
-| Names, types, overloads, calls, inference, or macro semantics | `Unknown`/`NotRun`. The one-unit nominal index may answer only its admitted direct-namespace queries. |
+| Require cycle | Record the back-edge as `LocalRequireResolution::Cycle`, attach a `RequireCycle` diagnostic, and return `SourceClosureStatus::Cycle` with `CompileReadiness::NotReady`. The measured Pin dependency listing reports the tested two-file cycle as duplicate-skipped. |
+| Bare or non-relative external `require` | Preserve the edge as `LocalRequireResolution::UnknownExternalDependency`, set closure status and diagnostic code to `UnknownExternalDependency`, and return `CompileReadiness::NotReady`. There is no ambient host lookup or implicit stdlib closure. |
+| Excluded relative spelling, such as an explicit `.cr` suffix, wildcard segment, escape, or symlink | Preserve the edge with `UnsupportedPath` or the typed capture failure, set a non-ready closure status, and do not silently omit it. |
+| Dynamic or macro-generated dependency | Macro expansion and effect capture are not implemented. A dependency not represented by an admitted direct top-level literal edge cannot be treated as a complete closure. |
+| Names, types, overloads, calls, inference, or macro semantics | Not resolved by this session. The one-unit nominal index may answer only its admitted direct-namespace queries. |
 | Lowering, executable output, LSP answers, or bootstrap stages | Not provided by this boundary. |
 
 The full frontend SDD remains authoritative for parse recovery, LSP snapshots, external effects, and future complete project closure. This SDD does not narrow the language goal; it states which first product path must refuse unsupported inputs.
 
-The bounded Pin dependency-list observations for all 13 cases, with raw record/prechild paths and hashes, are recorded in the tracked [Pin require observation](../.landmark/evidence/compile-session-pin-require.md). Pin emits normalized output for the tested explicit `.cr` and interior `x/..` spellings, lists parent-escape and symlink spellings, expands the tested wildcard, reports the pinned `json.cr`, and marks the tested cycle root as duplicate-skipped. These observations are limited to `tool dependencies --format flat --verbose` on the bound host and do not establish realpath identity, native execution, arbitrary Crystal require semantics, or complete dependency closure. The candidate profile remains unchanged: excluded spellings and symlinks remain rejected/Unknown as specified, and cycles remain `NotReady(Cycle)` pending separate profile admission.
+The bounded Pin dependency-list observations for all 13 cases, with raw record/prechild paths and hashes, are recorded in the tracked [Pin require observation](../.landmark/evidence/compile-session-pin-require.md). Pin emits normalized output for the tested explicit `.cr` and interior `x/..` spellings, lists parent-escape and symlink spellings, expands the tested wildcard, reports the pinned `json.cr`, and marks the tested cycle root as duplicate-skipped. These observations are limited to `tool dependencies --format flat --verbose` on the bound host and do not establish realpath identity, native execution, arbitrary Crystal require semantics, or complete dependency closure. The implementation retains its narrower local profile and returns explicit non-ready results for excluded spellings, external requires, symlinks, and cycles.
 
 ## Ownership and publication laws
 
 - Capture reads each source path once into its `SourceRevision`; the digest is tied to that captured byte sequence. Pre-publication revalidation may reread only for stale detection, and a changed digest prevents publication without substituting bytes. Parsing, require walking, and later consumers exclusively use captured revision bytes.
 - Every `ParseResult.revision` must equal the captured unit's revision. Keep parse results indexed by `SourceUnitKey`; do not store a `NodeRef` without its owning parse result/tree. Cross-unit relations carry owner-qualified references, not arena slot integers.
-- Diagnostics preserve phase, code, source unit, revision, and source range. A discovery diagnostic points to the require spelling in its consumer revision; a parse diagnostic retains the original `ParseIssue` and its `SourceSpan` or `RawByteRange`.
+- Diagnostics preserve phase, code, source unit, revision, and source range. A discovery diagnostic points to the require spelling in its consumer revision. A parse diagnostic carries `ParseFailure` plus a copied message and `SourceSpan` or `RawByteRange`; the corresponding retained `ParseResult` carries the original `ParseIssue`.
 - A new capture creates new revisions and a distinct snapshot value, even when bytes happen to match. Results from a changed snapshot cannot be installed as current or silently merged with results from the prior snapshot.
 - `Unknown` is not absence. A missing, cyclic, external, macro-dependent, changed, or over-budget input cannot be converted to an empty dependency set.
 - Published snapshot collections are immutable or returned as defensive copies. Mutating a returned units/edges/parses/diagnostics collection cannot alter a subsequent read of the same result.
 - The first implementation reparses each captured unit in full. Parse caching, incremental parsing, warm snapshot reuse, parallel publication, and LSP lifecycle behavior remain guard-only under the frontend SDD.
 
-## Falsifiers and future product route
+## Exercised falsifiers and future product route
 
-The first product tests must distinguish a frozen, owner-correct input session from a path-walking wrapper:
+The session spec exercises the capture and ownership falsifiers below. The eventual product CLI check remains a future discriminator:
 
 | Probe | Required observation; otherwise the design fails |
 |---|---|
 | Root contains `require "./missing"` | Return one structured missing-input diagnostic at the root revision's require range; do not mark the snapshot ready or invoke a backend. |
-| `a.cr` requires `b.cr`, and `b.cr` requires `a.cr` | Terminate within the discovery budget, identify the ordered cycle, and return `NotReady(Cycle)`. This initial candidate result does not depend on whether `S0` accepts the cycle; compare with `S0` before any later profile admits cycle support. |
+| `a.cr` requires `b.cr`, and `b.cr` requires `a.cr` | Terminate within the discovery budget, record the back-edge with `LocalRequireResolution::Cycle` and `RequireCycle`, and return `SourceClosureStatus::Cycle` plus `CompileReadiness::NotReady`. |
 | Edit a captured dependency after capture and before parsing/use | The session parses only the original captured `SourceRevision`; revalidation detects the changed digest and prevents current-result publication. A retry produces a new revision/snapshot. No tree or diagnostic may mix the two byte versions. |
 | A captured file grows beyond its per-file cap before revalidation | Return typed `TooLarge` after at most the cap plus one sentinel; retain the captured revision and withhold readiness. |
 | Pass a `NodeRef` from unit A to unit B's `SyntaxTree.resolve` where the slot is in range | Owner validation rejects it with an owner mismatch. No declaration lookup may interpret the same numeric slot in B's arena. |
@@ -158,4 +115,4 @@ The eventual product CLI is a thin argument/IO adapter around `CompileSession` a
 
 After this input boundary has behavioral coverage, the next production slice is project-wide declaration registration and one cross-unit name/type/call resolution query over `ParsedSourceSnapshot`, with every result tied to its snapshot and source owners. That is the first semantic handoff toward the [Semantic Kernel SDD](SEMANTIC_SDD.md); it does not close general inference, macros, layout, ABI, backend, or runtime.
 
-The full goal remains Crystal 1.21.1 language and standard-library compatibility through `S0 → S1 → S2 → S3`. A local source census or this parsed snapshot is not the stage-time `BootstrapManifest`. Freeze that broader manifest only when the compiler source closure, stdlib, generated/macro inputs, target, and options are settled for an actual `S1` build. No S1, S2, or S3 is admitted by this proposal.
+The full goal remains Crystal 1.21.1 language and standard-library compatibility through `S0 → S1 → S2 → S3`. A local source census or this parsed snapshot is not the stage-time `BootstrapManifest`. Freeze that broader manifest only when the compiler source closure, stdlib, generated/macro inputs, target, and options are settled for an actual `S1` build. No S1, S2, or S3 is admitted by this implementation.

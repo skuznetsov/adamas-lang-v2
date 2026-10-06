@@ -219,6 +219,31 @@ class CanonicalClosureTests(unittest.TestCase):
             path.write_bytes(content)
         return directory
 
+    def make_compile_session_graph(
+        self,
+        root: Path,
+        *,
+        leaf_count: int = 78,
+        local_duplicates: int = 5,
+        external_edge_count: int = 11,
+        external_name_count: int = 5,
+        leaf_bytes: int = 32,
+    ) -> Path:
+        names = ["digest/sha256", "file_utils", "json", "set", "sync/mutex"][:external_name_count]
+        local = [f'require "./f{index}"\n' for index in range(leaf_count)]
+        local.extend(['require "./f0"\n'] * local_duplicates)
+        external = [f'require "{name}"\n' for name in names]
+        external.extend(
+            f'require "{names[index % len(names)]}"\n'
+            for index in range(external_edge_count - len(names))
+        )
+        source = 'module AdamasV2\nVERSION = "1.0.0"\nend\n' + "".join(local + external)
+        files = {"src/adamas_v2.cr": source.encode()}
+        files.update(
+            {f"src/f{index}.cr": b"#" + b"x" * (leaf_bytes - 1) for index in range(leaf_count)}
+        )
+        return self.make_root(root, files)
+
     def test_owner_static_method_profile_freezes_68_member_graph_and_isolates_62_profile(self):
         profile = "owner-static-method-source-v1"
         expected = {
@@ -304,6 +329,174 @@ class CanonicalClosureTests(unittest.TestCase):
             ).resolve()
             self.assertEqual(harness._allowed_output_roots(root, profile), (expected_root,))
             self.assertNotEqual(harness._allowed_output_roots(root, profile), (previous_root,))
+
+    def test_compile_session_profile_accepts_its_exact_79_member_graph(self):
+        profile = "compile-session-source-v1"
+        self.assertEqual(
+            harness.SOURCE_CLOSURE_PROFILES[profile],
+            {
+                "schema": 2,
+                "members": 79,
+                "local_edges": 83,
+                "external_edges": 11,
+                "external_names": 5,
+                "max_closure_bytes": 851_968,
+                "ready": True,
+            },
+        )
+        self.assertEqual(harness.DEFAULT_PROFILE, "source-closure-v1")
+        self.assertEqual(
+            harness.SOURCE_CLOSURE_PROFILES[harness.OWNER_STATIC_METHOD_SOURCE_PROFILE]["members"],
+            68,
+        )
+
+        with tempfile.TemporaryDirectory(prefix="adamas-compile-session-closure-79-") as temp:
+            root = Path(temp)
+            self.make_compile_session_graph(root)
+            with GitMetadataPatch():
+                manifest = harness.enumerate_closure(root, profile=profile)
+            harness.validate_manifest_document(manifest, profile=profile)
+
+        counts = manifest["closure"]["counts"]
+        self.assertEqual(
+            (counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]),
+            (79, 83, 11, 5),
+        )
+        self.assertEqual(manifest["schema"], 2)
+        self.assertEqual(manifest["profile"], profile)
+        self.assertEqual(manifest["limits"]["members"], 79)
+        self.assertEqual(manifest["limits"]["source_bytes_total"], 851_968)
+
+    def test_compile_session_profile_rejects_80_members(self):
+        profile = "compile-session-source-v1"
+        with tempfile.TemporaryDirectory(prefix="adamas-compile-session-closure-80-") as temp:
+            root = Path(temp)
+            self.make_compile_session_graph(root, leaf_count=79, local_duplicates=4)
+            with GitMetadataPatch(), self.assertRaisesRegex(
+                harness.ClosureError, "source closure exceeds immutable 79 member denominator"
+            ):
+                harness.enumerate_closure(root, profile=profile)
+
+    def test_compile_session_profile_rejects_local_external_count_and_name_drift(self):
+        profile = "compile-session-source-v1"
+        cases = (
+            ("local-edge", {"local_duplicates": 4}),
+            ("external-edge", {"external_edge_count": 10}),
+            ("external-name", {"external_name_count": 4}),
+        )
+        for label, overrides in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory(
+                prefix=f"adamas-compile-session-{label}-drift-"
+            ) as temp:
+                root = Path(temp)
+                self.make_compile_session_graph(root, **overrides)
+                with GitMetadataPatch(), self.assertRaisesRegex(
+                    harness.ClosureError, "source closure changed from reviewed inventory"
+                ):
+                    harness.enumerate_closure(root, profile=profile)
+
+    def test_compile_session_profile_enforces_aggregate_byte_cap(self):
+        profile = "compile-session-source-v1"
+        with tempfile.TemporaryDirectory(prefix="adamas-compile-session-byte-cap-") as temp:
+            root = Path(temp)
+            self.make_compile_session_graph(root, leaf_bytes=11_000)
+            with GitMetadataPatch(), self.assertRaisesRegex(
+                harness.ClosureError, "source closure exceeds 851968 byte total cap"
+            ):
+                harness.enumerate_closure(root, profile=profile, enforce_inventory=False)
+
+    def test_compile_session_profile_rejects_cross_profile_substitution_both_ways(self):
+        compile_profile = "compile-session-source-v1"
+        owner_profile = harness.OWNER_STATIC_METHOD_SOURCE_PROFILE
+        with tempfile.TemporaryDirectory(prefix="adamas-compile-session-cross-79-") as temp:
+            compile_root = Path(temp)
+            self.make_compile_session_graph(compile_root)
+            with GitMetadataPatch():
+                compile_manifest = harness.enumerate_closure(compile_root, profile=compile_profile)
+        with tempfile.TemporaryDirectory(prefix="adamas-compile-session-cross-68-") as temp:
+            owner_root = Path(temp)
+            self.make_compile_session_graph(
+                owner_root, leaf_count=67, local_duplicates=5, external_edge_count=10
+            )
+            with GitMetadataPatch():
+                owner_manifest = harness.enumerate_closure(owner_root, profile=owner_profile)
+
+        harness.validate_manifest_document(compile_manifest, profile=compile_profile)
+        harness.validate_manifest_document(owner_manifest, profile=owner_profile)
+        with self.assertRaisesRegex(harness.ClosureError, "profile does not match"):
+            harness.validate_manifest_document(compile_manifest, profile=owner_profile)
+        with self.assertRaisesRegex(harness.ClosureError, "profile does not match"):
+            harness.validate_manifest_document(owner_manifest, profile=compile_profile)
+
+    def test_compile_session_profile_output_root_is_isolated(self):
+        profile = "compile-session-source-v1"
+        with tempfile.TemporaryDirectory(prefix="adamas-compile-session-closure-roots-") as temp:
+            root = Path(temp)
+            new_root = (root / ".cache/oracle/verification/compile-session/source-closure").resolve()
+            owner_root = (
+                root / ".cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/source-closure-v1"
+            ).resolve()
+            self.assertEqual(harness._allowed_output_roots(root, profile), (new_root,))
+            self.assertNotEqual(harness._allowed_output_roots(root, profile), (owner_root,))
+
+            enumerate_closure = Mock(side_effect=AssertionError("enumeration must not run"))
+            atomic_write = Mock(side_effect=AssertionError("output must not be written"))
+            stderr = io.StringIO()
+            with (
+                patch.object(harness, "repository_root", return_value=root),
+                patch.object(harness, "enumerate_closure", enumerate_closure),
+                patch.object(harness, "_atomic_write", atomic_write),
+                redirect_stderr(stderr),
+            ):
+                status = harness.main([
+                    "--profile", profile,
+                    "--manifest-only", "--output", str(owner_root / "manifest.json"),
+                ])
+            self.assertEqual(status, 2)
+            self.assertIn("manifest output must remain", stderr.getvalue())
+            enumerate_closure.assert_not_called()
+            atomic_write.assert_not_called()
+            self.assertFalse((owner_root / "manifest.json").exists())
+
+    def test_compile_session_profile_preserves_historical_members_and_adds_exact_roster(self):
+        profile = "compile-session-source-v1"
+        fixture_path = ROOT / "spec/frontend/fixtures/source_closure/owner_static_method_source_v1_members.json"
+        fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+        historical_members = fixture["members"]
+        self.assertEqual(fixture["profile"], harness.OWNER_STATIC_METHOD_SOURCE_PROFILE)
+        self.assertEqual(fixture["historical_manifest_sha256"], "c93fb721f5552cd30a2102ebf8259a233aebc8e1944f49ebab65f44e32a608b0")
+        self.assertEqual(fixture["historical_closure_sha256"], "a7023e8a3fcd365d0c67d8b422a9fd8c13cb487b710816dc7df3101b47d7c4cf")
+        self.assertEqual(len(historical_members), 68)
+        self.assertEqual(len(set(historical_members)), 68)
+
+        with GitMetadataPatch():
+            manifest = harness.enumerate_closure(ROOT, profile=profile)
+        harness.validate_manifest_document(manifest, profile=profile)
+        current_members = [row["path"] for row in manifest["closure"]["members"]]
+        additions = {
+            "src/adamas_v2/frontend/block_parameter_metadata.cr",
+            "src/adamas_v2/frontend/index_write_ownership_validator.cr",
+            "src/adamas_v2/frontend/block_parameter_parser.cr",
+            "src/adamas_v2/frontend/index_access_parser.cr",
+            "src/adamas_v2/frontend/index_write_parser.cr",
+            "src/adamas_v2/frontend/nominal_arithmetic_parser.cr",
+            "src/adamas_v2/compiler/compile_session_types.cr",
+            "src/adamas_v2/compiler/source_provider.cr",
+            "src/adamas_v2/compiler/local_require_discovery.cr",
+            "src/adamas_v2/compiler/local_require_resolver.cr",
+            "src/adamas_v2/compiler/compile_session.cr",
+        }
+        self.assertTrue(set(historical_members).issubset(current_members))
+        self.assertEqual(set(current_members) - set(historical_members), additions)
+        self.assertEqual(len(current_members), 79)
+        self.assertEqual(
+            (
+                manifest["closure"]["counts"]["local_edges"],
+                manifest["closure"]["counts"]["external_edges"],
+                manifest["closure"]["counts"]["external_names"],
+            ),
+            (83, 11, 5),
+        )
 
     def test_depth_first_order_deduplicates_files_but_keeps_each_edge(self):
         with tempfile.TemporaryDirectory(prefix="adamas-closure-graph-") as temp:

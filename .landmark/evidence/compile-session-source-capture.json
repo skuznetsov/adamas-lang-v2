@@ -1,0 +1,145 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "compile-session-source-capture",
+  "title": "Bounded Compile Session source capture and parse",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The CompileSession API captures and revalidates a bounded local-require source closure, parses captured revisions through a caller-supplied single-unit parser port, and publishes an immutable parse snapshot or structured non-ready result within the measured profile.",
+    "scope": "Precommit implementation bytes at HEAD 0549f12d6ed2f90c26e6d10a7ee486e2e740d085; the five compiler modules, aggregator require, session spec, opt-in compile-session-source-v1 profile, exact recorded tests, and 79-member source census.",
+    "not_claimed": [
+      "A default product parser adapter; the concrete RecordingSingleUnitParser delegates to Parser only in the spec.",
+      "General Crystal require or standard-library resolution, successful parsing of all 79 sources, or complete whole-file AST parity.",
+      "Project-wide name/type/call resolution, a product compile CLI, lowering, code generation, executable output, or an S1 stage.",
+      "Transactional filesystem capture, wall-clock filesystem deadlines, or elimination of ABA and checked-leaf-to-FIFO races.",
+      "Full Crystal 1.21.1 language/stdlib compatibility or S0-to-S1-to-S2-to-S3 bootstrap completion."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty precommit implementation snapshot; subsequent edits to the listed SDDs, plan, and evidence are documentation-only",
+    "head": "0549f12d6ed2f90c26e6d10a7ee486e2e740d085",
+    "implementation_files": [
+      {"path": "src/adamas_v2.cr", "bytes": 3745, "sha256": "4d75c11d4e7c7afbe753aceef9ff65496ba607125852d19ee5bb08402d003935"},
+      {"path": "src/adamas_v2/compiler/compile_session_types.cr", "bytes": 7126, "sha256": "fa855095d0425026ca794fdfc67a976b241d56d9ded76b22f41bfc2209f4ad79"},
+      {"path": "src/adamas_v2/compiler/source_provider.cr", "bytes": 10172, "sha256": "8034b1e517f5357fc60441bbad55662e8502d21c575df8cb76f5c2b2c7d0d144"},
+      {"path": "src/adamas_v2/compiler/local_require_discovery.cr", "bytes": 1540, "sha256": "2d2eb079444422f323464c55705c7d693fee9ea6973329e209e3bd1e7f2b0aee"},
+      {"path": "src/adamas_v2/compiler/local_require_resolver.cr", "bytes": 5460, "sha256": "9af4b2b15444fe1416e7ca427be70aacac2b8e109f09c1d848904d90a6e391c0"},
+      {"path": "src/adamas_v2/compiler/compile_session.cr", "bytes": 21540, "sha256": "22b43cbefc8c2fb3a0df5cbe4d892cfd18560e830f193c6af52038b677d0b71a"},
+      {"path": "spec/frontend/compile_session_spec.cr", "bytes": 47822, "sha256": "14853ffcbd6162f7af2949b6e15913e5169382447b9696bcc6d279da72639e29"}
+    ],
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "binary_path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "binary_bytes": 38792408,
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "gate_helper": {
+      "path": ".cache/oracle/verification/compile-session/test-gate/preparation/compile_session_gate.py",
+      "sha256": "056281f7b057f2cd913bfa3c51baee4f59d0505bb011344c163abf5dd7ab1d6e"
+    }
+  },
+  "contract": {
+    "api": "CompileSession.new(source_provider:, unit_parser:, budget:).run(root_path:)",
+    "parser_port": "SingleUnitParserPort is caller-supplied. The spec-only RecordingSingleUnitParser delegates to Parser.new(revision, budget).parse; no default product adapter is implemented.",
+    "source_profile": "compile-session-source-v1; schema 2; opt-in; output root .cache/oracle/verification/compile-session/source-closure/",
+    "scope": "79 source members, 83 local edges, 11 external edges across digest/sha256, file_utils, json, set, and sync/mutex; the historical 68-member owner-static-method-source-v1 roster is retained and 11 current members are added.",
+    "historical_roster_preservation": {
+      "fixture_path": "spec/frontend/fixtures/source_closure/owner_static_method_source_v1_members.json",
+      "fixture_sha256": "7c9dcb3e2d388db7cf701cb2d22c325e4661ab8337ddc60d0d5a3b8e42a0b8f7",
+      "members": 68,
+      "historical_manifest_sha256": "c93fb721f5552cd30a2102ebf8259a233aebc8e1944f49ebab65f44e32a608b0",
+      "historical_closure_sha256": "a7023e8a3fcd365d0c67d8b422a9fd8c13cb487b710816dc7df3101b47d7c4cf",
+      "verification": "The Python source-closure harness checks the actual historical member paths against the measured compile-session manifest; all 68 are retained, with 11 additions."
+    },
+    "limits": {"aggregate_bytes": 851968, "per_file_bytes": 65536, "measured_source_bytes": 831374},
+    "census_status": {"pin_accepted": 79, "candidate_complete": 7, "candidate_unsupported": 71, "candidate_rejected": 1, "full_ast_parity_open": 79},
+    "safety": "The tested adversary verdict is ROBUST within the immutable local source-capture/parser ownership profile. Filesystem ABA and open races, trusted parser/provider ports, and omitted provider context remain limitations."
+  },
+  "verification": {
+    "focused": {
+      "record_path": ".cache/oracle/verification/compile-session/test-gate/preparation/runs/compile-session-focused-20261006-14/record.json",
+      "record_sha256": "13964678a43eaf886e4685e97705a62e04ddc45441262870a2456e5892d83e1a",
+      "prechild_sha256": "29b2e879b5f764256001610f7966950a79deccc76a4703a7024491a5245c1d23",
+      "result": "104 examples, 0 failures, 0 errors, 0 pending; exit 0.",
+      "input_count": 2222,
+      "input_snapshot_sha256": "d088007dc9efb6ab401cbafa12e0d58b7d5f205bfe6dbdd9900e4c4434b2d464"
+    },
+    "native_guard": {
+      "record_path": ".cache/oracle/verification/compile-session/test-gate/preparation/runs/compile-session-native-guard-20261006-04/record.json",
+      "record_sha256": "b9d05a2a0927cefae010831176f0aadfd61a28eb2151d5e32dc7f99156fa0dce",
+      "prechild_sha256": "9ef1f34e1c9aaa3787834f42915e8f911d6af7492212155696f075bf759cca4b",
+      "result": "39 examples, 0 failures, 0 errors, 0 pending; exit 0.",
+      "input_count": 2223,
+      "input_snapshot_sha256": "6e58b1d47290581cad3f18bbe66d5b45c3c15d7c0846286e3646eaca641e8ee4"
+    },
+    "format": {
+      "record_path": ".cache/oracle/verification/compile-session/test-gate/preparation/runs/compile-session-format-20261006-02/record.json",
+      "record_sha256": "2b35fc31296d91fbb1d2c443035311a327c6806ce120fd627259494ea9a98272",
+      "result": "Pinned crystal tool format --check exited 0 with empty streams on exactly seven paths.",
+      "selected_paths": [
+        "src/adamas_v2.cr",
+        "src/adamas_v2/compiler/compile_session_types.cr",
+        "src/adamas_v2/compiler/source_provider.cr",
+        "src/adamas_v2/compiler/local_require_discovery.cr",
+        "src/adamas_v2/compiler/local_require_resolver.cr",
+        "src/adamas_v2/compiler/compile_session.cr",
+        "spec/frontend/compile_session_spec.cr"
+      ],
+      "input_count": 2223,
+      "input_snapshot_sha256": "e6892d4cde4c785f6a062730bad4505448b1b19ccda6459747bde53ccebfd299"
+    },
+    "full_suite": {
+      "record_path": ".cache/oracle/verification/compile-session/test-gate/preparation/runs/compile-session-full-20261006-02/record.json",
+      "record_sha256": "7ea07748cbffd561265c2b75a098e3b3b1c3fcbccbf8eab0697cf26d9206cfff",
+      "prechild_sha256": "c2217e3ae15e2314f1cbb9e98e8618ee5910bcf67da48957ab205c629df2ebd7",
+      "result": "Dynamic sorted 58-spec public roster; 1028 examples, 0 failures, 0 errors, 0 pending; exit 0.",
+      "input_count": 2223,
+      "input_snapshot_sha256": "e6892d4cde4c785f6a062730bad4505448b1b19ccda6459747bde53ccebfd299",
+      "stdout_bytes": 7148,
+      "stdout_sha256": "1ecf7b2d7583328a2a12a3cd7b89b91bc30c21a23b80fe153337f1eb32173642",
+      "stderr_bytes": 184,
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+    },
+    "python_source_closure_harness": {
+      "result": "57 tests passed; root-authenticated terminal execution trace, exec 16934, exit 0; no standalone raw test log was persisted.",
+      "harness_path": "spec/frontend/check_source_closure_harness.py"
+    },
+    "source_census": {
+      "manifest_path": ".cache/oracle/verification/compile-session/source-closure/source-closure-manifest-compile-session-source-v1-20261006-02.json",
+      "manifest_file_sha256": "eb99c23c933d18be1569e009b7b06b6d3d8c225b0d5147dfd8de28a4dc303ba1",
+      "manifest_identity_sha256": "a4352eab21ba6ae96952b072b62ab6248117d52a0cff362cb7c2812a908c65d3",
+      "closure_sha256": "428396175dad05ecf02494c33deddb0578d67d20a8a11aa7ebcf9e749383e12d",
+      "result_path": ".cache/oracle/verification/compile-session/source-closure/runs/compile-session-source-closure-20261006-01/source-closure-result.json",
+      "result_sha256": "104e42f0b9a4e9df8fd9df67c2dd6807af84b340810de977b5bcbf2647979291",
+      "wrapper_record_path": ".cache/oracle/verification/compile-session/source-closure/runs/compile-session-source-closure-20261006-01/source-closure-wrapper-record.json",
+      "wrapper_record_sha256": "27edf4fe8aced26dc363f66d91b30b764aebb348cfd9cfb2765aa6f65b347781",
+      "scope": "The bounded run records the 79-member manifest, fresh require enumeration, and candidate parse statuses; those statuses do not establish successful parsing of every source or whole-file AST parity."
+    }
+  },
+  "superseded_attempts": [
+    {"record_path": ".cache/oracle/verification/compile-session/test-gate/preparation/runs/compile-session-focused-20261006-01/record.json", "record_sha256": "74f3849caf036189799caa46528d6701a0be0abcc70c22fb6c53385eb7d4fccc", "reason": "The session spec had a Crystal syntax error."},
+    {"record_path": ".cache/oracle/verification/compile-session/test-gate/preparation/runs/compile-session-focused-20261006-02/record.json", "record_sha256": "1687a822b0520bcaf6f2468524fd616ad8fa708d65187963a8e0f7df2d3cb49b", "reason": "Aggregator did not yet require FileSourceProvider."},
+    {"record_path": ".cache/oracle/verification/compile-session/test-gate/preparation/runs/compile-session-focused-20261006-03/record.json", "record_sha256": "f0499c0ef4163c6fd7a0931e9626807f81cb330bd7c86699bc0dade38a996fd8", "reason": "Parser port override signature mismatch."},
+    {"record_path": ".cache/oracle/verification/compile-session/test-gate/preparation/runs/compile-session-focused-20261006-08/record.json", "record_sha256": "59ccb035e617c1b92285f41335e73c49059391296295e1a4e9cc3d7108c14bf5", "reason": "Non-exhaustive provider result dispatch inferred Nil."},
+    {"record_path": ".cache/oracle/verification/compile-session/test-gate/preparation/runs/compile-session-focused-20261006-10/record.json", "record_sha256": "93dfa3674934023d773780e7f368d8182b2cdafd3ae47eff0fa4cff88307a8cb", "reason": "Spec did not account for a nullable diagnostic unit."},
+    {"record_path": ".cache/oracle/verification/compile-session/test-gate/preparation/runs/compile-session-focused-20261006-12/record.json", "record_sha256": "24acee202a5799ef511e67abc09d8b1ab18bea4199bd9dc9dab861b1cb01c231", "reason": "Spec did not account for a nullable diagnostic revision."},
+    {"record_path": ".cache/oracle/verification/compile-session/test-gate/preparation/runs/compile-session-format-20261006-01/record.json", "record_sha256": "94d3359d44459c1d53e67e9b9673de19af46ebd299260e34ee7298acd651d1c4", "reason": "Formatter reported layout changes; correction was limited to formatter output.", "repair_record_path": ".cache/oracle/verification/compile-session/test-gate/preparation/format-repairs/compile-session-format-repair-20261006-01/record.json", "repair_record_sha256": "dc78d5b6fd3e3bf945d8ffa41951963d5342097153fdabad5b1d4f8e99a8d274", "repair_patch_path": ".cache/oracle/verification/compile-session/test-gate/preparation/format-repairs/compile-session-format-repair-20261006-01/formatter-diff.patch", "repair_patch_sha256": "0c590c217c42c8ef6f1ed6fbb117140758a1943b6f1e6a35cb0ccaa2ad75833e"}
+  ],
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Tested immutable local source-capture/parser ownership profile, including forged ownership, edits, path confinement/symlink attacks, caps, defensive copies, partial parse, and cross-arena guards.",
+    "limitations": "Filesystem ABA/races, trusted ports, omitted provider context, all-source parser support, AST parity, stdlib resolution, product CLI, and S1 remain open."
+  },
+  "links": {
+    "sdd": "docs/COMPILE_SESSION_SDD.md",
+    "implementation_plan": "docs/COMPILE_SESSION_IMPLEMENTATION_PLAN.md",
+    "frontier": "docs/FRONTIER_SDD.md",
+    "features": "FEATURES.md",
+    "landmarks": "LANDMARKS.md"
+  },
+  "packet_validation": {
+    "checks": "JSON syntax, listed implementation file hashes, and referenced in-repository evidence paths were checked after writing.",
+    "limits": "This packet indexes source-bound records and scope; it is not independent proof that commands ran or that untested Crystal behavior works."
+  }
+}
