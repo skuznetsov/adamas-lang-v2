@@ -114,8 +114,10 @@ precommit source and profile scope ([SDD](docs/COMPILE_SESSION_SDD.md),
 [evidence](.landmark/evidence/compile-session-source-capture.json)). Its source
 census covers 79 members, 83 local edges, and 11 external edges across five
 names; it does not establish whole-source AST parity. The next product-boundary
-transition is project-wide declaration registration plus one cross-unit
-resolution query over the captured snapshot. A product CLI, full Crystal
+transition is **PROPOSED** in the [Project Nominal SDD](docs/PROJECT_NOMINAL_SDD.md)
+and [implementation plan](docs/PROJECT_NOMINAL_IMPLEMENTATION_PLAN.md): build
+a validated project-scoped nominal inventory and answer one exact cross-unit
+path query over the captured snapshot. A product CLI, full Crystal
 compatibility, and S1 remain open.
 
 The bounded typed first-order function slice is **VERIFIED** on the manifested profile ([evidence](.landmark/evidence/scalar-functions.json)); the comparison-chain predecessor remains admitted at its separate bounded scope ([evidence](.landmark/evidence/comparison-normalization.json)). Function support is limited to top-level definitions with explicit Int32/Bool parameters and results, direct parenthesized calls, and the admitted scalar/control grammar. The comparison implementation follows the pinned receiver-spine rewrite, checks every operand and edge statically, preserves pair order and lazy evaluation, rereads plain variable middles, materializes other supported middles according to source kind, and keeps parentheses opaque to spine collection. Neither result establishes overload or general Crystal semantics.
