@@ -24,6 +24,38 @@ private def source_span_guard_parse(source : String, label : String)
   {revision, parse.tree.not_nil!}
 end
 
+private def expect_abstract_nominal_native_fail_closed(source : String, label : String) : Nil
+  output = source_span_guard_output("#{label}-fresh")
+  existing_output = source_span_guard_output("#{label}-existing")
+  FileUtils.rm_rf(output)
+  FileUtils.rm_rf(existing_output)
+  revision, tree = source_span_guard_parse(source, label)
+  owner = tree.nodes.find { |node| node.kind.class_def? && node.is_abstract }.not_nil!
+  wrapper = tree.nodes.find { |node| node.kind.visibility_modifier? && node.children == [owner.ref] }.not_nil!
+  wrapper.visibility.should_not be_nil
+
+  compiler = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST)
+  fresh = compiler.compile(revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true)
+  fresh.success?.should be_false
+  fresh.executable_path.should be_nil
+  fresh.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  File.exists?(output).should be_false
+  Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+
+  FileUtils.mkdir_p(existing_output)
+  marker = File.join(existing_output, "preserve.bin")
+  File.write(marker, "keep existing bytes\n")
+  existing = compiler.compile(revision, existing_output, SOURCE_SPAN_GUARD_TARGET, "debug", true)
+  existing.success?.should be_false
+  existing.executable_path.should be_nil
+  existing.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::OutputExists)
+  File.read(marker).should eq("keep existing bytes\n")
+  Dir.glob(File.join(File.dirname(existing_output), ".#{File.basename(existing_output)}.adamas-native-#{Process.pid}-*")).should be_empty
+ensure
+  FileUtils.rm_rf(output) if output
+  FileUtils.rm_rf(existing_output) if existing_output
+end
+
 describe "SourceSpan lowering and native guard" do
   it "keeps admitted hex UInt8 out of ScalarProgramLowerer with typed UnsupportedSyntax" do
     source = "0xff_u8\n"
@@ -185,6 +217,17 @@ describe "SourceSpan lowering and native guard" do
     Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
   ensure
     FileUtils.rm_rf(output) if output
+  end
+
+  it "fails closed for private and protected abstract classes before native publication" do
+    expect_abstract_nominal_native_fail_closed(
+      "private abstract class PrivateNativeGuard\nend\n",
+      "private-abstract-native-guard"
+    )
+    expect_abstract_nominal_native_fail_closed(
+      "protected abstract class ProtectedNativeGuard\nend\n",
+      "protected-abstract-native-guard"
+    )
   end
 
   it "keeps typed getter calls outside the scalar lowering boundary" do

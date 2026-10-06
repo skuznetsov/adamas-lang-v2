@@ -73,7 +73,7 @@ module AdamasV2
         end_span = node.end_span
         unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && end_span &&
                (children.size == 2 || children.size == 3) && children.first.kind.path? && children.last.kind.nominal_body? &&
-               (children.size == 2 || children[1].kind.type_parameter_list?) && @layout.span_matches_at?(node.span.start_byte, "module") && valid_nominal_owner_span?(node, children, end_span, "module", input.nominal_body_members)
+               (children.size == 2 || children[1].kind.type_parameter_list?) && @layout.span_matches_at?(node.span.start_byte, "module") && valid_nominal_owner_span?(node, children, end_span, "module", input.nominal_body_members, node.span.start_byte, false)
           raise ArgumentError.new("ModuleDef requires a name Path, optional type parameters, a body, and its owned end")
         end
       when .class_def?
@@ -86,7 +86,7 @@ module AdamasV2
         end_span = node.end_span
         unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && end_span &&
                (children.size == 2 || children.size == 3) && children.first.kind.path? && children.last.kind.enum_body? &&
-               (children.size == 2 || children[1].kind.path?) && @layout.span_matches_at?(node.span.start_byte, "enum") && valid_nominal_owner_span?(node, children, end_span, "enum", input.nominal_body_members)
+               (children.size == 2 || children[1].kind.path?) && @layout.span_matches_at?(node.span.start_byte, "enum") && valid_nominal_owner_span?(node, children, end_span, "enum", input.nominal_body_members, node.span.start_byte, false)
           raise ArgumentError.new("EnumDef requires a name Path, optional base Path, a body, and its owned end")
         end
       when .visibility_modifier?
@@ -101,8 +101,8 @@ module AdamasV2
                  (children.first.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::MethodDef) ||
                  property_visibility_call?(children.first)) &&
                  node.span.end_byte == children.first.span.end_byte && children.first.span.start_byte > node.span.start_byte &&
-                 @layout.span_matches_at?(node.span.start_byte, visibility.private? ? "private" : "protected") &&
-                 @layout.skip_syntax_trivia(node.span.start_byte + (visibility.private? ? "private" : "protected").bytesize, children.first.span.start_byte) == children.first.span.start_byte
+                 visibility_keyword_matches?(node, children.first, visibility) &&
+                 valid_visibility_child_gap?(node, children.first, visibility)
             raise ArgumentError.new("VisibilityModifier requires one supported declaration and exact private/protected metadata")
           end
         end
@@ -200,27 +200,48 @@ module AdamasV2
 
       keyword_start = node.span.start_byte
       if node.is_abstract
-        return false unless @layout.span_matches_at?(keyword_start, "abstract")
+        return false unless @layout.keyword_matches_at?(keyword_start, "abstract")
         keyword_start += "abstract".bytesize
-        next_keyword = @layout.skip_horizontal_only(keyword_start, node.span.end_byte)
-        return false unless next_keyword && @layout.span_matches_at?(next_keyword, "class")
+        next_keyword = @layout.skip_complete_syntax_trivia(keyword_start, node.span.end_byte)
+        return false unless next_keyword && @layout.keyword_matches_at?(next_keyword, "class")
         keyword_start = next_keyword
       end
       keyword = node.is_struct ? "struct" : "class"
       return false unless @layout.span_matches_at?(keyword_start, keyword)
-      valid_nominal_owner_span?(node, children, end_span, keyword, body_children)
+      valid_nominal_owner_span?(node, children, end_span, keyword, body_children, keyword_start, node.is_abstract)
     end
 
-    private def valid_nominal_owner_span?(node : SyntaxNode, children : Array(SyntaxNode), end_span : SourceSpan, keyword : String, body_children : Array(SyntaxNode)) : Bool
-      return false unless end_span.start_byte >= node.span.start_byte && @layout.span_matches?(end_span, "end") &&
-                          node.span.end_byte == end_span.end_byte && @layout.span_matches_at?(node.span.end_byte - "end".bytesize, "end") &&
+    private def valid_nominal_owner_span?(node : SyntaxNode, children : Array(SyntaxNode), end_span : SourceSpan, keyword : String, body_children : Array(SyntaxNode), keyword_start : Int64, abstract_owner : Bool) : Bool
+      end_is_owned = if abstract_owner
+                       @layout.keyword_span_matches?(end_span, "end") &&
+                         @layout.keyword_matches_at?(node.span.end_byte - "end".bytesize, "end")
+                     else
+                       @layout.span_matches?(end_span, "end") &&
+                         @layout.span_matches_at?(node.span.end_byte - "end".bytesize, "end")
+                     end
+      return false unless end_span.start_byte >= node.span.start_byte && end_is_owned &&
+                          node.span.end_byte == end_span.end_byte &&
                           node.span.start_byte <= children.first.span.start_byte &&
                           children.last.span.end_byte <= end_span.start_byte
-      return false unless node.span.start_byte + keyword.bytesize.to_i64 <= children.first.span.start_byte
+      if abstract_owner
+        name_start = @layout.skip_horizontal_only(keyword_start + keyword.bytesize.to_i64, children.first.span.start_byte)
+        return false unless name_start == children.first.span.start_byte
+      else
+        return false unless node.span.start_byte + keyword.bytesize.to_i64 <= children.first.span.start_byte
+      end
 
       body = children.last
       return false unless valid_body_span?(body.span, body_children, end_span.start_byte)
       return false unless body.span.start_byte >= children[0...-1].last.span.end_byte
+
+      if abstract_owner
+        body_tail = if body_children.empty?
+                      children[0...-1].last.span.end_byte
+                    else
+                      body_children.last.span.end_byte
+                    end
+        return false unless @layout.skip_complete_control_separators(body_tail, end_span.start_byte) == end_span.start_byte
+      end
 
       if body_children.empty?
         return false unless body.span.start_byte == end_span.start_byte
@@ -228,6 +249,25 @@ module AdamasV2
         return false unless body.span.end_byte <= end_span.start_byte && body.span.start_byte == body_children.first.span.start_byte && body.span.end_byte == body_children.last.span.end_byte
       end
       true
+    end
+
+    private def visibility_keyword_matches?(node : SyntaxNode, child : SyntaxNode, visibility : DeclarationVisibility) : Bool
+      keyword = visibility.private? ? "private" : "protected"
+      if child.kind.class_def? && child.is_abstract
+        @layout.keyword_matches_at?(node.span.start_byte, keyword)
+      else
+        @layout.span_matches_at?(node.span.start_byte, keyword)
+      end
+    end
+
+    private def valid_visibility_child_gap?(node : SyntaxNode, child : SyntaxNode, visibility : DeclarationVisibility) : Bool
+      keyword = visibility.private? ? "private" : "protected"
+      gap_start = node.span.start_byte + keyword.bytesize.to_i64
+      if child.kind.class_def? && child.is_abstract
+        @layout.skip_horizontal_only(gap_start, child.span.start_byte) == child.span.start_byte
+      else
+        @layout.skip_syntax_trivia(gap_start, child.span.start_byte) == child.span.start_byte
+      end
     end
 
     private def valid_body_span?(span : SourceSpan, children : Array(SyntaxNode), owner_end : Int64?) : Bool

@@ -1,0 +1,142 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "private-abstract-nominal-syntax",
+  "schema": 1,
+  "title": "Visibility-wrapped abstract nominal syntax and selected projection",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The parser admits the measured direct and private/protected visibility-wrapped abstract ClassDef forms and the isolated projector exactly matches the 18 selected Pin ASTs.",
+    "scope": "The measured Crystal 1.21.1 syntax corpus, selected full-AST comparisons, source/owner/trivia/projection falsifiers, focused parser tests, native fail-closed guards, exact format check, and status-only 61-source capture.",
+    "not_claimed": [
+      "Whole-source AST parity or complete Crystal language and standard-library compatibility.",
+      "Abstract-class semantic behavior, type resolution, native execution, or runtime support.",
+      "Crystal upstream's complete spec suite or completion of S0 -> S1 -> S2 -> S3 bootstrap."
+    ]
+  },
+  "source_state": {
+    "captured_head": "801b07701f6c432608e0f7c8c5d7417f710bfc33",
+    "capture_note": "The candidate capture binds the precommit source state and its recorded dirty-source identities. The fixture, captures, and source manifest are immutable evidence; a later commit changes the live HEAD/worktree qualification.",
+    "pin": {
+      "version": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+    },
+    "candidate_source_closure": {
+      "profile": "receiver-shorthand-source-v1",
+      "manifest_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/receiver-shorthand-source-closure-green/source-closure-manifest-20261005-candidate28.json",
+      "manifest_file_sha256": "24f576ebb61d5d7051dae883157586237be03e1ab141e6519882e384c24aa7d5",
+      "manifest_sha256": "c49df52ba194dd34691af237435f9a71775e6d2ed9417be066c42db0b756a2a7",
+      "closure_sha256": "c427a91068e1cb39b9193c99f6b097f7494215e885778bfd20cefedb13b1e89f",
+      "source_units": 61,
+      "source_bytes": 663584
+    }
+  },
+  "contract": {
+    "admitted": [
+      "Measured direct and private/protected abstract ClassDef declarations, including captured top-level and class/module/struct nesting, generic T, and optional superclass forms.",
+      "Horizontal same-line trivia between visibility and abstract; same-line, LF, complete-comment-plus-LF, and CRLF between abstract and class.",
+      "Source-authentic class/name/body/end ownership with ordered name, optional type parameters, optional superclass, and body edges."
+    ],
+    "guard_only": [
+      "Unmeasured cross-products and separator forms, including newline/comment/semicolon between visibility and abstract and semicolons between abstract and class.",
+      "Valid abstract struct/def forms and the five Pin-rejected module/enum/reversed-order rows remain candidate Unsupported; own-line private is candidate Rejected with UnexpectedToken [0,7).",
+      "The current status-only resolver witness is UnsupportedSyntax [1638,4724) and publishes no AST."
+    ],
+    "excluded": [
+      "Abstract-class semantics, type resolution, runtime behavior, native execution, and whole-source AST parity.",
+      "Complete Crystal/stdlib compatibility and the full S0 -> S1 -> S2 -> S3 bootstrap objective."
+    ]
+  },
+  "verification": {
+    "pin_and_fixture": {
+      "fixture_path": "spec/frontend/fixtures/private_abstract_nominal_pin_ast_v1.json",
+      "fixture_sha256": "c8c6cd56f8f62f25c46600046896c2b9b029996e4599d05d2b21c4f3f08da0db",
+      "rows": 28,
+      "pin_ast_selectors": 22,
+      "selected_accepted_pin_asts": 21,
+      "selected_pin_nodes": 89,
+      "exact_projection_pairs": 18,
+      "exact_pin_nodes": 75,
+      "pin_v4_record_sha256": "c4ae02c0d6a0e9973753626e13fff56d958731572b0e4fc36e5633022cd633c8",
+      "direct_gap_record_sha256": "e4bef92977b6ef1e1857508e97b7a448d81c0e2ab09e92536b4e27f381e329ca",
+      "pin_companion_record_sha256": "9ec5d66d33b9d2a633e530167115e95884c8ffd3a1382b9bb499faa4faeda547"
+    },
+    "candidate_capture": {
+      "result_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/private-abstract-nominal/candidate-green-v1/runs/private-abstract-nominal-candidate28-20261005-01/candidate.result.json",
+      "result_sha256": "e78d0c95c394a4e4403bd5a048fce01fd7d941fabcec61e383876a76f4376dff",
+      "record_sha256": "f9187088e89a72016e09945223995dc6788acbe4177fda4a59ba5070c3f468ba",
+      "signal": "18 Complete / 9 Unsupported / 1 Rejected; 18 selected candidate trees emitted.",
+      "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/private-abstract-nominal/candidate-green-v1/runs/private-abstract-nominal-candidate28-20261005-01/record.json"
+    },
+    "selected_projection": {
+      "checker": "spec/frontend/check_private_abstract_nominal_projection.py",
+      "checker_sha256": "408d8e31a9326a9b2a51b2de32c021a4c4f911549ae1b8c947e97dd1ef167ccb",
+      "adapter": "tools/candidate/private_abstract_nominal_pin_normalizer.py",
+      "adapter_sha256": "ca2a5a62c02e27ef24c8575f75e0bfe601851556298f5e9782003054bce681d4",
+      "command": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B spec/frontend/check_private_abstract_nominal_projection.py",
+      "signal": "Exit 0; all 18 recursive AST pairs (75 Pin nodes / 107 raw candidate refs) matched; 26 integrated source, owner, flag, trivia, ordering, selector, and projection falsifiers passed."
+    },
+    "source_status": {
+      "result_sha256": "d1adb76817ca157b01efc48b5ee79d2a3a8fee1c6b0a090473d0100e1e60836c",
+      "record_sha256": "8ec746161c0f17b56abed0165729b66238cdd1b028b6ae36bb4276ee4965d3ef",
+      "signal": "Captured precommit at HEAD 801b07701f6c432608e0f7c8c5d7417f710bfc33: Pin accepted all 61 sources; candidate classified 7 Complete / 54 Unsupported / 0 Rejected. This is status-only, not whole-source AST parity. In this capture the resolver witness is UnsupportedSyntax [1638,4724), with no AST.",
+      "result_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/receiver-shorthand-source-closure-green/runs/receiver-shorthand-source-closure-candidate28-20261005-01/source-closure-result.json",
+      "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/receiver-shorthand-source-closure-green/runs/receiver-shorthand-source-closure-candidate28-20261005-01/capture-record.json"
+    },
+    "focused_specs": {
+      "record_sha256": "e223cb166d2e6db936ce6e607543bf111e09648ff5664798d892d8044a85d76d",
+      "signal": "Pinned Crystal 1.21.1; 40 examples, zero failures, errors, or pending.",
+      "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tests-green/runs/private-abstract-nominal-focused-green-20261005-03/record.json"
+    },
+    "native_fail_closed": {
+      "record_sha256": "5dc1f15490034bf7e233b52e4b62121dad736981f9f8080c150b80892eb75393",
+      "signal": "Pinned Crystal 1.21.1; 37 examples passed. These guards do not establish native execution.",
+      "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tests-green/runs/private-abstract-nominal-native-green-20261005-03/record.json"
+    },
+    "format": {
+      "record_sha256": "a5a2282a7dee4889070cfc7fc1ec332cb96f031463714a6f1061aecb665a55f3",
+      "signal": "Pinned Crystal formatter --check passed for the exact four changed Crystal files.",
+      "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tests-green/runs/private-abstract-nominal-format-20261005-01/record.json"
+    },
+    "public_specs": {
+      "record_sha256": "cf4405401ee3f66bf713a1290f013c84c87883cfb2bb2460f05014dc96f12809",
+      "signal": "The explicit 48-file Adamas v2 public-spec child reported 883/0/0/0; the wrapper exited 1 with UNEXPECTED_COUNTS against 885. Reconciliation is 865 prior examples +17 nominal examples +1 native example; the other 46 spec files were unchanged. This is not a passing exact-count wrapper gate and is not Crystal upstream's complete suite.",
+      "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/tests-green/runs/private-abstract-nominal-public-specs-20261005-01/record.json"
+    },
+    "current_helper_preservation": {
+      "scope": "Immutable historical candidate-wire and Pin-fixture projection preservation under the current normalizer helper; these are not current parser captures or checker requalification.",
+      "generic_ivar_and_call_with_block": {
+        "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/receiver-shorthand-block/normalizer-validation-20261005-01/comparison.record.json",
+        "record_sha256": "a4fe919a10d24b4a939c3b0b4b51c485962e1b14fc6fd9829782c23444da4f0e",
+        "pairs": 7,
+        "pin_nodes": 88,
+        "signal": "Four GenericIVar pairs and three CallWithBlock pairs matched exactly."
+      },
+      "keyword_member": {
+        "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/keyword-member-projection-review/runs/root-shorthand-current-helper-preservation-20261005-01/comparison.record.json",
+        "record_sha256": "b3de1e7baf56138ea587ee1e492b792a6297d1020753b6c2caf53ce6aefca41c",
+        "pairs": 63,
+        "pin_nodes": 569,
+        "signal": "Sixty-three keyword-member pairs matched exactly; the measured Return control and original source/status falsifiers also passed."
+      }
+    }
+  },
+  "root_adversary_review": {
+    "verdict": "ROBUST",
+    "scope": "Measured syntax and 18 selected full-AST projections, 26 integrated falsifiers, focused parser tests, native fail-closed guards, exact format check, and a 61-source status census.",
+    "residual": "Whole-source parity, abstract semantics, native execution, runtime, full Crystal/stdlib compatibility, and bootstrap remain open."
+  },
+  "links": {
+    "inventory": "FEATURES.md",
+    "sdd": "docs/PRIVATE_ABSTRACT_NOMINAL_SDD.md",
+    "implementation_plan": "docs/PRIVATE_ABSTRACT_NOMINAL_IMPLEMENTATION_PLAN.md",
+    "frontier": "docs/FRONTIER_SDD.md",
+    "landmarks": "LANDMARKS.md",
+    "bootstrap": "docs/BOOTSTRAP_SDD.md"
+  },
+  "decay": {
+    "stale_when": "The captured parser/spec/fixture/checker/adapter/compiler identities cease to describe live content when any bound executable or test input changes. The precommit manifest live qualification also expires when HEAD or worktree metadata changes, including the atomic commit, even if source leaves are byte-identical.",
+    "refresh": "For a HEAD/worktree-metadata-only change with identical source, spec, fixture, checker, adapter, and compiler leaves, generate and strictly validate a fresh current source manifest, then run /opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B spec/frontend/check_private_abstract_nominal_projection.py --current-source-manifest <fresh-current-source-manifest.json>; do not rerun Crystal gates solely for metadata drift. If executable source, spec, fixture, checker, adapter, or compiler inputs change, regenerate the manifest as required and rerun the affected gates; rerun the public-spec or native gate when its inputs are affected.",
+    "failure_policy": "Keep the captured manifest, records, and outputs immutable. Treat stale HEAD/worktree qualification separately from content drift. Reopen the scoped claim for any changed affected input until its relevant refreshed evidence passes. This packet does not claim a postcommit current-manifest check."
+  }
+}

@@ -111,3 +111,8 @@ __pycache__/
 !/docs/RECEIVER_SHORTHAND_BLOCK_SDD.md
 !/docs/RECEIVER_SHORTHAND_BLOCK_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/receiver-shorthand-block-syntax.json
+!/docs/PRIVATE_ABSTRACT_NOMINAL_SDD.md
+!/docs/PRIVATE_ABSTRACT_NOMINAL_IMPLEMENTATION_PLAN.md
+!/.landmark/evidence/private-abstract-nominal-syntax.json
+/.cache/pabs-candidate28-20261005-01/
+/.cache/pabs-v4-20261005-01/

@@ -10,6 +10,222 @@ private def nominal_source_text(span : AdamasV2::SourceSpan, revision : AdamasV2
   String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+private def expect_abstract_class_complete(source : String, expected_visibility : AdamasV2::DeclarationVisibility? = nil)
+  result = nominal_parser_result(source)
+  result.status.should eq(AdamasV2::ParseStatus::Complete), source
+  result.issue.should be_nil
+
+  tree = result.tree.not_nil!
+  abstract_class = tree.nodes.find { |node| node.kind.class_def? && node.is_abstract }.not_nil!
+  abstract_class.name.should be_nil
+  abstract_class.span.start_byte.should eq(source.index("abstract").not_nil!.to_i64)
+  if expected_visibility
+    wrapper = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    wrapper.visibility.should eq(expected_visibility)
+    tree.resolve(wrapper.children.first).ref.should eq(abstract_class.ref)
+    wrapper.span.start_byte.should eq(source.index(expected_visibility.private? ? "private" : "protected").not_nil!.to_i64)
+    wrapper.span.end_byte.should eq(abstract_class.span.end_byte)
+  else
+    tree.nodes.none?(&.kind.visibility_modifier?).should be_true
+  end
+end
+
+private def nominal_path_names(tree : AdamasV2::SyntaxTree, path_ref : AdamasV2::NodeRef) : Array(String)
+  path = tree.resolve(path_ref)
+  path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+  path.children.map { |segment_ref| tree.resolve(segment_ref).name.not_nil! }
+end
+
+private def expect_nominal_failure(source : String, status : AdamasV2::ParseStatus, code : AdamasV2::ParseIssueCode, start_byte : Int64, end_byte : Int64)
+  result = nominal_parser_result(source)
+  result.status.should eq(status), source
+  result.tree.should be_nil, source
+  issue = result.issue.not_nil!
+  issue.code.should eq(code), source
+  range = issue.range.as(AdamasV2::SourceSpan)
+  range.start_byte.should eq(start_byte), source
+  range.end_byte.should eq(end_byte), source
+end
+
+private def forged_abstract_class_name_in_comment_tree : AdamasV2::SyntaxTree
+  source = "abstract # Wrong\nclass Real\nend"
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-abstract-class-name", "mem://forged-abstract-class-name", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "syntax")
+  segment_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+  path_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+  body_ref = AdamasV2::NodeRef.new(arena, 2_i64)
+  class_ref = AdamasV2::NodeRef.new(arena, 3_i64)
+  wrong_start = source.index("Wrong").not_nil!.to_i64
+  wrong_span = AdamasV2::SourceSpan.new(revision, wrong_start, wrong_start + "Wrong".bytesize)
+  ending_start = source.index("end").not_nil!.to_i64
+
+  segment = AdamasV2::SyntaxNode.new(
+    segment_ref,
+    AdamasV2::SyntaxNodeKind::PathSegment,
+    wrong_span,
+    "Wrong",
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  path = AdamasV2::SyntaxNode.new(
+    path_ref,
+    AdamasV2::SyntaxNodeKind::Path,
+    wrong_span,
+    nil,
+    nil,
+    [segment_ref]
+  )
+  body = AdamasV2::SyntaxNode.new(
+    body_ref,
+    AdamasV2::SyntaxNodeKind::NominalBody,
+    AdamasV2::SourceSpan.new(revision, ending_start, ending_start),
+    nil,
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  owner = AdamasV2::SyntaxNode.new(
+    class_ref,
+    AdamasV2::SyntaxNodeKind::ClassDef,
+    AdamasV2::SourceSpan.new(revision, 0_i64, source.bytesize.to_i64),
+    nil,
+    nil,
+    [path_ref, body_ref],
+    is_abstract: true,
+    end_span: AdamasV2::SourceSpan.new(revision, ending_start, ending_start + "end".bytesize.to_i64)
+  )
+  AdamasV2::SyntaxTree.new(revision, arena, class_ref, [segment, path, body, owner])
+end
+
+private def forged_abstract_class_end_in_comment_tree : AdamasV2::SyntaxTree
+  source = "abstract class Real\n# end\nend"
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-abstract-class-end", "mem://forged-abstract-class-end", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "syntax")
+  segment_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+  path_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+  body_ref = AdamasV2::NodeRef.new(arena, 2_i64)
+  class_ref = AdamasV2::NodeRef.new(arena, 3_i64)
+  name_start = source.index("Real").not_nil!.to_i64
+  name_span = AdamasV2::SourceSpan.new(revision, name_start, name_start + "Real".bytesize)
+  fake_end_start = source.index("end").not_nil!.to_i64
+  fake_end_span = AdamasV2::SourceSpan.new(revision, fake_end_start, fake_end_start + "end".bytesize)
+
+  segment = AdamasV2::SyntaxNode.new(
+    segment_ref,
+    AdamasV2::SyntaxNodeKind::PathSegment,
+    name_span,
+    "Real",
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  path = AdamasV2::SyntaxNode.new(
+    path_ref,
+    AdamasV2::SyntaxNodeKind::Path,
+    name_span,
+    nil,
+    nil,
+    [segment_ref]
+  )
+  body = AdamasV2::SyntaxNode.new(
+    body_ref,
+    AdamasV2::SyntaxNodeKind::NominalBody,
+    AdamasV2::SourceSpan.new(revision, fake_end_start, fake_end_start),
+    nil,
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  owner = AdamasV2::SyntaxNode.new(
+    class_ref,
+    AdamasV2::SyntaxNodeKind::ClassDef,
+    AdamasV2::SourceSpan.new(revision, 0_i64, fake_end_span.end_byte),
+    nil,
+    nil,
+    [path_ref, body_ref],
+    is_abstract: true,
+    end_span: fake_end_span
+  )
+  AdamasV2::SyntaxTree.new(revision, arena, class_ref, [segment, path, body, owner])
+end
+
+private def forged_abstract_keyword_tree(
+  source : String,
+  owner_start : Int64,
+  name_start : Int64,
+  end_start : Int64,
+  wrapper_visibility : AdamasV2::DeclarationVisibility? = nil,
+) : AdamasV2::SyntaxTree
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("forged-abstract-keyword", "mem://forged-abstract-keyword", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "syntax")
+  segment_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+  path_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+  body_ref = AdamasV2::NodeRef.new(arena, 2_i64)
+  class_ref = AdamasV2::NodeRef.new(arena, 3_i64)
+  name_span = AdamasV2::SourceSpan.new(revision, name_start, name_start + "Real".bytesize)
+  end_span = AdamasV2::SourceSpan.new(revision, end_start, end_start + "end".bytesize)
+
+  segment = AdamasV2::SyntaxNode.new(
+    segment_ref,
+    AdamasV2::SyntaxNodeKind::PathSegment,
+    name_span,
+    "Real",
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  path = AdamasV2::SyntaxNode.new(
+    path_ref,
+    AdamasV2::SyntaxNodeKind::Path,
+    name_span,
+    nil,
+    nil,
+    [segment_ref]
+  )
+  body = AdamasV2::SyntaxNode.new(
+    body_ref,
+    AdamasV2::SyntaxNodeKind::NominalBody,
+    AdamasV2::SourceSpan.new(revision, end_start, end_start),
+    nil,
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  owner = AdamasV2::SyntaxNode.new(
+    class_ref,
+    AdamasV2::SyntaxNodeKind::ClassDef,
+    AdamasV2::SourceSpan.new(revision, owner_start, end_span.end_byte),
+    nil,
+    nil,
+    [path_ref, body_ref],
+    is_abstract: true,
+    end_span: end_span
+  )
+  nodes = [segment, path, body, owner]
+  root_ref = class_ref
+
+  if visibility = wrapper_visibility
+    wrapper_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+    wrapper = AdamasV2::SyntaxNode.new(
+      wrapper_ref,
+      AdamasV2::SyntaxNodeKind::VisibilityModifier,
+      AdamasV2::SourceSpan.new(revision, 0_i64, end_span.end_byte),
+      nil,
+      nil,
+      [class_ref],
+      visibility: visibility
+    )
+    nodes << wrapper
+    root_ref = wrapper_ref
+  end
+
+  AdamasV2::SyntaxTree.new(revision, arena, root_ref, nodes)
+end
+
 private def forged_assignment_tree(source : String, target_kind : AdamasV2::SyntaxNodeKind, target_name : String, root_kind : AdamasV2::SyntaxNodeKind) : AdamasV2::SyntaxTree
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("forged-class-variable-#{root_kind}-#{target_kind}", "mem://forged-class-variable", "root"),
@@ -1027,6 +1243,207 @@ describe AdamasV2::Parser do
     struct_node.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
     struct_node.is_struct.should be_true
     struct_node.is_abstract.should be_false
+  end
+
+  it "parses private abstract classes at top level" do
+    expect_abstract_class_complete("private abstract class Hidden\nend", AdamasV2::DeclarationVisibility::Private)
+  end
+
+  it "parses protected abstract classes at top level" do
+    expect_abstract_class_complete("protected abstract class Hidden\nend", AdamasV2::DeclarationVisibility::Protected)
+  end
+
+  it "parses private abstract classes nested in classes" do
+    expect_abstract_class_complete("class Outer\n  private abstract class Hidden\n  end\nend", AdamasV2::DeclarationVisibility::Private)
+  end
+
+  it "parses protected abstract classes nested in modules" do
+    expect_abstract_class_complete("module Outer\n  protected abstract class Hidden\n  end\nend", AdamasV2::DeclarationVisibility::Protected)
+  end
+
+  it "allows a newline between abstract and class after a visibility modifier" do
+    expect_abstract_class_complete("private abstract\nclass Hidden\nend", AdamasV2::DeclarationVisibility::Private)
+  end
+
+  it "allows complete comment trivia between abstract and class after a visibility modifier" do
+    expect_abstract_class_complete("private abstract # boundary comment\nclass Hidden\nend", AdamasV2::DeclarationVisibility::Private)
+  end
+
+  it "allows a newline between direct abstract and class" do
+    expect_abstract_class_complete("abstract\nclass Direct\nend")
+  end
+
+  it "allows complete comment trivia between direct abstract and class" do
+    expect_abstract_class_complete("abstract # boundary comment\nclass Direct\nend")
+  end
+
+  it "preserves measured CRLF gaps in direct and visibility-wrapped abstract classes" do
+    direct = "abstract\r\nclass Hidden\r\nend\r\n"
+    expect_abstract_class_complete(direct)
+    direct_tree = nominal_parser_result(direct).tree.not_nil!
+    direct_class = direct_tree.nodes.find { |node| node.kind.class_def? && node.is_abstract }.not_nil!
+    direct_class.span.start_byte.should eq(0_i64)
+    nominal_path_names(direct_tree, direct_class.children.first).should eq(["Hidden"])
+
+    wrapped = "private abstract\r\nclass Hidden\r\nend\r\n"
+    expect_abstract_class_complete(wrapped, AdamasV2::DeclarationVisibility::Private)
+    wrapped_tree = nominal_parser_result(wrapped).tree.not_nil!
+    wrapper = wrapped_tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    wrapper.children.size.should eq(1)
+    inner = wrapped_tree.resolve(wrapper.children.first)
+    inner.span.start_byte.should eq("private ".bytesize.to_i64)
+    nominal_path_names(wrapped_tree, inner.children.first).should eq(["Hidden"])
+  end
+
+  it "composes direct and private abstract classes inside a struct body" do
+    direct = "struct Outer\n  abstract class Hidden\n  end\nend\n"
+    expect_abstract_class_complete(direct)
+    direct_tree = nominal_parser_result(direct).tree.not_nil!
+    outer = direct_tree.nodes.find { |node| node.kind.class_def? && node.is_struct }.not_nil!
+    nominal_path_names(direct_tree, outer.children.first).should eq(["Outer"])
+    outer_body = direct_tree.resolve(outer.children.last)
+    outer_body.children.size.should eq(1)
+    nested = direct_tree.resolve(outer_body.children.first)
+    nested.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    nested.is_abstract.should be_true
+    nested.is_struct.should be_false
+    nominal_path_names(direct_tree, nested.children.first).should eq(["Hidden"])
+
+    wrapped = "struct Outer\n  private abstract class Hidden\n  end\nend\n"
+    expect_abstract_class_complete(wrapped, AdamasV2::DeclarationVisibility::Private)
+    wrapped_tree = nominal_parser_result(wrapped).tree.not_nil!
+    outer = wrapped_tree.nodes.find { |node| node.kind.class_def? && node.is_struct }.not_nil!
+    outer_body = wrapped_tree.resolve(outer.children.last)
+    outer_body.children.size.should eq(1)
+    wrapper = wrapped_tree.resolve(outer_body.children.first)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::VisibilityModifier)
+    wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+    inner = wrapped_tree.resolve(wrapper.children.first)
+    inner.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    inner.is_abstract.should be_true
+    nominal_path_names(wrapped_tree, inner.children.first).should eq(["Hidden"])
+  end
+
+  it "keeps generic abstract class parameters in the measured child position" do
+    direct = "abstract class Box(T)\nend\n"
+    expect_abstract_class_complete(direct)
+    direct_tree = nominal_parser_result(direct).tree.not_nil!
+    direct_class = direct_tree.nodes.find { |node| node.kind.class_def? && node.is_abstract }.not_nil!
+    direct_class.children.size.should eq(3)
+    nominal_path_names(direct_tree, direct_class.children[0]).should eq(["Box"])
+    params = direct_tree.resolve(direct_class.children[1])
+    params.kind.should eq(AdamasV2::SyntaxNodeKind::TypeParameterList)
+    params.children.map { |ref| direct_tree.resolve(ref).name }.should eq(["T"])
+    direct_tree.resolve(direct_class.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+
+    wrapped = "private abstract class Box(T)\nend\n"
+    expect_abstract_class_complete(wrapped, AdamasV2::DeclarationVisibility::Private)
+    wrapped_tree = nominal_parser_result(wrapped).tree.not_nil!
+    wrapper = wrapped_tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    inner = wrapped_tree.resolve(wrapper.children.first)
+    inner.children.size.should eq(3)
+    nominal_path_names(wrapped_tree, inner.children[0]).should eq(["Box"])
+    params = wrapped_tree.resolve(inner.children[1])
+    params.kind.should eq(AdamasV2::SyntaxNodeKind::TypeParameterList)
+    params.children.map { |ref| wrapped_tree.resolve(ref).name }.should eq(["T"])
+    wrapped_tree.resolve(inner.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+  end
+
+  it "keeps superclass paths between name and body for abstract subclasses" do
+    direct = "abstract class Child < Parent\nend\n"
+    expect_abstract_class_complete(direct)
+    direct_tree = nominal_parser_result(direct).tree.not_nil!
+    direct_class = direct_tree.nodes.find { |node| node.kind.class_def? && node.is_abstract }.not_nil!
+    direct_class.children.size.should eq(3)
+    nominal_path_names(direct_tree, direct_class.children[0]).should eq(["Child"])
+    nominal_path_names(direct_tree, direct_class.children[1]).should eq(["Parent"])
+    direct_tree.resolve(direct_class.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+
+    wrapped = "private abstract class Child < Parent\nend\n"
+    expect_abstract_class_complete(wrapped, AdamasV2::DeclarationVisibility::Private)
+    wrapped_tree = nominal_parser_result(wrapped).tree.not_nil!
+    wrapper = wrapped_tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    inner = wrapped_tree.resolve(wrapper.children.first)
+    inner.children.size.should eq(3)
+    nominal_path_names(wrapped_tree, inner.children[0]).should eq(["Child"])
+    nominal_path_names(wrapped_tree, inner.children[1]).should eq(["Parent"])
+    wrapped_tree.resolve(inner.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+  end
+
+  it "keeps Pin-valid but unadmitted abstract visibility declarations tree-free" do
+    unsupported_ranges = [
+      {"private abstract struct Record\nend", 0_i64, 7_i64},
+      {"protected abstract struct Record\nend", 0_i64, 9_i64},
+      {"protected abstract def value : Int32", 0_i64, 9_i64},
+    ]
+    unsupported_ranges.each do |source, start_byte, end_byte|
+      expect_nominal_failure(source, AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax, start_byte, end_byte)
+    end
+  end
+
+  it "keeps Pin-rejected abstract declaration forms tree-free with their captured diagnostics" do
+    unsupported_ranges = [
+      {"private abstract module Hidden\nend", 0_i64, 7_i64},
+      {"protected abstract module Hidden\nend", 0_i64, 9_i64},
+      {"private abstract enum Hidden\nend", 0_i64, 7_i64},
+      {"protected abstract enum Hidden\nend", 0_i64, 9_i64},
+      {"abstract private class Reversed\nend", 0_i64, 8_i64},
+    ]
+    unsupported_ranges.each do |source, start_byte, end_byte|
+      expect_nominal_failure(source, AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax, start_byte, end_byte)
+    end
+
+    expect_nominal_failure("private\nabstract class Hidden\nend", AdamasV2::ParseStatus::Rejected, AdamasV2::ParseIssueCode::UnexpectedToken, 0_i64, 7_i64)
+  end
+
+  it "rejects a class name sourced from an abstract-prefix comment" do
+    error = expect_raises(ArgumentError) do
+      forged_abstract_class_name_in_comment_tree
+    end
+    error.message.not_nil!.should contain("ClassDef")
+  end
+
+  it "rejects an end token sourced from an abstract-class body comment" do
+    error = expect_raises(ArgumentError) do
+      forged_abstract_class_end_in_comment_tree
+    end
+    error.message.not_nil!.should contain("ClassDef")
+  end
+
+  it "requires complete source-owned tokens for abstract, visibility, and end keywords" do
+    abstract_source = "abstracted class Real\nend"
+    abstract_error = expect_raises(ArgumentError) do
+      forged_abstract_keyword_tree(
+        abstract_source,
+        0_i64,
+        abstract_source.index("Real").not_nil!.to_i64,
+        abstract_source.rindex("end").not_nil!.to_i64
+      )
+    end
+    abstract_error.message.not_nil!.should contain("ClassDef")
+
+    end_source = "abstract class Real\nendless\nend"
+    end_error = expect_raises(ArgumentError) do
+      forged_abstract_keyword_tree(
+        end_source,
+        0_i64,
+        end_source.index("Real").not_nil!.to_i64,
+        end_source.index("endless").not_nil!.to_i64
+      )
+    end
+    end_error.message.not_nil!.should contain("ClassDef")
+
+    visibility_source = "privatex abstract class Real\nend"
+    visibility_error = expect_raises(ArgumentError) do
+      forged_abstract_keyword_tree(
+        visibility_source,
+        visibility_source.index("abstract").not_nil!.to_i64,
+        visibility_source.index("Real").not_nil!.to_i64,
+        visibility_source.rindex("end").not_nil!.to_i64,
+        AdamasV2::DeclarationVisibility::Private
+      )
+    end
+    visibility_error.message.not_nil!.should contain("VisibilityModifier")
   end
 
   it "matches pinned generic declaration-header boundaries without publishing partial trees" do

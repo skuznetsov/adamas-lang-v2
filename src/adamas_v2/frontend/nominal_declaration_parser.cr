@@ -25,7 +25,7 @@ module AdamasV2
 
     def parse_abstract_class(abstract_keyword : ParseToken, context : StatementContext, statements : StatementContinuation) : NodeRef
       @session.consume_item
-      @session.skip_horizontal_and_comments
+      skip_abstract_class_gap(abstract_keyword)
       declaration = @session.current_token
       unless declaration && declaration.kind.keyword? && declaration.value == "class"
         @session.unsupported(abstract_keyword.span, "abstract declaration form is outside the parser slice")
@@ -60,6 +60,33 @@ module AdamasV2
         return @members.parse_visibility_modifier(keyword, @visibility_method_statements, @visibility_receiver_method_statements)
       end
 
+      if declaration.kind.keyword? && declaration.value == "abstract" && abstract_class_follows?(declaration)
+        visibility = keyword.value == "private" ? DeclarationVisibility::Private : DeclarationVisibility::Protected
+        layout = SyntaxSourceLayout.new(@session.revision)
+        unless layout.skip_horizontal_only(keyword.span.end_byte, declaration.span.start_byte) == declaration.span.start_byte
+          @session.unsupported(keyword.span, "visibility before abstract class requires a horizontal-only gap")
+        end
+        unless context.top_level? || context.nominal_body?
+          if context.function_body?
+            @session.reject(declaration.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
+          end
+          @session.unsupported(keyword.span, "visibility declarations inside control bodies are outside the parser slice")
+        end
+        @session.consume_item
+        current = @session.current_token
+        unless current && current.same_occurrence?(declaration)
+          @session.unsupported(keyword.span, "visibility abstract-class prefix is outside the parser slice")
+        end
+        child = parse_abstract_class(current, context, statements)
+        child_span = @session.span_for(child)
+        return @session.append(
+          SyntaxNodeKind::VisibilityModifier,
+          @session.source_span(keyword.span.start_byte, child_span.end_byte),
+          children: [child],
+          visibility: visibility
+        )
+      end
+
       if declaration.kind.constant? || declaration.kind.double_colon?
         unless context.nominal_body?
           @session.unsupported(keyword.span, "visible nominal constants are supported only in nominal bodies")
@@ -88,6 +115,47 @@ module AdamasV2
         children: [child],
         visibility: visibility
       )
+    end
+
+    private def skip_abstract_class_gap(abstract_keyword : ParseToken) : Nil
+      layout = SyntaxSourceLayout.new(@session.revision)
+      next_start = layout.skip_complete_syntax_trivia(abstract_keyword.span.end_byte, @session.revision.byte_size)
+      unless next_start
+        @session.unsupported(abstract_keyword.span, "abstract class separator must contain complete syntax trivia")
+      end
+
+      while item = @session.raw_item_at(0)
+        break if item.span.start_byte >= next_start
+        unless item.is_a?(ParseTrivia) && item.span.end_byte <= next_start
+          @session.unsupported(item.span, "abstract class separator contains an unsupported token")
+        end
+        @session.advance_raw(1)
+      end
+
+      declaration = @session.current_token
+      unless declaration && declaration.span.start_byte == next_start
+        @session.unsupported(abstract_keyword.span, "abstract declaration form is outside the parser slice")
+      end
+    end
+
+    private def abstract_class_follows?(abstract_keyword : ParseToken) : Bool
+      layout = SyntaxSourceLayout.new(@session.revision)
+      class_start = layout.skip_complete_syntax_trivia(abstract_keyword.span.end_byte, @session.revision.byte_size)
+      return false unless class_start
+
+      offset = 0
+      while item = @session.raw_item_at(offset)
+        return false if item.span.start_byte > class_start
+        if item.span.start_byte == class_start
+          token = item.as?(ParseToken)
+          if token
+            return token.kind.keyword? && token.value == "class"
+          end
+          return false
+        end
+        offset += 1
+      end
+      false
     end
 
     private def parse_nominal_declaration(open : ParseToken, abstract_keyword : ParseToken?, statements : StatementContinuation) : NodeRef

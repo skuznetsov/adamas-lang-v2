@@ -1,0 +1,2792 @@
+{
+  "schema": 1,
+  "profile": "private-abstract-nominal-pin-ast-fixture-v1",
+  "projection_profile": "private-abstract-nominal-projection-v1",
+  "status": "immutable measured Pin full-AST fixture; candidate baseline is historical and separate from Pin acceptance",
+  "source_encoding": "UTF-8",
+  "pin": {
+    "version": "1.21.1",
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794"
+  },
+  "captures": [
+    {
+      "label": "pabs-v4-20261005-01",
+      "result_path": ".cache/pabs-v4-20261005-01/result.json",
+      "result_sha256": "99e50f8aa3381537eabfb2a392175718e8aeacec37fd2f3f5fc4d3a2aa5fcaa8",
+      "record_path": ".cache/pabs-v4-20261005-01/record.json",
+      "record_sha256": "c4ae02c0d6a0e9973753626e13fff56d958731572b0e4fc36e5633022cd633c8",
+      "corpus_sha256": "328258f62112531c494e33e604dfb0e31b62269bc0e29487ba3d7b225f4abcba"
+    },
+    {
+      "label": "private-abstract-direct-gap-v1-20261005-01",
+      "result_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/private-abstract-nominal/direct-gap-v1/runs/private-abstract-direct-gap-v1-20261005-01/result.json",
+      "result_sha256": "269292055c128257fab33bb46c76682d106c8b7b63438eaafffd659b83123e44",
+      "record_path": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/private-abstract-nominal/direct-gap-v1/runs/private-abstract-direct-gap-v1-20261005-01/record.json",
+      "record_sha256": "e4bef92977b6ef1e1857508e97b7a448d81c0e2ab09e92536b4e27f381e329ca",
+      "corpus_sha256": "c40bbc6f7aac6d1305ae0ee9e935d5140bd92aed9cbd0b078e873be23f8c8127"
+    },
+    {
+      "label": "abstract-class-prefix-pin-20261005-03",
+      "result_path": ".cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/runs/abstract-class-prefix-pin-20261005-03/pin.result.json",
+      "result_sha256": "f15579f79e460b63542659f437937422905fbc534b8ad900546838a92f7db19b",
+      "record_path": ".cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/runs/abstract-class-prefix-pin-20261005-03/record.json",
+      "record_sha256": "9ec5d66d33b9d2a633e530167115e95884c8ffd3a1382b9bb499faa4faeda547",
+      "corpus_path": ".cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/abstract-class-prefix-pin-corpus.json",
+      "corpus_sha256": "ae6d168e4ce80a5b8dcc8297934d6810901e15771101ff0ef217073eb91c7a40"
+    }
+  ],
+  "counts": {
+    "rows": 28,
+    "pin_ast_selectors": 22,
+    "selected_pin_asts": 21,
+    "selected_pin_nodes": 89,
+    "exact_projection_pairs": 18,
+    "exact_projection_pin_nodes": 75
+  },
+  "exact_projection_ids": [
+    "private-abstract-class-top-level",
+    "protected-abstract-class-top-level",
+    "private-abstract-class-nested-in-class",
+    "protected-abstract-class-nested-in-module",
+    "private-abstract-class-after-visibility-newline",
+    "private-abstract-comment-newline-before-class",
+    "private-ordinary-class-control",
+    "direct-abstract-class-control",
+    "direct-abstract-class-newline",
+    "direct-abstract-class-comment-newline",
+    "direct-abstract-class-crlf",
+    "private-abstract-class-crlf",
+    "nested-abstract-class-in-struct",
+    "nested-private-abstract-class-in-struct",
+    "generic-abstract-class",
+    "private-generic-abstract-class",
+    "abstract-subclass",
+    "private-abstract-subclass"
+  ],
+  "rows": [
+    {
+      "id": "resolver-private-abstract-class-witness",
+      "source": "module AdamasV2\n  private class NominalRegistrationReadView\n    @slot_by_key : Hash(NominalSlotKey, Int64)\n    @kind_by_id : Hash(Int64, NominalKind)\n    @footprints : Array(NominalUncertaintyFootprint)\n    @has_required_unit : Bool\n\n    def initialize(\n      @slot_by_key : Hash(NominalSlotKey, Int64),\n      @kind_by_id : Hash(Int64, NominalKind),\n      @footprints : Array(NominalUncertaintyFootprint),\n      @has_required_unit : Bool,\n    )\n    end\n\n    def slot_id(parent_slot_id : Int64, name : String) : Int64?\n      @slot_by_key[NominalSlotKey.new(parent_slot_id, name)]?\n    end\n\n    def kind(slot_id : Int64) : NominalKind?\n      @kind_by_id[slot_id]?\n    end\n\n    def affecting(parent_slot_id : Int64, name : String) : Array(NominalUncertaintyFootprint)\n      @footprints.select(&.could_affect?(parent_slot_id, name))\n    end\n\n    def has_required_unit? : Bool\n      @has_required_unit\n    end\n  end\n\n  private abstract class NominalPrefixResolution\n  end\n\n  private class NominalPrefixResolved < NominalPrefixResolution\n    getter parent_slot_id : Int64\n    getter compatibility_footprints : Array(NominalUncertaintyFootprint)\n\n    def initialize(@parent_slot_id : Int64, compatibility : Array(NominalUncertaintyFootprint))\n      @compatibility_footprints = compatibility.dup\n    end\n  end\n\n  private class NominalPrefixUnresolved < NominalPrefixResolution\n    getter reason : NominalUnknownReason\n    getter footprint : NominalUncertaintyFootprint\n\n    def initialize(@reason : NominalUnknownReason, @footprint : NominalUncertaintyFootprint)\n    end\n  end\n\n  private class NominalDeclarationPrefixResolver\n    ROOT_SLOT_ID = 0_i64\n\n    def self.resolve(\n      fact : NominalDeclarationFact,\n      owner_slot_id : Int64?,\n      owner_kind : NominalKind?,\n      owner_footprints : Array(NominalUncertaintyFootprint),\n      view : NominalRegistrationReadView,\n    ) : NominalPrefixResolution\n      if !owner_footprints.empty? || (!fact.path.absolute && owner_slot_id.nil?)\n        inherited_names = owner_footprints.flat_map(&.candidate_names)\n        return unresolved(fact, NominalUnknownReason::UnresolvedRegistration, inherited_names)\n      end\n\n      if fact.visibility\n        return unresolved(fact, NominalUnknownReason::VisibilitySemanticsNotModeled)\n      end\n\n      base_slot = fact.path.absolute ? ROOT_SLOT_ID : owner_slot_id || ROOT_SLOT_ID\n      if !fact.path.absolute && fact.path.names.size > 1 && owner_kind\n        if owner_kind.class? || owner_kind.struct?\n          return unresolved(fact, NominalUnknownReason::ImplicitSemanticParentLookup)\n        elsif owner_kind.enum?\n          return unresolved(fact, NominalUnknownReason::EnumBaseCompatibilityNotModeled)\n        end\n      end\n\n      return NominalPrefixResolved.new(base_slot, final_footprint(view, base_slot, fact)) if fact.path.names.size == 1\n\n      current_parent_id = base_slot\n      names = fact.path.names\n\n      (0...names.size - 1).each do |index|\n        name = names[index]\n        affecting = view.affecting(current_parent_id, name)\n        return unresolved(fact, NominalUnknownReason::UnresolvedRegistration) unless affecting.empty?\n\n        if prefix_slot_id = view.slot_id(current_parent_id, name)\n          prefix_kind = view.kind(prefix_slot_id)\n          unless prefix_kind.try(&.module?)\n            return unresolved(fact, NominalUnknownReason::ImplicitSemanticParentLookup)\n          end\n          current_parent_id = prefix_slot_id\n          next\n        end\n\n        # A captured-unit miss does not prove that the compiler's namespace\n        # lookup misses: builtins, prelude, or another source unit may supply\n        # this prefix. Preserve the whole ordered declaration event and do not\n        # synthesize a parent without an explicit closure proof.\n        reason = view.has_required_unit? ? NominalUnknownReason::RequiredUnitNotCaptured : NominalUnknownReason::PrefixMayResolveOutsideCapturedUnit\n        return unresolved(fact, reason)\n      end\n\n      NominalPrefixResolved.new(current_parent_id, final_footprint(view, current_parent_id, fact))\n    end\n\n    private def self.final_footprint(view : NominalRegistrationReadView, parent_id : Int64, fact : NominalDeclarationFact) : Array(NominalUncertaintyFootprint)\n      terminal = fact.path.names.last\n      view.affecting(parent_id, terminal)\n    end\n\n    private def self.unresolved(\n      fact : NominalDeclarationFact,\n      reason : NominalUnknownReason,\n      inherited_names : Array(String) = [] of String,\n    ) : NominalPrefixUnresolved\n      names = inherited_names + fact.path.names\n      footprint = NominalUncertaintyFootprint.new(nil, names, reason, fact.node_ref)\n      NominalPrefixUnresolved.new(reason, footprint)\n    end\n  end\nend\n",
+      "source_sha256": "79a18a5bf104ac6c115dfe6c58207188ce1948dbb2945e8928554f71861c9de2",
+      "source_bytes": 4724,
+      "pin_status": "Accepted",
+      "pin_ast_selector": false,
+      "pin_root_kind": null,
+      "pin_node_count": null,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            914,
+            921
+          ]
+        }
+      }
+    },
+    {
+      "id": "private-abstract-class-top-level",
+      "source": "private abstract class Hidden\nend\n",
+      "source_sha256": "f400589b31b9712b795e9b91a64be721e251c5950a92ee8b6ee93c9f01ccffd9",
+      "source_bytes": 34,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::VisibilityModifier",
+      "pin_node_count": 4,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            0,
+            7
+          ]
+        }
+      },
+      "pin_ast": {
+        "id": 0,
+        "kind": "Crystal::VisibilityModifier",
+        "location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "filename": "<source>",
+          "line": 2,
+          "column": 3,
+          "byte_offset": 32
+        },
+        "name_location": null,
+        "fields": {
+          "modifier": "Private",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "exp",
+            "node": {
+              "id": 1,
+              "kind": "Crystal::ClassDef",
+              "location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 9,
+                "byte_offset": 8
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 3,
+                "byte_offset": 32
+              },
+              "name_location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 24,
+                "byte_offset": 23
+              },
+              "fields": {
+                "type_vars": null,
+                "splat_index": null,
+                "abstract": true,
+                "struct": false,
+                "visibility": "Public",
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "name",
+                  "node": {
+                    "id": 2,
+                    "kind": "Crystal::Path",
+                    "location": {
+                      "filename": "<source>",
+                      "line": 1,
+                      "column": 24,
+                      "byte_offset": 23
+                    },
+                    "end_location": {
+                      "filename": "<source>",
+                      "line": 1,
+                      "column": 29,
+                      "byte_offset": 28
+                    },
+                    "name_location": null,
+                    "fields": {
+                      "names": [
+                        "Hidden"
+                      ],
+                      "global": false,
+                      "visibility": "Public"
+                    },
+                    "children": []
+                  }
+                },
+                {
+                  "edge": "body",
+                  "node": {
+                    "id": 3,
+                    "kind": "Crystal::Nop",
+                    "location": null,
+                    "end_location": null,
+                    "name_location": null,
+                    "fields": {},
+                    "children": []
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "protected-abstract-class-top-level",
+      "source": "protected abstract class Hidden\nend\n",
+      "source_sha256": "df3204750e82a4e92f5f150d9d6c82a87d6e19459b76f30b85da227d5d872a7d",
+      "source_bytes": 36,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::VisibilityModifier",
+      "pin_node_count": 4,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            0,
+            9
+          ]
+        }
+      },
+      "pin_ast": {
+        "id": 0,
+        "kind": "Crystal::VisibilityModifier",
+        "location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "filename": "<source>",
+          "line": 2,
+          "column": 3,
+          "byte_offset": 34
+        },
+        "name_location": null,
+        "fields": {
+          "modifier": "Protected",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "exp",
+            "node": {
+              "id": 1,
+              "kind": "Crystal::ClassDef",
+              "location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 11,
+                "byte_offset": 10
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 3,
+                "byte_offset": 34
+              },
+              "name_location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 26,
+                "byte_offset": 25
+              },
+              "fields": {
+                "type_vars": null,
+                "splat_index": null,
+                "abstract": true,
+                "struct": false,
+                "visibility": "Public",
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "name",
+                  "node": {
+                    "id": 2,
+                    "kind": "Crystal::Path",
+                    "location": {
+                      "filename": "<source>",
+                      "line": 1,
+                      "column": 26,
+                      "byte_offset": 25
+                    },
+                    "end_location": {
+                      "filename": "<source>",
+                      "line": 1,
+                      "column": 31,
+                      "byte_offset": 30
+                    },
+                    "name_location": null,
+                    "fields": {
+                      "names": [
+                        "Hidden"
+                      ],
+                      "global": false,
+                      "visibility": "Public"
+                    },
+                    "children": []
+                  }
+                },
+                {
+                  "edge": "body",
+                  "node": {
+                    "id": 3,
+                    "kind": "Crystal::Nop",
+                    "location": null,
+                    "end_location": null,
+                    "name_location": null,
+                    "fields": {},
+                    "children": []
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "private-abstract-class-nested-in-class",
+      "source": "class Outer\n  private abstract class Hidden\n  end\nend\n",
+      "source_sha256": "99441dd54cd3882e7199cfac398187299135cac93f408a71cd623627460cae3d",
+      "source_bytes": 54,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 6,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            14,
+            21
+          ]
+        }
+      },
+      "pin_ast": {
+        "id": 0,
+        "kind": "Crystal::ClassDef",
+        "location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "filename": "<source>",
+          "line": 4,
+          "column": 3,
+          "byte_offset": 52
+        },
+        "name_location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 7,
+          "byte_offset": 6
+        },
+        "fields": {
+          "type_vars": null,
+          "splat_index": null,
+          "abstract": false,
+          "struct": false,
+          "visibility": "Public",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "name",
+            "node": {
+              "id": 1,
+              "kind": "Crystal::Path",
+              "location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 7,
+                "byte_offset": 6
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 11,
+                "byte_offset": 10
+              },
+              "name_location": null,
+              "fields": {
+                "names": [
+                  "Outer"
+                ],
+                "global": false,
+                "visibility": "Public"
+              },
+              "children": []
+            }
+          },
+          {
+            "edge": "body",
+            "node": {
+              "id": 2,
+              "kind": "Crystal::VisibilityModifier",
+              "location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 3,
+                "byte_offset": 14
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 3,
+                "column": 5,
+                "byte_offset": 48
+              },
+              "name_location": null,
+              "fields": {
+                "modifier": "Private",
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "exp",
+                  "node": {
+                    "id": 3,
+                    "kind": "Crystal::ClassDef",
+                    "location": {
+                      "filename": "<source>",
+                      "line": 2,
+                      "column": 11,
+                      "byte_offset": 22
+                    },
+                    "end_location": {
+                      "filename": "<source>",
+                      "line": 3,
+                      "column": 5,
+                      "byte_offset": 48
+                    },
+                    "name_location": {
+                      "filename": "<source>",
+                      "line": 2,
+                      "column": 26,
+                      "byte_offset": 37
+                    },
+                    "fields": {
+                      "type_vars": null,
+                      "splat_index": null,
+                      "abstract": true,
+                      "struct": false,
+                      "visibility": "Public",
+                      "has_doc": false
+                    },
+                    "children": [
+                      {
+                        "edge": "name",
+                        "node": {
+                          "id": 4,
+                          "kind": "Crystal::Path",
+                          "location": {
+                            "filename": "<source>",
+                            "line": 2,
+                            "column": 26,
+                            "byte_offset": 37
+                          },
+                          "end_location": {
+                            "filename": "<source>",
+                            "line": 2,
+                            "column": 31,
+                            "byte_offset": 42
+                          },
+                          "name_location": null,
+                          "fields": {
+                            "names": [
+                              "Hidden"
+                            ],
+                            "global": false,
+                            "visibility": "Public"
+                          },
+                          "children": []
+                        }
+                      },
+                      {
+                        "edge": "body",
+                        "node": {
+                          "id": 5,
+                          "kind": "Crystal::Nop",
+                          "location": null,
+                          "end_location": null,
+                          "name_location": null,
+                          "fields": {},
+                          "children": []
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "protected-abstract-class-nested-in-module",
+      "source": "module Outer\n  protected abstract class Hidden\n  end\nend\n",
+      "source_sha256": "7556fcdb28f293ad3a8f76434332bb12c5211b398a6f15b9fde455fdbc6698b3",
+      "source_bytes": 57,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::ModuleDef",
+      "pin_node_count": 6,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            15,
+            24
+          ]
+        }
+      },
+      "pin_ast": {
+        "id": 0,
+        "kind": "Crystal::ModuleDef",
+        "location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "filename": "<source>",
+          "line": 4,
+          "column": 3,
+          "byte_offset": 55
+        },
+        "name_location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 8,
+          "byte_offset": 7
+        },
+        "fields": {
+          "type_vars": null,
+          "splat_index": null,
+          "visibility": "Public",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "name",
+            "node": {
+              "id": 1,
+              "kind": "Crystal::Path",
+              "location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 8,
+                "byte_offset": 7
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 12,
+                "byte_offset": 11
+              },
+              "name_location": null,
+              "fields": {
+                "names": [
+                  "Outer"
+                ],
+                "global": false,
+                "visibility": "Public"
+              },
+              "children": []
+            }
+          },
+          {
+            "edge": "body",
+            "node": {
+              "id": 2,
+              "kind": "Crystal::VisibilityModifier",
+              "location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 3,
+                "byte_offset": 15
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 3,
+                "column": 5,
+                "byte_offset": 51
+              },
+              "name_location": null,
+              "fields": {
+                "modifier": "Protected",
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "exp",
+                  "node": {
+                    "id": 3,
+                    "kind": "Crystal::ClassDef",
+                    "location": {
+                      "filename": "<source>",
+                      "line": 2,
+                      "column": 13,
+                      "byte_offset": 25
+                    },
+                    "end_location": {
+                      "filename": "<source>",
+                      "line": 3,
+                      "column": 5,
+                      "byte_offset": 51
+                    },
+                    "name_location": {
+                      "filename": "<source>",
+                      "line": 2,
+                      "column": 28,
+                      "byte_offset": 40
+                    },
+                    "fields": {
+                      "type_vars": null,
+                      "splat_index": null,
+                      "abstract": true,
+                      "struct": false,
+                      "visibility": "Public",
+                      "has_doc": false
+                    },
+                    "children": [
+                      {
+                        "edge": "name",
+                        "node": {
+                          "id": 4,
+                          "kind": "Crystal::Path",
+                          "location": {
+                            "filename": "<source>",
+                            "line": 2,
+                            "column": 28,
+                            "byte_offset": 40
+                          },
+                          "end_location": {
+                            "filename": "<source>",
+                            "line": 2,
+                            "column": 33,
+                            "byte_offset": 45
+                          },
+                          "name_location": null,
+                          "fields": {
+                            "names": [
+                              "Hidden"
+                            ],
+                            "global": false,
+                            "visibility": "Public"
+                          },
+                          "children": []
+                        }
+                      },
+                      {
+                        "edge": "body",
+                        "node": {
+                          "id": 5,
+                          "kind": "Crystal::Nop",
+                          "location": null,
+                          "end_location": null,
+                          "name_location": null,
+                          "fields": {},
+                          "children": []
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "private-ordinary-class-control",
+      "source": "private class Ordinary\nend\n",
+      "source_sha256": "f6659e3c1ba404cc10d95e93bdff3ba383e677cabfb2ed98ee1e8b00fbedc6e8",
+      "source_bytes": 27,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::VisibilityModifier",
+      "pin_node_count": 4,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Complete",
+        "diagnostic": null
+      },
+      "pin_ast": {
+        "id": 0,
+        "kind": "Crystal::VisibilityModifier",
+        "location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "filename": "<source>",
+          "line": 2,
+          "column": 3,
+          "byte_offset": 25
+        },
+        "name_location": null,
+        "fields": {
+          "modifier": "Private",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "exp",
+            "node": {
+              "id": 1,
+              "kind": "Crystal::ClassDef",
+              "location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 9,
+                "byte_offset": 8
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 3,
+                "byte_offset": 25
+              },
+              "name_location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 15,
+                "byte_offset": 14
+              },
+              "fields": {
+                "type_vars": null,
+                "splat_index": null,
+                "abstract": false,
+                "struct": false,
+                "visibility": "Public",
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "name",
+                  "node": {
+                    "id": 2,
+                    "kind": "Crystal::Path",
+                    "location": {
+                      "filename": "<source>",
+                      "line": 1,
+                      "column": 15,
+                      "byte_offset": 14
+                    },
+                    "end_location": {
+                      "filename": "<source>",
+                      "line": 1,
+                      "column": 22,
+                      "byte_offset": 21
+                    },
+                    "name_location": null,
+                    "fields": {
+                      "names": [
+                        "Ordinary"
+                      ],
+                      "global": false,
+                      "visibility": "Public"
+                    },
+                    "children": []
+                  }
+                },
+                {
+                  "edge": "body",
+                  "node": {
+                    "id": 3,
+                    "kind": "Crystal::Nop",
+                    "location": null,
+                    "end_location": null,
+                    "name_location": null,
+                    "fields": {},
+                    "children": []
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "direct-abstract-class-control",
+      "source": "abstract class Direct\nend\n",
+      "source_sha256": "75db5b497ccd1729fdfdc7536afedbdae79b50dd3e42cd4db6897cafe0415bdf",
+      "source_bytes": 26,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 3,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Complete",
+        "diagnostic": null
+      },
+      "pin_ast": {
+        "id": 0,
+        "kind": "Crystal::ClassDef",
+        "location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "filename": "<source>",
+          "line": 2,
+          "column": 3,
+          "byte_offset": 24
+        },
+        "name_location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 16,
+          "byte_offset": 15
+        },
+        "fields": {
+          "type_vars": null,
+          "splat_index": null,
+          "abstract": true,
+          "struct": false,
+          "visibility": "Public",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "name",
+            "node": {
+              "id": 1,
+              "kind": "Crystal::Path",
+              "location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 16,
+                "byte_offset": 15
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 21,
+                "byte_offset": 20
+              },
+              "name_location": null,
+              "fields": {
+                "names": [
+                  "Direct"
+                ],
+                "global": false,
+                "visibility": "Public"
+              },
+              "children": []
+            }
+          },
+          {
+            "edge": "body",
+            "node": {
+              "id": 2,
+              "kind": "Crystal::Nop",
+              "location": null,
+              "end_location": null,
+              "name_location": null,
+              "fields": {},
+              "children": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "private-abstract-struct-guard",
+      "source": "private abstract struct Record\nend\n",
+      "source_sha256": "d6acdb667e054edc5a9a47253712b3acf9fdd5439adbeb834a58ae8432cd8b92",
+      "source_bytes": 35,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::VisibilityModifier",
+      "pin_node_count": 4,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            0,
+            7
+          ]
+        }
+      },
+      "pin_ast": {
+        "id": 0,
+        "kind": "Crystal::VisibilityModifier",
+        "location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "filename": "<source>",
+          "line": 2,
+          "column": 3,
+          "byte_offset": 33
+        },
+        "name_location": null,
+        "fields": {
+          "modifier": "Private",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "exp",
+            "node": {
+              "id": 1,
+              "kind": "Crystal::ClassDef",
+              "location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 9,
+                "byte_offset": 8
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 3,
+                "byte_offset": 33
+              },
+              "name_location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 25,
+                "byte_offset": 24
+              },
+              "fields": {
+                "type_vars": null,
+                "splat_index": null,
+                "abstract": true,
+                "struct": true,
+                "visibility": "Public",
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "name",
+                  "node": {
+                    "id": 2,
+                    "kind": "Crystal::Path",
+                    "location": {
+                      "filename": "<source>",
+                      "line": 1,
+                      "column": 25,
+                      "byte_offset": 24
+                    },
+                    "end_location": {
+                      "filename": "<source>",
+                      "line": 1,
+                      "column": 30,
+                      "byte_offset": 29
+                    },
+                    "name_location": null,
+                    "fields": {
+                      "names": [
+                        "Record"
+                      ],
+                      "global": false,
+                      "visibility": "Public"
+                    },
+                    "children": []
+                  }
+                },
+                {
+                  "edge": "body",
+                  "node": {
+                    "id": 3,
+                    "kind": "Crystal::Nop",
+                    "location": null,
+                    "end_location": null,
+                    "name_location": null,
+                    "fields": {},
+                    "children": []
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "protected-abstract-struct-guard",
+      "source": "protected abstract struct Record\nend\n",
+      "source_sha256": "d0960df68427e6cd75c4e844d2ce1dd72323aa778dca5a230e1b06b2a7fbe3ab",
+      "source_bytes": 37,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::VisibilityModifier",
+      "pin_node_count": 4,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            0,
+            9
+          ]
+        }
+      },
+      "pin_ast": {
+        "id": 0,
+        "kind": "Crystal::VisibilityModifier",
+        "location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "filename": "<source>",
+          "line": 2,
+          "column": 3,
+          "byte_offset": 35
+        },
+        "name_location": null,
+        "fields": {
+          "modifier": "Protected",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "exp",
+            "node": {
+              "id": 1,
+              "kind": "Crystal::ClassDef",
+              "location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 11,
+                "byte_offset": 10
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 3,
+                "byte_offset": 35
+              },
+              "name_location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 27,
+                "byte_offset": 26
+              },
+              "fields": {
+                "type_vars": null,
+                "splat_index": null,
+                "abstract": true,
+                "struct": true,
+                "visibility": "Public",
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "name",
+                  "node": {
+                    "id": 2,
+                    "kind": "Crystal::Path",
+                    "location": {
+                      "filename": "<source>",
+                      "line": 1,
+                      "column": 27,
+                      "byte_offset": 26
+                    },
+                    "end_location": {
+                      "filename": "<source>",
+                      "line": 1,
+                      "column": 32,
+                      "byte_offset": 31
+                    },
+                    "name_location": null,
+                    "fields": {
+                      "names": [
+                        "Record"
+                      ],
+                      "global": false,
+                      "visibility": "Public"
+                    },
+                    "children": []
+                  }
+                },
+                {
+                  "edge": "body",
+                  "node": {
+                    "id": 3,
+                    "kind": "Crystal::Nop",
+                    "location": null,
+                    "end_location": null,
+                    "name_location": null,
+                    "fields": {},
+                    "children": []
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "protected-abstract-def-in-class-guard",
+      "source": "abstract class Base\n  protected abstract def value : Int32\nend\n",
+      "source_sha256": "63b84db7973644d778c4d951f2fa815b1f1d1e306c6a8af40cecb8e830d132b2",
+      "source_bytes": 63,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 6,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            22,
+            31
+          ]
+        }
+      },
+      "pin_ast": {
+        "id": 0,
+        "kind": "Crystal::ClassDef",
+        "location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "filename": "<source>",
+          "line": 3,
+          "column": 3,
+          "byte_offset": 61
+        },
+        "name_location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 16,
+          "byte_offset": 15
+        },
+        "fields": {
+          "type_vars": null,
+          "splat_index": null,
+          "abstract": true,
+          "struct": false,
+          "visibility": "Public",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "name",
+            "node": {
+              "id": 1,
+              "kind": "Crystal::Path",
+              "location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 16,
+                "byte_offset": 15
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 19,
+                "byte_offset": 18
+              },
+              "name_location": null,
+              "fields": {
+                "names": [
+                  "Base"
+                ],
+                "global": false,
+                "visibility": "Public"
+              },
+              "children": []
+            }
+          },
+          {
+            "edge": "body",
+            "node": {
+              "id": 2,
+              "kind": "Crystal::VisibilityModifier",
+              "location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 3,
+                "byte_offset": 22
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 38,
+                "byte_offset": 57
+              },
+              "name_location": null,
+              "fields": {
+                "modifier": "Protected",
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "exp",
+                  "node": {
+                    "id": 3,
+                    "kind": "Crystal::Def",
+                    "location": {
+                      "filename": "<source>",
+                      "line": 2,
+                      "column": 13,
+                      "byte_offset": 32
+                    },
+                    "end_location": {
+                      "filename": "<source>",
+                      "line": 2,
+                      "column": 38,
+                      "byte_offset": 57
+                    },
+                    "name_location": {
+                      "filename": "<source>",
+                      "line": 2,
+                      "column": 26,
+                      "byte_offset": 45
+                    },
+                    "fields": {
+                      "name": "value",
+                      "has_receiver": false,
+                      "abstract": true,
+                      "assigns_special_var": false,
+                      "block_arity": null,
+                      "calls_initialize": false,
+                      "calls_previous_def": false,
+                      "calls_super": false,
+                      "macro_def": false,
+                      "splat_index": null,
+                      "uses_block_arg": false,
+                      "visibility": "Public",
+                      "has_doc": false,
+                      "has_free_vars": false
+                    },
+                    "children": [
+                      {
+                        "edge": "return_type",
+                        "node": {
+                          "id": 4,
+                          "kind": "Crystal::Path",
+                          "location": {
+                            "filename": "<source>",
+                            "line": 2,
+                            "column": 34,
+                            "byte_offset": 53
+                          },
+                          "end_location": {
+                            "filename": "<source>",
+                            "line": 2,
+                            "column": 38,
+                            "byte_offset": 57
+                          },
+                          "name_location": null,
+                          "fields": {
+                            "names": [
+                              "Int32"
+                            ],
+                            "global": false,
+                            "visibility": "Public"
+                          },
+                          "children": []
+                        }
+                      },
+                      {
+                        "edge": "body",
+                        "node": {
+                          "id": 5,
+                          "kind": "Crystal::Nop",
+                          "location": null,
+                          "end_location": null,
+                          "name_location": null,
+                          "fields": {},
+                          "children": []
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "private-abstract-module-syntax-reject",
+      "source": "private abstract module Hidden\nend\n",
+      "source_sha256": "b8ac542fa453b4a27d68ab8842014786246a7900637fbbc06545c5640f91b92b",
+      "source_bytes": 35,
+      "pin_status": "Rejected",
+      "pin_ast_selector": false,
+      "pin_root_kind": null,
+      "pin_node_count": null,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            0,
+            7
+          ]
+        }
+      },
+      "pin_diagnostic": {
+        "class": "Crystal::SyntaxException",
+        "filename": "",
+        "line": 1,
+        "column": 18,
+        "size": null,
+        "message": "unexpected token: \"module\""
+      }
+    },
+    {
+      "id": "protected-abstract-module-syntax-reject",
+      "source": "protected abstract module Hidden\nend\n",
+      "source_sha256": "fca3386ca23caa0ca1376aa73f089a04a471835175065ed5be52469177174af4",
+      "source_bytes": 37,
+      "pin_status": "Rejected",
+      "pin_ast_selector": false,
+      "pin_root_kind": null,
+      "pin_node_count": null,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            0,
+            9
+          ]
+        }
+      },
+      "pin_diagnostic": {
+        "class": "Crystal::SyntaxException",
+        "filename": "",
+        "line": 1,
+        "column": 20,
+        "size": null,
+        "message": "unexpected token: \"module\""
+      }
+    },
+    {
+      "id": "private-abstract-enum-syntax-reject",
+      "source": "private abstract enum Hidden\nend\n",
+      "source_sha256": "324ca2cfabadd6772fe9bca55b3ada4eaecd90780fe070cf57de6b65c883bd7c",
+      "source_bytes": 33,
+      "pin_status": "Rejected",
+      "pin_ast_selector": false,
+      "pin_root_kind": null,
+      "pin_node_count": null,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            0,
+            7
+          ]
+        }
+      },
+      "pin_diagnostic": {
+        "class": "Crystal::SyntaxException",
+        "filename": "",
+        "line": 1,
+        "column": 18,
+        "size": null,
+        "message": "unexpected token: \"enum\""
+      }
+    },
+    {
+      "id": "protected-abstract-enum-syntax-reject",
+      "source": "protected abstract enum Hidden\nend\n",
+      "source_sha256": "ac1db6ad70b85ec0d6bfcd48015f008d773feaacf702432cb258469a3edc37f9",
+      "source_bytes": 35,
+      "pin_status": "Rejected",
+      "pin_ast_selector": false,
+      "pin_root_kind": null,
+      "pin_node_count": null,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            0,
+            9
+          ]
+        }
+      },
+      "pin_diagnostic": {
+        "class": "Crystal::SyntaxException",
+        "filename": "",
+        "line": 1,
+        "column": 20,
+        "size": null,
+        "message": "unexpected token: \"enum\""
+      }
+    },
+    {
+      "id": "reversed-abstract-visibility-order-syntax-reject",
+      "source": "abstract private class Reversed\nend\n",
+      "source_sha256": "b2f0df3cd7fb26b591417583429418cff4064a7556d7644f788a2f86302834c4",
+      "source_bytes": 36,
+      "pin_status": "Rejected",
+      "pin_ast_selector": false,
+      "pin_root_kind": null,
+      "pin_node_count": null,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "abstract declaration form is outside the parser slice",
+          "range": [
+            0,
+            8
+          ]
+        }
+      },
+      "pin_diagnostic": {
+        "class": "Crystal::SyntaxException",
+        "filename": "",
+        "line": 1,
+        "column": 10,
+        "size": null,
+        "message": "unexpected token: \"private\""
+      }
+    },
+    {
+      "id": "private-abstract-class-after-visibility-newline",
+      "source": "private abstract\nclass Hidden\nend\n",
+      "source_sha256": "e8eefcf157fb0f5eab15dc071aa15e8c43869ee72771b03d01f35056a8e18ff0",
+      "source_bytes": 34,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::VisibilityModifier",
+      "pin_node_count": 4,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            0,
+            7
+          ]
+        }
+      },
+      "pin_ast": {
+        "id": 0,
+        "kind": "Crystal::VisibilityModifier",
+        "location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "filename": "<source>",
+          "line": 3,
+          "column": 3,
+          "byte_offset": 32
+        },
+        "name_location": null,
+        "fields": {
+          "modifier": "Private",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "exp",
+            "node": {
+              "id": 1,
+              "kind": "Crystal::ClassDef",
+              "location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 9,
+                "byte_offset": 8
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 3,
+                "column": 3,
+                "byte_offset": 32
+              },
+              "name_location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 7,
+                "byte_offset": 23
+              },
+              "fields": {
+                "type_vars": null,
+                "splat_index": null,
+                "abstract": true,
+                "struct": false,
+                "visibility": "Public",
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "name",
+                  "node": {
+                    "id": 2,
+                    "kind": "Crystal::Path",
+                    "location": {
+                      "filename": "<source>",
+                      "line": 2,
+                      "column": 7,
+                      "byte_offset": 23
+                    },
+                    "end_location": {
+                      "filename": "<source>",
+                      "line": 2,
+                      "column": 12,
+                      "byte_offset": 28
+                    },
+                    "name_location": null,
+                    "fields": {
+                      "names": [
+                        "Hidden"
+                      ],
+                      "global": false,
+                      "visibility": "Public"
+                    },
+                    "children": []
+                  }
+                },
+                {
+                  "edge": "body",
+                  "node": {
+                    "id": 3,
+                    "kind": "Crystal::Nop",
+                    "location": null,
+                    "end_location": null,
+                    "name_location": null,
+                    "fields": {},
+                    "children": []
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "private-own-line-before-abstract-class",
+      "source": "private\nabstract class Hidden\nend\n",
+      "source_sha256": "94fd1e9afbf1ca69a08811c53c9d286e770ab8cf15d71f5329349c6747766161",
+      "source_bytes": 34,
+      "pin_status": "Rejected",
+      "pin_ast_selector": true,
+      "pin_root_kind": null,
+      "pin_node_count": null,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Rejected",
+        "diagnostic": {
+          "code": "UnexpectedToken",
+          "message": "expected a declaration after visibility modifier",
+          "range": [
+            0,
+            7
+          ]
+        }
+      },
+      "pin_diagnostic": {
+        "class": "Crystal::SyntaxException",
+        "filename": "",
+        "line": 1,
+        "column": 8,
+        "size": null,
+        "message": "unexpected token: \"NEWLINE\""
+      }
+    },
+    {
+      "id": "private-abstract-comment-newline-before-class",
+      "source": "private abstract # boundary comment\nclass Hidden\nend\n",
+      "source_sha256": "b0b444422f2e748951ea5491c649ce53ea2b0a6db84d6bd1fcb2867335383293",
+      "source_bytes": 53,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::VisibilityModifier",
+      "pin_node_count": 4,
+      "candidate_baseline": {
+        "capture": "pabs-v4-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "visibility declaration form is outside the parser slice",
+          "range": [
+            0,
+            7
+          ]
+        }
+      },
+      "pin_ast": {
+        "id": 0,
+        "kind": "Crystal::VisibilityModifier",
+        "location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "filename": "<source>",
+          "line": 3,
+          "column": 3,
+          "byte_offset": 51
+        },
+        "name_location": null,
+        "fields": {
+          "modifier": "Private",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "exp",
+            "node": {
+              "id": 1,
+              "kind": "Crystal::ClassDef",
+              "location": {
+                "filename": "<source>",
+                "line": 1,
+                "column": 9,
+                "byte_offset": 8
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 3,
+                "column": 3,
+                "byte_offset": 51
+              },
+              "name_location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 7,
+                "byte_offset": 42
+              },
+              "fields": {
+                "type_vars": null,
+                "splat_index": null,
+                "abstract": true,
+                "struct": false,
+                "visibility": "Public",
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "name",
+                  "node": {
+                    "id": 2,
+                    "kind": "Crystal::Path",
+                    "location": {
+                      "filename": "<source>",
+                      "line": 2,
+                      "column": 7,
+                      "byte_offset": 42
+                    },
+                    "end_location": {
+                      "filename": "<source>",
+                      "line": 2,
+                      "column": 12,
+                      "byte_offset": 47
+                    },
+                    "name_location": null,
+                    "fields": {
+                      "names": [
+                        "Hidden"
+                      ],
+                      "global": false,
+                      "visibility": "Public"
+                    },
+                    "children": []
+                  }
+                },
+                {
+                  "edge": "body",
+                  "node": {
+                    "id": 3,
+                    "kind": "Crystal::Nop",
+                    "location": null,
+                    "end_location": null,
+                    "name_location": null,
+                    "fields": {},
+                    "children": []
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "direct-abstract-class-newline",
+      "source": "abstract\nclass Direct\nend\n",
+      "source_sha256": "37cced0133f83fac7dfeb8aea0de4382481e23a682c21f70be91d21a76c0934c",
+      "source_bytes": 26,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 3,
+      "candidate_baseline": {
+        "capture": "private-abstract-direct-gap-v1-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "abstract declaration form is outside the parser slice",
+          "range": [
+            0,
+            8
+          ]
+        }
+      },
+      "pin_ast": {
+        "id": 0,
+        "kind": "Crystal::ClassDef",
+        "location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "filename": "<source>",
+          "line": 3,
+          "column": 3,
+          "byte_offset": 24
+        },
+        "name_location": {
+          "filename": "<source>",
+          "line": 2,
+          "column": 7,
+          "byte_offset": 15
+        },
+        "fields": {
+          "type_vars": null,
+          "splat_index": null,
+          "abstract": true,
+          "struct": false,
+          "visibility": "Public",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "name",
+            "node": {
+              "id": 1,
+              "kind": "Crystal::Path",
+              "location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 7,
+                "byte_offset": 15
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 12,
+                "byte_offset": 20
+              },
+              "name_location": null,
+              "fields": {
+                "names": [
+                  "Direct"
+                ],
+                "global": false,
+                "visibility": "Public"
+              },
+              "children": []
+            }
+          },
+          {
+            "edge": "body",
+            "node": {
+              "id": 2,
+              "kind": "Crystal::Nop",
+              "location": null,
+              "end_location": null,
+              "name_location": null,
+              "fields": {},
+              "children": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "direct-abstract-class-comment-newline",
+      "source": "abstract # boundary comment\nclass Direct\nend\n",
+      "source_sha256": "d025f39869ccf34d5d2ef6b8d58d31bc9dca5d73b8c6039726a75359553a205b",
+      "source_bytes": 45,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 3,
+      "candidate_baseline": {
+        "capture": "private-abstract-direct-gap-v1-20261005-01",
+        "status": "Unsupported",
+        "diagnostic": {
+          "code": "UnsupportedSyntax",
+          "message": "abstract declaration form is outside the parser slice",
+          "range": [
+            0,
+            8
+          ]
+        }
+      },
+      "pin_ast": {
+        "id": 0,
+        "kind": "Crystal::ClassDef",
+        "location": {
+          "filename": "<source>",
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "filename": "<source>",
+          "line": 3,
+          "column": 3,
+          "byte_offset": 43
+        },
+        "name_location": {
+          "filename": "<source>",
+          "line": 2,
+          "column": 7,
+          "byte_offset": 34
+        },
+        "fields": {
+          "type_vars": null,
+          "splat_index": null,
+          "abstract": true,
+          "struct": false,
+          "visibility": "Public",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "name",
+            "node": {
+              "id": 1,
+              "kind": "Crystal::Path",
+              "location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 7,
+                "byte_offset": 34
+              },
+              "end_location": {
+                "filename": "<source>",
+                "line": 2,
+                "column": 12,
+                "byte_offset": 39
+              },
+              "name_location": null,
+              "fields": {
+                "names": [
+                  "Direct"
+                ],
+                "global": false,
+                "visibility": "Public"
+              },
+              "children": []
+            }
+          },
+          {
+            "edge": "body",
+            "node": {
+              "id": 2,
+              "kind": "Crystal::Nop",
+              "location": null,
+              "end_location": null,
+              "name_location": null,
+              "fields": {},
+              "children": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "direct-abstract-class-crlf",
+      "source": "abstract\r\nclass Hidden\r\nend\r\n",
+      "source_sha256": "dc005b763f541491790ec8e6a7025d266da0b675bb111a51d91256d632ff7afb",
+      "source_bytes": 29,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 3,
+      "candidate_baseline": null,
+      "pin_ast": {
+        "kind": "Crystal::ClassDef",
+        "location": {
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "line": 3,
+          "column": 3,
+          "byte_offset": 26
+        },
+        "name_location": {
+          "line": 2,
+          "column": 7,
+          "byte_offset": 16
+        },
+        "fields": {
+          "abstract": true,
+          "struct": false,
+          "visibility": "Public",
+          "type_vars": null,
+          "splat_index": null,
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "name",
+            "node": {
+              "kind": "Crystal::Path",
+              "location": {
+                "line": 2,
+                "column": 7,
+                "byte_offset": 16
+              },
+              "end_location": {
+                "line": 2,
+                "column": 12,
+                "byte_offset": 21
+              },
+              "name_location": null,
+              "fields": {
+                "names": [
+                  "Hidden"
+                ],
+                "global": false,
+                "visibility": "Public"
+              },
+              "children": []
+            }
+          },
+          {
+            "edge": "body",
+            "node": {
+              "kind": "Crystal::Nop",
+              "location": null,
+              "end_location": null,
+              "name_location": null,
+              "fields": {},
+              "children": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "private-abstract-class-crlf",
+      "source": "private abstract\r\nclass Hidden\r\nend\r\n",
+      "source_sha256": "fe77cb003770bdb279d3933f1578a3bbcff3884ab281df786969f807a812421c",
+      "source_bytes": 37,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::VisibilityModifier",
+      "pin_node_count": 4,
+      "candidate_baseline": null,
+      "pin_ast": {
+        "kind": "Crystal::VisibilityModifier",
+        "location": {
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "line": 3,
+          "column": 3,
+          "byte_offset": 34
+        },
+        "name_location": null,
+        "fields": {
+          "modifier": "Private",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "exp",
+            "node": {
+              "kind": "Crystal::ClassDef",
+              "location": {
+                "line": 1,
+                "column": 9,
+                "byte_offset": 8
+              },
+              "end_location": {
+                "line": 3,
+                "column": 3,
+                "byte_offset": 34
+              },
+              "name_location": {
+                "line": 2,
+                "column": 7,
+                "byte_offset": 24
+              },
+              "fields": {
+                "abstract": true,
+                "struct": false,
+                "visibility": "Public",
+                "type_vars": null,
+                "splat_index": null,
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "name",
+                  "node": {
+                    "kind": "Crystal::Path",
+                    "location": {
+                      "line": 2,
+                      "column": 7,
+                      "byte_offset": 24
+                    },
+                    "end_location": {
+                      "line": 2,
+                      "column": 12,
+                      "byte_offset": 29
+                    },
+                    "name_location": null,
+                    "fields": {
+                      "names": [
+                        "Hidden"
+                      ],
+                      "global": false,
+                      "visibility": "Public"
+                    },
+                    "children": []
+                  }
+                },
+                {
+                  "edge": "body",
+                  "node": {
+                    "kind": "Crystal::Nop",
+                    "location": null,
+                    "end_location": null,
+                    "name_location": null,
+                    "fields": {},
+                    "children": []
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "nested-abstract-class-in-struct",
+      "source": "struct Outer\n  abstract class Hidden\n  end\nend\n",
+      "source_sha256": "19fc1fffa6ab57ee3011d0b683ed6ff74ae9dbac29617134862ff5449f3468ab",
+      "source_bytes": 47,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 5,
+      "candidate_baseline": null,
+      "pin_ast": {
+        "kind": "Crystal::ClassDef",
+        "location": {
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "line": 4,
+          "column": 3,
+          "byte_offset": 45
+        },
+        "name_location": {
+          "line": 1,
+          "column": 8,
+          "byte_offset": 7
+        },
+        "fields": {
+          "abstract": false,
+          "struct": true,
+          "visibility": "Public",
+          "type_vars": null,
+          "splat_index": null,
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "name",
+            "node": {
+              "kind": "Crystal::Path",
+              "location": {
+                "line": 1,
+                "column": 8,
+                "byte_offset": 7
+              },
+              "end_location": {
+                "line": 1,
+                "column": 12,
+                "byte_offset": 11
+              },
+              "name_location": null,
+              "fields": {
+                "names": [
+                  "Outer"
+                ],
+                "global": false,
+                "visibility": "Public"
+              },
+              "children": []
+            }
+          },
+          {
+            "edge": "body",
+            "node": {
+              "kind": "Crystal::ClassDef",
+              "location": {
+                "line": 2,
+                "column": 3,
+                "byte_offset": 15
+              },
+              "end_location": {
+                "line": 3,
+                "column": 5,
+                "byte_offset": 41
+              },
+              "name_location": {
+                "line": 2,
+                "column": 18,
+                "byte_offset": 30
+              },
+              "fields": {
+                "abstract": true,
+                "struct": false,
+                "visibility": "Public",
+                "type_vars": null,
+                "splat_index": null,
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "name",
+                  "node": {
+                    "kind": "Crystal::Path",
+                    "location": {
+                      "line": 2,
+                      "column": 18,
+                      "byte_offset": 30
+                    },
+                    "end_location": {
+                      "line": 2,
+                      "column": 23,
+                      "byte_offset": 35
+                    },
+                    "name_location": null,
+                    "fields": {
+                      "names": [
+                        "Hidden"
+                      ],
+                      "global": false,
+                      "visibility": "Public"
+                    },
+                    "children": []
+                  }
+                },
+                {
+                  "edge": "body",
+                  "node": {
+                    "kind": "Crystal::Nop",
+                    "location": null,
+                    "end_location": null,
+                    "name_location": null,
+                    "fields": {},
+                    "children": []
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "nested-private-abstract-class-in-struct",
+      "source": "struct Outer\n  private abstract class Hidden\n  end\nend\n",
+      "source_sha256": "4aaf352b0f55cc05c4a3f147231143d34b00a05c7f59b60c089b29b47c51bb38",
+      "source_bytes": 55,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 6,
+      "candidate_baseline": null,
+      "pin_ast": {
+        "kind": "Crystal::ClassDef",
+        "location": {
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "line": 4,
+          "column": 3,
+          "byte_offset": 53
+        },
+        "name_location": {
+          "line": 1,
+          "column": 8,
+          "byte_offset": 7
+        },
+        "fields": {
+          "abstract": false,
+          "struct": true,
+          "visibility": "Public",
+          "type_vars": null,
+          "splat_index": null,
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "name",
+            "node": {
+              "kind": "Crystal::Path",
+              "location": {
+                "line": 1,
+                "column": 8,
+                "byte_offset": 7
+              },
+              "end_location": {
+                "line": 1,
+                "column": 12,
+                "byte_offset": 11
+              },
+              "name_location": null,
+              "fields": {
+                "names": [
+                  "Outer"
+                ],
+                "global": false,
+                "visibility": "Public"
+              },
+              "children": []
+            }
+          },
+          {
+            "edge": "body",
+            "node": {
+              "kind": "Crystal::VisibilityModifier",
+              "location": {
+                "line": 2,
+                "column": 3,
+                "byte_offset": 15
+              },
+              "end_location": {
+                "line": 3,
+                "column": 5,
+                "byte_offset": 49
+              },
+              "name_location": null,
+              "fields": {
+                "modifier": "Private",
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "exp",
+                  "node": {
+                    "kind": "Crystal::ClassDef",
+                    "location": {
+                      "line": 2,
+                      "column": 11,
+                      "byte_offset": 23
+                    },
+                    "end_location": {
+                      "line": 3,
+                      "column": 5,
+                      "byte_offset": 49
+                    },
+                    "name_location": {
+                      "line": 2,
+                      "column": 26,
+                      "byte_offset": 38
+                    },
+                    "fields": {
+                      "abstract": true,
+                      "struct": false,
+                      "visibility": "Public",
+                      "type_vars": null,
+                      "splat_index": null,
+                      "has_doc": false
+                    },
+                    "children": [
+                      {
+                        "edge": "name",
+                        "node": {
+                          "kind": "Crystal::Path",
+                          "location": {
+                            "line": 2,
+                            "column": 26,
+                            "byte_offset": 38
+                          },
+                          "end_location": {
+                            "line": 2,
+                            "column": 31,
+                            "byte_offset": 43
+                          },
+                          "name_location": null,
+                          "fields": {
+                            "names": [
+                              "Hidden"
+                            ],
+                            "global": false,
+                            "visibility": "Public"
+                          },
+                          "children": []
+                        }
+                      },
+                      {
+                        "edge": "body",
+                        "node": {
+                          "kind": "Crystal::Nop",
+                          "location": null,
+                          "end_location": null,
+                          "name_location": null,
+                          "fields": {},
+                          "children": []
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "generic-abstract-class",
+      "source": "abstract class Box(T)\nend\n",
+      "source_sha256": "05c7b146380aa6b38f9c07dc49658e2c8ba94270ce74b11f62473223f99ee524",
+      "source_bytes": 26,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 3,
+      "candidate_baseline": null,
+      "pin_ast": {
+        "kind": "Crystal::ClassDef",
+        "location": {
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "line": 2,
+          "column": 3,
+          "byte_offset": 24
+        },
+        "name_location": {
+          "line": 1,
+          "column": 16,
+          "byte_offset": 15
+        },
+        "fields": {
+          "abstract": true,
+          "struct": false,
+          "visibility": "Public",
+          "type_vars": [
+            "T"
+          ],
+          "splat_index": null,
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "name",
+            "node": {
+              "kind": "Crystal::Path",
+              "location": {
+                "line": 1,
+                "column": 16,
+                "byte_offset": 15
+              },
+              "end_location": {
+                "line": 1,
+                "column": 18,
+                "byte_offset": 17
+              },
+              "name_location": null,
+              "fields": {
+                "names": [
+                  "Box"
+                ],
+                "global": false,
+                "visibility": "Public"
+              },
+              "children": []
+            }
+          },
+          {
+            "edge": "body",
+            "node": {
+              "kind": "Crystal::Nop",
+              "location": null,
+              "end_location": null,
+              "name_location": null,
+              "fields": {},
+              "children": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "private-generic-abstract-class",
+      "source": "private abstract class Box(T)\nend\n",
+      "source_sha256": "f909bb72cf885d6515075ea6b36abe60d6f2bdbbe1105092812b15669efdce81",
+      "source_bytes": 34,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::VisibilityModifier",
+      "pin_node_count": 4,
+      "candidate_baseline": null,
+      "pin_ast": {
+        "kind": "Crystal::VisibilityModifier",
+        "location": {
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "line": 2,
+          "column": 3,
+          "byte_offset": 32
+        },
+        "name_location": null,
+        "fields": {
+          "modifier": "Private",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "exp",
+            "node": {
+              "kind": "Crystal::ClassDef",
+              "location": {
+                "line": 1,
+                "column": 9,
+                "byte_offset": 8
+              },
+              "end_location": {
+                "line": 2,
+                "column": 3,
+                "byte_offset": 32
+              },
+              "name_location": {
+                "line": 1,
+                "column": 24,
+                "byte_offset": 23
+              },
+              "fields": {
+                "abstract": true,
+                "struct": false,
+                "visibility": "Public",
+                "type_vars": [
+                  "T"
+                ],
+                "splat_index": null,
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "name",
+                  "node": {
+                    "kind": "Crystal::Path",
+                    "location": {
+                      "line": 1,
+                      "column": 24,
+                      "byte_offset": 23
+                    },
+                    "end_location": {
+                      "line": 1,
+                      "column": 26,
+                      "byte_offset": 25
+                    },
+                    "name_location": null,
+                    "fields": {
+                      "names": [
+                        "Box"
+                      ],
+                      "global": false,
+                      "visibility": "Public"
+                    },
+                    "children": []
+                  }
+                },
+                {
+                  "edge": "body",
+                  "node": {
+                    "kind": "Crystal::Nop",
+                    "location": null,
+                    "end_location": null,
+                    "name_location": null,
+                    "fields": {},
+                    "children": []
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "abstract-subclass",
+      "source": "abstract class Child < Parent\nend\n",
+      "source_sha256": "0fce4de8cc08728dd8421299d2ef88c2ead08a1aca839c82fad30fa13c81d1fc",
+      "source_bytes": 34,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::ClassDef",
+      "pin_node_count": 4,
+      "candidate_baseline": null,
+      "pin_ast": {
+        "kind": "Crystal::ClassDef",
+        "location": {
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "line": 2,
+          "column": 3,
+          "byte_offset": 32
+        },
+        "name_location": {
+          "line": 1,
+          "column": 16,
+          "byte_offset": 15
+        },
+        "fields": {
+          "abstract": true,
+          "struct": false,
+          "visibility": "Public",
+          "type_vars": null,
+          "splat_index": null,
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "name",
+            "node": {
+              "kind": "Crystal::Path",
+              "location": {
+                "line": 1,
+                "column": 16,
+                "byte_offset": 15
+              },
+              "end_location": {
+                "line": 1,
+                "column": 20,
+                "byte_offset": 19
+              },
+              "name_location": null,
+              "fields": {
+                "names": [
+                  "Child"
+                ],
+                "global": false,
+                "visibility": "Public"
+              },
+              "children": []
+            }
+          },
+          {
+            "edge": "superclass",
+            "node": {
+              "kind": "Crystal::Path",
+              "location": {
+                "line": 1,
+                "column": 24,
+                "byte_offset": 23
+              },
+              "end_location": {
+                "line": 1,
+                "column": 29,
+                "byte_offset": 28
+              },
+              "name_location": null,
+              "fields": {
+                "names": [
+                  "Parent"
+                ],
+                "global": false,
+                "visibility": "Public"
+              },
+              "children": []
+            }
+          },
+          {
+            "edge": "body",
+            "node": {
+              "kind": "Crystal::Nop",
+              "location": null,
+              "end_location": null,
+              "name_location": null,
+              "fields": {},
+              "children": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "private-abstract-subclass",
+      "source": "private abstract class Child < Parent\nend\n",
+      "source_sha256": "cedfc6d7544eb71a4b1986db98d1d5c82e70c2bca3783f2c9e0c6774b7d5e0fc",
+      "source_bytes": 42,
+      "pin_status": "Accepted",
+      "pin_ast_selector": true,
+      "pin_root_kind": "Crystal::VisibilityModifier",
+      "pin_node_count": 5,
+      "candidate_baseline": null,
+      "pin_ast": {
+        "kind": "Crystal::VisibilityModifier",
+        "location": {
+          "line": 1,
+          "column": 1,
+          "byte_offset": 0
+        },
+        "end_location": {
+          "line": 2,
+          "column": 3,
+          "byte_offset": 40
+        },
+        "name_location": null,
+        "fields": {
+          "modifier": "Private",
+          "has_doc": false
+        },
+        "children": [
+          {
+            "edge": "exp",
+            "node": {
+              "kind": "Crystal::ClassDef",
+              "location": {
+                "line": 1,
+                "column": 9,
+                "byte_offset": 8
+              },
+              "end_location": {
+                "line": 2,
+                "column": 3,
+                "byte_offset": 40
+              },
+              "name_location": {
+                "line": 1,
+                "column": 24,
+                "byte_offset": 23
+              },
+              "fields": {
+                "abstract": true,
+                "struct": false,
+                "visibility": "Public",
+                "type_vars": null,
+                "splat_index": null,
+                "has_doc": false
+              },
+              "children": [
+                {
+                  "edge": "name",
+                  "node": {
+                    "kind": "Crystal::Path",
+                    "location": {
+                      "line": 1,
+                      "column": 24,
+                      "byte_offset": 23
+                    },
+                    "end_location": {
+                      "line": 1,
+                      "column": 28,
+                      "byte_offset": 27
+                    },
+                    "name_location": null,
+                    "fields": {
+                      "names": [
+                        "Child"
+                      ],
+                      "global": false,
+                      "visibility": "Public"
+                    },
+                    "children": []
+                  }
+                },
+                {
+                  "edge": "superclass",
+                  "node": {
+                    "kind": "Crystal::Path",
+                    "location": {
+                      "line": 1,
+                      "column": 32,
+                      "byte_offset": 31
+                    },
+                    "end_location": {
+                      "line": 1,
+                      "column": 37,
+                      "byte_offset": 36
+                    },
+                    "name_location": null,
+                    "fields": {
+                      "names": [
+                        "Parent"
+                      ],
+                      "global": false,
+                      "visibility": "Public"
+                    },
+                    "children": []
+                  }
+                },
+                {
+                  "edge": "body",
+                  "node": {
+                    "kind": "Crystal::Nop",
+                    "location": null,
+                    "end_location": null,
+                    "name_location": null,
+                    "fields": {},
+                    "children": []
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
