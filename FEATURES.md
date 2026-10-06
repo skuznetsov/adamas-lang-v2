@@ -6,6 +6,16 @@ inputs and profile; it does not imply general Crystal compatibility. Work still
 in progress does not replace a completed entry. “Syntax only” means the
 frontend can represent the listed form, not resolve or execute it.
 
+## At a glance
+
+| Area | Implemented level | Scope |
+| --- | --- | --- |
+| [Infrastructure](#infrastructure) | Source ownership, lexer/parser, and differential-test foundations | Bounded input, publication, and verification infrastructure; not a complete Crystal frontend. |
+| [Frontend syntax](#frontend-syntax) | Syntax-only slices; selected forms have **VERIFIED** Pin AST projection | Each row states its admitted forms and guards. Projection evidence is profile-specific, not whole-source parity. |
+| [Narrow semantic capability](#narrow-semantic-capability) | Exact nominal-index queries | Conservative declaration lookup over a complete in-process parse tree; no general name or type resolution. |
+| [Executable native subset](#executable-native-subset) | Bounded scalar execution | A manifested macOS ARM64 toolchain profile; syntax-only rows remain outside this runtime claim. |
+| [Planned or open](#planned-or-open) | Planned or not yet implemented | Complete Crystal grammar and standard-library coverage, general semantics, LSP, and `S0 → S1 → S2 → S3` bootstrap remain open. |
+
 ## Infrastructure
 
 | Capability | Implemented level | Evidence |
