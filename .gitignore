@@ -114,5 +114,7 @@ __pycache__/
 !/docs/PRIVATE_ABSTRACT_NOMINAL_SDD.md
 !/docs/PRIVATE_ABSTRACT_NOMINAL_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/private-abstract-nominal-syntax.json
+!/docs/TOP_LEVEL_PATH_RECEIVER_CALL_SDD.md
+!/docs/TOP_LEVEL_PATH_RECEIVER_CALL_IMPLEMENTATION_PLAN.md
 /.cache/pabs-candidate28-20261005-01/
 /.cache/pabs-v4-20261005-01/

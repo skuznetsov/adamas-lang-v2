@@ -1,0 +1,110 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "top-level-path-receiver-call-syntax",
+  "schema": 1,
+  "title": "Top-level Path receiver-call syntax and selected AST projection",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "A bounded top-level parser route admits simple relative one-segment Path receiver calls, and the isolated projector matches all five selected Pin ASTs.",
+    "scope": "The measured five-row Crystal 1.21.1 corpus, selected full-AST comparison, focused parser/native-fail-closed specs, exact format check, and explicit 49-file Adamas v2 public-spec roster.",
+    "not_claimed": [
+      "Semantic owner lookup, method binding, missing-method or arity validation, or runtime behavior.",
+      "Native execution of class-containing syntax, whole-source AST parity, or complete Crystal language and standard-library compatibility.",
+      "An Adamas compiler stage or S0 -> S1 -> S2 -> S3 bootstrap result."
+    ]
+  },
+  "source_state": {
+    "captured_head": "3969e1e9b6ef5dd0adf9058c3a33ec38d93a94a8",
+    "capture_note": "Candidate AST evidence is bound to this precommit source state and manifest. HEAD/worktree metadata changes make currentness stale even when source bytes are unchanged; preserve this capture as historical evidence and refresh current qualification separately.",
+    "pin": {
+      "version": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+    },
+    "candidate_source_manifest": {
+      "profile": "top-level-path-receiver-call-source-v1",
+      "path": ".cache/oracle/vertical-v1-20261005-01/next-frontier/top-level-path-receiver-call/source-closure-v1/source-closure-manifest.json",
+      "physical_sha256": "a92bda59ba52258694be0c5da0bc708ffa1507cfdf0f86fdef514055409bd06c",
+      "logical_sha256": "86697c785a642b6d64ceaeaab3965a7da3ee37e086858d465e97bc206be48afd",
+      "closure_sha256": "33e57be589016341f63d9ca08c2ef2917a897b498cdf2e1f004e5e37ada30e52",
+      "source_units": 62,
+      "local_edges": 66,
+      "external_edges": 7,
+      "source_bytes": 670626,
+      "qualification_note": "This is input-manifest qualification for the selected candidate capture, not a 62-source status or AST run."
+    }
+  },
+  "contract": {
+    "projection_scope": [
+      "The selected AST fixture compares zero arguments and one numeric argument only. The existing scalar argument/comma grammar is broader; other argument/trivia combinations are unmeasured by this projection, not asserted to be unsupported syntax."
+    ],
+    "admitted": [
+      "A simple relative one-segment Path receiver, byte-adjacent dot, unsuffixed identifier, and explicit parentheses in a top-level expression-statement operand.",
+      "Composition with the existing scalar arithmetic parser and its argument/comma grammar; selected AST projection covers zero arguments and one numeric argument."
+    ],
+    "guard_only": [
+      "Wrong-owner, missing-method, and wrong-arity examples remain syntax-Complete controls; no semantic conclusion follows.",
+      "The standalone Left.answer() native guard parses, while scalar lowering and whole-unit native compilation fail closed without output."
+    ],
+    "excluded": [
+      "Qualified or absolute Paths, spaced receiver dots, implicit/command calls, and keyword or dedicated-suffix members.",
+      "Admission in assignment RHSs, nested call arguments, grouped interiors, unary operands, and if/while conditions or bodies; these remain tree-free outside the measured top-level policy.",
+      "Semantic resolution, method existence, arity validation, runtime, class-containing native execution, whole-source parity, and bootstrap."
+    ]
+  },
+  "verification": {
+    "pin_ast": {
+      "fixture": "spec/frontend/fixtures/top_level_path_receiver_call_pin_ast_v1.json",
+      "fixture_sha256": "5a119bce62d1053fbb18db22b20ad8a548048949348803dc0e01ee30d8108482",
+      "result": ".cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/pin-full-ast-v1/runs/owner-static-method-pin-full-ast-20261006-02/pin.result.json",
+      "result_sha256": "b2cefbdbeb0e3600314aa23c4b29375b241ad9a62440aacbe9ddac4b945a015c",
+      "record_sha256": "5096215c2f10bdaa6289eecffdb1a4c763e837ffbbaca2fd20370626e4fbcc71",
+      "signal": "Five rows accepted; 55 Pin AST nodes over 410 source bytes."
+    },
+    "candidate_projection": {
+      "result": ".cache/oracle/vertical-v1-20261005-01/next-frontier/top-level-path-receiver-call/candidate-capture-v1/runs/top-level-path-receiver-call-candidate-20261006-02/candidate.result.json",
+      "result_sha256": "5a0cf81eb32eb6b50d50c4afbf55891a50c8b24463f61ea2255ee54de0e9589d",
+      "record_sha256": "35979b94bacbd88a071bc7109d433c9e4f7026fe63c0c17f9a0b71e51a89e19a",
+      "checker": "spec/frontend/check_top_level_path_receiver_call_projection.py",
+      "checker_sha256": "dda96ecbe757d37517e4edae84b5bb52bbd545d2a9448a862dcacc49a411a42b",
+      "signal": "All five selected AST pairs matched (55 Pin nodes / 90 candidate references); 22 integrated attacks passed. Four additional envelope falsifiers were independently rejected."
+    },
+    "focused_specs": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/top-level-path-receiver-call/bounded-green/runs/top-level-path-receiver-call-focused-green-20261006-01/record.json",
+      "record_sha256": "b2ccf1d317b2e2a868058583d13c2887b3f0f3a7e99e9211edfae4b46bd99669",
+      "signal": "Pinned Crystal 1.21.1; 17 examples, zero failures, errors, or pending."
+    },
+    "native_fail_closed_guard": {
+      "signal": "The standalone Left.answer() source parses as ReceiverParenthesized; ScalarLowerer returns typed Unsupported at the call span and NativeSliceCompiler emits no output. This does not test native behavior for class-containing ASTs."
+    },
+    "format": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/top-level-path-receiver-call/bounded-format/runs/top-level-path-receiver-call-format-20261006-01/record.json",
+      "record_sha256": "c399b8a86edfe2b49418b345015f09b69316a0df155259c0e2d23e10eeef66c4",
+      "signal": "Exact four-file pinned format check passed with stable inputs."
+    },
+    "public_specs": {
+      "record": ".cache/oracle/verification/visibility-receiver-class-variable-design/preparation/next-frontier/top-level-path-receiver-call/bounded-full/runs/top-level-path-receiver-call-public-specs-20261006-02/record.json",
+      "record_sha256": "a75f00c7f9e9f77061d08620de8179705da821b6ca42a8604f8f3463d4bc3419",
+      "wrapper_record_sha256": "bd483f7522f6f614706dbbbb4ee1d5577040a249d74bcbcca71d17d08fc0f241",
+      "signal": "The explicit 49-file Adamas v2 public-spec roster passed 900/0/0/0. This is not Crystal upstream's complete suite. The earlier 48-file roster was 883 examples; the new spec added 17."
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The selected syntax and five AST pairs, integrated source/projection attacks, separately run envelope falsifiers, focused parser checks, fail-closed standalone native guard, exact format, and explicit public-spec roster.",
+    "residual": "No evidence establishes method resolution, method execution, class-containing native lowering, complete source-closure parity, or general Crystal compatibility."
+  },
+  "decay": {
+    "stale_when": "A change to HEAD/worktree metadata, any captured source, parser helper, spec, fixture, checker, candidate producer, Pin compiler, or manifest invalidates the corresponding currentness or content-bound evidence.",
+    "refresh": "For HEAD/worktree-metadata-only drift, create and strictly validate a fresh current manifest, run verify_current_inputs, and compare the source graph and content leaves; retain the old Pin/candidate AST evidence under its original manifest. Do not substitute a new logical manifest into the old candidate result. Content changes require the affected focused, format, public-spec, or candidate-projection gate to be rerun.",
+    "failure_policy": "Keep the historical manifest and capture immutable. Do not describe this packet as a postcommit source-status result or whole-source AST parity."
+  },
+  "links": {
+    "inventory": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "bootstrap": "docs/BOOTSTRAP_SDD.md",
+    "frontier": "docs/FRONTIER_SDD.md",
+    "sdd": "docs/TOP_LEVEL_PATH_RECEIVER_CALL_SDD.md",
+    "implementation_plan": "docs/TOP_LEVEL_PATH_RECEIVER_CALL_IMPLEMENTATION_PLAN.md"
+  }
+}

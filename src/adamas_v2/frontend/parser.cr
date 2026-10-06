@@ -37,11 +37,13 @@ module AdamasV2
   private class ParserRun
     @session : ParseSession
     @nominal_parser : NominalDeclarationParser
+    @top_level_path_receiver_call_parser : TopLevelPathReceiverCallParser
     @expressions : ExpressionParser
     @control_flow : ControlFlowParser
     @case_parser : CaseParser
 
     def initialize(@session : ParseSession)
+      @top_level_path_receiver_call_parser = TopLevelPathReceiverCallParser.new(@session)
       @expressions = ExpressionParser.new(@session)
       @control_flow = ControlFlowParser.new(@session)
       @case_parser = CaseParser.new(@session)
@@ -192,7 +194,8 @@ module AdamasV2
             allow_specialized_assignments,
             true,
             instance_variable_assignments,
-            class_variable_op_assignments
+            class_variable_op_assignments,
+            allow_top_level_path_receiver_call: context.top_level? && slot.top_level?
           )
         end
       end
@@ -289,6 +292,7 @@ module AdamasV2
       allow_call_block : Bool = true,
       allow_instance_variable_assignments : Bool? = nil,
       allow_class_variable_op_assignments : Bool? = nil,
+      allow_top_level_path_receiver_call : Bool = false,
     ) : NodeRef
       if context.method_body?
         instance_variable_assignments = if allow_instance_variable_assignments.nil?
@@ -312,7 +316,7 @@ module AdamasV2
           expression_continuation
         )
       end
-      parse_relational(context)
+      parse_relational(context, allow_top_level_path_receiver_call)
     end
 
     private def expression_continuation : ExpressionContinuation
@@ -381,8 +385,8 @@ module AdamasV2
       ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot, false) }
     end
 
-    private def parse_equality(context : StatementContext) : NodeRef
-      expression = parse_sum(context)
+    private def parse_equality(context : StatementContext, allow_top_level_path_receiver_call : Bool = false) : NodeRef
+      expression = parse_sum(context, allow_top_level_path_receiver_call)
       while token = current_token
         break unless token.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
 
@@ -390,7 +394,7 @@ module AdamasV2
         consume_item
         skip_horizontal_and_comments
         ensure_operand_after_operator(operator.value)
-        right = parse_sum(context)
+        right = parse_sum(context, allow_top_level_path_receiver_call)
         left_span = @session.span_for(expression)
         right_span = @session.span_for(right)
         expression = @session.append(
@@ -404,8 +408,8 @@ module AdamasV2
       expression
     end
 
-    private def parse_relational(context : StatementContext) : NodeRef
-      expression = parse_equality(context)
+    private def parse_relational(context : StatementContext, allow_top_level_path_receiver_call : Bool = false) : NodeRef
+      expression = parse_equality(context, allow_top_level_path_receiver_call)
       while token = current_token
         break unless token.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
 
@@ -413,7 +417,7 @@ module AdamasV2
         consume_item
         skip_horizontal_and_comments
         ensure_operand_after_operator(operator.value)
-        right = parse_equality(context)
+        right = parse_equality(context, allow_top_level_path_receiver_call)
         left_span = @session.span_for(expression)
         right_span = @session.span_for(right)
         expression = @session.append(
@@ -427,8 +431,8 @@ module AdamasV2
       expression
     end
 
-    private def parse_sum(context : StatementContext) : NodeRef
-      expression = parse_product(context)
+    private def parse_sum(context : StatementContext, allow_top_level_path_receiver_call : Bool = false) : NodeRef
+      expression = parse_product(context, allow_top_level_path_receiver_call)
       loop do
         token = current_token
         break unless token
@@ -438,7 +442,7 @@ module AdamasV2
           consume_item
           skip_horizontal_and_comments
           ensure_operand_after_operator(operator)
-          right = parse_product(context)
+          right = parse_product(context, allow_top_level_path_receiver_call)
           left_span = @session.span_for(expression)
           right_span = @session.span_for(right)
           if @session.bare_call?(expression) && left_span.end_byte < token.span.start_byte && token.span.end_byte == right_span.start_byte
@@ -453,7 +457,7 @@ module AdamasV2
             unsupported(sign_span, "signed argument call syntax is outside the parser slice")
           end
           consume_item
-          right = parse_product_tail(unsigned_signed_integer(token), context)
+          right = parse_product_tail(unsigned_signed_integer(token), context, allow_top_level_path_receiver_call)
           right_span = @session.span_for(right)
           expression = append_binary_call(sign, expression, right, left_span, right_span)
         else
@@ -463,11 +467,15 @@ module AdamasV2
       expression
     end
 
-    private def parse_product(context : StatementContext) : NodeRef
-      parse_product_tail(parse_atom(context), context)
+    private def parse_product(context : StatementContext, allow_top_level_path_receiver_call : Bool = false) : NodeRef
+      parse_product_tail(parse_atom(context, allow_top_level_path_receiver_call), context, allow_top_level_path_receiver_call)
     end
 
-    private def parse_product_tail(initial : NodeRef, context : StatementContext) : NodeRef
+    private def parse_product_tail(
+      initial : NodeRef,
+      context : StatementContext,
+      allow_top_level_path_receiver_call : Bool = false,
+    ) : NodeRef
       expression = initial
       while token = current_token
         break unless token.kind.star?
@@ -477,7 +485,7 @@ module AdamasV2
         consume_item
         skip_horizontal_and_comments
         ensure_operand_after_operator("*")
-        right = parse_atom(context)
+        right = parse_atom(context, allow_top_level_path_receiver_call)
         left_span = @session.span_for(expression)
         right_span = @session.span_for(right)
         splat_call_receiver = @session.bare_call?(expression) || @session.local_variable?(expression)
@@ -513,7 +521,7 @@ module AdamasV2
       end
     end
 
-    private def parse_atom(context : StatementContext) : NodeRef
+    private def parse_atom(context : StatementContext, allow_top_level_path_receiver_call : Bool = false) : NodeRef
       skip_horizontal_and_comments
       item = current_item
       unless token = item.as?(ParseToken)
@@ -548,6 +556,12 @@ module AdamasV2
         else
           consume_item
           parse_name(token)
+        end
+      when .constant?
+        if allow_top_level_path_receiver_call && top_level_path_receiver_call_ahead?(token)
+          @top_level_path_receiver_call_parser.parse(token) { parse_expression(context) }
+        else
+          unsupported(token.span, "expression token is outside the parser slice")
         end
       when .left_paren?
         parse_parenthesized(token, context)
@@ -652,6 +666,11 @@ module AdamasV2
     private def parenthesized_call_ahead? : Bool
       item = @session.peek_after_ignored(1)
       item.is_a?(ParseToken) && item.kind.left_paren?
+    end
+
+    private def top_level_path_receiver_call_ahead?(owner : ParseToken) : Bool
+      dot = @session.raw_item_at(1).as?(ParseToken)
+      dot ? dot.kind.dot? && dot.span.start_byte == owner.span.end_byte : false
     end
 
     private def parse_direct_call(name : ParseToken, context : StatementContext) : NodeRef

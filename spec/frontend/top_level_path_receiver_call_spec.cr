@@ -1,0 +1,357 @@
+require "../spec_helper"
+require "file_utils"
+require "json"
+require "digest/sha256"
+
+private def top_level_path_receiver_fixture : JSON::Any
+  JSON.parse(File.read("spec/frontend/fixtures/top_level_path_receiver_call_pin_ast_v1.json"))
+end
+
+private def top_level_path_receiver_rows : Array(JSON::Any)
+  top_level_path_receiver_fixture["rows"].as_a
+end
+
+private def top_level_path_receiver_row(id : String) : JSON::Any
+  top_level_path_receiver_rows.find { |row| row["id"].as_s == id }.not_nil!
+end
+
+private def top_level_path_receiver_pin_node_count(node : JSON::Any) : Int64
+  1_i64 + node["children"].as_a.sum do |child|
+    top_level_path_receiver_pin_node_count(child["node"])
+  end
+end
+
+private def top_level_path_receiver_source(id : String) : String
+  row = top_level_path_receiver_row(id)
+  source = row["source"].as_s
+  source.bytesize.should eq(row["source_bytes"].as_i), id
+  Digest::SHA256.hexdigest(source).should eq(row["source_sha256"].as_s), id
+  source
+end
+
+private def top_level_path_receiver_parse(source : String, label : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("top-level-path-receiver-call", "mem://top-level-path-receiver-call/#{label}", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def top_level_path_receiver_text(tree : AdamasV2::SyntaxTree, span : AdamasV2::SourceSpan) : String
+  String.new(tree.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def top_level_path_receiver_class_name(tree : AdamasV2::SyntaxTree, node : AdamasV2::SyntaxNode) : String
+  node.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+  node.children.size.should eq(2)
+  path = tree.resolve(node.children.first)
+  path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+  path.path_is_absolute.should be_false
+  path.children.size.should eq(1)
+  tree.resolve(path.children.first).name.not_nil!
+end
+
+private def top_level_path_receiver_assert_call(
+  tree : AdamasV2::SyntaxTree,
+  call : AdamasV2::SyntaxNode,
+  expected_owner : String,
+  expected_member : String,
+  expected_arguments : Int32,
+) : Nil
+  call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+  call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+  call.children.size.should eq(expected_arguments + 1)
+  call.name.should eq(expected_member)
+
+  name_span = call.name_span.not_nil!
+  top_level_path_receiver_text(tree, name_span).should eq(expected_member)
+
+  receiver = tree.resolve(call.children.first)
+  receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+  receiver.path_is_absolute.should be_false
+  receiver.children.size.should eq(1)
+  segment = tree.resolve(receiver.children.first)
+  segment.kind.should eq(AdamasV2::SyntaxNodeKind::PathSegment)
+  segment.name.should eq(expected_owner)
+  top_level_path_receiver_text(tree, segment.span).should eq(expected_owner)
+
+  call_text = top_level_path_receiver_text(tree, call.span)
+  call_text.should start_with("#{expected_owner}.#{expected_member}(")
+  call_text.should end_with(")")
+  if expected_arguments == 1
+    argument = tree.resolve(call.children.last)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+  end
+end
+
+private def top_level_path_receiver_assert_row(
+  id : String,
+  expected_classes : Array(String),
+  expected_owners : Array(String),
+  expected_member : String,
+  expected_argument_counts : Array(Int32),
+  composed_operator : Bool = false,
+) : Nil
+  source = top_level_path_receiver_source(id)
+  result = top_level_path_receiver_parse(source, id)
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{id}: #{result.issue.try(&.message)}"
+  tree = result.tree.not_nil!
+  root = tree.resolve(tree.root)
+  root.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions), id
+  root.children.size.should eq(expected_classes.size + 1), id
+
+  expected_classes.each_with_index do |expected_name, index|
+    declaration = tree.resolve(root.children[index])
+    top_level_path_receiver_class_name(tree, declaration).should eq(expected_name), id
+  end
+
+  expected_calls = tree.nodes.select do |node|
+    node.kind.call? && node.call_form == AdamasV2::CallForm::ReceiverParenthesized && node.name == expected_member
+  end.sort_by(&.span.start_byte)
+  expected_calls.size.should eq(expected_owners.size), id
+  expected_calls.each_with_index do |call, index|
+    top_level_path_receiver_assert_call(
+      tree,
+      call,
+      expected_owners[index],
+      expected_member,
+      expected_argument_counts[index]
+    )
+  end
+
+  final_expression = tree.resolve(root.children.last)
+  if composed_operator
+    final_expression.kind.should eq(AdamasV2::SyntaxNodeKind::Call), id
+    final_expression.name.should eq("+"), id
+    final_expression.call_form.should eq(AdamasV2::CallForm::Operator), id
+    final_expression.children.size.should eq(2), id
+    final_expression.children.map { |ref| tree.resolve(ref).ref }.should eq(expected_calls.map(&.ref)), id
+  else
+    final_expression.ref.should eq(expected_calls.first.ref), id
+  end
+end
+
+private def top_level_path_receiver_assert_tree_free(source : String, label : String) : Nil
+  result = top_level_path_receiver_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
+  result.tree.should be_nil, label
+  result.root.should be_nil, label
+  result.issue.should_not be_nil, label
+end
+
+describe "top-level relative Path receiver calls" do
+  it "binds the frozen five-row fixture to its measured Pin source identities" do
+    fixture = top_level_path_receiver_fixture
+    fixture["schema"].as_i.should eq(1)
+    fixture["profile"].as_s.should eq("top-level-path-receiver-call-pin-ast-fixture-v1")
+    fixture["projection_profile"].as_s.should eq("top-level-path-receiver-call-v1")
+    fixture["pin"]["version"].as_s.should eq("1.21.1")
+    fixture["pin"]["commit"].as_s.should eq("73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef")
+
+    rows = fixture["rows"].as_a
+    rows.size.should eq(5)
+    rows.sum { |row| row["source_bytes"].as_i }.should eq(410)
+    rows.sum { |row| row["pin_node_count"].as_i }.should eq(55)
+    rows.each do |row|
+      source = row["source"].as_s
+      row["pin_status"].as_s.should eq("Accepted"), row["id"].as_s
+      source.bytesize.should eq(row["source_bytes"].as_i), row["id"].as_s
+      Digest::SHA256.hexdigest(source).should eq(row["source_sha256"].as_s), row["id"].as_s
+      top_level_path_receiver_pin_node_count(row["pin_ast"]).should eq(row["pin_node_count"].as_i), row["id"].as_s
+    end
+  end
+
+  it "parses the same-name owner calls in source order without resolving their owners" do
+    top_level_path_receiver_assert_row(
+      "two-owner-same-name-positive",
+      ["Left", "Right"],
+      ["Left", "Right"],
+      "answer",
+      [0, 0],
+      composed_operator: true
+    )
+  end
+
+  it "retains owner-Path call syntax without asserting method lookup" do
+    top_level_path_receiver_assert_row(
+      "wrong-owner-no-global-fallback",
+      ["Left", "Right"],
+      ["Left"],
+      "answer",
+      [0]
+    )
+  end
+
+  it "parses a missing-method call as syntax without claiming lookup success" do
+    top_level_path_receiver_assert_row(
+      "missing-owner-method",
+      ["Left"],
+      ["Left"],
+      "absent",
+      [0]
+    )
+  end
+
+  it "parses the wrong-arity call shape without claiming semantic validity" do
+    top_level_path_receiver_assert_row(
+      "wrong-arity-call",
+      ["Left"],
+      ["Left"],
+      "answer",
+      [1]
+    )
+  end
+
+  it "preserves the measured scalar arithmetic control" do
+    source = top_level_path_receiver_source("scalar-parser-control")
+    result = top_level_path_receiver_parse(source, "scalar-parser-control")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    root.name.should eq("+")
+    root.call_form.should eq(AdamasV2::CallForm::Operator)
+    root.children.size.should eq(2)
+    tree.nodes.size.should eq(3)
+  end
+
+  it "preserves the existing ParenthesizedDirect scalar call" do
+    result = top_level_path_receiver_parse("answer()\n", "direct-scalar-call")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    call = tree.resolve(tree.root)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("answer")
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+  end
+
+  it "keeps the existing nominal method-body Path receiver call admitted" do
+    source = <<-CRYSTAL
+      class PathReceiverMethodProbe
+        def run : Int32
+          Left.answer()
+        end
+      end
+      CRYSTAL
+    result = top_level_path_receiver_parse(source, "nominal-method-body")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    calls = tree.nodes.select do |node|
+      node.kind.call? && node.name == "answer" && node.call_form == AdamasV2::CallForm::ReceiverParenthesized
+    end
+    calls.size.should eq(1)
+    top_level_path_receiver_assert_call(tree, calls.first, "Left", "answer", 0)
+  end
+
+  it "resets top-level Path-call admission in assignments, nested arguments, and groups" do
+    cases = [
+      {"assignment RHS", "result = Left.answer()\n"},
+      {"nested direct-call argument", "wrap(Left.answer())\n"},
+      {"nested receiver-call callback", "Left.answer(Left.answer())\n"},
+      {"grouped interior", "(Left.answer())\n"},
+      {"grouped operand after an admitted outer call", "Left.answer() + (Left.answer())\n"},
+      {"ordinary do-end block body", "1.times do\n  Left.answer()\nend\n"},
+    ]
+    failures = [] of String
+    cases.each do |label, source|
+      result = top_level_path_receiver_parse(source, "reset-#{label}")
+      if result.status != AdamasV2::ParseStatus::Unsupported || !result.tree.nil? || !result.root.nil? || result.issue.nil?
+        failures << "#{label}: expected tree-free Unsupported, got #{result.status}"
+      end
+    end
+    failures.should be_empty
+  end
+
+  it "resets admission in an if condition" do
+    top_level_path_receiver_assert_tree_free("if Left.answer()\n  1\nelse\n  2\nend\n", "if-condition")
+  end
+
+  it "resets admission in an if body" do
+    top_level_path_receiver_assert_tree_free("if true\n  Left.answer()\nelse\n  2\nend\n", "if-body")
+  end
+
+  it "resets admission in a while condition" do
+    top_level_path_receiver_assert_tree_free("while Left.answer()\n  1\nend\n", "while-condition")
+  end
+
+  it "resets admission in a while body" do
+    top_level_path_receiver_assert_tree_free("while true\n  Left.answer()\nend\n", "while-body")
+  end
+
+  it "resets admission before unary plus and minus atoms" do
+    {"+Left.answer()\n", "-Left.answer()\n"}.each_with_index do |source, index|
+      top_level_path_receiver_assert_tree_free(source, "unary-#{index}")
+    end
+  end
+
+  it "keeps qualified, absolute, implicit, command, block, shorthand, suffix, and special calls outside the slice" do
+    cases = [
+      {"qualified owner path", "Foo::Left.answer()\n"},
+      {"absolute owner path", "::Left.answer()\n"},
+      {"implicit receiver call", "Left.answer\n"},
+      {"command call", "Left.answer 1\n"},
+      {"ordinary block", "Left.answer { 1 }\n"},
+      {"do-end block", "Left.answer() do\n  1\nend\n"},
+      {"shorthand block", "Left.answer(&.positive?)\n"},
+      {"index suffix", "Left.answer()[0]\n"},
+      {"instance-variable suffix", "Left.answer().@value\n"},
+      {"dedicated nil predicate", "Left.nil?\n"},
+      {"dedicated nilable cast", "Left.as?(Int32)\n"},
+    ]
+    failures = [] of String
+    cases.each do |label, source|
+      result = top_level_path_receiver_parse(source, "out-of-slice-#{label}")
+      if result.status != AdamasV2::ParseStatus::Unsupported || !result.tree.nil? || !result.root.nil? || result.issue.nil?
+        failures << "#{label}: expected tree-free Unsupported, got #{result.status}"
+      end
+    end
+    failures.should be_empty
+  end
+
+  it "does not publish a partial tree for a malformed parenthesized receiver call" do
+    {"Left.answer(\n", "Left.answer("}.each_with_index do |source, index|
+      result = top_level_path_receiver_parse(source, "malformed-call-#{index}")
+      [AdamasV2::ParseStatus::Rejected, AdamasV2::ParseStatus::Unsupported].includes?(result.status).should be_true
+      result.tree.should be_nil
+      result.root.should be_nil
+      result.issue.should_not be_nil
+    end
+  end
+
+  it "fails closed in scalar and native lowering for an admitted owner call" do
+    source = "Left.answer()\n"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("top-level-path-receiver-call", "mem://top-level-path-receiver-call/native", "root"),
+      source.to_slice
+    )
+    result = AdamasV2::Parser.new(revision).parse
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    call = tree.resolve(tree.root)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.name.should eq("answer")
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [call.ref], call.span)
+    lowering.tree.should be_nil
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    lowering.diagnostic.not_nil!.range.should eq(call.span)
+
+    output = File.join(ENV["TMPDIR"], "top-level-path-receiver-call-native-#{Process.pid}")
+    existed_before = File.exists?(output)
+    existed_before.should be_false
+    native = AdamasV2::NativeSliceCompiler.new(File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)).compile(
+      revision,
+      output,
+      "aarch64-apple-darwin25.6.0",
+      "debug",
+      true
+    )
+    native.success?.should be_false
+    native.executable_path.should be_nil
+    native.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+  ensure
+    FileUtils.rm_rf(output) if output && !existed_before
+  end
+end
