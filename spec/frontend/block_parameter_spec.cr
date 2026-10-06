@@ -1,0 +1,383 @@
+require "../spec_helper"
+
+private def block_parameter_parse(source : String, label : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("block-parameter", "mem://block-parameter/#{label}", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def block_parameter_complete!(source : String, label : String) : AdamasV2::SyntaxTree
+  result = block_parameter_parse(source, label)
+  detail = result.issue.try { |issue| "#{issue.message} at #{issue.range.inspect}" }
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{detail}"
+  result.issue.should be_nil
+  result.tree.not_nil!
+end
+
+private def block_parameter_unsupported!(source : String, label : String) : Nil
+  result = block_parameter_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+  result.tree.should be_nil
+  result.root.should be_nil
+  result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+end
+
+private def block_parameter_copy_node(
+  node : AdamasV2::SyntaxNode,
+  kind : AdamasV2::SyntaxNodeKind = node.kind,
+  span : AdamasV2::SourceSpan = node.span,
+  block_parameters : Array(AdamasV2::BlockParameterMetadata) = node.block_parameters,
+  header_span : AdamasV2::SourceSpan? = node.header_span,
+  end_span : AdamasV2::SourceSpan? = node.end_span,
+) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    node.ref, kind, span, node.name, node.value, node.children, node.call_form,
+    node.name_span, node.path_is_absolute, node.is_struct, node.is_abstract,
+    node.visibility, end_span, node.integer_literal, block_parameters, header_span
+  )
+end
+
+private def block_parameter_rebuild_tree(
+  tree : AdamasV2::SyntaxTree,
+  ref : AdamasV2::NodeRef,
+  replacement : AdamasV2::SyntaxNode,
+) : AdamasV2::SyntaxTree
+  nodes = tree.nodes
+  nodes[ref.index.to_i32] = replacement
+  AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes)
+end
+
+describe "call-attached do-block parameters" do
+  it "keeps a parameterless ordinary receiver block in the existing grammar" do
+    source = "class BlockProbe\n def each_value\n  @values.each do\n   1\n  end\n end\nend\n"
+    tree = block_parameter_complete!(source, "parameterless-ordinary-receiver")
+    tree.nodes.count(&.kind.block?).should eq(1)
+  end
+
+  it "attaches a parameterless block to a postfix-unless condition" do
+    source = "class BlockProbe\n def all_bytes?\n  false unless @values.all? do\n   1\n  end\n end\nend\n"
+    tree = block_parameter_complete!(source, "parameterless-postfix-unless")
+    tree.nodes.count(&.kind.block?).should eq(1)
+  end
+
+  it "attaches a parameterless block to a postfix-if condition" do
+    source = "class BlockProbe\n def all_bytes?\n  true if @values.all? do\n   1\n  end\n end\nend\n"
+    tree = block_parameter_complete!(source, "parameterless-postfix-if")
+    tree.nodes.count(&.kind.block?).should eq(1)
+  end
+
+  it "attaches a parameterless block to a Return postfix condition" do
+    source = "class BlockProbe\n def first_valid\n  return 0 if @values.all? do\n   1\n  end\n end\nend\n"
+    tree = block_parameter_complete!(source, "parameterless-return-postfix-if")
+    tree.nodes.count(&.kind.block?).should eq(1)
+  end
+
+  it "parses a named parameter on an ordinary receiver call" do
+    source = "class BlockProbe\n def each_value\n  @values.each do |value|\n   1\n  end\n end\nend\n"
+    tree = block_parameter_complete!(source, "ordinary-receiver")
+    tree.nodes.count(&.kind.block?).should eq(1)
+  end
+
+  it "parses a named parameter on a postfix unless condition" do
+    source = "class BlockProbe\n def all_bytes?\n  false unless @values.all? do |byte|\n   1\n  end\n end\nend\n"
+    tree = block_parameter_complete!(source, "postfix-unless")
+    tree.nodes.count(&.kind.block?).should eq(1)
+  end
+
+  it "parses a named parameter on a postfix if condition" do
+    source = "class BlockProbe\n def all_bytes?\n  true if @values.all? do |byte|\n   1\n  end\n end\nend\n"
+    tree = block_parameter_complete!(source, "postfix-if")
+    tree.nodes.count(&.kind.block?).should eq(1)
+  end
+
+  it "parses a named parameter on a Return postfix condition" do
+    source = "class BlockProbe\n def first_valid\n  return 0 if @values.all? do |byte|\n   1\n  end\n end\nend\n"
+    tree = block_parameter_complete!(source, "return-postfix-if")
+    tree.nodes.count(&.kind.block?).should eq(1)
+  end
+
+  it "stores ordered source-owned names separately from the block body children" do
+    source = "class Pair\n def values\n  @values.each do |first, second|\n   first\n   second\n  end\n end\nend\n"
+    tree = block_parameter_complete!(source, "ordered-metadata")
+    block = tree.nodes.find(&.kind.block?).not_nil!
+    parameters = block.block_parameters
+
+    parameters.map(&.name).should eq(["first", "second"])
+    parameters.map do |parameter|
+      {parameter.name_span.start_byte, parameter.name_span.end_byte}
+    end.should eq([
+      {source.index("first").not_nil!.to_i64, source.index("first").not_nil!.to_i64 + 5},
+      {source.index("second").not_nil!.to_i64, source.index("second").not_nil!.to_i64 + 6},
+    ])
+    header_start = source.index("|first").not_nil!.to_i64
+    header_end = source.index("|\n", header_start.to_i + 1).not_nil!.to_i64 + 1
+    block.header_span.should_not be_nil
+    {block.header_span.not_nil!.start_byte, block.header_span.not_nil!.end_byte}.should eq({header_start, header_end})
+    block.children.size.should eq(2)
+    body = block.children.map { |ref| tree.resolve(ref) }
+    body.map(&.kind).should eq([AdamasV2::SyntaxNodeKind::Var, AdamasV2::SyntaxNodeKind::Var])
+    body.map(&.name).should eq(["first", "second"])
+
+    parameters.clear
+    block.block_parameters.map(&.name).should eq(["first", "second"])
+  end
+
+  it "shadows an outer binding only inside the block and does not leak a new name" do
+    source = "class ScopeProbe\n def values(item : Int32)\n  @values.each do |item, fresh|\n   item\n   fresh\n  end\n  item\n  fresh\n end\nend\n"
+    tree = block_parameter_complete!(source, "scope-shadow-restore")
+    block = tree.nodes.find(&.kind.block?).not_nil!
+    body = block.children.map { |ref| tree.resolve(ref) }
+    body.map(&.kind).should eq([AdamasV2::SyntaxNodeKind::Var, AdamasV2::SyntaxNodeKind::Var])
+    body.map(&.name).should eq(["item", "fresh"])
+
+    item_reads = tree.nodes.select { |node| node.kind.var? && node.name == "item" }
+    fresh_reads = tree.nodes.select { |node| node.kind.var? && node.name == "fresh" }
+    item_reads.size.should eq(2)  # block body, then the restored method parameter
+    fresh_reads.size.should eq(1) # the block body only
+    tree.nodes.any? { |node| node.kind.call? && node.name == "fresh" }.should be_true
+  end
+
+  it "supports nested lexical capture while restoring the outer block binding" do
+    source = "class NestedProbe\n def values\n  @values.each do |outer|\n   @values.each do |inner|\n    outer\n    inner\n   end\n   outer\n  end\n end\nend\n"
+    tree = block_parameter_complete!(source, "nested-capture")
+    # Arena nodes are appended postorder. Sort by source position so this
+    # checks authored outer-to-inner order rather than allocation order.
+    blocks = tree.nodes.select(&.kind.block?).sort_by(&.span.start_byte)
+    blocks.size.should eq(2)
+    blocks.map { |block| block.block_parameters.map(&.name) }.should eq([["outer"], ["inner"]])
+    tree.nodes.count { |node| node.kind.var? && node.name == "outer" }.should eq(2)
+    tree.nodes.count { |node| node.kind.var? && node.name == "inner" }.should eq(1)
+  end
+
+  it "copies parameter names and metadata arrays on ingress and egress" do
+    source = "class CopyProbe\n def run\n  @values.each do |item|\n   item\n  end\n end\nend\n"
+    tree = block_parameter_complete!(source, "metadata-copy")
+    block = tree.nodes.find(&.kind.block?).not_nil!
+    original = block.block_parameters.first
+
+    caller_name = String.new("item".to_slice)
+    detached = AdamasV2::BlockParameterMetadata.new(caller_name, original.name_span)
+    caller_name.to_unsafe[0] = 0x78_u8
+    detached.name.should eq("item")
+    detached_name = detached.name
+    detached_name.to_unsafe[0] = 0x78_u8
+    detached.name.should eq("item")
+
+    ingress = [detached]
+    copied_node = block_parameter_copy_node(block, block_parameters: ingress)
+    ingress.clear
+    copied_node.block_parameters.map(&.name).should eq(["item"])
+    egress = copied_node.block_parameters
+    egress.clear
+    copied_node.block_parameters.map(&.name).should eq(["item"])
+    egress_name = copied_node.block_parameters.first.name
+    egress_name.to_unsafe[0] = 0x78_u8
+    copied_node.block_parameters.first.name.should eq("item")
+  end
+
+  it "binds a block parameter on a local-assignment RHS and restores the assignment binding" do
+    source = "class AssignmentScope\n def values\n  fresh = @values.each do |fresh|\n   fresh\n  end\n  fresh\n end\nend\n"
+    tree = block_parameter_complete!(source, "assignment-rhs-shadow")
+    assignment = tree.nodes.find(&.kind.assign?).not_nil!
+    assignment.children.size.should eq(2)
+    tree.resolve(assignment.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    call_with_block = tree.resolve(assignment.children.last)
+    call_with_block.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    block = tree.resolve(call_with_block.children.last)
+    block.block_parameters.map(&.name).should eq(["fresh"])
+    body_read = tree.resolve(block.children.first)
+    body_read.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    body_read.name.should eq("fresh")
+    fresh_vars = tree.nodes.select { |node| node.kind.var? && node.name == "fresh" }
+    fresh_vars.size.should eq(3) # assignment target, block read, restored post-assignment read
+    fresh_vars.any? { |node| node.ref == assignment.children.first }.should be_true
+    post_assignment_read = fresh_vars.find do |node|
+      node.ref != assignment.children.first && node.span.start_byte > assignment.span.end_byte
+    end
+    post_assignment_read.should_not be_nil
+    post_assignment_read.not_nil!.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+  end
+
+  it "preserves named call blocks as statements inside prefix-control bodies" do
+    source = "class PrefixBody\n def each_value\n  if true\n   @values.each do |value|\n    value\n   end\n  end\n end\nend\n"
+    tree = block_parameter_complete!(source, "prefix-control-body-statement")
+    block = tree.nodes.find(&.kind.block?).not_nil!
+    block.block_parameters.map(&.name).should eq(["value"])
+    tree.nodes.count(&.kind.call_with_block?).should eq(1)
+  end
+
+  it "keeps condition attachment outside compound roots and top-level expression slots" do
+    compound = "class RootGuard\n def run\n  false if true && @values.all? do |value|\n   value\n  end\n end\nend\n"
+    top_level = "@values.each do |value|\n value\nend\n"
+    block_parameter_unsupported!(compound, "compound-condition-block")
+    block_parameter_unsupported!(top_level, "top-level-call-block")
+  end
+
+  it "rejects malformed, duplicate, reserved, and empty named headers without a tree" do
+    [
+      {"duplicate", "class Bad\n def run\n  @values.each do |item, item|\n   item\n  end\n end\nend\n"},
+      {"reserved", "class Bad\n def run\n  @values.each do |if|\n   1\n  end\n end\nend\n"},
+      {"underscore", "class Bad\n def run\n  @values.each do |_|\n   1\n  end\n end\nend\n"},
+      {"empty-header", "class Bad\n def run\n  @values.each do ||\n   1\n  end\n end\nend\n"},
+      {"suffix", "class Bad\n def run\n  @values.each do |item? |\n   1\n  end\n end\nend\n"},
+      {"multiline", "class Bad\n def run\n  @values.each do |item,\n    other|\n   1\n  end\n end\nend\n"},
+      {"typed", "class Bad\n def run\n  @values.each do |item : Int32|\n   1\n  end\n end\nend\n"},
+      {"splat", "class Bad\n def run\n  @values.each do |*items|\n   1\n  end\n end\nend\n"},
+      {"unpack", "class Bad\n def run\n  @values.each do |(item, other)|\n   1\n  end\n end\nend\n"},
+      {"unterminated", "class Bad\n def run\n  @values.each do |item\n   1\n  end\n end\nend\n"},
+      {"trailing-comma", "class Bad\n def run\n  @values.each do |item,|\n   1\n  end\n end\nend\n"},
+    ].each do |label, source|
+      block_parameter_unsupported!(source, "invalid-header-#{label}")
+    end
+  end
+
+  it "rejects foreign and misplaced metadata when publishing a SyntaxTree" do
+    source = "class Forgery\n def run\n  @values.each do |item|\n   item\n  end\n end\nend\n"
+    tree = block_parameter_complete!(source, "metadata-forgery")
+    block = tree.nodes.find(&.kind.block?).not_nil!
+
+    foreign_revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("foreign", "mem://foreign/block-metadata", "root"),
+      source.to_slice
+    )
+    foreign_parameter = AdamasV2::BlockParameterMetadata.new(
+      "item",
+      AdamasV2::SourceSpan.new(foreign_revision, block.block_parameters.first.name_span.start_byte, block.block_parameters.first.name_span.end_byte)
+    )
+    expect_raises(ArgumentError) do
+      block_parameter_rebuild_tree(tree, block.ref, block_parameter_copy_node(block, block_parameters: [foreign_parameter]))
+    end
+
+    foreign_header = AdamasV2::SourceSpan.new(
+      foreign_revision,
+      block.header_span.not_nil!.start_byte,
+      block.header_span.not_nil!.end_byte
+    )
+    expect_raises(ArgumentError) do
+      block_parameter_rebuild_tree(tree, block.ref, block_parameter_copy_node(block, header_span: foreign_header))
+    end
+
+    expect_raises(ArgumentError) do
+      block_parameter_rebuild_tree(tree, tree.root, block_parameter_copy_node(tree.resolve(tree.root), block_parameters: block.block_parameters))
+    end
+
+    expect_raises(ArgumentError) do
+      block_parameter_rebuild_tree(tree, tree.root, block_parameter_copy_node(tree.resolve(tree.root), header_span: block.header_span))
+    end
+
+    expect_raises(ArgumentError) do
+      block_parameter_rebuild_tree(tree, block.ref, block_parameter_copy_node(block, block_parameters: [] of AdamasV2::BlockParameterMetadata))
+    end
+
+    original = block.block_parameters.first
+    forged_name = AdamasV2::BlockParameterMetadata.new("fresh", original.name_span)
+    expect_raises(ArgumentError) do
+      block_parameter_rebuild_tree(tree, block.ref, block_parameter_copy_node(block, block_parameters: [forged_name]))
+    end
+
+    duplicate = AdamasV2::BlockParameterMetadata.new(original.name, original.name_span)
+    expect_raises(ArgumentError) do
+      block_parameter_rebuild_tree(tree, block.ref, block_parameter_copy_node(block, block_parameters: [original, duplicate]))
+    end
+
+    pair_source = "class PairForgery\n def run\n  @values.each do |first, second|\n   first\n   second\n  end\n end\nend\n"
+    pair_tree = block_parameter_complete!(pair_source, "metadata-order-forgery")
+    pair_block = pair_tree.nodes.find(&.kind.block?).not_nil!
+    pair_parameters = pair_block.block_parameters
+    expect_raises(ArgumentError) do
+      block_parameter_rebuild_tree(pair_tree, pair_block.ref, block_parameter_copy_node(pair_block, block_parameters: pair_parameters.reverse))
+    end
+    expect_raises(ArgumentError) do
+      block_parameter_rebuild_tree(pair_tree, pair_block.ref, block_parameter_copy_node(pair_block, block_parameters: [pair_parameters.first]))
+    end
+
+    comment_source = "class CommentForgery\n def run\n  @values.each do # |item|\n   1\n  end\n end\nend\n"
+    comment_tree = block_parameter_complete!(comment_source, "metadata-comment-forgery")
+    comment_block = comment_tree.nodes.find(&.kind.block?).not_nil!
+    comment_header_start = comment_source.index("|item|").not_nil!.to_i64
+    comment_name_start = comment_header_start + 1
+    comment_parameters = [AdamasV2::BlockParameterMetadata.new(
+      "item",
+      AdamasV2::SourceSpan.new(comment_tree.revision, comment_name_start, comment_name_start + 4)
+    )]
+    comment_header = AdamasV2::SourceSpan.new(comment_tree.revision, comment_header_start, comment_header_start + 6)
+    expect_raises(ArgumentError) do
+      block_parameter_rebuild_tree(comment_tree, comment_block.ref, block_parameter_copy_node(comment_block, block_parameters: comment_parameters, header_span: comment_header))
+    end
+
+    actual_header_source = "class CommentEndForgery\n def run\n  @values.each do |item| # |item|\n   item\n  end\n end\nend\n"
+    actual_header_tree = block_parameter_complete!(actual_header_source, "metadata-comment-end-anchor")
+    actual_header_block = actual_header_tree.nodes.find(&.kind.block?).not_nil!
+    real_opening = actual_header_source.index("|item|").not_nil!.to_i64
+    comment_closing = actual_header_source.rindex("|item|").not_nil!.to_i64 + 6
+    forged_comment_end = AdamasV2::SourceSpan.new(actual_header_tree.revision, real_opening, comment_closing)
+    expect_raises(ArgumentError) do
+      block_parameter_rebuild_tree(
+        actual_header_tree,
+        actual_header_block.ref,
+        block_parameter_copy_node(actual_header_block, header_span: forged_comment_end)
+      )
+    end
+
+    end_comment_source = "class CommentEndForgery\n def run\n  @values.each do |item|\n   item\n  end # fake end\n end\nend\n"
+    end_comment_tree = block_parameter_complete!(end_comment_source, "metadata-comment-end-span")
+    end_comment_block = end_comment_tree.nodes.find(&.kind.block?).not_nil!
+    fake_end_start = end_comment_source.index("# fake end").not_nil!.to_i64 + "# fake ".bytesize
+    forged_end = AdamasV2::SourceSpan.new(end_comment_tree.revision, fake_end_start, fake_end_start + 3)
+    forged_block_span = AdamasV2::SourceSpan.new(
+      end_comment_tree.revision,
+      end_comment_block.span.start_byte,
+      forged_end.end_byte
+    )
+    expect_raises(ArgumentError, "Block requires ordered body statements and exact source-owned do/end spans") do
+      block_parameter_rebuild_tree(
+        end_comment_tree,
+        end_comment_block.ref,
+        block_parameter_copy_node(end_comment_block, span: forged_block_span, end_span: forged_end)
+      )
+    end
+  end
+
+  it "preserves parameterless call blocks" do
+    source = "class BlockProbe\n def each_value\n  @values.each do\n   1\n  end\n end\nend\n"
+    tree = block_parameter_complete!(source, "parameterless")
+    tree.nodes.count(&.kind.block?).should eq(1)
+  end
+
+  it "keeps a block attached to a prefix-control condition outside the admitted slot" do
+    source = "class BlockProbe\n def each_value\n  if @values.all? do |value|\n   value\n  end\n   1\n  end\n end\nend\n"
+    block_parameter_unsupported!(source, "prefix-control-disabled")
+  end
+
+  it "does not widen nested instance-variable writes in visibility receiver blocks" do
+    source = "class Box\n private def self.bump : Int32\n  @@outer.synchronize do |value|\n   @value = 1\n  end\n end\nend\n"
+    block_parameter_unsupported!(source, "visibility-receiver-block-ivar-write")
+  end
+
+  it "preserves the disabled instance-variable policy in Return-postfix blocks" do
+    source = "class Box\n private def self.bump : Int32\n  return 1 if @@outer.all? do |value|\n   @value = 1\n  end\n end\nend\n"
+    block_parameter_unsupported!(source, "return-postfix-block-ivar-write")
+  end
+
+  it "keeps ClassVariable OpAssign outside an ordinary postfix-condition block" do
+    source = "class Box\n private def self.bump : Int32\n  1 unless @@outer.all? do |value|\n   @@counter += 1\n  end\n end\nend\n"
+    block_parameter_unsupported!(source, "postfix-condition-block-classvar-write")
+  end
+
+  it "keeps ClassVariable OpAssign outside a Return postfix-condition block" do
+    source = "class Box\n private def self.bump : Int32\n  return 1 if @@outer.all? do |value|\n   @@counter += 1\n  end\n end\nend\n"
+    block_parameter_unsupported!(source, "return-postfix-condition-block-classvar-write")
+  end
+
+  it "does not admit specialized writes through nested condition blocks" do
+    source = "class Box\n private def self.bump : Int32\n  return 0 unless @@outer.all? do |outer|\n   false unless @@inner.all? do |inner|\n    @@counter += 1\n   end\n  end\n end\nend\n"
+    block_parameter_unsupported!(source, "nested-postfix-condition-block-classvar-write")
+  end
+
+  it "does not admit specialized IVar writes under the postfix-if receiver body" do
+    source = "class Box\n private def self.bump : Int32\n  1 if @@outer.all? do |value|\n   @value = 1\n  end\n end\nend\n"
+    block_parameter_unsupported!(source, "postfix-if-condition-block-ivar-write")
+  end
+end

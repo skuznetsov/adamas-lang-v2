@@ -55,18 +55,52 @@ the current three helper hashes; root also rechecked 69 captured production
 sources and 523 source/spec entries in each full and focused gate record. The
 five-row Path preservation comparison covers historical frozen wires against
 the reviewed current helper, not current source-manifest qualification.
-A two-file unchanged-source witness moved the next frontier to two distinct
-`do` routes: the decoder's block is inside a postfix `unless` condition, before
-the expression parser's ordinary statement-level block attachment; the
-`raw_byte_range.cr` block is an ordinary call statement needing block-parameter
+At the pre-parameter baseline, a two-file unchanged-source witness exposed two
+distinct `do` routes: the decoder block was inside a postfix `unless` condition,
+before expression-parser statement-level block attachment; the
+`raw_byte_range.cr` block was an ordinary call statement needing parameter
 parsing/binding. Pin accepted 276 and 128 nodes, while candidate parsing stopped
-tree-free at `do` `[1178,1180)` and `|index|` `[957,1368)`. This is not closure
+tree-free at `do` `[1178,1180)` and `|index|` `[957,1368)`. This was not closure
 census or AST parity. The measured decimal `digits.identifier` scanner boundary
 is also VERIFIED at its token and byte-coverage scope. See the [decoder
-vertical SDD](docs/DECIMAL_LITERAL_VERTICAL_SDD.md); the wider decoder
-vertical remains IN_PROGRESS/PROPOSED, and full decoder AST/execution seals,
-full Crystal/stdlib compatibility, and the `S0 → S1 → S2 → S3` bootstrap
-remain open.
+vertical SDD](docs/DECIMAL_LITERAL_VERTICAL_SDD.md); the wider decoder vertical
+remains IN_PROGRESS/PROPOSED.
+
+**Active continuation — full-source and bootstrap frontier.** The full Crystal
+1.21.1 bootstrap goal remains active; no S1 stage is claimed. Call-block
+parameter parsing, source-owned metadata validation, direct postfix-condition
+attachment, and the new AST projection are **VERIFIED within the bounded
+syntax/projection scope**. Candidate capture02 matched seven trees/80 Pin
+nodes; wire, disabled-context, wrapper-laundering, and header attacks passed.
+Compatibility04 preserved the 1,926-byte parameterless wire and refused
+parameter metadata under the legacy schema. Final run03 passed 119 focused
+examples, the exact 15-file format check, and the dynamic 56-spec public suite
+(991 examples), with 2,251 bound inputs stable. See the [block-parameter
+SDD](docs/BLOCK_PARAMETER_SDD.md), [implementation
+plan](docs/BLOCK_PARAMETER_IMPLEMENTATION_PLAN.md), and [evidence
+packet](.landmark/evidence/block-parameter-syntax.json) for exact record
+identities.
+
+The whole-source03 result remains historical status-only evidence:
+the decoder stops at `next` `[1613,1617)`, and `raw_byte_range.cr` at index
+assignment `=` `[986,987)`, both tree-free `Unsupported`. A later input rehash
+found one changed file, the block-parameter spec after its formatter
+correction; the other 83 inputs, including production parser/driver and both
+witnesses, matched the whole-source03 snapshot. Do not infer prefix acceptance,
+full-source AST parity, decoder/raw-byte-range completion, execution, or
+bootstrap. See the [whole-source03 record](.cache/oracle/verification/call-attached-block/block-parameter-whole-source/runs/block-parameter-whole-source-20261006-03/record.json).
+
+The next parser slice is indexed assignment in `raw_byte_range.cr`; whole-source03
+remains tree-free `Unsupported` at `=` `[986,987)`. The proposed indexed-write
+[SDD](docs/INDEXED_WRITE_SDD.md) and [plan](docs/INDEXED_WRITE_IMPLEMENTATION_PLAN.md)
+remain PROPOSED. Re-measure the decimal witness after that work; whole-source03
+stops at `next` `[1613,1617)`. No source-wide decoder/raw parity, execution,
+full Crystal/stdlib compatibility, or bootstrap result follows. Standing
+authority remains local and scoped to reversible work and coherent local
+commits; no push, frozen old wire changes, remote history rewrite, or
+destructive external action is authorized.
+Source, parser, or projector changes stale these scoped observations; refresh
+with the relevant exact-source capture and gates.
 
 The bounded typed first-order function slice is **VERIFIED** on the manifested profile ([evidence](.landmark/evidence/scalar-functions.json)); the comparison-chain predecessor remains admitted at its separate bounded scope ([evidence](.landmark/evidence/comparison-normalization.json)). Function support is limited to top-level definitions with explicit Int32/Bool parameters and results, direct parenthesized calls, and the admitted scalar/control grammar. The comparison implementation follows the pinned receiver-spine rewrite, checks every operand and edge statically, preserves pair order and lazy evaluation, rereads plain variable middles, materializes other supported middles according to source kind, and keeps parentheses opaque to spine collection. Neither result establishes overload or general Crystal semantics.
 

@@ -97,8 +97,10 @@ module AdamasV2
     getter visibility : DeclarationVisibility?
     getter end_span : SourceSpan?
     getter integer_literal : IntegerLiteralPayload?
+    getter header_span : SourceSpan?
 
     @children : Array(NodeRef)
+    @block_parameters : Array(BlockParameterMetadata)
 
     def initialize(
       @ref : NodeRef,
@@ -115,12 +117,21 @@ module AdamasV2
       @visibility : DeclarationVisibility? = nil,
       @end_span : SourceSpan? = nil,
       @integer_literal : IntegerLiteralPayload? = nil,
+      block_parameters : Array(BlockParameterMetadata) = [] of BlockParameterMetadata,
+      @header_span : SourceSpan? = nil,
     )
       @children = children.dup
+      @block_parameters = block_parameters.map do |parameter|
+        BlockParameterMetadata.new(parameter.name, parameter.name_span)
+      end
     end
 
     def children : Array(NodeRef)
       @children.dup
+    end
+
+    def block_parameters : Array(BlockParameterMetadata)
+      @block_parameters.map { |parameter| BlockParameterMetadata.new(parameter.name, parameter.name_span) }
     end
   end
 end

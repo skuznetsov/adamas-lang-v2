@@ -13,7 +13,18 @@ module AdamasV2
       @root.validate_for!(@arena_id, @nodes.size.to_i64)
       raise ArgumentError.new("syntax tree root must be the final arena node") unless @root.index == @nodes.size.to_i64 - 1
 
+      # Validate every metadata span before any source-layout helper reads the
+      # underlying bytes. This prevents foreign-revision metadata from being
+      # treated as a source-authenticated header later in the pass.
+      @nodes.each do |node|
+        node.header_span.try(&.validate_for!(@revision))
+        node.block_parameters.each { |parameter| parameter.name_span.validate_for!(@revision) }
+      end
+
       @nodes.each_with_index do |node, index|
+        if !node.kind.block? && (!node.block_parameters.empty? || node.header_span)
+          raise ArgumentError.new("only Block nodes may carry block-parameter metadata")
+        end
         node.ref.validate_for!(@arena_id, @nodes.size.to_i64)
         node.span.validate_for!(@revision)
         node.name_span.try(&.validate_for!(@revision))

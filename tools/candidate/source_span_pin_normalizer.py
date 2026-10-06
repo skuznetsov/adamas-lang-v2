@@ -22,6 +22,23 @@ class ProjectionError(ValueError):
     pass
 
 
+_BLOCK_PARAMETER_SCHEMA = "call-block-params-v1"
+
+
+def _normalize_block_parameter_schema(
+    ast_field_schema: str,
+    block_parameter_schema: str | None,
+) -> tuple[str, str | None]:
+    """Keep the external block schema isolated over the generic AST vocabulary."""
+    if block_parameter_schema not in {None, _BLOCK_PARAMETER_SCHEMA}:
+        raise ProjectionError(f"unknown block parameter projection schema: {block_parameter_schema}")
+    if ast_field_schema == _BLOCK_PARAMETER_SCHEMA:
+        if block_parameter_schema not in {None, _BLOCK_PARAMETER_SCHEMA}:
+            raise ProjectionError("call-block-params-v1 cannot combine incompatible block schema selectors")
+        return "generic-types-v2", _BLOCK_PARAMETER_SCHEMA
+    return ast_field_schema, block_parameter_schema
+
+
 def _build_shorthand_projection_plan(source: bytes, root: dict[str, Any]) -> Any:
     """Load the receiver-shorthand owner proof only for its isolated selector."""
     module_name = "_adamas_source_span_shorthand_block_projection"
@@ -57,8 +74,12 @@ def validate_fixture_profile(
     index_read_schema: str | None = None,
     visibility_receiver_method_schema: str | None = None,
     visibility_receiver_class_variable_schema: str | None = None,
+    block_parameter_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
+    ast_field_schema, block_parameter_schema = _normalize_block_parameter_schema(
+        ast_field_schema, block_parameter_schema,
+    )
     if nominal_constant_schema not in {None, "nominal-constant-v1"}:
         raise ProjectionError(f"unknown nominal constant projection schema: {nominal_constant_schema}")
     if union_type_schema not in {None, "union-type-v1"}:
@@ -84,6 +105,25 @@ def validate_fixture_profile(
             "unknown visibility receiver ClassVariable projection schema: "
             f"{visibility_receiver_class_variable_schema}"
         )
+    if block_parameter_schema is not None:
+        if (
+            profile != "source-span"
+            or property_schema is not None
+            or nominal_constant_schema is not None
+            or union_type_schema is not None
+            or method_ivar_assignment_schema is not None
+            or method_ivar_generic_parameter_schema is not None
+            or index_read_schema is not None
+            or visibility_receiver_method_schema is not None
+            or visibility_receiver_class_variable_schema is not None
+            or def_field_schema != "call-block-full-ast-v1"
+            or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "call-block-params-v1 requires source-span with call-block-full-ast-v1 Def and "
+                "generic-types-v2 AST schemas without other owner selectors"
+            )
+        return
     if visibility_receiver_class_variable_schema is not None:
         if (
             profile != "visibility-receiver-class-variable-full-ast-v1"
@@ -226,7 +266,13 @@ def validate_fixture_profile(
         )
 
 
-def _project_call_with_block(projector: Any, raw: dict[str, Any], context: str) -> Projected:
+def _project_call_with_block(
+    projector: Any,
+    raw: dict[str, Any],
+    context: str,
+    *,
+    postfix_parent: dict[str, Any] | None = None,
+) -> Projected:
     """Load the optional, focused helper only when this syntax kind is used."""
     module_name = "_adamas_source_span_block_projection"
     module = sys.modules.get(module_name)
@@ -243,7 +289,9 @@ def _project_call_with_block(projector: Any, raw: dict[str, Any], context: str) 
             sys.modules.pop(module_name, None)
             raise
     try:
-        return module.project_call_with_block(projector, raw, context)
+        return module.project_call_with_block(
+            projector, raw, context, postfix_parent=postfix_parent,
+        )
     except module.ProjectionError as error:
         raise ProjectionError(str(error)) from error
 
@@ -627,9 +675,13 @@ class SourceSpanProjector:
         visibility_receiver_method_schema: str | None = None,
         visibility_receiver_class_variable_schema: str | None = None,
         shorthand_block_schema: str | None = None,
+        block_parameter_schema: str | None = None,
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
+        ast_field_schema, block_parameter_schema = _normalize_block_parameter_schema(
+            ast_field_schema, block_parameter_schema,
+        )
         if ast_field_schema not in self._AST_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown AST field schema: {ast_field_schema}")
         if union_type_schema not in {None, "union-type-v1"}:
@@ -657,6 +709,21 @@ class SourceSpanProjector:
             )
         if shorthand_block_schema not in {None, "receiver-shorthand-block-projection-v1"}:
             raise ProjectionError(f"unknown shorthand-block projection schema: {shorthand_block_schema}")
+        if block_parameter_schema is not None and (
+            def_field_schema != "call-block-full-ast-v1"
+            or ast_field_schema != "generic-types-v2"
+            or any(selector is not None for selector in (
+                case_schema, case_control_schema, property_schema, nominal_constant_schema,
+                union_type_schema, method_ivar_assignment_schema,
+                method_ivar_generic_parameter_schema, index_read_schema,
+                visibility_receiver_method_schema, visibility_receiver_class_variable_schema,
+                shorthand_block_schema,
+            ))
+        ):
+            raise ProjectionError(
+                "call-block-params-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST "
+                "schemas without other owner selectors"
+            )
         if shorthand_block_schema is not None and (
             property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
             method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
@@ -772,6 +839,7 @@ class SourceSpanProjector:
         self.source = source
         self.def_field_schema = def_field_schema
         self.ast_field_schema = ast_field_schema
+        self.block_parameter_schema = block_parameter_schema is not None
         self.case_schema = case_schema
         self.case_control_schema = case_control_schema
         self.property_schema = property_schema
@@ -2353,6 +2421,7 @@ class SourceSpanProjector:
         *,
         context: str = "expression",
         case_control_scope: bool = False,
+        postfix_parent: dict[str, Any] | None = None,
     ) -> Projected:
         if not isinstance(raw, dict):
             raise ProjectionError("candidate node must be an object")
@@ -2365,6 +2434,14 @@ class SourceSpanProjector:
             case_control_scope = True
         self._claim_ref(raw)
         kind = self._child_kind(raw)
+        if (
+            self.block_parameter_schema
+            and kind != "Block"
+            and ("block_parameters" in raw or "header_span" in raw)
+        ):
+            raise ProjectionError(
+                f"{kind} cannot carry call-block-params-v1 Block metadata"
+            )
         children = self._children(raw)
         span = self._span(raw)
 
@@ -2942,7 +3019,9 @@ class SourceSpanProjector:
                 children=edges,
             )
         if kind == "CallWithBlock":
-            return _project_call_with_block(self, raw, context)
+            return _project_call_with_block(
+                self, raw, context, postfix_parent=postfix_parent,
+            )
         if kind == "NilPredicate":
             shorthand_body_spine = (
                 self.shorthand_block_schema == "receiver-shorthand-block-projection-v1"
@@ -3167,6 +3246,15 @@ class SourceSpanProjector:
                 and context == "method-statement"
                 and _case_control_has_case_on_then_path(raw)
             )
+            condition_context = "expression"
+            condition_parent = None
+            if (
+                self.block_parameter_schema
+                and context in {"method-statement", "method-block-statement"}
+                and self._child_kind(children[0]) == "CallWithBlock"
+            ):
+                condition_context = "method-call-block-condition"
+                condition_parent = raw
             if case_control_selected:
                 fields, _then_node = _validate_case_control(
                     self,
@@ -3185,7 +3273,14 @@ class SourceSpanProjector:
             return self._make(
                 "Crystal::" + kind, span, fields,
                 children=[
-                    ("cond", lambda: self.emit(children[0], context="expression")),
+                    (
+                        "cond",
+                        lambda: self.emit(
+                            children[0],
+                            context=condition_context,
+                            postfix_parent=condition_parent,
+                        ),
+                    ),
                     (
                         "then",
                         lambda: self.emit(
@@ -3529,9 +3624,13 @@ def compare_files(
     index_read_schema: str | None = None,
     visibility_receiver_method_schema: str | None = None,
     visibility_receiver_class_variable_schema: str | None = None,
+    block_parameter_schema: str | None = None,
 ) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
+    ast_field_schema, block_parameter_schema = _normalize_block_parameter_schema(
+        ast_field_schema, block_parameter_schema,
+    )
     validate_fixture_profile(
         fixture.get("profile"),
         def_field_schema=def_field_schema,
@@ -3544,7 +3643,10 @@ def compare_files(
         index_read_schema=index_read_schema,
         visibility_receiver_method_schema=visibility_receiver_method_schema,
         visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+        block_parameter_schema=block_parameter_schema,
     )
+    if block_parameter_schema is not None and (case_schema is not None or case_control_schema is not None):
+        raise ProjectionError("call-block-params-v1 does not combine Case owner selectors")
     if index_read_schema is not None and (
         case_schema is not None or case_control_schema is not None
     ):
@@ -3669,6 +3771,11 @@ def compare_files(
     )
     if candidate.get("schema") != 1 or candidate.get("candidate") != "AdamasV2":
         raise ProjectionError("candidate wire document has an unsupported schema")
+    if block_parameter_schema is not None:
+        if candidate.get("ast_field_schema") != _BLOCK_PARAMETER_SCHEMA:
+            raise ProjectionError("candidate wire must declare ast_field_schema call-block-params-v1")
+    elif candidate.get("ast_field_schema") == _BLOCK_PARAMETER_SCHEMA:
+        raise ProjectionError("call-block-params-v1 candidate wire requires its explicit AST schema selector")
     rows = candidate.get("cases")
     if not isinstance(rows, list) or len(rows) != 1 or rows[0].get("name") != "source-span":
         raise ProjectionError("candidate must return exactly the SourceSpan fixture row")
@@ -3691,6 +3798,7 @@ def compare_files(
         index_read_schema=index_read_schema,
         visibility_receiver_method_schema=visibility_receiver_method_schema,
         visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+        block_parameter_schema=block_parameter_schema,
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
@@ -3727,8 +3835,12 @@ def main() -> int:
     )
     parser.add_argument(
         "--ast-field-schema",
-        choices=tuple(SourceSpanProjector._AST_FIELD_SCHEMAS),
+        choices=(*tuple(SourceSpanProjector._AST_FIELD_SCHEMAS), _BLOCK_PARAMETER_SCHEMA),
         default="legacy-v1",
+    )
+    parser.add_argument(
+        "--block-parameter-schema",
+        choices=(_BLOCK_PARAMETER_SCHEMA,),
     )
     parser.add_argument("--case-schema", choices=("case-when-full-ast-v1",))
     parser.add_argument("--case-control-schema", choices=("case-when-control-full-ast-v1",))
@@ -3766,6 +3878,7 @@ def main() -> int:
             index_read_schema=args.index_read_schema,
             visibility_receiver_method_schema=args.visibility_receiver_method_schema,
             visibility_receiver_class_variable_schema=args.visibility_receiver_class_variable_schema,
+            block_parameter_schema=args.block_parameter_schema,
         )
     except (ProjectionError, KeyError, TypeError) as error:
         print(f"source-span projection failed: {error}")

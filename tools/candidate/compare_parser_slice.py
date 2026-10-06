@@ -1007,7 +1007,7 @@ def function_source_parts(row: dict, label: str) -> str:
 
 def compare_source_span_fixture(
     *, fixture_path: Path, candidate_path: Path, crystal: Path, repository: Path, env: dict[str, str],
-    def_field_schema: str, ast_field_schema: str,
+    def_field_schema: str, ast_field_schema: str, block_parameter_schema: str | None = None,
 ) -> int:
     fixture = json.loads(fixture_path.read_text())
     if not isinstance(fixture, dict) or fixture.get("schema") != 1 or fixture.get("profile") != "source-span":
@@ -1016,6 +1016,14 @@ def compare_source_span_fixture(
         raise RuntimeError("source-span fixture contains unexpected top-level fields")
     if not isinstance(fixture.get("source"), str) or len(fixture["source"].encode("utf-8")) > MAX_SOURCE_SPAN_BYTES:
         raise RuntimeError(f"source-span source must be UTF-8 text of at most {MAX_SOURCE_SPAN_BYTES} bytes")
+    if (ast_field_schema == "call-block-params-v1" or block_parameter_schema is not None) and (
+        def_field_schema != "call-block-full-ast-v1"
+        or ast_field_schema not in {"generic-types-v2", "call-block-params-v1"}
+        or block_parameter_schema not in {None, "call-block-params-v1"}
+    ):
+        raise RuntimeError(
+            "call-block-params-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST schemas"
+        )
 
     runner_path = Path(__file__).resolve().with_name("compare_native_slice.py")
     runner_spec = importlib.util.spec_from_file_location("source_span_bounded_runner", runner_path)
@@ -1047,6 +1055,8 @@ def compare_source_span_fixture(
         candidate_env["DEVELOPER_DIR"] = toolchain_manifest["sdk"]["developer_dir"]
         wire_path = private_root / "candidate-wire.json"
         command = [str(crystal), "run", str(candidate_path), "--", str(fixture_path), str(wire_path)]
+        if ast_field_schema == "call-block-params-v1" or block_parameter_schema is not None:
+            command.append("call-block-params-v1")
         result = runner.run_bounded(command, cwd=repository, env=candidate_env, timeout=120, label="source-span-candidate-wire")
         if result.returncode:
             raise RuntimeError(
@@ -1058,6 +1068,7 @@ def compare_source_span_fixture(
             fixture_path,
             def_field_schema=def_field_schema,
             ast_field_schema=ast_field_schema,
+            block_parameter_schema=block_parameter_schema,
         )
 
     print(
@@ -1083,9 +1094,17 @@ def main() -> int:
     )
     parser.add_argument(
         "--source-span-ast-schema",
-        choices=("legacy-v1", "shared-types-v1", "call-block-full-ast-v1", "generic-types-v1", "generic-types-v2"),
+        choices=(
+            "legacy-v1", "shared-types-v1", "call-block-full-ast-v1",
+            "generic-types-v1", "generic-types-v2", "call-block-params-v1",
+        ),
         default="legacy-v1",
         help="explicit non-Def AST field contract for source-span pin fixtures",
+    )
+    parser.add_argument(
+        "--source-span-block-parameter-schema",
+        choices=("call-block-params-v1",),
+        help="explicit isolated receiver CallWithBlock parameter projection capability",
     )
     parser.add_argument(
         "--nominal-type-schema",
@@ -1151,8 +1170,13 @@ def main() -> int:
             env=env,
             def_field_schema=args.source_span_def_schema,
             ast_field_schema=args.source_span_ast_schema,
+            block_parameter_schema=args.source_span_block_parameter_schema,
         )
-    if args.source_span_def_schema != "legacy-v1" or args.source_span_ast_schema != "legacy-v1":
+    if (
+        args.source_span_def_schema != "legacy-v1"
+        or args.source_span_ast_schema != "legacy-v1"
+        or args.source_span_block_parameter_schema is not None
+    ):
         raise RuntimeError("source-span schema selectors are only valid for the source-span profile")
     if profile not in {"core", "functions", "source-unit", "nominal-declarations", "source-span"}:
         raise RuntimeError(f"unknown parser fixture profile: {profile}")

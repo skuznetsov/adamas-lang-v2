@@ -299,8 +299,40 @@ def _validate_block(
     return statement, block_span
 
 
-def project_call_with_block(projector: Any, raw: dict[str, Any], context: str):
+def project_call_with_block(
+    projector: Any,
+    raw: dict[str, Any],
+    context: str,
+    *,
+    postfix_parent: dict[str, Any] | None = None,
+):
     """Project one admitted candidate CallWithBlock to Crystal::Call + Block."""
+    if getattr(projector, "block_parameter_schema", False):
+        import importlib.util
+        import sys
+        from pathlib import Path
+
+        module_name = "_adamas_source_span_block_parameter_projection"
+        module = sys.modules.get(module_name)
+        if module is None:
+            helper_path = Path(__file__).with_name("source_span_block_parameter_projection.py")
+            spec = importlib.util.spec_from_file_location(module_name, helper_path)
+            if spec is None or spec.loader is None:
+                raise ProjectionError("cannot load the call-block-parameter source-span projector")
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[module_name] = module
+            try:
+                spec.loader.exec_module(module)
+            except Exception:
+                sys.modules.pop(module_name, None)
+                raise
+        try:
+            return module.project_call_with_block(
+                projector, raw, context, postfix_parent=postfix_parent,
+            )
+        except module.BlockParameterProjectionError as error:
+            raise ProjectionError(str(error)) from error
+
     original_schema = (
         projector.def_field_schema == "call-block-full-ast-v1" and
         projector.ast_field_schema == "call-block-full-ast-v1"

@@ -135,6 +135,8 @@ module AdamasV2
       visibility : DeclarationVisibility? = nil,
       end_span : SourceSpan? = nil,
       integer_literal : IntegerLiteralPayload? = nil,
+      block_parameters : Array(BlockParameterMetadata) = [] of BlockParameterMetadata,
+      header_span : SourceSpan? = nil,
     ) : NodeRef
       span.validate_for!(@revision)
       if @nodes.size >= @budget.max_nodes
@@ -153,7 +155,7 @@ module AdamasV2
       end
 
       ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
-      @nodes << SyntaxNode.new(ref, kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal)
+      @nodes << SyntaxNode.new(ref, kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span)
       @depths << depth
       @contains_receiver_shorthand_marker << contains_receiver_shorthand_marker
       ref

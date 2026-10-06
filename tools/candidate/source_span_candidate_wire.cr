@@ -9,8 +9,25 @@ private def emit_span(json : JSON::Builder, span : AdamasV2::SourceSpan) : Nil
   end
 end
 
-private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef) : Nil
+private def emit_node(
+  json : JSON::Builder,
+  tree : AdamasV2::SyntaxTree,
+  ref : AdamasV2::NodeRef,
+  ast_field_schema : String,
+) : Nil
   node = tree.resolve(ref)
+  parameters = node.block_parameters
+  header = node.header_span
+  if node.kind.block?
+    if ast_field_schema != "call-block-params-v1" && (!parameters.empty? || header)
+      raise "legacy candidate AST schema cannot discard Block parameter metadata"
+    end
+    if ast_field_schema == "call-block-params-v1" && parameters.empty? && header
+      raise "call-block-params-v1 cannot encode an empty Block header"
+    end
+  elsif !parameters.empty? || header
+    raise "non-Block syntax node carries Block parameter metadata"
+  end
   json.object do
     json.field "ref", ref.index
     json.field "kind", node.kind.to_s
@@ -47,10 +64,28 @@ private def emit_node(json : JSON::Builder, tree : AdamasV2::SyntaxTree, ref : A
       end
     end
 
+    if ast_field_schema == "call-block-params-v1" && node.kind.block?
+      json.field "block_parameters" do
+        json.array do
+          parameters.each do |parameter|
+            json.object do
+              json.field "name", parameter.name
+              json.field "name_span" { emit_span(json, parameter.name_span) }
+            end
+          end
+        end
+      end
+      if header
+        json.field "header_span" { emit_span(json, header) }
+      else
+        json.field "header_span", nil
+      end
+    end
+
     json.field "children" do
       json.array do
         node.children.each do |child|
-          emit_node(json, tree, child)
+          emit_node(json, tree, child, ast_field_schema)
         end
       end
     end
@@ -59,6 +94,10 @@ end
 
 fixture_path = ARGV[0]? || raise "expected frozen SourceSpan fixture path"
 output_path = ARGV[1]? || raise "expected candidate wire output path"
+ast_field_schema = ARGV[2]? || "generic-types-v2"
+unless {"generic-types-v2", "call-block-params-v1"}.includes?(ast_field_schema)
+  raise "unsupported candidate AST field schema: #{ast_field_schema}"
+end
 fixture = JSON.parse(File.read(fixture_path))
 source = fixture["source"].as_s
 source_hash = Digest::SHA256.hexdigest(source)
@@ -84,6 +123,9 @@ File.write(output_path, JSON.build do |json|
   json.object do
     json.field "schema", 1
     json.field "candidate", "AdamasV2"
+    if ast_field_schema == "call-block-params-v1"
+      json.field "ast_field_schema", ast_field_schema
+    end
     json.field "cases" do
       json.array do
         json.object do
@@ -94,7 +136,7 @@ File.write(output_path, JSON.build do |json|
               json.field "source_sha256", source_hash
               json.field "node_count", tree.nodes.size
               json.field "root" do
-                emit_node(json, tree, tree.root)
+                emit_node(json, tree, tree.root, ast_field_schema)
               end
             end
           end

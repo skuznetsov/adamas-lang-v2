@@ -128,7 +128,14 @@ module AdamasV2
       end
 
       if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless", "return")
-        return @control_flow.parse_statement(token, context, slot, expression_continuation, control_body_statement_continuation)
+        return @control_flow.parse_statement(
+          token,
+          context,
+          slot,
+          expression_continuation,
+          control_body_statement_continuation,
+          method_call_block_condition_continuation(true)
+        )
       end
 
       if token.kind.keyword? && token.value == "case"
@@ -313,7 +320,8 @@ module AdamasV2
             instance_variable_assignments,
             class_variable_op_assignments
           ),
-          expression_continuation
+          expression_continuation,
+          method_call_block_condition_continuation(allow_call_block)
         )
       end
       parse_relational(context, allow_top_level_path_receiver_call)
@@ -346,7 +354,10 @@ module AdamasV2
     ) : ExpressionContinuation
       # Nested callbacks inherit the old specialized/IVar policy separately
       # from the explicit visibility-self ClassVariable permission.
-      statements = method_statement_continuation(allow_specialized_assignments, allow_class_variable_op_assignments)
+      statements = method_statement_continuation(
+        allow_specialized_assignments,
+        allow_class_variable_op_assignments
+      )
       ->(context : StatementContext) do
         @expressions.parse_statement(
           context,
@@ -359,15 +370,28 @@ module AdamasV2
       end
     end
 
+    private def method_call_block_condition_continuation(
+      allow_call_block : Bool,
+    ) : ExpressionContinuation
+      # A newly admitted condition block is an expression-only slot. Do not
+      # inherit method-level specialized or visibility assignment authority.
+      statements = method_statement_continuation(false, false, false)
+      ->(context : StatementContext) do
+        @expressions.parse_condition_with_call_block(context, statements, allow_call_block)
+      end
+    end
+
     private def method_statement_continuation(
       allow_specialized_assignments : Bool,
       allow_class_variable_op_assignments : Bool? = nil,
+      allow_instance_variable_assignments : Bool? = nil,
     ) : StatementContinuation
       ->(context : StatementContext, slot : StatementSlot) do
         parse_statement(
           context,
           slot,
           allow_specialized_assignments,
+          allow_instance_variable_assignments,
           allow_class_variable_op_assignments: allow_class_variable_op_assignments
         )
       end

@@ -10,6 +10,7 @@ module AdamasV2
     @index_reads : IndexReadParser
     @shorthand_blocks : ShorthandBlockParser
     @arithmetic : NominalArithmeticParser
+    @block_parameter_parser : BlockParameterParser
 
     def initialize(@session : ParseSession)
       @paths = PathParser.new(@session)
@@ -18,6 +19,7 @@ module AdamasV2
       @nilable_casts = NilableCastParser.new(@session, @types)
       @index_reads = IndexReadParser.new(@session)
       @shorthand_blocks = ShorthandBlockParser.new(@session)
+      @block_parameter_parser = BlockParameterParser.new(@session)
       @arithmetic = NominalArithmeticParser.new(
         @session,
         ->(context : StatementContext) { parse_atom_with_postfix(context) },
@@ -68,6 +70,24 @@ module AdamasV2
       expression = parse(context)
       return expression unless context.method_body?
 
+      attach_call_block(expression, statements, allow_call_block)
+    end
+
+    # Postfix conditions are expression slots, not statement slots. They can
+    # own a call block, but cannot dispatch assignments or other statements.
+    def parse_condition_with_call_block(
+      context : StatementContext,
+      statements : StatementContinuation,
+      allow_call_block : Bool,
+    ) : NodeRef
+      attach_call_block(parse(context), statements, allow_call_block)
+    end
+
+    private def attach_call_block(
+      expression : NodeRef,
+      statements : StatementContinuation,
+      allow_call_block : Bool,
+    ) : NodeRef
       @session.skip_horizontal_and_comments
       opening = @session.current_token
       return expression unless opening && opening.kind.keyword? && opening.value == "do"
@@ -653,9 +673,10 @@ module AdamasV2
     private def parse_call_block(call_ref : NodeRef, opening : ParseToken, statements : StatementContinuation) : NodeRef
       @session.consume_item
       @session.with_nesting(opening.span, "call block") do
+        parameters, header_span = @block_parameter_parser.parse_after_do
         body_parser = StatementBodyParser.new(@session)
         body_parser.consume_opening_separators
-        body_refs = @session.with_call_block_binding_scope do
+        body_refs = @session.with_call_block_binding_scope(parameters) do
           body_parser.parse_until_end(statements, "call block", StatementSlot::CallBlockBody)
         end
         ending = consume_call_block_end!
@@ -663,7 +684,9 @@ module AdamasV2
           SyntaxNodeKind::Block,
           @session.source_span(opening.span.start_byte, ending.span.end_byte),
           children: body_refs,
-          end_span: ending.span
+          end_span: ending.span,
+          block_parameters: parameters,
+          header_span: header_span
         )
         call_span = @session.span_for(call_ref)
         @session.append(

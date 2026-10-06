@@ -1,0 +1,109 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "block-parameter-syntax",
+  "title": "Bounded call-attached block parameter syntax and projection",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Adamas parses and source-validates the admitted call-attached block parameter forms, binds names within block bodies, projects selected full AST rows under the versioned field schema, preserves parameterless projection bytes, and passes the current focused, formatter, and dynamic public syntax gates.",
+    "scope": "Dirty source/spec/tool snapshot at HEAD c4d5928a9e442c721208e185ba9afdf7d75d4344; seven immutable Pin rows and the exact 2,251-input final gate snapshot, using the pinned Crystal 1.21.1 compiler and recorded checker/compatibility runs.",
+    "not_claimed": [
+      "Full Crystal grammar or standard-library compatibility, full-source candidate AST parity, or prefix acceptance of Unsupported full-source files.",
+      "Block runtime capture/effects, semantic variable identity, native block lowering or execution.",
+      "Completion of decimal decoder or raw-byte-range frontiers, or any S0-to-S1-to-S2-to-S3 bootstrap stage. No S1 stage is claimed."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty source/spec/tool snapshot",
+    "head": "c4d5928a9e442c721208e185ba9afdf7d75d4344",
+    "final_gate": {
+      "preflight_path": ".cache/oracle/verification/call-attached-block/block-parameter-final-gates/preflights/preflight-block-parameter-final-20261006-03.json",
+      "preflight_sha256": "aff4ff225367735c9b0419ad572bd0e9acdb68c64732a3d86f12b4a483f23b13",
+      "record_path": ".cache/oracle/verification/call-attached-block/block-parameter-final-gates/runs/block-parameter-final-20261006-03/record.json",
+      "record_sha256": "643011010869aa1eb696b0b8e0c954828b8a599ee531d8ca93cf5242a6733a0c",
+      "bound_inputs": 2251,
+      "inputs_stable": true,
+      "dynamic_public_specs": 56,
+      "dynamic_formatter_paths": 15
+    },
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    }
+  },
+  "contract": {
+    "admitted": "Ordered, nonempty distinct simple names on the receiver-call do/end route. Names bind before the body, nested blocks inherit and may shadow them, and scope restores at end. Parameterized blocks attach in method statements, local-assignment RHS values, existing prefix-control body statements, and direct postfix if/unless condition slots, including return's postfix continuation.",
+    "excluded": "Prefix conditions, operands, arguments, arbitrary expression wrappers, top-level blocks, curly blocks, receiver shorthand, and disabled attachment slots. Specialized instance-variable and class-variable assignments remain unsupported in expression-only condition bodies. No runtime capture/effects, semantic identity, native execution, or full-language compatibility is established.",
+    "source_and_wire_invariants": "Parameter names and header delimiters are source-owned and revision-validated. Only Block nodes carry ordered block_parameters and header_span metadata; parameterless Blocks use [] and null. Non-Block metadata, forged spans, malformed headers, and legacy-schema metadata loss fail closed. Legacy parameterless bytes remain unchanged.",
+    "ast_selector_pairing": {
+      "external_ast_field_schema": "call-block-params-v1",
+      "profile": "call-block-params-full-ast-v1",
+      "definition_schema": "call-block-full-ast-v1",
+      "internal_field_vocabulary": "generic-types-v2"
+    }
+  },
+  "verification": {
+    "pin_fixture": {
+      "path": "spec/frontend/fixtures/parser_block_parameter/call_block_params_pin_ast_v1.json",
+      "sha256": "44d6e42a8bb63d5a66212c1a85816aaf986d1661dd708a7b2a477e89a2f705a5",
+      "rows": 7,
+      "source_bytes": 771,
+      "pin_nodes": 80
+    },
+    "candidate_and_checker": {
+      "capture_record": ".cache/oracle/verification/call-attached-block/block-parameter-candidate/runs/call-block-params-candidate-20261006-02/record.json",
+      "capture_record_sha256": "f827d0a5462e43baaf7d4c8ce8beb2d706b931b9a1f4e0b43ef449d5f9e47e38",
+      "capture_index_sha256": "fb4435dda1b5ac855c81127156d34fdba0c252e98205693c102dd028e7440080",
+      "checker_result": ".cache/oracle/verification/call-attached-block/block-parameter-checker/runs/call-block-params-candidate-20261006-02/result.json",
+      "checker_result_sha256": "a9f37a0f6c7a79b2473921e12b48144aabb17e32fe9b532635f5741c14567ebe",
+      "checker_receipt": ".cache/oracle/verification/call-attached-block/block-parameter-checker/runs/call-block-params-candidate-20261006-02/receipt.json",
+      "checker_receipt_sha256": "f53090f0be6c4429d3e28c82933e2930a6852dd25b1f721261ab025fb1b5c62a",
+      "signal": "Seven complete candidate trees matched all 80 Pin nodes. The checker rejected 27 integrated wire mutations, 54 disabled contexts, 15 postfix-wrapper laundering contexts, and 12 forbidden header forms; direct-condition, statement-wrapper, and header positive controls passed. Legacy parameter-loss was rejected."
+    },
+    "legacy_compatibility": {
+      "record": ".cache/oracle/verification/call-attached-block/block-parameter-candidate/legacy-exporter-compatibility/runs/legacy-exporter-compat-20261006-04/record.json",
+      "record_sha256": "6e17ac7ce14c88704ddedf3fac08be155925df97c73004ff4880dbde73fe829f",
+      "signal": "Two parameterless generic-schema exports were byte-identical at 1,926 bytes (SHA-256 a18759e813fbef4c6d3321670d15cd75e8c5c7fbe1b88b25fbcda0d35a4f581b); parameterized export under the legacy selector exited 1 and wrote no output."
+    },
+    "focused_format_public_gates": {
+      "record": ".cache/oracle/verification/call-attached-block/block-parameter-final-gates/runs/block-parameter-final-20261006-03/record.json",
+      "record_sha256": "643011010869aa1eb696b0b8e0c954828b8a599ee531d8ca93cf5242a6733a0c",
+      "signal": "Focused parser/native specs: 119 examples, 0 failures/errors/pending. Exact 15-path format check: exit 0 with no changes. Dynamic public roster: 56 specs, 991 examples, 0 failures/errors/pending. All phases exited 0 without timeout, output cap, or input drift; 2,251 bound inputs remained stable."
+    },
+    "whole_source_status_only": {
+      "record": ".cache/oracle/verification/call-attached-block/block-parameter-whole-source/runs/block-parameter-whole-source-20261006-03/record.json",
+      "record_sha256": "07bb0dfefbe5fc513860b632638d7b8c67ff806e2c044fa1e64c52711cf5bd19",
+      "signal": "Historical tree-free Unsupported observations: decimal decoder stops at next [1613,1617), raw-byte-range stops at = [986,987). The 84-input capture matched at execution; a later rehash found only the block-parameter spec changed after formatting, with the other 83 inputs unchanged. This does not establish full-source AST parity or prefix admission."
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The exercised block-parameter parser and source ownership, seven selected AST rows, field-schema/legacy behavior, disabled-context boundaries, context-laundering wrappers, malformed headers, and final syntax spec gates.",
+    "review": "The strongest falsifier was a valid postfix If/Unless around a parameterized block call being laundered through argument, operand, generic-expression, or return-value contexts. All recorded wrapper/context rejection probes and positive controls passed. Non-Block metadata and span/header attacks were also rejected. This result is not evidence for untested Crystal syntax or runtime semantics."
+  },
+  "residual_risk_and_refresh": {
+    "open": [
+      "Full-source AST parity, decimal decoder and raw-byte-range completion, and prefix behavior of tree-free Unsupported sources.",
+      "Block runtime capture/effects, semantic variable identity, native block execution, and full Crystal/stdlib compatibility.",
+      "The complete Crystal 1.21.1 S0-to-S1-to-S2-to-S3 bootstrap; no S1 exists."
+    ],
+    "refresh_when": "Refresh the relevant capture and final gates after any bound source, spec, fixture, projector, checker, runner, compiler, target, or path-resolution change. Whole-source03 is a status-only 84-input execution whose post-capture spec drift must be retained if cited; recapture it before making a current 84-input claim."
+  },
+  "reproduction": {
+    "checker": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B spec/frontend/check_block_parameter_projection.py --capture-dir .cache/oracle/verification/call-attached-block/block-parameter-candidate/runs/call-block-params-candidate-20261006-02",
+    "final_gate": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B .cache/oracle/verification/call-attached-block/block-parameter-final-gates/block_parameter_final_gate.py run --label block-parameter-final-20261006-03 --preflight .cache/oracle/verification/call-attached-block/block-parameter-final-gates/preflights/preflight-block-parameter-final-20261006-03.json --all-production-spec-tool-paths-frozen",
+    "note": "Both commands are recorded executions bound to their immutable capture/preflight. Use a new no-clobber label and fresh authenticated input snapshot for any rerun."
+  },
+  "links": {
+    "sdd": "docs/BLOCK_PARAMETER_SDD.md",
+    "implementation_plan": "docs/BLOCK_PARAMETER_IMPLEMENTATION_PLAN.md",
+    "features_inventory": "FEATURES.md",
+    "landmarks": "LANDMARKS.md"
+  },
+  "packet_validation": {
+    "structural_check": "JSON syntax, evidence-record identities, and packet-relative repository links were checked after writing.",
+    "limits": "This packet indexes bounded execution records and reviewed scope; it is not itself proof of execution, full Crystal compatibility, or bootstrap completion."
+  }
+}

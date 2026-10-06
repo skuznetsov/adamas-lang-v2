@@ -289,6 +289,9 @@ private def emit_node(
       end
     when .block?
       raise "candidate Block is outside the nominal profile" unless nominal_profile
+      unless node.block_parameters.empty? && node.header_span.nil?
+        raise "candidate Block parameter/header metadata is outside the legacy projection"
+      end
       end_span = node.end_span || raise "candidate Block omitted its exact closing end span"
       json.field "kind", "Block"
       json.field "span" do

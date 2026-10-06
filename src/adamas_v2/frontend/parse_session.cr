@@ -98,8 +98,10 @@ module AdamasV2
       visibility : DeclarationVisibility? = nil,
       end_span : SourceSpan? = nil,
       integer_literal : IntegerLiteralPayload? = nil,
+      block_parameters : Array(BlockParameterMetadata) = [] of BlockParameterMetadata,
+      header_span : SourceSpan? = nil,
     ) : NodeRef
-      @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal)
+      @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span)
     end
 
     def span_for(ref : NodeRef) : SourceSpan
@@ -278,9 +280,10 @@ module AdamasV2
       end
     end
 
-    def with_call_block_binding_scope(&block : -> T) : T forall T
+    def with_call_block_binding_scope(parameters : Array(BlockParameterMetadata) = [] of BlockParameterMetadata, &block : -> T) : T forall T
       outer_bindings = @bindings
       @bindings = @bindings.dup
+      parameters.each { |parameter| @bindings[parameter.name] = ParseBindingState::Bound }
       @call_block_depth += 1
       begin
         yield

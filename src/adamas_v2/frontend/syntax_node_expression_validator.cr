@@ -1,6 +1,9 @@
 module AdamasV2
   private class SyntaxNodeExpressionValidator
+    @block_parameter_validator : BlockParameterMetadataValidator
+
     def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout)
+      @block_parameter_validator = BlockParameterMetadataValidator.new(@revision)
     end
 
     def self.postfix_control_node?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
@@ -418,12 +421,17 @@ module AdamasV2
 
     private def validate_call_block_shape!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
       ending = node.end_span
+      parameters = node.block_parameters
+      header = node.header_span
+      body_start = header ? header.end_byte : node.span.start_byte + 2
       unless ending && children.all? { |child| child.span.end_byte <= ending.start_byte } &&
              node.name.nil? && node.value.nil? && node.integer_literal.nil? && node.call_form.nil? &&
              node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract &&
              node.visibility.nil? && @layout.keyword_matches_at?(node.span.start_byte, "do") &&
              @layout.keyword_span_matches?(ending, "end") && node.span.end_byte == ending.end_byte &&
-             ending.start_byte >= node.span.start_byte + 2 && valid_call_block_body_layout?(children, node.span.start_byte + 2, ending.start_byte)
+             ending.start_byte >= node.span.start_byte + 2 &&
+             @block_parameter_validator.valid_for?(node.span, parameters, header) &&
+             valid_call_block_body_layout?(children, body_start, ending.start_byte)
         raise ArgumentError.new("Block requires ordered body statements and exact source-owned do/end spans")
       end
     end

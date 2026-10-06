@@ -24,6 +24,7 @@ module AdamasV2
       slot : StatementSlot,
       expressions : ExpressionContinuation,
       statements : StatementContinuation,
+      postfix_conditions : ExpressionContinuation,
     ) : NodeRef
       unless context.method_body?
         @session.unsupported(keyword.span, "method control form is outside its admitted context")
@@ -34,7 +35,7 @@ module AdamasV2
         when "if", "unless"
           return parse_block(keyword, slot, expressions, statements)
         when "return"
-          return parse_return(keyword, context, expressions)
+          return parse_return(keyword, context, expressions, postfix_conditions)
         when "elsif"
           @session.unsupported(keyword.span, "elsif is outside the SourceSpan control slice")
         end
@@ -47,6 +48,7 @@ module AdamasV2
       context : StatementContext,
       statement_expression : ExpressionContinuation,
       expressions : ExpressionContinuation,
+      postfix_conditions : ExpressionContinuation,
     ) : NodeRef
       first = @session.current_token
       following = first && first.kind.class_variable? ? @session.peek_after_ignored(1).as?(ParseToken) : nil
@@ -62,13 +64,14 @@ module AdamasV2
           end
         end
       end
-      parse_postfix(expression, context, expressions)
+      parse_postfix(expression, context, postfix_conditions)
     end
 
     private def parse_return(
       keyword : ParseToken,
       context : StatementContext,
       expressions : ExpressionContinuation,
+      postfix_conditions : ExpressionContinuation,
     ) : NodeRef
       @session.consume_item
       value = if return_has_value?
@@ -82,7 +85,7 @@ module AdamasV2
         @session.source_span(keyword.span.start_byte, finish),
         children: value ? [value.not_nil!] : [] of NodeRef
       )
-      parse_postfix(result, context, expressions)
+      parse_postfix(result, context, postfix_conditions)
     end
 
     private def return_has_value? : Bool
@@ -145,7 +148,7 @@ module AdamasV2
     private def parse_postfix(
       expression : NodeRef,
       context : StatementContext,
-      expressions : ExpressionContinuation,
+      condition_expression : ExpressionContinuation,
     ) : NodeRef
       keyword = @session.current_token
       return expression unless keyword && keyword.kind.keyword? && keyword.value.in?("if", "unless")
@@ -155,7 +158,7 @@ module AdamasV2
       end
 
       @session.consume_item
-      condition = @session.with_receiver_shorthand_suppressed { expressions.call(context) }
+      condition = @session.with_receiver_shorthand_suppressed { condition_expression.call(context) }
       expression_span = @session.span_for(expression)
       condition_span = @session.span_for(condition)
       nop = @session.append(SyntaxNodeKind::Nop, @session.source_span(condition_span.end_byte, condition_span.end_byte))

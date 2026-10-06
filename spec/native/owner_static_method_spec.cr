@@ -76,6 +76,44 @@ private def owner_static_expect_guard(source : String, label : String) : Nil
   Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
 end
 
+private def owner_static_expect_block_unsupported(source : String, label : String) : Nil
+  output = owner_static_method_output(label)
+  File.exists?(output).should be_false
+
+  revision = owner_static_method_revision(source, label)
+  parsed = AdamasV2::Parser.new(revision).parse
+  parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+
+  tree = parsed.tree.not_nil!
+  call_nodes = tree.nodes.select(&.kind.call_with_block?)
+  call_nodes.size.should eq(1)
+  call_with_block = call_nodes.first
+  block = tree.resolve(call_with_block.children.last)
+  block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+  block.block_parameters.map(&.name).should eq(["item"])
+
+  result = AdamasV2::NativeSliceCompiler.new(OWNER_STATIC_METHOD_MANIFEST).compile(
+    revision,
+    output,
+    OWNER_STATIC_METHOD_TARGET,
+    "debug",
+    true
+  )
+  result.success?.should be_false
+  diagnostic = result.diagnostic.not_nil!
+  diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax), label
+  diagnostic.message.should eq("syntax node is outside the scalar slice"), label
+  diagnostic.range.should be_a(AdamasV2::SourceSpan), label
+  diagnostic_span = diagnostic.range.as(AdamasV2::SourceSpan)
+  diagnostic_span.validate_for!(revision)
+  diagnostic_span.start_byte.should eq(call_with_block.span.start_byte), label
+  diagnostic_span.end_byte.should eq(call_with_block.span.end_byte), label
+  File.exists?(output).should be_false
+  Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+ensure
+  FileUtils.rm_rf(output) if output && File.exists?(output)
+end
+
 private def owner_static_expect_unsupported_parse(source : String, label : String) : Nil
   output = owner_static_method_output(label)
   File.exists?(output).should be_false
@@ -132,6 +170,21 @@ describe "owner-static native boundary" do
       NumericReceiver.answer()
       CRYSTAL
     owner_static_expect_guard(source, "guard-numeric-receiver-call")
+  end
+
+  it "rejects the parsed parameterized block node as UnsupportedSyntax without artifacts" do
+    source = <<-CRYSTAL
+      class BlockMethod
+        def self.answer : Int32
+          1.times do |item|
+            item
+          end
+          42
+        end
+      end
+      BlockMethod.answer()
+    CRYSTAL
+    owner_static_expect_block_unsupported(source, "guard-parameterized-call-block-method")
   end
 
   it "executes the measured two-owner source as VALUE 42" do
