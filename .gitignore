@@ -116,5 +116,6 @@ __pycache__/
 !/.landmark/evidence/private-abstract-nominal-syntax.json
 !/docs/TOP_LEVEL_PATH_RECEIVER_CALL_SDD.md
 !/docs/TOP_LEVEL_PATH_RECEIVER_CALL_IMPLEMENTATION_PLAN.md
+!/docs/OWNER_STATIC_METHOD_SDD.md
 /.cache/pabs-candidate28-20261005-01/
 /.cache/pabs-v4-20261005-01/
