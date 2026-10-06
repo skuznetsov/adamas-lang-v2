@@ -60,26 +60,67 @@ it contains classes, modules, aliases, constants, and other registered
 entries. A future certificate for this slice therefore needs exhaustive root
 registration, the reachable lookup parent layers, and the filename-private
 layer. It need not enumerate unrelated nested namespaces; generic namespace
-coverage remains a later obligation. The sizes and contents of these layers
-have not been measured.
+coverage remains a later obligation. The v2 probe measured 290 global file
+modules, two nonempty filename-private maps, and 205 null/unallocated maps,
+but did not serialize the relevant `Reference.class`/`Object.class` inherited
+hook tables. A source revision whose normalized Pin-root-relative filename
+collides with a prelude `FileModule` cannot consume a freshness fact that
+ignored the filename-private layer. The profile must bind checked relative
+path provenance and content identity, or return `Unknown`; basename-only
+matching is insufficient.
+
+The current Adamas API does not give `NativeSliceCompiler` or
+`SourceRevision` a caller filename. `SourceUnitKey` stores workspace, URI, and
+resolution-root strings as opaque identity values; it does not normalize them
+or prove that they name a Pin source path
+([`source_revision.cr`](../src/adamas_v2/frontend/source_revision.cr#L38-L72)).
+For the existing native API, a compiler-owned fixed logical source origin can
+be part of the profile. If a later API accepts caller filenames, it must bind
+their checked normalization and filename-private lookup layer or return
+`Unknown`; it must not map arbitrary URI/path strings onto the measured
+virtual-main origin.
 
 Admission therefore requires a compiler-issued semantic-context certificate
 bound to the exact source revision/tree and compilation configuration. It
 must establish the owner path and kind, relevant loaded-unit declarations and
-reopenings, builtin/prelude identity, the default-parent rule, and any
-class-method lookup-affecting hooks or effects, including finished macros.
+reopenings, builtin/prelude identity, the default-parent rule, and the
+applicable inherited class-method hooks.
 Pinned `TopLevelVisitor` expands registered finished macros, and semantic
 analysis applies finished nodes
 ([`top_level_visitor.cr`](https://github.com/crystal-lang/crystal/blob/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/src/compiler/crystal/semantic/top_level_visitor.cr#L1361-L1368),
-[`semantic.cr`](https://github.com/crystal-lang/crystal/blob/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/src/compiler/crystal/semantic/semantic.cr#L21-L50)).
-An inherited-only hook inventory could therefore miss a source-dependent
-global macro effect. The applicable finished-hook/effect inventory and the
-root/private lookup layer are required certificate inputs, but their actual
-counts and coverage remain unmeasured. A nominal slot or syntax receiver is
-necessary evidence, never that certificate. The certificate is a separate
-authority input to resolution and expires when its source graph, compiler pin,
-target/configuration, or relevant semantic inventory changes. If it cannot
-establish a fresh compatible owner, the result remains `Unknown`/`Unsupported`.
+[`semantic.cr`](https://github.com/crystal-lang/crystal/blob/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/src/compiler/crystal/semantic.cr#L69-L71)).
+The successful semantic pass materialized its Finished schedule in each v2
+scenario and emitted no finished-hook entries. That proves no such definition
+was encountered in those exact source/configuration runs; it did not expose
+the inherited hook tables on `Reference.class`/`Object.class`.
+
+A v3 transport then recorded owner-to-metaclass and stored parent chains, plus
+inherited hook and macro-table states, for the same empty-source and
+`Left`/`Right` scenarios. Its immutable record is
+`.cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/owner-context-hook-v3/runs/owner-context-hook-v3-20261006-01/record.json`
+(SHA-256 `b16dca31434f438c25fb9b72fadbc54aa6b959a5df586eae7994eb7f282dfc9f`);
+the result/stdout is SHA-256
+`2ee1991fbecda89fe86ee64827734fb96c72cc369702373c21cde29e4fa8d2ca`
+(688,095 bytes). The child exited 0 in 28.548 seconds with 22 inputs and
+execution copies stable. In the `Left`/`Right` scenario, each serialized
+owner-instance chain reached `Reference` and `Object`; the empty-source
+baseline has no source-owned receiver, so its owner-chain census is
+unavailable. In those observed chains, inherited Hook tables were
+null/unallocated on the instance and metaclass nodes. The owner and
+`Reference.class` macro tables were null; `Object.class` had a populated
+21-name macro table including getter/property/delegate entries. The observed
+`Object` instance superclass was nil while its metaclass stored a `Class`
+parent, and both scenarios' `finished_hooks` arrays were empty. This is raw
+transport evidence for these exact source/configuration rows. Strict v3
+consumer validation remains pending. These rows do not prove applicable macro
+or hook absence for arbitrary owner names, every mixin-parent layer, or
+another configuration. Strict consumption and a source-backed sufficiency
+proof for the actual tables remain the first unresolved profile gate. A
+nominal slot or syntax receiver is necessary evidence, never that certificate.
+The certificate is a separate authority input to resolution and expires when
+its source graph, compiler pin/build, target/options, prelude/configuration,
+or relevant semantic inventory changes. If it cannot establish a fresh
+compatible owner, the result remains `Unknown`/`Unsupported`.
 
 This does not require enumerating every ancestor method before a positive
 exact local hit. In pinned Crystal 1.21.1, `lookup_matches` first searches the
@@ -91,6 +132,15 @@ That supports a proposed positive rule only after the owner context and exact
 direct local signature are authenticated. It does not justify an absent,
 inherited, mismatched, or ambiguous result. Every miss stays `Unknown` unless
 a complete applicable lookup closure is later implemented.
+
+Explicit Path calls perform macro lookup before ordinary Def resolution.
+Pinned `Type#lookup_macro` checks applicable same-metaclass macros before the
+local Def sentinel and then follows `instance_type.parents`; a source-bound
+direct Def stops inherited macro lookup only after same-owner macro precedence
+has been ruled out. The same-owner macro/Def collision is unmeasured, so a
+candidate must keep it `Unknown` until source-backed macro authority can
+exclude or model it. A superclass-only snapshot is not evidence about every
+mixin-parent lookup layer.
 
 Crystal gives classes a default `Reference` parent and initializes builtin
 type identities in `Program#initialize`
@@ -160,26 +210,88 @@ inventory. The `String` reopening and `Int32` kind-conflict observations show
 why candidate admission needs full-path, kind-aware registration rather than a
 short-name freshness heuristic.
 
-The probe does not emit the owner-instance-to-metaclass edge or a full owner
-type path. Its selected-target ID agreement therefore cannot certify that
-general owner relation. The `.cache` inputs and outputs are ignored artifacts;
-if they are unavailable, refresh them through the same bounded profile before
-relying on the probe. These recorded observations apply only while the captured
-Pin/compiler, extracted source, runner, fixture, and target/configuration
-identities remain unchanged.
+A second, broader transport probe captured full default-prelude context for an
+empty source and a source declaring `Left` and `Right`, each with a direct
+`self.answer : Int32`, then evaluating `Left.answer() + Right.answer()`. The
+frozen fixture is
+`.cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/owner-context-v2/owner-context-cases.json`
+(SHA-256 `401c49e5c19c780bc69dd8fe49725525ceafb0e8565844e27e9ab9bc1926e4e6`);
+the fresh-owner source is 142 bytes (SHA-256
+`d8538203974b74826b65d8cc184a1db94e6e3f5054a3dd65d7ce220aefb5c1b3`). The
+v2 driver/serializer/runner hashes are respectively `985c8630df32b3d1cd79345eea4a96c9876d0108372d4c7f8a81c08a3afcc101`,
+`91cb39fb247c8e46df47e3c642f399eb45d9127e84f9b7761de245fdf24c1971`, and
+`033e6e79f6459a80d5a188af5878fc7ecf41f6f5d85a21976eb391a58d89b403`. The
+child exited 0 in 27.714 seconds, and the before/after snapshot contained the
+same 22 inputs. Its record is
+`.cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/owner-context-v2/runs/owner-context-v2-20261006-02/record.json`
+(SHA-256 `3e60970961f8ba22f484de7d9b48841490035332f445c3f9b288b436e820d792`);
+the result/stdout is SHA-256
+`2edbced22590bdc32edc448769098e259392a64ef288c27afc20146b2c3da0a6`.
+Strict consumption subsequently passed with the pinned Python 3.12 command
+`/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B .cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/owner-context-v2/consumer-v2/validate_owner_context_v2.py`:
+both scenario bindings and the within-Program source-owner/selected-target
+joins validated, and 44 integrated mutations were rejected. This is metadata
+validation of the pinned observation, not candidate semantic or native-method
+evidence.
+
+The serialized `Program.types` root registrations increased from 124 to 126;
+the only additions were `Left` and `Right`, with no changed or removed
+baseline identities after Program-local IDs were excluded. The captured
+Program parent list was empty and the reachable Program-parent graph had one
+node. The source FileModule layer was absent in these two scenarios. The
+captured process also reported 290 global file modules, 2 nonempty
+filename-private maps and 205 null/unallocated maps, 291 loaded sources
+(290 file-content sources plus virtual main), and 341 canonically unchanged
+ordered require requests. Each source-local `answer` call records the resolved
+owner path and `instance_id` relation, and selected one direct target whose
+receiver, owner, and original-owner metaclass IDs agree within that `Program`;
+both results were `Int32`. This is an observed within-Program join, not a
+reusable proof of the general instance-to-metaclass identity relation: the
+payload does not carry a pointer-identity edge or the complete ambient
+namespace/type path.
+
+Both result rows have an empty `finished_hooks` output. Pin's completed
+semantic pass queues encountered `Finished` definitions and materializes
+`Program.finished_hooks`, so that observation means no such definition was
+encountered in these two scenarios. The separate v3 transport observed the
+inherited tables on the two exact `Reference`/`Object` chains, but strict
+consumption is pending and neither capture proves that the observed tables
+suffice for arbitrary fresh owners or every lookup parent layer. That
+applicability proof remains the first unresolved profile gate before a profile
+can authorize fresh-owner registration.
+
+The measured root census is useful for name-and-kind freshness only. A
+same-named registered alias is a collision and must prevent declaring that
+owner fresh, but this capture's `Bytes`/`Mutex` alias records do not provide a
+canonical target identity; alias target resolution remains unknown and is not
+part of this freshness certificate. No conclusion about all ambient types,
+all hooks, or full type semantics follows from the measured counts.
+
+The `.cache` inputs and outputs are ignored artifacts; if they are unavailable,
+refresh them through the same bounded profile before relying on the probe.
+These recorded observations apply only while the captured Pin/compiler,
+extracted source, runner, fixture, and target/configuration identities remain
+unchanged. They do not establish complete ambient namespace coverage or a
+pointer-identity edge between an owner instance and its metaclass.
 
 The candidate still lacks a reusable semantic-context certificate. A future
 profile can be generated once from an authenticated default-prelude baseline
 instead of delegating each compilation to Pin, but it must carry a complete
-ambient declaration/kind census, relevant parent and metaclass relations, and
-the applicable compile-time hook inventory. Candidate registration must seed
-from that profile and reconcile the complete current source-unit census before
-calling an owner fresh. The certificate must bind compiler/build, target and
-options, prelude/source closure, profile schema, and canonical inventory
-digest. Any mismatch or incomplete hook/owner data remains `Unknown`; the
-seven selected names above cannot stand in for that certificate. This profile
-would describe one default environment, not replace full Crystal/stdlib
-compatibility.
+root name/kind census, relevant lookup and filename-private layers, default
+parent/metaclass facts, and the applicable compile-time hook/effect inventory.
+Candidate registration must reconcile every admitted top-level source owner
+and every class-body member before calling an owner fresh. A same-named alias
+can block freshness without resolving its target. The profile need not resolve
+all generic or nested namespace forms in this narrow root-owner slice; such
+queries remain unknown. The certificate must bind the measured compiler
+binary and source fingerprint, build and target, invocation options and
+environment, prelude/source closure, profile schema, and canonical inventory
+digest. A profile may authorize only the captured configuration; an unrecorded
+flag, SDK, environment, or prelude variant remains `Unknown`. Any mismatch or
+incomplete hook/owner data remains `Unknown`; neither
+the seven-name sample nor the two-owner v2 capture can stand in for that
+certificate. This profile would describe one default environment, not replace
+full Crystal/stdlib compatibility.
 
 ## Typed authority and modular responsibilities
 
@@ -261,7 +373,11 @@ remain separate gates.
 
 This proposal does not implement general Crystal lookup, overloads,
 inheritance misses, generics, macros, reflection, implicit calls, constructors,
-object layout, or the standard library. It does not advance the same-source
-`S0 → S1 → S2 → S3` bootstrap ladder. Full Crystal 1.21.1 compatibility
-remains open. A later implementation SDD/plan must be grounded in the Pin
-semantic measurements, explicit falsifiers, and a reviewed rollback boundary.
+object layout, or the standard library. It establishes no stage of the
+same-source `S0 → S1 → S2 → S3` bootstrap ladder; it is only a prerequisite
+toward the unchanged goal. Full Crystal 1.21.1
+compatibility remains open. The companion implementation plan is still
+`PROPOSED`: it begins with strict consumption and a sufficiency check for the
+measured inherited tables, and requires the non-macro explicit-Path dispatch
+trace before it can admit arbitrary ordinary method names. Until those checks
+pass, this SDD grants no candidate semantic or native method authority.
