@@ -109,6 +109,7 @@ module AdamasV2
       allow_specialized_assignments : Bool = true,
       allow_instance_variable_assignments : Bool? = nil,
       allow_class_variable_op_assignments : Bool? = nil,
+      allow_index_write_statement : Bool = false,
     ) : NodeRef
       skip_horizontal_and_comments
       item = current_item
@@ -195,6 +196,12 @@ module AdamasV2
                                         else
                                           allow_instance_variable_assignments.not_nil!
                                         end
+        index_write_grant = if context.method_body? &&
+                               (slot.direct_method_body? || (slot.call_block_body? && allow_index_write_statement))
+                              IndexWriteStatementGrant.new(token.span.start_byte, slot.direct_method_body?)
+                            else
+                              nil
+                            end
         parse_body_expression_slot(context, slot) do
           parse_expression(
             context,
@@ -202,7 +209,8 @@ module AdamasV2
             true,
             instance_variable_assignments,
             class_variable_op_assignments,
-            allow_top_level_path_receiver_call: context.top_level? && slot.top_level?
+            allow_top_level_path_receiver_call: context.top_level? && slot.top_level?,
+            index_write_grant: index_write_grant
           )
         end
       end
@@ -300,6 +308,7 @@ module AdamasV2
       allow_instance_variable_assignments : Bool? = nil,
       allow_class_variable_op_assignments : Bool? = nil,
       allow_top_level_path_receiver_call : Bool = false,
+      index_write_grant : IndexWriteStatementGrant? = nil,
     ) : NodeRef
       if context.method_body?
         instance_variable_assignments = if allow_instance_variable_assignments.nil?
@@ -318,7 +327,8 @@ module AdamasV2
             allow_specialized_assignments,
             allow_call_block,
             instance_variable_assignments,
-            class_variable_op_assignments
+            class_variable_op_assignments,
+            index_write_grant
           ),
           expression_continuation,
           method_call_block_condition_continuation(allow_call_block)
@@ -351,12 +361,14 @@ module AdamasV2
       allow_call_block : Bool,
       allow_instance_variable_assignments : Bool,
       allow_class_variable_op_assignments : Bool,
+      index_write_grant : IndexWriteStatementGrant?,
     ) : ExpressionContinuation
       # Nested callbacks inherit the old specialized/IVar policy separately
       # from the explicit visibility-self ClassVariable permission.
       statements = method_statement_continuation(
         allow_specialized_assignments,
-        allow_class_variable_op_assignments
+        allow_class_variable_op_assignments,
+        allow_index_write_statement: index_write_grant.try(&.allows_call_block_body) == true
       )
       ->(context : StatementContext) do
         @expressions.parse_statement(
@@ -365,7 +377,8 @@ module AdamasV2
           allow_specialized_assignments,
           allow_call_block,
           allow_instance_variable_assignments,
-          allow_class_variable_op_assignments
+          allow_class_variable_op_assignments,
+          index_write_grant
         )
       end
     end
@@ -385,6 +398,7 @@ module AdamasV2
       allow_specialized_assignments : Bool,
       allow_class_variable_op_assignments : Bool? = nil,
       allow_instance_variable_assignments : Bool? = nil,
+      allow_index_write_statement : Bool = false,
     ) : StatementContinuation
       ->(context : StatementContext, slot : StatementSlot) do
         parse_statement(
@@ -392,7 +406,8 @@ module AdamasV2
           slot,
           allow_specialized_assignments,
           allow_instance_variable_assignments,
-          allow_class_variable_op_assignments: allow_class_variable_op_assignments
+          allow_class_variable_op_assignments: allow_class_variable_op_assignments,
+          allow_index_write_statement: allow_index_write_statement
         )
       end
     end

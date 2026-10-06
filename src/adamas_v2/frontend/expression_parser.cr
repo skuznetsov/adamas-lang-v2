@@ -7,7 +7,9 @@ module AdamasV2
     @types : TypeParser
     @nil_predicates : NilPredicateParser
     @nilable_casts : NilableCastParser
+    @index_accesses : IndexAccessParser
     @index_reads : IndexReadParser
+    @index_writes : IndexWriteParser
     @shorthand_blocks : ShorthandBlockParser
     @arithmetic : NominalArithmeticParser
     @block_parameter_parser : BlockParameterParser
@@ -17,13 +19,15 @@ module AdamasV2
       @types = TypeParser.new(@session, @paths)
       @nil_predicates = NilPredicateParser.new(@session)
       @nilable_casts = NilableCastParser.new(@session, @types)
+      @index_accesses = IndexAccessParser.new(@session)
       @index_reads = IndexReadParser.new(@session)
+      @index_writes = IndexWriteParser.new(@session)
       @shorthand_blocks = ShorthandBlockParser.new(@session)
       @block_parameter_parser = BlockParameterParser.new(@session)
       @arithmetic = NominalArithmeticParser.new(
         @session,
-        ->(context : StatementContext) { parse_atom_with_postfix(context) },
-        ->(receiver : NodeRef, context : StatementContext) { parse_receiver_postfix(receiver, context) }
+        ->(context : StatementContext, grant : IndexWriteStatementGrant?) { parse_atom_with_postfix(context, grant) },
+        ->(receiver : NodeRef, context : StatementContext, grant : IndexWriteStatementGrant?) { parse_receiver_postfix(receiver, context, grant) }
       )
     end
 
@@ -34,8 +38,8 @@ module AdamasV2
       token.value
     end
 
-    def parse(context : StatementContext) : NodeRef
-      parse_or(context)
+    def parse(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
+      parse_or(context, grant)
     end
 
     def parse_statement(
@@ -45,6 +49,7 @@ module AdamasV2
       allow_call_block : Bool = true,
       allow_instance_variable_assignments : Bool = false,
       allow_class_variable_op_assignments : Bool? = nil,
+      index_write_grant : IndexWriteStatementGrant? = nil,
     ) : NodeRef
       class_variable_op_assignments = if allow_class_variable_op_assignments.nil?
                                         allow_specialized_assignments
@@ -67,7 +72,19 @@ module AdamasV2
           return assignment
         end
       end
-      expression = parse(context)
+      expression = parse(context, index_write_grant)
+      if grant = index_write_grant
+        if grant.consumed?
+          unless @session.index_write_call?(expression)
+            @session.unsupported(@session.span_for(expression), "indexed write must be the complete statement expression")
+          end
+          if postfix = @session.current_token
+            if postfix.kind.keyword? && postfix.value.in?("if", "unless")
+              @session.unsupported(postfix.span, "postfix control cannot wrap an indexed write statement")
+            end
+          end
+        end
+      end
       return expression unless context.method_body?
 
       attach_call_block(expression, statements, allow_call_block)
@@ -124,8 +141,8 @@ module AdamasV2
       parse_name(token)
     end
 
-    private def parse_or(context : StatementContext) : NodeRef
-      expression = parse_and(context)
+    private def parse_or(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
+      expression = parse_and(context, grant)
       while operator = @session.current_token
         break unless operator.kind.or?
         reject_shorthand_operator!(expression, operator)
@@ -143,8 +160,8 @@ module AdamasV2
       expression
     end
 
-    private def parse_and(context : StatementContext) : NodeRef
-      expression = parse_relational(context)
+    private def parse_and(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
+      expression = parse_relational(context, grant)
       while operator = @session.current_token
         break unless operator.kind.and?
         reject_shorthand_operator!(expression, operator)
@@ -191,8 +208,8 @@ module AdamasV2
       end
     end
 
-    private def parse_relational(context : StatementContext) : NodeRef
-      expression = parse_equality(context)
+    private def parse_relational(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
+      expression = parse_equality(context, grant)
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
         reject_shorthand_operator!(expression, operator)
@@ -204,8 +221,8 @@ module AdamasV2
       expression
     end
 
-    private def parse_equality(context : StatementContext) : NodeRef
-      expression = parse_bitwise_and(context)
+    private def parse_equality(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
+      expression = parse_bitwise_and(context, grant)
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
         reject_shorthand_operator!(expression, operator)
@@ -217,8 +234,8 @@ module AdamasV2
       expression
     end
 
-    private def parse_bitwise_and(context : StatementContext) : NodeRef
-      expression = @arithmetic.parse(context)
+    private def parse_bitwise_and(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
+      expression = @arithmetic.parse(context, grant)
       while operator = @session.current_token
         break unless operator.kind.bitwise_and?
         reject_shorthand_operator!(expression, operator)
@@ -230,10 +247,10 @@ module AdamasV2
       expression
     end
 
-    private def parse_atom_with_postfix(context : StatementContext) : NodeRef
+    private def parse_atom_with_postfix(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
       @session.with_scan_decision(LexScanDecision::IndexRead) do
         expression = parse_atom(context)
-        parse_receiver_postfix(expression, context)
+        parse_receiver_postfix(expression, context, grant)
       end
     end
 
@@ -306,7 +323,11 @@ module AdamasV2
       end
     end
 
-    private def parse_receiver_postfix(initial : NodeRef, context : StatementContext) : NodeRef
+    private def parse_receiver_postfix(
+      initial : NodeRef,
+      context : StatementContext,
+      grant : IndexWriteStatementGrant? = nil,
+    ) : NodeRef
       expression = initial
       loop do
         if opening = @session.current_token
@@ -314,10 +335,18 @@ module AdamasV2
             @session.unsupported(opening.span, "index reads on receiver shorthand expressions are outside the method expression slice")
           end
         end
-        if index_read = @index_reads.parse_after(expression) do
-             @session.with_receiver_shorthand_suppressed { parse(context) }
-           end
-          expression = index_read
+        access = @index_accesses.parse_after(expression) do
+          @session.with_receiver_shorthand_suppressed { parse(context) }
+        end
+        if access
+          if assignment = @session.current_token
+            if assignment.kind.assign?
+              return @index_writes.parse_after(access, assignment, grant) do
+                @session.with_receiver_shorthand_suppressed { parse(context) }
+              end
+            end
+          end
+          expression = @index_reads.publish(access)
           next
         end
 

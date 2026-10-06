@@ -94,6 +94,7 @@ module AdamasV2
       validate_call_block_ownership!(parent_index)
       CaseWhenOwnershipValidator.new(@revision).validate_ownership!(@nodes, parent_index)
       validate_class_variable_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)
+      IndexWriteOwnershipValidator.new(@nodes, parent_index).validate_ownership!
     end
 
     private def validate_call_block_ownership!(parent_index : Array(Int32)) : Nil

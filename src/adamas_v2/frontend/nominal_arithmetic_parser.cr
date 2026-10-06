@@ -4,22 +4,22 @@ module AdamasV2
   # admission stays in one place.
   private class NominalArithmeticParser
     @session : ParseSession
-    @parse_atom_with_postfix : Proc(StatementContext, NodeRef)
-    @parse_receiver_postfix : Proc(NodeRef, StatementContext, NodeRef)
+    @parse_atom_with_postfix : Proc(StatementContext, IndexWriteStatementGrant?, NodeRef)
+    @parse_receiver_postfix : Proc(NodeRef, StatementContext, IndexWriteStatementGrant?, NodeRef)
 
     def initialize(
       @session : ParseSession,
-      @parse_atom_with_postfix : Proc(StatementContext, NodeRef),
-      @parse_receiver_postfix : Proc(NodeRef, StatementContext, NodeRef),
+      @parse_atom_with_postfix : Proc(StatementContext, IndexWriteStatementGrant?, NodeRef),
+      @parse_receiver_postfix : Proc(NodeRef, StatementContext, IndexWriteStatementGrant?, NodeRef),
     )
     end
 
-    def parse(context : StatementContext) : NodeRef
-      parse_sum(context)
+    def parse(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
+      parse_sum(context, grant)
     end
 
-    private def parse_sum(context : StatementContext) : NodeRef
-      expression = parse_product(context)
+    private def parse_sum(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
+      expression = parse_product(context, grant)
       loop do
         operator = @session.current_token
         break unless operator
@@ -50,7 +50,7 @@ module AdamasV2
           right = unsigned_signed_integer(operator)
           right = @session.with_receiver_shorthand_suppressed do
             right = @session.with_scan_decision(LexScanDecision::IndexRead) do
-              @parse_receiver_postfix.call(right, context)
+              @parse_receiver_postfix.call(right, context, nil)
             end
             parse_product_tail(right, context)
           end
@@ -62,8 +62,8 @@ module AdamasV2
       expression
     end
 
-    private def parse_product(context : StatementContext) : NodeRef
-      parse_product_tail(parse_unary_or_atom(context), context)
+    private def parse_product(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
+      parse_product_tail(parse_unary_or_atom(context, grant), context)
     end
 
     private def parse_product_tail(initial : NodeRef, context : StatementContext) : NodeRef
@@ -88,13 +88,13 @@ module AdamasV2
       expression
     end
 
-    private def parse_unary_or_atom(context : StatementContext) : NodeRef
+    private def parse_unary_or_atom(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
       if operator = @session.current_token
         if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus)
           return parse_unary(operator, context)
         end
       end
-      @parse_atom_with_postfix.call(context)
+      @parse_atom_with_postfix.call(context, grant)
     end
 
     private def parse_unary(operator : ParseToken, context : StatementContext) : NodeRef

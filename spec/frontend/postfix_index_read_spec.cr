@@ -107,7 +107,7 @@ describe "source-owned postfix index reads" do
       result.issue.should_not be_nil
     end
 
-    out_of_slice = ["items[]", "items[0, 1]", "items[0] = 1", "items[0] += 1"]
+    out_of_slice = ["items[]", "items[0, 1]", "items[0] += 1"]
     out_of_slice.each_with_index do |body, index|
       result = postfix_index_read_parse(postfix_index_read_method(body))
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), "case #{index}: #{body}"

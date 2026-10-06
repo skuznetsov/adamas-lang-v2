@@ -28,12 +28,14 @@ Generic types on nominal IVar parameters are **VERIFIED only** for nested positi
 Union and grouped type syntax is **VERIFIED only** within the measured four-owner matrix, exact parser/shape/ownership guards, projection, selector preservation, suite, and historical 57-source status comparison ([SDD](docs/UNION_TYPE_SYNTAX_SDD.md), [plan](docs/UNION_TYPE_SYNTAX_IMPLEMENTATION_PLAN.md), [evidence](.landmark/evidence/union-type-syntax.json)). Fourteen pin fixtures (133 nodes / 750 source bytes) support 16 fixture/alias projections; the 17th Complete wire is production-witness status only. The 38-row result is 17 Complete / 17 Unsupported / 4 Rejected. Result/property/stored-field/cast/receiver/private/default/Self widening, type checking, runtime, whole-source AST parity, and bootstrap remain outside.
 
 
-Call-attached `do ... end` blocks are **VERIFIED only at the bounded method-body syntax, normalized projection, preservation, and fail-closed consumer scope** in the [block SDD](docs/CALL_ATTACHED_BLOCK_SDD.md) and [evidence packet](.landmark/evidence/call-attached-block-syntax.json). They add syntax-only receiver-call blocks and ordered `CallWithBlock[Call, Block]` ownership; they do not implement runtime capture/effects, block parameters, curly blocks, native execution, or general block compatibility.
+The **historical parameterless** call-attached `do ... end` baseline is **VERIFIED only at its bounded method-body syntax, normalized projection, preservation, and fail-closed consumer scope** in the [block SDD](docs/CALL_ATTACHED_BLOCK_SDD.md) and [evidence packet](.landmark/evidence/call-attached-block-syntax.json). That earlier packet predates the separately verified block-parameter support in the [block-parameter SDD](docs/BLOCK_PARAMETER_SDD.md) and [evidence packet](.landmark/evidence/block-parameter-syntax.json). Its scope does not establish runtime capture/effects, curly blocks, native execution, or general block compatibility.
 
 Class-variable `+=`, `-=`, and `*=` in the exact receiver-call block statement slots are **VERIFIED only** for the bounded parser, owner validation, 13-fixture full-AST projection, 103-row SourceSpan preservation, public 43-row nominal CLI transition, native fail-closed guards, and suite at their recorded scope ([SDD](docs/CLASS_VARIABLE_CALL_BLOCK_SDD.md), [plan](docs/CLASS_VARIABLE_CALL_BLOCK_IMPLEMENTATION_PLAN.md), [evidence packet](.landmark/evidence/class-variable-call-block-syntax.json)). Its earlier 50-member capture had 493,493 bytes / 54 local edges / 7 external edges / 5 names; it is historical and is not the current closure. This does not establish whole-source AST parity, update semantics, native execution, or bootstrap.
 
 Receiver-qualified instance-variable reads are **VERIFIED only at the bounded nominal method-body syntax, exact pinned AST projection, tree-shape/source-layout guards, focused/full spec, preservation, and fail-closed scalar-lowering scope** in the [receiver-read SDD](docs/RECEIVER_IVAR_READ_SDD.md), [plan](docs/RECEIVER_IVAR_READ_IMPLEMENTATION_PLAN.md), and [evidence packet](.landmark/evidence/receiver-ivar-read-syntax.json). Repeated reads and existing method suffixes after a read are admitted; this does not add field lookup, runtime access, or native lowering. The correlated adversary verdict is ROBUST within its reported attack scope; root separately authenticated source/record bindings and final gates. Full AST parity, whole-source compatibility, and S0–S3 remain open.
 Postfix index reads are **VERIFIED only** for one nonempty `receiver[index]` or immediately safe `receiver[index]?` expression in the measured nominal-method corridor, exact 12 selected AST pairs (141 pin nodes / 226 candidate references), layout/selector guards, seven historical Generic IVar and CallWithBlock preservation pairs, focused 109 / full 781 examples, format, and direct native fail-closed behavior ([SDD](docs/POSTFIX_INDEX_READ_SDD.md), [plan](docs/POSTFIX_INDEX_READ_IMPLEMENTATION_PLAN.md), [evidence](.landmark/evidence/postfix-index-read-syntax.json)). Current 58-source status is 6 Complete / 51 Unsupported / 1 Rejected; whole-source AST parity, index semantics, runtime, and bootstrap remain open.
+
+Indexed assignment is **VERIFIED only within its bounded syntax, owner, full-AST, preservation, native-refusal, and suite scope** ([SDD](docs/INDEXED_WRITE_SDD.md), [plan](docs/INDEXED_WRITE_IMPLEMENTATION_PLAN.md), [packet](.landmark/evidence/indexed-write-syntax.json)). The direct and one-call-block writes plus the complete 1,368-byte `RawByteRange` module match 164 Pin nodes; this is one selected whole-file parity result, not corpus-wide parity. Existing `[]`/`[]?` projection remains preserved. Index resolution, write semantics, runtime, full Crystal/stdlib compatibility, and `S0 → S1 → S2 → S3` remain open.
 
 Same-line defaults are **VERIFIED only for the existing parenthesized nominal typed method and instance-variable parameter slots**, the captured NilLiteral expression path, exact projection of 21 captured pin ASTs, preservation, and exercised fail-closed consumers ([typed-default SDD](docs/TYPED_PARAMETER_DEFAULTS_SDD.md), [plan](docs/TYPED_PARAMETER_DEFAULTS_IMPLEMENTATION_PLAN.md), [evidence](.landmark/evidence/typed-parameter-defaults.json)). This adds syntax, not default evaluation or type checking; top-level typed scalar parameters and multiline compositions remain outside that historical packet's scope; the measured typed-header continuation slice is recorded separately ([SDD](docs/MULTILINE_TYPED_PARAMETER_SDD.md), [plan](docs/MULTILINE_TYPED_PARAMETER_IMPLEMENTATION_PLAN.md), [evidence](.landmark/evidence/multiline-typed-parameter-syntax.json)). The correlated adversary verdict is ROBUST within the fixture, projection, and validated-producer guard scope, with root-authenticated records. It does not establish arbitrary-wire authentication, whole-source compatibility, or bootstrap.
 
@@ -90,17 +92,25 @@ witnesses, matched the whole-source03 snapshot. Do not infer prefix acceptance,
 full-source AST parity, decoder/raw-byte-range completion, execution, or
 bootstrap. See the [whole-source03 record](.cache/oracle/verification/call-attached-block/block-parameter-whole-source/runs/block-parameter-whole-source-20261006-03/record.json).
 
-The next parser slice is indexed assignment in `raw_byte_range.cr`; whole-source03
-remains tree-free `Unsupported` at `=` `[986,987)`. The proposed indexed-write
-[SDD](docs/INDEXED_WRITE_SDD.md) and [plan](docs/INDEXED_WRITE_IMPLEMENTATION_PLAN.md)
-remain PROPOSED. Re-measure the decimal witness after that work; whole-source03
-stops at `next` `[1613,1617)`. No source-wide decoder/raw parity, execution,
-full Crystal/stdlib compatibility, or bootstrap result follows. Standing
-authority remains local and scoped to reversible work and coherent local
-commits; no push, frozen old wire changes, remote history rewrite, or
-destructive external action is authorized.
-Source, parser, or projector changes stale these scoped observations; refresh
-with the relevant exact-source capture and gates.
+The initial indexed-assignment RED at pre-implementation HEAD is historical:
+16 focused examples produced two expected positive failures at the existing
+read/write guard. The current bounded implementation and evidence are recorded
+in the [indexed-write SDD](docs/INDEXED_WRITE_SDD.md), [plan](docs/INDEXED_WRITE_IMPLEMENTATION_PLAN.md),
+and [packet](.landmark/evidence/indexed-write-syntax.json). Whole-source03
+remains historical status-only evidence at `=` `[986,987)` in RawByteRange and
+`next` `[1613,1617)` in the decimal decoder; indexed-write run06 now supplies
+one complete RawByteRange AST comparison. No decoder completion, runtime,
+full Crystal/stdlib compatibility, or bootstrap result follows. No S1 build or
+receipt exists. Source, parser, or projector changes stale these scoped
+observations; refresh with the relevant exact-source capture and gates.
+
+The current indexed-assignment slice is **VERIFIED within its bounded syntax,
+owner, AST-projection, preservation, native-refusal, and suite scope**; see its
+[SDD](docs/INDEXED_WRITE_SDD.md), [plan](docs/INDEXED_WRITE_IMPLEMENTATION_PLAN.md),
+and [evidence packet](.landmark/evidence/indexed-write-syntax.json). The next
+product-boundary return pointer is the proposed [Compile Session SDD](docs/COMPILE_SESSION_SDD.md)
+and [implementation plan](docs/COMPILE_SESSION_IMPLEMENTATION_PLAN.md). That
+design does not admit a product CLI, multi-unit semantic resolver, or S1 stage.
 
 The bounded typed first-order function slice is **VERIFIED** on the manifested profile ([evidence](.landmark/evidence/scalar-functions.json)); the comparison-chain predecessor remains admitted at its separate bounded scope ([evidence](.landmark/evidence/comparison-normalization.json)). Function support is limited to top-level definitions with explicit Int32/Bool parameters and results, direct parenthesized calls, and the admitted scalar/control grammar. The comparison implementation follows the pinned receiver-spine rewrite, checks every operand and edge statically, preserves pair order and lazy evaluation, rereads plain variable middles, materializes other supported middles according to source kind, and keeps parentheses opaque to spine collection. Neither result establishes overload or general Crystal semantics.
 

@@ -159,6 +159,32 @@ private def owner_static_two_owner_source : String
 end
 
 describe "owner-static native boundary" do
+  it "rejects a real parsed IndexWrite at its exact scalar lowering span" do
+    source = <<-CRYSTAL
+      class IndexWriteNativeGuard
+        def write(items : Array(Int32), value : Int32) : Int32
+          items[0] = value
+        end
+      end
+      CRYSTAL
+    revision = owner_static_method_revision(source, "index-write-direct-lowering")
+    parsed = AdamasV2::Parser.new(revision).parse
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    write = tree.nodes.find! { |node| node.kind.call? && node.call_form.try(&.index_write?) == true }
+
+    lowered = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [write.ref], write.span)
+    lowered.success?.should be_false
+    lowered.tree.should be_nil
+    diagnostic = lowered.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.range.should be_a(AdamasV2::SourceSpan)
+    rejected_span = diagnostic.range.as(AdamasV2::SourceSpan)
+    rejected_span.validate_for!(revision)
+    rejected_span.start_byte.should eq(write.span.start_byte)
+    rejected_span.end_byte.should eq(write.span.end_byte)
+  end
+
   it "keeps numeric receiver calls parsed but unsupported by the scalar native slice" do
     source = <<-CRYSTAL
       class NumericReceiver

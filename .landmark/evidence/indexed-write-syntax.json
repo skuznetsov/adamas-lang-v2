@@ -1,0 +1,157 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "indexed-write-syntax",
+  "title": "Bounded indexed-assignment syntax and full-AST projection",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Adamas parses source-owned single-index plain assignments only in the direct nominal method statement and one direct receiver-call-block statement corridors; the two admitted fixture trees and one complete RawByteRange module match the full pinned Crystal AST, legacy postfix-index reads remain preserved, and the recorded Crystal gates pass.",
+    "scope": "Dirty source/spec/tool snapshot at HEAD 28b673510a6d6928a4ba7918741f5af8244b8a06, exact indexed-write combined projection tuple, three complete Pin AST rows totaling 164 nodes, 50-example focused four-spec run, 17-path formatter run, and dynamic 57-spec public run.",
+    "not_claimed": [
+      "Index/type resolution, assignment value semantics, bounds/error behavior, native write lowering, or runtime writes.",
+      "Corpus-wide full-source AST parity, full Crystal 1.21.1 grammar or standard-library compatibility, or successful parsing of every source file.",
+      "Full decoder AST or execution; the historical decimal decoder next barrier remains open.",
+      "Any S0-to-S1-to-S2-to-S3 bootstrap stage; no S1 build or receipt exists."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty source/spec/tool snapshot",
+    "head": "28b673510a6d6928a4ba7918741f5af8244b8a06",
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "full_source_capture": {
+      "record_path": ".cache/oracle/verification/indexed-write/runs/indexed-write-full-source-20261006-06/record.json",
+      "record_sha256": "9c86b2542624ac1c521829e2984d51aff3f700d9e03ddad43289201400ae2d04",
+      "bound_inputs": 1803,
+      "input_snapshot_sha256": "c46119088e914d593ec6a3ee8efd42a1f032f6c9f71a06e25415cf22b6b506b0",
+      "inputs_stable": true,
+      "pin_source_cr_files": 1625,
+      "pin_source_snapshot_sha256": "e15e2d97a123bd02bef1b8dbdd73ef1e9e89aa7a1e3fc9658e2058a9361281de",
+      "elapsed_seconds": 13.859,
+      "per_child_timeout_seconds": 115,
+      "combined_output_cap_bytes_per_child": 1048576,
+      "within_batch_deadline": true
+    },
+    "final_suite_snapshot": {
+      "bound_inputs": 2211,
+      "input_snapshot_sha256": "6d8fa0073be9ae3dfc1e0539444ada7cb984b06769a611ad594763b59a19b801",
+      "inputs_stable": true,
+      "current_rehash_and_dynamic_roster": "Root independently rechecked all 2,211 bound inputs and the current sorted 57-spec roster with no drift."
+    }
+  },
+  "contract": {
+    "admitted": "A non-safe receiver[index] = value with one nonempty index, plain =, and complete-expression statement ownership: either a receiver-free direct method in the final nominal body of a ClassDef/ModuleDef, or a direct statement in one receiver-form CallWithBlock body whose wrapper is itself a direct method statement.",
+    "excluded": "Safe and compound writes; empty and multiple indexes; call arguments, operands, conditions, local-assignment RHS values, control bodies, top-level/function bodies, self-receiver methods, visibility-wrapped methods, unrelated blocks, and nested CallWithBlock owner chains. These routes stay tree-free Unsupported. Native lowering and runtime writes remain unsupported.",
+    "ast_shape": "CallForm::IndexWrite, name []=, ordered children [receiver, index, rhs], source-owned name point at the opening bracket, and outer span from receiver through RHS.",
+    "selector_tuple": {
+      "profile": "source-span",
+      "def_field_schema": "call-block-full-ast-v1",
+      "normalized_ast_field_schema": "generic-types-v2",
+      "candidate_block_wire_schema": "call-block-params-v1",
+      "block_parameter_schema": "call-block-params-v1",
+      "index_write_schema": "index-write-v1",
+      "other_owner_selectors": "absent, including index_read_schema"
+    },
+    "read_preservation": "Existing [] and []? projection remains on its unchanged legacy selector and candidate output baseline."
+  },
+  "verification": {
+    "full_ast_projection": {
+      "candidate_checker": "spec/frontend/check_index_write_projection.py",
+      "command": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B spec/frontend/check_index_write_projection.py --candidate-direct .cache/oracle/verification/indexed-write/runs/indexed-write-full-source-20261006-06/wires/direct-method-body-write.candidate-wire.json --candidate-block .cache/oracle/verification/indexed-write/runs/indexed-write-full-source-20261006-06/wires/authored-block-body-write.candidate-wire.json --candidate-raw-range .cache/oracle/verification/indexed-write/runs/indexed-write-full-source-20261006-06/wires/raw-byte-range-full-source.candidate-wire.json --raw-range-fixture .cache/oracle/verification/indexed-write/runs/indexed-write-full-source-20261006-06/fixtures/raw-byte-range-full-source-pin-fixture.json",
+      "signal": "Exact full-AST parity passed for direct-method-body-write (14 Pin nodes), authored-block-body-write (20), and the complete RawByteRange ModuleDef (130), 164 Pin nodes total. The captured candidate wires contained 22, 28, and 151 refs. Source/owner/layout and selector/mutation guards passed.",
+      "raw_source": {
+        "path": "src/adamas_v2/frontend/raw_byte_range.cr",
+        "bytes": 1368,
+        "sha256": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1"
+      },
+      "fixtures": {
+        "direct_method_body_write": {
+          "path": "spec/frontend/fixtures/parser_index_write/direct_method_body_write.json",
+          "sha256": "437a6c16ae0779f9c4f1e0657d0589b1e15d333e0da6f700853971f53cf9cc98"
+        },
+        "authored_block_body_write": {
+          "path": "spec/frontend/fixtures/parser_index_write/authored_block_body_write.json",
+          "sha256": "7e35eb166b00aeaac85fa202f0c5c1d7ee0ca3947163c6ed52931209137df2e4"
+        }
+      },
+      "record_path": ".cache/oracle/verification/indexed-write/runs/indexed-write-full-source-20261006-06/record.json",
+      "record_sha256": "9c86b2542624ac1c521829e2984d51aff3f700d9e03ddad43289201400ae2d04",
+      "projection_stdout_bytes": 108,
+      "projection_stdout_sha256": "72fabdde2f2d3ae5668c830ffca0d9493f3b0865652f15bf249e20d2c1a96eb9",
+      "projection_stderr_bytes": 0
+    },
+    "postfix_read_preservation": {
+      "command": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B spec/frontend/check_postfix_index_read_projection.py --candidate .cache/oracle/verification/postfix-index-read-design/preparation/candidate-green-v1/runs/postfix-index-read-candidate-ast-20261005-01/stdout.raw --legacy-preservation-manifest .cache/oracle/verification/postfix-index-read-design/preparation/projection-design/runs/legacy-preservation-20261005-01/legacy-preservation-manifest-v3.json",
+      "signal": "12 exact wires, 141 Pin nodes, 226 candidate refs, and seven legacy selector pairs passed; mutant and omitted-selector guards rejected."
+    },
+    "focused_specs": {
+      "command": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal spec spec/frontend/index_write_spec.cr spec/frontend/postfix_index_read_spec.cr spec/frontend/postfix_index_read_guard_spec.cr spec/native/owner_static_method_spec.cr",
+      "record_path": ".cache/oracle/verification/indexed-write/runs/index-write-focused-20261006-13/record.json",
+      "record_sha256": "774c881b04f4259b8003f3d6b9e2970cf60a5ea5c39836d83fad57525a61c121",
+      "result": "50 examples, 0 failures, 0 errors, 0 pending; exit 0. These are combined across the four listed specs.",
+      "stdout_bytes": 122,
+      "stdout_sha256": "2a257dac8f63e0af93b3d5e171a7c6701262dfe45e1627c66364f5b3da4a2cd6",
+      "stderr_bytes": 184,
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+    },
+    "formatter": {
+      "command": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B tools/candidate/owner_static_method_gate.py --mode format --run --label owner-static-format-20261006-07 --path spec/frontend/index_write_spec.cr --path spec/frontend/postfix_index_read_spec.cr --path spec/native/owner_static_method_spec.cr --path src/adamas_v2.cr --path src/adamas_v2/frontend/expression_parser.cr --path src/adamas_v2/frontend/index_access_parser.cr --path src/adamas_v2/frontend/index_read_parser.cr --path src/adamas_v2/frontend/index_write_ownership_validator.cr --path src/adamas_v2/frontend/index_write_parser.cr --path src/adamas_v2/frontend/nominal_arithmetic_parser.cr --path src/adamas_v2/frontend/parse_session.cr --path src/adamas_v2/frontend/parser.cr --path src/adamas_v2/frontend/parser_types.cr --path src/adamas_v2/frontend/syntax_node.cr --path src/adamas_v2/frontend/syntax_node_expression_validator.cr --path src/adamas_v2/frontend/syntax_source_layout.cr --path src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261006-07/record.json",
+      "record_sha256": "ce5466df498d9a3ff178a335e49bf3092364562a9d23dad9ec5171d701b81a26",
+      "selected_paths": 17,
+      "result": "exit 0; no formatter edits or output."
+    },
+    "public_suite": {
+      "command": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B tools/candidate/owner_static_method_gate.py --mode full --run --label owner-static-full-20261006-03",
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261006-03/record.json",
+      "record_sha256": "c52b305c59f01ab9941ade81456825f0d79afaf8b841afa6f9c02c9d32db9a66",
+      "dynamic_specs": 57,
+      "examples": 1006,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0,
+      "exit_code": 0,
+      "elapsed_seconds": 59.841846582945436,
+      "stdout_bytes": 7126,
+      "stdout_sha256": "b4e17405ebd454ac0fb7f9655db23185ddc379d9740c21d28c89642b8419b3f0",
+      "stderr_bytes": 184,
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+      "input_snapshot_sha256": "6d8fa0073be9ae3dfc1e0539444ada7cb984b06769a611ad594763b59a19b801"
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The exercised indexed-write source/owner/layout projection, exact combined schema guard, legacy postfix-read preservation, parser refusal routes in the listed specs, and native fail-closed tests.",
+    "review": "The key counterexample is a structurally valid IndexWrite descendant that appears in an argument, operand, condition, RHS, unrelated Block, or nested call-block path, or carries forged spans/owner metadata. The implementation and projection checks keep the admission tied to the complete statement owner chain. Separate schema attacks must not widen the generic or legacy index-read selectors. The captured tests pass only for their exercised cases and source snapshot."
+  },
+  "residual_risk_and_refresh": {
+    "open": [
+      "Index types, receiver lookup, assignment result, bounds behavior, mutation semantics, native lowering, and runtime writes.",
+      "Full decoder AST parity and unchanged decoder execution; historical whole-source03 stops at next [1613,1617).",
+      "Corpus-wide Crystal/stdlib AST parity and complete compatibility.",
+      "All S0-to-S1-to-S2-to-S3 bootstrap stages; no S1 exists."
+    ],
+    "refresh_when": "Refresh the relevant full-source capture, projection check, and suite after any bound parser/source-layout/tree-validator, fixture, candidate wire, projector, checker, runner, Pin compiler, target, or dynamic public roster change. The packet is an index to immutable raw records; it is not itself proof that a command ran."
+  },
+  "reproduction": {
+    "focused_gate": "See verification.focused_specs.command; use a fresh run label for a new authenticated capture.",
+    "full_source_ast_gate": "See verification.full_ast_projection.command; capture all three candidate wires and the full RawByteRange Pin fixture from one fresh no-clobber run.",
+    "format_gate": "See verification.formatter.command; compare its exact selected paths to the changed Crystal path set.",
+    "public_gate": "See verification.public_suite.command; the runner records and checks the dynamic sorted spec roster before and after the child."
+  },
+  "links": {
+    "sdd": "docs/INDEXED_WRITE_SDD.md",
+    "implementation_plan": "docs/INDEXED_WRITE_IMPLEMENTATION_PLAN.md",
+    "features_inventory": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "frontier": "docs/FRONTIER_SDD.md"
+  },
+  "packet_validation": {
+    "structural_check": "JSON syntax, referenced in-repository documentation paths, fixture hashes, and evidence-record identities were checked after writing.",
+    "limits": "This packet indexes bounded records and reviewed scope. It does not independently prove execution, full Crystal compatibility, or bootstrap."
+  }
+}

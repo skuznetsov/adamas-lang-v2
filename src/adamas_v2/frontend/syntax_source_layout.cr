@@ -178,6 +178,38 @@ module AdamasV2
       end
     end
 
+    def valid_index_write_layout?(
+      receiver_span : SourceSpan,
+      index_span : SourceSpan,
+      name_span : SourceSpan?,
+      node_span : SourceSpan,
+      value_span : SourceSpan,
+    ) : Bool
+      return false unless name_span
+
+      name_span.validate_for!(@revision)
+      return false unless name_span.start_byte == name_span.end_byte &&
+                          node_span.start_byte == receiver_span.start_byte &&
+                          receiver_span.end_byte == name_span.start_byte &&
+                          span_matches_at?(name_span.start_byte, "[") &&
+                          index_span.start_byte < index_span.end_byte &&
+                          value_span.start_byte < value_span.end_byte &&
+                          node_span.end_byte == value_span.end_byte
+
+      close = skip_complete_syntax_trivia(index_span.end_byte, node_span.end_byte)
+      return false unless close && close < node_span.end_byte && @revision.byte_at(close) == ']'.ord.to_u8
+
+      equals = skip_horizontal_only(close + 1, node_span.end_byte)
+      return false unless equals && equals < value_span.start_byte && @revision.byte_at(equals) == '='.ord.to_u8
+      return false if equals + 1 < @revision.byte_size && @revision.byte_at(equals + 1) == '='.ord.to_u8
+
+      index_span.start_byte > name_span.start_byte &&
+        skip_complete_syntax_trivia(name_span.end_byte + 1, index_span.start_byte) == index_span.start_byte &&
+        skip_complete_syntax_trivia(index_span.end_byte, close) == close &&
+        skip_horizontal_only(close + 1, equals) == equals &&
+        skip_horizontal_only(equals + 1, value_span.start_byte) == value_span.start_byte
+    end
+
     private def horizontal_call_opener_after?(offset : Int64) : Bool
       cursor = offset
       while cursor < @revision.byte_size && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)

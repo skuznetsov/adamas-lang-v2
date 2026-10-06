@@ -74,6 +74,7 @@ module AdamasV2
     ReceiverParenthesizedShorthand
     IndexRead
     IndexReadSafe
+    IndexWrite
   end
 
   enum DeclarationVisibility

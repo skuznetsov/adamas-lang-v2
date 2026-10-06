@@ -23,6 +23,54 @@ class ProjectionError(ValueError):
 
 
 _BLOCK_PARAMETER_SCHEMA = "call-block-params-v1"
+_INDEX_WRITE_SCHEMA = "index-write-v1"
+
+
+def _validate_index_write_schema_tuple(
+    *,
+    profile: Any,
+    def_field_schema: str,
+    ast_field_schema: str,
+    property_schema: str | None,
+    nominal_constant_schema: str | None,
+    union_type_schema: str | None,
+    method_ivar_assignment_schema: str | None,
+    method_ivar_generic_parameter_schema: str | None,
+    index_read_schema: str | None,
+    visibility_receiver_method_schema: str | None,
+    visibility_receiver_class_variable_schema: str | None,
+    block_parameter_schema: str | None,
+    case_schema: str | None,
+    case_control_schema: str | None,
+    shorthand_block_schema: str | None,
+    index_write_schema: str | None,
+) -> bool:
+    if index_write_schema not in {None, _INDEX_WRITE_SCHEMA}:
+        raise ProjectionError(f"unknown indexed-write projection schema: {index_write_schema}")
+    if index_write_schema is None:
+        return False
+    if (
+        profile != "source-span"
+        or def_field_schema != "call-block-full-ast-v1"
+        or ast_field_schema != "generic-types-v2"
+        or block_parameter_schema != _BLOCK_PARAMETER_SCHEMA
+        or property_schema is not None
+        or nominal_constant_schema is not None
+        or union_type_schema is not None
+        or method_ivar_assignment_schema is not None
+        or method_ivar_generic_parameter_schema is not None
+        or index_read_schema is not None
+        or visibility_receiver_method_schema is not None
+        or visibility_receiver_class_variable_schema is not None
+        or case_schema is not None
+        or case_control_schema is not None
+        or shorthand_block_schema is not None
+    ):
+        raise ProjectionError(
+            "index-write-v1 requires the exact source-span / call-block-full-ast-v1 / generic-types-v2 / "
+            "call-block-params-v1 tuple without other owner selectors"
+        )
+    return True
 
 
 def _normalize_block_parameter_schema(
@@ -75,8 +123,33 @@ def validate_fixture_profile(
     visibility_receiver_method_schema: str | None = None,
     visibility_receiver_class_variable_schema: str | None = None,
     block_parameter_schema: str | None = None,
+    index_write_schema: str | None = None,
+    case_schema: str | None = None,
+    case_control_schema: str | None = None,
+    shorthand_block_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
+    # The legacy block schema alias is normalized below for old profiles. The
+    # indexed-write tuple is intentionally stricter: its caller must state the
+    # generic AST vocabulary and authored-block capability independently.
+    _validate_index_write_schema_tuple(
+        profile=profile,
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+        property_schema=property_schema,
+        nominal_constant_schema=nominal_constant_schema,
+        union_type_schema=union_type_schema,
+        method_ivar_assignment_schema=method_ivar_assignment_schema,
+        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+        index_read_schema=index_read_schema,
+        visibility_receiver_method_schema=visibility_receiver_method_schema,
+        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+        block_parameter_schema=block_parameter_schema,
+        case_schema=case_schema,
+        case_control_schema=case_control_schema,
+        shorthand_block_schema=shorthand_block_schema,
+        index_write_schema=index_write_schema,
+    )
     ast_field_schema, block_parameter_schema = _normalize_block_parameter_schema(
         ast_field_schema, block_parameter_schema,
     )
@@ -105,6 +178,24 @@ def validate_fixture_profile(
             "unknown visibility receiver ClassVariable projection schema: "
             f"{visibility_receiver_class_variable_schema}"
         )
+    _validate_index_write_schema_tuple(
+        profile=profile,
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+        property_schema=property_schema,
+        nominal_constant_schema=nominal_constant_schema,
+        union_type_schema=union_type_schema,
+        method_ivar_assignment_schema=method_ivar_assignment_schema,
+        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+        index_read_schema=index_read_schema,
+        visibility_receiver_method_schema=visibility_receiver_method_schema,
+        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+        block_parameter_schema=block_parameter_schema,
+        case_schema=case_schema,
+        case_control_schema=case_control_schema,
+        shorthand_block_schema=shorthand_block_schema,
+        index_write_schema=index_write_schema,
+    )
     if block_parameter_schema is not None:
         if (
             profile != "source-span"
@@ -330,6 +421,40 @@ def _project_index_read(projector: Any, raw: dict[str, Any], context: str) -> Pr
     try:
         return module.project_index_read(projector, raw, context)
     except module.ProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _build_index_write_projection_plan(source: bytes, root: dict[str, Any], projector: Any) -> Any:
+    """Derive complete-tree statement ownership only for the indexed-write selector."""
+    module_name = "_adamas_source_span_index_write_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("source_span_index_write_projection.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the index-write source-span projector")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+    try:
+        return module.build_projection_plan(source, root, projector)
+    except module.IndexWriteProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _project_index_write(projector: Any, raw: dict[str, Any], context: str) -> Projected:
+    """Project only a Call proven as a complete indexed-write statement."""
+    module_name = "_adamas_source_span_index_write_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        raise ProjectionError("IndexWrite projection owner proof was not initialized from the complete tree")
+    try:
+        return module.project_index_write(projector, raw, context)
+    except module.IndexWriteProjectionError as error:
         raise ProjectionError(str(error)) from error
 
 
@@ -676,9 +801,28 @@ class SourceSpanProjector:
         visibility_receiver_class_variable_schema: str | None = None,
         shorthand_block_schema: str | None = None,
         block_parameter_schema: str | None = None,
+        index_write_schema: str | None = None,
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
+        _validate_index_write_schema_tuple(
+            profile="source-span",
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            property_schema=property_schema,
+            nominal_constant_schema=nominal_constant_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_assignment_schema=method_ivar_assignment_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            index_read_schema=index_read_schema,
+            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+            block_parameter_schema=block_parameter_schema,
+            case_schema=case_schema,
+            case_control_schema=case_control_schema,
+            shorthand_block_schema=shorthand_block_schema,
+            index_write_schema=index_write_schema,
+        )
         ast_field_schema, block_parameter_schema = _normalize_block_parameter_schema(
             ast_field_schema, block_parameter_schema,
         )
@@ -709,7 +853,25 @@ class SourceSpanProjector:
             )
         if shorthand_block_schema not in {None, "receiver-shorthand-block-projection-v1"}:
             raise ProjectionError(f"unknown shorthand-block projection schema: {shorthand_block_schema}")
-        if block_parameter_schema is not None and (
+        _validate_index_write_schema_tuple(
+            profile="source-span",
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            property_schema=property_schema,
+            nominal_constant_schema=nominal_constant_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_assignment_schema=method_ivar_assignment_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            index_read_schema=index_read_schema,
+            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+            block_parameter_schema=block_parameter_schema,
+            case_schema=case_schema,
+            case_control_schema=case_control_schema,
+            shorthand_block_schema=shorthand_block_schema,
+            index_write_schema=index_write_schema,
+        )
+        if block_parameter_schema is not None and index_write_schema is None and (
             def_field_schema != "call-block-full-ast-v1"
             or ast_field_schema != "generic-types-v2"
             or any(selector is not None for selector in (
@@ -839,7 +1001,9 @@ class SourceSpanProjector:
         self.source = source
         self.def_field_schema = def_field_schema
         self.ast_field_schema = ast_field_schema
-        self.block_parameter_schema = block_parameter_schema is not None
+        # Retain the exact selector identity for helper dispatch and audits;
+        # truthiness remains the existing feature gate below.
+        self.block_parameter_schema = block_parameter_schema
         self.case_schema = case_schema
         self.case_control_schema = case_control_schema
         self.property_schema = property_schema
@@ -848,10 +1012,12 @@ class SourceSpanProjector:
         self.method_ivar_assignment_schema = method_ivar_assignment_schema
         self.method_ivar_generic_parameter_schema = method_ivar_generic_parameter_schema
         self.index_read_schema = index_read_schema
+        self.index_write_schema = index_write_schema
         self.visibility_receiver_method_schema = visibility_receiver_method_schema
         self.visibility_receiver_class_variable_schema = visibility_receiver_class_variable_schema
         self.shorthand_block_schema = shorthand_block_schema
         self._shorthand_projection_plan: Any | None = None
+        self._index_write_projection_plan: Any | None = None
         self._active_visibility_receiver_class_variable_owner: object | None = None
         self._case_control_body_refs: set[int] = set()
         self.positions = PositionMap(source)
@@ -2885,6 +3051,10 @@ class SourceSpanProjector:
         if kind == "Call":
             call_form = raw.get("call_form")
             name = raw.get("name")
+            if call_form == "IndexWrite" or name == "[]=":
+                if self.index_write_schema != _INDEX_WRITE_SCHEMA:
+                    raise ProjectionError("IndexWrite Call requires the explicit index-write-v1 selector")
+                return _project_index_write(self, raw, context)
             if call_form == "ReceiverParenthesizedShorthand":
                 if (
                     self.shorthand_block_schema != "receiver-shorthand-block-projection-v1"
@@ -3507,6 +3677,8 @@ class SourceSpanProjector:
     def project(self, root: dict[str, Any]) -> dict[str, Any]:
         if self.shorthand_block_schema == "receiver-shorthand-block-projection-v1":
             self._shorthand_projection_plan = _build_shorthand_projection_plan(self.source, root)
+        if self.index_write_schema == _INDEX_WRITE_SCHEMA:
+            self._index_write_projection_plan = _build_index_write_projection_plan(self.source, root, self)
         root_kind = self._child_kind(root)
         if root_kind == "FunctionDef":
             result = self.emit(root, context="function-root")
@@ -3537,6 +3709,11 @@ class SourceSpanProjector:
                 )
             if expected_refs != frozenset(range(len(expected_refs))):
                 raise ProjectionError("receiver-shorthand candidate refs must be dense from zero")
+        if self._index_write_projection_plan is not None:
+            try:
+                self._index_write_projection_plan.validate_complete(self.seen_refs)
+            except ValueError as error:
+                raise ProjectionError(str(error)) from error
         if self._pin_location_replay_events:
             try:
                 _pin_location_compat_module().apply_signed_decimal_replays(
@@ -3625,9 +3802,28 @@ def compare_files(
     visibility_receiver_method_schema: str | None = None,
     visibility_receiver_class_variable_schema: str | None = None,
     block_parameter_schema: str | None = None,
+    index_write_schema: str | None = None,
 ) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
+    _validate_index_write_schema_tuple(
+        profile=fixture.get("profile"),
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+        property_schema=property_schema,
+        nominal_constant_schema=nominal_constant_schema,
+        union_type_schema=union_type_schema,
+        method_ivar_assignment_schema=method_ivar_assignment_schema,
+        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+        index_read_schema=index_read_schema,
+        visibility_receiver_method_schema=visibility_receiver_method_schema,
+        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+        block_parameter_schema=block_parameter_schema,
+        case_schema=case_schema,
+        case_control_schema=case_control_schema,
+        shorthand_block_schema=None,
+        index_write_schema=index_write_schema,
+    )
     ast_field_schema, block_parameter_schema = _normalize_block_parameter_schema(
         ast_field_schema, block_parameter_schema,
     )
@@ -3644,6 +3840,9 @@ def compare_files(
         visibility_receiver_method_schema=visibility_receiver_method_schema,
         visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
         block_parameter_schema=block_parameter_schema,
+        index_write_schema=index_write_schema,
+        case_schema=case_schema,
+        case_control_schema=case_control_schema,
     )
     if block_parameter_schema is not None and (case_schema is not None or case_control_schema is not None):
         raise ProjectionError("call-block-params-v1 does not combine Case owner selectors")
@@ -3799,6 +3998,7 @@ def compare_files(
         visibility_receiver_method_schema=visibility_receiver_method_schema,
         visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
         block_parameter_schema=block_parameter_schema,
+        index_write_schema=index_write_schema,
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
@@ -3853,6 +4053,7 @@ def main() -> int:
         choices=("method-ivar-generic-parameter-v1",),
     )
     parser.add_argument("--index-read-schema", choices=("index-read-v1",))
+    parser.add_argument("--index-write-schema", choices=("index-write-v1",))
     parser.add_argument(
         "--visibility-receiver-method-schema",
         choices=("visibility-receiver-method-v1",),
@@ -3876,6 +4077,7 @@ def main() -> int:
             method_ivar_assignment_schema=args.method_ivar_assignment_schema,
             method_ivar_generic_parameter_schema=args.method_ivar_generic_parameter_schema,
             index_read_schema=args.index_read_schema,
+            index_write_schema=args.index_write_schema,
             visibility_receiver_method_schema=args.visibility_receiver_method_schema,
             visibility_receiver_class_variable_schema=args.visibility_receiver_class_variable_schema,
             block_parameter_schema=args.block_parameter_schema,

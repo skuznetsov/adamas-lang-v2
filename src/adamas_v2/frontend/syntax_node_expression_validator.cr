@@ -395,7 +395,18 @@ module AdamasV2
                          else
                            false
                          end
-      unless valid_binary || valid_unary || valid_implicit || valid_direct || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_index_read
+      valid_index_write = if form.index_write? && children.size == 3 && !operator
+                            receiver = children[0]
+                            index = children[1]
+                            value = children[2]
+                            name == "[]=" && name_span && name_span.start_byte == name_span.end_byte &&
+                              node.integer_literal.nil? && and_expression_operand?(receiver) &&
+                              and_expression_operand?(index) && and_expression_operand?(value) &&
+                              @layout.valid_index_write_layout?(receiver.span, index.span, name_span, node.span, value.span)
+                          else
+                            false
+                          end
+      unless valid_binary || valid_unary || valid_implicit || valid_direct || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_index_read || valid_index_write
         raise ArgumentError.new("Call form or arity does not match the bounded grammar")
       end
     end
