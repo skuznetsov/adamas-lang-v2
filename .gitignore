@@ -1,4 +1,5 @@
 /docs/*
+!/docs/COMPILE_SESSION_IMPLEMENTATION_PLAN.md
 !/docs/DECIMAL_UINT64_SOURCE_SPAN_SDD.md
 !/docs/DECIMAL_UINT64_IMPLEMENTATION_PLAN.md
 !/docs/DECIMAL_LITERAL_VERTICAL_SDD.md
@@ -106,6 +107,7 @@ __pycache__/
 !/docs/KEYWORD_MEMBER_RECEIVER_IMPLEMENTATION_PLAN.md
 !/docs/POSTFIX_INDEX_READ_SDD.md
 !/docs/POSTFIX_INDEX_READ_IMPLEMENTATION_PLAN.md
+!/docs/COMPILE_SESSION_SDD.md
 !/.landmark/evidence/generic-ivar-parameter-syntax.json
 !/.landmark/evidence/postfix-index-read-syntax.json
 !/.landmark/evidence/keyword-member-receiver-syntax.json

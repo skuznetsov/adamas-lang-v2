@@ -141,6 +141,8 @@ The source-revision/span/node-owner foundation used the recorded development-hos
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 
+Proposed product compile-session input boundary for immutable source snapshots, revision-owned per-unit parses, and structured diagnostics: [Product Compile Session SDD](COMPILE_SESSION_SDD.md) (PROPOSED only; no product CLI, multi-unit semantic resolution, or S1 capability admitted).
+
 Self-hosting stage definitions, pinned manifests, per-generation falsifiers, and claim limits: [Self-Hosting Bootstrap SDD](BOOTSTRAP_SDD.md) (PROPOSED; no bootstrap stage admitted).
 
 Detailed semantic identity, name/call resolution, demand solving, inference, macro event ordering, and semantic publication boundary: [Semantic Kernel SDD](SEMANTIC_SDD.md) (PROPOSED; no capability admitted).
