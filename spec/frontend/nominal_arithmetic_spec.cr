@@ -256,6 +256,77 @@ describe "nominal arithmetic expressions" do
     numeric_nil_predicate.tree.should be_nil
   end
 
+  it "parses prefix not over nominal values with source-owned operand and grouping" do
+    source = <<-CRYSTAL
+      class ParentSlot
+        def could_affect?(parent_slot_id : Int64, name : String) : Bool
+          (!@parent_slot_id || @parent_slot_id == parent_slot_id) && @all_names
+        end
+      end
+      CRYSTAL
+    result = nominal_arithmetic_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method_expression = nominal_arithmetic_method_expression(result)
+    method_expression.kind.should eq(AdamasV2::SyntaxNodeKind::And)
+
+    left = tree.resolve(method_expression.children.first)
+    left.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    grouped_or = tree.resolve(left.children.first)
+    grouped_or.kind.should eq(AdamasV2::SyntaxNodeKind::Or)
+
+    negation = tree.nodes.find { |node| node.kind.to_s == "Not" }.not_nil!
+    negation.children.size.should eq(1)
+    operand = tree.resolve(negation.children.first)
+    operand.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    operand.name.should eq("@parent_slot_id")
+    negation.span.start_byte.should eq(source.index("!@parent_slot_id").not_nil!.to_i64)
+    negation.span.end_byte.should eq(operand.span.end_byte)
+    nominal_arithmetic_source_text(result, negation.span).should eq("!@parent_slot_id")
+  end
+
+  it "keeps nominal nil and initialized local bindings as ordinary not operands" do
+    nil_control = nominal_arithmetic_result("class PrefixNot\n  def empty? : Bool\n    nil\n  end\nend\n")
+    nil_control.status.should eq(AdamasV2::ParseStatus::Complete), nil_control.issue.try(&.message)
+
+    nil_result = nominal_arithmetic_result("class PrefixNot\n  def empty? : Bool\n    !nil\n  end\nend\n")
+    nil_result.status.should eq(AdamasV2::ParseStatus::Complete), nil_result.issue.try(&.message)
+    nil_tree = nil_result.tree.not_nil!
+    nil_not = nil_tree.nodes.find { |node| node.kind.to_s == "Not" }.not_nil!
+    nil_tree.resolve(nil_not.children.first).kind.to_s.should eq("NilLiteral")
+
+    local_control = nominal_arithmetic_result("class PrefixNot\n  def value\n    value = @parent_slot_id\n    value\n  end\nend\n")
+    local_control.status.should eq(AdamasV2::ParseStatus::Complete), local_control.issue.try(&.message)
+
+    local = nominal_arithmetic_result("class PrefixNot\n  def value\n    value = @parent_slot_id\n    !value\n  end\nend\n")
+    local.status.should eq(AdamasV2::ParseStatus::Complete), local.issue.try(&.message)
+    local_tree = local.tree.not_nil!
+    local_not = nominal_arithmetic_last_method_expression(local, 2)
+    local_not.kind.to_s.should eq("Not")
+    local_operand = local_tree.resolve(local_not.children.first)
+    local_operand.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    local_operand.name.should eq("value")
+  end
+
+  it "keeps prefix not around existing nominal receiver and attached-block expressions" do
+    shorthand = nominal_arithmetic_result("class PrefixNot\n  def value\n    !@values.map(&.positive?)\n  end\nend\n")
+    shorthand.status.should eq(AdamasV2::ParseStatus::Complete), shorthand.issue.try(&.message)
+    shorthand_tree = shorthand.tree.not_nil!
+    shorthand_not = shorthand_tree.nodes.find { |node| node.kind.to_s == "Not" }.not_nil!
+    shorthand_call = shorthand_tree.resolve(shorthand_not.children.first)
+    shorthand_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    shorthand_call.name.should eq("map")
+    shorthand_tree.nodes.any?(&.kind.shorthand_block?).should be_true
+
+    attached = nominal_arithmetic_result("class PrefixNot\n  def value\n    !@values.each do |value|\n      value\n    end\n  end\nend\n")
+    attached.status.should eq(AdamasV2::ParseStatus::Complete), attached.issue.try(&.message)
+    attached_tree = attached.tree.not_nil!
+    attached_not = attached_tree.nodes.find { |node| node.kind.to_s == "Not" }.not_nil!
+    attached_call = attached_tree.resolve(attached_not.children.first)
+    attached_call.kind.to_s.should eq("CallWithBlock")
+    attached_call.name.should be_nil
+  end
+
   it "does not let arithmetic wrap or escape the guarded receiver-shorthand owner" do
     [
       "@values.map(&.positive?) + 1",

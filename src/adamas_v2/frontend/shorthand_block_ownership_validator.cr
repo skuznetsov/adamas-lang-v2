@@ -111,6 +111,9 @@ module AdamasV2
                          when .nil_predicate?, .nilable_cast?
                            return nil unless node.children.any?
                            node.children.first.index.to_i32
+                         when .not?
+                           return nil unless node.children.size == 1
+                           node.children.first.index.to_i32
                          else
                            return nil
                          end
@@ -163,6 +166,10 @@ module AdamasV2
         when .assign?
           unless slot == 1
             raise ArgumentError.new("ShorthandBlock requires a direct method-body assignment value")
+          end
+        when .not?
+          unless slot == 0 && container.children.size == 1
+            raise ArgumentError.new("Not may preserve only its source-owned operand receiver path")
           end
         when .expressions?
           # Expressions is the method-body statement container. Its ordered

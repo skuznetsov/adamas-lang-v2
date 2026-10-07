@@ -26,6 +26,117 @@ _BLOCK_PARAMETER_SCHEMA = "call-block-params-v1"
 _INDEX_WRITE_SCHEMA = "index-write-v1"
 _SOURCE_ROOT_REQUIRE_PREFIX_SCHEMA = "source-root-require-prefix-v1"
 _NOMINAL_IF_ELSE_SCHEMA = "nominal-if-else-v1"
+_UNARY_NOT_SCHEMA = "unary-not-v1"
+_BLOCK_AST_SCHEMA = "source-span-full-ast-block-v1"
+
+
+def _validate_block_ast_schema(
+    *,
+    profile: Any,
+    def_field_schema: str,
+    ast_field_schema: str,
+    block_parameter_schema: str | None,
+    block_ast_schema: str | None,
+    unary_not_schema: str | None,
+    property_schema: str | None,
+    nominal_constant_schema: str | None,
+    union_type_schema: str | None,
+    method_ivar_assignment_schema: str | None,
+    method_ivar_generic_parameter_schema: str | None,
+    index_read_schema: str | None,
+    visibility_receiver_method_schema: str | None,
+    visibility_receiver_class_variable_schema: str | None,
+    index_write_schema: str | None,
+    case_schema: str | None,
+    case_control_schema: str | None,
+    shorthand_block_schema: str | None,
+    source_root_require_prefix_schema: str | None,
+    nominal_if_else_schema: str | None,
+) -> bool:
+    if block_ast_schema not in {None, _BLOCK_AST_SCHEMA}:
+        raise ProjectionError(f"unknown Block AST field schema: {block_ast_schema}")
+    if block_ast_schema is None:
+        return False
+    if (
+        profile != "source-span"
+        or def_field_schema != "call-block-full-ast-v1"
+        or ast_field_schema != "generic-types-v2"
+        or block_parameter_schema != _BLOCK_PARAMETER_SCHEMA
+        or unary_not_schema not in {None, _UNARY_NOT_SCHEMA}
+        or property_schema is not None
+        or nominal_constant_schema is not None
+        or union_type_schema is not None
+        or method_ivar_assignment_schema is not None
+        or method_ivar_generic_parameter_schema is not None
+        or index_read_schema is not None
+        or visibility_receiver_method_schema is not None
+        or visibility_receiver_class_variable_schema is not None
+        or index_write_schema is not None
+        or case_schema is not None
+        or case_control_schema is not None
+        or shorthand_block_schema is not None
+        or source_root_require_prefix_schema is not None
+        or nominal_if_else_schema is not None
+    ):
+        raise ProjectionError(
+            "source-span-full-ast-block-v1 requires source-span / call-block-full-ast-v1 / "
+            "generic-types-v2 / call-block-params-v1 and may compose only with unary-not-v1"
+        )
+    return True
+
+
+def _validate_unary_not_schema(
+    *,
+    profile: Any,
+    def_field_schema: str,
+    ast_field_schema: str,
+    property_schema: str | None,
+    nominal_constant_schema: str | None,
+    union_type_schema: str | None,
+    method_ivar_assignment_schema: str | None,
+    method_ivar_generic_parameter_schema: str | None,
+    index_read_schema: str | None,
+    visibility_receiver_method_schema: str | None,
+    visibility_receiver_class_variable_schema: str | None,
+    block_parameter_schema: str | None,
+    index_write_schema: str | None,
+    case_schema: str | None,
+    case_control_schema: str | None,
+    shorthand_block_schema: str | None,
+    source_root_require_prefix_schema: str | None,
+    nominal_if_else_schema: str | None,
+    unary_not_schema: str | None,
+) -> bool:
+    if unary_not_schema not in {None, _UNARY_NOT_SCHEMA}:
+        raise ProjectionError(f"unknown unary Not projection schema: {unary_not_schema}")
+    if unary_not_schema is None:
+        return False
+    if (
+        profile != "source-span"
+        or def_field_schema != "call-block-full-ast-v1"
+        or ast_field_schema != "generic-types-v2"
+        or property_schema is not None
+        or nominal_constant_schema is not None
+        or union_type_schema is not None
+        or method_ivar_assignment_schema is not None
+        or method_ivar_generic_parameter_schema is not None
+        or index_read_schema is not None
+        or visibility_receiver_method_schema is not None
+        or visibility_receiver_class_variable_schema is not None
+        or index_write_schema is not None
+        or case_schema is not None
+        or case_control_schema is not None
+        or shorthand_block_schema is not None
+        or block_parameter_schema not in {None, _BLOCK_PARAMETER_SCHEMA}
+        or source_root_require_prefix_schema not in {None, _SOURCE_ROOT_REQUIRE_PREFIX_SCHEMA}
+        or nominal_if_else_schema not in {None, _NOMINAL_IF_ELSE_SCHEMA}
+    ):
+        raise ProjectionError(
+            "unary-not-v1 requires source-span / call-block-full-ast-v1 / generic-types-v2 "
+            "and may compose only with the separately validated block-parameter, root-Require, "
+            "or nominal-if selectors"
+        )
+    return True
 
 
 def _validate_source_root_require_prefix_schema(
@@ -48,6 +159,7 @@ def _validate_source_root_require_prefix_schema(
     shorthand_block_schema: str | None,
     source_root_require_prefix_schema: str | None,
     nominal_if_else_schema: str | None,
+    unary_not_schema: str | None,
 ) -> bool:
     if source_root_require_prefix_schema not in {None, _SOURCE_ROOT_REQUIRE_PREFIX_SCHEMA}:
         raise ProjectionError(
@@ -71,6 +183,7 @@ def _validate_source_root_require_prefix_schema(
         or visibility_receiver_method_schema is not None
         or visibility_receiver_class_variable_schema is not None
         or block_parameter_schema is not None
+        or unary_not_schema not in {None, _UNARY_NOT_SCHEMA}
         or index_write_schema is not None
         or case_schema is not None
         or case_control_schema is not None
@@ -166,6 +279,45 @@ def _build_shorthand_projection_plan(source: bytes, root: dict[str, Any]) -> Any
         raise ProjectionError(str(error)) from error
 
 
+def _build_unary_not_source_index(source: bytes) -> Any:
+    """Load the narrow source-origin index only for the unary-Not selector."""
+    module_name = "_adamas_source_span_not_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("source_span_not_projection.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the unary-Not source-span projector")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+    try:
+        return module.build_source_index(source)
+    except module.NotProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _build_not_call_block_ownership_plan(projector: Any, root: dict[str, Any]) -> Any | None:
+    """Build the exact-root leading-Not ownership certificate, when present."""
+    if projector._unary_not_source_index is None:
+        projector._unary_not_source_index = _build_unary_not_source_index(projector.source)
+    module = sys.modules.get("_adamas_source_span_not_projection")
+    if module is None:
+        raise ProjectionError("unary-Not ownership projector was not loaded")
+    try:
+        return module.build_call_block_ownership_plan(
+            projector,
+            root,
+            projector._unary_not_source_index,
+        )
+    except module.NotProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
 def validate_fixture_profile(
     profile: Any,
     *,
@@ -180,12 +332,14 @@ def validate_fixture_profile(
     visibility_receiver_method_schema: str | None = None,
     visibility_receiver_class_variable_schema: str | None = None,
     block_parameter_schema: str | None = None,
+    block_ast_schema: str | None = None,
     index_write_schema: str | None = None,
     case_schema: str | None = None,
     case_control_schema: str | None = None,
     shorthand_block_schema: str | None = None,
     source_root_require_prefix_schema: str | None = None,
     nominal_if_else_schema: str | None = None,
+    unary_not_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
     # The legacy block schema alias is normalized below for old profiles. The
@@ -209,6 +363,49 @@ def validate_fixture_profile(
         shorthand_block_schema=shorthand_block_schema,
         index_write_schema=index_write_schema,
     )
+    _validate_unary_not_schema(
+        profile=profile,
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+        property_schema=property_schema,
+        nominal_constant_schema=nominal_constant_schema,
+        union_type_schema=union_type_schema,
+        method_ivar_assignment_schema=method_ivar_assignment_schema,
+        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+        index_read_schema=index_read_schema,
+        visibility_receiver_method_schema=visibility_receiver_method_schema,
+        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+        block_parameter_schema=block_parameter_schema,
+        index_write_schema=index_write_schema,
+        case_schema=case_schema,
+        case_control_schema=case_control_schema,
+        shorthand_block_schema=shorthand_block_schema,
+        source_root_require_prefix_schema=source_root_require_prefix_schema,
+        nominal_if_else_schema=nominal_if_else_schema,
+        unary_not_schema=unary_not_schema,
+    )
+    _validate_block_ast_schema(
+        profile=profile,
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+        block_parameter_schema=block_parameter_schema,
+        block_ast_schema=block_ast_schema,
+        unary_not_schema=unary_not_schema,
+        property_schema=property_schema,
+        nominal_constant_schema=nominal_constant_schema,
+        union_type_schema=union_type_schema,
+        method_ivar_assignment_schema=method_ivar_assignment_schema,
+        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+        index_read_schema=index_read_schema,
+        visibility_receiver_method_schema=visibility_receiver_method_schema,
+        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+        index_write_schema=index_write_schema,
+        case_schema=case_schema,
+        case_control_schema=case_control_schema,
+        shorthand_block_schema=shorthand_block_schema,
+        source_root_require_prefix_schema=source_root_require_prefix_schema,
+        nominal_if_else_schema=nominal_if_else_schema,
+    )
     if _validate_source_root_require_prefix_schema(
         profile=profile,
         def_field_schema=def_field_schema,
@@ -228,6 +425,7 @@ def validate_fixture_profile(
         shorthand_block_schema=shorthand_block_schema,
         source_root_require_prefix_schema=source_root_require_prefix_schema,
         nominal_if_else_schema=nominal_if_else_schema,
+        unary_not_schema=unary_not_schema,
     ):
         # Validate before legacy block-schema alias normalization so an alias
         # cannot silently become part of this exact new selector tuple.
@@ -885,7 +1083,7 @@ class SourceSpanProjector:
     _AND_OPERAND_KINDS = frozenset({
         "Expressions", "ExpressionsParen", "NumberLiteral", "BoolLiteral", "Var", "Path", "Call", "Assign",
         "OpAssign", "ClassVariable", "If", "While", "StringLiteral", "Require", "InstanceVariable", "ReadInstanceVar",
-        "Unless", "Or", "Return", "And", "NilLiteral", "NilPredicate", "NilableCast",
+        "Unless", "Or", "Return", "And", "NilLiteral", "NilPredicate", "NilableCast", "Not",
     })
     _BINARY_OPERATOR_NAMES = frozenset({
         "+", "-", "*", "/", "%", "**", "==", "!=", "<", "<=", ">", ">=", "===", "=~", "!~",
@@ -910,9 +1108,11 @@ class SourceSpanProjector:
         visibility_receiver_class_variable_schema: str | None = None,
         shorthand_block_schema: str | None = None,
         block_parameter_schema: str | None = None,
+        block_ast_schema: str | None = None,
         index_write_schema: str | None = None,
         source_root_require_prefix_schema: str | None = None,
         nominal_if_else_schema: str | None = None,
+        unary_not_schema: str | None = None,
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
@@ -947,6 +1147,50 @@ class SourceSpanProjector:
             visibility_receiver_method_schema=visibility_receiver_method_schema,
             visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
             block_parameter_schema=block_parameter_schema,
+            index_write_schema=index_write_schema,
+            case_schema=case_schema,
+            case_control_schema=case_control_schema,
+            shorthand_block_schema=shorthand_block_schema,
+            source_root_require_prefix_schema=source_root_require_prefix_schema,
+            nominal_if_else_schema=nominal_if_else_schema,
+            unary_not_schema=unary_not_schema,
+        )
+        _validate_unary_not_schema(
+            profile="source-span",
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            property_schema=property_schema,
+            nominal_constant_schema=nominal_constant_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_assignment_schema=method_ivar_assignment_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            index_read_schema=index_read_schema,
+            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+            block_parameter_schema=block_parameter_schema,
+            index_write_schema=index_write_schema,
+            case_schema=case_schema,
+            case_control_schema=case_control_schema,
+            shorthand_block_schema=shorthand_block_schema,
+            source_root_require_prefix_schema=source_root_require_prefix_schema,
+            nominal_if_else_schema=nominal_if_else_schema,
+            unary_not_schema=unary_not_schema,
+        )
+        block_ast_schema_enabled = _validate_block_ast_schema(
+            profile="source-span",
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            block_parameter_schema=block_parameter_schema,
+            block_ast_schema=block_ast_schema,
+            unary_not_schema=unary_not_schema,
+            property_schema=property_schema,
+            nominal_constant_schema=nominal_constant_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_assignment_schema=method_ivar_assignment_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            index_read_schema=index_read_schema,
+            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
             index_write_schema=index_write_schema,
             case_schema=case_schema,
             case_control_schema=case_control_schema,
@@ -1135,6 +1379,7 @@ class SourceSpanProjector:
         # Retain the exact selector identity for helper dispatch and audits;
         # truthiness remains the existing feature gate below.
         self.block_parameter_schema = block_parameter_schema
+        self.block_ast_schema = _BLOCK_AST_SCHEMA if block_ast_schema_enabled else None
         self.case_schema = case_schema
         self.case_control_schema = case_control_schema
         self.property_schema = property_schema
@@ -1146,11 +1391,15 @@ class SourceSpanProjector:
         self.index_write_schema = index_write_schema
         self.source_root_require_prefix_schema = source_root_require_prefix_schema
         self.nominal_if_else_schema = nominal_if_else_schema
+        self.unary_not_schema = unary_not_schema
         self.visibility_receiver_method_schema = visibility_receiver_method_schema
         self.visibility_receiver_class_variable_schema = visibility_receiver_class_variable_schema
         self.shorthand_block_schema = shorthand_block_schema
         self._shorthand_projection_plan: Any | None = None
         self._index_write_projection_plan: Any | None = None
+        self._unary_not_source_index: Any | None = None
+        self._not_call_block_ownership_plan: Any | None = None
+        self._active_projection_root: dict[str, Any] | None = None
         self._active_visibility_receiver_class_variable_owner: object | None = None
         self._case_control_body_refs: set[int] = set()
         self.positions = PositionMap(source)
@@ -1200,23 +1449,75 @@ class SourceSpanProjector:
         ast: Any,
         schema: str,
         *,
+        block_parameter_schema: str | None = None,
+        block_ast_schema: str | None = None,
         case_control_schema: str | None = None,
         nominal_if_else_schema: str | None = None,
+        unary_not_schema: str | None = None,
     ) -> None:
-        """Validate the selected explicit If/Unless field contract in a pin AST."""
+        """Validate the selected explicit field contracts in a pin AST."""
         if schema not in cls._AST_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown AST field schema: {schema}")
+        if block_ast_schema not in {None, _BLOCK_AST_SCHEMA}:
+            raise ProjectionError(f"unknown Block AST field schema: {block_ast_schema}")
+        if block_ast_schema is not None and (
+            schema != "generic-types-v2" or block_parameter_schema != _BLOCK_PARAMETER_SCHEMA
+        ):
+            raise ProjectionError(
+                "source-span-full-ast-block-v1 requires generic-types-v2 and call-block-params-v1"
+            )
         if case_control_schema not in {None, "case-when-control-full-ast-v1"}:
             raise ProjectionError(f"unknown Case-control projection schema: {case_control_schema}")
         if nominal_if_else_schema not in {None, _NOMINAL_IF_ELSE_SCHEMA}:
             raise ProjectionError(f"unknown nominal If/else projection schema: {nominal_if_else_schema}")
         if nominal_if_else_schema is not None and schema != "generic-types-v2":
             raise ProjectionError("nominal-if-else-v1 requires the generic-types-v2 AST field schema")
+        if unary_not_schema not in {None, _UNARY_NOT_SCHEMA}:
+            raise ProjectionError(f"unknown unary Not projection schema: {unary_not_schema}")
+        if unary_not_schema is not None and schema != "generic-types-v2":
+            raise ProjectionError("unary-not-v1 requires the generic-types-v2 AST field schema")
         pending = [ast]
         while pending:
             value = pending.pop()
             if isinstance(value, dict):
                 kind = value.get("kind")
+                if kind == "Crystal::Block" and block_ast_schema == _BLOCK_AST_SCHEMA:
+                    fields = value.get("fields")
+                    expected = {
+                        "argument_count", "splat_index", "has_splat", "has_unpacks", "unpack_indices",
+                    }
+                    if not isinstance(fields, dict) or set(fields) != expected:
+                        raise ProjectionError(
+                            "source-span-full-ast-block-v1 Crystal::Block fields do not match the full AST schema"
+                        )
+                    if (
+                        type(fields.get("argument_count")) is not int
+                        or fields["argument_count"] < 0
+                        or fields.get("splat_index") is not None
+                        or fields.get("has_splat") is not False
+                        or fields.get("has_unpacks") is not False
+                        or fields.get("unpack_indices") != []
+                    ):
+                        raise ProjectionError(
+                            "source-span-full-ast-block-v1 requires simple parameters without splat or unpacks"
+                        )
+                if kind == "Crystal::Not":
+                    if unary_not_schema != _UNARY_NOT_SCHEMA:
+                        raise ProjectionError("Crystal::Not requires the unary-not-v1 AST selector")
+                    if value.get("fields") != {}:
+                        raise ProjectionError("unary-not-v1 Crystal::Not must have an empty field object")
+                    children = value.get("children")
+                    if not isinstance(children, list) or len(children) != 1 or not isinstance(children[0], dict):
+                        raise ProjectionError("unary-not-v1 Crystal::Not must have exactly one child")
+                    child = children[0]
+                    if (
+                        set(child) != {"edge", "node"}
+                        or child.get("edge") != "exp"
+                        or not isinstance(child.get("node"), dict)
+                        or not isinstance(child["node"].get("kind"), str)
+                        or not child["node"]["kind"]
+                    ):
+                        raise ProjectionError("unary-not-v1 Crystal::Not child edge must be exp")
                 if kind in {"Crystal::If", "Crystal::Unless"}:
                     fields = value.get("fields")
                     if not isinstance(fields, dict):
@@ -1658,6 +1959,12 @@ class SourceSpanProjector:
         if not isinstance(kind, str):
             raise ProjectionError("candidate child is missing its syntax kind")
         return kind
+
+    def _is_and_operand_kind(self, raw: dict[str, Any]) -> bool:
+        kind = self._child_kind(raw)
+        if kind == "Not":
+            return self.unary_not_schema == _UNARY_NOT_SCHEMA
+        return kind in self._AND_OPERAND_KINDS
 
     def _contains_child_kind(self, raw: dict[str, Any], kind: str) -> bool:
         if self._child_kind(raw) == kind:
@@ -3238,6 +3545,35 @@ class SourceSpanProjector:
                     raw.get("value") != "self" or self.source[span[0] : span[1]] != b"self"):
                 raise ProjectionError("SelfType is only admitted as an exact receiver result or direct parameter restriction leaf")
             return self._make("Crystal::Self", span, {}, point=True)
+        if kind == "Not":
+            if self.unary_not_schema != _UNARY_NOT_SCHEMA:
+                raise ProjectionError("Not requires the explicit unary-not-v1 source-span selector")
+            if context not in {"expression", "method-statement"}:
+                raise ProjectionError("Not is only projected in an existing expression slot")
+            if self._unary_not_source_index is None:
+                self._unary_not_source_index = _build_unary_not_source_index(self.source)
+            module_name = "_adamas_source_span_not_projection"
+            module = sys.modules.get(module_name)
+            if module is None:
+                raise ProjectionError("unary-Not source-span projector was not loaded")
+            try:
+                operand = module.validate_not(self, raw, self._unary_not_source_index)
+            except module.NotProjectionError as error:
+                raise ProjectionError(str(error)) from error
+            plan = self._not_call_block_ownership_plan
+            operand_context = (
+                "method-statement"
+                if plan is not None and plan.authenticates_edge(
+                    self.source, self._active_projection_root, raw, operand,
+                )
+                else "expression"
+            )
+            return self._make(
+                "Crystal::Not",
+                span,
+                {},
+                children=[("exp", lambda: self.emit(operand, context=operand_context))],
+            )
         if kind == "NilableType":
             raise ProjectionError("NilableType may only be projected from a type slot")
         if kind in {"MethodSignature", "MethodBody", "MethodParameter", "InstanceVariableParameter", "ParameterDefault"}:
@@ -3245,6 +3581,8 @@ class SourceSpanProjector:
         if kind == "Call":
             call_form = raw.get("call_form")
             name = raw.get("name")
+            if self.unary_not_schema == _UNARY_NOT_SCHEMA and name == "!":
+                raise ProjectionError("Call(name='!') cannot impersonate the source-owned Crystal::Not node")
             if call_form == "IndexWrite" or name == "[]=":
                 if self.index_write_schema != _INDEX_WRITE_SCHEMA:
                     raise ProjectionError("IndexWrite Call requires the explicit index-write-v1 selector")
@@ -3349,7 +3687,15 @@ class SourceSpanProjector:
                 name_span = self._span(raw, "name_span")
             edges: list[tuple[str, Callable[[], Projected]]] = []
             if receiver is not None:
-                edges.append(("obj", lambda: self.emit(receiver, context="expression")))
+                plan = self._not_call_block_ownership_plan
+                receiver_context = (
+                    "method-statement"
+                    if plan is not None and plan.authenticates_edge(
+                        self.source, self._active_projection_root, raw, receiver,
+                    )
+                    else "expression"
+                )
+                edges.append(("obj", lambda: self.emit(receiver, context=receiver_context)))
             edges.extend(
                 (
                     f"args[{index}]",
@@ -3401,7 +3747,7 @@ class SourceSpanProjector:
             if (context not in {"expression", "method-statement"} or set(raw) != expected_fields or
                     raw.get("path_is_absolute") is not False or raw.get("is_struct") is not False or
                     raw.get("is_abstract") is not False or len(children) != 1 or
-                    (self._child_kind(children[0]) not in self._AND_OPERAND_KINDS and not shorthand_implicit_receiver)):
+                    (not self._is_and_operand_kind(children[0]) and not shorthand_implicit_receiver)):
                 raise ProjectionError("NilPredicate requires one admitted expression receiver and no unrelated metadata")
             receiver_span = self._span(children[0])
             if not shorthand_body_spine and not self._valid_nil_predicate_layout(receiver_span, span):
@@ -3432,7 +3778,7 @@ class SourceSpanProjector:
             if (context not in {"expression", "method-statement"} or set(raw) != expected_fields or
                     raw.get("path_is_absolute") is not False or raw.get("is_struct") is not False or
                     raw.get("is_abstract") is not False or len(children) != 2 or
-                    (self._child_kind(children[0]) not in self._AND_OPERAND_KINDS and not shorthand_implicit_receiver) or
+                    (not self._is_and_operand_kind(children[0]) and not shorthand_implicit_receiver) or
                     self._child_kind(children[1]) not in {"Path", "NilableType"}):
                 raise ProjectionError("NilableCast requires one admitted expression receiver, one Path/NilableType target, and no unrelated metadata")
             receiver_span = self._span(children[0])
@@ -3466,7 +3812,7 @@ class SourceSpanProjector:
             if (set(raw) != {"ref", "kind", "span", "name", "name_span", "path_is_absolute", "is_struct", "is_abstract", "children"} or
                     not isinstance(name, str) or not self._valid_instance_variable_spelling(name) or
                     self.source[name_span[0] : name_span[1]] != name.encode("utf-8") or len(children) != 1 or
-                    self._child_kind(children[0]) not in self._AND_OPERAND_KINDS or
+                    not self._is_and_operand_kind(children[0]) or
                     raw.get("path_is_absolute") is not False or raw.get("is_struct") is not False or
                     raw.get("is_abstract") is not False):
                 raise ProjectionError("ReadInstanceVar requires one admitted expression receiver, exact @name, and no unrelated metadata")
@@ -3683,7 +4029,7 @@ class SourceSpanProjector:
                 ],
             )
         if kind == "And":
-            if (len(children) != 2 or any(self._child_kind(child) not in self._AND_OPERAND_KINDS for child in children) or
+            if (len(children) != 2 or any(not self._is_and_operand_kind(child) for child in children) or
                     raw.get("name") is not None or raw.get("value") is not None or
                     raw.get("integer_literal") is not None or raw.get("call_form") is not None or
                     raw.get("name_span") is not None or raw.get("path_is_absolute") is not False or
@@ -3901,6 +4247,23 @@ class SourceSpanProjector:
         return projected
 
     def project(self, root: dict[str, Any]) -> dict[str, Any]:
+        # This owner certificate is per call and per exact raw root. Clear it
+        # on entry and in finally so even a failed projection cannot leave a
+        # grant available to a later direct emit or different project call.
+        self._not_call_block_ownership_plan = None
+        self._active_projection_root = root
+        try:
+            if (
+                self.unary_not_schema == _UNARY_NOT_SCHEMA
+                and self.block_parameter_schema == "call-block-params-v1"
+            ):
+                self._not_call_block_ownership_plan = _build_not_call_block_ownership_plan(self, root)
+            return self._project_complete_root(root)
+        finally:
+            self._not_call_block_ownership_plan = None
+            self._active_projection_root = None
+
+    def _project_complete_root(self, root: dict[str, Any]) -> dict[str, Any]:
         if self.shorthand_block_schema == "receiver-shorthand-block-projection-v1":
             self._shorthand_projection_plan = _build_shorthand_projection_plan(self.source, root)
         if self.index_write_schema == _INDEX_WRITE_SCHEMA:
@@ -4022,8 +4385,11 @@ def compare_files(
     *,
     def_field_schema: str = "legacy-v1",
     ast_field_schema: str = "legacy-v1",
+    block_parameter_schema: str | None = None,
+    block_ast_schema: str | None = None,
     source_root_require_prefix_schema: str | None = None,
     nominal_if_else_schema: str | None = None,
+    unary_not_schema: str | None = None,
     case_schema: str | None = None,
     case_control_schema: str | None = None,
     property_schema: str | None = None,
@@ -4034,11 +4400,32 @@ def compare_files(
     index_read_schema: str | None = None,
     visibility_receiver_method_schema: str | None = None,
     visibility_receiver_class_variable_schema: str | None = None,
-    block_parameter_schema: str | None = None,
     index_write_schema: str | None = None,
 ) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
+    _validate_block_ast_schema(
+        profile=fixture.get("profile"),
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+        block_parameter_schema=block_parameter_schema,
+        block_ast_schema=block_ast_schema,
+        unary_not_schema=unary_not_schema,
+        property_schema=property_schema,
+        nominal_constant_schema=nominal_constant_schema,
+        union_type_schema=union_type_schema,
+        method_ivar_assignment_schema=method_ivar_assignment_schema,
+        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+        index_read_schema=index_read_schema,
+        visibility_receiver_method_schema=visibility_receiver_method_schema,
+        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+        index_write_schema=index_write_schema,
+        case_schema=case_schema,
+        case_control_schema=case_control_schema,
+        shorthand_block_schema=None,
+        source_root_require_prefix_schema=source_root_require_prefix_schema,
+        nominal_if_else_schema=nominal_if_else_schema,
+    )
     _validate_index_write_schema_tuple(
         profile=fixture.get("profile"),
         def_field_schema=def_field_schema,
@@ -4076,6 +4463,28 @@ def compare_files(
         shorthand_block_schema=None,
         source_root_require_prefix_schema=source_root_require_prefix_schema,
         nominal_if_else_schema=nominal_if_else_schema,
+        unary_not_schema=unary_not_schema,
+    )
+    _validate_unary_not_schema(
+        profile=fixture.get("profile"),
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+        property_schema=property_schema,
+        nominal_constant_schema=nominal_constant_schema,
+        union_type_schema=union_type_schema,
+        method_ivar_assignment_schema=method_ivar_assignment_schema,
+        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+        index_read_schema=index_read_schema,
+        visibility_receiver_method_schema=visibility_receiver_method_schema,
+        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+        block_parameter_schema=block_parameter_schema,
+        index_write_schema=index_write_schema,
+        case_schema=case_schema,
+        case_control_schema=case_control_schema,
+        shorthand_block_schema=None,
+        source_root_require_prefix_schema=source_root_require_prefix_schema,
+        nominal_if_else_schema=nominal_if_else_schema,
+        unary_not_schema=unary_not_schema,
     )
     ast_field_schema, block_parameter_schema = _normalize_block_parameter_schema(
         ast_field_schema, block_parameter_schema,
@@ -4093,11 +4502,13 @@ def compare_files(
         visibility_receiver_method_schema=visibility_receiver_method_schema,
         visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
         block_parameter_schema=block_parameter_schema,
+        block_ast_schema=block_ast_schema,
         index_write_schema=index_write_schema,
         case_schema=case_schema,
         case_control_schema=case_control_schema,
         source_root_require_prefix_schema=source_root_require_prefix_schema,
         nominal_if_else_schema=nominal_if_else_schema,
+        unary_not_schema=unary_not_schema,
     )
     if block_parameter_schema is not None and (case_schema is not None or case_control_schema is not None):
         raise ProjectionError("call-block-params-v1 does not combine Case owner selectors")
@@ -4221,8 +4632,11 @@ def compare_files(
     SourceSpanProjector.validate_pin_ast_field_schema(
         fixture["pin"].get("ast"),
         ast_field_schema,
+        block_parameter_schema=block_parameter_schema,
+        block_ast_schema=block_ast_schema,
         case_control_schema=case_control_schema,
         nominal_if_else_schema=nominal_if_else_schema,
+        unary_not_schema=unary_not_schema,
     )
     if candidate.get("schema") != 1 or candidate.get("candidate") != "AdamasV2":
         raise ProjectionError("candidate wire document has an unsupported schema")
@@ -4254,9 +4668,11 @@ def compare_files(
         visibility_receiver_method_schema=visibility_receiver_method_schema,
         visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
         block_parameter_schema=block_parameter_schema,
+        block_ast_schema=block_ast_schema,
         index_write_schema=index_write_schema,
         source_root_require_prefix_schema=source_root_require_prefix_schema,
         nominal_if_else_schema=nominal_if_else_schema,
+        unary_not_schema=unary_not_schema,
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
@@ -4300,6 +4716,10 @@ def main() -> int:
         "--block-parameter-schema",
         choices=(_BLOCK_PARAMETER_SCHEMA,),
     )
+    parser.add_argument(
+        "--block-ast-schema",
+        choices=(_BLOCK_AST_SCHEMA,),
+    )
     parser.add_argument("--case-schema", choices=("case-when-full-ast-v1",))
     parser.add_argument("--case-control-schema", choices=("case-when-control-full-ast-v1",))
     parser.add_argument("--property-schema", choices=("property-nominal-v1",))
@@ -4319,6 +4739,10 @@ def main() -> int:
     parser.add_argument(
         "--nominal-if-else-schema",
         choices=(_NOMINAL_IF_ELSE_SCHEMA,),
+    )
+    parser.add_argument(
+        "--unary-not-schema",
+        choices=(_UNARY_NOT_SCHEMA,),
     )
     parser.add_argument(
         "--visibility-receiver-method-schema",
@@ -4346,9 +4770,11 @@ def main() -> int:
             index_write_schema=args.index_write_schema,
             source_root_require_prefix_schema=args.source_root_require_prefix_schema,
             nominal_if_else_schema=args.nominal_if_else_schema,
+            unary_not_schema=args.unary_not_schema,
             visibility_receiver_method_schema=args.visibility_receiver_method_schema,
             visibility_receiver_class_variable_schema=args.visibility_receiver_class_variable_schema,
             block_parameter_schema=args.block_parameter_schema,
+            block_ast_schema=args.block_ast_schema,
         )
     except (ProjectionError, KeyError, TypeError) as error:
         print(f"source-span projection failed: {error}")

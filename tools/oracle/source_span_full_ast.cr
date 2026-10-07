@@ -156,6 +156,7 @@ private def source_span_pin_emit_node(
         when Crystal::Union
           json.field "parens", node.parens?
           json.field "singleton", node.singleton?
+        when Crystal::And, Crystal::Or, Crystal::Not
         when Crystal::Call
           unless node.named_args.nil? && node.block_arg.nil? && node.doc.nil?
             raise "unsupported Call metadata"
@@ -269,6 +270,9 @@ private def source_span_pin_emit_node(
           node.types.each_with_index do |child, index|
             source_span_pin_emit_child(json, "types[#{index}]", child, source, counter)
           end
+        when Crystal::And, Crystal::Or
+          source_span_pin_emit_child(json, "left", node.left, source, counter)
+          source_span_pin_emit_child(json, "right", node.right, source, counter)
         when Crystal::Call
           if object = node.obj
             source_span_pin_emit_child(json, "obj", object, source, counter)
@@ -277,6 +281,8 @@ private def source_span_pin_emit_node(
           if block = node.block
             source_span_pin_emit_child(json, "block", block, source, counter)
           end
+        when Crystal::Not
+          source_span_pin_emit_child(json, "exp", node.exp, source, counter)
         when Crystal::Expressions
           node.expressions.each_with_index do |child, index|
             source_span_pin_emit_child(json, "expressions[#{index}]", child, source, counter)

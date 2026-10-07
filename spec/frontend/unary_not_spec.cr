@@ -1,0 +1,415 @@
+require "../spec_helper"
+
+module AdamasV2
+  class PrefixNotSourceIndexProbe
+    def self.query(source : String, offsets : Array(Int64)) : Array(Bool)
+      revision = SourceRevision.capture(
+        SourceUnitKey.new("prefix-not-index-probe", "mem://prefix-not-index-probe", "root"),
+        source.to_slice
+      )
+      index = PrefixNotSourceIndex.new(revision)
+      offsets.map { |offset| index.prefix_token_at?(offset) }
+    end
+  end
+end
+
+private def unary_not_result(source : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("unary-not-spec", "mem://unary-not-spec", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def unary_not_text(result : AdamasV2::ParseResult, node : AdamasV2::SyntaxNode) : String
+  String.new(result.revision.bytes[node.span.start_byte.to_i...node.span.end_byte.to_i])
+end
+
+private def unary_not_multistatement_tree(
+  revision : AdamasV2::SourceRevision,
+  arena : AdamasV2::ArenaId,
+) : AdamasV2::SyntaxTree
+  true_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+  false_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+  not_ref = AdamasV2::NodeRef.new(arena, 2_i64)
+  root_ref = AdamasV2::NodeRef.new(arena, 3_i64)
+  nodes = [
+    AdamasV2::SyntaxNode.new(
+      true_ref,
+      AdamasV2::SyntaxNodeKind::BoolLiteral,
+      AdamasV2::SourceSpan.new(revision, 1_i64, 5_i64),
+      nil,
+      "true",
+      [] of AdamasV2::NodeRef
+    ),
+    AdamasV2::SyntaxNode.new(
+      false_ref,
+      AdamasV2::SyntaxNodeKind::BoolLiteral,
+      AdamasV2::SourceSpan.new(revision, 6_i64, 11_i64),
+      nil,
+      "false",
+      [] of AdamasV2::NodeRef
+    ),
+    AdamasV2::SyntaxNode.new(
+      not_ref,
+      AdamasV2::SyntaxNodeKind::Not,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 5_i64),
+      nil,
+      nil,
+      [true_ref]
+    ),
+    AdamasV2::SyntaxNode.new(
+      root_ref,
+      AdamasV2::SyntaxNodeKind::Expressions,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 11_i64),
+      nil,
+      nil,
+      [not_ref, false_ref]
+    ),
+  ]
+  AdamasV2::SyntaxTree.new(revision, arena, root_ref, nodes)
+end
+
+private def unary_not_clone_tree(
+  tree : AdamasV2::SyntaxTree,
+  arena : AdamasV2::ArenaId,
+) : AdamasV2::SyntaxTree
+  nodes = tree.nodes.map do |node|
+    children = node.children.map { |child| AdamasV2::NodeRef.new(arena, child.index) }
+    AdamasV2::SyntaxNode.new(
+      AdamasV2::NodeRef.new(arena, node.ref.index),
+      node.kind,
+      node.span,
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      node.name_span,
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      node.end_span,
+      node.integer_literal,
+      node.block_parameters,
+      node.header_span
+    )
+  end
+  AdamasV2::SyntaxTree.new(tree.revision, arena, AdamasV2::NodeRef.new(arena, tree.root.index), nodes)
+end
+
+describe "prefix not" do
+  it "parses a scalar operand and nested prefixes with source-owned spans" do
+    source = "!true"
+    result = unary_not_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    outer = tree.resolve(tree.root)
+    outer.kind.to_s.should eq("Not")
+    outer.children.size.should eq(1)
+    operand = tree.resolve(outer.children.first)
+    operand.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    outer.span.start_byte.should eq(0_i64)
+    outer.span.end_byte.should eq(source.bytesize.to_i64)
+    unary_not_text(result, outer).should eq("!true")
+
+    nested = unary_not_result("!!true")
+    nested.status.should eq(AdamasV2::ParseStatus::Complete), nested.issue.try(&.message)
+    nested_tree = nested.tree.not_nil!
+    outer_not = nested_tree.resolve(nested_tree.root)
+    outer_not.kind.to_s.should eq("Not")
+    inner_not = nested_tree.resolve(outer_not.children.first)
+    inner_not.kind.to_s.should eq("Not")
+    nested_tree.resolve(inner_not.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+  end
+
+  it "binds prefix not before comparison, arithmetic, and unary signs" do
+    cases = {
+      "!true == false" => "comparison",
+      "!true + 1"      => "addition",
+      "-!true"         => "negation",
+      "!-1"            => "not-signed-literal",
+    }
+
+    cases.each do |source, shape|
+      result = unary_not_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      root = tree.resolve(tree.root)
+      case source
+      when "!true == false"
+        shape.should eq("comparison")
+        root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        root.name.should eq("==")
+        tree.resolve(root.children.first).kind.to_s.should eq("Not")
+      when "!true + 1"
+        shape.should eq("addition")
+        root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        root.name.should eq("+")
+        tree.resolve(root.children.first).kind.to_s.should eq("Not")
+      when "-!true"
+        shape.should eq("negation")
+        root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        root.name.should eq("-")
+        tree.resolve(root.children.first).kind.to_s.should eq("Not")
+      when "!-1"
+        shape.should eq("not-signed-literal")
+        root.kind.to_s.should eq("Not")
+        root.children.size.should eq(1)
+        signed_literal = tree.resolve(root.children.first)
+        signed_literal.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        signed_literal.value.should eq("-1")
+      end
+    end
+  end
+
+  it "preserves existing class-variable, nil-predicate, and nilable-cast operands" do
+    {
+      {"@@flag", "ClassVariable"},
+      {"value.nil?", "NilPredicate"},
+      {"value.as?(Int32)", "NilableCast"},
+    }.each do |body, operand_kind|
+      control_source = "class PrefixNotOperands\n  def value(value : Int32) : Bool\n    #{body}\n  end\nend\n"
+      control = unary_not_result(control_source)
+      control.status.should eq(AdamasV2::ParseStatus::Complete), "control #{body}: #{control.issue.try(&.message)}"
+
+      source = "class PrefixNotOperands\n  def value(value : Int32) : Bool\n    !#{body}\n  end\nend\n"
+      result = unary_not_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "not #{body}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      not_node = tree.nodes.find { |node| node.kind.to_s == "Not" }.not_nil!
+      tree.resolve(not_node.children.first).kind.to_s.should eq(operand_kind)
+    end
+  end
+
+  it "binds Not before nominal logical conjunction and preserves attached call blocks" do
+    logical_source = "class PrefixNotLogical\n  def combine(value : Bool, other : Bool) : Bool\n    !value && other\n  end\nend\n"
+    logical_control = unary_not_result(logical_source.sub("!value", "value"))
+    logical_control.status.should eq(AdamasV2::ParseStatus::Complete), logical_control.issue.try(&.message)
+
+    logical = unary_not_result(logical_source)
+    logical.status.should eq(AdamasV2::ParseStatus::Complete), logical.issue.try(&.message)
+    logical_tree = logical.tree.not_nil!
+    conjunction = logical_tree.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::And }.not_nil!
+    conjunction.kind.should eq(AdamasV2::SyntaxNodeKind::And)
+    logical_tree.resolve(conjunction.children.first).kind.to_s.should eq("Not")
+    logical_tree.resolve(conjunction.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+
+    block_source = "class Probe\n  def self.answer(obj : Object) : Int32\n    !obj.call do\n      1\n    end + 1\n  end\nend\n"
+    block_result = unary_not_result(block_source)
+    block_result.status.should eq(AdamasV2::ParseStatus::Complete), block_result.issue.try(&.message)
+    block_tree = block_result.tree.not_nil!
+    addition = block_tree.nodes.find { |node| node.kind.call? && node.name == "+" }.not_nil!
+    negated_call = block_tree.resolve(addition.children.first)
+    negated_call.kind.to_s.should eq("Not")
+    call_with_block = block_tree.resolve(negated_call.children.first)
+    call_with_block.kind.to_s.should eq("CallWithBlock")
+    block_tree.resolve(call_with_block.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    block_tree.resolve(call_with_block.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+  end
+
+  it "uses existing operands through argument, grouping, function-tail, and condition slots" do
+    argument_control = unary_not_result("Owner.answer(0)")
+    argument_control.status.should eq(AdamasV2::ParseStatus::Complete), argument_control.issue.try(&.message)
+    argument = unary_not_result("Owner.answer(!0)")
+    argument.status.should eq(AdamasV2::ParseStatus::Complete), argument.issue.try(&.message)
+    argument_tree = argument.tree.not_nil!
+    argument_call = argument_tree.resolve(argument_tree.root)
+    argument_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    argument_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    argument_tree.resolve(argument_call.children.last).kind.to_s.should eq("Not")
+
+    grouped_control = unary_not_result("0 == 1")
+    grouped_control.status.should eq(AdamasV2::ParseStatus::Complete), grouped_control.issue.try(&.message)
+    grouped = unary_not_result("!(0 == 1)")
+    grouped.status.should eq(AdamasV2::ParseStatus::Complete), grouped.issue.try(&.message)
+    grouped_tree = grouped.tree.not_nil!
+    grouped_root = grouped_tree.resolve(grouped_tree.root)
+    grouped_root.kind.to_s.should eq("Not")
+    grouped_tree.resolve(grouped_root.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+
+    function_control = unary_not_result("def answer() : Bool\n  true\nend\n")
+    function_control.status.should eq(AdamasV2::ParseStatus::Complete), function_control.issue.try(&.message)
+    function_tail = unary_not_result("def answer() : Bool\n  !true\nend\n")
+    function_tail.status.should eq(AdamasV2::ParseStatus::Complete), function_tail.issue.try(&.message)
+    function_tail.tree.not_nil!.nodes.count { |node| node.kind.to_s == "Not" }.should eq(1)
+
+    condition_control = unary_not_result("class Probe\n  def self.answer : Int32\n    if 0\n      1\n    end\n  end\nend\n")
+    condition_control.status.should eq(AdamasV2::ParseStatus::Complete), condition_control.issue.try(&.message)
+    condition = unary_not_result("class Probe\n  def self.answer : Int32\n    if !0\n      1\n    end\n  end\nend\n")
+    condition.status.should eq(AdamasV2::ParseStatus::Complete), condition.issue.try(&.message)
+    condition.tree.not_nil!.nodes.count { |node| node.kind.to_s == "Not" }.should eq(1)
+  end
+
+  it "accepts measured horizontal, LF, CRLF, and complete-comment operand gaps" do
+    ["! true", "!\ntrue", "!\r\ntrue", "! # comment\ntrue"].each do |source|
+      result = unary_not_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source.inspect}: #{result.issue.try(&.message)}"
+      root = result.tree.not_nil!.resolve(result.tree.not_nil!.root)
+      root.kind.to_s.should eq("Not")
+      result.tree.not_nil!.resolve(root.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    end
+  end
+
+  it "keeps cached prefix facts stable after a later unsupported region" do
+    source = "!!true\n\"unterminated"
+    final_byte = source.bytesize.to_i64 - 1
+
+    forward = AdamasV2::PrefixNotSourceIndexProbe.query(source, [0_i64, 1_i64, final_byte, 0_i64, 1_i64])
+    forward.should eq([true, true, false, true, true])
+
+    reverse = AdamasV2::PrefixNotSourceIndexProbe.query(source, [final_byte, 0_i64, 1_i64])
+    reverse.should eq([false, true, true])
+  end
+
+  it "does not let rejected member or identifier bangs seed nested prefixes" do
+    AdamasV2::PrefixNotSourceIndexProbe.query("!!true", [0_i64, 1_i64]).should eq([true, true])
+    AdamasV2::PrefixNotSourceIndexProbe.query("obj.!!true", [4_i64, 5_i64]).should eq([false, false])
+    AdamasV2::PrefixNotSourceIndexProbe.query("foo!!!true", [3_i64, 4_i64, 5_i64]).should eq([false, false, false])
+    AdamasV2::PrefixNotSourceIndexProbe.query("obj.!!true", [5_i64, 4_i64]).should eq([false, false])
+  end
+
+  it "rejects a forged Not that swallows two statements while accepting an identical-source clone" do
+    source = "!true\nfalse"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("unary-not-multistatement", "mem://unary-not/multistatement", "root"),
+      source.to_slice
+    )
+    original_arena = AdamasV2::ArenaId.create(revision, "unary-not-multistatement-control")
+    original = unary_not_multistatement_tree(revision, original_arena)
+
+    clone_arena = AdamasV2::ArenaId.create(revision, "unary-not-multistatement-clone")
+    clone = unary_not_clone_tree(original, clone_arena)
+    clone.resolve(clone.root).kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+
+    forged_arena = AdamasV2::ArenaId.create(revision, "unary-not-multistatement-forgery")
+    first_ref = AdamasV2::NodeRef.new(forged_arena, 0_i64)
+    second_ref = AdamasV2::NodeRef.new(forged_arena, 1_i64)
+    expressions_ref = AdamasV2::NodeRef.new(forged_arena, 2_i64)
+    forged_root = AdamasV2::NodeRef.new(forged_arena, 3_i64)
+    forged_nodes = [
+      AdamasV2::SyntaxNode.new(
+        first_ref,
+        AdamasV2::SyntaxNodeKind::BoolLiteral,
+        AdamasV2::SourceSpan.new(revision, 1_i64, 5_i64),
+        nil,
+        "true",
+        [] of AdamasV2::NodeRef
+      ),
+      AdamasV2::SyntaxNode.new(
+        second_ref,
+        AdamasV2::SyntaxNodeKind::BoolLiteral,
+        AdamasV2::SourceSpan.new(revision, 6_i64, 11_i64),
+        nil,
+        "false",
+        [] of AdamasV2::NodeRef
+      ),
+      AdamasV2::SyntaxNode.new(
+        expressions_ref,
+        AdamasV2::SyntaxNodeKind::Expressions,
+        AdamasV2::SourceSpan.new(revision, 1_i64, 11_i64),
+        nil,
+        nil,
+        [first_ref, second_ref]
+      ),
+      AdamasV2::SyntaxNode.new(
+        forged_root,
+        AdamasV2::SyntaxNodeKind::Not,
+        AdamasV2::SourceSpan.new(revision, 0_i64, 11_i64),
+        nil,
+        nil,
+        [expressions_ref]
+      ),
+    ]
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, forged_arena, forged_root, forged_nodes)
+    end
+    error.message.should eq("Not requires one source-owned prefix token and one admitted operand without metadata")
+  end
+
+  it "recognizes existing keyword-led prefix positions without granting new grammar" do
+    {"if !true"     => 3_i64,
+     "unless !true" => 7_i64,
+     "while !true"  => 6_i64,
+     "return !true" => 7_i64,
+     "when !true"   => 5_i64}.each do |source, offset|
+      AdamasV2::PrefixNotSourceIndexProbe.query(source, [offset]).should eq([true]), source
+    end
+
+    control = unary_not_result("while true\n  0\nend\n")
+    control.status.should eq(AdamasV2::ParseStatus::Complete), control.issue.try(&.message)
+    loop = unary_not_result("while !true\n  0\nend\n")
+    loop.status.should eq(AdamasV2::ParseStatus::Complete), loop.issue.try(&.message)
+    loop_tree = loop.tree.not_nil!
+    loop_node = loop_tree.resolve(loop_tree.root)
+    loop_node.kind.should eq(AdamasV2::SyntaxNodeKind::While)
+    loop_tree.nodes.count { |node| node.kind.to_s == "Not" }.should eq(1)
+  end
+
+  it "does not borrow bang bytes from suffixes, comments, strings, or member access" do
+    rows = [
+      {"foo! # comment\ntrue", 3_i64},
+      {"# text !\ntrue", 7_i64},
+      {"\"!true\"", 1_i64},
+      {"obj.!", 4_i64},
+      {"obj. !true", 5_i64},
+      {"obj. # comment\n!true", 15_i64},
+      {"# comment\r!true", 10_i64},
+    ]
+
+    rows.each do |source, offset|
+      AdamasV2::PrefixNotSourceIndexProbe.query(source, [offset]).should eq([false]), source.inspect
+    end
+  end
+
+  it "recognizes a bang on the right side of an admitted infix operator" do
+    AdamasV2::PrefixNotSourceIndexProbe.query("a != !b", [2_i64, 5_i64]).should eq([false, true])
+  end
+
+  it "authenticates a prefix after an already-admitted typed array and index context" do
+    control_source = "class PrefixNot\n  def first(items : Array(Int32)) : Int32\n    items[0]\n  end\nend\n"
+    control = unary_not_result(control_source)
+    control.status.should eq(AdamasV2::ParseStatus::Complete), control.issue.try(&.message)
+    control_tree = control.tree.not_nil!
+    control_read = control_tree.nodes.find { |node| node.call_form == AdamasV2::CallForm::IndexRead }.not_nil!
+    control_tree.resolve(control_read.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+
+    source = "class PrefixNot\n  def first(items : Array(Int32)) : Int32\n    !items[0]\n  end\nend\n"
+    result = unary_not_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    tree.resolve(tree.root).kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    root = tree.nodes.find { |node| node.kind.to_s == "Not" }.not_nil!
+    read = tree.resolve(root.children.first)
+    read.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    read.call_form.should eq(AdamasV2::CallForm::IndexRead)
+    tree.resolve(read.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+  end
+
+  it "does not reinterpret expression assignment or adjacent token neighbors as prefix not" do
+    direct_write = unary_not_result("class PrefixNot\n  def write(items : Array(Int32), value : Int32) : Int32\n    items[0] = value\n  end\nend\n")
+    direct_write.status.should eq(AdamasV2::ParseStatus::Complete), direct_write.issue.try(&.message)
+
+    assignment = unary_not_result("class PrefixNot\n  def write(items : Array(Int32), value : Int32) : Int32\n    !(items[0] = value)\n  end\nend\n")
+    assignment.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    assignment.tree.should be_nil
+    assignment.root.should be_nil
+
+    not_match = unary_not_result("value !~ pattern")
+    not_match.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    not_match.tree.should be_nil
+
+    suffix = unary_not_result("foo!")
+    suffix.status.should eq(AdamasV2::ParseStatus::Complete)
+    suffix_root = suffix.tree.not_nil!.resolve(suffix.tree.not_nil!.root)
+    suffix_root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    suffix_root.name.should eq("foo!")
+
+    {"class PrefixNot\n  def read(obj : Object) : Object\n    obj.!\n  end\nend\n", "Path.!\n"}.each do |source|
+      receiver_suffix = unary_not_result(source)
+      receiver_suffix.status.should eq(AdamasV2::ParseStatus::Unsupported), source
+      receiver_suffix.tree.should be_nil
+      receiver_suffix.root.should be_nil
+    end
+  end
+end

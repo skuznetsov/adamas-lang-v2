@@ -14,12 +14,20 @@ module AdamasV2
     )
     end
 
-    def parse(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
-      parse_sum(context, grant)
+    def parse(
+      context : StatementContext,
+      grant : IndexWriteStatementGrant? = nil,
+      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+    ) : NodeRef
+      parse_sum(context, grant, not_operand_finisher)
     end
 
-    private def parse_sum(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
-      expression = parse_product(context, grant)
+    private def parse_sum(
+      context : StatementContext,
+      grant : IndexWriteStatementGrant? = nil,
+      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+    ) : NodeRef
+      expression = parse_product(context, grant, not_operand_finisher)
       loop do
         operator = @session.current_token
         break unless operator
@@ -62,8 +70,12 @@ module AdamasV2
       expression
     end
 
-    private def parse_product(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
-      parse_product_tail(parse_unary_or_atom(context, grant), context)
+    private def parse_product(
+      context : StatementContext,
+      grant : IndexWriteStatementGrant? = nil,
+      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+    ) : NodeRef
+      parse_product_tail(parse_unary_or_atom(context, grant, not_operand_finisher), context)
     end
 
     private def parse_product_tail(initial : NodeRef, context : StatementContext) : NodeRef
@@ -88,13 +100,76 @@ module AdamasV2
       expression
     end
 
-    private def parse_unary_or_atom(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
+    private def parse_unary_or_atom(
+      context : StatementContext,
+      grant : IndexWriteStatementGrant? = nil,
+      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      finish_atom_for_not : Bool = false,
+    ) : NodeRef
       if operator = @session.current_token
+        if operator.kind.bang?
+          return parse_not(operator, context, not_operand_finisher)
+        end
         if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus)
           return parse_unary(operator, context)
         end
       end
-      @parse_atom_with_postfix.call(context, grant)
+      atom = @parse_atom_with_postfix.call(context, grant)
+      if finish_atom_for_not && not_operand_finisher
+        not_operand_finisher.call(atom)
+      else
+        atom
+      end
+    end
+
+    private def parse_not(
+      operator : ParseToken,
+      context : StatementContext,
+      not_operand_finisher : Proc(NodeRef, NodeRef)?,
+    ) : NodeRef
+      @session.with_nesting(operator.span, "unary not") do
+        @session.consume_item
+        skip_not_operand_gap
+        ensure_not_operand_after!(operator)
+        # A statement grant belongs to the outer statement target. It cannot
+        # authorize an assignment beneath a unary expression.
+        operand = parse_unary_or_atom(context, nil, not_operand_finisher, true)
+        operand_span = @session.span_for(operand)
+        @session.append(
+          SyntaxNodeKind::Not,
+          @session.source_span(operator.span.start_byte, operand_span.end_byte),
+          children: [operand]
+        )
+      end
+    end
+
+    private def skip_not_operand_gap : Nil
+      loop do
+        item = @session.current_item
+        break unless item
+        if trivia = item.as?(ParseTrivia)
+          if trivia.kind.horizontal_space? || trivia.kind.newline? || trivia.kind.comment?
+            @session.consume_item
+            next
+          end
+        end
+        break
+      end
+    end
+
+    private def ensure_not_operand_after!(operator : ParseToken) : Nil
+      if item = @session.current_item
+        if token = item.as?(ParseToken)
+          if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
+               LexTokenKind::Or, LexTokenKind::And, LexTokenKind::BitwiseAnd,
+               LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less,
+               LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
+            @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
+          end
+        end
+      else
+        @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
+      end
     end
 
     private def parse_unary(operator : ParseToken, context : StatementContext) : NodeRef

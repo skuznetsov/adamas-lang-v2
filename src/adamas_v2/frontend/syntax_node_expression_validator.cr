@@ -1,9 +1,11 @@
 module AdamasV2
   private class SyntaxNodeExpressionValidator
     @block_parameter_validator : BlockParameterMetadataValidator
+    @not_validator : NotNodeShapeValidator
 
     def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout)
       @block_parameter_validator = BlockParameterMetadataValidator.new(@revision)
+      @not_validator = NotNodeShapeValidator.new(@revision, @layout)
     end
 
     def self.postfix_control_node?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
@@ -21,6 +23,8 @@ module AdamasV2
       no_declaration_metadata = facts.no_declaration_metadata
       no_call_metadata = facts.no_call_metadata
       case node.kind
+      when .not?
+        @not_validator.validate!(node, children)
       when .nop?
         unless children.empty? && no_payload && no_call_metadata && node.span.start_byte == node.span.end_byte
           raise ArgumentError.new("Nop nodes must be payload-free and have a zero-width anchor span")
@@ -659,7 +663,7 @@ module AdamasV2
         SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::Assign,
         SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While,
         SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
-        SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And)
+        SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Not)
     end
   end
 end

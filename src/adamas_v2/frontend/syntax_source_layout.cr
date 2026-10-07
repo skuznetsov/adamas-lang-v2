@@ -1,6 +1,18 @@
 module AdamasV2
   private class SyntaxSourceLayout
+    @prefix_not_source_index : PrefixNotSourceIndex?
+
     def initialize(@revision : SourceRevision)
+      @prefix_not_source_index = nil
+    end
+
+    # Authenticates the byte at +bang_start+ as an authored prefix token.
+    # This is only a source-origin check; parser cursors establish syntax and
+    # precedence. The byte index is created on first demand and reused for all
+    # Not nodes validated against this layout instance.
+    def valid_prefix_not_token?(bang_start : Int64) : Bool
+      index = @prefix_not_source_index ||= PrefixNotSourceIndex.new(@revision)
+      index.prefix_token_at?(bang_start)
     end
 
     def valid_instance_variable_spelling?(name : String) : Bool

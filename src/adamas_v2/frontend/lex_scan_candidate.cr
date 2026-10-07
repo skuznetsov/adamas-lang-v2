@@ -43,6 +43,7 @@ module AdamasV2
     Pipe
     LeftBracket
     RightBracket
+    Bang
   end
 
   enum TriviaKind

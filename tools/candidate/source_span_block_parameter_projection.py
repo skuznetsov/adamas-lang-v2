@@ -17,6 +17,7 @@ _BLOCK_FIELDS = frozenset({
     "ref", "kind", "span", "end_span", "path_is_absolute", "is_struct",
     "is_abstract", "children", "block_parameters", "header_span",
 })
+_FULL_AST_BLOCK_SCHEMA = "source-span-full-ast-block-v1"
 
 
 def _fail(message: str) -> None:
@@ -306,6 +307,23 @@ def project_call_with_block(
                 for item in block_children
             ]),
         ))
+    if getattr(projector, "block_ast_schema", None) == _FULL_AST_BLOCK_SCHEMA:
+        block_fields = {
+            "argument_count": len(parameters),
+            "splat_index": None,
+            "has_splat": False,
+            "has_unpacks": False,
+            "unpack_indices": [],
+        }
+    else:
+        # Preserve the historical call-block-params-v1 AST vocabulary unless
+        # the independent full-AST Block field selector is explicit.
+        block_fields = {
+            "arg_count": len(parameters),
+            "splat_index": None,
+            "has_unpacks": False,
+            "has_call": True,
+        }
     return projector._make(
         "Crystal::Call", wrapper_span,
         {
@@ -326,13 +344,8 @@ def project_call_with_block(
         children=[
             ("obj", lambda: projector.emit(receiver, context="expression")),
             ("block", lambda: projector._make(
-                "Crystal::Block", block_span,
-                {
-                    "arg_count": len(parameters),
-                    "splat_index": None,
-                    "has_unpacks": False,
-                    "has_call": True,
-                },
+            "Crystal::Block", block_span,
+                block_fields,
                 children=block_children_edges,
             )),
         ],

@@ -618,6 +618,8 @@ module AdamasV2
         end
       when .left_paren?
         parse_parenthesized(token, context)
+      when .bang?
+        parse_not(token, context, allow_top_level_path_receiver_call)
       when .keyword?
         case token.value
         when "true", "false"
@@ -678,6 +680,44 @@ module AdamasV2
           children: [operand],
           call_form: CallForm::Operator
         )
+      end
+    end
+
+    private def parse_not(operator : ParseToken, context : StatementContext, allow_top_level_path_receiver_call : Bool) : NodeRef
+      @session.with_nesting(operator.span, "unary not") do
+        consume_item
+        skip_not_operand_gap
+        ensure_not_operand_after!(operator)
+        operand = parse_atom(context, allow_top_level_path_receiver_call)
+        operand_span = @session.span_for(operand)
+        @session.append(
+          SyntaxNodeKind::Not,
+          source_span(operator.span.start_byte, operand_span.end_byte),
+          children: [operand]
+        )
+      end
+    end
+
+    private def skip_not_operand_gap : Nil
+      loop do
+        item = current_item
+        break unless item.is_a?(ParseTrivia) && item.kind.newline?
+        consume_item
+      end
+    end
+
+    private def ensure_not_operand_after!(operator : ParseToken) : Nil
+      if item = current_item
+        if token = item.as?(ParseToken)
+          if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
+               LexTokenKind::Or, LexTokenKind::And, LexTokenKind::BitwiseAnd,
+               LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less,
+               LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
+            reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
+          end
+        end
+      else
+        reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
       end
     end
 

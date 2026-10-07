@@ -27,6 +27,7 @@ ORACLE_MANIFEST_RELATIVE = Path("tools/oracle/oracle-manifest.json")
 TOOLCHAIN_MANIFEST_RELATIVE = Path("tools/native/toolchain-manifest.json")
 DEFAULT_FIXTURE_RELATIVE = Path("spec/frontend/fixtures/parser_source_span_full_file/nominal_index.json")
 RUN_ROOT = Path(".cache/oracle/verification/multiline-call/source-span-full-file-pin")
+ROOT_KIND_CHOICES = ("Crystal::Expressions", "Crystal::ClassDef")
 
 
 class CaptureError(RuntimeError):
@@ -87,12 +88,13 @@ def input_paths(source: Path, emitter: Path, capture: Path, runner: Path, oracle
     return [source, emitter, capture, runner, oracle_manifest, oracle_build, toolchain_manifest, sdk_settings, crystal, *syntax_files]
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--label", required=True)
     parser.add_argument("--source", default=str(DEFAULT_SOURCE_RELATIVE))
     parser.add_argument("--fixture", default=str(DEFAULT_FIXTURE_RELATIVE))
-    return parser.parse_args()
+    parser.add_argument("--root-kind", choices=ROOT_KIND_CHOICES, default="Crystal::Expressions")
+    return parser.parse_args(argv)
 
 
 def bounded_relative_path(value: str, *, prefix: tuple[str, ...], suffix: str, label: str) -> Path:
@@ -100,6 +102,21 @@ def bounded_relative_path(value: str, *, prefix: tuple[str, ...], suffix: str, l
     if relative.is_absolute() or ".." in relative.parts or relative.suffix != suffix or relative.parts[:len(prefix)] != prefix:
         raise CaptureError(f"{label} must be a relative {suffix} path under {'/'.join(prefix)}")
     return relative
+
+
+def bounded_source_path(value: str) -> Path:
+    """Allow production source or a full-file parser fixture as capture input."""
+    prefixes = (
+        ("src", "adamas_v2"),
+        ("spec", "frontend", "fixtures", "parser_source_span_full_file"),
+    )
+    for prefix in prefixes:
+        try:
+            return bounded_relative_path(value, prefix=prefix, suffix=".cr", label="source")
+        except CaptureError:
+            pass
+    allowed = " or ".join("/".join(prefix) for prefix in prefixes)
+    raise CaptureError(f"source must be a relative .cr path under {allowed}")
 
 
 def count_and_validate_ast(ast: Any) -> int:
@@ -127,12 +144,40 @@ def count_and_validate_ast(ast: Any) -> int:
     return len(seen)
 
 
+def validate_pin_output(pin_result: Any, source_bytes: bytes, expected_root_kind: str) -> int:
+    """Validate the selected complete Pin root without wrapping or filtering it."""
+    if expected_root_kind not in ROOT_KIND_CHOICES:
+        raise CaptureError(f"unadmitted Pin AST root kind: {expected_root_kind!r}")
+    if not isinstance(pin_result, dict):
+        raise CaptureError("Pin output is not an object")
+    expected = {
+        "schema": 1,
+        "profile": "source-span-full-file-pin-ast-v1",
+        "source_sha256": sha256_bytes(source_bytes),
+        "source_bytes": len(source_bytes),
+        "root_kind": expected_root_kind,
+    }
+    mismatches = {key: (pin_result.get(key), value) for key, value in expected.items() if pin_result.get(key) != value}
+    if mismatches:
+        raise CaptureError(f"Pin output identity/count mismatch (observed, expected): {mismatches}")
+    pin = pin_result.get("pin")
+    if not isinstance(pin, dict) or pin.get("commit") != PIN_COMMIT or pin.get("tree") != PIN_TREE or pin.get("parse_mode") != "Normal" or pin.get("eof_checked") is not True:
+        raise CaptureError("Pin output does not prove the expected Normal/EOF parser lineage")
+    ast = pin_result.get("ast")
+    if not isinstance(ast, dict) or ast.get("kind") != expected_root_kind:
+        raise CaptureError(f"Pin output AST kind does not match selected root kind {expected_root_kind}")
+    observed_node_count = count_and_validate_ast(ast)
+    if pin_result.get("node_count") != observed_node_count:
+        raise CaptureError("Pin AST node count does not match traversed complete tree")
+    return observed_node_count
+
+
 def main() -> int:
     args = parse_args()
     if not re.fullmatch(r"source-span-full-file-pin-[0-9]{8}-[0-9]{2}", args.label):
         raise CaptureError("label must be source-span-full-file-pin-YYYYMMDD-NN")
 
-    source_relative = bounded_relative_path(args.source, prefix=("src", "adamas_v2"), suffix=".cr", label="source")
+    source_relative = bounded_source_path(args.source)
     fixture_relative = bounded_relative_path(args.fixture, prefix=("spec", "frontend", "fixtures", "parser_source_span_full_file"), suffix=".json", label="fixture")
     source = ROOT / source_relative
     emitter = ROOT / EMITTER_RELATIVE
@@ -214,6 +259,7 @@ def main() -> int:
         "schema": 1,
         "profile": "source-span-full-file-pin-ast-v1",
         "label": args.label,
+        "root_kind": args.root_kind,
         "source": {"path": str(source_relative), "bytes": len(source_bytes), "sha256": sha256_bytes(source_bytes)},
         "fixture": str(fixture_relative),
         "capture_script": hash_file(capture_path),
@@ -264,24 +310,7 @@ def main() -> int:
             if returncode != 0:
                 raise CaptureError(f"pinned Crystal exited {returncode}")
             pin_result = json.loads(raw_stdout.decode("ascii"))
-            expected = {
-                "schema": 1,
-                "profile": "source-span-full-file-pin-ast-v1",
-                "source_sha256": sha256_bytes(source_bytes),
-                "source_bytes": len(source_bytes),
-                "root_kind": "Crystal::Expressions",
-            }
-            if any(pin_result.get(key) != value for key, value in expected.items()):
-                raise CaptureError(f"Pin output identity/count mismatch: expected {expected}, got { {key: pin_result.get(key) for key in expected} }")
-            pin = pin_result.get("pin")
-            if not isinstance(pin, dict) or pin.get("commit") != PIN_COMMIT or pin.get("tree") != PIN_TREE or pin.get("parse_mode") != "Normal" or pin.get("eof_checked") is not True:
-                raise CaptureError("Pin output does not prove the expected Normal/EOF parser lineage")
-            ast = pin_result.get("ast")
-            if not isinstance(ast, dict) or ast.get("kind") != "Crystal::Expressions":
-                raise CaptureError("Pin output lacks complete Expressions root AST")
-            observed_node_count = count_and_validate_ast(ast)
-            if pin_result.get("node_count") != observed_node_count:
-                raise CaptureError("Pin AST node count does not match traversed complete tree")
+            observed_node_count = validate_pin_output(pin_result, source_bytes, args.root_kind)
     except Exception as exc:
         failure = f"{type(exc).__name__}: {exc}"
 
@@ -292,6 +321,7 @@ def main() -> int:
         "schema": 1,
         "profile": "source-span-full-file-pin-ast-v1",
         "label": args.label,
+        "root_kind": args.root_kind,
         "terminal_status": "PASS" if failure is None and stable else "FAIL_CLOSED",
         "exit_code": returncode,
         "elapsed_seconds": round(elapsed, 6),
@@ -320,13 +350,14 @@ def main() -> int:
             "commit": PIN_COMMIT,
             "compiler_sha256": compiler_before["sha256"],
             "parse_mode": "Normal",
+            "root_kind": args.root_kind,
             "node_count": pin_result["node_count"],
             "projection_sha256": sha256_bytes(emitter.read_bytes()),
             "ast": pin_result["ast"],
         },
     }
     exclusive_write(fixture_path, (json.dumps(fixture, sort_keys=True, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
-    print(json.dumps({"status": record["terminal_status"], "run_dir": str(run_dir), "fixture": str(fixture_path), "node_count": pin_result["node_count"], "record_sha256": sha256_bytes((run_dir / "record.json").read_bytes())}, sort_keys=True))
+    print(json.dumps({"status": record["terminal_status"], "run_dir": str(run_dir), "fixture": str(fixture_path), "root_kind": args.root_kind, "node_count": pin_result["node_count"], "record_sha256": sha256_bytes((run_dir / "record.json").read_bytes())}, sort_keys=True))
     return 0
 
 

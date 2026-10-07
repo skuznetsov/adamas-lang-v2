@@ -38,8 +38,12 @@ module AdamasV2
       token.value
     end
 
-    def parse(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
-      parse_or(context, grant)
+    def parse(
+      context : StatementContext,
+      grant : IndexWriteStatementGrant? = nil,
+      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+    ) : NodeRef
+      parse_or(context, grant, not_operand_finisher)
     end
 
     def parse_statement(
@@ -72,7 +76,13 @@ module AdamasV2
           return assignment
         end
       end
-      expression = parse(context, index_write_grant)
+      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil
+      if token = @session.current_token
+        if token.kind.bang?
+          not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block) }
+        end
+      end
+      expression = parse(context, index_write_grant, not_operand_finisher)
       if grant = index_write_grant
         if grant.consumed?
           unless @session.index_write_call?(expression)
@@ -97,7 +107,13 @@ module AdamasV2
       statements : StatementContinuation,
       allow_call_block : Bool,
     ) : NodeRef
-      attach_call_block(parse(context), statements, allow_call_block)
+      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil
+      if token = @session.current_token
+        if token.kind.bang?
+          not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block) }
+        end
+      end
+      attach_call_block(parse(context, nil, not_operand_finisher), statements, allow_call_block)
     end
 
     private def attach_call_block(
@@ -141,8 +157,12 @@ module AdamasV2
       parse_name(token)
     end
 
-    private def parse_or(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
-      expression = parse_and(context, grant)
+    private def parse_or(
+      context : StatementContext,
+      grant : IndexWriteStatementGrant? = nil,
+      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+    ) : NodeRef
+      expression = parse_and(context, grant, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.or?
         reject_shorthand_operator!(expression, operator)
@@ -160,8 +180,12 @@ module AdamasV2
       expression
     end
 
-    private def parse_and(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
-      expression = parse_relational(context, grant)
+    private def parse_and(
+      context : StatementContext,
+      grant : IndexWriteStatementGrant? = nil,
+      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+    ) : NodeRef
+      expression = parse_relational(context, grant, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.and?
         reject_shorthand_operator!(expression, operator)
@@ -208,8 +232,12 @@ module AdamasV2
       end
     end
 
-    private def parse_relational(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
-      expression = parse_equality(context, grant)
+    private def parse_relational(
+      context : StatementContext,
+      grant : IndexWriteStatementGrant? = nil,
+      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+    ) : NodeRef
+      expression = parse_equality(context, grant, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
         reject_shorthand_operator!(expression, operator)
@@ -221,8 +249,12 @@ module AdamasV2
       expression
     end
 
-    private def parse_equality(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
-      expression = parse_bitwise_and(context, grant)
+    private def parse_equality(
+      context : StatementContext,
+      grant : IndexWriteStatementGrant? = nil,
+      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+    ) : NodeRef
+      expression = parse_bitwise_and(context, grant, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
         reject_shorthand_operator!(expression, operator)
@@ -234,8 +266,12 @@ module AdamasV2
       expression
     end
 
-    private def parse_bitwise_and(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
-      expression = @arithmetic.parse(context, grant)
+    private def parse_bitwise_and(
+      context : StatementContext,
+      grant : IndexWriteStatementGrant? = nil,
+      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+    ) : NodeRef
+      expression = @arithmetic.parse(context, grant, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.bitwise_and?
         reject_shorthand_operator!(expression, operator)
@@ -364,6 +400,9 @@ module AdamasV2
         break unless dot && dot.kind.dot?
         @session.consume_item
         name = @session.current_token
+        if name && name.kind.bang?
+          @session.unsupported(name.span, "receiver suffix negation is outside the admitted expression slice")
+        end
         if name && name.kind.instance_variable?
           if @session.contains_receiver_shorthand_marker?(expression)
             @session.unsupported(name.span, "instance-variable suffixes on receiver shorthand are outside the method expression slice")

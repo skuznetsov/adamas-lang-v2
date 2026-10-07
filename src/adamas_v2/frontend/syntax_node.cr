@@ -61,6 +61,7 @@ module AdamasV2
     ElseArm
     UnionType
     GroupedType
+    Not
   end
 
   enum CallForm

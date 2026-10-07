@@ -1021,6 +1021,27 @@ describe AdamasV2::Parser do
     parser_slice_result("9223372036854775808").status.should eq(AdamasV2::ParseStatus::Unsupported)
   end
 
+  it "preserves not-equal and call-suffix spellings beside prefix not" do
+    comparison = parser_slice_result("1 != 2")
+    comparison.status.should eq(AdamasV2::ParseStatus::Complete)
+    comparison_root = comparison.tree.not_nil!.resolve(comparison.tree.not_nil!.root)
+    comparison_root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    comparison_root.name.should eq("!=")
+
+    suffix = parser_slice_result("foo!")
+    suffix.status.should eq(AdamasV2::ParseStatus::Complete)
+    suffix_root = suffix.tree.not_nil!.resolve(suffix.tree.not_nil!.root)
+    suffix_root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    suffix_root.name.should eq("foo!")
+
+    {"1 !== 2", "value !~ pattern"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), source
+      result.tree.should be_nil, source
+      result.root.should be_nil, source
+    end
+  end
+
   it "rejects Crystal's forbidden prefix and postfix increment/decrement spellings" do
     {
       "1--2" => {2_i64, "postfix decrement is not supported, use `exp -= 1`"},

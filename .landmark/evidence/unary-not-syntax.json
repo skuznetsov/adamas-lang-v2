@@ -1,0 +1,545 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "unary-not-syntax",
+  "title": "Prefix unary Not syntax and scoped fail-closed consumers",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Prefix ! is admitted in the measured scalar and nominal expression slots with source-authentic tree and owner validation; direct native lowering remains fail-closed, and three selected complete Pin ClassDefs match exactly.",
+    "scope": "Focused 4-spec gate: 102/0/0/0; exact 21-path format gate; dynamic public suite: 63 specs and 1,095/0/0/0; direct Not-span native refusal without a scalar tree; 30 offline adversary cases; selected full-AST comparison run07 across ParentSlot (17 Pin nodes / 24 candidate references), direct-leading Not(CallWithBlock) plus (14 / 21), and unchanged nominal_index.cr (66 / 81); plus a narrow seven-pair / 80-node legacy saved-wire preservation check with the new Block selector absent.",
+    "not_claimed": [
+      "Runtime execution, Boolean truthiness or type semantics, or native Not lowering.",
+      "General Crystal 1.21.1/stdlib compatibility, corpus-wide full-source AST parity, LSP behavior, or S0-to-S1-to-S2-to-S3 bootstrap.",
+      "General owner authority for grouping, call arguments, binary right operands, other unary wrappers, or control nodes; the measured direct-leading Not(CallWithBlock) plus case is the only added selected projection exception."
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Measured prefix syntax and source/owner boundaries, the selected three-source complete Pin AST comparisons, the 30-case offline adversary checker, narrow legacy saved-wire preservation, and direct fail-closed native refusal.",
+    "falsifier": "A source-authentication or owner forgery accepted by the validators, a mismatch in any selected full Pin tree, a change to the existing call/block/Path boundaries, or a legacy saved-wire difference with the new Block selector absent.",
+    "limitation": "The selected AST set contains three complete ClassDefs only. The separate broad legacy comparator still refuses a stale case_when_spec.cr fixture; no pass is claimed for that comparator. Runtime/type semantics, general compatibility, corpus-wide AST parity, and bootstrap remain open."
+  },
+  "lineage": {
+    "head": "df805fd1d10ebff655cf64f48e167f0da4c32118",
+    "capture_kind": "dirty precommit working tree; the repository HEAD is the baseline commit and the tested source/spec/tool files were modified in the worktree",
+    "current_input_hashes_note": "The 35 curated implementation/spec/fixture/tool paths below were rehashed at the selected comparison run07 checkpoint. Run07 separately bound 1,819 inputs and recorded stable before/after hashes. These rows are a concise path inventory, not a substitute for the run receipt or a corpus-wide source census.",
+    "input_count": 35,
+    "inputs": [
+      {
+        "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+        "bytes": 5467,
+        "sha256": "542c1313ca6225bdda682726b299e79c94b868bdcf9bb0a6573b6dae1816010b"
+      },
+      {
+        "path": "src/adamas_v2/frontend/lex_scan_engine.cr",
+        "bytes": 25878,
+        "sha256": "6e88e5462e20947b44e1a629578cb9e52285543bdfdfb91d6be33bc6d43185ce"
+      },
+      {
+        "path": "src/adamas_v2/frontend/expression_parser.cr",
+        "bytes": 37496,
+        "sha256": "7a53c590eef6d2df9bd9e99d3123720956fe91b8936b5b916e8903d097a4a1ae"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_source_layout.cr",
+        "bytes": 22339,
+        "sha256": "34fdf4c67c2ce300fca2eb2c95f95ed3fef9ed513bdc6a831dd6039ed6d68e10"
+      },
+      {
+        "path": "src/adamas_v2/frontend/nominal_arithmetic_parser.cr",
+        "bytes": 10723,
+        "sha256": "4ddf75b3a7de85a11dad0f6e518e3480f0a949960106140b87a8a2fb37616257"
+      },
+      {
+        "path": "src/adamas_v2/frontend/parser.cr",
+        "bytes": 51432,
+        "sha256": "2bfee62827eaa421f0008a2094ded2ba11e9584b99c63779f3f9ffc2f50a082b"
+      },
+      {
+        "path": "src/adamas_v2/frontend/prefix_not_support.cr",
+        "bytes": 10213,
+        "sha256": "0d602dad2ccba3d73387ec82cc90c65b71a1c00a03d7e7a63fa6109b034bd09a"
+      },
+      {
+        "path": "src/adamas_v2/frontend/not_node_shape_validator.cr",
+        "bytes": 1850,
+        "sha256": "33bfc01e3da44635ba1870b653edf1d7635c3c7dfe9a2cc9d4cc829b187155cf"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node.cr",
+        "bytes": 3052,
+        "sha256": "5312789f636ea7c568513c9c28297f31aecff5f7161e2f6dc8bfa24754b9f120"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+        "bytes": 2927,
+        "sha256": "367540a049cbcfddc99c757cce8de1d41327b87761772bed8a8f6e47ed3f677c"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+        "bytes": 40780,
+        "sha256": "7a4ffa258394f7fbbe6c415e6719676bbcc6c68729d3576b8070377c660507ae"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+        "bytes": 21229,
+        "sha256": "8214a7540444fbed528042c7830ce24738eb0ac5357387398080f8f94ba2bb4c"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+        "bytes": 19187,
+        "sha256": "d5e8d60e56c2a45e156cf5a939f4ae7174551a7616d58773e717a14ba08843fc"
+      },
+      {
+        "path": "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+        "bytes": 18344,
+        "sha256": "e35d69891d291929512032f43dad367b65eef2005749b81bba8f2f59ce4fe198"
+      },
+      {
+        "path": "src/adamas_v2/frontend/shorthand_block_ownership_validator.cr",
+        "bytes": 7928,
+        "sha256": "4d85683e3bbd006358a8a6b2cc0532c2debbc08667448d7b611e8457f33ba3f8"
+      },
+      {
+        "path": "src/adamas_v2.cr",
+        "bytes": 3904,
+        "sha256": "e5fdaa989dbd7c00e6d21f9c9f8cbda117b019819252d30cec1d5555107edf8c"
+      },
+      {
+        "path": "spec/frontend/unary_not_spec.cr",
+        "bytes": 18617,
+        "sha256": "a22f9c7d0150079dfa8ab611a091c098327ec12c2ec4341cd05dc1921576b7ff"
+      },
+      {
+        "path": "spec/frontend/nominal_arithmetic_spec.cr",
+        "bytes": 21451,
+        "sha256": "b4b9c991b2008a242f405f1f31059c7c61474e765995b8945916c9ea68122e17"
+      },
+      {
+        "path": "spec/frontend/parser_slice_spec.cr",
+        "bytes": 90691,
+        "sha256": "e6e47195752657caddd95e0b257c9f330f0b02aae4a185f4cd5fab3644b2597d"
+      },
+      {
+        "path": "spec/native/unary_not_guard_spec.cr",
+        "bytes": 2498,
+        "sha256": "772f5625bc78c5333ff546e41310502edf2fb8cec3b8d7945c0ce79522bf40d8"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/parent_slot_unary_not.cr",
+        "bytes": 167,
+        "sha256": "c0427b34feb2c5e4d2e691167ce8c7d1c63bf3df9a0c7a0c74737aec699b0fe5"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/parent_slot_unary_not.json",
+        "bytes": 18683,
+        "sha256": "d3ece133ffca9fa2fe0ac55aff34ce9765620fbc45cba8674edfb6ef9045ea99"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/not_call_block_before_plus.cr",
+        "bytes": 99,
+        "sha256": "3d5867e4635fc7ed3233f69c0f38a623432d4a3eae08631e3115f9042413dec3"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/not_call_block_before_plus.json",
+        "bytes": 15799,
+        "sha256": "ebe75547ccca29c5f38624e40c84375f948efa6c6907bfbac73ead602ad44af2"
+      },
+      {
+        "path": "tools/oracle/source_span_full_ast.cr",
+        "bytes": 15996,
+        "sha256": "cc4edbd94d75bc71a7fe5859022e8063a85608d27e04a59ffd1e4dfd11010c39"
+      },
+      {
+        "path": "tools/candidate/source_span_not_projection.py",
+        "bytes": 34436,
+        "sha256": "f39c6fa480bdcb4a97e5035be10ef28bfe644bec87e8b6d90cd262feef56d744"
+      },
+      {
+        "path": "tools/candidate/source_span_candidate_wire.cr",
+        "bytes": 4683,
+        "sha256": "f849d80bd712e28046012dd649dd1336bc544886b602728e6fbca38567e18a87"
+      },
+      {
+        "path": "tools/candidate/source_span_pin_normalizer.py",
+        "bytes": 253047,
+        "sha256": "2c24c1237ab106031afab877b2ccb069ac2d53a2e8e4d883d29f4e11fa3c55cb"
+      },
+      {
+        "path": "tools/candidate/compare_parser_slice.py",
+        "bytes": 62471,
+        "sha256": "0efa1fd7ab320e3a5186c9c98bfa1f74fceb16ab651b0735353e4856973fa112"
+      },
+      {
+        "path": "tools/candidate/capture_source_span_fixture.py",
+        "bytes": 18266,
+        "sha256": "e9ac0f0965423852c523bf7903a13c5776683d944c46008f1c4a2bad8f6abf98"
+      },
+      {
+        "path": "tools/candidate/source_span_block_parameter_projection.py",
+        "bytes": 16304,
+        "sha256": "ca58d96caf163ad9926a1a334d918a0ad5f65c688363a040098c28ac3abccf58"
+      },
+      {
+        "path": "spec/frontend/check_source_span_full_ast_capture_contract.py",
+        "bytes": 3934,
+        "sha256": "d078390a44e1de48db93ed4342596a4fc620da590d16212d7cceb164ecbf1b70"
+      },
+      {
+        "path": "spec/frontend/check_source_span_unary_not_projection.py",
+        "bytes": 49954,
+        "sha256": "1b346596a8212874adc7c761eb7d9e558999f03384feba4b93ba86a729f1f60f"
+      },
+      {
+        "path": ".cache/oracle/verification/unary-not/preparation/run_unary_not_focused_once.py",
+        "bytes": 8846,
+        "sha256": "277a940126f83fe534de5857c60f44e5806646dcb6216870f77d3794d96b31eb"
+      },
+      {
+        "path": "tools/candidate/owner_static_method_gate.py",
+        "bytes": 29173,
+        "sha256": "95ae19b6be58e8fb51bd4f5649a8e7a232f5a454831ad7a9f8cdc896f22ca591"
+      }
+    ],
+    "metadata_note": "Documentation and evidence files are updated after the code/test gates; these final metadata bytes were not inputs to the compiler gates. Source-bound claims remain tied to the listed precommit implementation inputs and each gate receipt."
+  },
+  "evidence": [
+    {
+      "name": "focused parser and ownership gate",
+      "path": ".cache/oracle/verification/unary-not/preparation/runs/unary-not-focused-20261006-03/record.json",
+      "record_sha256": "e492a968e115c2d610e7f26b0e9c6102ddd551a1ed1a0da24047a0ffae3ab9b4",
+      "result": "PASS",
+      "examples": {
+        "passed": 102,
+        "failed": 0,
+        "errors": 0,
+        "pending": 0
+      },
+      "bound_inputs": 106,
+      "stability": "pre/post hashes matched",
+      "stdout": {
+        "path": ".cache/oracle/verification/unary-not/preparation/runs/unary-not-focused-20261006-03/raw/stdout.raw",
+        "bytes": 181,
+        "sha256": "f4c07ace6bb3753c3b3e3923a03500d541aeffdc0fdadfc712dc3dac13fa2444"
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/unary-not/preparation/runs/unary-not-focused-20261006-03/raw/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+        "note": "known linker warning"
+      }
+    },
+    {
+      "name": "historical behavior RED",
+      "path": ".cache/oracle/verification/unary-not/preparation/runs/unary-not-focused-20261006-01/record.json",
+      "record_sha256": "ada17b31f4623b2f40dc4fc64508cc51dd5f4807a271cd7f2fbbadd54e3b558b",
+      "result": "RED before implementation",
+      "examples": {
+        "passed": 93,
+        "expected_behavior_failures": 8,
+        "errors": 0
+      },
+      "note": "Focused02 was a helper visibility compile failure with zero examples; it is not behavioral RED evidence."
+    },
+    {
+      "name": "exact owned-path format gate",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261007-02/record.json",
+      "record_sha256": "e11d5cee72ba4014620b19a2c88121587d534254af30e9d8b4fa9801a8c42481",
+      "result": "PASS",
+      "paths": 21,
+      "bound_inputs": 2238,
+      "stability": "pre/post hashes matched"
+    },
+    {
+      "name": "dynamic public spec suite",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261006-06/record.json",
+      "record_sha256": "200cfd1327f3f4d2a9d87fcbecfac8d4e72de239a4f31e2019df58624c581406",
+      "result": "PASS",
+      "specs": 63,
+      "examples": {
+        "passed": 1095,
+        "failed": 0,
+        "errors": 0,
+        "pending": 0
+      },
+      "bound_inputs": 2237,
+      "stability": "pre/post hashes matched",
+      "stdout": {
+        "bytes": 7216,
+        "sha256": "63a955b8b9363c6a07a65be4f1eef393f55597d394de1ad59eda8d2302d2daf8"
+      },
+      "stderr": {
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+        "note": "known linker warning"
+      }
+    },
+    {
+      "name": "ParentSlot full Pin capture",
+      "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-04/record.json",
+      "record_sha256": "f4ed711ad31d3484d0a1f14f42e03b28e9bb47fb410538cd66385c23f8ebe664",
+      "result": "Pin Accepted; complete ClassDef capture",
+      "nodes": 17,
+      "source": "spec/frontend/fixtures/parser_source_span_full_file/parent_slot_unary_not.cr",
+      "source_bytes": 167,
+      "source_sha256": "c0427b34feb2c5e4d2e691167ce8c7d1c63bf3df9a0c7a0c74737aec699b0fe5",
+      "fixture_json_sha256": "d3ece133ffca9fa2fe0ac55aff34ce9765620fbc45cba8674edfb6ef9045ea99",
+      "prechild_sha256": "732f1141d0df42a5348b9b9356085280a0b56ca04f58830f039a7e47d0de018f",
+      "stdout": {
+        "bytes": 5974,
+        "sha256": "983f47ed8b81f51bc1194b89cee6d2baacb51e266f41b01f2cf0d73d30ac9b95"
+      }
+    },
+    {
+      "name": "direct-leading Not(CallWithBlock) plus fixture Pin capture",
+      "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-02/record.json",
+      "record_sha256": "fcf321c71b2716592a84addcf709a003c770ae6c3e9591cfd8e541a58db14888",
+      "result": "Pin Accepted; complete ClassDef capture",
+      "nodes": 14,
+      "source": "spec/frontend/fixtures/parser_source_span_full_file/not_call_block_before_plus.cr",
+      "source_bytes": 99,
+      "source_sha256": "3d5867e4635fc7ed3233f69c0f38a623432d4a3eae08631e3115f9042413dec3",
+      "fixture_json_sha256": "ebe75547ccca29c5f38624e40c84375f948efa6c6907bfbac73ead602ad44af2",
+      "prechild_sha256": "a39fcf445a68c01b10d838b004bda26cf8d948fb6f7d483bd827e758f4eb6e38",
+      "stdout": {
+        "bytes": 5401,
+        "sha256": "b18e65cdd68c1185e3899625f3e66c9f4ab2d3fe90ccfd35a30e65e3f56e9ccd"
+      }
+    },
+    {
+      "name": "historical selected comparison run 05 (CallWithBlock ownership refusal)",
+      "path": ".cache/oracle/verification/unary-not/candidate-comparison/runs/source-span-not-compare-20261007-05/record.json",
+      "record_sha256": "09f683748100a84dd279e5551d96187c4c8be9c49ebfcc369588389b784e9ed0",
+      "result": "FAIL",
+      "bound_inputs": 1819,
+      "snapshot_sha256": "5ddff5aa1a8d8b92b2bce1ae750c3cc10af19a3d53dcdd4ac996725379da50a6",
+      "preflight_sha256": "41d4b46f1791ca7eeec58b3c12cbf5c869cc020752a2824a0a8322cdf486b4e5",
+      "parent_slot": {
+        "candidate": "Complete",
+        "parity": "exact full ordered equality",
+        "pin_nodes": 17,
+        "candidate_refs": 24
+      },
+      "block_plus": {
+        "candidate": "Complete",
+        "pin": "Accepted",
+        "parity": "not reached",
+        "reason": "historical projector refusal of CallWithBlock in generic expression ownership context"
+      },
+      "raw_candidate_wires": [
+        {
+          "path": ".cache/oracle/verification/unary-not/candidate-comparison/runs/source-span-not-compare-20261007-05/cases/parent_slot_unary_not/candidate-wire.json",
+          "bytes": 3504,
+          "sha256": "30a756a7ed11ef2717e7e9233168fef9026d21e68f8e8e059dcc75583d4e4a8f"
+        },
+        {
+          "path": ".cache/oracle/verification/unary-not/candidate-comparison/runs/source-span-not-compare-20261007-05/cases/not_call_block_before_plus/candidate-wire.json",
+          "bytes": 3288,
+          "sha256": "ffde7009ec867726532aee14ac33f25fc0369923848c5111f4589528a98de010"
+        }
+      ],
+      "freshness": "Historical failed receipt. A later projector-owner change addressed this refusal; selected comparison run07 supersedes it. Preserve this evidence without treating it as current input lineage or as the current blocker."
+    },
+    {
+      "name": "historical selected comparison run 06 (Block output schema mismatch; superseded by run07)",
+      "path": ".cache/oracle/verification/unary-not/candidate-comparison/runs/source-span-not-compare-20261007-06/record.json",
+      "record_sha256": "245f07448eb41d64417cfca3ff48797b15a8b5c29fcf9fb9d6f98f7f323c39b5",
+      "result": "FAIL",
+      "bound_inputs": 1819,
+      "snapshot_sha256": "2611a781dc2e0a8dafd0731f16f88193942362c89af43c29f56e94ffd756b583",
+      "preflight_sha256": "3f49897fd3019002a0e6c32439ad7574587b4e9630ba86e8fd16017d2a5e3cb2",
+      "stability": "pre/post input hashes matched; 1,819 inputs",
+      "parent_slot": {
+        "candidate": "Complete",
+        "parity": "exact full ordered equality",
+        "pin_nodes": 17,
+        "candidate_refs": 24
+      },
+      "block_plus": {
+        "candidate": "Complete",
+        "pin": "Accepted",
+        "parity": "field comparison failed",
+        "reason": "legacy keys arg_count/has_call/has_unpacks/splat_index differ from full-AST keys argument_count/has_splat/has_unpacks/splat_index/unpack_indices"
+      },
+      "raw_candidate_wires": [
+        {
+          "path": ".cache/oracle/verification/unary-not/candidate-comparison/runs/source-span-not-compare-20261007-06/cases/parent_slot_unary_not/candidate-wire.json",
+          "bytes": 3504,
+          "sha256": "30a756a7ed11ef2717e7e9233168fef9026d21e68f8e8e059dcc75583d4e4a8f"
+        },
+        {
+          "path": ".cache/oracle/verification/unary-not/candidate-comparison/runs/source-span-not-compare-20261007-06/cases/not_call_block_before_plus/candidate-wire.json",
+          "bytes": 3288,
+          "sha256": "ffde7009ec867726532aee14ac33f25fc0369923848c5111f4589528a98de010"
+        }
+      ],
+      "schema_contract": {
+        "selector": "block_ast_schema=source-span-full-ast-block-v1",
+        "requires": {
+          "block_parameter_schema": "call-block-params-v1",
+          "def_field_schema": "call-block-full-ast-v1",
+          "ast_field_schema": "generic-types-v2"
+        },
+        "fields": [
+          "argument_count",
+          "has_splat",
+          "has_unpacks",
+          "splat_index",
+          "unpack_indices"
+        ],
+        "legacy_without_selector": [
+          "arg_count",
+          "has_call",
+          "has_unpacks",
+          "splat_index"
+        ],
+        "state": "implemented and covered by passing selected comparison run07"
+      },
+      "freshness": "Historical projector-schema failure. Run07 passed after the explicit Block AST output selector was added; retain this immutable failure as history."
+    },
+    {
+      "name": "selected no-Not nominal_index preservation comparison",
+      "path": ".cache/oracle/verification/unary-not/candidate-comparison/runs/source-span-not-compare-20261007-07/record.json",
+      "record_sha256": "9b711a44bfacb35bc0714654b5fdc113eab536cdd14eba0638b8242864b2b11e",
+      "result": "PASS; exact complete ClassDef AST equality",
+      "pin_nodes": 66,
+      "candidate_refs": 81,
+      "note": "Unchanged no-Not preservation control within the selected comparison; it is not a Not capability witness."
+    },
+    {
+      "name": "selected full-AST comparison run 07",
+      "path": ".cache/oracle/verification/unary-not/candidate-comparison/runs/source-span-not-compare-20261007-07/record.json",
+      "record_sha256": "9b711a44bfacb35bc0714654b5fdc113eab536cdd14eba0638b8242864b2b11e",
+      "result": "PASS",
+      "children": 3,
+      "child_exit_codes": [
+        0,
+        0,
+        0
+      ],
+      "bound_inputs": 1819,
+      "prechild_sha256": "a7f5e9c9f88a0c07e50877a63fc579af4e6501eb789a61b1d845051eb5eaa61a",
+      "preflight": {
+        "path": ".cache/oracle/verification/unary-not/candidate-comparison/preflights/source-span-not-compare-20261007-07.json",
+        "sha256": "fda4eb50644a960debd78e423d501835d3b392923cb954224982d4608a78282e"
+      },
+      "snapshot_sha256": "17fb2b83aef72219c77dc23db1ce13f69c1b2c6fba620865d78d1d9e16fe3f88",
+      "stability": "1,819 bound inputs matched before and after",
+      "comparisons": [
+        {
+          "source": "ParentSlot full ClassDef",
+          "parity": "exact complete ordered AST equality",
+          "pin_nodes": 17,
+          "candidate_refs": 24
+        },
+        {
+          "source": "direct-leading Not(CallWithBlock) plus ClassDef",
+          "parity": "exact complete ordered AST equality",
+          "pin_nodes": 14,
+          "candidate_refs": 21
+        },
+        {
+          "source": "unchanged no-Not nominal_index.cr ClassDef",
+          "parity": "exact complete ordered AST equality",
+          "pin_nodes": 66,
+          "candidate_refs": 81
+        }
+      ],
+      "note": "The selected projection uses explicit block_ast_schema=source-span-full-ast-block-v1, block_parameter_schema=call-block-params-v1, def_field_schema=call-block-full-ast-v1, ast_field_schema=generic-types-v2, and unary_not_schema=unary-not-v1. No selector is inferred."
+    },
+    {
+      "name": "offline source-span unary Not adversary checker",
+      "path": "spec/frontend/check_source_span_unary_not_projection.py",
+      "result": "PASS",
+      "cases": 30,
+      "note": "Root-authenticated offline checks for selected source projection and malformed/forged Not, owner, metadata, and legacy-schema boundaries; not a compiler or whole-suite run."
+    },
+    {
+      "name": "narrow legacy saved-wire preservation",
+      "path": ".cache/oracle/verification/call-attached-block/block-parameter-candidate/runs/call-block-params-candidate-20261006-02/record.json",
+      "record_sha256": "f827d0a5462e43baaf7d4c8ce8beb2d706b931b9a1f4e0b43ef449d5f9e47e38",
+      "capture_index_path": ".cache/oracle/verification/call-attached-block/block-parameter-candidate/runs/call-block-params-candidate-20261006-02/capture.index.json",
+      "capture_index_sha256": "fb4435dda1b5ac855c81127156d34fdba0c252e98205693c102dd028e7440080",
+      "fixture_path": "spec/frontend/fixtures/parser_block_parameter/call_block_params_pin_ast_v1.json",
+      "fixture_sha256": "44d6e42a8bb63d5a66212c1a85816aaf986d1661dd708a7b2a477e89a2f705a5",
+      "result": "PASS; root separately revalidated with the current normalizer",
+      "exact_tree_pairs": 7,
+      "pin_nodes": 80,
+      "selector": "block_ast_schema absent",
+      "note": "The PASS is a separate current-normalizer equality revalidation of seven authenticated saved wires (80 Pin nodes), not a fresh historical broad-gate pass. This does not clear the broad legacy comparator, which still refuses its stale case_when_spec.cr fixture."
+    }
+  ],
+  "boundaries": {
+    "allowed_paths": [
+      "src/adamas_v2/frontend/lex_scan_candidate.cr",
+      "src/adamas_v2/frontend/lex_scan_engine.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/syntax_source_layout.cr",
+      "src/adamas_v2/frontend/nominal_arithmetic_parser.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/prefix_not_support.cr",
+      "src/adamas_v2/frontend/not_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+      "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+      "src/adamas_v2/frontend/shorthand_block_ownership_validator.cr",
+      "src/adamas_v2.cr",
+      "spec/frontend/unary_not_spec.cr",
+      "spec/frontend/nominal_arithmetic_spec.cr",
+      "spec/frontend/parser_slice_spec.cr",
+      "spec/native/unary_not_guard_spec.cr",
+      "spec/frontend/fixtures/parser_source_span_full_file/parent_slot_unary_not.cr",
+      "spec/frontend/fixtures/parser_source_span_full_file/parent_slot_unary_not.json",
+      "spec/frontend/fixtures/parser_source_span_full_file/not_call_block_before_plus.cr",
+      "spec/frontend/fixtures/parser_source_span_full_file/not_call_block_before_plus.json",
+      "tools/oracle/source_span_full_ast.cr",
+      "tools/candidate/source_span_not_projection.py",
+      "tools/candidate/source_span_candidate_wire.cr",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "tools/candidate/compare_parser_slice.py",
+      "tools/candidate/capture_source_span_fixture.py",
+      "tools/candidate/source_span_block_parameter_projection.py",
+      "spec/frontend/check_source_span_full_ast_capture_contract.py",
+      "spec/frontend/check_source_span_unary_not_projection.py",
+      ".cache/oracle/verification/unary-not/preparation/run_unary_not_focused_once.py",
+      "tools/candidate/owner_static_method_gate.py"
+    ],
+    "changed_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/lex_scan_candidate.cr",
+      "src/adamas_v2/frontend/lex_scan_engine.cr",
+      "src/adamas_v2/frontend/not_node_shape_validator.cr",
+      "src/adamas_v2/frontend/nominal_arithmetic_parser.cr",
+      "src/adamas_v2/frontend/prefix_not_support.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+      "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+      "src/adamas_v2/frontend/shorthand_block_ownership_validator.cr",
+      "src/adamas_v2/frontend/syntax_source_layout.cr",
+      "spec/frontend/unary_not_spec.cr",
+      "spec/frontend/nominal_arithmetic_spec.cr",
+      "spec/frontend/parser_slice_spec.cr",
+      "spec/native/unary_not_guard_spec.cr"
+    ],
+    "metadata_paths": [
+      "docs/UNARY_NOT_SDD.md",
+      "docs/UNARY_NOT_IMPLEMENTATION_PLAN.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      ".landmark/evidence/unary-not-syntax.json"
+    ]
+  },
+  "refresh": {
+    "trigger": "Any change to implementation, validators, specs, fixtures, selector schemas, normalizer/projector/exporter, capture/checker tools, or a source-bound gate input invalidates the affected evidence and requires a fresh bound run.",
+    "next_required": "No additional Not work is required for this bounded claim. Before reusing it after a relevant input change, rerun the affected focused/format/public checks and selected complete-AST/adversary checks with fresh no-clobber labels. Any broader parser, runtime, LSP, or S0-to-S3 claim requires its own evidence."
+  }
+}

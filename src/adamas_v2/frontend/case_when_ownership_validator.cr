@@ -306,7 +306,7 @@ module AdamasV2
         SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate,
         SyntaxNodeKind::NilableCast, SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable,
         SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::Path,
-        SyntaxNodeKind::And, SyntaxNodeKind::Or)
+        SyntaxNodeKind::And, SyntaxNodeKind::Or, SyntaxNodeKind::Not)
     end
 
     private def case_subject_node?(kind : SyntaxNodeKind) : Bool

@@ -452,6 +452,7 @@ module AdamasV2
                        else
                          case @bytes[start]
                          when 0x3d_u8 then {"=", LexTokenKind::Assign}
+                         when 0x21_u8 then {"!", LexTokenKind::Bang}
                          when 0x2b_u8 then {"+", LexTokenKind::Plus}
                          when 0x2d_u8 then {"-", LexTokenKind::Minus}
                          when 0x2a_u8 then {"*", LexTokenKind::Star}
