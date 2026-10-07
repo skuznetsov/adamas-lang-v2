@@ -32,6 +32,9 @@ _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA = "visibility-multiline-signature-v1"
 _VISIBILITY_MULTILINE_SIGNATURE_PROFILE = "visibility-multiline-signature-full-ast-v1"
 _EMPTY_TYPED_HASH_SCHEMA = "empty-typed-hash-v1"
 _EMPTY_TYPED_HASH_PROFILE = "empty-typed-hash-full-ast-v1"
+_EMPTY_TYPED_ARRAY_SCHEMA = "empty-typed-array-v1"
+_EMPTY_TYPED_ARRAY_PROFILE = "empty-typed-array-full-ast-v1"
+_EMPTY_TYPED_ARRAY_CONSUMER_PROFILE = "empty-typed-array-consumer-full-ast-v1"
 
 
 def _empty_typed_hash_module() -> Any:
@@ -87,6 +90,48 @@ def _validate_no_other_empty_hash_selectors(selectors: dict[str, Any]) -> None:
     }
     if any(value is not None for name, value in selectors.items() if name not in allowed):
         raise ProjectionError("empty typed hash cannot compose with another owner selector")
+
+
+def _empty_typed_array_module() -> Any:
+    module_name = "_adamas_empty_typed_array_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("empty_typed_array_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the empty typed-Array projection helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
+def _validate_empty_typed_array_profile(
+    *,
+    profile: str,
+    empty_typed_array_schema: str | None,
+    empty_typed_hash_schema: str | None,
+    def_field_schema: str,
+    ast_field_schema: str,
+    selectors: dict[str, Any],
+) -> str:
+    module = _empty_typed_array_module()
+    try:
+        return module.validate_profile_tuple(
+            profile=profile,
+            empty_typed_array_schema=empty_typed_array_schema,
+            empty_typed_hash_schema=empty_typed_hash_schema,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            selectors=selectors,
+        )
+    except module.EmptyTypedArrayProjectionError as error:
+        raise ProjectionError(str(error)) from error
 
 
 def _validate_block_ast_schema(
@@ -440,6 +485,7 @@ def validate_fixture_profile(
     def_field_schema: str,
     ast_field_schema: str,
     empty_typed_hash_schema: str | None = None,
+    empty_typed_array_schema: str | None = None,
     property_schema: str | None,
     nominal_constant_schema: str | None = None,
     union_type_schema: str | None = None,
@@ -456,10 +502,43 @@ def validate_fixture_profile(
     shorthand_block_schema: str | None = None,
     source_root_require_prefix_schema: str | None = None,
     nominal_if_else_schema: str | None = None,
+    nominal_unless_else_schema: str | None = None,
     unary_not_schema: str | None = None,
     visibility_multiline_signature_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
+    if empty_typed_array_schema is not None or profile in {
+        _EMPTY_TYPED_ARRAY_PROFILE, _EMPTY_TYPED_ARRAY_CONSUMER_PROFILE,
+    }:
+        _validate_empty_typed_array_profile(
+            profile=profile,
+            empty_typed_array_schema=empty_typed_array_schema,
+            empty_typed_hash_schema=empty_typed_hash_schema,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            selectors={
+                "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                "union_type_schema": union_type_schema,
+                "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                "case_schema": case_schema,
+                "case_control_schema": case_control_schema,
+                "property_schema": property_schema,
+                "nominal_constant_schema": nominal_constant_schema,
+                "index_read_schema": index_read_schema,
+                "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                "block_parameter_schema": block_parameter_schema,
+                "block_ast_schema": block_ast_schema,
+                "index_write_schema": index_write_schema,
+                "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                "nominal_if_else_schema": nominal_if_else_schema,
+                "nominal_unless_else_schema": nominal_unless_else_schema,
+                "unary_not_schema": unary_not_schema,
+                "shorthand_block_schema": shorthand_block_schema,
+            },
+        )
+        return
     if empty_typed_hash_schema is not None or profile == _EMPTY_TYPED_HASH_PROFILE:
         _validate_empty_typed_hash_profile(
             profile=profile,
@@ -483,6 +562,7 @@ def validate_fixture_profile(
                 "index_write_schema": index_write_schema,
                 "source_root_require_prefix_schema": source_root_require_prefix_schema,
                 "nominal_if_else_schema": nominal_if_else_schema,
+                "nominal_unless_else_schema": nominal_unless_else_schema,
                 "unary_not_schema": unary_not_schema,
                 "shorthand_block_schema": shorthand_block_schema,
             },
@@ -1167,6 +1247,33 @@ def _validate_nominal_if_else(projector: Any, raw: dict[str, Any]) -> tuple[dict
         raise ProjectionError(str(error)) from error
 
 
+def _nominal_unless_else_module() -> Any:
+    """Load the isolated nominal Unless/else source audit helper."""
+    module_name = "_adamas_source_span_nominal_unless_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("source_span_nominal_unless_projection.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the nominal Unless/else source-span projector")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+    return module
+
+
+def _validate_nominal_unless_else(projector: Any, raw: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    module = _nominal_unless_else_module()
+    try:
+        return module.validate_explicit_else(projector, raw)
+    except module.NominalUnlessProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
 def _visibility_multiline_signature_module() -> Any:
     """Load the isolated visibility-wrapped signature owner projector."""
     module_name = "_adamas_visibility_multiline_signature_projection"
@@ -1334,9 +1441,11 @@ class SourceSpanProjector:
         index_write_schema: str | None = None,
         source_root_require_prefix_schema: str | None = None,
         nominal_if_else_schema: str | None = None,
+        nominal_unless_else_schema: str | None = None,
         unary_not_schema: str | None = None,
         visibility_multiline_signature_schema: str | None = None,
         empty_typed_hash_schema: str | None = None,
+        empty_typed_array_schema: str | None = None,
         profile: str = "source-span",
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
@@ -1358,11 +1467,26 @@ class SourceSpanProjector:
             "index_write_schema": index_write_schema,
             "source_root_require_prefix_schema": source_root_require_prefix_schema,
             "nominal_if_else_schema": nominal_if_else_schema,
+            "nominal_unless_else_schema": nominal_unless_else_schema,
             "unary_not_schema": unary_not_schema,
             "shorthand_block_schema": shorthand_block_schema,
         }
         empty_hash_route: str | None = None
-        if empty_typed_hash_schema is not None or profile == _EMPTY_TYPED_HASH_PROFILE:
+        empty_array_route: str | None = None
+        if empty_typed_array_schema is not None or profile in {
+            _EMPTY_TYPED_ARRAY_PROFILE, _EMPTY_TYPED_ARRAY_CONSUMER_PROFILE,
+        }:
+            empty_array_route = _validate_empty_typed_array_profile(
+                profile=profile,
+                empty_typed_array_schema=empty_typed_array_schema,
+                empty_typed_hash_schema=empty_typed_hash_schema,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                selectors=empty_hash_selectors,
+            )
+            visibility_enabled = False
+            block_ast_schema_enabled = False
+        elif empty_typed_hash_schema is not None or profile == _EMPTY_TYPED_HASH_PROFILE:
             empty_hash_route = _validate_empty_typed_hash_profile(
                 profile=profile,
                 empty_typed_hash_schema=empty_typed_hash_schema,
@@ -1373,6 +1497,10 @@ class SourceSpanProjector:
             visibility_enabled = False
             block_ast_schema_enabled = False
         else:
+            if nominal_unless_else_schema is not None:
+                raise ProjectionError(
+                    "nominal-unless-else-v1 requires the explicit empty typed-Array consumer profile"
+                )
             visibility_enabled = _validate_visibility_multiline_signature_schema(
                 profile=profile,
                 def_field_schema=def_field_schema,
@@ -1396,7 +1524,9 @@ class SourceSpanProjector:
                 nominal_if_else_schema=nominal_if_else_schema,
                 unary_not_schema=unary_not_schema,
             )
-        if empty_hash_route is not None:
+        if empty_array_route is not None:
+            pass
+        elif empty_hash_route is not None:
             pass
         elif visibility_enabled:
             block_ast_schema_enabled = False
@@ -1678,11 +1808,15 @@ class SourceSpanProjector:
         self.index_write_schema = index_write_schema
         self.source_root_require_prefix_schema = source_root_require_prefix_schema
         self.nominal_if_else_schema = nominal_if_else_schema
+        self.nominal_unless_else_schema = nominal_unless_else_schema
         self.unary_not_schema = unary_not_schema
         self.visibility_multiline_signature_schema = visibility_multiline_signature_schema
         self.empty_typed_hash_schema = empty_typed_hash_schema
         self._empty_typed_hash_route = empty_hash_route
         self._empty_typed_hash_projection_plan: Any | None = None
+        self.empty_typed_array_schema = empty_typed_array_schema
+        self._empty_typed_array_route = empty_array_route
+        self._empty_typed_array_projection_plan: Any | None = None
         self.profile = profile
         self._visibility_multiline_signature_plan: Any | None = None
         self.visibility_receiver_method_schema = visibility_receiver_method_schema
@@ -1746,6 +1880,7 @@ class SourceSpanProjector:
         block_ast_schema: str | None = None,
         case_control_schema: str | None = None,
         nominal_if_else_schema: str | None = None,
+        nominal_unless_else_schema: str | None = None,
         unary_not_schema: str | None = None,
     ) -> None:
         """Validate the selected explicit field contracts in a pin AST."""
@@ -1765,6 +1900,10 @@ class SourceSpanProjector:
             raise ProjectionError(f"unknown nominal If/else projection schema: {nominal_if_else_schema}")
         if nominal_if_else_schema is not None and schema != "generic-types-v2":
             raise ProjectionError("nominal-if-else-v1 requires the generic-types-v2 AST field schema")
+        if nominal_unless_else_schema not in {None, "nominal-unless-else-v1"}:
+            raise ProjectionError(f"unknown nominal Unless/else projection schema: {nominal_unless_else_schema}")
+        if nominal_unless_else_schema is not None and schema != "generic-types-v2":
+            raise ProjectionError("nominal-unless-else-v1 requires the generic-types-v2 AST field schema")
         if unary_not_schema not in {None, _UNARY_NOT_SCHEMA}:
             raise ProjectionError(f"unknown unary Not projection schema: {unary_not_schema}")
         if unary_not_schema is not None and schema != "generic-types-v2":
@@ -1845,6 +1984,9 @@ class SourceSpanProjector:
                                 else_location
                             ):
                                 raise ProjectionError("nominal-if-else-v1 Crystal::If else_location is malformed")
+                        elif nominal_unless_else_schema == "nominal-unless-else-v1":
+                            if not _nominal_unless_else_module().validate_pin_else_location(else_location):
+                                raise ProjectionError("nominal-unless-else-v1 Crystal::Unless else_location is malformed")
                         elif else_location is not None:
                             raise ProjectionError("nominal-if-else-v1 Crystal::Unless must retain a null else_location")
                     elif schema == "legacy-v1":
@@ -2443,6 +2585,7 @@ class SourceSpanProjector:
         method_ivar_assignment_scope: bool = False,
         visibility_receiver_class_variable_scope: bool = False,
         empty_typed_hash_method_owner: bool = False,
+        empty_typed_array_method_owner: bool = False,
     ) -> Projected:
         self._claim_ref(body)
         children = self._children(body)
@@ -2461,6 +2604,14 @@ class SourceSpanProjector:
                 "empty-typed-hash-method-statement"
                 if empty_typed_hash_method_owner else visibility_class_variable_context
             )
+            if empty_typed_array_method_owner:
+                authored_statement_context = (
+                    "empty-typed-array-method-statement"
+                    if self._empty_typed_array_route == "inventory"
+                    else "method-statement"
+                    if self._empty_typed_array_route == "consumer"
+                    else "empty-typed-array-method-body"
+                )
             if authored_kind == "Nop":
                 # The candidate uses an explicit empty-body sentinel; Crystal's
                 # AST body is Nop unless shorthand parameters synthesize writes.
@@ -2886,6 +3037,7 @@ class SourceSpanProjector:
         allow_visibility_multiline_empty_nop_point: bool = False,
         visibility_multiline_context: str | None = None,
         empty_typed_hash_method_owner: bool = False,
+        empty_typed_array_method_owner: bool = False,
     ) -> Projected:
         if allow_visibility_receiver_class_variable:
             owner = self._active_visibility_receiver_class_variable_owner
@@ -3204,6 +3356,7 @@ class SourceSpanProjector:
                     and has_receiver
                 ),
                 empty_typed_hash_method_owner=empty_typed_hash_method_owner,
+                empty_typed_array_method_owner=empty_typed_array_method_owner,
             ),
         ))
         return self._make(
@@ -3438,6 +3591,16 @@ class SourceSpanProjector:
             case_control_scope = True
         self._claim_ref(raw)
         kind = self._child_kind(raw)
+        if (
+            kind == "ArrayLiteral"
+            and self._empty_typed_array_route == "consumer"
+            and context in {"expression", "method-statement"}
+        ):
+            # The consumer profile has an exact complete-root owner plan for
+            # seven ordinary expression slots. Preserve the parser's existing
+            # contexts and route only a certified Array node to its dedicated
+            # emitter context.
+            context = "empty-typed-array-consumer-slot"
         if (
             self.block_parameter_schema
             and kind != "Block"
@@ -3842,19 +4005,33 @@ class SourceSpanProjector:
                     )
                 except _empty_typed_hash_module().EmptyTypedHashProjectionError as error:
                     raise ProjectionError(str(error)) from error
-            if (context not in {"nominal", "nominal-root"} or len(children) != 1) and not hash_visibility_wrapper:
+            array_visibility_wrapper = False
+            array_plan = self._empty_typed_array_projection_plan
+            if (
+                self._empty_typed_array_route == "inventory"
+                and array_plan is not None
+                and len(children) == 1
+            ):
+                try:
+                    array_visibility_wrapper = array_plan.authenticates_visibility_wrapper(
+                        self, raw, children[0]
+                    )
+                except _empty_typed_array_module().EmptyTypedArrayProjectionError as error:
+                    raise ProjectionError(str(error)) from error
+            certified_visibility_wrapper = hash_visibility_wrapper or array_visibility_wrapper
+            if (context not in {"nominal", "nominal-root"} or len(children) != 1) and not certified_visibility_wrapper:
                 raise ProjectionError("visibility wrapper outside supported nominal declaration")
             if (self.uses_full_ast_fields and
                     (set(raw) != {"ref", "kind", "span", "visibility", "path_is_absolute", "is_struct", "is_abstract", "children"} or
                      not all(raw.get(flag) is False for flag in ("path_is_absolute", "is_struct", "is_abstract")))):
                 raise ProjectionError("VisibilityModifier carries unrelated metadata in the call-block full-AST schema")
             wrapped_kind = self._child_kind(children[0])
-            if hash_visibility_wrapper and wrapped_kind not in {"ClassDef", "MethodDef"}:
-                raise ProjectionError("empty typed-hash visibility wrapper must own its authenticated class or method")
+            if certified_visibility_wrapper and wrapped_kind not in {"ClassDef", "MethodDef"}:
+                raise ProjectionError("literal inventory visibility wrapper must own its authenticated class or method")
             if (
                 self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA
                 and wrapped_kind == "MethodDef"
-                and not hash_visibility_wrapper
+                and not certified_visibility_wrapper
             ):
                 _validate_visibility_multiline_signature_owner(
                     self,
@@ -3878,6 +4055,8 @@ class SourceSpanProjector:
                 wrapped_method_children = self._children(children[0])
                 if hash_visibility_wrapper:
                     target_context = "empty-typed-hash-visibility-method"
+                elif array_visibility_wrapper:
+                    target_context = "empty-typed-array-visibility-method"
                 elif wrapped_method_children and self._child_kind(wrapped_method_children[0]) == "MethodSelfReceiver":
                     if self.visibility_receiver_method_schema == "visibility-receiver-method-v1":
                         return _project_visible_receiver_method(self, raw, context)
@@ -3899,6 +4078,8 @@ class SourceSpanProjector:
             target_context = (
                 "empty-typed-hash-visibility-method"
                 if hash_visibility_wrapper and wrapped_kind == "MethodDef"
+                else "empty-typed-array-visibility-method"
+                if array_visibility_wrapper and wrapped_kind == "MethodDef"
                 else "visibility-multiline-method"
                 if (
                     self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA
@@ -3925,11 +4106,33 @@ class SourceSpanProjector:
                         raise ProjectionError(str(error)) from error
             if self._empty_typed_hash_route is not None and not empty_hash_method:
                 raise ProjectionError("MethodDef requires its exact active empty typed-hash owner route")
+            array_plan = self._empty_typed_array_projection_plan
+            empty_array_method = False
+            empty_array_inventory_method = False
+            expected_array_method_context = {
+                "minimal": "nominal",
+                "inventory": "empty-typed-array-visibility-method",
+                "consumer": "nominal",
+            }.get(self._empty_typed_array_route)
+            if array_plan is not None and context == expected_array_method_context:
+                try:
+                    if self._empty_typed_array_route == "inventory":
+                        empty_array_inventory_method = array_plan.authenticates_method(self, raw)
+                    else:
+                        empty_array_method = array_plan.authenticates_method(self, raw)
+                except _empty_typed_array_module().EmptyTypedArrayProjectionError as error:
+                    raise ProjectionError(str(error)) from error
+            if self._empty_typed_array_route == "minimal" and not empty_array_method:
+                raise ProjectionError("MethodDef requires its exact active empty typed-Array owner route")
+            if self._empty_typed_array_route == "inventory" and not empty_array_inventory_method:
+                raise ProjectionError("MethodDef requires its exact active empty typed-Array inventory route")
+            if self._empty_typed_array_route == "consumer" and not empty_array_method:
+                raise ProjectionError("MethodDef requires its exact active empty typed-Array consumer route")
             visibility_multiline_method = (
                 context == "visibility-multiline-method"
                 and self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA
             )
-            if context not in {"nominal", "visibility-method"} and not visibility_multiline_method and not empty_hash_method:
+            if context not in {"nominal", "visibility-method"} and not visibility_multiline_method and not empty_hash_method and not empty_array_method and not empty_array_inventory_method:
                 raise ProjectionError("MethodDef is only projected within nominal-body context")
             if visibility_multiline_method:
                 plan = self._visibility_multiline_signature_plan
@@ -3954,33 +4157,37 @@ class SourceSpanProjector:
                 )
             return self._method(
                 raw,
-                allow_self_parameters=(context == "nominal" and not empty_hash_method),
-                allow_nominal_if_else=context == "nominal",
+                allow_self_parameters=(context == "nominal" and not empty_hash_method and not empty_array_method),
+                allow_nominal_if_else=(
+                    context == "nominal"
+                    and (not empty_array_method or self._empty_typed_array_route == "consumer")
+                ),
                 allow_generic_types=(
-                    context == "nominal" and not empty_hash_method
+                    context == "nominal" and not empty_hash_method and not empty_array_method
                     and self.ast_field_schema in {"generic-types-v1", "generic-types-v2"}
                 ),
                 allow_generic_parameter_types=(
                     True
-                    if (visibility_multiline_method or empty_hash_method)
+                    if (visibility_multiline_method or empty_hash_method or empty_array_inventory_method)
                     and self.ast_field_schema == "generic-types-v2"
                     else None
                 ),
                 allow_generic_result_types=(
-                    False if visibility_multiline_method or empty_hash_method else None
+                    False if visibility_multiline_method or empty_hash_method or empty_array_inventory_method else None
                 ),
                 allow_union_composition=(
-                    (context == "nominal" or visibility_multiline_method or empty_hash_method)
+                    (context == "nominal" or visibility_multiline_method or empty_hash_method or empty_array_inventory_method)
                     and self.union_type_schema == "union-type-v1"
                 ),
                 allow_union_empty_nop_point=(
-                    False if visibility_multiline_method or empty_hash_method else None
+                    False if visibility_multiline_method or empty_hash_method or empty_array_inventory_method else None
                 ),
-                allow_multiline_typed_header=(context == "nominal" or visibility_multiline_method or empty_hash_method),
-                allow_case_control=context == "nominal" and not empty_hash_method,
+                allow_multiline_typed_header=(context == "nominal" or visibility_multiline_method or empty_hash_method or empty_array_inventory_method),
+                allow_case_control=context == "nominal" and not empty_hash_method and not empty_array_method,
                 allow_method_ivar_assignment=(
                     context == "nominal" and not empty_hash_method
                     or empty_hash_method and self._empty_typed_hash_route == "inventory"
+                    or empty_array_inventory_method
                 ),
                 allow_generic_ivar_types=(
                     (
@@ -3992,7 +4199,7 @@ class SourceSpanProjector:
                         )
                     )
                     or (
-                        (visibility_multiline_method or empty_hash_method)
+                        (visibility_multiline_method or empty_hash_method or empty_array_inventory_method)
                         and self.method_ivar_generic_parameter_schema == "method-ivar-generic-parameter-v1"
                     )
                 ),
@@ -4004,6 +4211,7 @@ class SourceSpanProjector:
                     context if context in {"nominal", "visibility-multiline-method"} else None
                 ),
                 empty_typed_hash_method_owner=empty_hash_method,
+                empty_typed_array_method_owner=empty_array_method or empty_array_inventory_method,
             )
         if kind == "FunctionDef":
             if context != "function-root":
@@ -4313,6 +4521,44 @@ class SourceSpanProjector:
         if kind == "Assign":
             if len(children) != 2:
                 raise ProjectionError("Assign requires target and value")
+            if context == "empty-typed-array-method-statement":
+                plan = self._empty_typed_array_projection_plan
+                if self._empty_typed_array_route != "inventory" or plan is None:
+                    raise ProjectionError("empty typed-Array Assign has no active inventory owner plan")
+                try:
+                    authenticated = (
+                        plan.authenticates_assignment(self, raw)
+                        and plan.authorizes_instance_variable_assignment(self, raw)
+                    )
+                except _empty_typed_array_module().EmptyTypedArrayProjectionError as error:
+                    raise ProjectionError(str(error)) from error
+                value_kind = self._child_kind(children[1])
+                if (
+                    not authenticated
+                    or self._child_kind(children[0]) != "InstanceVariable"
+                    or value_kind not in {"ArrayLiteral", "HashLiteral"}
+                ):
+                    raise ProjectionError("Assign is outside the exact empty typed-Array inventory literal edge")
+                if value_kind == "HashLiteral":
+                    value_context = "empty-typed-array-hash-value"
+                    value_options = {"empty_hash_assignment": raw}
+                else:
+                    value_context = "empty-typed-array-assignment-value"
+                    value_options = {}
+                return self._make(
+                    "Crystal::Assign", span, {"has_doc": False},
+                    children=[
+                        ("target", lambda: self.emit(children[0], context="expression")),
+                        (
+                            "value",
+                            lambda: self.emit(
+                                children[1],
+                                context=value_context,
+                                **value_options,
+                            ),
+                        ),
+                    ],
+                )
             if context == "empty-typed-hash-method-statement":
                 plan = self._empty_typed_hash_projection_plan
                 if self._empty_typed_hash_route is None or plan is None:
@@ -4465,7 +4711,16 @@ class SourceSpanProjector:
                 and context == "method-statement"
                 and nominal_if_else_statement
             )
-            if authored_else and not nominal_if_else_path:
+            nominal_unless_else_path = (
+                authored_else
+                and kind == "Unless"
+                and self._empty_typed_array_route == "consumer"
+                and self._empty_typed_array_projection_plan is not None
+                and self.nominal_unless_else_schema == "nominal-unless-else-v1"
+                and context == "method-statement"
+                and nominal_if_else_statement
+            )
+            if authored_else and not (nominal_if_else_path or nominal_unless_else_path):
                 raise ProjectionError(f"{kind} explicit else branch is outside this nominal-method projection")
             if not authored_else:
                 self._claim_ref(children[2])
@@ -4494,6 +4749,8 @@ class SourceSpanProjector:
                 )
             elif nominal_if_else_path:
                 fields, _else_marker = _validate_nominal_if_else(self, raw)
+            elif nominal_unless_else_path:
+                fields, _else_marker = _validate_nominal_unless_else(self, raw)
             elif self.ast_field_schema == "legacy-v1":
                 fields = {"has_else_location": False}
                 if kind == "If":
@@ -4524,7 +4781,7 @@ class SourceSpanProjector:
                     (
                         "else",
                         lambda: self.emit(children[2], context="expression")
-                        if nominal_if_else_path
+                        if nominal_if_else_path or nominal_unless_else_path
                         else self._nop(),
                     ),
                 ],
@@ -4574,6 +4831,34 @@ class SourceSpanProjector:
             return self._make("Crystal::StringLiteral", span, {"value": value})
         if kind == "HashLiteral":
             if (
+                self._empty_typed_array_route == "inventory"
+                and context == "empty-typed-array-hash-value"
+                and empty_hash_assignment is not None
+            ):
+                plan = self._empty_typed_array_projection_plan
+                if plan is None:
+                    raise ProjectionError("inventory HashLiteral has no active complete-root Array plan")
+                try:
+                    authenticated = plan.authenticates_hash_literal(
+                        self, empty_hash_assignment, raw
+                    )
+                    shape = _empty_typed_hash_module().validate_hash_literal(self.source, raw)
+                except _empty_typed_array_module().EmptyTypedArrayProjectionError as error:
+                    raise ProjectionError(str(error)) from error
+                except _empty_typed_hash_module().EmptyTypedHashProjectionError as error:
+                    raise ProjectionError(str(error)) from error
+                if not authenticated:
+                    raise ProjectionError("HashLiteral is not the exact authenticated Array inventory value")
+                return self._make(
+                    "Crystal::HashLiteral",
+                    (shape.start, shape.end),
+                    {"entries_count": 0, "has_name": False, "has_of": True},
+                    children=[
+                        ("of.key", lambda: self.emit(shape.key, context="type")),
+                        ("of.value", lambda: self.emit(shape.value, context="type")),
+                    ],
+                )
+            if (
                 self._empty_typed_hash_route is None
                 or context != "empty-typed-hash-value"
                 or empty_hash_assignment is None
@@ -4599,6 +4884,34 @@ class SourceSpanProjector:
                     ("of.key", lambda: self.emit(shape.key, context="type")),
                     ("of.value", lambda: self.emit(shape.value, context="type")),
                 ],
+            )
+        if kind == "ArrayLiteral":
+            expected_array_context = {
+                "minimal": "empty-typed-array-method-body",
+                "inventory": "empty-typed-array-assignment-value",
+                "consumer": "empty-typed-array-consumer-slot",
+            }.get(self._empty_typed_array_route)
+            if expected_array_context is None or context != expected_array_context:
+                raise ProjectionError(
+                    "ArrayLiteral is outside its authenticated complete-root empty typed-Array slot"
+                )
+            plan = self._empty_typed_array_projection_plan
+            if plan is None:
+                raise ProjectionError("ArrayLiteral has no active complete-root owner plan")
+            try:
+                authenticated = plan.authenticates_array_literal(
+                    self, raw, context=context
+                )
+                shape = _empty_typed_array_module().validate_array_literal(self.source, raw)
+            except _empty_typed_array_module().EmptyTypedArrayProjectionError as error:
+                raise ProjectionError(str(error)) from error
+            if not authenticated:
+                raise ProjectionError("ArrayLiteral is not the exact authenticated complete-root value")
+            return self._make(
+                "Crystal::ArrayLiteral",
+                (shape.start, shape.end),
+                {"elements_count": 0, "has_name": False, "has_of": True},
+                children=[("of", lambda: self.emit(shape.element_type, context="type"))],
             )
         if kind == "BoolLiteral":
             value = raw.get("value")
@@ -4663,7 +4976,10 @@ class SourceSpanProjector:
                     self.union_type_schema != "union-type-v1"
                     or self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA
                 ) and
-                self.index_read_schema != "index-read-v1"
+                (
+                    self.index_read_schema != "index-read-v1"
+                    or self._empty_typed_array_route == "consumer"
+                )
                 else "kind"
             )
             return self._make("Crystal::NumberLiteral", span, {"value": str(value), kind_field: kind_name})
@@ -4795,6 +5111,7 @@ class SourceSpanProjector:
         self._not_call_block_ownership_plan = None
         self._visibility_multiline_signature_plan = None
         self._empty_typed_hash_projection_plan = None
+        self._empty_typed_array_projection_plan = None
         self._active_projection_root = root
         try:
             if (
@@ -4809,13 +5126,25 @@ class SourceSpanProjector:
                     )
                 except _empty_typed_hash_module().EmptyTypedHashProjectionError as error:
                     raise ProjectionError(str(error)) from error
-            elif self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA:
+            if self._empty_typed_array_route is not None:
+                try:
+                    self._empty_typed_array_projection_plan = (
+                        _empty_typed_array_module().build_empty_typed_array_projection_plan(self, root)
+                    )
+                except _empty_typed_array_module().EmptyTypedArrayProjectionError as error:
+                    raise ProjectionError(str(error)) from error
+            if (
+                self._empty_typed_hash_route is None
+                and self._empty_typed_array_route is None
+                and self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA
+            ):
                 self._visibility_multiline_signature_plan = _build_visibility_multiline_signature_plan(self, root)
             return self._project_complete_root(root)
         finally:
             self._not_call_block_ownership_plan = None
             self._visibility_multiline_signature_plan = None
             self._empty_typed_hash_projection_plan = None
+            self._empty_typed_array_projection_plan = None
             self._active_projection_root = None
 
     def _project_complete_root(self, root: dict[str, Any]) -> dict[str, Any]:
@@ -4872,6 +5201,11 @@ class SourceSpanProjector:
             try:
                 self._empty_typed_hash_projection_plan.validate_complete(self.seen_refs)
             except _empty_typed_hash_module().EmptyTypedHashProjectionError as error:
+                raise ProjectionError(str(error)) from error
+        if self._empty_typed_array_projection_plan is not None:
+            try:
+                self._empty_typed_array_projection_plan.validate_complete(self.seen_refs)
+            except _empty_typed_array_module().EmptyTypedArrayProjectionError as error:
                 raise ProjectionError(str(error)) from error
         if self._pin_location_replay_events:
             try:
@@ -4952,10 +5286,12 @@ def compare_files(
     def_field_schema: str = "legacy-v1",
     ast_field_schema: str = "legacy-v1",
     empty_typed_hash_schema: str | None = None,
+    empty_typed_array_schema: str | None = None,
     block_parameter_schema: str | None = None,
     block_ast_schema: str | None = None,
     source_root_require_prefix_schema: str | None = None,
     nominal_if_else_schema: str | None = None,
+    nominal_unless_else_schema: str | None = None,
     unary_not_schema: str | None = None,
     case_schema: str | None = None,
     case_control_schema: str | None = None,
@@ -4970,10 +5306,77 @@ def compare_files(
     visibility_multiline_signature_schema: str | None = None,
     index_write_schema: str | None = None,
 ) -> dict[str, Any]:
+    array_route: str | None = None
     hash_route: str | None = None
     hash_profile = profile
     hash_selectors: dict[str, Any] | None = None
-    if profile is not None or empty_typed_hash_schema is not None:
+    array_selectors = {
+        "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+        "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+        "union_type_schema": union_type_schema,
+        "method_ivar_assignment_schema": method_ivar_assignment_schema,
+        "case_schema": case_schema,
+        "case_control_schema": case_control_schema,
+        "property_schema": property_schema,
+        "nominal_constant_schema": nominal_constant_schema,
+        "index_read_schema": index_read_schema,
+        "visibility_receiver_method_schema": visibility_receiver_method_schema,
+        "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+        "block_parameter_schema": block_parameter_schema,
+        "block_ast_schema": block_ast_schema,
+        "index_write_schema": index_write_schema,
+        "source_root_require_prefix_schema": source_root_require_prefix_schema,
+        "nominal_if_else_schema": nominal_if_else_schema,
+        "nominal_unless_else_schema": nominal_unless_else_schema,
+        "unary_not_schema": unary_not_schema,
+        "shorthand_block_schema": None,
+    }
+    if profile in {_EMPTY_TYPED_ARRAY_PROFILE, _EMPTY_TYPED_ARRAY_CONSUMER_PROFILE} or empty_typed_array_schema is not None:
+        if profile not in {_EMPTY_TYPED_ARRAY_PROFILE, _EMPTY_TYPED_ARRAY_CONSUMER_PROFILE}:
+            raise ProjectionError("an explicit projection profile is required for empty typed-Array comparison")
+        try:
+            array_module = _empty_typed_array_module()
+            fixture, _ = array_module.load_derived_fixture(fixture_path)
+            if fixture.get("projection_profile") != profile:
+                raise ProjectionError("derived empty typed-Array fixture profile does not match the explicit selector")
+            array_route = array_module.validate_profile_tuple(
+                profile=profile,
+                empty_typed_array_schema=empty_typed_array_schema,
+                empty_typed_hash_schema=empty_typed_hash_schema,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                selectors=array_selectors,
+            )
+        except _empty_typed_array_module().EmptyTypedArrayProjectionError as error:
+            raise ProjectionError(str(error)) from error
+        validate_fixture_profile(
+            profile,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            empty_typed_hash_schema=empty_typed_hash_schema,
+            empty_typed_array_schema=empty_typed_array_schema,
+            property_schema=property_schema,
+            nominal_constant_schema=nominal_constant_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_assignment_schema=method_ivar_assignment_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            index_read_schema=index_read_schema,
+            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+            block_parameter_schema=block_parameter_schema,
+            block_ast_schema=block_ast_schema,
+            index_write_schema=index_write_schema,
+            case_schema=case_schema,
+            case_control_schema=case_control_schema,
+            source_root_require_prefix_schema=source_root_require_prefix_schema,
+            nominal_if_else_schema=nominal_if_else_schema,
+            nominal_unless_else_schema=nominal_unless_else_schema,
+            unary_not_schema=unary_not_schema,
+            shorthand_block_schema=None,
+            visibility_multiline_signature_schema=visibility_multiline_signature_schema,
+        )
+        profile_for_legacy_validation = fixture.get("profile")
+    elif profile is not None or empty_typed_hash_schema is not None:
         if profile != _EMPTY_TYPED_HASH_PROFILE:
             raise ProjectionError("an explicit projection profile is required for empty typed-hash comparison")
         try:
@@ -5038,7 +5441,7 @@ def compare_files(
             )
         profile_for_legacy_validation = fixture.get("profile")
     candidate = json.loads(candidate_path.read_text())
-    visibility_enabled = False if hash_route is not None else _validate_visibility_multiline_signature_schema(
+    visibility_enabled = False if array_route is not None or hash_route is not None else _validate_visibility_multiline_signature_schema(
         profile=profile_for_legacy_validation,
         def_field_schema=def_field_schema,
         ast_field_schema=ast_field_schema,
@@ -5061,7 +5464,7 @@ def compare_files(
         nominal_if_else_schema=nominal_if_else_schema,
         unary_not_schema=unary_not_schema,
     )
-    if hash_route is not None:
+    if array_route is not None or hash_route is not None:
         pass
     elif visibility_enabled:
         validate_fixture_profile(
@@ -5320,6 +5723,7 @@ def compare_files(
         block_ast_schema=block_ast_schema,
         case_control_schema=case_control_schema,
         nominal_if_else_schema=nominal_if_else_schema,
+        nominal_unless_else_schema=nominal_unless_else_schema,
         unary_not_schema=unary_not_schema,
     )
     if candidate.get("schema") != 1 or candidate.get("candidate") != "AdamasV2":
@@ -5356,10 +5760,19 @@ def compare_files(
         index_write_schema=index_write_schema,
         source_root_require_prefix_schema=source_root_require_prefix_schema,
         nominal_if_else_schema=nominal_if_else_schema,
+        nominal_unless_else_schema=nominal_unless_else_schema,
         unary_not_schema=unary_not_schema,
         visibility_multiline_signature_schema=visibility_multiline_signature_schema,
-        empty_typed_hash_schema=empty_typed_hash_schema if hash_route is not None else None,
-        profile=hash_profile if hash_route is not None else fixture.get("profile", "source-span"),
+        empty_typed_hash_schema=(
+            empty_typed_hash_schema
+            if hash_route is not None or array_route == "inventory"
+            else None
+        ),
+        empty_typed_array_schema=empty_typed_array_schema if array_route is not None else None,
+        profile=(
+            hash_profile if hash_route is not None else
+            profile if array_route is not None else fixture.get("profile", "source-span")
+        ),
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
@@ -5393,6 +5806,11 @@ def main() -> int:
     parser.add_argument(
         "--empty-typed-hash-schema",
         choices=(_EMPTY_TYPED_HASH_SCHEMA,),
+        default=None,
+    )
+    parser.add_argument(
+        "--empty-typed-array-schema",
+        choices=(_EMPTY_TYPED_ARRAY_SCHEMA,),
         default=None,
     )
     parser.add_argument(
@@ -5434,6 +5852,10 @@ def main() -> int:
         choices=(_NOMINAL_IF_ELSE_SCHEMA,),
     )
     parser.add_argument(
+        "--nominal-unless-else-schema",
+        choices=("nominal-unless-else-v1",),
+    )
+    parser.add_argument(
         "--unary-not-schema",
         choices=(_UNARY_NOT_SCHEMA,),
     )
@@ -5458,6 +5880,7 @@ def main() -> int:
             def_field_schema=args.def_field_schema,
             ast_field_schema=args.ast_field_schema,
             empty_typed_hash_schema=args.empty_typed_hash_schema,
+            empty_typed_array_schema=args.empty_typed_array_schema,
             case_schema=args.case_schema,
             case_control_schema=args.case_control_schema,
             property_schema=args.property_schema,
@@ -5469,6 +5892,7 @@ def main() -> int:
             index_write_schema=args.index_write_schema,
             source_root_require_prefix_schema=args.source_root_require_prefix_schema,
             nominal_if_else_schema=args.nominal_if_else_schema,
+            nominal_unless_else_schema=args.nominal_unless_else_schema,
             unary_not_schema=args.unary_not_schema,
             visibility_receiver_method_schema=args.visibility_receiver_method_schema,
             visibility_receiver_class_variable_schema=args.visibility_receiver_class_variable_schema,

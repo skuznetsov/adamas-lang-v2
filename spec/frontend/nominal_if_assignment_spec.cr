@@ -314,9 +314,113 @@ describe "nominal block-if assignment conditions" do
     sources = [
       "class Probe\n  def run(image : Int32) : Int32\n    if selected = image.each do\n      1\n    end\n      1\n    else\n      2\n    end\n  end\nend\n",
       "class Probe\n  def run(image : Int32) : Int32\n    unless selected = image\n      1\n    end\n  end\nend\n",
-      "class Probe\n  def run : Int32\n    unless true\n      1\n    else\n      2\n    end\n  end\nend\n",
       "class Probe\n  def run(image : Int32) : Int32\n    1 if selected = image\n  end\nend\n",
       "def function() : Int32\n  if selected = 1\n    1\n  else\n    2\n  end\nend\n",
+    ]
+
+    sources.each do |source|
+      result = nominal_if_assignment_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+  end
+
+  it "admits explicit-else block unless in the nominal method-body slot" do
+    source = <<-CRYSTAL
+      class NominalUnlessElseCompatibilityProbe
+        def run : Int32
+          unless true
+            1
+          else
+            2
+          end
+        end
+      end
+      CRYSTAL
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.unless?).not_nil!
+    condition, then_body, else_body = control.children.map { |ref| tree.resolve(ref) }
+    condition.kind.bool_literal?.should be_true
+    then_body.kind.number_literal?.should be_true
+    else_body.kind.number_literal?.should be_true
+    nominal_if_assignment_source_text(result.revision, control.span).should contain("unless true")
+    nominal_if_assignment_source_text(result.revision, control.end_span.not_nil!).should eq("end")
+    control.span.end_byte.should eq(control.end_span.not_nil!.end_byte)
+    nominal_if_assignment_source_text(
+      result.revision,
+      AdamasV2::SourceSpan.new(result.revision, then_body.span.end_byte, else_body.span.start_byte)
+    ).should contain("else")
+  end
+
+  it "anchors an empty unless then branch at else and accepts CRLF nesting" do
+    empty_then_source = "class Probe\n  def run : Int32\n    unless true\n    else\n      2\n    end\n  end\nend\n"
+    empty_then = nominal_if_assignment_parse(empty_then_source)
+    empty_then.status.should eq(AdamasV2::ParseStatus::Complete), empty_then.issue.try(&.message)
+    empty_tree = empty_then.tree.not_nil!
+    empty_control = empty_tree.nodes.find(&.kind.unless?).not_nil!
+    _, then_body, else_body = empty_control.children.map { |ref| empty_tree.resolve(ref) }
+    then_body.kind.nop?.should be_true
+    else_body.kind.number_literal?.should be_true
+    else_start = empty_then_source.index("else").not_nil!.to_i64
+    then_body.span.start_byte.should eq(else_start)
+    then_body.span.end_byte.should eq(else_start)
+
+    nested_lf = <<-CRYSTAL
+      class Probe
+        def run : Int32
+          unless false
+            unless true
+              1
+            else
+              2
+            end
+          else
+            3
+          end
+        end
+      end
+      CRYSTAL
+    nested_source = nested_lf.gsub("\n", "\r\n")
+    nested = nominal_if_assignment_parse(nested_source)
+    nested.status.should eq(AdamasV2::ParseStatus::Complete), nested.issue.try(&.message)
+    nested_tree = nested.tree.not_nil!
+    controls = nested_tree.nodes.select(&.kind.unless?)
+    controls.size.should eq(2)
+    controls.each do |control|
+      control.end_span.should_not be_nil
+      nominal_if_assignment_source_text(nested.revision, control.end_span.not_nil!).should eq("end")
+    end
+  end
+
+  it "preserves no-else, postfix, and semicolon-separated unless controls" do
+    no_else = nominal_if_assignment_parse("class Probe\n  def run : Int32\n    unless false\n      1\n    end\n  end\nend\n")
+    no_else.status.should eq(AdamasV2::ParseStatus::Complete), no_else.issue.try(&.message)
+    no_else_tree = no_else.tree.not_nil!
+    no_else_control = no_else_tree.nodes.find(&.kind.unless?).not_nil!
+    no_else_control.children.map { |ref| no_else_tree.resolve(ref) }.last.kind.nop?.should be_true
+
+    postfix = nominal_if_assignment_parse("class Probe\n  def run : Int32\n    1 unless false\n  end\nend\n")
+    postfix.status.should eq(AdamasV2::ParseStatus::Complete), postfix.issue.try(&.message)
+    postfix_control = postfix.tree.not_nil!.nodes.find(&.kind.unless?).not_nil!
+    postfix_control.end_span.should be_nil
+
+    semicolon = nominal_if_assignment_parse("class Probe\n  def run : Int32\n    unless true; 1; else; 2; end\n  end\nend\n")
+    semicolon.status.should eq(AdamasV2::ParseStatus::Complete), semicolon.issue.try(&.message)
+    semicolon.tree.not_nil!.nodes.find(&.kind.unless?).should_not be_nil
+  end
+
+  it "keeps unmeasured unless-else owners and control shapes refused" do
+    sources = [
+      "class Probe\n  def run : Int32\n    unless true\n      1\n    elsif false\n      2\n    else\n      3\n    end\n  end\nend\n",
+      "class Probe\n  def run : Int32\n    unless true\n      1\n    else\n    end\n  end\nend\n",
+      "class Probe\n  def run(image : Int32) : Int32\n    unless selected = image\n      1\n    else\n      2\n    end\n  end\nend\n",
+      "def function() : Int32\n  unless true\n    1\n  else\n    2\n  end\nend\n",
+      "class Probe\n  def run : Int32\n    unless true\n      1\n    else\n      case 1\n      when 1\n        2\n      end\n    end\n  end\nend\n",
     ]
 
     sources.each do |source|
@@ -453,6 +557,73 @@ describe "nominal block-if assignment conditions" do
         nominal_if_assignment_rebase_tree(tree, forged_source)
       end
     end
+  end
+
+  it "source-authenticates unless-else separators and the authored end token" do
+    source = "class NominalUnlessElseGapProbe\n  def run : Int32\n    unless true\n      1\n    else\n      2\n    end\n  end\nend\n"
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.unless?).not_nil!
+
+    identical = nominal_if_assignment_rebase_tree(tree, source)
+    identical.root.index.should eq(tree.root.index)
+    identical.nodes.size.should eq(tree.nodes.size)
+    identical.resolve(identical.root).kind.class_def?.should be_true
+
+    forged_sources = [
+      source.sub("unless true\n      1", "unless true       1"),
+      source.sub("1\n    else", "1     else"),
+      source.sub("else\n      2", "#lse\n      2"),
+      source.sub("else\n      2", "else       2"),
+      source.sub("2\n    end", "2     end"),
+    ]
+    forged_sources.each do |forged_source|
+      forged_source.should_not eq(source)
+      forged_source.bytesize.should eq(source.bytesize)
+      error = expect_raises(ArgumentError) do
+        nominal_if_assignment_rebase_tree(tree, forged_source)
+      end
+      error.message.not_nil!.should contain("block unless requires ordered branches and its exact owned end")
+    end
+
+    comment_end_source = <<-CRYSTAL
+      class NominalUnlessElseEndProbe
+        def run : Int32
+          unless true
+            1
+          else
+            2
+            # end is only comment text
+          end
+          3
+        end
+      end
+      CRYSTAL
+    comment_end = nominal_if_assignment_parse(comment_end_source)
+    comment_end.status.should eq(AdamasV2::ParseStatus::Complete), comment_end.issue.try(&.message)
+    comment_tree = comment_end.tree.not_nil!
+    comment_control = comment_tree.nodes.find(&.kind.unless?).not_nil!
+    fake_end_start = comment_end_source.index("end is only comment text").not_nil!.to_i64
+    fake_end_start += "end is only comment text".index("end").not_nil!.to_i64
+    forged_end = AdamasV2::SourceSpan.new(comment_end.revision, fake_end_start, fake_end_start + 3)
+    forged_span = AdamasV2::SourceSpan.new(
+      comment_end.revision,
+      comment_control.span.start_byte,
+      forged_end.end_byte
+    )
+
+    error = expect_raises(ArgumentError) do
+      forged_mutation = ->(node : AdamasV2::SyntaxNode) do
+        if node.ref == comment_control.ref
+          nominal_if_assignment_clone(node, forged_span, forged_end)
+        else
+          node
+        end
+      end
+      nominal_if_assignment_rebuild(comment_tree, forged_mutation)
+    end
+    error.message.not_nil!.should contain("block unless requires ordered branches and its exact owned end")
   end
 
   it "keeps fresh local assignment under if outside scalar lowering" do

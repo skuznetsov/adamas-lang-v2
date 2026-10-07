@@ -63,6 +63,7 @@ module AdamasV2
     GroupedType
     Not
     HashLiteral
+    ArrayLiteral
   end
 
   enum CallForm

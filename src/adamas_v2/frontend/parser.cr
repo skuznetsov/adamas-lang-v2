@@ -234,7 +234,7 @@ module AdamasV2
                             else
                               nil
                             end
-        parse_body_expression_slot(context, slot) do
+        expression = parse_body_expression_slot(context, slot) do
           parse_expression(
             context,
             allow_specialized_assignments,
@@ -245,6 +245,10 @@ module AdamasV2
             index_write_grant: index_write_grant
           )
         end
+        if context.method_body? && slot.call_block_body? && @session.empty_typed_array_expression?(expression)
+          @session.unsupported(@session.span_for(expression), "empty typed arrays are outside CallBlockBody expression slots")
+        end
+        expression
       end
     end
 

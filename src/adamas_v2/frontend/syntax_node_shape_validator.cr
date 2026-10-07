@@ -4,6 +4,7 @@ module AdamasV2
       layout = SyntaxSourceLayout.new(revision)
       @case_validator = CaseWhenOwnershipValidator.new(revision)
       @empty_typed_hash_validator = EmptyTypedHashValidator.new(revision, layout)
+      @empty_typed_array_validator = EmptyTypedArrayValidator.new(revision, layout)
       @expression_validator = SyntaxNodeExpressionValidator.new(revision, layout)
       @declaration_validator = SyntaxNodeDeclarationValidator.new(revision, layout)
       @callable_validator = SyntaxNodeCallableValidator.new(revision, layout)
@@ -19,6 +20,8 @@ module AdamasV2
       case node.kind
       when SyntaxNodeKind::HashLiteral
         @empty_typed_hash_validator.validate!(input)
+      when SyntaxNodeKind::ArrayLiteral
+        @empty_typed_array_validator.validate!(input)
       when SyntaxNodeKind::Case, SyntaxNodeKind::WhenArm, SyntaxNodeKind::WhenHeader, SyntaxNodeKind::WhenBody, SyntaxNodeKind::ElseArm
         @case_validator.validate_shape!(input)
       when SyntaxNodeKind::Nop, SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::ImplicitBlockReceiver, SyntaxNodeKind::Not

@@ -1,0 +1,144 @@
+{
+  "schema": "adamas.empty-typed-array-syntax-evidence.v1",
+  "capability": "bounded empty typed-array syntax and selected complete-tree projection",
+  "claim_level": "VERIFIED within measured syntax, source/owner/consumer guards, selected projection, preservation, and gates",
+  "source_state": {
+    "head": "908e79c643e779eb7bc6764ad004f842fa6a0fca",
+    "pin_version": "Crystal 1.21.1",
+    "binding_note": "Gates bind their recorded working-tree inputs at this HEAD. Changes to a relevant parser, validator, projector, profile, source, fixture, serializer, or toolchain input expire dependent evidence.",
+    "overall_goal": "Full Crystal 1.21.1 language and standard-library compatibility through S0 → S1 → S2 → S3 remains active; no S1 receipt exists."
+  },
+  "admitted_scope": {
+    "literal": "[] of T where T is a simple relative one-segment Path",
+    "owners": "Measured direct minimal owner, role-preserving inventory owner with retained Hash, and authenticated seven-slot consumer root.",
+    "typed_property": "Simple Path Array annotation in the measured typed Property declaration.",
+    "consumer_slots": [
+      "Arg.default_value",
+      "Call.args[0]",
+      "Return.exp",
+      "Assign.value",
+      "Expressions.expressions[0]",
+      "If.cond",
+      "Unless.cond"
+    ],
+    "preservation": "Ordinary values[0] IndexRead and existing Hash profile/output are preserved.",
+    "excluded": "WhenHeader remains guard-only. Nonempty or named arrays, bare [], generic/composite Array types, allocation, element typing, runtime behavior, and whole-production AST parity are not admitted."
+  },
+  "complete_ast_comparison": {
+    "record": ".cache/oracle/verification/empty-typed-array/owner-plan-checks/array-integrated-offline-20261007-01/record.json",
+    "record_sha256": "f920f55c43a32973c0896cea6ca6d4c15690294b509c45ac0623c74b9c16549e",
+    "checker_stdout_sha256": "9861ca46c21ae2fae1e811edb18fb1387bd8fdd25f26237e6444d7d79e7f6f0e",
+    "checker_stdout_bytes": 903,
+    "result": "Complete candidate trees exactly match the three immutable Pin ASTs: minimal 7 Pin nodes / 14 candidate refs; inventory 70 / 64; consumer 61 / 102. Total: 138 nodes, 180 refs, 11 ArrayLiteral nodes.",
+    "hash_preservation": "The same offline run separately passed the legacy Hash full-AST checker: snapshot 16 Pin nodes / 27 refs and inventory 58 / 48.",
+    "bound_inputs": 55,
+    "children": 0,
+    "output_limit": "The 1 MiB output threshold was post-hoc, not a streaming cap."
+  },
+  "complete_ast_fixtures": [
+    {
+      "name": "minimal-owner",
+      "profile": "empty-typed-array-full-ast-v1",
+      "source": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_minimal_owner.cr",
+      "source_sha256": "1956fcd2d30f1853c8bc97469f7e661ffb5097d8a0925b4c100c3b1f19a739cd",
+      "raw_pin_fixture": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_minimal_owner_type_declarations.json",
+      "raw_pin_fixture_sha256": "269b599b0a1dae351cb5ddc059f61ee7f15e19a719d214f3f2954e82a8b524bb",
+      "derived_fixture": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_minimal_owner_type_declarations_array_projection.json",
+      "derived_fixture_sha256": "ce8a7043bf9b47af2fc9d5d8786f7b5f4c889833496d39d2c9b5c3243bbdc8d0",
+      "candidate_wire": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_minimal_owner_type_declarations_wire.json",
+      "candidate_wire_sha256": "2a336a397c2c8757e474ae52a1fc94be8fa056f592f6faf08036cbe9dc1f6cf4",
+      "capture_record": ".cache/oracle/verification/empty-typed-array/full-ast/runs/empty-typed-array-full-ast-20261007-01/record.json",
+      "capture_record_sha256": "32b23b07e89de9af950ad99bb5bbd59c23cf3c2beaca06802997fd593c622a8b",
+      "capture_claim": "CAPTURE_COMPLETE; ast_parity_claim=none; candidate serialization only",
+      "comparison_record": ".cache/oracle/verification/empty-typed-array/owner-plan-checks/array-integrated-offline-20261007-01/record.json",
+      "pin_nodes": 7,
+      "candidate_refs": 14
+    },
+    {
+      "name": "inventory-owner-with-retained-hash",
+      "profile": "empty-typed-array-full-ast-v1",
+      "source": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_inventory_owner.cr",
+      "source_sha256": "4f69d679e3120e7aa66d20c6f3832a367b4267cc1b597cd909cae446807deb4f",
+      "raw_pin_fixture": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_inventory_owner_type_declarations.json",
+      "raw_pin_fixture_sha256": "a85c52a23a5965b652fb152038f03c8006d0fa296eaa6e80849f010ecca91e17",
+      "derived_fixture": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_inventory_owner_type_declarations_array_projection.json",
+      "derived_fixture_sha256": "b320fed2f4d3352c1b863b47e9d5750c2a344ea1f9bdb8aa61afd9e53468f0ab",
+      "candidate_wire": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_inventory_owner_type_declarations_wire.json",
+      "candidate_wire_sha256": "5d53e4b48b4b1cab0793236fbc6ea23f295e424326749b1a172c87527b0b3c12",
+      "capture_record": ".cache/oracle/verification/empty-typed-array/full-ast/runs/empty-typed-array-full-ast-20261007-02/record.json",
+      "capture_record_sha256": "474150a2de93238ba774f38faf82adcb8ea4e739a8555fd831ba276e165534fe",
+      "capture_claim": "CAPTURE_COMPLETE; ast_parity_claim=none; candidate serialization only",
+      "comparison_record": ".cache/oracle/verification/empty-typed-array/owner-plan-checks/array-integrated-offline-20261007-01/record.json",
+      "pin_nodes": 70,
+      "candidate_refs": 64
+    },
+    {
+      "name": "seven-slot-consumer",
+      "profile": "empty-typed-array-consumer-full-ast-v1",
+      "source": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_consumer_simple_path.cr",
+      "source_sha256": "3d285c7e7e470121d4a7074240e47d4a34f978ecccb869ca8405673f5e6d0692",
+      "raw_pin_fixture": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_consumer_simple_path.json",
+      "raw_pin_fixture_sha256": "c85a703de20a830511c9d18225d8e22b12e85afee1d0c2043bfcbdeab2f0ecc0",
+      "derived_fixture": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_consumer_simple_path_array_projection.json",
+      "derived_fixture_sha256": "bdb5c68d0bfef4b12f2893d1fdc44058bcdeb2e89a9718312b2c7e84f753e395",
+      "candidate_wire": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_consumer_simple_path_wire.json",
+      "candidate_wire_sha256": "13999defe49437af5961922c6b3fd29db5b4bdae0fdbcf20f1b398d76689914e",
+      "capture_record": ".cache/oracle/verification/empty-typed-array/full-ast/runs/empty-typed-array-full-ast-20261007-03/record.json",
+      "capture_record_sha256": "9b58c82fc2c8522269a9d5183d4d671c18d9c3696cd654e3e48ff5e2cce54343",
+      "capture_claim": "CAPTURE_COMPLETE; ast_parity_claim=none; candidate serialization only",
+      "comparison_record": ".cache/oracle/verification/empty-typed-array/owner-plan-checks/array-integrated-offline-20261007-01/record.json",
+      "pin_nodes": 61,
+      "candidate_refs": 102
+    }
+  ],
+  "gates": {
+    "focused": {
+      "label": "owner-static-empty-array-20261007-06",
+      "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-empty-array-20261007-06/record.json",
+      "record_sha256": "7c2fcd50a1589659038f655263d4a257774d956fe578e4744fff3ab9a825d5bc",
+      "result": "59 examples across 5 specs; 0 failures, errors, or pending; 2,311 stable inputs"
+    },
+    "public_full": {
+      "label": "owner-static-full-20261007-04",
+      "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261007-04/record.json",
+      "record_sha256": "1e5b8c00180ca2ed3e5439834c3461759f560ec7a23c3106ed27dce16556b1c8",
+      "result": "71 specs; 1,155 examples; 0 failures, errors, or pending; 2,311 stable inputs"
+    },
+    "format": {
+      "label": "owner-static-format-20261007-07",
+      "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261007-07/record.json",
+      "record_sha256": "8fe430f673feb54cc60fd32e08571665d4fb0803048d837b2dc0b6b5b8a96cf5",
+      "result": "24 compiled Crystal paths; exit 0; 2,318 stable inputs"
+    },
+    "status_only": {
+      "label": "candidate-status-20261007-10",
+      "terminal": ".cache/oracle/verification/visibility-multiline-signature/candidate-baseline-preparation/runs/candidate-status-20261007-10/terminal.json",
+      "terminal_sha256": "fea24db2410fa399a3a4f6758808dd15e848becf00876b5cb396ed32e9dc5e73",
+      "result": "35 rows: 28 Complete, 6 Unsupported, 1 Rejected; 115 stable inputs; all five whole-production trees absent; status only, no AST-parity claim",
+      "whole_production_rows": [
+        {"path": "src/adamas_v2/semantic/nominal_snapshot.cr", "status": "Unsupported", "tree_present": false, "first_barrier": [1507, 1508]},
+        {"path": "src/adamas_v2/native/nominal_static_method_index.cr", "status": "Unsupported", "tree_present": false, "first_barrier": [3243, 3244]},
+        {"path": "src/adamas_v2/native/scalar_emission_plan.cr", "status": "Unsupported", "tree_present": false, "first_barrier": [1164, 1165]},
+        {"path": "src/adamas_v2/semantic/project_nominal_snapshot.cr", "status": "Unsupported", "tree_present": false, "first_barrier": [2164, 2165]},
+        {"path": "src/adamas_v2/semantic/nominal_inventory.cr", "status": "Rejected", "diagnostic": "UnexpectedToken: is_a?", "span": [4121, 4126], "line": 133, "tree_present": false, "source_sha256": "cdca5eb4dda43f28dc710cdd30958bfe7a22c1e2e904f0348a4a16e22fd6b498"}
+      ]
+    }
+  },
+  "reproduction": {
+    "offline_commands_from_repository_root": [
+      "python3 -I -B tools/candidate/check_empty_typed_array_full_ast.py",
+      "python3 -I -B tools/candidate/check_empty_typed_hash_full_ast.py",
+      "python3 -I -B tools/candidate/check_empty_typed_array_projection_plans.py",
+      "python3 -I -B tools/candidate/check_empty_typed_literal_owner_geometry.py"
+    ],
+    "recorded_python": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B",
+    "integrated_offline_receipt": ".cache/oracle/verification/empty-typed-array/owner-plan-checks/array-integrated-offline-20261007-01/record.json",
+    "status_runner_note": "The status driver is cache-local and depends on its recorded preflight/input closure; this packet is not a clean-checkout command for reproducing status10.",
+    "gate_note": "The focused, public-full, and format outcomes are indexed by their bounded cache records; refresh affected gates after any bound input changes."
+  },
+  "evidence_limits": {
+    "cache_receipts": "The .cache records are local execution lineage and may be unavailable in a clean checkout. The source, raw Pin, derived, and candidate-wire fixture paths are the portable project artifacts.",
+    "decay": "Refresh affected captures, complete-tree comparisons, focused/full/format gates, and status measurements when any bound source, tool, profile, fixture, or toolchain input changes.",
+    "residual": "No array allocation, element typing, runtime behavior, native execution, WhenHeader support, whole-production complete-tree parity, general Crystal compatibility, or S0-S3 bootstrap closure is claimed."
+  }
+}

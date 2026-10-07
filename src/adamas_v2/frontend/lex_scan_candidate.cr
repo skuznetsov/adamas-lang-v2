@@ -104,6 +104,7 @@ module AdamasV2
     TypeSyntax
     IndexRead
     EmptyTypedHash
+    EmptyTypedArray
   end
 
   private enum LexScanCandidateKind

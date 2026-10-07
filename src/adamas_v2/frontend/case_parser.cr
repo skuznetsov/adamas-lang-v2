@@ -22,6 +22,9 @@ module AdamasV2
         if @session.empty_typed_hash_case_subject?(subject)
           @session.unsupported(@session.span_for(subject), "empty typed hashes are outside Case subject slots")
         end
+        if @session.empty_typed_array_case_subject?(subject)
+          @session.unsupported(@session.span_for(subject), "empty typed arrays are outside Case subject slots")
+        end
         consume_required_line_breaks!("case subject requires a line break before its when arms")
 
         arms = [] of NodeRef
@@ -126,7 +129,11 @@ module AdamasV2
           end
         end
 
-        conditions << expressions.call(context)
+        condition = expressions.call(context)
+        if @session.empty_typed_array_expression?(condition)
+          @session.unsupported(@session.span_for(condition), "empty typed arrays are outside WhenHeader slots")
+        end
+        conditions << condition
         @session.skip_horizontal_and_comments
         token = @session.current_token
         break unless token && token.kind.comma?
@@ -186,6 +193,9 @@ module AdamasV2
         statement = statements.call(StatementContext::MethodBody, StatementSlot::CaseArmBody)
         if @session.empty_typed_hash_expression?(statement)
           @session.unsupported(@session.span_for(statement), "empty typed hashes are outside Case arm statement slots")
+        end
+        if @session.empty_typed_array_expression?(statement)
+          @session.unsupported(@session.span_for(statement), "empty typed arrays are outside Case arm statement slots")
         end
         result << statement
         consume_case_body_separators!(construct)

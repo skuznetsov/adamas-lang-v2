@@ -126,8 +126,8 @@ module AdamasV2
           else_token = @session.current_token if control_keyword?("else")
           else_statements = [] of NodeRef
           if else_token
-            if keyword.value != "if"
-              @session.unsupported(else_token.not_nil!.span, "explicit else is admitted only for block if")
+            unless keyword.value.in?("if", "unless")
+              @session.unsupported(else_token.not_nil!.span, "explicit else is outside the admitted block control slice")
             end
             @session.consume_item
             unless consume_separators(case_state)

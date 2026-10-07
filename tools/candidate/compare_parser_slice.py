@@ -1012,9 +1012,12 @@ def compare_source_span_fixture(
     block_ast_schema: str | None = None,
     source_root_require_prefix_schema: str | None = None,
     nominal_if_else_schema: str | None = None,
+    nominal_unless_else_schema: str | None = None,
     unary_not_schema: str | None = None,
     projection_profile: str | None = None,
     empty_typed_hash_schema: str | None = None,
+    empty_typed_array_schema: str | None = None,
+    index_read_schema: str | None = None,
     visibility_multiline_signature_schema: str | None = None,
     method_ivar_generic_parameter_schema: str | None = None,
     union_type_schema: str | None = None,
@@ -1034,42 +1037,82 @@ def compare_source_span_fixture(
         if any(value is not None for value in (
             empty_typed_hash_schema, visibility_multiline_signature_schema,
             method_ivar_generic_parameter_schema, union_type_schema, method_ivar_assignment_schema,
+            empty_typed_array_schema, nominal_unless_else_schema,
         )):
-            raise RuntimeError("empty-hash selectors require the explicit comparison-only profile")
+            raise RuntimeError("empty typed literal selectors require the explicit comparison-only profile")
     else:
-        if projection_profile != "empty-typed-hash-full-ast-v1":
+        if projection_profile == "empty-typed-hash-full-ast-v1":
+            helper_path = Path(__file__).resolve().with_name("empty_typed_hash_projection.py")
+            helper_spec = importlib.util.spec_from_file_location("empty_typed_hash_projection_cli", helper_path)
+            if helper_spec is None or helper_spec.loader is None:
+                raise RuntimeError("could not load the empty typed-hash selector validator")
+            hash_projection = importlib.util.module_from_spec(helper_spec)
+            sys.modules[helper_spec.name] = hash_projection
+            helper_spec.loader.exec_module(hash_projection)
+            try:
+                fixture, _ = hash_projection.load_derived_fixture(
+                    fixture_path, expected_profile=projection_profile
+                )
+                hash_projection.validate_profile_tuple(
+                    profile=projection_profile,
+                    empty_typed_hash_schema=empty_typed_hash_schema,
+                    def_field_schema=def_field_schema,
+                    ast_field_schema=ast_field_schema,
+                    selectors={
+                        "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                        "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                        "union_type_schema": union_type_schema,
+                        "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                    },
+                )
+            except ValueError as error:
+                raise RuntimeError(str(error)) from error
+            if (
+                block_parameter_schema is not None or block_ast_schema is not None
+                or source_root_require_prefix_schema is not None or nominal_if_else_schema is not None
+                or nominal_unless_else_schema is not None or unary_not_schema is not None
+                or empty_typed_array_schema is not None or index_read_schema is not None
+            ):
+                raise RuntimeError("empty-hash profile cannot compose with unrelated source-span selectors")
+        elif projection_profile in {
+            "empty-typed-array-full-ast-v1", "empty-typed-array-consumer-full-ast-v1",
+        }:
+            helper_path = Path(__file__).resolve().with_name("empty_typed_array_projection.py")
+            helper_spec = importlib.util.spec_from_file_location("empty_typed_array_projection_cli", helper_path)
+            if helper_spec is None or helper_spec.loader is None:
+                raise RuntimeError("could not load the empty typed-Array selector validator")
+            array_projection = importlib.util.module_from_spec(helper_spec)
+            sys.modules[helper_spec.name] = array_projection
+            try:
+                helper_spec.loader.exec_module(array_projection)
+                fixture, _ = array_projection.load_derived_fixture(fixture_path)
+                if fixture.get("projection_profile") != projection_profile:
+                    raise RuntimeError("derived empty typed-Array fixture profile does not match the explicit selector")
+                array_projection.validate_profile_tuple(
+                    profile=projection_profile,
+                    empty_typed_array_schema=empty_typed_array_schema,
+                    empty_typed_hash_schema=empty_typed_hash_schema,
+                    def_field_schema=def_field_schema,
+                    ast_field_schema=ast_field_schema,
+                    selectors={
+                        "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                        "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                        "union_type_schema": union_type_schema,
+                        "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                        "index_read_schema": index_read_schema,
+                        "nominal_if_else_schema": nominal_if_else_schema,
+                        "nominal_unless_else_schema": nominal_unless_else_schema,
+                    },
+                )
+            except ValueError as error:
+                raise RuntimeError(str(error)) from error
+            if (
+                block_parameter_schema is not None or block_ast_schema is not None
+                or source_root_require_prefix_schema is not None or unary_not_schema is not None
+            ):
+                raise RuntimeError("empty typed-Array profile cannot compose with unrelated source-span selectors")
+        else:
             raise RuntimeError(f"unknown source-span comparison profile: {projection_profile}")
-        helper_path = Path(__file__).resolve().with_name("empty_typed_hash_projection.py")
-        helper_spec = importlib.util.spec_from_file_location("empty_typed_hash_projection_cli", helper_path)
-        if helper_spec is None or helper_spec.loader is None:
-            raise RuntimeError("could not load the empty typed-hash selector validator")
-        hash_projection = importlib.util.module_from_spec(helper_spec)
-        sys.modules[helper_spec.name] = hash_projection
-        helper_spec.loader.exec_module(hash_projection)
-        try:
-            fixture, _ = hash_projection.load_derived_fixture(
-                fixture_path, expected_profile=projection_profile
-            )
-            hash_projection.validate_profile_tuple(
-                profile=projection_profile,
-                empty_typed_hash_schema=empty_typed_hash_schema,
-                def_field_schema=def_field_schema,
-                ast_field_schema=ast_field_schema,
-                selectors={
-                    "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
-                    "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
-                    "union_type_schema": union_type_schema,
-                    "method_ivar_assignment_schema": method_ivar_assignment_schema,
-                },
-            )
-        except ValueError as error:
-            raise RuntimeError(str(error)) from error
-        if (
-            block_parameter_schema is not None or block_ast_schema is not None
-            or source_root_require_prefix_schema is not None or nominal_if_else_schema is not None
-            or unary_not_schema is not None
-        ):
-            raise RuntimeError("empty-hash profile cannot compose with unrelated source-span selectors")
     if candidate_wire_output is not None:
         if candidate_wire_output.exists() or candidate_wire_output.is_symlink():
             raise RuntimeError(f"candidate wire output already exists: {candidate_wire_output}")
@@ -1185,9 +1228,12 @@ def compare_source_span_fixture(
             block_ast_schema=block_ast_schema,
             source_root_require_prefix_schema=source_root_require_prefix_schema,
             nominal_if_else_schema=nominal_if_else_schema,
+            nominal_unless_else_schema=nominal_unless_else_schema,
             unary_not_schema=unary_not_schema,
             profile=projection_profile,
             empty_typed_hash_schema=empty_typed_hash_schema,
+            empty_typed_array_schema=empty_typed_array_schema,
+            index_read_schema=index_read_schema,
             visibility_multiline_signature_schema=visibility_multiline_signature_schema,
             method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
             union_type_schema=union_type_schema,
@@ -1256,19 +1302,38 @@ def main() -> int:
         help="explicit nominal method block-If else source-span capability",
     )
     parser.add_argument(
+        "--source-span-nominal-unless-else-schema",
+        choices=("nominal-unless-else-v1",),
+        help="explicit nominal method block-Unless else source-span capability",
+    )
+    parser.add_argument(
         "--source-span-unary-not-schema",
         choices=("unary-not-v1",),
         help="explicit source-owned prefix-Not source-span capability",
     )
     parser.add_argument(
         "--source-span-projection-profile",
-        choices=("empty-typed-hash-full-ast-v1",),
+        choices=(
+            "empty-typed-hash-full-ast-v1",
+            "empty-typed-array-full-ast-v1",
+            "empty-typed-array-consumer-full-ast-v1",
+        ),
         help="explicit comparison-only source-span projection profile",
     )
     parser.add_argument(
         "--source-span-empty-typed-hash-schema",
         choices=("empty-typed-hash-v1",),
         help="explicit source-authenticated empty typed-hash projection capability",
+    )
+    parser.add_argument(
+        "--source-span-empty-typed-array-schema",
+        choices=("empty-typed-array-v1",),
+        help="explicit source-authenticated empty typed-array projection capability",
+    )
+    parser.add_argument(
+        "--source-span-index-read-schema",
+        choices=("index-read-v1",),
+        help="consumer-profile index-read preservation selector",
     )
     parser.add_argument(
         "--source-span-visibility-multiline-signature-schema",
@@ -1363,9 +1428,12 @@ def main() -> int:
             block_ast_schema=args.source_span_block_ast_schema,
             source_root_require_prefix_schema=args.source_span_root_require_prefix_schema,
             nominal_if_else_schema=args.source_span_nominal_if_else_schema,
+            nominal_unless_else_schema=args.source_span_nominal_unless_else_schema,
             unary_not_schema=args.source_span_unary_not_schema,
             projection_profile=args.source_span_projection_profile,
             empty_typed_hash_schema=args.source_span_empty_typed_hash_schema,
+            empty_typed_array_schema=args.source_span_empty_typed_array_schema,
+            index_read_schema=args.source_span_index_read_schema,
             visibility_multiline_signature_schema=args.source_span_visibility_multiline_signature_schema,
             method_ivar_generic_parameter_schema=args.source_span_method_ivar_generic_parameter_schema,
             union_type_schema=args.source_span_union_type_schema,
@@ -1379,9 +1447,12 @@ def main() -> int:
         or args.source_span_block_ast_schema is not None
         or args.source_span_root_require_prefix_schema is not None
         or args.source_span_nominal_if_else_schema is not None
+        or args.source_span_nominal_unless_else_schema is not None
         or args.source_span_unary_not_schema is not None
         or args.source_span_projection_profile is not None
         or args.source_span_empty_typed_hash_schema is not None
+        or args.source_span_empty_typed_array_schema is not None
+        or args.source_span_index_read_schema is not None
         or args.source_span_visibility_multiline_signature_schema is not None
         or args.source_span_method_ivar_generic_parameter_schema is not None
         or args.source_span_union_type_schema is not None

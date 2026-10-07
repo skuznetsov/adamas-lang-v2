@@ -1,0 +1,208 @@
+{
+  "fixtures": [
+    {
+      "copied_source_segments": [
+        {
+          "bytes": 16,
+          "fixture_byte_range": {
+            "end_exclusive": 16,
+            "start_inclusive": 0
+          },
+          "label": "module_wrapper",
+          "sha256": "4493b1f757ca0df75e7d4af12eda79b1a9b8d0e3122e214335e666332ae79061",
+          "source_byte_range": {
+            "end_exclusive": 16,
+            "start_inclusive": 0
+          },
+          "source_line_range": {
+            "end_exclusive": 2,
+            "start_inclusive": 1
+          },
+          "source_path": "src/adamas_v2/semantic/nominal_inventory.cr"
+        },
+        {
+          "bytes": 54,
+          "fixture_byte_range": {
+            "end_exclusive": 70,
+            "start_inclusive": 16
+          },
+          "label": "private_inventory_class_owner",
+          "sha256": "3d5159352e7e3320e03c59241b2f88e84bea1a5145d0b417026159148ac117c8",
+          "source_byte_range": {
+            "end_exclusive": 3050,
+            "start_inclusive": 2996
+          },
+          "source_line_range": {
+            "end_exclusive": 100,
+            "start_inclusive": 99
+          },
+          "source_path": "src/adamas_v2/semantic/nominal_inventory.cr"
+        },
+        {
+          "bytes": 426,
+          "fixture_byte_range": {
+            "end_exclusive": 496,
+            "start_inclusive": 70
+          },
+          "label": "private_initialize_header_hash_and_array_assignments",
+          "sha256": "be5b253c95bb5e98b310d3668755123ddd7d193617454551549c134b9478130d",
+          "source_byte_range": {
+            "end_exclusive": 3906,
+            "start_inclusive": 3480
+          },
+          "source_line_range": {
+            "end_exclusive": 127,
+            "start_inclusive": 114
+          },
+          "source_path": "src/adamas_v2/semantic/nominal_inventory.cr"
+        }
+      ],
+      "fixture": {
+        "byte_count": 514,
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_inventory_owner.cr",
+        "sha256": "4f69d679e3120e7aa66d20c6f3832a367b4267cc1b597cd909cae446807deb4f"
+      },
+      "omitted_source_ranges": [
+        {
+          "bytes": 2980,
+          "reason": "Other module-level declarations before the selected collector class.",
+          "sha256": "5edbad81e988612ef6d9fdfa8dd61e6a9e7059b62aabf35b7ddd30acb8a8bd24",
+          "source_byte_range": {
+            "end_exclusive": 2996,
+            "start_inclusive": 16
+          },
+          "source_line_range": {
+            "end_exclusive": 99,
+            "start_inclusive": 2
+          }
+        },
+        {
+          "bytes": 430,
+          "reason": "Collector fields omitted while retaining the complete private initializer owner.",
+          "sha256": "a9baaf37ccab49b0b1796dc49889758384ac1571c1a351be1a6366c2704d6534",
+          "source_byte_range": {
+            "end_exclusive": 3480,
+            "start_inclusive": 3050
+          },
+          "source_line_range": {
+            "end_exclusive": 114,
+            "start_inclusive": 100
+          }
+        },
+        {
+          "bytes": 7544,
+          "reason": "Remainder of the initializer, class, and module after the three selected Array assignments.",
+          "sha256": "2fbfe3613be2cdac4fec57d1535b4fda0e96e7f2c727eb865e28aee476206fb5",
+          "source_byte_range": {
+            "end_exclusive": 11450,
+            "start_inclusive": 3906
+          },
+          "source_line_range": {
+            "end_exclusive": 335,
+            "start_inclusive": 127
+          }
+        }
+      ],
+      "role": "inventory owner extracted witness with unchanged Hash and three production Array assignments",
+      "selected_values": [
+        {
+          "bytes": 36,
+          "fixture_byte_range": {
+            "end_exclusive": 365,
+            "start_inclusive": 329
+          },
+          "label": "hash_value",
+          "sha256": "479282bae642a5dd6da08064c09c6241240847e2406c06949379d3d4dc753ac9",
+          "source_byte_range": {
+            "end_exclusive": 3775,
+            "start_inclusive": 3739
+          },
+          "source_line_range": {
+            "end_exclusive": 124,
+            "start_inclusive": 123
+          },
+          "source_path": "src/adamas_v2/semantic/nominal_inventory.cr",
+          "text": "{} of NodeRef => NominalCapturedPath"
+        },
+        {
+          "bytes": 28,
+          "fixture_byte_range": {
+            "end_exclusive": 416,
+            "start_inclusive": 388
+          },
+          "label": "declarations_array",
+          "sha256": "b140df1a454fef2e561ed53ed096c76bfbe9ae7f850625529089075ebafde586",
+          "source_byte_range": {
+            "end_exclusive": 3826,
+            "start_inclusive": 3798
+          },
+          "source_line_range": {
+            "end_exclusive": 125,
+            "start_inclusive": 124
+          },
+          "source_path": "src/adamas_v2/semantic/nominal_inventory.cr",
+          "text": "[] of NominalDeclarationFact"
+        },
+        {
+          "bytes": 13,
+          "fixture_byte_range": {
+            "end_exclusive": 452,
+            "start_inclusive": 439
+          },
+          "label": "require_refs_array",
+          "sha256": "225a6041e5548007ad6051259b96d1ad95c3a6dbc863f84b62abe99458779466",
+          "source_byte_range": {
+            "end_exclusive": 3862,
+            "start_inclusive": 3849
+          },
+          "source_line_range": {
+            "end_exclusive": 126,
+            "start_inclusive": 125
+          },
+          "source_path": "src/adamas_v2/semantic/nominal_inventory.cr",
+          "text": "[] of NodeRef"
+        },
+        {
+          "bytes": 26,
+          "fixture_byte_range": {
+            "end_exclusive": 495,
+            "start_inclusive": 469
+          },
+          "label": "events_array",
+          "sha256": "bfe5b410a371efb3e1b4993b957617b39225d9adef878c84cee4b9f10d584ef3",
+          "source_byte_range": {
+            "end_exclusive": 3905,
+            "start_inclusive": 3879
+          },
+          "source_line_range": {
+            "end_exclusive": 127,
+            "start_inclusive": 126
+          },
+          "source_path": "src/adamas_v2/semantic/nominal_inventory.cr",
+          "text": "[] of NominalCapturedEvent"
+        }
+      ],
+      "source": {
+        "byte_count": 11450,
+        "path": "src/adamas_v2/semantic/nominal_inventory.cr",
+        "sha256": "cdca5eb4dda43f28dc710cdd30958bfe7a22c1e2e904f0348a4a16e22fd6b498"
+      },
+      "synthetic_enclosing_closures": {
+        "bytes_utf8": "    end\n  end\nend\n",
+        "closes_in_order": [
+          "initialize method",
+          "NominalCapturedUnitInventoryCollector private class",
+          "AdamasV2 module"
+        ],
+        "fixture_byte_range": {
+          "end_exclusive": 514,
+          "start_inclusive": 496
+        },
+        "synthetic": true
+      }
+    }
+  ],
+  "manifest_kind": "empty_typed_array_owner_source_mapping",
+  "schema_version": 1,
+  "scope": "Extracted role-preserving Array/Hash inventory owner witness; not whole-file evidence."
+}

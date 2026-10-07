@@ -7,6 +7,7 @@ are derived here and checked by the frozen AST comparison.
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 
@@ -28,16 +29,74 @@ def _fail(message: str) -> None:
     raise ProjectionError(message)
 
 
+def _consumer_index_read_authorized(projector: Any, raw: dict[str, Any]) -> bool:
+    """Require the active complete-root Array consumer certificate."""
+    module = sys.modules.get("_adamas_empty_typed_array_projection")
+    plan = getattr(projector, "_empty_typed_array_projection_plan", None)
+    plan_type = getattr(module, "EmptyTypedArrayConsumerProjectionPlan", None)
+    if module is None or plan_type is None or type(plan) is not plan_type:
+        _fail("consumer IndexRead requires its active complete-root owner plan")
+    try:
+        return plan.authenticates_index_read(projector, raw)
+    except module.EmptyTypedArrayProjectionError as error:
+        _fail(f"consumer IndexRead owner authentication failed: {error}")
+
+
 def project_index_read(projector: Any, raw: dict[str, Any], context: str) -> Any:
     """Project one directly-owned `receiver[index]` / `receiver[index]?` Call."""
     if projector.index_read_schema != INDEX_READ_SCHEMA:
         _fail("IndexRead Call requires the explicit index-read-v1 selector")
-    if (projector.def_field_schema != DEF_SCHEMA or projector.ast_field_schema != AST_SCHEMA or
-            projector.property_schema is not None or projector.nominal_constant_schema is not None or
-            projector.union_type_schema is not None or projector.method_ivar_assignment_schema is not None or
-            projector.method_ivar_generic_parameter_schema is not None or
-            projector.case_schema is not None or projector.case_control_schema is not None):
-        _fail("index-read-v1 requires the isolated shared-types-v1/generic-types-v2 profile")
+    plan = getattr(projector, "_empty_typed_array_projection_plan", None)
+    consumer_route = (
+        getattr(projector, "_empty_typed_array_route", None) == "consumer"
+        or getattr(plan, "route", None) == "consumer"
+        or getattr(projector, "profile", None) == "empty-typed-array-consumer-full-ast-v1"
+        or getattr(projector, "empty_typed_array_schema", None) is not None
+        or getattr(projector, "nominal_if_else_schema", None) is not None
+        or getattr(projector, "nominal_unless_else_schema", None) is not None
+    )
+    if consumer_route:
+        if (
+            projector.profile != "empty-typed-array-consumer-full-ast-v1"
+            or projector.empty_typed_array_schema != "empty-typed-array-v1"
+            or projector.empty_typed_hash_schema is not None
+            or projector.def_field_schema != "call-block-full-ast-v1"
+            or projector.ast_field_schema != AST_SCHEMA
+            or projector.nominal_if_else_schema != "nominal-if-else-v1"
+            or projector.nominal_unless_else_schema != "nominal-unless-else-v1"
+            or projector.property_schema is not None
+            or projector.nominal_constant_schema is not None
+            or projector.union_type_schema is not None
+            or projector.method_ivar_assignment_schema is not None
+            or projector.method_ivar_generic_parameter_schema is not None
+            or projector.case_schema is not None
+            or projector.case_control_schema is not None
+            or projector.visibility_multiline_signature_schema is not None
+            or projector.visibility_receiver_method_schema is not None
+            or projector.visibility_receiver_class_variable_schema is not None
+            or projector.block_parameter_schema is not None
+            or projector.block_ast_schema is not None
+            or projector.index_write_schema is not None
+            or projector.source_root_require_prefix_schema is not None
+            or projector.unary_not_schema is not None
+            or projector.shorthand_block_schema is not None
+        ):
+            _fail("consumer index-read-v1 requires its exact Array/If/Unless consumer tuple")
+        if context != "method-statement":
+            _fail("consumer IndexRead is outside its measured direct method-body slot")
+        if raw.get("call_form") != "IndexRead" or raw.get("name") != "[]":
+            _fail("consumer IndexRead admits only the captured ordinary [] control")
+        if not _consumer_index_read_authorized(projector, raw):
+            _fail("consumer IndexRead is not the exact active complete-root control")
+    else:
+        if (projector.def_field_schema != DEF_SCHEMA or projector.ast_field_schema != AST_SCHEMA or
+                projector.property_schema is not None or projector.nominal_constant_schema is not None or
+                projector.union_type_schema is not None or projector.method_ivar_assignment_schema is not None or
+                projector.method_ivar_generic_parameter_schema is not None or
+                projector.case_schema is not None or projector.case_control_schema is not None):
+            _fail("index-read-v1 requires the isolated shared-types-v1/generic-types-v2 profile")
+        if context not in {"expression", "method-statement"}:
+            _fail("IndexRead Call is outside the measured expression owner")
     if context not in {"expression", "method-statement"}:
         _fail("IndexRead Call is outside the measured expression owner")
     if set(raw) != _CALL_FIELDS or raw.get("kind") != "Call":

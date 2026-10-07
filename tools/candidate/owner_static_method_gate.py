@@ -77,6 +77,13 @@ SPEC_MODES: dict[str, tuple[str, ...]] = {
         "spec/frontend/empty_typed_hash_shape_spec.cr",
         "spec/native/empty_typed_hash_guard_spec.cr",
     ),
+    "empty-array": (
+        "spec/frontend/empty_typed_array_spec.cr",
+        "spec/frontend/empty_typed_array_shape_spec.cr",
+        "spec/native/empty_typed_array_guard_spec.cr",
+        "spec/frontend/nominal_if_assignment_spec.cr",
+        "spec/frontend/case_when_spec.cr",
+    ),
 }
 
 
@@ -594,7 +601,7 @@ def write_prelaunch_failure(args: argparse.Namespace, exc: BaseException) -> Non
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", required=True, choices=("foundation", "owner", "owner-function", "plan", "empty-hash", "full", "format"))
+    parser.add_argument("--mode", required=True, choices=("foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "full", "format"))
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--preflight", action="store_true")
     action.add_argument("--run", action="store_true")

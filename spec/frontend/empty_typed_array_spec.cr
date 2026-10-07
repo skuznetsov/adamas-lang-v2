@@ -1,0 +1,271 @@
+require "../spec_helper"
+
+private def empty_typed_array_parse(
+  source : String,
+  label : String,
+) : {AdamasV2::SourceRevision, AdamasV2::ParseResult}
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("empty-typed-array-spec", "mem://empty-typed-array/#{label}", "root"),
+    source.to_slice
+  )
+  {revision, AdamasV2::Parser.new(revision).parse}
+end
+
+private def empty_typed_array_text(
+  revision : AdamasV2::SourceRevision,
+  span : AdamasV2::SourceSpan,
+) : String
+  String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def empty_typed_array_nodes(tree : AdamasV2::SyntaxTree) : Array(AdamasV2::SyntaxNode)
+  tree.nodes.select { |node| node.kind.to_s == "ArrayLiteral" }
+end
+
+private def empty_typed_array_expect_unsupported(source : String, label : String) : Nil
+  _revision, result = empty_typed_array_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: status=#{result.status}"
+  result.tree.should be_nil
+  result.root.should be_nil
+  result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+end
+
+private def empty_typed_array_expect_not_complete(source : String, label : String) : Nil
+  _revision, result = empty_typed_array_parse(source, label)
+  result.status.complete?.should be_false, "#{label}: unexpectedly complete"
+  result.tree.should be_nil
+  result.root.should be_nil
+  result.issue.should_not be_nil
+end
+
+describe "empty explicitly typed array atom" do
+  it "preserves an Array condition in block unless without else" do
+    source = "class EmptyTypedArrayUnlessNoElseProbe\n  def condition : Bool\n    unless [] of Bool\n      false\n    end\n  end\nend\n"
+    _revision, result = empty_typed_array_parse(source, "unless-array-no-else")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    tree.nodes.count { |node| node.kind.to_s == "ArrayLiteral" }.should eq(1)
+    tree.nodes.count(&.kind.unless?).should eq(1)
+  end
+
+  it "publishes the measured expression consumer slots with simple Array annotations" do
+    source = <<-CRYSTAL
+      module EmptyTypedArrayConsumerProbe
+        class Holder
+          def consume(value : Array) : Int32
+            0
+          end
+
+          def defaulted(value : Array = [] of Int32) : Array
+            value
+          end
+
+          def call_argument : Int32
+            consume([] of Int32)
+          end
+
+          def returned : Array
+            return [] of Int32
+          end
+
+          def assigned : Array
+            values = [] of Int32
+            values
+          end
+
+          def grouped : Array
+            ([] of Int32)
+          end
+
+          def condition : Bool
+            if [] of Bool
+              true
+            else
+              false
+            end
+          end
+
+          def unless_condition : Bool
+            unless [] of Bool
+              false
+            else
+              true
+            end
+          end
+
+          def indexed(values : Array) : Int32
+            values[0]
+          end
+        end
+      end
+      CRYSTAL
+
+    revision, result = empty_typed_array_parse(source, "consumer-slots")
+    issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{result.status}, issue=#{issue}"
+    tree = result.tree.not_nil!
+    arrays = empty_typed_array_nodes(tree)
+    arrays.size.should eq(7)
+
+    actual_types = arrays.map do |array|
+      array.span.validate_for!(revision)
+      text = empty_typed_array_text(revision, array.span)
+      (text == "[] of Int32" || text == "[] of Bool").should be_true, text
+      array.children.size.should eq(1)
+      type_path = tree.resolve(array.children.first)
+      type_path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      type_path.children.size.should eq(1)
+      segment = tree.resolve(type_path.children.first)
+      segment.kind.should eq(AdamasV2::SyntaxNodeKind::PathSegment)
+      segment.name.not_nil!
+    end
+    actual_types.sort.should eq(["Bool", "Bool", "Int32", "Int32", "Int32", "Int32", "Int32"])
+
+    index_read = tree.nodes.find do |node|
+      node.kind.call? && node.call_form.try(&.index_read?) == true
+    end.not_nil!
+    index_read.children.size.should eq(2)
+    tree.resolve(index_read.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+  end
+
+  it "keeps typed Property initializer and declaration controls in their existing owner" do
+    source = <<-CRYSTAL
+      class EmptyTypedArrayPropertyProbe
+        property initialized_values : Array = [] of Int32
+        property uninitialized_values : Array
+      end
+      CRYSTAL
+    revision, result = empty_typed_array_parse(source, "typed-property-controls")
+    issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{result.status}, issue=#{issue}"
+    tree = result.tree.not_nil!
+    arrays = empty_typed_array_nodes(tree)
+    arrays.size.should eq(1)
+    array = arrays.first
+    empty_typed_array_text(revision, array.span).should eq("[] of Int32")
+  end
+
+  it "admits only the measured adjacent-bracket horizontal marker layouts" do
+    forms = [
+      "[] of Item",
+      "[]of Item",
+      "[]  of  Item",
+      "[]\tof\tItemSuffix",
+    ]
+    source = "class EmptyTypedArrayLayoutProbe\n"
+    forms.each_with_index do |form, index|
+      source += "  def value#{index}\n    #{form}\n  end\n"
+    end
+    source += "end\n"
+
+    revision, result = empty_typed_array_parse(source, "horizontal-layouts")
+    issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{result.status}, issue=#{issue}"
+    arrays = empty_typed_array_nodes(result.tree.not_nil!)
+    arrays.size.should eq(forms.size)
+    arrays.each_with_index do |array, index|
+      array.span.validate_for!(revision)
+      empty_typed_array_text(revision, array.span).should eq(forms[index])
+      array.children.size.should eq(1)
+      path = result.tree.not_nil!.resolve(array.children.first)
+      path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      path.children.size.should eq(1)
+      result.tree.not_nil!.resolve(path.children.first).name.should eq(index == 3 ? "ItemSuffix" : "Item")
+    end
+  end
+
+  it "does not grant nonempty, named, or composite array forms" do
+    sources = {
+      {"class Probe\n  def value\n    []\n  end\nend\n", "bare-empty"},
+      {"class Probe\n  def value\n    [1, 2] of Int32\n  end\nend\n", "nonempty"},
+      {"class Probe\n  def value\n    Array(Int32) { 3, 4 }\n  end\nend\n", "named-array"},
+      {"class Probe\n  def value\n    [] of Array(Int32)\n  end\nend\n", "generic-type"},
+      {"class Probe\n  def value\n    [] of Probe::Item\n  end\nend\n", "qualified-type"},
+      {"class Probe\n  def value\n    [] of Int32 | String\n  end\nend\n", "union-type"},
+    }
+    sources.each do |source, label|
+      empty_typed_array_expect_unsupported(source, label)
+    end
+  end
+
+  it "does not authorize operator, receiver, prefix, index, or block composition" do
+    sources = {
+      {"[] of Int32 + 1", "binary-left"},
+      {"1 + ([] of Int32)", "binary-right"},
+      {"!([] of Int32)", "prefix"},
+      {"([] of Int32).size", "receiver"},
+      {"([] of Int32).nil?", "grouped-nil-predicate"},
+      {"([] of Int32) as? Array", "grouped-nilable-cast"},
+      {"values[[] of Int32]", "index-value"},
+      {"values[([] of Int32)]", "grouped-index-value"},
+    }
+    sources.each do |expression, label|
+      source = "class Probe\n  def value(values : Array)\n    #{expression}\n  end\nend\n"
+      empty_typed_array_expect_unsupported(source, label)
+    end
+  end
+
+  it "preserves the existing receiver-call block route and refuses arrays in its body" do
+    control = <<-CRYSTAL
+      class Probe
+        def value(values : Array)
+          values.consume do
+            1
+          end
+        end
+      end
+      CRYSTAL
+    _revision, control_result = empty_typed_array_parse(control, "receiver-call-block-control")
+    control_result.status.should eq(AdamasV2::ParseStatus::Complete)
+    control_result.tree.not_nil!.nodes.any?(&.kind.call_with_block?).should be_true
+
+    ["[] of Int32", "([] of Int32)"].each_with_index do |body_expression, index|
+      source = <<-CRYSTAL
+        class Probe
+          def value(values : Array)
+            values.consume do
+              #{body_expression}
+            end
+          end
+        end
+        CRYSTAL
+      empty_typed_array_expect_unsupported(source, "receiver-call-block-body-#{index}")
+    end
+  end
+
+  it "keeps constant, class-variable, untyped Property, and Case slots outside this grant" do
+    sources = {
+      {"module Probe\n  VALUE = [] of Int32\nend\n", "constant-rhs"},
+      {"class Probe\n  @@values = [] of Int32\nend\n", "class-variable-rhs"},
+      {"class Probe\n  @@values = ([] of Int32)\nend\n", "grouped-class-variable-rhs"},
+      {"class Probe\n  @@values += [] of Int32\nend\n", "class-variable-op-assign-rhs"},
+      {"class Probe\n  @@values += ([] of Int32)\nend\n", "grouped-class-variable-op-assign-rhs"},
+      {"class Probe\n  def value\n    @@values = [] of Int32\n  end\nend\n", "method-class-variable-assign-rhs"},
+      {"class Probe\n  def value\n    @@values = ([] of Int32)\n  end\nend\n", "grouped-method-class-variable-assign-rhs"},
+      {"class Probe\n  def value\n    @@values += [] of Int32\n  end\nend\n", "method-class-variable-op-assign-rhs"},
+      {"class Probe\n  def value\n    @@values += ([] of Int32)\n  end\nend\n", "grouped-method-class-variable-op-assign-rhs"},
+      {"class Probe\n  property values = [] of Int32\nend\n", "untyped-property-rhs"},
+      {"class Probe\n  def value\n    case false\n    when [] of Bool\n      1\n    else\n      0\n    end\n  end\nend\n", "when-header"},
+      {"class Probe\n  def value\n    case [] of Int32\n    when false\n      1\n    end\n  end\nend\n", "case-subject"},
+      {"class Probe\n  def value\n    case marker = [] of Int32\n    when false\n      1\n    end\n  end\nend\n", "assignment-wrapped-case-subject"},
+      {"class Probe\n  def value\n    case false\n    when true\n      [] of Int32\n    else\n      0\n    end\n  end\nend\n", "case-arm-array-expression"},
+    }
+    sources.each do |source, label|
+      empty_typed_array_expect_unsupported(source, label)
+    end
+  end
+
+  it "returns a tree-free outcome for malformed typed-array layouts" do
+    sources = {
+      {"[] of", "missing-type"},
+      {"[]\nof Item", "newline-before-marker"},
+      {"[] of\nItem", "newline-after-marker"},
+      {"[] # gap\nof Item", "comment-gap"},
+      {"[ ] of Item", "spaced-brackets"},
+    }
+    sources.each do |expression, label|
+      source = "class Probe\n  def value\n    #{expression}\n  end\nend\n"
+      empty_typed_array_expect_not_complete(source, label)
+    end
+  end
+end

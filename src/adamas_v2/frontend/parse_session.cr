@@ -30,8 +30,14 @@ module AdamasV2
     def current_item : ParseEvent?
       if @empty_typed_hash_preflight_depth > 0
         if unsupported = @cursor.peek_after_ignored(0).as?(ParseUnsupported)
-          if unsupported.span.start_byte < @revision.byte_size && @revision.byte_at(unsupported.span.start_byte) == '{'.ord.to_u8
-            @cursor.select_decision(LexScanDecision::EmptyTypedHash)
+          if unsupported.span.start_byte < @revision.byte_size
+            byte = @revision.byte_at(unsupported.span.start_byte)
+            if byte == '{'.ord.to_u8
+              @cursor.select_decision(LexScanDecision::EmptyTypedHash)
+            elsif byte == '['.ord.to_u8 && unsupported.span.start_byte + 1 < @revision.byte_size &&
+                  @revision.byte_at(unsupported.span.start_byte + 1) == ']'.ord.to_u8
+              @cursor.select_decision(LexScanDecision::EmptyTypedArray)
+            end
           end
         end
       end
@@ -229,6 +235,18 @@ module AdamasV2
 
     def empty_typed_hash_operator_composition?(ref : NodeRef) : Bool
       @arena.empty_typed_hash_operator_composition?(ref)
+    end
+
+    def empty_typed_array_expression?(ref : NodeRef) : Bool
+      @arena.empty_typed_array_expression?(ref)
+    end
+
+    def empty_typed_array_case_subject?(ref : NodeRef) : Bool
+      @arena.empty_typed_array_case_subject?(ref)
+    end
+
+    def empty_typed_array_operator_composition?(ref : NodeRef) : Bool
+      @arena.empty_typed_array_operator_composition?(ref)
     end
 
     def finish(root : NodeRef) : SyntaxTree

@@ -284,7 +284,7 @@ module AdamasV2
       return false unless @layout.skip_control_separators(condition.end_byte, then_body.start_byte) == then_body.start_byte
 
       if else_body.end_byte > else_body.start_byte
-        return false unless keyword == "if" && else_body.start_byte > then_body.end_byte && else_body.end_byte < ending.start_byte
+        return false unless keyword.in?("if", "unless") && else_body.start_byte > then_body.end_byte && else_body.end_byte < ending.start_byte
         return false unless @layout.keyword_span_matches?(ending, "end")
         return false unless @layout.keyword_span_matches?(SourceSpan.new(@revision, span.start_byte, span.start_byte + keyword.bytesize.to_i64), keyword)
         return false unless @layout.skip_complete_syntax_trivia(span.start_byte + keyword.bytesize.to_i64, condition.start_byte) == condition.start_byte

@@ -95,14 +95,14 @@ module AdamasV2
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x5b_u8
-        if @decision.index_read? || @decision.empty_typed_hash?
+        if @decision.index_read? || @decision.empty_typed_hash? || @decision.empty_typed_array?
           add_token(LexTokenKind::LeftBracket, "[", @position, @position + 1)
           @position += 1
         else
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x5d_u8
-        if @decision.index_read? || @decision.empty_typed_hash?
+        if @decision.index_read? || @decision.empty_typed_hash? || @decision.empty_typed_array?
           add_token(LexTokenKind::RightBracket, "]", @position, @position + 1)
           @position += 1
         else

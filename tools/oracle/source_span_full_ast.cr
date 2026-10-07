@@ -114,9 +114,9 @@ private def source_span_pin_emit_node(
           json.field "modifier", node.modifier.to_s
           json.field "has_doc", false
         when Crystal::TypeDeclaration
-          raise "unsupported TypeDeclaration metadata" unless node.doc.nil? && node.value.nil?
+          raise "unsupported TypeDeclaration metadata" unless node.doc.nil?
           json.field "has_doc", false
-          json.field "has_value", false
+          json.field "has_value", !node.value.nil?
         when Crystal::Def
           unless node.double_splat.nil? && node.block_arg.nil? && node.doc.nil? && node.free_vars.nil?
             raise "unsupported Def metadata"
@@ -189,6 +189,10 @@ private def source_span_pin_emit_node(
           json.field "value", node.value
         when Crystal::HashLiteral
           json.field "entries_count", node.entries.size
+          json.field "has_name", !node.name.nil?
+          json.field "has_of", !node.of.nil?
+        when Crystal::ArrayLiteral
+          json.field "elements_count", node.elements.size
           json.field "has_name", !node.name.nil?
           json.field "has_of", !node.of.nil?
         when Crystal::InstanceVar, Crystal::ClassVar
@@ -287,6 +291,16 @@ private def source_span_pin_emit_node(
           if of = node.of
             source_span_pin_emit_child(json, "of.key", of.key, source, counter)
             source_span_pin_emit_child(json, "of.value", of.value, source, counter)
+          end
+        when Crystal::ArrayLiteral
+          if name = node.name
+            source_span_pin_emit_child(json, "name", name, source, counter)
+          end
+          node.elements.each_with_index do |element, index|
+            source_span_pin_emit_child(json, "elements[#{index}]", element, source, counter)
+          end
+          if of = node.of
+            source_span_pin_emit_child(json, "of", of, source, counter)
           end
         when Crystal::And, Crystal::Or
           source_span_pin_emit_child(json, "left", node.left, source, counter)
