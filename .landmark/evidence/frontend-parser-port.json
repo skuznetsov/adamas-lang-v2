@@ -1,0 +1,128 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "frontend-parser-port",
+  "title": "Explicit CompileSession frontend parser-port adapter",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The explicit FrontendSingleUnitParserPort adapts the existing Parser to CompileSession's single-unit port by forwarding the exact captured SourceRevision and ParseBudget. The exercised local-require traversal remains deduplicated, and Unsupported, Rejected, and BudgetExceeded parses remain tree-free and NotReady with source-owned diagnostics.",
+    "scope": "Dirty precommit implementation at HEAD 9a939d308d36e586a6ecbadf2b005780dff7e383; the three listed source/spec files, the exact full and format gates below, and the tested caller-supplied CompileSession API.",
+    "not_claimed": [
+      "Default parser injection: callers must explicitly pass FrontendSingleUnitParserPort as unit_parser:.",
+      "Project-wide semantics, name/type/call resolution, a product compile CLI, native execution, or code generation.",
+      "General Crystal or standard-library compatibility, a current whole-source parser census, or whole-file AST parity.",
+      "An S1, S2, or S3 bootstrap stage."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "dirty precommit implementation snapshot; documentation and evidence are not part of the source hashes",
+    "head": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+    "implementation_files": [
+      {
+        "path": "src/adamas_v2/compiler/frontend_single_unit_parser_port.cr",
+        "bytes": 212,
+        "sha256": "431eb5c79d391db99ce130558dee5892a502f8ba1df95daabd98383b9100a7d9"
+      },
+      {
+        "path": "src/adamas_v2.cr",
+        "bytes": 4272,
+        "sha256": "fde3aee37d79132a4995231b4c4ef7ff58f06f49cf7a04621e8b620b63696690"
+      },
+      {
+        "path": "spec/frontend/compile_session_parser_port_spec.cr",
+        "bytes": 5201,
+        "sha256": "6f7c86084e002fafb5592c52d134b107de1cd76cba43790cb3b2685f3b92beef"
+      }
+    ],
+    "pinned_crystal": {
+      "version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "binary_path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    }
+  },
+  "contract": {
+    "injection": "CompileSession.new(..., unit_parser: FrontendSingleUnitParserPort.new, ...); CompileSession does not construct or default this adapter.",
+    "delegation": "FrontendSingleUnitParserPort#parse(revision, budget) returns Parser.new(revision, budget).parse without recapture or budget modification.",
+    "tested_controls": [
+      "Two duplicate local requires retain both edges while capturing/parsing the target once; each result is tied to the captured revision and key.",
+      "Unsupported, Rejected, and BudgetExceeded parse results remain tree-free and NotReady.",
+      "Parse diagnostics preserve the issue message and range; the range is validated against the captured revision.",
+      "Existing session ownership checks continue to reject parse results with a foreign revision or unit key."
+    ],
+    "historical_boundary": "The original source-capture packet remains authoritative for the earlier bounded local-require profile. Its 79-member census (7 Complete, 71 Unsupported, 1 Rejected) is historical and does not describe current parser status or whole-file AST parity."
+  },
+  "verification": {
+    "expected_red": {
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261007-05/record.json",
+      "record_sha256": "92ddcbceec41429ac1ec92ed68ac00bce6e1f64a43fe851e40edfc6f200207c6",
+      "result": "Expected compile failure because FrontendSingleUnitParserPort was not yet defined; this is the pre-implementation discriminator, not a pass.",
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 301,
+      "stderr_sha256": "7053d7e321836cace6832a9038f5f23b15ab9562f5fccec48bbc7a29cbf5367b"
+    },
+    "full_suite": {
+      "command": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B tools/candidate/owner_static_method_gate.py --mode full --run --label owner-static-full-20261007-06",
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261007-06/record.json",
+      "record_sha256": "cdcaf54503d4723e9070628936de2fe055075265a9b8d4a4c007cc962068e8ab",
+      "prechild_sha256": "f327bebd4033bdbfcf1e0226d049f836a0e43b766fcd3015613d351b4d2e386a",
+      "result": "Dynamic public roster: 72 specs, 1157 examples, 0 failures, 0 errors, 0 pending; child exit 0, no timeout or output cap.",
+      "inputs": {
+        "count": 2341,
+        "snapshot_sha256": "6d2418a4cc0910b4217d9a6b69c6e99f80b3eb3b53801b59fcc2f6cc3f807bcc",
+        "stable_before_after": true,
+        "root_recheck": "Root independently rehashed all bound inputs with no drift."
+      },
+      "stdout_bytes": 7278,
+      "stdout_sha256": "e90df573e0ac751c4a72c878bc81c4ba124b26c4e32f4aca0a5c54d6a9851bc9",
+      "stderr_bytes": 184,
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+    },
+    "format": {
+      "command": "pinned Crystal 1.21.1 crystal tool format --check on the selected paths",
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261007-08/record.json",
+      "record_sha256": "f6159c389a05ba45c2e680b16f9a7896bd5efd04b03777ea0ff829048caa0602",
+      "prechild_sha256": "252b07e386abcc85b0b1e69386fb6d714ffe43a2869f4b6695e844ca91c9b72d",
+      "selected_paths": [
+        "spec/frontend/compile_session_parser_port_spec.cr",
+        "src/adamas_v2.cr",
+        "src/adamas_v2/compiler/frontend_single_unit_parser_port.cr",
+        "tools/oracle/source_span_full_ast.cr"
+      ],
+      "result": "Exit 0 with empty stdout and stderr.",
+      "inputs": {
+        "count": 2342,
+        "snapshot_sha256": "bf43c9c3dba57a6c7b929c0f74188a1d57191a3a564fb2106575f157a95ef56a",
+        "stable_before_after": true,
+        "root_recheck": "Root independently rehashed all bound inputs with no drift."
+      },
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The full public suite and source review exercised explicit parser-port delegation, exact captured-revision ownership, duplicate local-require traversal, and non-ready tree-free parse failures with revision-owned diagnostics.",
+    "limitations": "No default injection, general language support, project-wide semantic readiness, native compilation, runtime, CLI, or bootstrap behavior was tested by this adapter slice."
+  },
+  "decay_and_refresh": {
+    "decay_trigger": "Any change to the listed implementation/spec files, gate roster or helper, pinned Crystal executable, or bound source inputs invalidates this scoped certificate.",
+    "refresh": [
+      "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B tools/candidate/owner_static_method_gate.py --mode full --run --label <fresh-owner-static-full-label>",
+      "Re-run the owner-static format gate on the exact four paths recorded above under a fresh label, then update this packet with the new source and receipt identities."
+    ],
+    "failure_policy": "If either gate fails, do not claim the adapter verification at the changed source state; preserve the receipt and repair or narrow the claim before refreshing."
+  },
+  "links": {
+    "sdd": "docs/COMPILE_SESSION_SDD.md",
+    "implementation_plan": "docs/COMPILE_SESSION_IMPLEMENTATION_PLAN.md",
+    "historical_source_capture_packet": ".landmark/evidence/compile-session-source-capture.json"
+  },
+  "packet_validation": {
+    "checks": "Validate JSON syntax, listed source file byte counts and SHA-256 values, and referenced repository paths after writing.",
+    "limits": "This packet indexes authenticated scoped evidence; its fields do not independently prove that commands ran or establish untested behavior."
+  }
+}
