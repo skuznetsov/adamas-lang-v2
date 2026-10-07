@@ -1,0 +1,231 @@
+module AdamasV2
+  private class ProjectNominalCapturedPath
+    getter absolute : Bool
+    @names : Array(String)
+    @segment_refs : Array(ProjectNominalNodeRef)
+
+    def initialize(@absolute : Bool, names : Array(String), refs : Array(ProjectNominalNodeRef))
+      @names = names.dup
+      @segment_refs = refs.dup
+    end
+
+    def names : Array(String)
+      @names.dup
+    end
+
+    def segment_refs : Array(ProjectNominalNodeRef)
+      @segment_refs.dup
+    end
+  end
+
+  private class ProjectNominalUnitOwner
+    getter revision : SourceRevision
+    getter arena_id : ArenaId
+    getter node_count : Int64
+
+    def initialize(@revision : SourceRevision, @arena_id : ArenaId, @node_count : Int64)
+    end
+  end
+
+  class ProjectNominalIndexSnapshot
+    getter identity : ProjectNominalSnapshotIdentity
+
+    @units : Hash(SourceUnitKey, ProjectNominalUnitOwner)
+    @slots_by_id : Hash(Int64, ProjectNominalSlotView)
+    @slot_by_key : Hash(NominalSlotKey, Int64)
+    @slot_by_declaration : Hash(ProjectNominalNodeRef, Int64)
+    @paths : Hash(ProjectNominalNodeRef, ProjectNominalCapturedPath)
+    @events : Array(ProjectNominalIndexEvent)
+    @footprints : Array(ProjectNominalUncertaintyFootprint)
+    @footprints_by_slot : Hash(Int64, Array(ProjectNominalUncertaintyFootprint))
+
+    private def initialize(
+      @identity : ProjectNominalSnapshotIdentity,
+      units : Hash(SourceUnitKey, ProjectNominalUnitOwner),
+      slots_by_id : Hash(Int64, ProjectNominalSlotView),
+      slot_by_key : Hash(NominalSlotKey, Int64),
+      slot_by_declaration : Hash(ProjectNominalNodeRef, Int64),
+      paths : Hash(ProjectNominalNodeRef, ProjectNominalCapturedPath),
+      events : Array(ProjectNominalIndexEvent),
+      footprints : Array(ProjectNominalUncertaintyFootprint),
+      footprints_by_slot : Hash(Int64, Array(ProjectNominalUncertaintyFootprint)),
+    )
+      @units = units.dup
+      @slots_by_id = slots_by_id.dup
+      @slot_by_key = slot_by_key.dup
+      @slot_by_declaration = slot_by_declaration.dup
+      @paths = paths.dup
+      @events = events.dup
+      @footprints = footprints.dup
+      @footprints_by_slot = footprints_by_slot.transform_values(&.dup)
+    end
+
+    def self.seal(input : ProjectNominalValidatedInput, replay : ProjectNominalReplayReady) : ProjectNominalIndexSnapshot
+      identity = ProjectNominalSnapshotIdentity.new
+      units = {} of SourceUnitKey => ProjectNominalUnitOwner
+      paths = {} of ProjectNominalNodeRef => ProjectNominalCapturedPath
+
+      input.units_in_replay_order.each do |unit|
+        key = unit.captured.key
+        revision = unit.captured.revision
+        arena_id = unit.inventory.arena_id
+        node_count = unit.inventory.node_count
+        units[key] = ProjectNominalUnitOwner.new(revision, arena_id, node_count)
+
+        unit.inventory.paths.each do |local_ref, local_path|
+          qualified_ref = qualify(unit, local_ref)
+          segments = local_path.segment_refs.map { |ref| qualify(unit, ref) }
+          paths[qualified_ref] = ProjectNominalCapturedPath.new(local_path.absolute, local_path.names, segments)
+        end
+      end
+
+      slots_by_id = {} of Int64 => ProjectNominalSlotView
+      replay.image.slots.each do |slot|
+        generic_header = if header = slot.generic_header
+                           header_owner_ref = slot.generic_header_owner_ref
+                           raise ArgumentError.new("project generic header lost its declaration owner") unless header_owner_ref
+                           owner = replay.owner_by_node[header_owner_ref]?
+                           raise ArgumentError.new("project generic header lost its source owner") unless owner
+                           unit = unit_for(input, owner.unit_key)
+                           ProjectNominalGenericHeader.new(qualify(unit, header.source_ref), header.type_parameter_names)
+                         end
+        contributions = slot.contributions.map do |contribution|
+          owner = replay.owner_by_node[contribution.node_ref]?
+          raise ArgumentError.new("project contribution lost its source owner") unless owner
+          unit = unit_for(input, owner.unit_key)
+          project_ordinal = replay.declaration_ordinals[contribution.node_ref]?
+          raise ArgumentError.new("project contribution lost its replay ordinal") unless project_ordinal
+          ProjectNominalContribution.new(
+            owner,
+            qualify(unit, contribution.name_path_ref),
+            contribution.span,
+            contribution.event_ordinal,
+            project_ordinal
+          )
+        end
+        slots_by_id[slot.id] = ProjectNominalSlotView.new(
+          slot.id,
+          slot.parent_slot_id,
+          slot.name,
+          slot.kind,
+          slot.is_abstract,
+          generic_header,
+          contributions,
+          ProjectNominalNamespaceRef.new(identity, slot.id)
+        )
+      end
+
+      slot_by_declaration = {} of ProjectNominalNodeRef => Int64
+      replay.image.slot_by_declaration.each do |local_ref, slot_id|
+        owner = replay.owner_by_node[local_ref]?
+        raise ArgumentError.new("registered declaration lost its source owner") unless owner
+        unit = unit_for(input, owner.unit_key)
+        slot_by_declaration[owner] = slot_id
+      end
+
+      events = replay.image.events.map do |event|
+        fact = event.fact
+        owner = replay.owner_by_node[fact.node_ref]?
+        raise ArgumentError.new("registration event lost its source owner") unless owner
+        unit = unit_for(input, owner.unit_key)
+        project_ordinal = replay.declaration_ordinals[fact.node_ref]?
+        raise ArgumentError.new("registration event lost its replay ordinal") unless project_ordinal
+        source_ordinal = replay.source_event_ordinals[fact.node_ref]?
+        raise ArgumentError.new("registration event lost its source ordinal") unless source_ordinal
+        segment_refs = fact.path.segment_refs.map { |ref| qualify(unit, ref) }
+        ProjectNominalIndexEvent.new(
+          owner,
+          source_ordinal,
+          project_ordinal,
+          event.state,
+          event.slot_id,
+          segment_refs
+        )
+      end
+
+      footprints = replay.image.footprints.map { |footprint| project_footprint(input, replay, footprint) }
+      footprints_by_slot = {} of Int64 => Array(ProjectNominalUncertaintyFootprint)
+      replay.image.events.each do |event|
+        next unless slot_id = event.slot_id
+        owned_footprints = footprints_by_slot[slot_id]? || [] of ProjectNominalUncertaintyFootprint
+        event.footprints.each do |footprint|
+          owned_footprints << project_footprint(input, replay, footprint)
+        end
+        footprints_by_slot[slot_id] = owned_footprints
+      end
+
+      new(identity, units, slots_by_id, replay.image.slot_by_key, slot_by_declaration, paths, events, footprints, footprints_by_slot)
+    end
+
+    def root_namespace_ref : ProjectNominalNamespaceRef
+      @slots_by_id[NominalRegistrationReplay::ROOT_SLOT_ID].namespace_ref
+    end
+
+    def events : Array(ProjectNominalIndexEvent)
+      @events.dup
+    end
+
+    def footprints : Array(ProjectNominalUncertaintyFootprint)
+      @footprints.dup
+    end
+
+    def slot_for_declaration(ref : ProjectNominalNodeRef) : ProjectNominalSlotView?
+      unit = validate_ref_owner(ref)
+      return nil unless unit
+      slot_id = @slot_by_declaration[ref]?
+      slot_id.try { |id| @slots_by_id[id]? }
+    end
+
+    def slot_for_namespace(ref : ProjectNominalNamespaceRef) : ProjectNominalSlotView?
+      return nil unless ref.owned_by?(@identity)
+      @slots_by_id[ref.id]?
+    end
+
+    def root_namespace?(ref : ProjectNominalNamespaceRef) : Bool
+      ref.owned_by?(@identity) && ref.id == NominalRegistrationReplay::ROOT_SLOT_ID
+    end
+
+    private def validate_ref_owner(ref : ProjectNominalNodeRef) : ProjectNominalUnitOwner?
+      return nil unless ref.source_revision.class == SourceRevision
+      return nil unless ref.arena_id.class == ArenaId && ref.node_ref.class == NodeRef
+      return nil unless ref.unit_key == ref.source_revision.unit
+      ref.arena_id.validate_for!(ref.source_revision)
+      unit = @units[ref.unit_key]?
+      return nil unless unit
+      return nil unless unit.revision.id == ref.source_revision.id && unit.arena_id == ref.arena_id
+      ref.node_ref.validate_for!(unit.arena_id, unit.node_count)
+      unit
+    rescue ArgumentError | IndexError
+      nil
+    end
+
+    private def self.qualify(unit : ProjectNominalValidatedUnit, ref : NodeRef) : ProjectNominalNodeRef
+      ref.validate_for!(unit.inventory.arena_id, unit.inventory.node_count)
+      ProjectNominalNodeRef.new(unit.captured.key, unit.captured.revision, unit.inventory.arena_id, ref)
+    end
+
+    private def self.unit_for(input : ProjectNominalValidatedInput, key : SourceUnitKey) : ProjectNominalValidatedUnit
+      input.units_in_replay_order.find { |unit| unit.captured.key == key } || raise ArgumentError.new("project owner unit disappeared")
+    end
+
+    private def self.project_footprint(
+      input : ProjectNominalValidatedInput,
+      replay : ProjectNominalReplayReady,
+      footprint : NominalUncertaintyFootprint,
+    ) : ProjectNominalUncertaintyFootprint
+      source_ref = if local_ref = footprint.source_node_ref
+                     owner = replay.owner_by_node[local_ref]?
+                     raise ArgumentError.new("uncertainty footprint lost its source owner") unless owner
+                     unit = unit_for(input, owner.unit_key)
+                     qualify(unit, local_ref)
+                   end
+      ProjectNominalUncertaintyFootprint.new(
+        footprint.parent_slot_id,
+        footprint.candidate_names,
+        footprint.reason,
+        source_ref,
+        footprint.all_names
+      )
+    end
+  end
+end

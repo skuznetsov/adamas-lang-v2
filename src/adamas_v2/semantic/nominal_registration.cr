@@ -6,6 +6,7 @@ module AdamasV2
     getter kind : NominalKind
     getter is_abstract : Bool
     getter first_source_ref : NodeRef?
+    getter generic_header_owner_ref : NodeRef?
 
     @generic_header : NominalGenericHeader?
     @contributions : Array(NominalContribution)
@@ -17,6 +18,7 @@ module AdamasV2
       @kind : NominalKind,
       @is_abstract : Bool,
       @generic_header : NominalGenericHeader?,
+      @generic_header_owner_ref : NodeRef?,
       @first_source_ref : NodeRef?,
     )
       @contributions = [] of NominalContribution
@@ -36,7 +38,10 @@ module AdamasV2
 
     def record_contribution(contribution : NominalContribution, fact : NominalDeclarationFact) : Nil
       @first_source_ref ||= fact.node_ref
-      @generic_header ||= fact.generic_header
+      if !@generic_header && (header = fact.generic_header)
+        @generic_header = header
+        @generic_header_owner_ref = fact.node_ref
+      end
       @contributions << contribution
     end
 
@@ -124,10 +129,15 @@ module AdamasV2
     ROOT_SLOT_ID = 0_i64
 
     def self.replay(inventory : NominalCapturedInventory) : NominalReplayResult
-      new(inventory).replay
+      replay = new
+      inventory.declarations.each do |fact|
+        replay.feed(fact, inventory.revision, inventory.arena_id, !inventory.require_refs.empty?)
+        return replay.finish unless replay.diagnostics.empty?
+      end
+      replay.finish
     end
 
-    private def initialize(@inventory : NominalCapturedInventory)
+    def initialize
       @slots = [] of NominalMutableSlot
       @slot_by_id = {} of Int64 => NominalMutableSlot
       @kind_by_id = {} of Int64 => NominalKind
@@ -139,23 +149,42 @@ module AdamasV2
       @diagnostics = [] of NominalRegistrationDiagnostic
       @next_slot_id = 1_i64
 
-      root = NominalMutableSlot.new(ROOT_SLOT_ID, nil, "::", NominalKind::Root, false, nil, nil)
+      root = NominalMutableSlot.new(ROOT_SLOT_ID, nil, "::", NominalKind::Root, false, nil, nil, nil)
       @slots << root
       @slot_by_id[ROOT_SLOT_ID] = root
       @kind_by_id[ROOT_SLOT_ID] = NominalKind::Root
     end
 
-    def replay : NominalReplayResult
-      @inventory.declarations.each do |fact|
-        process(fact)
-        return NominalReplayResult.new(nil, @diagnostics) unless @diagnostics.empty?
-      end
+    def diagnostics : Array(NominalRegistrationDiagnostic)
+      @diagnostics.dup
+    end
 
+    def feed(
+      fact : NominalDeclarationFact,
+      revision : SourceRevision,
+      arena_id : ArenaId,
+      has_required_unit : Bool,
+    ) : Nil
+      process(fact, revision, arena_id, has_required_unit)
+    end
+
+    def finish : NominalReplayResult
+      return NominalReplayResult.new(nil, @diagnostics) unless @diagnostics.empty?
       image = NominalRegistrationImage.new(@slots, @events, @slot_by_key, @slot_by_declaration, @footprints)
       NominalReplayResult.new(image, [] of NominalRegistrationDiagnostic)
     end
 
-    private def process(fact : NominalDeclarationFact) : Nil
+    def generic_header_owner_ref(key : NominalSlotKey) : NodeRef?
+      slot_id = @slot_by_key[key]?
+      slot_id.try { |id| @slot_by_id[id].generic_header_owner_ref }
+    end
+
+    private def process(
+      fact : NominalDeclarationFact,
+      revision : SourceRevision,
+      arena_id : ArenaId,
+      has_required_unit : Bool,
+    ) : Nil
       owner_state = if owner_ref = fact.lexical_owner_ref
                       @owner_states[owner_ref]?
                     else
@@ -174,25 +203,31 @@ module AdamasV2
         @slot_by_key,
         @kind_by_id,
         @footprints,
-        !@inventory.require_refs.empty?
+        has_required_unit
       )
       resolution = NominalDeclarationPrefixResolver.resolve(fact, owner_slot, owner_kind, owner_state.footprints, view)
       case resolution
       when NominalPrefixUnresolved
         add_unresolved(fact, resolution.footprint)
       when NominalPrefixResolved
-        register_resolved(fact, resolution)
+        register_resolved(fact, resolution, revision, arena_id)
       end
     end
 
-    private def register_resolved(fact : NominalDeclarationFact, resolution : NominalPrefixResolved) : Nil
+    private def register_resolved(
+      fact : NominalDeclarationFact,
+      resolution : NominalPrefixResolved,
+      revision : SourceRevision,
+      arena_id : ArenaId,
+    ) : Nil
       parent_slot_id = resolution.parent_slot_id
       terminal = fact.path.names.last
       key = NominalSlotKey.new(parent_slot_id, terminal)
       slot = if existing_id = @slot_by_key[key]?
                @slot_by_id[existing_id]
              else
-               created = NominalMutableSlot.new(@next_slot_id, parent_slot_id, terminal, fact.kind, fact.is_abstract, fact.generic_header, fact.node_ref)
+               header_owner_ref = fact.generic_header ? fact.node_ref : nil
+               created = NominalMutableSlot.new(@next_slot_id, parent_slot_id, terminal, fact.kind, fact.is_abstract, fact.generic_header, header_owner_ref, fact.node_ref)
                @slots << created
                @slot_by_id[@next_slot_id] = created
                @kind_by_id[@next_slot_id] = created.kind
@@ -202,6 +237,8 @@ module AdamasV2
              end
 
       if error = NominalRegistrationCompatibility.check(slot, fact)
+        # Keep the legacy diagnostic owner stable. Project replay can consult
+        # generic_header_owner_ref when it needs cross-unit source ownership.
         first_ref = slot.first_source_ref || fact.node_ref
         @diagnostics << NominalRegistrationDiagnostic.new(
           error,
@@ -215,8 +252,8 @@ module AdamasV2
 
       header_baseline_unknown = NominalRegistrationCompatibility.header_baseline_unknown?(slot, fact)
       contribution = NominalContribution.new(
-        @inventory.revision,
-        @inventory.arena_id,
+        revision,
+        arena_id,
         fact.node_ref,
         fact.name_path_ref,
         fact.declaration_span,

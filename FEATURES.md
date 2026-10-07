@@ -12,7 +12,7 @@ frontend can represent the listed form, not resolve or execute it.
 | --- | --- | --- |
 | [Infrastructure](#infrastructure) | Source ownership, lexer/parser, and differential-test foundations | Bounded input, publication, and verification infrastructure; not a complete Crystal frontend. |
 | [Frontend syntax](#frontend-syntax) | Syntax-only slices; selected forms have **VERIFIED** Pin AST projection | Selected fixtures can include exact parity for a complete source file; each row states its profile. No row implies corpus-wide full-source parity. |
-| [Narrow semantic capability](#narrow-semantic-capability) | Exact nominal-index queries | Conservative declaration lookup over a complete in-process parse tree; no general name or type resolution. |
+| [Narrow semantic capability](#narrow-semantic-capability) | One-unit and bounded project-scoped nominal-path queries | Conservative lookup over a complete local captured inventory; no general name or type resolution. |
 | [Executable native subset](#executable-native-subset) | Bounded scalar execution | A manifested macOS ARM64 toolchain profile; syntax-only rows remain outside this runtime claim. |
 | [Planned or open](#planned-or-open) | Planned or not yet implemented | Complete Crystal grammar and standard-library coverage, general semantics, LSP, and `S0 → S1 → S2 → S3` bootstrap remain open. |
 
@@ -69,13 +69,16 @@ frontend can represent the listed form, not resolve or execute it.
 
 ## Narrow semantic capability
 
-The nominal index builds an ordered declaration inventory from one complete,
-in-process parse tree and answers exact direct-namespace queries. It publishes
-an immutable snapshot and returns conservative `Unknown` when the required
-closure is unresolved. It is not general name, type, inheritance, method, or
-generic resolution, and it does not load required files.
+The legacy nominal index builds an ordered inventory from one complete,
+in-process parse tree. The project index adds an immutable, bounded inventory
+and exact qualified-path queries over a structurally validated snapshot of the
+admitted local-require profile. A miss is
+`AbsentWithinCapturedProjectInventory`, not global absence; `TypeContext`
+remains `Unknown`. Neither index performs general name, type, inheritance,
+method, or generic resolution, and neither loads required files.
 
-[Nominal-index evidence](.landmark/evidence/nominal-index.json)
+[One-unit nominal-index evidence](.landmark/evidence/nominal-index.json) ·
+[Project nominal-index evidence](.landmark/evidence/project-nominal-index.json)
 
 ## Executable native subset
 

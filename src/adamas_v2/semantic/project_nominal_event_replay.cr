@@ -1,0 +1,189 @@
+module AdamasV2
+  private class ProjectNominalReplayReady
+    getter image : NominalRegistrationImage
+    getter owner_by_node : Hash(NodeRef, ProjectNominalNodeRef)
+    getter fact_by_node : Hash(NodeRef, NominalDeclarationFact)
+    getter declaration_ordinals : Hash(NodeRef, Int64)
+    getter source_event_ordinals : Hash(NodeRef, Int32)
+
+    def initialize(
+      @image : NominalRegistrationImage,
+      owners : Hash(NodeRef, ProjectNominalNodeRef),
+      facts : Hash(NodeRef, NominalDeclarationFact),
+      ordinals : Hash(NodeRef, Int64),
+      source_ordinals : Hash(NodeRef, Int32),
+    )
+      @owner_by_node = owners.dup
+      @fact_by_node = facts.dup
+      @declaration_ordinals = ordinals.dup
+      @source_event_ordinals = source_ordinals.dup
+    end
+  end
+
+  private abstract class ProjectNominalReplayResult
+  end
+
+  private class ProjectNominalReplayComplete < ProjectNominalReplayResult
+    getter replay : ProjectNominalReplayReady
+
+    def initialize(@replay : ProjectNominalReplayReady)
+    end
+  end
+
+  private class ProjectNominalReplayConflict < ProjectNominalReplayResult
+    getter diagnostics : Array(ProjectNominalRegistrationDiagnostic)
+
+    def initialize(diagnostics : Array(ProjectNominalRegistrationDiagnostic))
+      @diagnostics = diagnostics.dup
+    end
+  end
+
+  private class ProjectNominalReplayInvalid < ProjectNominalReplayResult
+    getter code : String
+    getter message : String
+
+    def initialize(@code : String, @message : String)
+    end
+  end
+
+  private class ProjectNominalReplayBudgetExceeded < ProjectNominalReplayResult
+    getter message : String
+
+    def initialize(@message : String)
+    end
+  end
+
+  private class ProjectNominalReplayFrame
+    getter unit : ProjectNominalValidatedUnit
+    property event_index : Int32
+    property edge_index : Int32
+
+    def initialize(@unit : ProjectNominalValidatedUnit)
+      @event_index = 0
+      @edge_index = 0
+    end
+  end
+
+  # Interleaves each unit's already validated source-order inventory at its
+  # authored require events. The shared registration reducer remains the sole
+  # implementation of prefix, conflict, and Unknown semantics.
+  private class ProjectNominalEventReplay
+    def self.replay(input : ProjectNominalValidatedInput, budget : ProjectNominalIndexBudget) : ProjectNominalReplayResult
+      return ProjectNominalReplayInvalid.new("EmptyProject", "project replay has no root unit") if input.units_in_replay_order.empty?
+
+      units_by_key = {} of SourceUnitKey => ProjectNominalValidatedUnit
+      input.units_in_replay_order.each { |unit| units_by_key[unit.captured.key] = unit }
+      root = input.parsed.sources.root
+      root_unit = units_by_key[root]?
+      return ProjectNominalReplayInvalid.new("RootUnitMissing", "project replay root is absent") unless root_unit
+
+      registration = NominalRegistrationReplay.new
+      owners = {} of NodeRef => ProjectNominalNodeRef
+      facts = {} of NodeRef => NominalDeclarationFact
+      declaration_ordinals = {} of NodeRef => Int64
+      source_event_ordinals = {} of NodeRef => Int32
+      stack = [ProjectNominalReplayFrame.new(root_unit)]
+      visited = Set(SourceUnitKey).new
+      visited.add(root)
+      project_event_ordinal = 0_i64
+
+      until stack.empty?
+        frame = stack.last
+        events = frame.unit.inventory.events
+        if frame.event_index >= events.size
+          edges = input.edges_by_consumer[frame.unit.captured.key]
+          return ProjectNominalReplayInvalid.new("RequireEventCountMismatch", "require events do not match validated edges") unless frame.edge_index == edges.size
+          stack.pop
+          next
+        end
+
+        event = events[frame.event_index]
+        frame.event_index += 1
+        return ProjectNominalReplayBudgetExceeded.new("project event budget exceeded during replay") if project_event_ordinal >= budget.max_events
+        current_ordinal = project_event_ordinal
+        project_event_ordinal += 1_i64
+
+        if fact = event.declaration
+          unit = frame.unit
+          local_ref = fact.node_ref
+          return ProjectNominalReplayInvalid.new("DuplicateDeclarationRef", "a source declaration ref occurs more than once") if facts.has_key?(local_ref)
+          qualified_ref = ProjectNominalNodeRef.new(
+            unit.captured.key,
+            unit.captured.revision,
+            unit.inventory.arena_id,
+            local_ref
+          )
+          owners[local_ref] = qualified_ref
+          facts[local_ref] = fact
+          declaration_ordinals[local_ref] = current_ordinal
+          source_event_ordinals[local_ref] = event.source_event_ordinal
+          registration.feed(fact, unit.captured.revision, unit.inventory.arena_id, false)
+          unless registration.diagnostics.empty?
+            return ProjectNominalReplayConflict.new(qualified_diagnostics(registration.diagnostics, owners, facts, registration))
+          end
+        elsif event.require_ref
+          edges = input.edges_by_consumer[frame.unit.captured.key]
+          edge = edges[frame.edge_index]?
+          return ProjectNominalReplayInvalid.new("RequireEventCountMismatch", "require event has no corresponding resolved edge") unless edge
+          frame.edge_index += 1
+          local_ref = event.require_ref.not_nil!
+          return ProjectNominalReplayInvalid.new("RequireEventSourceMismatch", "require event differs from its edge owner") unless require_event_matches?(frame.unit, local_ref, edge)
+          target = edge.target
+          return ProjectNominalReplayInvalid.new("RequireTargetMissing", "validated require edge has no target") unless target
+          if !visited.includes?(target)
+            child = units_by_key[target]?
+            return ProjectNominalReplayInvalid.new("RequireTargetMissing", "resolved target is absent from replay units") unless child
+            visited.add(target)
+            stack << ProjectNominalReplayFrame.new(child)
+          end
+        else
+          return ProjectNominalReplayInvalid.new("MalformedCapturedEvent", "captured event has no payload")
+        end
+      end
+
+      replay_result = registration.finish
+      unless image = replay_result.image
+        return ProjectNominalReplayConflict.new(qualified_diagnostics(replay_result.diagnostics, owners, facts, registration))
+      end
+      ProjectNominalReplayComplete.new(ProjectNominalReplayReady.new(image, owners, facts, declaration_ordinals, source_event_ordinals))
+    rescue ArgumentError | IndexError | OverflowError
+      ProjectNominalReplayInvalid.new("MalformedReplay", "validated project events could not be replayed")
+    end
+
+    private def self.require_event_matches?(unit : ProjectNominalValidatedUnit, ref : NodeRef, edge : LocalRequireEdge) : Bool
+      return false unless edge.consumer == unit.captured.key && edge.consumer_revision.id == unit.captured.revision.id
+      node = unit.tree.resolve(ref)
+      node.kind.require? && node.value == edge.literal && node.span == edge.source_range
+    end
+
+    private def self.qualified_diagnostics(
+      diagnostics : Array(NominalRegistrationDiagnostic),
+      owners : Hash(NodeRef, ProjectNominalNodeRef),
+      facts : Hash(NodeRef, NominalDeclarationFact),
+      registration : NominalRegistrationReplay,
+    ) : Array(ProjectNominalRegistrationDiagnostic)
+      diagnostics.map do |diagnostic|
+        first_local_ref = if diagnostic.code.generic_header_conflict?
+                            registration.generic_header_owner_ref(diagnostic.reserved_slot_key) || diagnostic.first_source_ref
+                          else
+                            diagnostic.first_source_ref
+                          end
+        first_ref = owners[first_local_ref]?
+        rejected_ref = owners[diagnostic.rejected_source_ref]?
+        first_fact = facts[first_local_ref]?
+        rejected_fact = facts[diagnostic.rejected_source_ref]?
+        unless first_ref && rejected_ref && first_fact && rejected_fact
+          raise ArgumentError.new("registration conflict lost its qualified source owner")
+        end
+        ProjectNominalRegistrationDiagnostic.new(
+          diagnostic.code,
+          diagnostic.message,
+          first_ref,
+          rejected_ref,
+          first_fact.declaration_span,
+          rejected_fact.declaration_span
+        )
+      end
+    end
+  end
+end

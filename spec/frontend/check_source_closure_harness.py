@@ -244,6 +244,25 @@ class CanonicalClosureTests(unittest.TestCase):
         )
         return self.make_root(root, files)
 
+    def make_project_nominal_graph(
+        self,
+        root: Path,
+        *,
+        leaf_count: int = 84,
+        local_duplicates: int = 5,
+        external_edge_count: int = 11,
+        external_name_count: int = 5,
+        leaf_bytes: int = 32,
+    ) -> Path:
+        return self.make_compile_session_graph(
+            root,
+            leaf_count=leaf_count,
+            local_duplicates=local_duplicates,
+            external_edge_count=external_edge_count,
+            external_name_count=external_name_count,
+            leaf_bytes=leaf_bytes,
+        )
+
     def test_owner_static_method_profile_freezes_68_member_graph_and_isolates_62_profile(self):
         profile = "owner-static-method-source-v1"
         expected = {
@@ -458,45 +477,360 @@ class CanonicalClosureTests(unittest.TestCase):
             atomic_write.assert_not_called()
             self.assertFalse((owner_root / "manifest.json").exists())
 
-    def test_compile_session_profile_preserves_historical_members_and_adds_exact_roster(self):
-        profile = "compile-session-source-v1"
-        fixture_path = ROOT / "spec/frontend/fixtures/source_closure/owner_static_method_source_v1_members.json"
+    def test_project_nominal_profile_preserves_historical_compile_session_roster_and_adds_exact_paths(self):
+        profile = harness.PROJECT_NOMINAL_SOURCE_PROFILE
+        fixture_path = ROOT / "spec/frontend/fixtures/source_closure/compile_session_source_v1_members.json"
         fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
         historical_members = fixture["members"]
-        self.assertEqual(fixture["profile"], harness.OWNER_STATIC_METHOD_SOURCE_PROFILE)
-        self.assertEqual(fixture["historical_manifest_sha256"], "c93fb721f5552cd30a2102ebf8259a233aebc8e1944f49ebab65f44e32a608b0")
-        self.assertEqual(fixture["historical_closure_sha256"], "a7023e8a3fcd365d0c67d8b422a9fd8c13cb487b710816dc7df3101b47d7c4cf")
-        self.assertEqual(len(historical_members), 68)
-        self.assertEqual(len(set(historical_members)), 68)
+        provenance = fixture["provenance"]
+        self.assertEqual(fixture["schema"], 1)
+        self.assertEqual(fixture["profile"], harness.COMPILE_SESSION_SOURCE_PROFILE)
+        self.assertEqual(len(historical_members), 79)
+        self.assertEqual(len(set(historical_members)), 79)
+        evidence_path = ROOT / provenance["evidence_path"]
+        evidence_bytes = evidence_path.read_bytes()
+        self.assertEqual(hashlib.sha256(evidence_bytes).hexdigest(), provenance["evidence_sha256"])
+        evidence = json.loads(evidence_bytes)
+        historical = evidence["verification"]["source_census"]
+        self.assertEqual(historical["manifest_path"], provenance["historical_manifest_path"])
+        self.assertEqual(historical["manifest_file_sha256"], provenance["historical_manifest_file_sha256"])
+        self.assertEqual(historical["manifest_identity_sha256"], provenance["historical_manifest_sha256"])
+        self.assertEqual(historical["closure_sha256"], provenance["historical_closure_sha256"])
+        self.assertEqual(fixture["counts"], {
+            "external_edges": 11, "external_names": 5, "local_edges": 83,
+            "members": 79, "source_bytes": 831374,
+        })
 
         with GitMetadataPatch():
             manifest = harness.enumerate_closure(ROOT, profile=profile)
         harness.validate_manifest_document(manifest, profile=profile)
         current_members = [row["path"] for row in manifest["closure"]["members"]]
         additions = {
-            "src/adamas_v2/frontend/block_parameter_metadata.cr",
-            "src/adamas_v2/frontend/index_write_ownership_validator.cr",
-            "src/adamas_v2/frontend/block_parameter_parser.cr",
-            "src/adamas_v2/frontend/index_access_parser.cr",
-            "src/adamas_v2/frontend/index_write_parser.cr",
-            "src/adamas_v2/frontend/nominal_arithmetic_parser.cr",
-            "src/adamas_v2/compiler/compile_session_types.cr",
-            "src/adamas_v2/compiler/source_provider.cr",
-            "src/adamas_v2/compiler/local_require_discovery.cr",
-            "src/adamas_v2/compiler/local_require_resolver.cr",
-            "src/adamas_v2/compiler/compile_session.cr",
+            "src/adamas_v2/semantic/project_nominal_event_replay.cr",
+            "src/adamas_v2/semantic/project_nominal_index.cr",
+            "src/adamas_v2/semantic/project_nominal_index_types.cr",
+            "src/adamas_v2/semantic/project_nominal_input_validator.cr",
+            "src/adamas_v2/semantic/project_nominal_query.cr",
+            "src/adamas_v2/semantic/project_nominal_snapshot.cr",
         }
         self.assertTrue(set(historical_members).issubset(current_members))
         self.assertEqual(set(current_members) - set(historical_members), additions)
-        self.assertEqual(len(current_members), 79)
+        self.assertEqual(len(current_members), 85)
         self.assertEqual(
             (
                 manifest["closure"]["counts"]["local_edges"],
                 manifest["closure"]["counts"]["external_edges"],
                 manifest["closure"]["counts"]["external_names"],
             ),
-            (83, 11, 5),
+            (89, 11, 5),
         )
+
+    def test_compile_session_historical_roster_retains_owner_static_68_with_exact_additions(self):
+        owner_path = ROOT / "spec/frontend/fixtures/source_closure/owner_static_method_source_v1_members.json"
+        compile_path = ROOT / "spec/frontend/fixtures/source_closure/compile_session_source_v1_members.json"
+        owner_fixture = json.loads(owner_path.read_text(encoding="utf-8"))
+        compile_fixture = json.loads(compile_path.read_text(encoding="utf-8"))
+        owner_members = set(owner_fixture["members"])
+        compile_members = set(compile_fixture["members"])
+
+        self.assertEqual(owner_fixture["schema"], 1)
+        self.assertEqual(owner_fixture["profile"], harness.OWNER_STATIC_METHOD_SOURCE_PROFILE)
+        self.assertEqual(
+            owner_fixture["historical_manifest_sha256"],
+            "c93fb721f5552cd30a2102ebf8259a233aebc8e1944f49ebab65f44e32a608b0",
+        )
+        self.assertEqual(
+            owner_fixture["historical_closure_sha256"],
+            "a7023e8a3fcd365d0c67d8b422a9fd8c13cb487b710816dc7df3101b47d7c4cf",
+        )
+        self.assertEqual(len(owner_members), 68)
+        self.assertEqual(len(compile_members), 79)
+        self.assertTrue(owner_members.issubset(compile_members))
+        self.assertEqual(
+            compile_members - owner_members,
+            {
+                "src/adamas_v2/frontend/block_parameter_metadata.cr",
+                "src/adamas_v2/frontend/index_write_ownership_validator.cr",
+                "src/adamas_v2/frontend/block_parameter_parser.cr",
+                "src/adamas_v2/frontend/index_access_parser.cr",
+                "src/adamas_v2/frontend/index_write_parser.cr",
+                "src/adamas_v2/frontend/nominal_arithmetic_parser.cr",
+                "src/adamas_v2/compiler/compile_session_types.cr",
+                "src/adamas_v2/compiler/source_provider.cr",
+                "src/adamas_v2/compiler/local_require_discovery.cr",
+                "src/adamas_v2/compiler/local_require_resolver.cr",
+                "src/adamas_v2/compiler/compile_session.cr",
+            },
+        )
+
+    def test_project_nominal_profile_adds_exact_schema2_contract_without_changing_old_profiles(self):
+        expected_old = {
+            "source-closure-v1": (1, 50, 54, 7, 5, 524288, True),
+            "case-when-v1": (2, 52, 56, 7, 5, 557056, True),
+            "property-nominal-54-source-v1": (2, 54, 58, 7, 5, 589824, True),
+            "nominal-constant-56-source-v1": (2, 56, 60, 7, 5, 614400, True),
+            "union-type-57-source-v1": (2, 57, 61, 7, 5, 655360, True),
+            "postfix-index-read-source-v1": (2, 58, 62, 7, 5, 692224, True),
+            "visibility-receiver-method-source-v1": (2, 58, 62, 7, 5, 692224, True),
+            "visibility-receiver-class-variable-source-v1": (2, 59, 63, 7, 5, 692224, True),
+            "receiver-shorthand-source-v1": (2, 61, 65, 7, 5, 692224, True),
+            "top-level-path-receiver-call-source-v1": (2, 62, 66, 7, 5, 692224, True),
+            "owner-static-method-source-v1": (2, 68, 72, 10, 5, 786432, True),
+            "compile-session-source-v1": (2, 79, 83, 11, 5, 851968, True),
+        }
+
+        def contract(profile: str) -> tuple:
+            config = harness.SOURCE_CLOSURE_PROFILES[profile]
+            return (
+                config["schema"], config["members"], config["local_edges"],
+                config["external_edges"], config["external_names"],
+                config["max_closure_bytes"], config["ready"],
+            )
+
+        self.assertEqual(set(harness.SOURCE_CLOSURE_PROFILES), set(expected_old) | {
+            harness.PROJECT_NOMINAL_SOURCE_PROFILE,
+        })
+        self.assertEqual({profile: contract(profile) for profile in expected_old}, expected_old)
+        self.assertEqual(
+            contract(harness.PROJECT_NOMINAL_SOURCE_PROFILE),
+            (2, 85, 89, 11, 5, 917504, True),
+        )
+        self.assertEqual(harness.DEFAULT_PROFILE, "source-closure-v1")
+        self.assertEqual(harness.MAX_MEMBERS, 50)
+        self.assertEqual(harness.MAX_CLOSURE_BYTES, 512 * 1024)
+        self.assertEqual(harness.COMPILE_SESSION_SOURCE_MAX_CLOSURE_BYTES, 851968)
+
+    def test_project_nominal_profile_accepts_exact_graph_and_byte_cap_boundary(self):
+        profile = harness.PROJECT_NOMINAL_SOURCE_PROFILE
+        with tempfile.TemporaryDirectory(prefix="adamas-project-nominal-closure-85-") as temp:
+            root = Path(temp)
+            self.make_project_nominal_graph(root)
+            with GitMetadataPatch():
+                manifest = harness.enumerate_closure(root, profile=profile)
+            harness.validate_manifest_document(manifest, profile=profile)
+
+        counts = manifest["closure"]["counts"]
+        self.assertEqual(
+            (counts["members"], counts["local_edges"], counts["external_edges"], counts["external_names"]),
+            (85, 89, 11, 5),
+        )
+        self.assertEqual(manifest["schema"], 2)
+        self.assertEqual(manifest["profile"], profile)
+        self.assertEqual(manifest["limits"]["members"], 85)
+        self.assertEqual(manifest["limits"]["source_bytes_total"], 917504)
+
+        with tempfile.TemporaryDirectory(prefix="adamas-project-nominal-byte-boundary-") as temp:
+            root = Path(temp)
+            self.make_project_nominal_graph(root)
+            leaves = sorted((root / "src").glob("f*.cr"))
+            total = sum(path.stat().st_size for path in (root / "src").rglob("*.cr"))
+            remaining = 917504 - total
+            for path in leaves:
+                source = path.read_bytes()
+                addition = min(65536 - len(source), remaining)
+                if addition:
+                    path.write_bytes(source + b"#" * addition)
+                    remaining -= addition
+                if remaining == 0:
+                    break
+            self.assertEqual(remaining, 0)
+            with GitMetadataPatch():
+                boundary = harness.enumerate_closure(root, profile=profile)
+            self.assertEqual(boundary["closure"]["counts"]["source_bytes"], 917504)
+            leaves[-1].write_bytes(leaves[-1].read_bytes() + b"#")
+            with GitMetadataPatch(), self.assertRaisesRegex(
+                harness.ClosureError, "source closure exceeds 917504 byte total cap"
+            ):
+                harness.enumerate_closure(root, profile=profile)
+
+    def test_project_nominal_profile_per_file_cap_accepts_65536_and_refuses_65537(self):
+        profile = harness.PROJECT_NOMINAL_SOURCE_PROFILE
+        with tempfile.TemporaryDirectory(prefix="adamas-project-nominal-per-file-cap-") as temp:
+            root = Path(temp)
+            self.make_project_nominal_graph(root)
+            source_path = root / "src/f0.cr"
+            source = source_path.read_bytes()
+            source_path.write_bytes(source + b"x" * (65_536 - len(source)))
+            with GitMetadataPatch():
+                boundary = harness.enumerate_closure(root, profile=profile)
+            source_row = next(row for row in boundary["closure"]["members"] if row["path"] == "src/f0.cr")
+            self.assertEqual(source_row["bytes"], 65_536)
+            self.assertEqual(boundary["limits"]["source_bytes_each"], 65_536)
+
+            source_path.write_bytes(source + b"x" * (65_537 - len(source)))
+            with GitMetadataPatch(), self.assertRaisesRegex(
+                harness.ClosureError, "source exceeds 65536 byte per-file cap: src/f0.cr"
+            ):
+                harness.enumerate_closure(root, profile=profile)
+
+    def test_project_nominal_profile_rejects_86_members_and_edge_name_drift(self):
+        profile = harness.PROJECT_NOMINAL_SOURCE_PROFILE
+        with tempfile.TemporaryDirectory(prefix="adamas-project-nominal-closure-86-") as temp:
+            root = Path(temp)
+            self.make_project_nominal_graph(root, leaf_count=85)
+            with GitMetadataPatch(), self.assertRaisesRegex(
+                harness.ClosureError, "immutable 85 member denominator"
+            ):
+                harness.enumerate_closure(root, profile=profile)
+
+        cases = (
+            ("local-edge", {"local_duplicates": 4}),
+            ("external-edge", {"external_edge_count": 10}),
+            ("external-name", {"external_name_count": 4}),
+        )
+        for label, overrides in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory(
+                prefix=f"adamas-project-nominal-{label}-drift-"
+            ) as temp:
+                root = Path(temp)
+                self.make_project_nominal_graph(root, **overrides)
+                with GitMetadataPatch(), self.assertRaisesRegex(
+                    harness.ClosureError, "source closure changed from reviewed inventory"
+                ):
+                    harness.enumerate_closure(root, profile=profile)
+
+    def test_project_nominal_profile_rejects_cross_profile_substitution_both_ways(self):
+        project_profile = harness.PROJECT_NOMINAL_SOURCE_PROFILE
+        compile_profile = harness.COMPILE_SESSION_SOURCE_PROFILE
+        with tempfile.TemporaryDirectory(prefix="adamas-project-nominal-cross-85-") as temp:
+            project_root = Path(temp)
+            self.make_project_nominal_graph(project_root)
+            with GitMetadataPatch():
+                project_manifest = harness.enumerate_closure(project_root, profile=project_profile)
+        with tempfile.TemporaryDirectory(prefix="adamas-project-nominal-cross-79-") as temp:
+            compile_root = Path(temp)
+            self.make_compile_session_graph(compile_root)
+            with GitMetadataPatch():
+                compile_manifest = harness.enumerate_closure(compile_root, profile=compile_profile)
+
+        harness.validate_manifest_document(project_manifest, profile=project_profile)
+        harness.validate_manifest_document(compile_manifest, profile=compile_profile)
+        with self.assertRaisesRegex(harness.ClosureError, "manifest profile does not match"):
+            harness.validate_manifest_document(project_manifest, profile=compile_profile)
+        with self.assertRaisesRegex(harness.ClosureError, "manifest profile does not match"):
+            harness.validate_manifest_document(compile_manifest, profile=project_profile)
+
+    def test_project_nominal_profile_output_root_is_isolated(self):
+        profile = harness.PROJECT_NOMINAL_SOURCE_PROFILE
+        with tempfile.TemporaryDirectory(prefix="adamas-project-nominal-closure-roots-") as temp:
+            root = Path(temp)
+            expected_root = (root / ".cache/oracle/verification/project-nominal/source-closure").resolve()
+            compile_root = (root / ".cache/oracle/verification/compile-session/source-closure").resolve()
+            owner_root = (
+                root / ".cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/source-closure-v1"
+            ).resolve()
+            self.assertEqual(harness._allowed_output_roots(root, profile), (expected_root,))
+            self.assertNotEqual(harness._allowed_output_roots(root, profile), (compile_root,))
+            self.assertNotEqual(harness._allowed_output_roots(root, profile), (owner_root,))
+
+            enumerate_closure = Mock(side_effect=AssertionError("enumeration must not run"))
+            atomic_write = Mock(side_effect=AssertionError("output must not be written"))
+            stderr = io.StringIO()
+            with (
+                patch.object(harness, "repository_root", return_value=root),
+                patch.object(harness, "enumerate_closure", enumerate_closure),
+                patch.object(harness, "_atomic_write", atomic_write),
+                redirect_stderr(stderr),
+            ):
+                status = harness.main([
+                    "--profile", profile,
+                    "--manifest-only", "--output", str(compile_root / "manifest.json"),
+                ])
+            self.assertEqual(status, 2)
+            self.assertIn("manifest output must remain", stderr.getvalue())
+            enumerate_closure.assert_not_called()
+            atomic_write.assert_not_called()
+            self.assertFalse((compile_root / "manifest.json").exists())
+
+    def test_project_nominal_profile_validates_schema2_complete_unsupported_and_malformed_complete(self):
+        profile = harness.PROJECT_NOMINAL_SOURCE_PROFILE
+        with tempfile.TemporaryDirectory(prefix="adamas-project-nominal-adapter-schema2-") as temp:
+            root = Path(temp)
+            self.make_project_nominal_graph(root)
+            with GitMetadataPatch():
+                manifest = harness.enumerate_closure(root, profile=profile)
+
+        rows = []
+        for index, member in enumerate(manifest["closure"]["members"]):
+            complete = index == 0
+            rows.append({
+                "path": member["path"],
+                "source_sha256": member["sha256"],
+                "status": "Complete" if complete else "Unsupported",
+                "phase": "complete" if complete else "parser_result",
+                "diagnostic": None if complete else {
+                    "code": "UnsupportedSyntax", "message": "unsupported source form",
+                    "range": {"start_byte": 0, "end_byte": 0},
+                },
+                "tree_present": complete,
+                "root_present": complete,
+                "prefix_acceptance_inferred": False,
+                "eager_lexer_inventory": {
+                    "invalid_encoding": None, "first_error": None, "first_unsupported": None,
+                },
+                "node_kinds": {
+                    "node_count": 1 if complete else 0,
+                    "counts": {"Nop": 1} if complete else {},
+                    "ordered_sample": ["Nop"] if complete else [],
+                    "sample_truncated": False,
+                },
+            })
+        document = {
+            "schema": 2,
+            "manifest_sha256": manifest["manifest_sha256"],
+            "members": rows,
+        }
+        harness.validate_candidate_document(manifest, document)
+
+        malformed = json.loads(json.dumps(document))
+        malformed["members"][0]["node_kinds"]["node_count"] = 0
+        malformed["members"][0]["node_kinds"]["counts"] = {}
+        malformed["members"][0]["node_kinds"]["ordered_sample"] = []
+        with self.assertRaisesRegex(harness.ClosureError, "complete candidate row has an empty syntax tree"):
+            harness.validate_candidate_document(manifest, malformed)
+
+    def test_project_nominal_profile_refuses_legacy_run_before_filesystem_or_child(self):
+        profile = harness.PROJECT_NOMINAL_SOURCE_PROFILE
+        with tempfile.TemporaryDirectory(prefix="adamas-project-nominal-legacy-run-refusal-") as temp:
+            root = Path(temp)
+            missing_manifest = root / "must-not-be-read.json"
+            output_dir = root / "must-not-be-created"
+            mocks = {
+                "_load_json": Mock(side_effect=AssertionError("manifest read attempted")),
+                "repository_root": Mock(side_effect=AssertionError("repository discovery attempted")),
+                "verify_current_inputs": Mock(side_effect=AssertionError("source verification attempted")),
+                "_pinned_paths": Mock(side_effect=AssertionError("pinned path resolution attempted")),
+                "subprocess.run": Mock(side_effect=AssertionError("child launch attempted")),
+                "_atomic_write": Mock(side_effect=AssertionError("output write attempted")),
+                "enumerate_closure": Mock(side_effect=AssertionError("source read attempted")),
+            }
+            with (
+                patch.object(harness, "_load_json", mocks["_load_json"]),
+                patch.object(harness, "repository_root", mocks["repository_root"]),
+                patch.object(harness, "verify_current_inputs", mocks["verify_current_inputs"]),
+                patch.object(harness, "_pinned_paths", mocks["_pinned_paths"]),
+                patch.object(harness.subprocess, "run", mocks["subprocess.run"]),
+                patch.object(harness, "_atomic_write", mocks["_atomic_write"]),
+                patch.object(harness, "enumerate_closure", mocks["enumerate_closure"]),
+                patch.object(Path, "read_bytes", Mock(side_effect=AssertionError("filesystem read attempted"))),
+                patch.object(Path, "mkdir", Mock(side_effect=AssertionError("directory creation attempted"))),
+            ):
+                with self.assertRaisesRegex(harness.ClosureError, "manifest-only"):
+                    harness.run_baseline(missing_manifest, output_dir, root, profile=profile)
+
+                stderr = io.StringIO()
+                with redirect_stderr(stderr):
+                    status = harness.main([
+                        "--profile", profile, "--run",
+                        "--manifest", str(missing_manifest), "--output", str(output_dir),
+                    ])
+                self.assertEqual(status, 2)
+                self.assertIn("manifest-only", stderr.getvalue())
+
+            for mock in mocks.values():
+                mock.assert_not_called()
+            self.assertFalse(missing_manifest.exists())
+            self.assertFalse(output_dir.exists())
 
     def test_depth_first_order_deduplicates_files_but_keeps_each_edge(self):
         with tempfile.TemporaryDirectory(prefix="adamas-closure-graph-") as temp:

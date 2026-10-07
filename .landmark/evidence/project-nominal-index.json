@@ -1,0 +1,211 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "project-nominal-index",
+  "title": "Bounded project nominal inventory and cross-unit path query",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Build an immutable, budgeted project nominal inventory from a structurally validated supplied snapshot of the admitted local-require profile, replay declarations inline at source-ordered require markers, and answer exact qualified nominal-path queries across captured units.",
+    "scope": "Focused project/legacy/session specs (57 examples), exact 12-path format check, dynamic public suite (59 specs, 1,050 examples), and a separate status-only 85-member project-nominal-source-v1 census. All claims are bounded to the recorded dirty precommit source/spec/tool inputs and tested guards.",
+    "not_claimed": [
+      "General name/type/method resolution, inheritance, macro expansion, stdlib lookup, or global Crystal absence.",
+      "Full-source AST parity or whole-closure parser completeness; the census is parser status only.",
+      "Filesystem recapture/currentness, a CompileSession issuer seal, or proof that caller-supplied structurally consistent snapshots came from a particular session.",
+      "Runtime behavior, a product CLI, full Crystal 1.21.1/stdlib compatibility, or any S0-to-S1-to-S2-to-S3 bootstrap stage."
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Within exercised structural snapshot, owner/revision/arena, edge order/target, path, cross-unit conflict provenance, query ownership/immutability, Unknown, budget boundary, legacy compatibility, and preserved profile guards.",
+    "limitation": "This verdict does not extend to untested Crystal grammar, parser AST parity, runtime, or global semantic lookup."
+  },
+  "lineage": {
+    "baseline_commit": "34a21d51f003cc458fc0df44be34fdb6c62a11db",
+    "tested_head": "ec479ca233df06f4ebfa4a7b30e29aaac49d1cff",
+    "capture_kind": "dirty precommit source/spec/tool snapshot",
+    "post_capture_note": "All seven final metadata paths (PROJECT_NOMINAL_SDD.md, PROJECT_NOMINAL_IMPLEMENTATION_PLAN.md, FEATURES.md, README.md, LANDMARKS.md, FRONTIER_SDD.md, and this packet) were edited after the tested snapshot. They are documentation/evidence metadata and were not among the tested bytes; no clean-checkout or post-commit claim is made.",
+    "bound_input_count": 15,
+    "bound_inputs": [
+      {
+        "path": "src/adamas_v2.cr",
+        "bytes": 3798,
+        "sha256": "0802975a8bba80d3667796c0b55a6ec4d9b1f6d5c879424bbc073013bddd2733"
+      },
+      {
+        "path": "src/adamas_v2/compiler/compile_session_types.cr",
+        "bytes": 7373,
+        "sha256": "5d09aca719088d982fd3c9aeca3e642ba59100c50d587dfef19cb8b3eadf9679"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_tree.cr",
+        "bytes": 852,
+        "sha256": "59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576"
+      },
+      {
+        "path": "src/adamas_v2/semantic/nominal_inventory.cr",
+        "bytes": 11450,
+        "sha256": "cdca5eb4dda43f28dc710cdd30958bfe7a22c1e2e904f0348a4a16e22fd6b498"
+      },
+      {
+        "path": "src/adamas_v2/semantic/nominal_registration.cr",
+        "bytes": 12171,
+        "sha256": "42730fa538d10ba2fe691acb9cd84ebf3ca459180f03d9b93143c6fd1f7300a5"
+      },
+      {
+        "path": "src/adamas_v2/semantic/project_nominal_index_types.cr",
+        "bytes": 10112,
+        "sha256": "d2e0ee6b74b232268ced07793226758f2d5c78a1064efd3f7d19801fc329e3f7"
+      },
+      {
+        "path": "src/adamas_v2/semantic/project_nominal_input_validator.cr",
+        "bytes": 18011,
+        "sha256": "da5b6ae88671ceecd6ed5e755d6a7b03ff5d21df87b79ecda238a72e602541a9"
+      },
+      {
+        "path": "src/adamas_v2/semantic/project_nominal_event_replay.cr",
+        "bytes": 8283,
+        "sha256": "9c55df956f8c0445500f337ea8bc567b9f351afdf9964abf4e6731ce8152bdb3"
+      },
+      {
+        "path": "src/adamas_v2/semantic/project_nominal_snapshot.cr",
+        "bytes": 9751,
+        "sha256": "c0263c810a6e23db5a43f1b7dbdd770b79241c96e6a2161604730f7e8fa3c397"
+      },
+      {
+        "path": "src/adamas_v2/semantic/project_nominal_query.cr",
+        "bytes": 5777,
+        "sha256": "bb9293028d81948c8c0d864d0db1b378ead5e8004f57ea8e380ffc23cbb13bbc"
+      },
+      {
+        "path": "src/adamas_v2/semantic/project_nominal_index.cr",
+        "bytes": 2547,
+        "sha256": "f17b0bd3c17d3820884cfa39fbdd6a37028c5d494c852982a9a36624d2483aa3"
+      },
+      {
+        "path": "spec/semantic/project_nominal_index_spec.cr",
+        "bytes": 56474,
+        "sha256": "7a80573ade5667ca9abf28f13b4bca4b2aa0aee8ed01b87f07cfb36fff7b00d3"
+      },
+      {
+        "path": "spec/frontend/check_source_closure_harness.py",
+        "bytes": 99710,
+        "sha256": "df157476450ae7fa3eef60b210bbdd3c0889b1bc1f6da3da43152da2f38fc3e0"
+      },
+      {
+        "path": "spec/frontend/fixtures/source_closure/compile_session_source_v1_members.json",
+        "bytes": 5124,
+        "sha256": "870081212e4ed3328591604517471204e88c2ea891041f7f1bfdbda1e2725cb4"
+      },
+      {
+        "path": "tools/candidate/compare_source_closure.py",
+        "bytes": 75332,
+        "sha256": "07f7f697bec94e9a07910ab92bfee84a8e4ad872c1cda01d2c0ca75e647a860b"
+      }
+    ],
+    "pin": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+    }
+  },
+  "contract": {
+    "absence": "AbsentWithinCapturedProjectInventory",
+    "type_context": "Unknown",
+    "trust_boundary": "The builder validates the supplied snapshot structure and ownership. It does not reauthenticate CompileSession provenance, filesystem confinement/currentness, or a provider context absent from the snapshot.",
+    "legacy": "The one-unit nominal-index API, source-local declaration ordinals, and prior source-closure profiles/denominators remain preserved.",
+    "source_profile": {
+      "name": "project-nominal-source-v1",
+      "members": 85,
+      "pin_accepted": 85,
+      "candidate_status": {
+        "Complete": 7,
+        "Unsupported": 77,
+        "Rejected": 1
+      },
+      "claim": "status-only; not AST parity"
+    },
+    "scope_limits": "General name/type/method resolution, inheritance, macros, stdlib lookup, and runtime are not admitted."
+  },
+  "verification": {
+    "focused": {
+      "command": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal spec spec/semantic/project_nominal_index_spec.cr spec/semantic/nominal_index_spec.cr spec/frontend/compile_session_spec.cr",
+      "record_path": ".cache/oracle/verification/project-nominal/test-gate/preparation/runs/project-nominal-focused-20261006-11/record.json",
+      "record_sha256": "5f874b28a36bc5a7f2b044eabf5e17ccee1db7afbeab107ae4c7b4758ff4a515",
+      "prechild_sha256": "c4fcaacfdfe33bec58f2785899c86d5d0d7c5bacd21e1576a3d739377a0f6584",
+      "input_count": 2230,
+      "input_snapshot_sha256": "35455e88182a34ce155933ab0b50550d2fd7ed3e330b72f837c7ef819a356b6b",
+      "result": "57 examples, 0 failures, 0 errors, 0 pending; inputs stable.",
+      "stdout": {
+        "bytes": 135,
+        "sha256": "032b4a0bc2e57622b0f436d7a32fb65b4a734d40d0d7363841b5b2f1f36f51cb"
+      },
+      "stderr": {
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      }
+    },
+    "format": {
+      "record_path": ".cache/oracle/verification/project-nominal/test-gate/preparation/runs/project-nominal-format-20261006-03/record.json",
+      "record_sha256": "4ceb6de3f2660a5530ca79f2a48eeb760409f30411997198c81ab707255b7c71",
+      "prechild_sha256": "1b926c0b49cdf089589e8eaebccd62be0b11ec7389a07b1dd734d78863caee40",
+      "input_count": 2230,
+      "input_snapshot_sha256": "35455e88182a34ce155933ab0b50550d2fd7ed3e330b72f837c7ef819a356b6b",
+      "result": "Pinned formatter passed the exact 12 changed Crystal paths; raw streams empty; inputs stable."
+    },
+    "public_suite": {
+      "command": "Dynamically enumerate and run the sorted current public spec roster with the pinned Crystal 1.21.1 binary; see immutable gate record.",
+      "record_path": ".cache/oracle/verification/project-nominal/test-gate/preparation/runs/project-nominal-full-20261006-01/record.json",
+      "record_sha256": "2c5f55652e04f1925ba027ec9a1b261ba542bb2db06bfea528bf6506a94182b3",
+      "prechild_sha256": "6cbcf40043a24154f2fb5918e351c701457db66017ea23bcb249f51a9f875321",
+      "input_count": 2231,
+      "input_snapshot_sha256": "7a1429c30d604fcf4b56b6f086c2d1f15342acd06aadac41dd92a1310c5ecb60",
+      "result": "59 specs; 1,050 examples, 0 failures, 0 errors, 0 pending; inputs stable.",
+      "stdout": {
+        "bytes": 7170,
+        "sha256": "dfe81027b805a32c88154c47cfc03af441cff2826264d091144975c37b3fcdcc"
+      },
+      "stderr": {
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      }
+    },
+    "source_status_census": {
+      "terminal_path": ".cache/oracle/verification/project-nominal/source-closure/runs/project-nominal-census-run-20261006-01/terminal.json",
+      "terminal_sha256": "416185b92ba3df856e845ab18402ac7b7204985549de446eb6ddddf6f4afaa6b",
+      "manifest_path": ".cache/oracle/verification/project-nominal/source-closure/runs/project-nominal-census-run-20261006-01/source-closure-manifest.json",
+      "manifest_sha256": "f2afe53ed1525cbbc0524bc80b5b962f45f9853511289ff8568858afc3ce2eed",
+      "manifest_identity_sha256": "577782f0a6160a9ddc00de7cab9f2a1c99388d56453aaead0667bd1dac01f8dc",
+      "closure_sha256": "879f84dfaaa6eab421f421729bf0b9accf83776ffe99dbdb77da703a50e7cac1",
+      "bound_inputs": 100,
+      "stable": true,
+      "raw_output_bytes": 199413,
+      "children_exit_zero": 3,
+      "result": "85 Pin Accepted; candidate 7 Complete, 77 Unsupported, 1 Rejected. Status-only."
+    },
+    "preserved_profile_guards": {
+      "record_path": ".cache/oracle/verification/project-nominal/source-closure/preparation/stage-b-python-green-20261006-02/record.json",
+      "record_sha256": "992618d70f4dbfbffa0ff5497952d358cd5188b0d65687faf344313a5085a323",
+      "result": "Stage B Python preservation checks passed for the opt-in profile while retaining existing source-closure profile identities and denominators."
+    },
+    "fake_ready_profile_guard": {
+      "record_path": ".cache/oracle/verification/project-nominal/source-closure/preparation/fake-check-20261006-01/record.json",
+      "record_sha256": "3d6a367f14a20fc883d8439e899b7d15aea93e616717e5d800bc1cbef36b0a34",
+      "result": "The isolated fake-ready profile check passed; it does not substitute for the measured source-status census."
+    },
+    "superseded_attempts": [
+      {
+        "record_path": ".cache/oracle/verification/project-nominal/source-closure/preparation/stage-b-targeted-red-20261006-01/record.json",
+        "record_sha256": "1f5690d95d22b710f27bee828673cf53ada11653d87545611c8f58f4b99a6490",
+        "result": "Preserved pre-edit targeted RED while validating the six-member-expanded source graph; superseded by the passing Python preservation record above."
+      },
+      {
+        "record_path": ".cache/oracle/verification/project-nominal/test-gate/preparation/runs/project-nominal-focused-20261006-10/record.json",
+        "record_sha256": "3fa521bbfcea813784c4bd3f0421503c131acc361624ebd9a20f7145508646bf",
+        "result": "Preserved two fixture-driven failures; the admitted-fixture correction is covered by focused run 11."
+      }
+    ]
+  },
+  "refresh": {
+    "invalidate_if": "Any bound source/spec/tool/fixture input, pinned Crystal source/binary, profile definition, or capture record changes. Documentation-only promotion after capture does not change tested code inputs but is explicitly outside the tested snapshot.",
+    "refresh_with": "Re-run the reviewed project-nominal focused/format/full gates and a fresh isolated project-nominal-source-v1 census under new no-clobber labels; preserve older profile identities and denominators."
+  }
+}

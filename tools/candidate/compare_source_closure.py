@@ -70,6 +70,10 @@ COMPILE_SESSION_SOURCE_EXPECTED_MEMBERS = 79
 COMPILE_SESSION_SOURCE_EXPECTED_LOCAL_EDGES = 83
 COMPILE_SESSION_SOURCE_EXPECTED_EXTERNAL_EDGES = 11
 COMPILE_SESSION_SOURCE_EXPECTED_EXTERNAL_NAMES = 5
+PROJECT_NOMINAL_SOURCE_EXPECTED_MEMBERS = 85
+PROJECT_NOMINAL_SOURCE_EXPECTED_LOCAL_EDGES = 89
+PROJECT_NOMINAL_SOURCE_EXPECTED_EXTERNAL_EDGES = 11
+PROJECT_NOMINAL_SOURCE_EXPECTED_EXTERNAL_NAMES = 5
 MAX_MEMBERS = 50
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_CLOSURE_BYTES = 512 * 1024
@@ -82,6 +86,7 @@ RECEIVER_SHORTHAND_SOURCE_MAX_CLOSURE_BYTES = 692_224
 TOP_LEVEL_PATH_RECEIVER_CALL_SOURCE_MAX_CLOSURE_BYTES = 692_224
 OWNER_STATIC_METHOD_MAX_CLOSURE_BYTES = 786_432
 COMPILE_SESSION_SOURCE_MAX_CLOSURE_BYTES = 851_968
+PROJECT_NOMINAL_SOURCE_MAX_CLOSURE_BYTES = 917_504
 MAX_CAPTURE_BYTES = 1024 * 1024
 ADAPTER_TIMEOUT_SECONDS = 120
 SAMPLE_LIMIT = 32
@@ -97,6 +102,7 @@ RECEIVER_SHORTHAND_SOURCE_PROFILE = "receiver-shorthand-source-v1"
 TOP_LEVEL_PATH_RECEIVER_CALL_SOURCE_PROFILE = "top-level-path-receiver-call-source-v1"
 OWNER_STATIC_METHOD_SOURCE_PROFILE = "owner-static-method-source-v1"
 COMPILE_SESSION_SOURCE_PROFILE = "compile-session-source-v1"
+PROJECT_NOMINAL_SOURCE_PROFILE = "project-nominal-source-v1"
 SOURCE_CLOSURE_PROFILES = {
     DEFAULT_PROFILE: {
         "schema": 1,
@@ -238,6 +244,18 @@ SOURCE_CLOSURE_PROFILES = {
         "max_closure_bytes": COMPILE_SESSION_SOURCE_MAX_CLOSURE_BYTES,
         "ready": True,
     },
+    # Project Nominal adds its six source modules to the measured CompileSession
+    # closure. It is admitted for manifest construction and schema-2 adapter
+    # validation only; the legacy candidate/Pin baseline runner is not enabled.
+    PROJECT_NOMINAL_SOURCE_PROFILE: {
+        "schema": 2,
+        "members": PROJECT_NOMINAL_SOURCE_EXPECTED_MEMBERS,
+        "local_edges": PROJECT_NOMINAL_SOURCE_EXPECTED_LOCAL_EDGES,
+        "external_edges": PROJECT_NOMINAL_SOURCE_EXPECTED_EXTERNAL_EDGES,
+        "external_names": PROJECT_NOMINAL_SOURCE_EXPECTED_EXTERNAL_NAMES,
+        "max_closure_bytes": PROJECT_NOMINAL_SOURCE_MAX_CLOSURE_BYTES,
+        "ready": True,
+    },
 }
 PARSE_ISSUE_CODES = {
     "InvalidEncoding",
@@ -313,6 +331,13 @@ def _require_ready_profile(profile: str) -> dict[str, Any]:
     return config
 
 
+def _require_legacy_runner_profile(profile: str) -> None:
+    if profile == PROJECT_NOMINAL_SOURCE_PROFILE:
+        raise ClosureError(
+            f"{profile} is manifest-only; the legacy candidate/Pin baseline runner is not admitted"
+        )
+
+
 def _allowed_output_roots(repo_root: Path, profile: str) -> tuple[Path, ...]:
     _require_ready_profile(profile)
     if profile == CASE_WHEN_PROFILE:
@@ -337,6 +362,8 @@ def _allowed_output_roots(repo_root: Path, profile: str) -> tuple[Path, ...]:
         return ((repo_root / ".cache/oracle/vertical-v1-20261005-01/owner-static-method-v1/source-closure-v1").resolve(),)
     if profile == COMPILE_SESSION_SOURCE_PROFILE:
         return ((repo_root / ".cache/oracle/verification/compile-session/source-closure").resolve(),)
+    if profile == PROJECT_NOMINAL_SOURCE_PROFILE:
+        return ((repo_root / ".cache/oracle/verification/project-nominal/source-closure").resolve(),)
     return (
         (repo_root / ".cache/oracle/verification/bootstrap-source-inventory").resolve(),
         (repo_root / ".cache/oracle/verification/nil-predicate-integration").resolve(),
@@ -1198,6 +1225,7 @@ def run_baseline(
     *,
     profile: str = DEFAULT_PROFILE,
 ) -> dict[str, Any]:
+    _require_legacy_runner_profile(profile)
     _require_ready_profile(profile)
     root = (repo_root or repository_root()).resolve(strict=True)
     manifest = _load_json(manifest_path)
@@ -1389,6 +1417,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run", action="store_true", help="run the candidate and pinned parser adapters")
     args = parser.parse_args(argv)
     try:
+        if args.run:
+            _require_legacy_runner_profile(args.profile)
         # Fail before path resolution, input reads, directory creation, or any
         # child process when a profile has not had its exact graph reviewed.
         _require_ready_profile(args.profile)

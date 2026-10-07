@@ -18,6 +18,10 @@ module AdamasV2
       @nodes.dup
     end
 
+    def node_count : Int64
+      @nodes.size.to_i64
+    end
+
     def resolve(ref : NodeRef) : SyntaxNode
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       @nodes[ref.index.to_i32]

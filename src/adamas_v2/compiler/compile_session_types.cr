@@ -246,8 +246,16 @@ module AdamasV2
       @units.dup
     end
 
+    def unit_count : Int32
+      @units.size
+    end
+
     def local_requires : Array(LocalRequireEdge)
       @local_requires.dup
+    end
+
+    def require_edge_count : Int32
+      @local_requires.size
     end
   end
 
@@ -272,8 +280,16 @@ module AdamasV2
       @parses.dup
     end
 
+    def parse_count : Int32
+      @parses.size
+    end
+
     def diagnostics : Array(CompileDiagnostic)
       @diagnostics.dup
+    end
+
+    def diagnostic_count : Int32
+      @diagnostics.size
     end
   end
 

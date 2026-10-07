@@ -1,6 +1,6 @@
 # adamas_v2
 
-Adamas v2 is an experimental compiler project targeting Crystal 1.21.1. Its current implementation includes bounded frontend syntax, a narrow one-unit nominal index, and an executable native scalar subset. Full Crystal language and standard-library compatibility, along with `S0 → S1 → S2 → S3` bootstrap, remain open. See the [implemented feature inventory](FEATURES.md) for capability levels and evidence scopes, and the [Frontier SDD](docs/FRONTIER_SDD.md) for the project goal and active frontier.
+Adamas v2 is an experimental compiler project targeting Crystal 1.21.1. Its current implementation includes bounded frontend syntax, a one-unit nominal index, a bounded project-scoped nominal inventory and path query, and an executable native scalar subset. General semantic resolution, full Crystal language and standard-library compatibility, and `S0 → S1 → S2 → S3` bootstrap remain open. See the [implemented feature inventory](FEATURES.md) for capability levels and evidence scopes, and the [Frontier SDD](docs/FRONTIER_SDD.md) for the project goal and active frontier.
 
 ## Installation
 

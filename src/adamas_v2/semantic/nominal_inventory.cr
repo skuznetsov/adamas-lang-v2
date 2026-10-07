@@ -42,62 +42,146 @@ module AdamasV2
     end
   end
 
+  private class NominalCapturedEvent
+    getter declaration : NominalDeclarationFact?
+    getter require_ref : NodeRef?
+    getter source_event_ordinal : Int32
+
+    def initialize(@declaration : NominalDeclarationFact?, @require_ref : NodeRef?, @source_event_ordinal : Int32)
+      raise ArgumentError.new("captured event must contain exactly one payload") if @declaration.nil? == @require_ref.nil?
+    end
+  end
+
   private class NominalCapturedInventory
     getter revision : SourceRevision
     getter arena_id : ArenaId
     getter node_count : Int64
     getter declarations : Array(NominalDeclarationFact)
     getter require_refs : Array(NodeRef)
+    getter events : Array(NominalCapturedEvent)
     getter paths : Hash(NodeRef, NominalCapturedPath)
 
-    def initialize(@revision : SourceRevision, @arena_id : ArenaId, @node_count : Int64, declarations : Array(NominalDeclarationFact), requires : Array(NodeRef), paths : Hash(NodeRef, NominalCapturedPath))
+    def initialize(
+      @revision : SourceRevision,
+      @arena_id : ArenaId,
+      @node_count : Int64,
+      declarations : Array(NominalDeclarationFact),
+      requires : Array(NodeRef),
+      events : Array(NominalCapturedEvent),
+      paths : Hash(NodeRef, NominalCapturedPath),
+    )
       @declarations = declarations.dup
       @require_refs = requires.dup
+      @events = events.dup
       @paths = paths.dup
     end
+  end
+
+  private abstract class NominalInventoryCollectionResult
+  end
+
+  private class NominalInventoryCollected < NominalInventoryCollectionResult
+    getter inventory : NominalCapturedInventory
+
+    def initialize(@inventory : NominalCapturedInventory)
+    end
+  end
+
+  private class NominalInventoryMalformed < NominalInventoryCollectionResult
+  end
+
+  private class NominalInventoryLimitExceeded < NominalInventoryCollectionResult
+  end
+
+  private class NominalInventoryBudgetExceeded < Exception
   end
 
   private class NominalCapturedUnitInventoryCollector
     @result : ParseResult
     @tree : SyntaxTree
+    @nodes : Array(SyntaxNode)
     @paths : Hash(NodeRef, NominalCapturedPath)
     @declarations : Array(NominalDeclarationFact)
     @require_refs : Array(NodeRef)
+    @events : Array(NominalCapturedEvent)
     @next_ordinal : Int32
+    @next_source_event_ordinal : Int32
+    @max_nodes : Int64?
+    @max_require_edges : Int64?
+    @max_events : Int64?
+    @max_ast_depth : Int32?
 
-    private def initialize(@result : ParseResult, @tree : SyntaxTree)
+    private def initialize(
+      @result : ParseResult,
+      @tree : SyntaxTree,
+      @nodes : Array(SyntaxNode),
+      @max_nodes : Int64?,
+      @max_require_edges : Int64?,
+      @max_events : Int64?,
+      @max_ast_depth : Int32?,
+    )
       @paths = {} of NodeRef => NominalCapturedPath
       @declarations = [] of NominalDeclarationFact
       @require_refs = [] of NodeRef
+      @events = [] of NominalCapturedEvent
       @next_ordinal = 0
+      @next_source_event_ordinal = 0
     end
 
     def self.collect(result : ParseResult) : NominalCapturedInventory?
+      outcome = collect_bounded(result, nil, nil, nil, nil)
+      outcome.is_a?(NominalInventoryCollected) ? outcome.inventory : nil
+    end
+
+    def self.collect_bounded(
+      result : ParseResult,
+      max_nodes : Int64?,
+      max_require_edges : Int64?,
+      max_events : Int64?,
+      max_ast_depth : Int32?,
+    ) : NominalInventoryCollectionResult
       tree = result.tree
-      return nil unless result.status.complete? && tree
-      return nil unless tree.revision.id == result.revision.id
+      return NominalInventoryMalformed.new unless result.status.complete? && tree
+      # This shared collector deliberately retains the historical one-unit
+      # builder's subclass compatibility. Project input validation enforces
+      # exact concrete tree/revision types before invoking the bounded path.
+      return NominalInventoryMalformed.new unless tree.revision.id == result.revision.id
+      return NominalInventoryLimitExceeded.new if max_nodes && tree.node_count > max_nodes
 
       begin
         tree.arena_id.validate_for!(result.revision)
-        collector = new(result, tree)
+        nodes = tree.nodes
+        collector = new(result, tree, nodes, max_nodes, max_require_edges, max_events, max_ast_depth)
         collector.collect
       rescue ArgumentError | IndexError
-        nil
+        NominalInventoryMalformed.new
       end
     end
 
-    def collect : NominalCapturedInventory?
+    def collect : NominalInventoryCollectionResult
       validate_tree_ownership
+      return NominalInventoryLimitExceeded.new unless within_ast_depth?
       index_all_paths
-      walk(@tree.root, nil, nil)
-      NominalCapturedInventory.new(@result.revision, @tree.arena_id, @tree.nodes.size.to_i64, @declarations, @require_refs, @paths)
+      collect_events
+      NominalInventoryCollected.new(
+        NominalCapturedInventory.new(
+          @result.revision,
+          @tree.arena_id,
+          @tree.node_count,
+          @declarations,
+          @require_refs,
+          @events,
+          @paths
+        )
+      )
+    rescue NominalInventoryBudgetExceeded
+      NominalInventoryLimitExceeded.new
     end
 
     private def validate_tree_ownership : Nil
-      nodes = @tree.nodes
-      @tree.root.validate_for!(@tree.arena_id, nodes.size.to_i64)
-      nodes.each_with_index do |node, index|
-        node.ref.validate_for!(@tree.arena_id, nodes.size.to_i64)
+      @tree.root.validate_for!(@tree.arena_id, @nodes.size.to_i64)
+      @nodes.each_with_index do |node, index|
+        node.ref.validate_for!(@tree.arena_id, @nodes.size.to_i64)
         raise ArgumentError.new("syntax node ref index mismatch") unless node.ref.index == index.to_i64
         node.span.validate_for!(@result.revision)
         node.end_span.try(&.validate_for!(@result.revision))
@@ -108,8 +192,25 @@ module AdamasV2
       end
     end
 
+    private def within_ast_depth? : Bool
+      limit = @max_ast_depth
+      return true unless limit
+
+      stack = [{@tree.root, 1_i32}] of Tuple(NodeRef, Int32)
+      until stack.empty?
+        ref, depth = stack.pop
+        return false if depth > limit
+        node = @tree.resolve(ref)
+        node.children.each do |child|
+          return false if depth >= limit
+          stack << {child, depth + 1}
+        end
+      end
+      true
+    end
+
     private def index_all_paths : Nil
-      @tree.nodes.each do |node|
+      @nodes.each do |node|
         next unless node.kind.path?
 
         refs = node.children
@@ -122,31 +223,59 @@ module AdamasV2
       end
     end
 
-    private def walk(ref : NodeRef, lexical_owner_ref : NodeRef?, visibility : DeclarationVisibility?) : Nil
-      node = @tree.resolve(ref)
-      case node.kind
-      when .expressions?, .nominal_body?
-        node.children.each { |child| walk(child, lexical_owner_ref, visibility) }
-      when .require?
-        @require_refs << node.ref
-      when .visibility_modifier?
-        declaration_ref = node.children.first?
-        if child = declaration_ref
-          walk(child, lexical_owner_ref, node.visibility)
+    private def collect_events : Nil
+      # This stack carries only admitted registration context. Unsupported
+      # subtrees remain invisible to nominal collection, as in the legacy walk.
+      stack = [{@tree.root, nil, nil}] of Tuple(NodeRef, NodeRef?, DeclarationVisibility?)
+      until stack.empty?
+        ref, lexical_owner, visibility = stack.pop
+        node = @tree.resolve(ref)
+        case node.kind
+        when .expressions?, .nominal_body?
+          push_children(stack, node.children, lexical_owner, visibility)
+        when .require?
+          ensure_capacity!(@max_require_edges, @require_refs.size.to_i64 + 1_i64)
+          ensure_capacity!(@max_events, @events.size.to_i64 + 1_i64)
+          @require_refs << node.ref
+          @events << NominalCapturedEvent.new(nil, node.ref, next_source_event_ordinal)
+        when .visibility_modifier?
+          if child = node.children.first?
+            stack << {child, lexical_owner, node.visibility}
+          end
+        when .module_def?, .class_def?, .enum_def?
+          ensure_capacity!(@max_events, @events.size.to_i64 + 1_i64)
+          fact = record_declaration(node, lexical_owner, visibility)
+          @events << NominalCapturedEvent.new(fact, nil, next_source_event_ordinal)
+          body = @tree.resolve(node.children.last)
+          stack << {body.ref, node.ref, nil}
+        else
+          # Keep legacy registration context narrow.
         end
-      when .module_def?, .class_def?, .enum_def?
-        record_declaration(node, lexical_owner_ref, visibility)
-        body = @tree.resolve(node.children.last)
-        walk(body.ref, node.ref, nil)
-      else
-        # The admitted grammar only permits nominal declarations (or visibility
-        # wrappers) in NominalBody. Other expression forms cannot add nominal
-        # registration events in this parser slice.
-        nil
       end
     end
 
-    private def record_declaration(node : SyntaxNode, lexical_owner_ref : NodeRef?, visibility : DeclarationVisibility?) : Nil
+    private def next_source_event_ordinal : Int32
+      value = @next_source_event_ordinal
+      @next_source_event_ordinal += 1
+      value
+    end
+
+    private def push_children(
+      stack : Array(Tuple(NodeRef, NodeRef?, DeclarationVisibility?)),
+      children : Array(NodeRef),
+      lexical_owner : NodeRef?,
+      visibility : DeclarationVisibility?,
+    ) : Nil
+      (children.size - 1).downto(0) do |index|
+        stack << {children[index], lexical_owner, visibility}
+      end unless children.empty?
+    end
+
+    private def ensure_capacity!(limit : Int64?, needed : Int64) : Nil
+      raise NominalInventoryBudgetExceeded.new if limit && needed > limit
+    end
+
+    private def record_declaration(node : SyntaxNode, lexical_owner_ref : NodeRef?, visibility : DeclarationVisibility?) : NominalDeclarationFact
       name_path_ref = node.children.first
       path = @paths[name_path_ref]?
       raise ArgumentError.new("nominal declaration is missing its indexed name path") unless path
@@ -183,7 +312,7 @@ module AdamasV2
                NominalKind::Class
              end
 
-      @declarations << NominalDeclarationFact.new(
+      fact = NominalDeclarationFact.new(
         node.ref,
         name_path_ref,
         node.span,
@@ -198,6 +327,8 @@ module AdamasV2
         visibility
       )
       @next_ordinal += 1
+      @declarations << fact
+      fact
     end
   end
 end
