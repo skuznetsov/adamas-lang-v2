@@ -278,10 +278,65 @@ module AdamasV2
       return false unless @layout.span_matches_at?(ending.start_byte, "end")
       return false unless @layout.skip_syntax_trivia(span.start_byte + keyword.bytesize.to_i64, condition.start_byte) == condition.start_byte
       return false unless @layout.skip_control_separators(condition.end_byte, then_body.start_byte) == then_body.start_byte
-      return false unless else_body.start_byte == ending.start_byte && else_body.end_byte == ending.start_byte
-      return false unless @layout.skip_control_separators(then_body.end_byte, ending.start_byte) == ending.start_byte
+
+      if else_body.end_byte > else_body.start_byte
+        return false unless keyword == "if" && else_body.start_byte > then_body.end_byte && else_body.end_byte < ending.start_byte
+        return false unless @layout.keyword_span_matches?(ending, "end")
+        return false unless @layout.keyword_span_matches?(SourceSpan.new(@revision, span.start_byte, span.start_byte + keyword.bytesize.to_i64), keyword)
+        return false unless @layout.skip_complete_syntax_trivia(span.start_byte + keyword.bytesize.to_i64, condition.start_byte) == condition.start_byte
+
+        else_start = @layout.skip_complete_control_separators(then_body.end_byte, ending.start_byte)
+        return false unless else_start && else_start < ending.start_byte && @layout.keyword_matches_at?(else_start, "else")
+
+        condition_then_start = @layout.skip_complete_control_separators(condition.end_byte, then_body.start_byte)
+        return false unless condition_then_start == then_body.start_byte
+        return false unless has_actual_control_separator?(condition.end_byte, then_body.start_byte)
+
+        if then_body.start_byte == then_body.end_byte
+          # An empty then branch is anchored at the authored else token. Its
+          # separator belongs to the condition-to-branch corridor.
+          return false unless then_body.start_byte == else_start
+        else
+          return false unless has_actual_control_separator?(then_body.end_byte, else_start)
+        end
+
+        else_body_start = else_start + "else".bytesize.to_i64
+        return false unless @layout.skip_complete_control_separators(else_body_start, else_body.start_byte) == else_body.start_byte
+        return false unless has_actual_control_separator?(else_body_start, else_body.start_byte)
+        return false unless @layout.skip_complete_control_separators(else_body.end_byte, ending.start_byte) == ending.start_byte
+        return false unless has_actual_control_separator?(else_body.end_byte, ending.start_byte)
+      else
+        return false unless else_body.start_byte == ending.start_byte && else_body.end_byte == ending.start_byte
+        return false unless @layout.skip_control_separators(then_body.end_byte, ending.start_byte) == ending.start_byte
+      end
 
       true
+    end
+
+    private def has_actual_control_separator?(start : Int64, finish : Int64) : Bool
+      return false if start < 0 || start >= finish || finish > @revision.byte_size
+
+      cursor = start
+      while cursor < finish
+        byte = @revision.byte_at(cursor)
+        case byte
+        when 0x20_u8, 0x09_u8
+          cursor += 1
+        when 0x0a_u8, ';'.ord.to_u8
+          return true
+        when 0x0d_u8
+          return cursor + 1 < finish && @revision.byte_at(cursor + 1) == 0x0a_u8
+        when '#'.ord.to_u8
+          cursor += 1
+          while cursor < finish && @revision.byte_at(cursor) != 0x0a_u8
+            cursor += 1
+          end
+          return true if cursor < finish
+        else
+          return false
+        end
+      end
+      false
     end
 
     private def valid_postfix_control_layout?(
@@ -535,24 +590,31 @@ module AdamasV2
       close_byte = span.end_byte - 1
       cursor = open_byte + 1
       if children.empty?
-        return @layout.skip_syntax_trivia(cursor, close_byte) == close_byte
+        return @layout.skip_complete_syntax_trivia(cursor, close_byte) == close_byte
       end
 
       children.each_with_index do |child, index|
-        next_cursor = @layout.skip_syntax_trivia(cursor, child.span.start_byte)
+        next_cursor = @layout.skip_complete_syntax_trivia(cursor, child.span.start_byte)
         return false unless next_cursor == child.span.start_byte && child.span.start_byte < child.span.end_byte && child.span.end_byte <= close_byte
         cursor = child.span.end_byte
         if index < children.size - 1
-          comma = @layout.skip_syntax_trivia(cursor, close_byte)
+          # A line break after an argument ends its statement boundary. The
+          # following comma cannot retroactively join it to another argument.
+          comma = @layout.skip_horizontal_only(cursor, close_byte)
           return false unless comma && comma < close_byte && @revision.byte_at(comma) == ','.ord.to_u8
           cursor = comma + 1
         end
       end
-      tail = @layout.skip_syntax_trivia(cursor, close_byte)
+      tail = @layout.skip_complete_syntax_trivia(cursor, close_byte)
       return true if tail == close_byte
-      return false unless tail && tail < close_byte && @revision.byte_at(tail) == ','.ord.to_u8
 
-      @layout.skip_syntax_trivia(tail + 1, close_byte) == close_byte
+      # The scalar/direct parser retains same-line trailing commas only. Keep
+      # that source-authenticated form without admitting a newline before or
+      # after the comma.
+      trailing_comma = @layout.skip_horizontal_only(cursor, close_byte)
+      return false unless trailing_comma && trailing_comma < close_byte && @revision.byte_at(trailing_comma) == ','.ord.to_u8
+
+      @layout.skip_horizontal_only(trailing_comma + 1, close_byte) == close_byte
     end
 
     private def valid_binary_call_layout?(operator : String, left_span : SourceSpan, right_span : SourceSpan) : Bool

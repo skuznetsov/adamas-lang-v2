@@ -135,7 +135,8 @@ module AdamasV2
           slot,
           expression_continuation,
           control_body_statement_continuation,
-          method_call_block_condition_continuation(true)
+          method_call_block_condition_continuation(true),
+          method_if_condition_continuation
         )
       end
 
@@ -391,6 +392,19 @@ module AdamasV2
       statements = method_statement_continuation(false, false, false)
       ->(context : StatementContext) do
         @expressions.parse_condition_with_call_block(context, statements, allow_call_block)
+      end
+    end
+
+    private def method_if_condition_continuation : ExpressionContinuation
+      ->(context : StatementContext) do
+        token = @session.current_token
+        if token && assignment_ahead?(token)
+          # A block-if assignment initializes an ordinary local binding. It
+          # does not inherit statement-slot permissions or call-block parsing.
+          parse_assignment(token, context, false, false)
+        else
+          @expressions.parse(context)
+        end
       end
     end
 

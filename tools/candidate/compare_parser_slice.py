@@ -1008,6 +1008,8 @@ def function_source_parts(row: dict, label: str) -> str:
 def compare_source_span_fixture(
     *, fixture_path: Path, candidate_path: Path, crystal: Path, repository: Path, env: dict[str, str],
     def_field_schema: str, ast_field_schema: str, block_parameter_schema: str | None = None,
+    source_root_require_prefix_schema: str | None = None,
+    nominal_if_else_schema: str | None = None,
 ) -> int:
     fixture = json.loads(fixture_path.read_text())
     if not isinstance(fixture, dict) or fixture.get("schema") != 1 or fixture.get("profile") != "source-span":
@@ -1023,6 +1025,27 @@ def compare_source_span_fixture(
     ):
         raise RuntimeError(
             "call-block-params-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST schemas"
+        )
+    if source_root_require_prefix_schema is not None and (
+        source_root_require_prefix_schema != "source-root-require-prefix-v1"
+        or def_field_schema != "call-block-full-ast-v1"
+        or ast_field_schema != "generic-types-v2"
+        or block_parameter_schema is not None
+    ):
+        raise RuntimeError(
+            "source-root-require-prefix-v1 requires call-block-full-ast-v1 Def, generic-types-v2 AST, "
+            "and no unrelated source-span selector"
+        )
+    if nominal_if_else_schema is not None and (
+        nominal_if_else_schema != "nominal-if-else-v1"
+        or def_field_schema != "call-block-full-ast-v1"
+        or ast_field_schema != "generic-types-v2"
+        or block_parameter_schema is not None
+        or source_root_require_prefix_schema not in {None, "source-root-require-prefix-v1"}
+    ):
+        raise RuntimeError(
+            "nominal-if-else-v1 requires call-block-full-ast-v1 Def, generic-types-v2 AST, "
+            "and no unrelated source-span selector"
         )
 
     runner_path = Path(__file__).resolve().with_name("compare_native_slice.py")
@@ -1069,6 +1092,8 @@ def compare_source_span_fixture(
             def_field_schema=def_field_schema,
             ast_field_schema=ast_field_schema,
             block_parameter_schema=block_parameter_schema,
+            source_root_require_prefix_schema=source_root_require_prefix_schema,
+            nominal_if_else_schema=nominal_if_else_schema,
         )
 
     print(
@@ -1105,6 +1130,16 @@ def main() -> int:
         "--source-span-block-parameter-schema",
         choices=("call-block-params-v1",),
         help="explicit isolated receiver CallWithBlock parameter projection capability",
+    )
+    parser.add_argument(
+        "--source-span-root-require-prefix-schema",
+        choices=("source-root-require-prefix-v1",),
+        help="explicit direct top-level Require-prefix source-span capability",
+    )
+    parser.add_argument(
+        "--source-span-nominal-if-else-schema",
+        choices=("nominal-if-else-v1",),
+        help="explicit nominal method block-If else source-span capability",
     )
     parser.add_argument(
         "--nominal-type-schema",
@@ -1171,11 +1206,15 @@ def main() -> int:
             def_field_schema=args.source_span_def_schema,
             ast_field_schema=args.source_span_ast_schema,
             block_parameter_schema=args.source_span_block_parameter_schema,
+            source_root_require_prefix_schema=args.source_span_root_require_prefix_schema,
+            nominal_if_else_schema=args.source_span_nominal_if_else_schema,
         )
     if (
         args.source_span_def_schema != "legacy-v1"
         or args.source_span_ast_schema != "legacy-v1"
         or args.source_span_block_parameter_schema is not None
+        or args.source_span_root_require_prefix_schema is not None
+        or args.source_span_nominal_if_else_schema is not None
     ):
         raise RuntimeError("source-span schema selectors are only valid for the source-span profile")
     if profile not in {"core", "functions", "source-unit", "nominal-declarations", "source-span"}:

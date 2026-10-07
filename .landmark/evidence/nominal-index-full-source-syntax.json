@@ -1,0 +1,509 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "nominal-index-full-source-syntax",
+  "title": "Multiline call arguments and nominal block-if syntax",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The measured multiline parenthesized-call layout and nominal method-body block-if syntax pass the scoped focused, format, dynamic full-suite, and selected whole-file projection gates at the bound precommit source state.",
+    "scope": "Syntax and preservation only: reviewed LF/CRLF/trivia positions in existing explicit parenthesized call arguments; ordinary-expression or simple local-assignment block-if conditions with nonempty explicit else in the admitted nominal method-body corridor; existing no-else and Case-control routes preserved. One unchanged nominal_index.cr is Complete with exact ordered parity for its entire 66-node Pin AST. The broader current source census is status-only.",
+    "not_claimed": [
+      "Whole-source AST projection or parity for the remaining census members; their per-file projection/parity fields remain open.",
+      "General Crystal 1.21.1 or stdlib compatibility, semantic/type resolution beyond separate bounded profiles, lowering, runtime execution, LSP, memory management, or any S1-S3 bootstrap stage.",
+      "That the current 85-member source census is a full parse or that Unsupported/Rejected rows are Pin syntax failures; Pin accepted all 85 rows."
+    ]
+  },
+  "lineage": {
+    "repository": {
+      "precommit_head": "d516e1ac9fdd8b9e2733d5e63a9b7912274ae4ec",
+      "qualification_basis": "The gates bind recorded working-tree hashes at this HEAD. The documentation packet and related documentation edits were made after the code gates; no post-commit or post-doc code qualification is claimed."
+    },
+    "pin": {
+      "version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "compiler_path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "compiler_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "source_witness": {
+      "path": "src/adamas_v2/semantic/nominal_index.cr",
+      "bytes": 1091,
+      "sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4"
+    },
+    "whole_file_capture": {
+      "record_path": ".cache/oracle/verification/multiline-call/source-span-full-file-candidate/runs/source-span-full-file-root-20261006-03/record.json",
+      "record_sha256": "0cf6103cde5e96c70ed759e00fa5318957c9eff58f88182b86e5a4b3c2c196be",
+      "candidate_wire_path": ".cache/oracle/verification/multiline-call/source-span-full-file-candidate/runs/source-span-full-file-root-20261006-03/candidate-wire.json",
+      "candidate_wire_bytes": 12160,
+      "candidate_wire_sha256": "85efe9523d4a218b44d53565dacc7237c4d495f9c2af6763b84c0fcfa00e12ce",
+      "capture_argv": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "run",
+        "/Users/sergey/Projects/Adamas/adamas_v2/tools/candidate/source_span_candidate_wire.cr",
+        "--",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/fixtures/parser_source_span_full_file/nominal_index.json",
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/multiline-call/source-span-full-file-candidate/runs/source-span-full-file-root-20261006-03/candidate-wire.json"
+      ],
+      "child_exit_code": 0,
+      "elapsed_seconds": 3.958629332948476,
+      "raw_stdout": {
+        "bytes": 52,
+        "sha256": "01bb0f1f00214d4e502fdd8924f67fd0fca5727d70a89b57d050b05872f6087a"
+      },
+      "raw_stderr": {
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "input_count": 2235,
+      "input_snapshot_sha256": "0d76578845b010380e3d26ff0c5321b1417df394afaaedb5e18de0816077c146",
+      "inputs_stable": true,
+      "normalizer_sha256": "40387c3dcaf65112cc9112c8fd016d9e25d74e589a0edff8e5b0ec7bda2fa773",
+      "serializer_sha256": "f849d80bd712e28046012dd649dd1336bc544886b602728e6fbca38567e18a87",
+      "fixture_sha256": "6e23e20d94830bdd5f6f56759bf504b84098bd9757d79c29cc6e236a6ca423df",
+      "candidate_status": "Complete",
+      "candidate_refs": 81,
+      "candidate_ast_nodes": 66,
+      "pin_full_ast_nodes": 66,
+      "exact_full_ast_equal": true,
+      "selectors": {
+        "ast_field_schema": "generic-types-v2",
+        "def_field_schema": "call-block-full-ast-v1",
+        "nominal_if_else_schema": "nominal-if-else-v1",
+        "source_root_require_prefix_schema": "source-root-require-prefix-v1"
+      },
+      "comparison_receipt_path": ".cache/oracle/verification/multiline-call/source-span-full-file-candidate/runs/source-span-full-file-root-20261006-03/comparison-receipt.json",
+      "comparison_receipt_sha256": "5c21e73b994c2d2e5f89f62207ef0995aac3d0ed9cefe78b52e3c11ea344f6d5",
+      "comparison_result_sha256": "060ec121fcb4fe865143a879ededb51541a024c654a315aecf90a1828936f578",
+      "root_verification_path": ".cache/oracle/verification/multiline-call/source-span-full-file-candidate/runs/source-span-full-file-root-20261006-03/root-verification.json",
+      "root_verification_sha256": "4f46326f9dc3aabfc24dc4c3823c44747801234128d760c83c8bf07067c2ddc4",
+      "root_verdict": "ROBUST",
+      "root_scope": "Current-input bindings, raw streams, exact selected whole-file 66-node Pin AST equality, and selector-refusal guards only; no runtime, general Crystal compatibility, or bootstrap claim.",
+      "selector_refusal_attacks": [
+        {
+          "attack": "omit-require",
+          "reason": "top-level Expressions is outside the outer-local binding and nominal declaration corridor",
+          "refused": true
+        },
+        {
+          "attack": "omit-if-else",
+          "reason": "Crystal::If fields do not match the shared-types-v1 no-else contract",
+          "refused": true
+        },
+        {
+          "attack": "unrelated-case-control",
+          "reason": "source-root-require-prefix-v1 and nominal-if-else-v1 require the exact source-span / call-block-full-ast-v1 / generic-types-v2 tuple without unrelated owner selectors",
+          "refused": true
+        }
+      ],
+      "prechild_sha256": "2afef904d8706292e3de8e5d7ec2e78e6b1dcad165d7e06764cbba060dffea43"
+    },
+    "focused_gate": {
+      "record_path": ".cache/oracle/verification/multiline-call/runs/multiline-call-focused-20261006-10/record.json",
+      "record_sha256": "ae4c34af2b38388128d4674509bb20d6bf5bfc67c680be8866c8d55793ad6dec",
+      "argv": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "spec",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/nominal_if_assignment_spec.cr",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/multiline_call_argument_spec.cr",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/parser_slice_spec.cr",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/receiver_shorthand_block_spec.cr",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/top_level_path_receiver_call_spec.cr"
+      ],
+      "result": "132 examples, 0 failures, 0 errors, 0 pending",
+      "elapsed_seconds": 6.097,
+      "head": "d516e1ac9fdd8b9e2733d5e63a9b7912274ae4ec",
+      "input_count": 97,
+      "input_snapshot_sha256": "bf76a13ae1d9d0838881bf78b91720ed841ddbbefb790f6b05dc5e6ef0249c31",
+      "pin_version": "1.21.1",
+      "pin_compiler_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+      "raw_stdout": {
+        "bytes": 211,
+        "sha256": "ebb9ee057d9fe1a71d470c9cb3f918f7f71d2078ebb0b38edcd4c6bc9fa80942"
+      },
+      "raw_stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "format_gate": {
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261006-11/record.json",
+      "record_sha256": "2ba827e8b0d725c7a539ddf61e16e148d62a7806729ba0caa5be9909f355af6e",
+      "argv": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "tool",
+        "format",
+        "--check",
+        "spec/frontend/case_when_spec.cr",
+        "spec/frontend/multiline_call_argument_spec.cr",
+        "spec/frontend/nominal_if_assignment_spec.cr",
+        "spec/frontend/source_span_parser_spec.cr",
+        "spec/semantic/nominal_index_spec.cr",
+        "src/adamas_v2/frontend/control_flow_parser.cr",
+        "src/adamas_v2/frontend/expression_parser.cr",
+        "src/adamas_v2/frontend/parser.cr",
+        "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+        "tools/oracle/source_span_full_ast.cr"
+      ],
+      "selected_paths": [
+        "spec/frontend/case_when_spec.cr",
+        "spec/frontend/multiline_call_argument_spec.cr",
+        "spec/frontend/nominal_if_assignment_spec.cr",
+        "spec/frontend/source_span_parser_spec.cr",
+        "spec/semantic/nominal_index_spec.cr",
+        "src/adamas_v2/frontend/control_flow_parser.cr",
+        "src/adamas_v2/frontend/expression_parser.cr",
+        "src/adamas_v2/frontend/parser.cr",
+        "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+        "tools/oracle/source_span_full_ast.cr"
+      ],
+      "input_count": 2230,
+      "input_snapshot_sha256": "ebc38ce1179ab826a77759d0f14081f4ffdcec123f696be14d95f9157969e432",
+      "result": {
+        "child_timeout_seconds": 114,
+        "elapsed_seconds": 0.1139210001565516,
+        "exit_code": 0,
+        "output_limit_exceeded": false,
+        "timed_out": false,
+        "total_output_bytes_observed": 0,
+        "whole_timeout": false
+      },
+      "raw_stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "raw_stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "dynamic_full_gate": {
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261006-05/record.json",
+      "record_sha256": "f67c6ba11a96383f358ce861c663ab28c4c621eda0dbfac9b38a1b9b6649f1ab",
+      "argv": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "spec",
+        "spec/adamas_v2_spec.cr",
+        "spec/frontend/block_parameter_spec.cr",
+        "spec/frontend/case_when_control_ownership_spec.cr",
+        "spec/frontend/case_when_control_spec.cr",
+        "spec/frontend/case_when_spec.cr",
+        "spec/frontend/class_variable_call_block_ownership_spec.cr",
+        "spec/frontend/class_variable_call_block_spec.cr",
+        "spec/frontend/compile_session_spec.cr",
+        "spec/frontend/generic_annotation_owner_guard_spec.cr",
+        "spec/frontend/generic_annotation_owner_spec.cr",
+        "spec/frontend/generic_ivar_parameter_guard_spec.cr",
+        "spec/frontend/generic_ivar_parameter_spec.cr",
+        "spec/frontend/generic_type_guard_spec.cr",
+        "spec/frontend/generic_type_syntax_spec.cr",
+        "spec/frontend/index_write_spec.cr",
+        "spec/frontend/keyword_member_receiver_spec.cr",
+        "spec/frontend/lex_scan_cursor_spec.cr",
+        "spec/frontend/lexer_spec.cr",
+        "spec/frontend/method_header_spec.cr",
+        "spec/frontend/method_ivar_assignment_spec.cr",
+        "spec/frontend/multiline_call_argument_spec.cr",
+        "spec/frontend/multiline_typed_parameter_spec.cr",
+        "spec/frontend/nil_predicate_spec.cr",
+        "spec/frontend/nilable_cast_spec.cr",
+        "spec/frontend/nominal_arithmetic_spec.cr",
+        "spec/frontend/nominal_constant_member_guard_spec.cr",
+        "spec/frontend/nominal_constant_member_spec.cr",
+        "spec/frontend/nominal_declarations_spec.cr",
+        "spec/frontend/nominal_if_assignment_spec.cr",
+        "spec/frontend/parser_slice_spec.cr",
+        "spec/frontend/postfix_index_read_guard_spec.cr",
+        "spec/frontend/postfix_index_read_spec.cr",
+        "spec/frontend/property_nominal_member_binding_spec.cr",
+        "spec/frontend/property_nominal_member_guard_spec.cr",
+        "spec/frontend/property_nominal_member_spec.cr",
+        "spec/frontend/receiver_shorthand_block_ownership_spec.cr",
+        "spec/frontend/receiver_shorthand_block_spec.cr",
+        "spec/frontend/source_span_lexer_spec.cr",
+        "spec/frontend/source_span_parser_spec.cr",
+        "spec/frontend/top_level_path_receiver_call_spec.cr",
+        "spec/frontend/trailing_parameter_comma_spec.cr",
+        "spec/frontend/typed_parameter_defaults_spec.cr",
+        "spec/frontend/union_type_guard_spec.cr",
+        "spec/frontend/union_type_syntax_spec.cr",
+        "spec/frontend/untyped_method_parameter_spec.cr",
+        "spec/frontend/visibility_receiver_class_variable_op_assignment_spec.cr",
+        "spec/frontend/visibility_receiver_method_guard_spec.cr",
+        "spec/frontend/visibility_receiver_method_spec.cr",
+        "spec/native/function_slice_spec.cr",
+        "spec/native/native_slice_spec.cr",
+        "spec/native/nominal_declaration_guard_spec.cr",
+        "spec/native/nominal_static_method_index_spec.cr",
+        "spec/native/owner_static_method_spec.cr",
+        "spec/native/scalar_call_target_spec.cr",
+        "spec/native/scalar_emission_plan_spec.cr",
+        "spec/native/source_span_guard_spec.cr",
+        "spec/native/source_unit_guard_spec.cr",
+        "spec/semantic/nominal_index_spec.cr",
+        "spec/semantic/owner_context_certificate_spec.cr",
+        "spec/semantic/project_nominal_index_spec.cr",
+        "spec/semantic/source_span_inventory_spec.cr"
+      ],
+      "selected_public_spec_count": 61,
+      "selected_public_specs": [
+        "spec/adamas_v2_spec.cr",
+        "spec/frontend/block_parameter_spec.cr",
+        "spec/frontend/case_when_control_ownership_spec.cr",
+        "spec/frontend/case_when_control_spec.cr",
+        "spec/frontend/case_when_spec.cr",
+        "spec/frontend/class_variable_call_block_ownership_spec.cr",
+        "spec/frontend/class_variable_call_block_spec.cr",
+        "spec/frontend/compile_session_spec.cr",
+        "spec/frontend/generic_annotation_owner_guard_spec.cr",
+        "spec/frontend/generic_annotation_owner_spec.cr",
+        "spec/frontend/generic_ivar_parameter_guard_spec.cr",
+        "spec/frontend/generic_ivar_parameter_spec.cr",
+        "spec/frontend/generic_type_guard_spec.cr",
+        "spec/frontend/generic_type_syntax_spec.cr",
+        "spec/frontend/index_write_spec.cr",
+        "spec/frontend/keyword_member_receiver_spec.cr",
+        "spec/frontend/lex_scan_cursor_spec.cr",
+        "spec/frontend/lexer_spec.cr",
+        "spec/frontend/method_header_spec.cr",
+        "spec/frontend/method_ivar_assignment_spec.cr",
+        "spec/frontend/multiline_call_argument_spec.cr",
+        "spec/frontend/multiline_typed_parameter_spec.cr",
+        "spec/frontend/nil_predicate_spec.cr",
+        "spec/frontend/nilable_cast_spec.cr",
+        "spec/frontend/nominal_arithmetic_spec.cr",
+        "spec/frontend/nominal_constant_member_guard_spec.cr",
+        "spec/frontend/nominal_constant_member_spec.cr",
+        "spec/frontend/nominal_declarations_spec.cr",
+        "spec/frontend/nominal_if_assignment_spec.cr",
+        "spec/frontend/parser_slice_spec.cr",
+        "spec/frontend/postfix_index_read_guard_spec.cr",
+        "spec/frontend/postfix_index_read_spec.cr",
+        "spec/frontend/property_nominal_member_binding_spec.cr",
+        "spec/frontend/property_nominal_member_guard_spec.cr",
+        "spec/frontend/property_nominal_member_spec.cr",
+        "spec/frontend/receiver_shorthand_block_ownership_spec.cr",
+        "spec/frontend/receiver_shorthand_block_spec.cr",
+        "spec/frontend/source_span_lexer_spec.cr",
+        "spec/frontend/source_span_parser_spec.cr",
+        "spec/frontend/top_level_path_receiver_call_spec.cr",
+        "spec/frontend/trailing_parameter_comma_spec.cr",
+        "spec/frontend/typed_parameter_defaults_spec.cr",
+        "spec/frontend/union_type_guard_spec.cr",
+        "spec/frontend/union_type_syntax_spec.cr",
+        "spec/frontend/untyped_method_parameter_spec.cr",
+        "spec/frontend/visibility_receiver_class_variable_op_assignment_spec.cr",
+        "spec/frontend/visibility_receiver_method_guard_spec.cr",
+        "spec/frontend/visibility_receiver_method_spec.cr",
+        "spec/native/function_slice_spec.cr",
+        "spec/native/native_slice_spec.cr",
+        "spec/native/nominal_declaration_guard_spec.cr",
+        "spec/native/nominal_static_method_index_spec.cr",
+        "spec/native/owner_static_method_spec.cr",
+        "spec/native/scalar_call_target_spec.cr",
+        "spec/native/scalar_emission_plan_spec.cr",
+        "spec/native/source_span_guard_spec.cr",
+        "spec/native/source_unit_guard_spec.cr",
+        "spec/semantic/nominal_index_spec.cr",
+        "spec/semantic/owner_context_certificate_spec.cr",
+        "spec/semantic/project_nominal_index_spec.cr",
+        "spec/semantic/source_span_inventory_spec.cr"
+      ],
+      "result": "1075 examples, 0 failures, 0 errors, 0 pending",
+      "elapsed_seconds": 65.19280179217458,
+      "input_count": 2229,
+      "input_snapshot_sha256": "746b871ff3c6009bf450fdcad987acd45b0943459de575f1666ba5e3cc36573a",
+      "head_before": "d516e1ac9fdd8b9e2733d5e63a9b7912274ae4ec",
+      "head_after": "d516e1ac9fdd8b9e2733d5e63a9b7912274ae4ec",
+      "raw_stdout": {
+        "bytes": 7196,
+        "sha256": "83a99d57f13ff9b4bf649398095f503fecab8c09578df7d5d6d72c256a35b561"
+      },
+      "raw_stderr": {
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      }
+    },
+    "current_status_census": {
+      "profile": "project-nominal-source-v1",
+      "manifest_path": ".cache/oracle/verification/project-nominal/source-closure/preparation/project-nominal-source-v1-manifest-20261006-03.json",
+      "manifest_file_sha256": "3fcf36a16c61b551d8320a798cef15267fbffb7ddf2d311fe98d3ba23cc27a96",
+      "manifest_embedded_sha256": "0086d8b2ad5674421cb3e0c31f8a31ead4152f6735b00fdff627afa36e852421",
+      "closure_sha256": "0acbcfbb75b9261b584e55f5f4a58181a2ae04f4410bb1ff672f3a605cef9c63",
+      "counts": {
+        "external_edges": 11,
+        "external_names": 5,
+        "local_edges": 89,
+        "members": 85,
+        "source_bytes": 897263
+      },
+      "limits": {
+        "adapter_timeout_seconds": 120,
+        "captured_output_bytes": 1048576,
+        "kind_sample_each": 32,
+        "members": 85,
+        "source_bytes_each": 65536,
+        "source_bytes_total": 917504
+      },
+      "run_terminal_path": ".cache/oracle/verification/project-nominal/source-closure/runs/project-nominal-census-run-20261006-02/terminal.json",
+      "run_terminal_sha256": "f98812c2b703bae125d52e6cb71f3258df66458f34f7133882dd965717ba5f67",
+      "preflight_path": ".cache/oracle/verification/project-nominal/source-closure/preflights/project-nominal-census-20261006-03/preflight.json",
+      "preflight_sha256": "3919c233041f6473fa58dd0fa15f7e79352975025474dfbd73ada38353ef2a4c",
+      "preflight_input_digest": "a3c51f4d1e82f87888afb6f0815dbf6e0f13f6c378b5aee487b940110dd02872",
+      "pin_parse_status_counts": {
+        "accepted": 85
+      },
+      "candidate_status_counts": {
+        "Complete": 8,
+        "Rejected": 2,
+        "Unsupported": 75
+      },
+      "full_projection_and_parity": "open for every census row",
+      "aggregate_raw_output": {
+        "observed_bytes": 199890,
+        "stored_bytes": 199890,
+        "limit_bytes": 1048576
+      },
+      "children": [
+        {
+          "argv": [
+            "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+            "/Users/sergey/Projects/Adamas/adamas_v2/scripts/prepare_oracle.py",
+            "--verify"
+          ],
+          "exit_code": 0,
+          "elapsed_seconds": 0.6,
+          "stdout_sha256": "ba97cff6c018a1501f87aa444d241dd50dd84efd832983033dcec2d14ac00fb6",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "argv": [
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "run",
+            "/Users/sergey/Projects/Adamas/adamas_v2/tools/candidate/source_closure_candidate.cr",
+            "--",
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/project-nominal/source-closure/runs/project-nominal-census-run-20261006-02/source-closure-manifest.json"
+          ],
+          "exit_code": 0,
+          "elapsed_seconds": 3.68,
+          "stdout_sha256": "08b0c91e7d97b7fefe14a852b1df9d0f12d412906109e22e70fffdd43fbfa883",
+          "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        },
+        {
+          "argv": [
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "run",
+            "/Users/sergey/Projects/Adamas/adamas_v2/tools/oracle/source_closure_pin.cr",
+            "--",
+            "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/project-nominal/source-closure/runs/project-nominal-census-run-20261006-02/source-closure-manifest.json"
+          ],
+          "exit_code": 0,
+          "elapsed_seconds": 4.29,
+          "stdout_sha256": "926e194a4e4d202a85031de10ef5090ec32a30643c69eeec92fdd016384c490a",
+          "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        }
+      ],
+      "barriers": [
+        {
+          "path": "src/adamas_v2/frontend/expression_parser.cr",
+          "candidate_status": "Rejected",
+          "first_diagnostic": "typed-proc literal `->(`",
+          "span_bytes": [
+            1228,
+            1229
+          ],
+          "interpretation": "valid Pin-accepted syntax remains unimplemented; no AST or parity claim"
+        },
+        {
+          "path": "src/adamas_v2/native/scalar_call_target.cr",
+          "candidate_status": "Rejected",
+          "first_diagnostic": "`is_a?` type test",
+          "interpretation": "requires dedicated IsA representation/projection; generic Call would change semantics"
+        }
+      ],
+      "denominator_note": "The older closure adapter reports a 64-node visitor count for nominal_index.cr; the full AST emitter visits the two ClassDef/ModuleDef name Path edges and the separate complete-tree denominator is 66. These counts measure different traversals."
+    },
+    "historical_failures": {
+      "full_gate_run_04": {
+        "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261006-04/record.json",
+        "record_sha256": "0dfad27eece93af0f24694512fbeb1391450b2a2903f5cc7474d0e7f17acec62",
+        "observation": "1073 examples with three failures from stale expectations that explicit else with ordinary-expression conditions must remain unsupported; superseded by successful run 05."
+      },
+      "pre_change_diagnostic": {
+        "record_path": ".cache/oracle/verification/multiline-call/runs/multiline-call-diagnostic-20261006-02/record.json",
+        "record_sha256": "a7020dc0bf366bdaf2584e4797eb89a06c9cd7724ad3b0db868271ededa05ae3",
+        "observation": "Before the current syntax changes, assignment condition was refused at `=` bytes [907,908); a control copy with `true` advanced to `else` bytes [989,993)."
+      },
+      "preservation_matrix_distinction": {
+        "current_case_when_fixture_matrix": "6 Complete / 7 Unsupported / 1 Rejected; the 14-row fixture includes the promoted ordinary If/Unless preservation control.",
+        "historical_case_when_fixture_matrix": "5 Complete / 8 Unsupported / 1 Rejected; immutable captured expectations in case_when_candidate_statuses.json remain historical."
+      }
+    }
+  },
+  "verification": {
+    "completed": [
+      "Focused gate passed at the bound precommit input snapshot.",
+      "Pinned formatter --check passed for the exact ten-path list in format_gate.",
+      "Dynamically enumerated public-spec suite passed for the exact 61-spec roster captured in dynamic_full_gate.",
+      "The unchanged nominal_index.cr whole-file candidate returned Complete and exactly matched all 66 ordered Pin AST nodes; root verification independently rehashed 2235 inputs, including all 85 production sources, and returned ROBUST only for the declared capture and three selector-refusal attacks.",
+      "The current project-nominal-source-v1 census is a status inventory only: Pin accepted all 85 sources, while candidate status counts are 8 Complete / 75 Unsupported / 2 Rejected; every whole-file projection/parity field remains open."
+    ],
+    "refresh_operation": "Refresh focused/format/full gates and selected whole-file comparison whenever their bound source, spec, tool, fixture, projector/selector, Pin compiler, or toolchain input changes. Rebuild and rerun the source census after any source-closure/profile, manifest, parser, adapter, or Pin/toolchain input change; source census alone never establishes whole-file AST parity.",
+    "decay_trigger": "Any change to a listed gate input, fixture, selected projection schema, pinned Crystal source/binary, source-closure manifest/profile, or census adapter invalidates the corresponding evidence until refreshed. Repository documentation changes alone do not alter the executed code-input hashes."
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/MULTILINE_CALL_ARGUMENT_SDD.md",
+      "docs/MULTILINE_CALL_ARGUMENT_IMPLEMENTATION_PLAN.md",
+      "docs/NOMINAL_IF_ASSIGNMENT_SDD.md",
+      "docs/NOMINAL_IF_ASSIGNMENT_IMPLEMENTATION_PLAN.md",
+      ".landmark/evidence/nominal-index-full-source-syntax.json",
+      "spec/frontend/case_when_spec.cr",
+      "spec/frontend/source_span_parser_spec.cr",
+      "spec/semantic/nominal_index_spec.cr",
+      "src/adamas_v2/frontend/control_flow_parser.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "tools/candidate/compare_parser_slice.py",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "spec/frontend/check_source_span_nominal_if_projection.py",
+      "spec/frontend/check_source_span_root_require_prefix.py",
+      "spec/frontend/fixtures/parser_source_span_full_file/nominal_index.json",
+      "spec/frontend/multiline_call_argument_spec.cr",
+      "spec/frontend/nominal_if_assignment_spec.cr",
+      "tools/candidate/capture_source_span_fixture.py",
+      "tools/candidate/source_span_nominal_if_projection.py",
+      "tools/oracle/source_span_full_ast.cr"
+    ],
+    "changed_paths": [
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/FRONTIER_SDD.md",
+      "docs/MULTILINE_CALL_ARGUMENT_SDD.md",
+      "docs/MULTILINE_CALL_ARGUMENT_IMPLEMENTATION_PLAN.md",
+      "docs/NOMINAL_IF_ASSIGNMENT_SDD.md",
+      "docs/NOMINAL_IF_ASSIGNMENT_IMPLEMENTATION_PLAN.md",
+      ".landmark/evidence/nominal-index-full-source-syntax.json",
+      "spec/frontend/case_when_spec.cr",
+      "spec/frontend/source_span_parser_spec.cr",
+      "spec/semantic/nominal_index_spec.cr",
+      "src/adamas_v2/frontend/control_flow_parser.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "tools/candidate/compare_parser_slice.py",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "spec/frontend/check_source_span_nominal_if_projection.py",
+      "spec/frontend/check_source_span_root_require_prefix.py",
+      "spec/frontend/fixtures/parser_source_span_full_file/nominal_index.json",
+      "spec/frontend/multiline_call_argument_spec.cr",
+      "spec/frontend/nominal_if_assignment_spec.cr",
+      "tools/candidate/capture_source_span_fixture.py",
+      "tools/candidate/source_span_nominal_if_projection.py",
+      "tools/oracle/source_span_full_ast.cr"
+    ],
+    "evidence_availability": "The .cache records and raw streams are local ignored artifacts. Hashes identify them but cannot reconstruct missing files; a clean checkout must refresh the bounded captures before relying on them."
+  }
+}

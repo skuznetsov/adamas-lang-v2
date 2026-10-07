@@ -466,10 +466,7 @@ module AdamasV2
       @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '(' before arguments") unless opening.kind.left_paren?
       @session.consume_item
       @session.with_nesting(opening.span, "call arguments") do
-        @session.skip_horizontal_and_comments
-        if item = @session.current_item
-          @session.unsupported(item.span, "multiline calls are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
-        end
+        skip_argument_layout
         arguments = [] of NodeRef
         shorthand = false
         unless @session.current_token.try(&.kind.right_paren?)
@@ -481,7 +478,7 @@ module AdamasV2
                 end
               end
               shorthand = true
-              @session.skip_horizontal_and_comments
+              skip_argument_layout
               item = @session.current_item
               unless item.as?(ParseToken).try(&.kind.right_paren?)
                 @session.unsupported(item ? item.span : @session.eof_span, "shorthand block must be the sole receiver-call argument")
@@ -521,7 +518,7 @@ module AdamasV2
         when ParseToken
           if item.kind.comma?
             @session.consume_item
-            @session.skip_horizontal_and_comments
+            skip_argument_layout
             if @session.current_token.try(&.kind.right_paren?)
               @session.unsupported(@session.current_token.not_nil!.span, "trailing call comma is outside the SourceSpan slice")
             end
@@ -531,14 +528,37 @@ module AdamasV2
             @session.unsupported(item.span, "call argument form is outside the SourceSpan slice")
           end
         when ParseTrivia
-          @session.unsupported(item.span, "multiline calls are outside the SourceSpan slice") if item.kind.newline?
-          @session.unsupported(item.span, "call argument form is outside the SourceSpan slice")
+          if item.kind.newline?
+            skip_argument_layout
+            closing = @session.current_item
+            if closing.as?(ParseToken).try(&.kind.right_paren?)
+              break
+            elsif closing
+              @session.reject(closing.span, ParseIssueCode::ExpectedRightParen, "expected ')' after a multiline call argument")
+            else
+              @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
+            end
+          else
+            @session.unsupported(item.span, "call argument form is outside the SourceSpan slice")
+          end
         when nil
           @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
         else
           @session.unsupported(item.span, "call argument form is outside the SourceSpan slice")
         end
         break if @session.current_token.try(&.kind.right_paren?)
+      end
+    end
+
+    # Newlines are admitted only at the explicit argument-list boundaries.
+    # The caller checks for a comma before invoking this after an expression,
+    # so a comma on the next line cannot become a separator retroactively.
+    private def skip_argument_layout : Nil
+      loop do
+        @session.skip_horizontal_and_comments
+        item = @session.current_item
+        break unless item.is_a?(ParseTrivia) && item.kind.newline?
+        @session.consume_item
       end
     end
 

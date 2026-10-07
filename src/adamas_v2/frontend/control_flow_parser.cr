@@ -25,6 +25,7 @@ module AdamasV2
       expressions : ExpressionContinuation,
       statements : StatementContinuation,
       postfix_conditions : ExpressionContinuation,
+      if_conditions : ExpressionContinuation,
     ) : NodeRef
       unless context.method_body?
         @session.unsupported(keyword.span, "method control form is outside its admitted context")
@@ -32,7 +33,9 @@ module AdamasV2
 
       if keyword.kind.keyword?
         case keyword.value
-        when "if", "unless"
+        when "if"
+          return parse_block(keyword, slot, if_conditions, statements)
+        when "unless"
           return parse_block(keyword, slot, expressions, statements)
         when "return"
           return parse_return(keyword, context, expressions, postfix_conditions)
@@ -101,7 +104,7 @@ module AdamasV2
     private def parse_block(
       keyword : ParseToken,
       slot : StatementSlot,
-      expressions : ExpressionContinuation,
+      condition_expression : ExpressionContinuation,
       statements : StatementContinuation,
     ) : NodeRef
       @session.consume_item
@@ -109,7 +112,7 @@ module AdamasV2
         case_state = case_control_slot?(slot) ? CaseControlState.new : nil
         @case_control_states << case_state.not_nil! if case_state
         begin
-          condition = expressions.call(StatementContext::MethodBody)
+          condition = condition_expression.call(StatementContext::MethodBody)
           unless consume_separators(case_state)
             item = @session.current_item
             @session.unsupported(item ? item.span : @session.eof_span, "single-line #{keyword.value} bodies are outside the SourceSpan slice")
@@ -120,8 +123,21 @@ module AdamasV2
             @session.unsupported(@session.current_token.not_nil!.span, "elsif is outside the SourceSpan control slice")
           end
 
-          if control_keyword?("else")
-            @session.unsupported(@session.current_token.not_nil!.span, "explicit else branches are outside the SourceSpan slice")
+          else_token = @session.current_token if control_keyword?("else")
+          else_statements = [] of NodeRef
+          if else_token
+            if keyword.value != "if"
+              @session.unsupported(else_token.not_nil!.span, "explicit else is admitted only for block if")
+            end
+            @session.consume_item
+            unless consume_separators(case_state)
+              item = @session.current_item
+              @session.unsupported(item ? item.span : @session.eof_span, "else must be followed by a control separator")
+            end
+            else_statements = parse_body(["end"], statements, case_state, StatementSlot::ControlBody)
+            if else_statements.empty?
+              @session.unsupported(else_token.not_nil!.span, "explicit else body must be nonempty")
+            end
           end
 
           ending = consume_end!(keyword.value)
@@ -130,8 +146,13 @@ module AdamasV2
               @session.unsupported(semicolon, "semicolon-separated Case control bodies are outside the SourceSpan slice")
             end
           end
-          then_body = body_node(then_statements, ending.span.start_byte)
-          else_body = body_node([] of NodeRef, ending.span.start_byte)
+          then_anchor = else_token.try(&.span.start_byte) || ending.span.start_byte
+          then_body = body_node(then_statements, then_anchor)
+          else_body = if else_statements.empty?
+                        body_node([] of NodeRef, ending.span.start_byte)
+                      else
+                        body_node(else_statements, ending.span.start_byte)
+                      end
           kind = keyword.value == "unless" ? SyntaxNodeKind::Unless : SyntaxNodeKind::If
           @session.append(
             kind,
@@ -174,6 +195,7 @@ module AdamasV2
       stop_words : Array(String),
       statements : StatementContinuation,
       case_state : CaseControlState?,
+      slot_override : StatementSlot? = nil,
     ) : Array(NodeRef)
       result = [] of NodeRef
       loop do
@@ -186,7 +208,7 @@ module AdamasV2
           end
         end
 
-        body_slot = case_state ? StatementSlot::CaseControlThenBody : StatementSlot::ControlBody
+        body_slot = slot_override || (case_state ? StatementSlot::CaseControlThenBody : StatementSlot::ControlBody)
         result << statements.call(StatementContext::MethodBody, body_slot)
         @session.skip_horizontal_and_comments
         case item = @session.current_item

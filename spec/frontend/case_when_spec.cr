@@ -146,6 +146,44 @@ private def assert_case_when_topology(
   end
 end
 
+private def assert_if_unless_return_topology(source : String, tree : AdamasV2::SyntaxTree) : Nil
+  tree.nodes.count(&.kind.if?).should eq(1)
+  tree.nodes.count(&.kind.unless?).should eq(1)
+  tree.nodes.count(&.kind.return?).should eq(2)
+  tree.nodes.count(&.kind.case?).should eq(0)
+
+  outer = tree.nodes.find(&.kind.if?).not_nil!
+  outer.span.start_byte.should eq(source.index("if value == 0").not_nil!.to_i64)
+  outer.span.end_byte.should eq(outer.end_span.not_nil!.end_byte)
+  case_when_source_slice(source, outer.end_span.not_nil!).should eq("end")
+  condition, then_body, else_body = outer.children.map { |ref| tree.resolve(ref) }
+  condition.kind.call?.should be_true
+  case_when_source_slice(source, condition.span).should eq("value == 0")
+  then_body.kind.return?.should be_true
+  case_when_source_slice(source, then_body.span).should eq("return 1")
+  else_body.kind.unless?.should be_true
+
+  nested_condition, nested_body, nested_else = else_body.children.map { |ref| tree.resolve(ref) }
+  nested_condition.kind.call?.should be_true
+  case_when_source_slice(source, nested_condition.span).should eq("value == 2")
+  nested_body.kind.return?.should be_true
+  case_when_source_slice(source, nested_body.span).should eq("return 2")
+  nested_else.kind.nop?.should be_true
+  nested_else.span.start_byte.should eq(else_body.end_span.not_nil!.start_byte)
+  nested_else.span.end_byte.should eq(else_body.end_span.not_nil!.start_byte)
+  case_when_source_slice(source, else_body.end_span.not_nil!).should eq("end")
+
+  method = tree.nodes.find(&.kind.method_def?).not_nil!
+  method_body = tree.resolve(method.children.last)
+  expressions = tree.resolve(method_body.children.first)
+  statements = expressions.children.map { |ref| tree.resolve(ref) }
+  statements.map(&.kind).should eq([
+    AdamasV2::SyntaxNodeKind::If,
+    AdamasV2::SyntaxNodeKind::NumberLiteral,
+  ])
+  case_when_source_slice(source, statements.last.span).should eq("3")
+end
+
 private def case_when_clone_as_orphan_root(tree : AdamasV2::SyntaxTree, root : AdamasV2::SyntaxNode) : AdamasV2::SyntaxTree
   nodes = tree.nodes
   selected = {} of Int64 => Bool
@@ -432,7 +470,7 @@ describe "ordinary method-body case/when public RED" do
   end
 end
 
-describe "the measured Case/When candidate status crosswalk" do
+describe "the captured Case/When partition with current if/else promotion" do
   it "matches all fourteen immutable rows and source-owned diagnostics" do
     fixture = JSON.parse(File.read("spec/frontend/fixtures/case_when_candidate_statuses.json"))
     rows = fixture["cases"].as_a
@@ -441,6 +479,7 @@ describe "the measured Case/When candidate status crosswalk" do
     fixture["expected_candidate_partition"]["Unsupported"].as_i.should eq(8)
     fixture["expected_candidate_partition"]["Rejected"].as_i.should eq(1)
 
+    captured_observed = Hash(String, Int32).new(0)
     observed = Hash(String, Int32).new(0)
     pin_observed = Hash(String, Int32).new(0)
     rows.each do |row|
@@ -448,7 +487,10 @@ describe "the measured Case/When candidate status crosswalk" do
       Digest::SHA256.hexdigest(source).should eq(row["source_sha256"].as_s)
       result = parse_case_when_public_red(source)
       pin_observed[row["pin_status"].as_s] += 1
-      expected_status = row["candidate_status"].as_s
+      captured_status = row["candidate_status"].as_s
+      captured_observed[captured_status] += 1
+      promoted_if_unless = row["name"].as_s == "if_unless_return_preservation"
+      expected_status = promoted_if_unless ? "Complete" : captured_status
       observed[expected_status] += 1
       issue_detail = if issue = result.issue
                        range = issue.range
@@ -460,6 +502,12 @@ describe "the measured Case/When candidate status crosswalk" do
       if expected_status == "Complete"
         result.tree.should_not be_nil
         result.issue.should be_nil
+        if promoted_if_unless
+          captured_status.should eq("Unsupported")
+          row["diagnostic"]["code"].as_s.should eq("UnsupportedSyntax")
+          row["diagnostic"]["anchor"].as_s.should eq("else")
+          assert_if_unless_return_topology(source, result.tree.not_nil!)
+        end
         next
       end
 
@@ -483,7 +531,8 @@ describe "the measured Case/When candidate status crosswalk" do
       end
     end
 
-    observed.should eq({"Complete" => 5, "Unsupported" => 8, "Rejected" => 1})
+    captured_observed.should eq({"Complete" => 5, "Unsupported" => 8, "Rejected" => 1})
+    observed.should eq({"Complete" => 6, "Unsupported" => 7, "Rejected" => 1})
     pin_observed.should eq({"Accepted" => 11, "Rejected" => 3})
   end
 end

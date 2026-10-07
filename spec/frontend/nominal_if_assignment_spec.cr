@@ -1,0 +1,515 @@
+require "../spec_helper"
+require "file_utils"
+
+private NOMINAL_IF_ASSIGNMENT_NATIVE_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private NOMINAL_IF_ASSIGNMENT_NATIVE_TARGET   = "aarch64-apple-darwin25.6.0"
+
+private def nominal_if_assignment_parse(source : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("nominal-if-assignment-spec", "mem://nominal-if-assignment/spec", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def nominal_if_assignment_method(body : String) : String
+  "class NominalIfAssignmentGuardProbe\n  def run(image : Int32, other : Int32, items : Array(Int32)) : Int32\n#{body}\n  end\nend\n"
+end
+
+private def nominal_if_assignment_block_body(condition : String) : String
+  "    if #{condition}\n      1\n    else\n      2\n    end"
+end
+
+private def nominal_if_assignment_source_text(
+  revision : AdamasV2::SourceRevision,
+  span : AdamasV2::SourceSpan,
+) : String
+  String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def nominal_if_assignment_offsets(source : String, text : String) : Array(Int64)
+  result = [] of Int64
+  offset = 0
+  while found = source.index(text, offset)
+    result << found.to_i64
+    offset = found + text.bytesize
+  end
+  result
+end
+
+private def nominal_if_assignment_clone(
+  node : AdamasV2::SyntaxNode,
+  span : AdamasV2::SourceSpan? = nil,
+  end_span : AdamasV2::SourceSpan? = nil,
+) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    node.ref,
+    node.kind,
+    span || node.span,
+    node.name,
+    node.value,
+    node.children,
+    node.call_form,
+    node.name_span,
+    node.path_is_absolute,
+    node.is_struct,
+    node.is_abstract,
+    node.visibility,
+    end_span || node.end_span,
+    node.integer_literal,
+    node.block_parameters,
+    node.header_span
+  )
+end
+
+private def nominal_if_assignment_rebuild(
+  tree : AdamasV2::SyntaxTree,
+  mutate : Proc(AdamasV2::SyntaxNode, AdamasV2::SyntaxNode),
+) : AdamasV2::SyntaxTree
+  nodes = tree.nodes.map { |node| mutate.call(node) }
+  AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes)
+end
+
+private def nominal_if_assignment_rebase_span(
+  revision : AdamasV2::SourceRevision,
+  span : AdamasV2::SourceSpan,
+) : AdamasV2::SourceSpan
+  AdamasV2::SourceSpan.new(revision, span.start_byte, span.end_byte)
+end
+
+private def nominal_if_assignment_rebase_tree(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+) : AdamasV2::SyntaxTree
+  revision = AdamasV2::SourceRevision.capture(tree.revision.unit, source.to_slice)
+  arena = AdamasV2::ArenaId.create(revision, "nominal-if-assignment-layout-forgery")
+  nodes = tree.nodes.map do |node|
+    children = node.children.map { |child| AdamasV2::NodeRef.new(arena, child.index) }
+    parameters = node.block_parameters.map do |parameter|
+      AdamasV2::BlockParameterMetadata.new(
+        parameter.name,
+        nominal_if_assignment_rebase_span(revision, parameter.name_span)
+      )
+    end
+    AdamasV2::SyntaxNode.new(
+      AdamasV2::NodeRef.new(arena, node.ref.index),
+      node.kind,
+      nominal_if_assignment_rebase_span(revision, node.span),
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      node.name_span.try { |span| nominal_if_assignment_rebase_span(revision, span) },
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      node.end_span.try { |span| nominal_if_assignment_rebase_span(revision, span) },
+      node.integer_literal,
+      parameters,
+      node.header_span.try { |span| nominal_if_assignment_rebase_span(revision, span) }
+    )
+  end
+  AdamasV2::SyntaxTree.new(revision, arena, AdamasV2::NodeRef.new(arena, tree.root.index), nodes)
+end
+
+describe "nominal block-if assignment conditions" do
+  it "parses a source-owned local assignment condition and preserves branch bindings" do
+    source = <<-CRYSTAL
+      class NominalIfAssignmentProbe
+        def run(image : Int32) : Int32
+          if selected = image
+            selected
+          else
+            selected
+          end
+          selected
+        end
+      end
+      CRYSTAL
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    condition, then_body, else_body = control.children.map { |ref| tree.resolve(ref) }
+    condition.kind.assign?.should be_true
+    target, value = condition.children.map { |ref| tree.resolve(ref) }
+    target.kind.var?.should be_true
+    target.name.should eq("selected")
+    value.kind.var?.should be_true
+    value.name.should eq("image")
+    nominal_if_assignment_source_text(result.revision, condition.span).should eq("selected = image")
+    nominal_if_assignment_source_text(result.revision, control.span).should contain("if selected = image")
+    nominal_if_assignment_source_text(result.revision, control.end_span.not_nil!).should eq("end")
+
+    then_var = tree.resolve(then_body.ref)
+    else_var = tree.resolve(else_body.ref)
+    then_var.kind.var?.should be_true
+    else_var.kind.var?.should be_true
+    then_var.name.should eq("selected")
+    else_var.name.should eq("selected")
+
+    selected_vars = tree.nodes.select { |node| node.kind.var? && node.name == "selected" }
+    selected_vars.map(&.span.start_byte).sort.should eq(nominal_if_assignment_offsets(source, "selected"))
+  end
+
+  it "keeps block-if assignment conditions in a typed receiver-method body" do
+    source = <<-CRYSTAL
+      class NominalIfAssignmentReceiverProbe
+        def self.run(image : Int32) : Int32
+          if selected = image
+            selected
+          else
+            selected
+          end
+        end
+      end
+      CRYSTAL
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    tree.resolve(method.children.first).kind.method_self_receiver?.should be_true
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    condition = tree.resolve(control.children.first)
+    condition.kind.assign?.should be_true
+    target = tree.resolve(condition.children.first)
+    target.name.should eq("selected")
+  end
+
+  it "anchors an empty then slot at the explicit else token" do
+    source = "class Probe\n  def run : Int32\n    if true\n    else\n      2\n    end\n  end\nend\n"
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    condition, then_body, else_body = control.children.map { |ref| tree.resolve(ref) }
+    condition.kind.bool_literal?.should be_true
+    then_body.kind.nop?.should be_true
+    else_body.kind.number_literal?.should be_true
+    else_start = source.index("else").not_nil!.to_i64
+    then_body.span.start_byte.should eq(else_start)
+    then_body.span.end_byte.should eq(else_start)
+  end
+
+  it "keeps a multiline explicit else with a comment-owned false marker source-authentic" do
+    source = <<-CRYSTAL
+      class NominalIfAssignmentCommentProbe
+        def run : Int32
+          if true
+            1
+            # an else word here is only comment text
+          else
+            2
+          end
+        end
+      end
+      CRYSTAL
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    condition, then_body, else_body = control.children.map { |ref| tree.resolve(ref) }
+    condition.kind.bool_literal?.should be_true
+    then_body.kind.number_literal?.should be_true
+    else_body.kind.number_literal?.should be_true
+    control.span.end_byte.should eq(control.end_span.not_nil!.end_byte)
+    nominal_if_assignment_source_text(result.revision, control.end_span.not_nil!).should eq("end")
+  end
+
+  it "preserves the existing implicit-else block-if route" do
+    source = "class Probe\n  def run : Int32\n    if true\n      1\n    end\n  end\nend\n"
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    control = result.tree.not_nil!.nodes.find(&.kind.if?).not_nil!
+    children = control.children.map { |ref| result.tree.not_nil!.resolve(ref) }
+    children.last.kind.nop?.should be_true
+    children.last.span.start_byte.should eq(control.end_span.not_nil!.start_byte)
+  end
+
+  it "preserves scalar explicit-else parsing without block end metadata" do
+    source = <<-CRYSTAL
+      def scalar() : Int32
+        if true
+          1
+        else
+          2
+        end
+      end
+      CRYSTAL
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    control = result.tree.not_nil!.nodes.find(&.kind.if?).not_nil!
+    control.end_span.should be_nil
+    nominal_if_assignment_source_text(result.revision, control.span).should contain("else")
+  end
+
+  it "rejects valid but out-of-slice assignment forms without publishing a tree" do
+    cases = [
+      {"instance-variable target", "@selected = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
+      {"discard target", "_ = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
+      {"class-variable target", "@@selected = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
+      {"indexed target", "items[0] = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
+      {"compound target", "selected += image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
+      {"chained RHS assignment", "selected = other = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
+      {"parenthesized assignment", "(selected = image)", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
+      {"assignment in call argument", "identity(selected = image)", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
+      {"assignment in operator operand", "image + (selected = image)", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
+    ]
+
+    cases.each do |label, condition, expected_status, expected_code|
+      source = nominal_if_assignment_method(nominal_if_assignment_block_body(condition))
+      result = nominal_if_assignment_parse(source)
+      result.status.should eq(expected_status), "#{label}: #{result.issue.try(&.message)}"
+      issue = result.issue.not_nil!
+      issue.code.should eq(expected_code), label
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+  end
+
+  it "keeps malformed assignments rejected with their specific issue codes" do
+    self_initialization = nominal_if_assignment_parse(
+      nominal_if_assignment_method(nominal_if_assignment_block_body("fresh = fresh"))
+    )
+    self_initialization.status.should eq(AdamasV2::ParseStatus::Rejected), self_initialization.issue.try(&.message)
+    self_initialization.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization)
+    self_initialization.tree.should be_nil
+    self_initialization.root.should be_nil
+
+    missing_end = nominal_if_assignment_parse(
+      nominal_if_assignment_method("    if selected = image\n      1\n    else\n      2")
+    )
+    missing_end.status.should eq(AdamasV2::ParseStatus::Rejected), missing_end.issue.try(&.message)
+    missing_end.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+    missing_end_range = missing_end.issue.not_nil!.range.as(AdamasV2::SourceSpan)
+    missing_end_range.validate_for!(missing_end.revision)
+    missing_end_range.start_byte.should eq(missing_end.revision.byte_size)
+    missing_end_range.end_byte.should eq(missing_end.revision.byte_size)
+    missing_end.tree.should be_nil
+    missing_end.root.should be_nil
+  end
+
+  it "keeps assignment out of return and elsif condition slots" do
+    return_assignment = nominal_if_assignment_parse(
+      nominal_if_assignment_method("    return fresh = image")
+    )
+    return_assignment.status.should eq(AdamasV2::ParseStatus::Unsupported), return_assignment.issue.try(&.message)
+    return_assignment.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    return_assignment.tree.should be_nil
+    return_assignment.root.should be_nil
+
+    elsif_assignment = nominal_if_assignment_parse(nominal_if_assignment_method(
+      "    if true\n      1\n    elsif fresh = image\n      2\n    else\n      3\n    end"
+    ))
+    elsif_assignment.status.should eq(AdamasV2::ParseStatus::Unsupported), elsif_assignment.issue.try(&.message)
+    elsif_assignment.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    elsif_assignment.tree.should be_nil
+    elsif_assignment.root.should be_nil
+  end
+
+  it "keeps assignment in postfix and function-condition slots outside this statement grant" do
+    sources = [
+      "class Probe\n  def run(image : Int32) : Int32\n    if selected = image.each do\n      1\n    end\n      1\n    else\n      2\n    end\n  end\nend\n",
+      "class Probe\n  def run(image : Int32) : Int32\n    unless selected = image\n      1\n    end\n  end\nend\n",
+      "class Probe\n  def run : Int32\n    unless true\n      1\n    else\n      2\n    end\n  end\nend\n",
+      "class Probe\n  def run(image : Int32) : Int32\n    1 if selected = image\n  end\nend\n",
+      "def function() : Int32\n  if selected = 1\n    1\n  else\n    2\n  end\nend\n",
+    ]
+
+    sources.each do |source|
+      result = nominal_if_assignment_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+  end
+
+  it "keeps an explicit else in the ordinary control-body slot" do
+    source = <<-CRYSTAL
+      class NominalIfAssignmentCaseProbe
+        def run : Int32
+          if true
+            1
+          else
+            case 1
+            when 1
+              2
+            end
+          end
+        end
+      end
+      CRYSTAL
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    result.tree.should be_nil
+    result.root.should be_nil
+  end
+
+  it "preserves the existing case-control no-else route" do
+    source = <<-CRYSTAL
+      class NominalIfAssignmentCasePreservationProbe
+        def run : Int32
+          if true
+            case 1
+            when 1
+              2
+            end
+          end
+        end
+      end
+      CRYSTAL
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    control = result.tree.not_nil!.nodes.find(&.kind.if?).not_nil!
+    children = control.children.map { |ref| result.tree.not_nil!.resolve(ref) }
+    children.last.kind.nop?.should be_true
+    children.last.span.start_byte.should eq(control.end_span.not_nil!.start_byte)
+  end
+
+  it "requires a nonempty else body separated from the else keyword" do
+    [
+      "class Probe\n  def run : Int32\n    if true\n      1\n    else 2\n    end\n  end\nend\n",
+      "class Probe\n  def run : Int32\n    if true\n      1\n    else\n    end\n  end\nend\n",
+    ].each do |source|
+      result = nominal_if_assignment_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+  end
+
+  it "rejects an end anchor forged inside an else-branch line comment" do
+    source = <<-CRYSTAL
+      class NominalIfAssignmentEndProbe
+        def run : Int32
+          if true
+            1
+          else
+            2
+            # end is only comment text
+          end
+          3
+        end
+      end
+      CRYSTAL
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    clone_mutation = ->(node : AdamasV2::SyntaxNode) do
+      if node.ref == control.ref
+        nominal_if_assignment_clone(node)
+      else
+        node
+      end
+    end
+    nominal_if_assignment_rebuild(tree, clone_mutation).root.should eq(tree.root)
+
+    fake_end_start = source.index("end is only comment text").not_nil!.to_i64
+    fake_end_start += "end is only comment text".index("end").not_nil!.to_i64
+    forged_end = AdamasV2::SourceSpan.new(result.revision, fake_end_start, fake_end_start + 3)
+    forged_span = AdamasV2::SourceSpan.new(result.revision, control.span.start_byte, forged_end.end_byte)
+
+    expect_raises(ArgumentError) do
+      forged_mutation = ->(node : AdamasV2::SyntaxNode) do
+        if node.ref == control.ref
+          nominal_if_assignment_clone(node, forged_span, forged_end)
+        else
+          node
+        end
+      end
+      nominal_if_assignment_rebuild(tree, forged_mutation)
+    end
+  end
+
+  it "rejects equal-length explicit-else source gaps without relying on clone failure" do
+    source = "class NominalIfAssignmentGapProbe\n  def run : Int32\n    if  true\n      1\n    else\n      2\n    end\n  end\nend\n"
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    identical = nominal_if_assignment_rebase_tree(tree, source)
+    identical.root.index.should eq(tree.root.index)
+    identical.nodes.size.should eq(tree.nodes.size)
+    identical.resolve(identical.root).kind.class_def?.should be_true
+
+    forged_sources = [
+      {"comment-owned-condition", source.sub("if  true", "if #true")},
+      {"condition-to-then", source.sub("if  true\n      1", "if  true       1")},
+      {"then-to-else", source.sub("1\n    else", "1     else")},
+      {"else-keyword-separator", source.sub("else\n      2", "else       2")},
+      {"else-body-to-end", source.sub("2\n    end", "2     end")},
+    ]
+    forged_sources.each do |label, forged_source|
+      forged_source.should_not eq(source)
+      forged_source.bytesize.should eq(source.bytesize)
+      expect_raises(ArgumentError) do
+        nominal_if_assignment_rebase_tree(tree, forged_source)
+      end
+    end
+  end
+
+  it "keeps fresh local assignment under if outside scalar lowering" do
+    source = "class NominalIfAssignmentLoweringProbe\n  def run(image : Int32) : Int32\n    if selected = image\n      selected\n    else\n      selected\n    end\n  end\nend\n"
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    condition = tree.resolve(control.children.first)
+    assignment_target = tree.resolve(condition.children.first)
+    assignment_value = tree.resolve(condition.children.last)
+    parameter = AdamasV2::ScalarParameter.new(
+      "image",
+      AdamasV2::ScalarValueType::Int32,
+      assignment_value.span,
+      assignment_value.ref
+    )
+
+    lowering = AdamasV2::ScalarLowerer.new(result.revision).lower_roots(
+      tree,
+      [control.ref],
+      control.span,
+      [parameter]
+    )
+    lowering.tree.should be_nil
+    diagnostic = lowering.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.range.should eq(condition.span)
+    assignment_target.name.should eq("selected")
+  end
+
+  it "fails closed before native output for a fresh local assigned in if" do
+    source = "class NominalIfAssignmentNativeProbe\n  def run(image : Int32) : Int32\n    if selected = image\n      selected\n    else\n      selected\n    end\n  end\nend\n"
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    output = File.join(ENV["TMPDIR"], "nominal-if-assignment-native-#{Process.pid}")
+    File.exists?(output).should be_false
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    condition = tree.resolve(control.children.first)
+    condition.kind.assign?.should be_true
+
+    native = AdamasV2::NativeSliceCompiler.new(NOMINAL_IF_ASSIGNMENT_NATIVE_MANIFEST).compile(
+      result.revision,
+      output,
+      NOMINAL_IF_ASSIGNMENT_NATIVE_TARGET,
+      "debug",
+      true
+    )
+    native.success?.should be_false
+    native.executable_path.should be_nil
+    native.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+end

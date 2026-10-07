@@ -837,16 +837,28 @@ describe "SourceSpan whole-unit syntax contract" do
   end
 
   it "keeps valid call forms outside this slice unsupported and tree-free" do
-    sources = [
-      "class Probe\n  def call\n    obj.foo(1,)\n  end\nend\n",
-      "class Probe\n  def call\n    if true\n      1\n    else\n      2\n    end\n  end\nend\n",
-    ]
+    result = parse_source_span_probe("class Probe\n  def call\n    obj.foo(1,)\n  end\nend\n")
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+  end
 
-    sources.each do |source|
-      result = parse_source_span_probe(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-      result.tree.should be_nil
-    end
+  it "preserves source-owned explicit if/else branches inside nominal methods" do
+    source = "class Probe\n  def call\n    if true\n      1\n    else\n      2\n    end\n  end\nend\n"
+    result = parse_source_span_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    condition, then_body, else_body = control.children.map { |ref| tree.resolve(ref) }
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    then_body.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    else_body.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    String.new(result.revision.bytes[control.span.start_byte.to_i...condition.span.start_byte.to_i]).should eq("if ")
+    String.new(result.revision.bytes[condition.span.start_byte.to_i...condition.span.end_byte.to_i]).should eq("true")
+    String.new(result.revision.bytes[then_body.span.start_byte.to_i...then_body.span.end_byte.to_i]).should eq("1")
+    String.new(result.revision.bytes[else_body.span.start_byte.to_i...else_body.span.end_byte.to_i]).should eq("2")
+    control.span.end_byte.should eq(control.end_span.not_nil!.end_byte)
+    String.new(result.revision.bytes[control.end_span.not_nil!.start_byte.to_i...control.end_span.not_nil!.end_byte.to_i]).should eq("end")
   end
 
   it "preserves pinned equality-over-relational precedence in nominal methods" do

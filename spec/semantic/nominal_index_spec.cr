@@ -605,9 +605,18 @@ describe "NominalIndexBuilder public behavioral contract" do
   end
 
   it "does not fabricate an empty index when parsing exposes no tree" do
-    parsed = nominal_index_parse("module Outer\n def unsupported_here\n  if true\n   1\n  else\n   2\n  end\n end\nend\n")
+    source = "module Outer\n def unsupported_here\n  if true\n   1\n  elsif false\n   2\n  else\n   3\n  end\n end\nend\n"
+    parsed = nominal_index_parse(source)
     parsed.status.should eq(AdamasV2::ParseStatus::Unsupported)
     parsed.tree.should be_nil
+    parsed.root.should be_nil
+    issue = parsed.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    elsif_start = source.index("elsif").not_nil!.to_i64
+    issue_range = issue.range.as(AdamasV2::SourceSpan)
+    issue_range.validate_for!(parsed.revision)
+    issue_range.start_byte.should eq(elsif_start)
+    issue_range.end_byte.should eq(elsif_start + "elsif".bytesize)
     rejected = nominal_index_parse("module MissingEnd\n", "mem://rejected")
     rejected.status.should eq(AdamasV2::ParseStatus::Rejected)
     budget_revision = AdamasV2::SourceRevision.capture(
@@ -624,6 +633,30 @@ describe "NominalIndexBuilder public behavioral contract" do
       unavailable.as(AdamasV2::NominalIndexUnavailable).index.should be_nil
       unavailable.as(AdamasV2::NominalIndexUnavailable).parse_status.should eq(no_tree.status)
     end
+  end
+
+  it "retains nominal declarations when an explicit if/else appears in a method" do
+    parsed = nominal_index_parse(
+      "module Outer\n def unsupported_here\n  if true\n   1\n  else\n   2\n  end\n end\nend\n",
+      "mem://nominal-explicit-if-else"
+    )
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+
+    tree = parsed.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    condition, then_body, else_body = control.children.map { |ref| tree.resolve(ref) }
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    then_body.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    else_body.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+
+    outer_ref = nominal_decl_refs(tree, AdamasV2::SyntaxNodeKind::ModuleDef, ["Outer"]).first
+    index = nominal_indexed(parsed).index
+    index.captured_nominal_inventory_complete?.should be_true
+    index.events.size.should eq(1)
+    index.events.first.source_node_ref.should eq(outer_ref)
+    outer_slot = index.slot_for_declaration(outer_ref).not_nil!
+    outer_slot.name.should eq("Outer")
+    outer_slot.kind.should eq(AdamasV2::NominalKind::Module)
   end
 
   it "keeps call-attached block syntax outside ordered nominal contributions" do
