@@ -10,6 +10,7 @@ module AdamasV2
     @index_accesses : IndexAccessParser
     @index_reads : IndexReadParser
     @index_writes : IndexWriteParser
+    @empty_typed_hashes : EmptyTypedHashParser
     @shorthand_blocks : ShorthandBlockParser
     @arithmetic : NominalArithmeticParser
     @block_parameter_parser : BlockParameterParser
@@ -22,6 +23,7 @@ module AdamasV2
       @index_accesses = IndexAccessParser.new(@session)
       @index_reads = IndexReadParser.new(@session)
       @index_writes = IndexWriteParser.new(@session)
+      @empty_typed_hashes = EmptyTypedHashParser.new(@session, @paths)
       @shorthand_blocks = ShorthandBlockParser.new(@session)
       @block_parameter_parser = BlockParameterParser.new(@session)
       @arithmetic = NominalArithmeticParser.new(
@@ -43,7 +45,13 @@ module AdamasV2
       grant : IndexWriteStatementGrant? = nil,
       not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
     ) : NodeRef
-      parse_or(context, grant, not_operand_finisher)
+      @session.with_empty_typed_hash_preflight do
+        expression = parse_or(context, grant, not_operand_finisher)
+        if @session.empty_typed_hash_operator_composition?(expression)
+          @session.unsupported(@session.span_for(expression), "operator composition with an empty typed hash is outside the expression slice")
+        end
+        expression
+      end
     end
 
     def parse_statement(
@@ -284,8 +292,10 @@ module AdamasV2
     end
 
     private def parse_atom_with_postfix(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
+      expression = @session.with_scan_decision(LexScanDecision::EmptyTypedHash) do
+        parse_atom(context)
+      end
       @session.with_scan_decision(LexScanDecision::IndexRead) do
-        expression = parse_atom(context)
         parse_receiver_postfix(expression, context, grant)
       end
     end
@@ -339,6 +349,8 @@ module AdamasV2
         end
       when .left_paren?
         parse_parenthesized(token, context)
+      when .left_brace?
+        @empty_typed_hashes.parse(token)
       when .keyword?
         case token.value
         when "true", "false"
@@ -366,6 +378,7 @@ module AdamasV2
     ) : NodeRef
       expression = initial
       loop do
+        reject_empty_typed_hash_postfix!(expression)
         if opening = @session.current_token
           if opening.kind.left_bracket? && @session.contains_receiver_shorthand_marker?(expression)
             @session.unsupported(opening.span, "index reads on receiver shorthand expressions are outside the method expression slice")
@@ -462,6 +475,25 @@ module AdamasV2
         )
       end
       expression
+    end
+
+    private def reject_empty_typed_hash_postfix!(expression : NodeRef) : Nil
+      return unless @session.empty_typed_hash_expression?(expression)
+
+      item = @session.current_item
+      return unless item
+
+      if token = item.as?(ParseToken)
+        if token.kind.left_bracket? || token.kind.dot? || token.kind.question? ||
+           token.kind.keyword? && token.value.in?("nil?", "as?")
+          @session.unsupported(token.span, "postfix composition on an empty typed hash is outside the expression slice")
+        end
+      elsif unsupported = item.as?(ParseUnsupported)
+        if unsupported.span.start_byte < @session.revision.byte_size &&
+           @session.revision.byte_at(unsupported.span.start_byte) == 0x3f_u8
+          @session.unsupported(unsupported.span, "postfix composition on an empty typed hash is outside the expression slice")
+        end
+      end
     end
 
     private def generic_receiver_method_name?(token : ParseToken) : Bool

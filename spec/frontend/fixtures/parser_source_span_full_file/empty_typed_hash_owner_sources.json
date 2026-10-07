@@ -1,0 +1,282 @@
+{
+  "fixtures": [
+    {
+      "copied_source_segments": [
+        {
+          "fixture_byte_range": {
+            "end_exclusive": 16,
+            "start_inclusive": 0
+          },
+          "label": "module_wrapper",
+          "sha256": "4493b1f757ca0df75e7d4af12eda79b1a9b8d0e3122e214335e666332ae79061",
+          "source_byte_range": {
+            "end_exclusive": 16,
+            "start_inclusive": 0
+          },
+          "source_line_range": {
+            "end_exclusive": 2,
+            "start_inclusive": 1
+          },
+          "source_path": "src/adamas_v2/semantic/nominal_snapshot.cr"
+        },
+        {
+          "fixture_byte_range": {
+            "end_exclusive": 45,
+            "start_inclusive": 16
+          },
+          "label": "snapshot_class_owner",
+          "sha256": "dbe59d05b05701c36c283bbf2d3fde99471d437d885976cdd7cc16ea9ea400bc",
+          "source_byte_range": {
+            "end_exclusive": 45,
+            "start_inclusive": 16
+          },
+          "source_line_range": {
+            "end_exclusive": 3,
+            "start_inclusive": 2
+          },
+          "source_path": "src/adamas_v2/semantic/nominal_snapshot.cr"
+        },
+        {
+          "fixture_byte_range": {
+            "end_exclusive": 158,
+            "start_inclusive": 45
+          },
+          "label": "seal_method_header",
+          "sha256": "b5a96913b0c3ea3f4814b785a70fa5f3705b46e8277fecb0485d53b81bbfbfa5",
+          "source_byte_range": {
+            "end_exclusive": 1394,
+            "start_inclusive": 1281
+          },
+          "source_line_range": {
+            "end_exclusive": 39,
+            "start_inclusive": 38
+          },
+          "source_path": "src/adamas_v2/semantic/nominal_snapshot.cr"
+        },
+        {
+          "fixture_byte_range": {
+            "end_exclusive": 203,
+            "start_inclusive": 158
+          },
+          "label": "typed_hash_assignment",
+          "sha256": "b489b881302532338b930f4c31b5b8e2af1fef517a48be20e157c6329a14af08",
+          "source_byte_range": {
+            "end_exclusive": 1484,
+            "start_inclusive": 1439
+          },
+          "source_line_range": {
+            "end_exclusive": 41,
+            "start_inclusive": 40
+          },
+          "source_path": "src/adamas_v2/semantic/nominal_snapshot.cr"
+        }
+      ],
+      "fixture": {
+        "byte_count": 221,
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_hash_snapshot_owner.cr",
+        "sha256": "a31b0b7787aae267a994f5a970dbce6269c0b0337e831fe59ee3d154044abde9"
+      },
+      "omitted_source_ranges": [
+        {
+          "reason": "Unrelated class fields, constructor and members before the selected seal method.",
+          "sha256": "45b5af319776d4f4e80cfc34da286164e5a54675ffc997ec6f5cb19d4e2bed2d",
+          "source_byte_range": {
+            "end_exclusive": 1281,
+            "start_inclusive": 45
+          },
+          "source_line_range": {
+            "end_exclusive": 38,
+            "start_inclusive": 3
+          }
+        },
+        {
+          "reason": "Unrelated identity initialization preceding the selected hash assignment.",
+          "sha256": "ae1766a595ddd98f6200bb309de04d3cc3dfd60a3935b16ab07f08da4174d1b4",
+          "source_byte_range": {
+            "end_exclusive": 1439,
+            "start_inclusive": 1394
+          },
+          "source_line_range": {
+            "end_exclusive": 40,
+            "start_inclusive": 39
+          }
+        },
+        {
+          "reason": "Unrelated remaining method body, class members, and original enclosing closures.",
+          "sha256": "6d6b59f78288f51099772f34dbb3cd8a5f0e0b55523796b244bebffc0c414baa",
+          "source_byte_range": {
+            "end_exclusive": 2913,
+            "start_inclusive": 1484
+          },
+          "source_line_range": {
+            "end_exclusive": 99,
+            "start_inclusive": 41
+          }
+        }
+      ],
+      "role": "snapshot owner extracted witness; not whole-file evidence",
+      "selected_literal": {
+        "fixture_byte_range": {
+          "end_exclusive": 202,
+          "start_inclusive": 172
+        },
+        "sha256": "ea9108bf99a08dbd9144e8d16575806b92b760fadde141ee11c48d6644709fcf",
+        "source_byte_range": {
+          "end_exclusive": 1483,
+          "start_inclusive": 1453
+        },
+        "text": "{} of Int64 => NominalSlotView"
+      },
+      "source": {
+        "byte_count": 2913,
+        "path": "src/adamas_v2/semantic/nominal_snapshot.cr",
+        "sha256": "bbdd5c8222c518af43fc389304f5d3a94a8ae9177d9f7e0562ac74cbeebbdcc4"
+      },
+      "synthetic_enclosing_closures": {
+        "bytes_utf8": "    end\n  end\nend\n",
+        "closes_in_order": [
+          "seal method",
+          "NominalIndexSnapshot class",
+          "AdamasV2 module"
+        ],
+        "fixture_byte_range": {
+          "end_exclusive": 221,
+          "start_inclusive": 203
+        },
+        "synthetic": true
+      }
+    },
+    {
+      "copied_source_segments": [
+        {
+          "fixture_byte_range": {
+            "end_exclusive": 16,
+            "start_inclusive": 0
+          },
+          "label": "module_wrapper",
+          "sha256": "4493b1f757ca0df75e7d4af12eda79b1a9b8d0e3122e214335e666332ae79061",
+          "source_byte_range": {
+            "end_exclusive": 16,
+            "start_inclusive": 0
+          },
+          "source_line_range": {
+            "end_exclusive": 2,
+            "start_inclusive": 1
+          },
+          "source_path": "src/adamas_v2/semantic/nominal_inventory.cr"
+        },
+        {
+          "fixture_byte_range": {
+            "end_exclusive": 70,
+            "start_inclusive": 16
+          },
+          "label": "private_inventory_class_owner",
+          "sha256": "3d5159352e7e3320e03c59241b2f88e84bea1a5145d0b417026159148ac117c8",
+          "source_byte_range": {
+            "end_exclusive": 3050,
+            "start_inclusive": 2996
+          },
+          "source_line_range": {
+            "end_exclusive": 100,
+            "start_inclusive": 99
+          },
+          "source_path": "src/adamas_v2/semantic/nominal_inventory.cr"
+        },
+        {
+          "fixture_byte_range": {
+            "end_exclusive": 366,
+            "start_inclusive": 70
+          },
+          "label": "private_initialize_header_and_hash_assignment",
+          "sha256": "f2844188ff033ac274fe11356b243c53def33becac541f6fb4c6db3678b7e474",
+          "source_byte_range": {
+            "end_exclusive": 3776,
+            "start_inclusive": 3480
+          },
+          "source_line_range": {
+            "end_exclusive": 124,
+            "start_inclusive": 114
+          },
+          "source_path": "src/adamas_v2/semantic/nominal_inventory.cr"
+        }
+      ],
+      "fixture": {
+        "byte_count": 384,
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_hash_inventory_owner.cr",
+        "sha256": "ca5b2dd791a7002d5beda0efe02916f4f40853fdd1ba69e2fd90929197bc2d9b"
+      },
+      "omitted_source_ranges": [
+        {
+          "reason": "Unrelated module-level declarations before the selected collector class.",
+          "sha256": "5edbad81e988612ef6d9fdfa8dd61e6a9e7059b62aabf35b7ddd30acb8a8bd24",
+          "source_byte_range": {
+            "end_exclusive": 2996,
+            "start_inclusive": 16
+          },
+          "source_line_range": {
+            "end_exclusive": 99,
+            "start_inclusive": 2
+          }
+        },
+        {
+          "reason": "Other collector fields between its private class declaration and initializer.",
+          "sha256": "a9baaf37ccab49b0b1796dc49889758384ac1571c1a351be1a6366c2704d6534",
+          "source_byte_range": {
+            "end_exclusive": 3480,
+            "start_inclusive": 3050
+          },
+          "source_line_range": {
+            "end_exclusive": 114,
+            "start_inclusive": 100
+          }
+        },
+        {
+          "reason": "Unrelated initializer assignments, methods, and original enclosing closures after the selected hash assignment.",
+          "sha256": "2ca1577d152bebbf0645359e25bf9291f9f4cc1402b5961e47afcbf278e2c0f9",
+          "source_byte_range": {
+            "end_exclusive": 11450,
+            "start_inclusive": 3776
+          },
+          "source_line_range": {
+            "end_exclusive": 335,
+            "start_inclusive": 124
+          }
+        }
+      ],
+      "role": "inventory owner extracted witness; not whole-file evidence",
+      "selected_literal": {
+        "fixture_byte_range": {
+          "end_exclusive": 365,
+          "start_inclusive": 329
+        },
+        "sha256": "479282bae642a5dd6da08064c09c6241240847e2406c06949379d3d4dc753ac9",
+        "source_byte_range": {
+          "end_exclusive": 3775,
+          "start_inclusive": 3739
+        },
+        "text": "{} of NodeRef => NominalCapturedPath"
+      },
+      "source": {
+        "byte_count": 11450,
+        "path": "src/adamas_v2/semantic/nominal_inventory.cr",
+        "sha256": "cdca5eb4dda43f28dc710cdd30958bfe7a22c1e2e904f0348a4a16e22fd6b498"
+      },
+      "synthetic_enclosing_closures": {
+        "bytes_utf8": "    end\n  end\nend\n",
+        "closes_in_order": [
+          "initialize method",
+          "NominalCapturedUnitInventoryCollector private class",
+          "AdamasV2 module"
+        ],
+        "fixture_byte_range": {
+          "end_exclusive": 384,
+          "start_inclusive": 366
+        },
+        "synthetic": true
+      }
+    }
+  ],
+  "manifest_kind": "empty_typed_hash_owner_source_mapping",
+  "schema_version": 1,
+  "scope": "Extracted role-preserving witnesses only; neither fixture represents complete production source or whole-file AST evidence."
+}

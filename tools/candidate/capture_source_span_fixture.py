@@ -27,7 +27,12 @@ ORACLE_MANIFEST_RELATIVE = Path("tools/oracle/oracle-manifest.json")
 TOOLCHAIN_MANIFEST_RELATIVE = Path("tools/native/toolchain-manifest.json")
 DEFAULT_FIXTURE_RELATIVE = Path("spec/frontend/fixtures/parser_source_span_full_file/nominal_index.json")
 RUN_ROOT = Path(".cache/oracle/verification/multiline-call/source-span-full-file-pin")
-ROOT_KIND_CHOICES = ("Crystal::Expressions", "Crystal::ClassDef")
+ROOT_KIND_CHOICES = (
+    "Crystal::Expressions",
+    "Crystal::ClassDef",
+    "Crystal::ModuleDef",
+    "Crystal::VisibilityModifier",
+)
 
 
 class CaptureError(RuntimeError):

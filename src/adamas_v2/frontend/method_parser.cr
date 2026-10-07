@@ -146,28 +146,30 @@ module AdamasV2
         end
       end
       signature = @session.append(SyntaxNodeKind::MethodSignature, signature_span, children: signature_children)
-      consume_body_separator!(keyword)
+      @session.with_empty_typed_hash_preflight do
+        consume_body_separator!(keyword)
 
-      @session.with_bindings(names) do
-        statement_slot = receiver_ref ? StatementSlot::Disabled : StatementSlot::DirectMethodBody
-        body_statements = parse_method_body(statements, statement_slot)
-        ending = consume_end!("method definition")
-        body_ref = body_node(body_statements)
-        body_span = body_ref ? @session.span_for(body_ref.not_nil!) : @session.source_span(ending.span.start_byte, ending.span.start_byte)
-        body = @session.append(SyntaxNodeKind::MethodBody, body_span, children: body_ref ? [body_ref.not_nil!] : [] of NodeRef)
-        method_children = if receiver_ref
-                            [receiver_ref.not_nil!, signature, body]
-                          else
-                            [signature, body]
-                          end
-        @session.append(
-          SyntaxNodeKind::MethodDef,
-          @session.source_span(keyword.span.start_byte, ending.span.end_byte),
-          name: name.value,
-          children: method_children,
-          name_span: name.span,
-          end_span: ending.span
-        )
+        @session.with_bindings(names) do
+          statement_slot = receiver_ref ? StatementSlot::Disabled : StatementSlot::DirectMethodBody
+          body_statements = parse_method_body(statements, statement_slot)
+          ending = consume_end!("method definition")
+          body_ref = body_node(body_statements)
+          body_span = body_ref ? @session.span_for(body_ref.not_nil!) : @session.source_span(ending.span.start_byte, ending.span.start_byte)
+          body = @session.append(SyntaxNodeKind::MethodBody, body_span, children: body_ref ? [body_ref.not_nil!] : [] of NodeRef)
+          method_children = if receiver_ref
+                              [receiver_ref.not_nil!, signature, body]
+                            else
+                              [signature, body]
+                            end
+          @session.append(
+            SyntaxNodeKind::MethodDef,
+            @session.source_span(keyword.span.start_byte, ending.span.end_byte),
+            name: name.value,
+            children: method_children,
+            name_span: name.span,
+            end_span: ending.span
+          )
+        end
       end
     end
 
@@ -282,17 +284,19 @@ module AdamasV2
               @session.unsupported(equals.span, "type composition with a parameter default is outside the parser slice") if type_contains_composition
               @session.unsupported(equals.span, "Generic instance-variable parameter defaults are outside the parser slice") if is_instance_variable && type_contains_generic
               @session.consume_item
-              @session.skip_horizontal_and_comments
-              if item = @session.current_item
-                @session.unsupported(item.span, "multiline method parameter defaults are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
-                if rhs_start = item.as?(ParseToken)
-                  @session.reject(rhs_start.span, ParseIssueCode::ExpectedExpression, "expected one expression after method parameter default '='") if rhs_start.kind.assign?
+              expression = @session.with_empty_typed_hash_preflight do
+                @session.skip_horizontal_and_comments
+                if item = @session.current_item
+                  @session.unsupported(item.span, "multiline method parameter defaults are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
+                  if rhs_start = item.as?(ParseToken)
+                    @session.reject(rhs_start.span, ParseIssueCode::ExpectedExpression, "expected one expression after method parameter default '='") if rhs_start.kind.assign?
+                  end
+                else
+                  @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected one expression after method parameter default '='")
                 end
-              else
-                @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected one expression after method parameter default '='")
-              end
-              expression = @session.with_receiver_shorthand_suppressed do
-                @expressions.parse(StatementContext::MethodBody)
+                @session.with_receiver_shorthand_suppressed do
+                  @expressions.parse(StatementContext::MethodBody)
+                end
               end
               expression_span = @session.span_for(expression)
               layout = SyntaxSourceLayout.new(@session.revision)

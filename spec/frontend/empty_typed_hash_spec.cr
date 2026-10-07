@@ -1,0 +1,329 @@
+require "../spec_helper"
+
+private def empty_typed_hash_parse(
+  source : String,
+  label : String,
+) : {AdamasV2::SourceRevision, AdamasV2::ParseResult}
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("empty-typed-hash-spec", "mem://empty-typed-hash/#{label}", "root"),
+    source.to_slice
+  )
+  {revision, AdamasV2::Parser.new(revision).parse}
+end
+
+private def empty_typed_hash_source_text(
+  revision : AdamasV2::SourceRevision,
+  span : AdamasV2::SourceSpan,
+) : String
+  String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def empty_typed_hash_expect_complete(
+  source : String,
+  label : String,
+  expected_key : String,
+  expected_value : String,
+) : Nil
+  revision, result = empty_typed_hash_parse(source, label)
+  issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: status=#{result.status}, issue=#{issue}"
+
+  tree = result.tree.not_nil!
+  hashes = tree.nodes.select { |node| node.kind.to_s == "HashLiteral" }
+  hashes.size.should eq(1), label
+  hash = hashes.first
+  hash.span.validate_for!(revision)
+  empty_typed_hash_source_text(revision, hash.span).should eq("{} of #{expected_key} => #{expected_value}")
+  hash.children.size.should eq(2)
+
+  key = tree.resolve(hash.children[0])
+  value = tree.resolve(hash.children[1])
+  key.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+  value.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+  key.children.size.should eq(1)
+  value.children.size.should eq(1)
+  tree.resolve(key.children.first).name.should eq(expected_key)
+  tree.resolve(value.children.first).name.should eq(expected_value)
+end
+
+private def empty_typed_hash_expect_unsupported(source : String, label : String) : Nil
+  _revision, result = empty_typed_hash_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
+  result.tree.should be_nil
+  result.root.should be_nil
+  result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+end
+
+private def empty_typed_hash_expect_not_complete(source : String, label : String) : Nil
+  _revision, result = empty_typed_hash_parse(source, label)
+  result.status.complete?.should be_false, label
+  result.tree.should be_nil
+  result.root.should be_nil
+  result.issue.should_not be_nil
+end
+
+describe "empty explicitly typed hash atom" do
+  it "admits a standalone method-body literal with ordinary one-segment paths" do
+    empty_typed_hash_expect_complete(
+      "class Probe\n  def value\n    {} of Int32 => String\n  end\nend\n",
+      "standalone-method-body",
+      "Int32",
+      "String"
+    )
+  end
+
+  it "admits a renamed pair of simple path types" do
+    empty_typed_hash_expect_complete(
+      "class Probe\n  def value\n    {} of KeyToken => ValueToken\n  end\nend\n",
+      "renamed-path-types",
+      "KeyToken",
+      "ValueToken"
+    )
+  end
+
+  it "preserves the existing same-line single-expression parentheses slot" do
+    empty_typed_hash_expect_complete(
+      "class Probe\n  def value\n    ({} of Int32 => String)\n  end\nend\n",
+      "parenthesized-expression",
+      "Int32",
+      "String"
+    )
+  end
+
+  it "admits an ordinary call argument" do
+    empty_typed_hash_expect_complete(
+      "class Probe\n  def value\n    consume({} of Int32 => String)\n  end\nend\n",
+      "ordinary-call-argument",
+      "Int32",
+      "String"
+    )
+  end
+
+  it "admits a return value" do
+    empty_typed_hash_expect_complete(
+      "class Probe\n  def value\n    return {} of Int32 => String\n  end\nend\n",
+      "return-value",
+      "Int32",
+      "String"
+    )
+  end
+
+  it "admits an existing control condition slot" do
+    empty_typed_hash_expect_complete(
+      "class Probe\n  def value\n    if {} of Int32 => String\n      1\n    else\n      0\n    end\n  end\nend\n",
+      "if-condition",
+      "Int32",
+      "String"
+    )
+  end
+
+  it "admits the existing unless condition slot" do
+    empty_typed_hash_expect_complete(
+      "class Probe\n  def value\n    unless {} of Int32 => String\n      0\n    end\n  end\nend\n",
+      "unless-condition",
+      "Int32",
+      "String"
+    )
+  end
+
+  it "admits the local assignment in the snapshot owner witness" do
+    source = File.read("#{__DIR__}/fixtures/parser_source_span_full_file/empty_typed_hash_snapshot_owner.cr")
+    empty_typed_hash_expect_complete(
+      source,
+      "snapshot-owner-fixture",
+      "Int64",
+      "NominalSlotView"
+    )
+  end
+
+  it "admits the instance-variable assignment in the inventory owner witness" do
+    source = File.read("#{__DIR__}/fixtures/parser_source_span_full_file/empty_typed_hash_inventory_owner.cr")
+    empty_typed_hash_expect_complete(
+      source,
+      "inventory-owner-fixture",
+      "NodeRef",
+      "NominalCapturedPath"
+    )
+  end
+
+  it "admits a typed parameter default" do
+    empty_typed_hash_expect_complete(
+      "class Probe\n  def initialize(values : Hash = {} of Int32 => String)\n  end\nend\n",
+      "typed-parameter-default",
+      "Int32",
+      "String"
+    )
+  end
+
+  it "admits a typed Property initializer" do
+    empty_typed_hash_expect_complete(
+      "class Probe\n  property values : Hash = {} of Int32 => String\nend\n",
+      "typed-property-initializer",
+      "Int32",
+      "String"
+    )
+  end
+
+  it "admits an existing WhenHeader condition" do
+    empty_typed_hash_expect_complete(
+      "class Probe\n  def value\n    case false\n    when {} of Int32 => String\n      1\n    else\n      0\n    end\n  end\nend\n",
+      "when-header-condition",
+      "Int32",
+      "String"
+    )
+  end
+
+  it "matches all pinned horizontal brace and marker layouts" do
+    source = File.read("#{__DIR__}/fixtures/parser_source_span_full_file/empty_typed_hash_horizontal_layout.cr")
+    revision, result = empty_typed_hash_parse(source, "horizontal-layouts")
+    issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{result.status}, issue=#{issue}"
+
+    expected = [
+      "{} of Key => Value",
+      "{ } of Key => Value",
+      "{}  of  Key  =>  Value",
+      "{} of Key=>Value",
+      "{}of Key => Value",
+      "{\t}\tof\tKey\t=>\tValue",
+    ]
+    tree = result.tree.not_nil!
+    hashes = tree.nodes.select { |node| node.kind.to_s == "HashLiteral" }
+    hashes.size.should eq(expected.size)
+    hashes.each_with_index do |hash, index|
+      hash.span.validate_for!(revision)
+      empty_typed_hash_source_text(revision, hash.span).should eq(expected[index])
+      hash.children.size.should eq(2)
+      key = tree.resolve(hash.children[0])
+      value = tree.resolve(hash.children[1])
+      key.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      value.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      key.children.size.should eq(1)
+      value.children.size.should eq(1)
+      tree.resolve(key.children.first).name.should eq("Key")
+      tree.resolve(value.children.first).name.should eq("Value")
+    end
+  end
+
+  it "keeps inferred, nonempty, tuple, macro, and splat forms outside the slice" do
+    sources = {
+      {"class Probe\n  def value\n    {}\n  end\nend\n", "inferred-empty"},
+      {"class Probe\n  def value\n    {1 => 2} of Int32 => Int32\n  end\nend\n", "nonempty"},
+      {"class Probe\n  def value\n    {1, 2}\n  end\nend\n", "tuple"},
+      {"class Probe\n  def value\n    {answer: 1}\n  end\nend\n", "named-tuple"},
+      {"class Probe\n  def value\n    {{1}}\n  end\nend\n", "macro-expression"},
+      {"class Probe\n  def value\n    {% if flag %}1{% end %}\n  end\nend\n", "macro-control"},
+      {"class Probe\n  def value\n    {**items} of Int32 => String\n  end\nend\n", "hash-splat"},
+    }
+
+    sources.each do |source, label|
+      empty_typed_hash_expect_not_complete(source, label)
+    end
+  end
+
+  it "refuses composite or qualified key and value types" do
+    sources = {
+      {"{} of Array(Int32) => String", "generic-key"},
+      {"{} of Int32 => Array(String)", "generic-value"},
+      {"{} of Probe::Key => String", "qualified-key"},
+      {"{} of Int32 => Probe::Value", "qualified-value"},
+      {"{} of Int32 | String => Int32", "union-key"},
+      {"{} of Int32 => String?", "nilable-value"},
+    }
+
+    sources.each do |expression, label|
+      source = "class Probe\n  def value\n    #{expression}\n  end\nend\n"
+      empty_typed_hash_expect_unsupported(source, label)
+    end
+  end
+
+  it "does not authorize operators, prefix, receiver, or index composition" do
+    sources = {
+      {"({} of Int32 => String) + 1", "hash-left-operator"},
+      {"1 + ({} of Int32 => String)", "hash-right-operator"},
+      {"!({} of Int32 => String)", "prefix-composition"},
+      {"({} of Int32 => String).to_s", "receiver-composition"},
+      {"({} of Int32 => String).nil?", "nil-predicate-composition"},
+      {"({} of Int32 => String).as?(Int32)", "nilable-cast-composition"},
+      {"({} of Int32 => String)[0]", "index-composition"},
+    }
+
+    sources.each do |expression, label|
+      source = "class Probe\n  def value\n    #{expression}\n  end\nend\n"
+      empty_typed_hash_expect_unsupported(source, label)
+    end
+  end
+
+  it "refuses hash values as index expressions while preserving ordinary indices" do
+    ordinary_source = "class Probe\n  def access(items : Array(Int32), value : Int32) : Int32\n    items[0]\n  end\nend\n"
+    _revision, ordinary_result = empty_typed_hash_parse(ordinary_source, "ordinary-index-control")
+    issue = ordinary_result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    ordinary_result.status.should eq(AdamasV2::ParseStatus::Complete), "ordinary-index-control: #{issue}"
+
+    ordinary_tree = ordinary_result.tree.not_nil!
+    index_read = ordinary_tree.nodes.find do |node|
+      node.kind.call? && node.call_form.try(&.index_read?) == true
+    end.not_nil!
+    index_read.children.size.should eq(2)
+    ordinary_tree.resolve(index_read.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+
+    sources = {
+      {"items[{} of Int32 => String]", "direct-index-value"},
+      {"items[({} of Int32 => String)]", "grouped-index-value"},
+      {"items[{} of Int32 => String]?", "direct-safe-index-value"},
+      {"items[({} of Int32 => String)]?", "grouped-safe-index-value"},
+      {"items[{} of Int32 => String] = value", "direct-index-write-value"},
+      {"items[({} of Int32 => String)] = value", "grouped-index-write-value"},
+    }
+
+    sources.each do |expression, label|
+      source = "class Probe\n  def access(items : Array(Int32), value : Int32) : Int32\n    #{expression}\n  end\nend\n"
+      empty_typed_hash_expect_unsupported(source, label)
+    end
+  end
+
+  it "keeps nominal constant values outside the hash atom grant" do
+    empty_typed_hash_expect_unsupported(
+      "module Probe\n  VALUE = {} of Int32 => String\nend\n",
+      "nominal-constant-rhs"
+    )
+  end
+
+  it "refuses untyped nominal Property and class-variable initializer slots" do
+    sources = {
+      {"class Probe\n  property values = {} of Int32 => String\nend\n", "untyped-property-rhs"},
+      {"class Probe\n  @@cache = {} of Int32 => String\nend\n", "class-variable-assign-rhs"},
+      {"class Probe\n  @@cache += ({} of Int32 => String)\nend\n", "class-variable-op-assign-rhs"},
+    }
+
+    sources.each do |source, label|
+      empty_typed_hash_expect_unsupported(source, label)
+    end
+  end
+
+  it "refuses direct, grouped, and assignment-wrapped Case subjects and hash arm statements" do
+    sources = {
+      {"class Probe\n  def value\n    case {} of Int32 => String\n    when false\n      1\n    end\n  end\nend\n", "direct-case-subject"},
+      {"class Probe\n  def value\n    case ({} of Int32 => String)\n    when false\n      1\n    end\n  end\nend\n", "grouped-case-subject"},
+      {"class Probe\n  def value\n    case cached = {} of Int32 => String\n    when false\n      1\n    end\n  end\nend\n", "assigned-case-subject"},
+      {"class Probe\n  def value\n    case false\n    when true\n      {} of Int32 => String\n    else\n      0\n    end\n  end\nend\n", "case-arm-expression"},
+    }
+
+    sources.each do |source, label|
+      empty_typed_hash_expect_unsupported(source, label)
+    end
+  end
+
+  it "returns typed tree-free outcomes for malformed typed-hash spellings" do
+    sources = {
+      {"class Probe\n  def value\n    { of Int32 => String\n  end\nend\n", "missing-close"},
+      {"class Probe\n  def value\n    {} Int32 => String\n  end\nend\n", "missing-of"},
+      {"class Probe\n  def value\n    {} of Int32 String\n  end\nend\n", "missing-arrow"},
+      {"class Probe\n  def value\n    {} of Int32 =>\n  end\nend\n", "missing-value-type"},
+    }
+
+    sources.each do |source, label|
+      empty_typed_hash_expect_not_complete(source, label)
+    end
+  end
+end

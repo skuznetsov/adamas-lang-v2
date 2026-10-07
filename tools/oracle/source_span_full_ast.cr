@@ -187,6 +187,10 @@ private def source_span_pin_emit_node(
           json.field "value", node.value
         when Crystal::BoolLiteral
           json.field "value", node.value
+        when Crystal::HashLiteral
+          json.field "entries_count", node.entries.size
+          json.field "has_name", !node.name.nil?
+          json.field "has_of", !node.of.nil?
         when Crystal::InstanceVar, Crystal::ClassVar
           json.field "name", node.name
         when Crystal::Var
@@ -271,6 +275,18 @@ private def source_span_pin_emit_node(
         when Crystal::Union
           node.types.each_with_index do |child, index|
             source_span_pin_emit_child(json, "types[#{index}]", child, source, counter)
+          end
+        when Crystal::HashLiteral
+          if name = node.name
+            source_span_pin_emit_child(json, "name", name, source, counter)
+          end
+          node.entries.each_with_index do |entry, index|
+            source_span_pin_emit_child(json, "entries[#{index}].key", entry.key, source, counter)
+            source_span_pin_emit_child(json, "entries[#{index}].value", entry.value, source, counter)
+          end
+          if of = node.of
+            source_span_pin_emit_child(json, "of.key", of.key, source, counter)
+            source_span_pin_emit_child(json, "of.value", of.value, source, counter)
           end
         when Crystal::And, Crystal::Or
           source_span_pin_emit_child(json, "left", node.left, source, counter)

@@ -198,6 +198,9 @@ module AdamasV2
       end
 
       value = @expressions.parse(StatementContext::NominalBody)
+      if @session.empty_typed_hash_expression?(value)
+        @session.unsupported(@session.span_for(value), "empty typed hashes are outside nominal class-variable initializer slots")
+      end
       target = @session.append(SyntaxNodeKind::ClassVariable, variable.span, name: name)
       value_span = @session.span_for(value)
       if op = class_variable_compound_operator(assign)

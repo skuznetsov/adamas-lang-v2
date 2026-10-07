@@ -88,22 +88,36 @@ module AdamasV2
         add_token(LexTokenKind::Comma, ",", @position, @position + 1)
         @position += 1
       when 0x3f_u8
-        if @decision.type_syntax? || (@decision.index_read? && @position > 0 && @bytes[@position - 1] == 0x5d_u8)
+        if @decision.type_syntax? || ((@decision.index_read? || @decision.empty_typed_hash?) && @position > 0 && @bytes[@position - 1] == 0x5d_u8)
           add_token(LexTokenKind::Question, "?", @position, @position + 1)
           @position += 1
         else
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x5b_u8
-        if @decision.index_read?
+        if @decision.index_read? || @decision.empty_typed_hash?
           add_token(LexTokenKind::LeftBracket, "[", @position, @position + 1)
           @position += 1
         else
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x5d_u8
-        if @decision.index_read?
+        if @decision.index_read? || @decision.empty_typed_hash?
           add_token(LexTokenKind::RightBracket, "]", @position, @position + 1)
+          @position += 1
+        else
+          scan_unsupported(LexUnsupportedKind::Syntax)
+        end
+      when 0x7b_u8
+        if @decision.empty_typed_hash?
+          add_token(LexTokenKind::LeftBrace, "{", @position, @position + 1)
+          @position += 1
+        else
+          scan_unsupported(LexUnsupportedKind::Syntax)
+        end
+      when 0x7d_u8
+        if @decision.empty_typed_hash?
+          add_token(LexTokenKind::RightBrace, "}", @position, @position + 1)
           @position += 1
         else
           scan_unsupported(LexUnsupportedKind::Syntax)
@@ -417,6 +431,12 @@ module AdamasV2
 
     private def scan_operator_run : Nil
       start = @position
+      if @decision.empty_typed_hash? && matches_ascii?(start, "=>")
+        @position += 2
+        add_token(LexTokenKind::FatArrow, "=>", start, @position)
+        return
+      end
+
       if @legacy_policy.class_variable_compound_assignment_at?(start, @history)
         spelling, kind = if matches_ascii?(start, "+=")
                            {"+=", LexTokenKind::PlusAssign}

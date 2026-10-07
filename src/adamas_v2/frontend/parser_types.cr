@@ -275,12 +275,72 @@ module AdamasV2
       @nodes[ref.index.to_i32].kind.expressions_paren?
     end
 
+    # True only for a HashLiteral or the existing one-child grouping wrapper
+    # around one. Do not search through calls, returns, assignments, or other
+    # expressions: their authored child slots have independent permissions.
+    def empty_typed_hash_expression?(ref : NodeRef) : Bool
+      node = validated_node(ref)
+      while node.kind.expressions_paren?
+        return false unless node.children.size == 1
+        ref = node.children.first
+        node = validated_node(ref)
+      end
+      node.kind.hash_literal?
+    end
+
+    # Case subjects have one additional source slot: a local assignment may
+    # wrap the subject expression. Keep this special case separate so an
+    # arbitrary assignment/call descendant is never mistaken for the hash.
+    def empty_typed_hash_case_subject?(ref : NodeRef) : Bool
+      node = validated_node(ref)
+      if node.kind.assign? && node.children.size == 2
+        ref = node.children[1]
+      end
+      empty_typed_hash_expression?(ref)
+    end
+
+    def simple_relative_path?(ref : NodeRef) : Bool
+      node = validated_node(ref)
+      return false unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
+      segment = validated_node(node.children.first)
+      segment.kind.path_segment?
+    end
+
+    # Inspect only a top-level operator-expression spine. Recursive expression
+    # parses validate their own operands before a Call/Return can contain them,
+    # while ordinary calls with a hash argument remain ordinary calls.
+    def empty_typed_hash_operator_composition?(ref : NodeRef) : Bool
+      pending = [ref]
+      until pending.empty?
+        current = pending.pop
+        node = validated_node(current)
+        operator_expression = node.kind.in?(SyntaxNodeKind::And, SyntaxNodeKind::Or, SyntaxNodeKind::Not) ||
+                              node.kind.call? && node.call_form.try(&.operator?) == true
+        next unless operator_expression
+
+        node.children.each do |child|
+          return true if empty_typed_hash_expression?(child)
+          child_node = validated_node(child)
+          if child_node.kind.in?(SyntaxNodeKind::And, SyntaxNodeKind::Or, SyntaxNodeKind::Not) ||
+             child_node.kind.call? && child_node.call_form.try(&.operator?) == true
+            pending << child
+          end
+        end
+      end
+      false
+    end
+
     def finish(root : NodeRef) : SyntaxTree
       SyntaxTree.new(@revision, @arena_id, root, @nodes)
     end
 
     private def fail_budget(code : ParseIssueCode, message : String, span : SourceSpan) : NoReturn
       raise ParserAbort.new(ParseStatus::BudgetExceeded, ParseIssue.new(code, message, span))
+    end
+
+    private def validated_node(ref : NodeRef) : SyntaxNode
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @nodes[ref.index.to_i32]
     end
   end
 end

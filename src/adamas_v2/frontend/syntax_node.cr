@@ -62,6 +62,7 @@ module AdamasV2
     UnionType
     GroupedType
     Not
+    HashLiteral
   end
 
   enum CallForm

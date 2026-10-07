@@ -111,6 +111,37 @@ module AdamasV2
       allow_class_variable_op_assignments : Bool? = nil,
       allow_index_write_statement : Bool = false,
     ) : NodeRef
+      if context.method_body?
+        @session.with_empty_typed_hash_preflight do
+          parse_statement_inner(
+            context,
+            slot,
+            allow_specialized_assignments,
+            allow_instance_variable_assignments,
+            allow_class_variable_op_assignments,
+            allow_index_write_statement
+          )
+        end
+      else
+        parse_statement_inner(
+          context,
+          slot,
+          allow_specialized_assignments,
+          allow_instance_variable_assignments,
+          allow_class_variable_op_assignments,
+          allow_index_write_statement
+        )
+      end
+    end
+
+    private def parse_statement_inner(
+      context : StatementContext,
+      slot : StatementSlot,
+      allow_specialized_assignments : Bool,
+      allow_instance_variable_assignments : Bool?,
+      allow_class_variable_op_assignments : Bool?,
+      allow_index_write_statement : Bool,
+    ) : NodeRef
       skip_horizontal_and_comments
       item = current_item
       unless token = item.as?(ParseToken)

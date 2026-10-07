@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -1012,12 +1013,71 @@ def compare_source_span_fixture(
     source_root_require_prefix_schema: str | None = None,
     nominal_if_else_schema: str | None = None,
     unary_not_schema: str | None = None,
+    projection_profile: str | None = None,
+    empty_typed_hash_schema: str | None = None,
+    visibility_multiline_signature_schema: str | None = None,
+    method_ivar_generic_parameter_schema: str | None = None,
+    union_type_schema: str | None = None,
+    method_ivar_assignment_schema: str | None = None,
+    candidate_wire_output: Path | None = None,
 ) -> int:
     fixture = json.loads(fixture_path.read_text())
-    if not isinstance(fixture, dict) or fixture.get("schema") != 1 or fixture.get("profile") != "source-span":
+    if (
+        not isinstance(fixture, dict) or type(fixture.get("schema")) is not int
+        or fixture.get("schema") != 1 or fixture.get("profile") != "source-span"
+    ):
         raise RuntimeError("source-span fixture must use schema 1 and profile source-span")
-    if set(fixture) != {"schema", "profile", "source_sha256", "source", "pin"}:
-        raise RuntimeError("source-span fixture contains unexpected top-level fields")
+    raw_fields = {"schema", "profile", "source_sha256", "source", "pin"}
+    if projection_profile is None:
+        if set(fixture) != raw_fields:
+            raise RuntimeError("raw source-span fixture contains unexpected top-level fields")
+        if any(value is not None for value in (
+            empty_typed_hash_schema, visibility_multiline_signature_schema,
+            method_ivar_generic_parameter_schema, union_type_schema, method_ivar_assignment_schema,
+        )):
+            raise RuntimeError("empty-hash selectors require the explicit comparison-only profile")
+    else:
+        if projection_profile != "empty-typed-hash-full-ast-v1":
+            raise RuntimeError(f"unknown source-span comparison profile: {projection_profile}")
+        helper_path = Path(__file__).resolve().with_name("empty_typed_hash_projection.py")
+        helper_spec = importlib.util.spec_from_file_location("empty_typed_hash_projection_cli", helper_path)
+        if helper_spec is None or helper_spec.loader is None:
+            raise RuntimeError("could not load the empty typed-hash selector validator")
+        hash_projection = importlib.util.module_from_spec(helper_spec)
+        sys.modules[helper_spec.name] = hash_projection
+        helper_spec.loader.exec_module(hash_projection)
+        try:
+            fixture, _ = hash_projection.load_derived_fixture(
+                fixture_path, expected_profile=projection_profile
+            )
+            hash_projection.validate_profile_tuple(
+                profile=projection_profile,
+                empty_typed_hash_schema=empty_typed_hash_schema,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                selectors={
+                    "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                    "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                    "union_type_schema": union_type_schema,
+                    "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                },
+            )
+        except ValueError as error:
+            raise RuntimeError(str(error)) from error
+        if (
+            block_parameter_schema is not None or block_ast_schema is not None
+            or source_root_require_prefix_schema is not None or nominal_if_else_schema is not None
+            or unary_not_schema is not None
+        ):
+            raise RuntimeError("empty-hash profile cannot compose with unrelated source-span selectors")
+    if candidate_wire_output is not None:
+        if candidate_wire_output.exists() or candidate_wire_output.is_symlink():
+            raise RuntimeError(f"candidate wire output already exists: {candidate_wire_output}")
+        candidate_wire_output = candidate_wire_output.resolve()
+        if candidate_wire_output.exists() or candidate_wire_output.is_symlink():
+            raise RuntimeError(f"candidate wire output already exists: {candidate_wire_output}")
+        if not candidate_wire_output.parent.is_dir():
+            raise RuntimeError("candidate wire output parent directory must already exist")
     if not isinstance(fixture.get("source"), str) or len(fixture["source"].encode("utf-8")) > MAX_SOURCE_SPAN_BYTES:
         raise RuntimeError(f"source-span source must be UTF-8 text of at most {MAX_SOURCE_SPAN_BYTES} bytes")
     if (ast_field_schema == "call-block-params-v1" or block_parameter_schema is not None) and (
@@ -1126,7 +1186,22 @@ def compare_source_span_fixture(
             source_root_require_prefix_schema=source_root_require_prefix_schema,
             nominal_if_else_schema=nominal_if_else_schema,
             unary_not_schema=unary_not_schema,
+            profile=projection_profile,
+            empty_typed_hash_schema=empty_typed_hash_schema,
+            visibility_multiline_signature_schema=visibility_multiline_signature_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_assignment_schema=method_ivar_assignment_schema,
         )
+        retained_wire_sha256 = None
+        if candidate_wire_output is not None:
+            wire_bytes = wire_path.read_bytes()
+            try:
+                with candidate_wire_output.open("xb") as output:
+                    output.write(wire_bytes)
+            except FileExistsError as error:
+                raise RuntimeError(f"candidate wire output appeared during comparison: {candidate_wire_output}") from error
+            retained_wire_sha256 = hashlib.sha256(wire_bytes).hexdigest()
 
     print(
         "parser source-span comparison passed: "
@@ -1134,6 +1209,8 @@ def compare_source_span_fixture(
         f"{comparison['candidate_refs_seen']} candidate refs; "
         f"{len(comparison['derived'])} shorthand-derived assignments"
     )
+    if candidate_wire_output is not None:
+        print(f"retained candidate wire: {candidate_wire_output} sha256={retained_wire_sha256}")
     return 0
 
 
@@ -1182,6 +1259,41 @@ def main() -> int:
         "--source-span-unary-not-schema",
         choices=("unary-not-v1",),
         help="explicit source-owned prefix-Not source-span capability",
+    )
+    parser.add_argument(
+        "--source-span-projection-profile",
+        choices=("empty-typed-hash-full-ast-v1",),
+        help="explicit comparison-only source-span projection profile",
+    )
+    parser.add_argument(
+        "--source-span-empty-typed-hash-schema",
+        choices=("empty-typed-hash-v1",),
+        help="explicit source-authenticated empty typed-hash projection capability",
+    )
+    parser.add_argument(
+        "--source-span-visibility-multiline-signature-schema",
+        choices=("visibility-multiline-signature-v1",),
+        help="inventory-owner selector required by the empty typed-hash profile",
+    )
+    parser.add_argument(
+        "--source-span-method-ivar-generic-parameter-schema",
+        choices=("method-ivar-generic-parameter-v1",),
+        help="inventory-owner selector required by the empty typed-hash profile",
+    )
+    parser.add_argument(
+        "--source-span-union-type-schema",
+        choices=("union-type-v1",),
+        help="inventory-owner selector required by the empty typed-hash profile",
+    )
+    parser.add_argument(
+        "--source-span-method-ivar-assignment-schema",
+        choices=("method-ivar-assignment-v1",),
+        help="inventory-owner selector required by the empty typed-hash profile",
+    )
+    parser.add_argument(
+        "--source-span-candidate-wire-output",
+        type=Path,
+        help="optionally retain the passing candidate wire at a new path (never overwrites)",
     )
     parser.add_argument(
         "--nominal-type-schema",
@@ -1252,6 +1364,13 @@ def main() -> int:
             source_root_require_prefix_schema=args.source_span_root_require_prefix_schema,
             nominal_if_else_schema=args.source_span_nominal_if_else_schema,
             unary_not_schema=args.source_span_unary_not_schema,
+            projection_profile=args.source_span_projection_profile,
+            empty_typed_hash_schema=args.source_span_empty_typed_hash_schema,
+            visibility_multiline_signature_schema=args.source_span_visibility_multiline_signature_schema,
+            method_ivar_generic_parameter_schema=args.source_span_method_ivar_generic_parameter_schema,
+            union_type_schema=args.source_span_union_type_schema,
+            method_ivar_assignment_schema=args.source_span_method_ivar_assignment_schema,
+            candidate_wire_output=args.source_span_candidate_wire_output,
         )
     if (
         args.source_span_def_schema != "legacy-v1"
@@ -1261,6 +1380,13 @@ def main() -> int:
         or args.source_span_root_require_prefix_schema is not None
         or args.source_span_nominal_if_else_schema is not None
         or args.source_span_unary_not_schema is not None
+        or args.source_span_projection_profile is not None
+        or args.source_span_empty_typed_hash_schema is not None
+        or args.source_span_visibility_multiline_signature_schema is not None
+        or args.source_span_method_ivar_generic_parameter_schema is not None
+        or args.source_span_union_type_schema is not None
+        or args.source_span_method_ivar_assignment_schema is not None
+        or args.source_span_candidate_wire_output is not None
     ):
         raise RuntimeError("source-span schema selectors are only valid for the source-span profile")
     if profile not in {"core", "functions", "source-unit", "nominal-declarations", "source-span"}:

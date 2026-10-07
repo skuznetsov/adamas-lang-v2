@@ -13,6 +13,7 @@ module AdamasV2
     @receiver_shorthand_context_depth : Int32
     @receiver_shorthand_suppression_depth : Int32
     @receiver_shorthand_body_depth : Int32
+    @empty_typed_hash_preflight_depth : Int32
 
     def initialize(@revision : SourceRevision, @budget : ParseBudget)
       @cursor = TokenCursor.new(@revision)
@@ -23,9 +24,17 @@ module AdamasV2
       @receiver_shorthand_context_depth = 0
       @receiver_shorthand_suppression_depth = 0
       @receiver_shorthand_body_depth = 0
+      @empty_typed_hash_preflight_depth = 0
     end
 
     def current_item : ParseEvent?
+      if @empty_typed_hash_preflight_depth > 0
+        if unsupported = @cursor.peek_after_ignored(0).as?(ParseUnsupported)
+          if unsupported.span.start_byte < @revision.byte_size && @revision.byte_at(unsupported.span.start_byte) == '{'.ord.to_u8
+            @cursor.select_decision(LexScanDecision::EmptyTypedHash)
+          end
+        end
+      end
       demand(@cursor.current_item)
     end
 
@@ -69,6 +78,17 @@ module AdamasV2
     def with_scan_decision(decision : LexScanDecision, &block : -> T) : T forall T
       @cursor.with_decision(decision) do
         yield
+      end
+    end
+
+    def with_empty_typed_hash_preflight(&block : -> T) : T forall T
+      previous = @cursor.decision
+      @empty_typed_hash_preflight_depth += 1
+      begin
+        yield
+      ensure
+        @empty_typed_hash_preflight_depth -= 1
+        @cursor.select_decision(previous)
       end
     end
 
@@ -193,6 +213,22 @@ module AdamasV2
 
     def parenthesized_expression?(ref : NodeRef) : Bool
       @arena.parenthesized_expression?(ref)
+    end
+
+    def empty_typed_hash_expression?(ref : NodeRef) : Bool
+      @arena.empty_typed_hash_expression?(ref)
+    end
+
+    def empty_typed_hash_case_subject?(ref : NodeRef) : Bool
+      @arena.empty_typed_hash_case_subject?(ref)
+    end
+
+    def simple_relative_path?(ref : NodeRef) : Bool
+      @arena.simple_relative_path?(ref)
+    end
+
+    def empty_typed_hash_operator_composition?(ref : NodeRef) : Bool
+      @arena.empty_typed_hash_operator_composition?(ref)
     end
 
     def finish(root : NodeRef) : SyntaxTree

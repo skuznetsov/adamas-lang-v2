@@ -154,7 +154,8 @@ module AdamasV2
         SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
         SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::ClassVariable,
         SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::NilPredicate,
-        SyntaxNodeKind::NilableCast, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Not)
+        SyntaxNodeKind::NilableCast, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Not,
+        SyntaxNodeKind::HashLiteral)
     end
 
     private def valid_property_initializer_layout?(type : SourceSpan, value : SourceSpan) : Bool

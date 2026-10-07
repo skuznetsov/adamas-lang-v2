@@ -44,6 +44,9 @@ module AdamasV2
     LeftBracket
     RightBracket
     Bang
+    LeftBrace
+    RightBrace
+    FatArrow
   end
 
   enum TriviaKind
@@ -100,6 +103,7 @@ module AdamasV2
     NotTypeColon
     TypeSyntax
     IndexRead
+    EmptyTypedHash
   end
 
   private enum LexScanCandidateKind

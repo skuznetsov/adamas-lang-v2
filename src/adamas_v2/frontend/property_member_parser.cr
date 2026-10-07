@@ -98,6 +98,9 @@ module AdamasV2
           @session.consume_item
           @session.begin_binding(name.value)
           value = parse_initializer(assign)
+          if @session.empty_typed_hash_expression?(value)
+            @session.unsupported(@session.span_for(value), "empty typed hashes require a typed Property initializer")
+          end
           @session.bind(name.value)
           target = @session.append(SyntaxNodeKind::Var, name.span, name: name.value)
           return @session.append(
@@ -112,21 +115,23 @@ module AdamasV2
     end
 
     private def parse_initializer(assign : ParseToken) : NodeRef
-      @session.skip_horizontal_and_comments
-      if item = @session.current_item
-        if item.is_a?(ParseTrivia) && item.kind.newline?
-          @session.unsupported(item.span, "line continuation after a Property initializer is outside the slice")
-        end
-        if token = item.as?(ParseToken)
-          if token.kind.comma? || token.kind.semicolon? || token.kind.keyword? && token.value == "end"
-            @session.reject(assign.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+      @session.with_empty_typed_hash_preflight do
+        @session.skip_horizontal_and_comments
+        if item = @session.current_item
+          if item.is_a?(ParseTrivia) && item.kind.newline?
+            @session.unsupported(item.span, "line continuation after a Property initializer is outside the slice")
           end
+          if token = item.as?(ParseToken)
+            if token.kind.comma? || token.kind.semicolon? || token.kind.keyword? && token.value == "end"
+              @session.reject(assign.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+            end
+          end
+        else
+          @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
         end
-      else
-        @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
-      end
 
-      @expressions.parse(StatementContext::NominalBody)
+        @expressions.parse(StatementContext::NominalBody)
+      end
     end
 
     private def property_type_colon? : Bool

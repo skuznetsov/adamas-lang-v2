@@ -17,6 +17,18 @@ module AdamasV2
         @span.end_byte == other.span.end_byte &&
         @kind == other.kind && @value == other.value
     end
+
+    def left_brace? : Bool
+      @kind.left_brace?
+    end
+
+    def right_brace? : Bool
+      @kind.right_brace?
+    end
+
+    def fat_arrow? : Bool
+      @kind.fat_arrow?
+    end
   end
 
   private class ParseTrivia
@@ -92,6 +104,10 @@ module AdamasV2
       ensure
         switch_decision(previous)
       end
+    end
+
+    def select_decision(decision : LexScanDecision) : Nil
+      switch_decision(decision) unless @decision == decision
     end
 
     def current_item : ParseEvent?

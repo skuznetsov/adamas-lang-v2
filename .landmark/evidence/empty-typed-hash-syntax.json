@@ -1,0 +1,171 @@
+{
+  "schema": "adamas.empty-typed-hash-syntax-evidence.v1",
+  "capability": "empty typed-hash syntax and selected full-AST projection",
+  "claim_level": "VERIFIED within the recorded bounded scope",
+  "source_state": {
+    "head": "2d6e1467a3caf9534472c0f36da9d02e9fa2fb3f",
+    "lineage": "Implementation gates bind the pre-documentation source state at this HEAD. This evidence index and its documentation edits do not requalify changed source inputs.",
+    "pin_version": "Crystal 1.21.1",
+    "pin_binary": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal"
+  },
+  "admitted_form": "{} of KeyPath => ValuePath, with source-authenticated empty braces, horizontal trivia, and simple relative one-segment paths",
+  "scope": {
+    "positive_slots": [
+      "tested method-body and parenthesized expression slots",
+      "ordinary call arguments, return values, and control conditions",
+      "local and instance-variable assignment values",
+      "typed parameter defaults, typed Property initialization, and WhenHeader conditions"
+    ],
+    "refusals": [
+      "inferred or nonempty hashes, composite paths/types, malformed or borrowed source markers",
+      "direct or grouped HashLiteral as an index value",
+      "nominal class-variable Assign or OpAssign RHS and untyped Property initialization",
+      "Case subjects and direct When-arm expression statements",
+      "grouped nil?/as? postfix and unsupported operator/receiver/prefix compositions"
+    ],
+    "runtime": "No hash typing, allocation, native lowering, or execution is admitted."
+  },
+  "gates": {
+    "focused": {
+      "label": "owner-static-empty-hash-20261007-06",
+      "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-empty-hash-20261007-06/record.json",
+      "record_sha256": "5fbf1967513dcf9e81f461e83b822a128724998193dd4e3605810a591cdcb579",
+      "result": "31 examples; 0 failures, 0 errors, 0 pending; 2,274 stable inputs"
+    },
+    "format": {
+      "label": "owner-static-format-20261007-06",
+      "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261007-06/record.json",
+      "record_sha256": "773a153eaf7badce41994ad97791875676626c3960a497184b1c52b12915cd68",
+      "result": "24 compiled Crystal paths checked; exit 0; 2,277 stable inputs"
+    },
+    "public_full": {
+      "label": "owner-static-full-20261007-03",
+      "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261007-03/record.json",
+      "record_sha256": "cd135c8c050c1cb6005290aa742864fddc8f0a1e0c24594c63443d55b1205942",
+      "stdout_sha256": "a85e121b89cd83267d808507a70128d9d014e8982c1a4262092d59558719bc11",
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+      "result": "68 specs; 1,131 examples; 0 failures, 0 errors, 0 pending; 2,276 stable inputs"
+    },
+    "source_status_only": {
+      "label": "candidate-status-20261007-06",
+      "terminal": ".cache/oracle/verification/visibility-multiline-signature/candidate-baseline-preparation/runs/candidate-status-20261007-06/terminal.json",
+      "terminal_sha256": "93f99b3615a78633592997293633e426f9feb7db428051a8120017351941dc5c",
+      "stdout_bytes": 17885,
+      "stdout_sha256": "168dcc7fc78ffd9c33456554bdc99039291a380c04ae54e51dc461806e21883c",
+      "result": "35 rows: 28 Complete, 7 Unsupported, 0 Rejected; 113 stable bindings; status-only with no AST parity claim",
+      "whole_production_rows": [
+        {
+          "path": "src/adamas_v2/semantic/nominal_snapshot.cr",
+          "status": "Unsupported",
+          "tree_present": false,
+          "first_barrier": [
+            1507,
+            1508
+          ]
+        },
+        {
+          "path": "src/adamas_v2/semantic/nominal_inventory.cr",
+          "status": "Unsupported",
+          "tree_present": false,
+          "first_barrier": [
+            3798,
+            11450
+          ]
+        },
+        {
+          "path": "src/adamas_v2/native/nominal_static_method_index.cr",
+          "status": "Unsupported",
+          "tree_present": false,
+          "first_barrier": [
+            3243,
+            3244
+          ]
+        },
+        {
+          "path": "src/adamas_v2/native/scalar_emission_plan.cr",
+          "status": "Unsupported",
+          "tree_present": false,
+          "first_barrier": [
+            1164,
+            1165
+          ]
+        },
+        {
+          "path": "src/adamas_v2/semantic/project_nominal_snapshot.cr",
+          "status": "Unsupported",
+          "tree_present": false,
+          "first_barrier": [
+            2164,
+            2165
+          ]
+        }
+      ]
+    }
+  },
+  "complete_ast_fixtures": [
+    {
+      "source": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_hash_snapshot_owner.cr",
+      "fixture": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_hash_snapshot_owner.json",
+      "source_sha256": "a31b0b7787aae267a994f5a970dbce6269c0b0337e831fe59ee3d154044abde9",
+      "comparison_record_sha256": "847913faf35259712372b4ebba91b80f1b4522ef43d59b4c4e62deb69dc4ca64",
+      "pin_nodes": 16,
+      "candidate_references": 27,
+      "ast_sha256": "d6bc68739872e7b48c887d5717eed43c89e2cd8ad2c369cd4f9fa4e86d34ea3b",
+      "wire_sha256": "f5d91ea63e9c767538ddc2d4635a9f8303ab23ce28f7bfbe761eff36d66afdeb",
+      "pin_fixture_sha256": "9629d078918797924d0c59e4f41f9ade1b54292d7527624a850f90e50ea79713",
+      "comparison_record": ".cache/oracle/verification/empty-typed-hash/full-ast/runs/empty-typed-hash-full-ast-20261007-01/record.json",
+      "wire_files": {
+        "repository_fixture": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_hash_snapshot_owner_wire.json",
+        "candidate_capture": ".cache/oracle/verification/empty-typed-hash/full-ast/runs/empty-typed-hash-full-ast-20261007-01/candidate-wire.json"
+      }
+    },
+    {
+      "source": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_hash_inventory_owner.cr",
+      "fixture": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_hash_inventory_owner.json",
+      "source_sha256": "ca5b2dd791a7002d5beda0efe02916f4f40853fdd1ba69e2fd90929197bc2d9b",
+      "comparison_record_sha256": "01b9855752609e26c14bf2bae6e079d23a1f79690ff6766f4bb0a73d6d1e995a",
+      "pin_nodes": 58,
+      "candidate_references": 48,
+      "ast_sha256": "a394d5bd54fd084690062464c3557bdd9162b0c76c0dae314aed053607de6a70",
+      "wire_sha256": "dfadeaaf3284c00722f90236558cb3da7ff990dc0c4f35b2887539ce3f2ad99d",
+      "pin_fixture_sha256": "5b0e361ec58995fbb835fffc493999314e4ba7d434e6a69dd23744361a55b46e",
+      "comparison_record": ".cache/oracle/verification/empty-typed-hash/full-ast/runs/empty-typed-hash-full-ast-20261007-02/record.json",
+      "wire_files": {
+        "repository_fixture": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_hash_inventory_owner_wire.json",
+        "candidate_capture": ".cache/oracle/verification/empty-typed-hash/full-ast/runs/empty-typed-hash-full-ast-20261007-02/candidate-wire.json"
+      }
+    }
+  ],
+  "adversary": {
+    "offline_projection_groups": "6 pass",
+    "helper_guards": "77 pass",
+    "refusal_attacks": "22 refused, including copied/foreign/stale owner plans and expired-plan reuse",
+    "verdict": "ROBUST within the declared syntax, source/owner/consumer guard, selected projection, and preservation scope only"
+  },
+  "reproduction": {
+    "focused_argv": [
+      ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "spec",
+      "spec/frontend/empty_typed_hash_spec.cr",
+      "spec/frontend/empty_typed_hash_shape_spec.cr",
+      "spec/native/empty_typed_hash_guard_spec.cr"
+    ],
+    "projection_check": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B tools/candidate/check_empty_typed_hash_full_ast.py",
+    "status_runner": {
+      "prepare_example": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B .cache/oracle/verification/visibility-multiline-signature/candidate-baseline-preparation/prepare_candidate_status_baseline.py --prepare --label candidate-status-<fresh-unused-label> --corpus <fresh-frozen-corpus.json>",
+      "run_example": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B .cache/oracle/verification/visibility-multiline-signature/candidate-baseline-preparation/prepare_candidate_status_baseline.py --run --label candidate-status-<same-label>",
+      "note": "Illustrative only. This cache-local driver requires a matching recorded preflight and frozen input closure for its label; it is not a clean-checkout command."
+    },
+    "offline_helper_check": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B tools/candidate/check_empty_typed_hash_projection.py"
+  },
+  "residual_and_decay": {
+    "open": [
+      "whole-file AST parity for all five status rows",
+      "hash type checking, allocation, native semantics, and execution",
+      "general Crystal 1.21.1 and standard-library compatibility",
+      "semantic closure, LSP, memory management, and S0 to S3 bootstrap; no S1 stage exists"
+    ],
+    "next_planned_frontier": "Typed empty-array syntax at nominal_inventory.cr byte 3798 is accepted design only; implementation and measurement are not included.",
+    "decay": "Refresh evidence when any bound source, spec, fixture, serializer, candidate projector, Pin source/binary, or selected profile changes. Local .cache receipts are lineage records and may not be available in a clean checkout."
+  }
+}

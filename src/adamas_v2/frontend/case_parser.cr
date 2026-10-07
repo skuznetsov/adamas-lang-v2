@@ -19,6 +19,9 @@ module AdamasV2
         @session.skip_horizontal_and_comments
         reject_subjectless_case!
         subject = subject_parser.call(context)
+        if @session.empty_typed_hash_case_subject?(subject)
+          @session.unsupported(@session.span_for(subject), "empty typed hashes are outside Case subject slots")
+        end
         consume_required_line_breaks!("case subject requires a line break before its when arms")
 
         arms = [] of NodeRef
@@ -180,7 +183,11 @@ module AdamasV2
           end
         end
 
-        result << statements.call(StatementContext::MethodBody, StatementSlot::CaseArmBody)
+        statement = statements.call(StatementContext::MethodBody, StatementSlot::CaseArmBody)
+        if @session.empty_typed_hash_expression?(statement)
+          @session.unsupported(@session.span_for(statement), "empty typed hashes are outside Case arm statement slots")
+        end
+        result << statement
         consume_case_body_separators!(construct)
       end
       result

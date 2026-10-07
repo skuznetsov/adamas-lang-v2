@@ -115,7 +115,7 @@ module AdamasV2
       end
 
       children.each_with_index do |condition, index|
-        unless expression_node?(condition.kind)
+        unless when_condition_node?(condition.kind)
           raise ArgumentError.new("WhenHeader children must be condition expressions")
         end
         next if index == children.size - 1
@@ -307,6 +307,10 @@ module AdamasV2
         SyntaxNodeKind::NilableCast, SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable,
         SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::Path,
         SyntaxNodeKind::And, SyntaxNodeKind::Or, SyntaxNodeKind::Not)
+    end
+
+    private def when_condition_node?(kind : SyntaxNodeKind) : Bool
+      expression_node?(kind) || kind.hash_literal?
     end
 
     private def case_subject_node?(kind : SyntaxNodeKind) : Bool
