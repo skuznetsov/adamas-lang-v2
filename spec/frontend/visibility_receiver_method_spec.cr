@@ -248,20 +248,51 @@ describe "visibility-wrapped direct self methods" do
     end
   end
 
-  it "preserves the two receiver-free multiline visibility guards" do
+  it "admits the two receiver-free multiline visibility signatures" do
     {
-      {visibility_receiver_method_source("private_unqualified_multiline_default_guard"), 44_i64, 65_i64},
-      {visibility_receiver_method_source("protected_unqualified_multiline_ivar_guard"), 52_i64, 80_i64},
-    }.each_with_index do |(source, start_byte, end_byte), index|
-      result = visibility_receiver_method_parse(source, "ordinary-multiline-#{index}")
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-      result.tree.should be_nil
-      result.root.should be_nil
-      issue = result.issue.not_nil!
-      issue.code.to_s.should eq("UnsupportedSyntax")
-      issue.range.start_byte.should eq(start_byte)
-      issue.range.end_byte.should eq(end_byte)
-      issue.message.should eq("multiline method signatures are outside the SourceSpan slice")
+      {
+        visibility_receiver_method_source("private_unqualified_multiline_default_guard"),
+        "fetch",
+        AdamasV2::DeclarationVisibility::Private,
+        [AdamasV2::SyntaxNodeKind::MethodParameter, AdamasV2::SyntaxNodeKind::MethodParameter, AdamasV2::SyntaxNodeKind::Path],
+      },
+      {
+        visibility_receiver_method_source("protected_unqualified_multiline_ivar_guard"),
+        "initialize",
+        AdamasV2::DeclarationVisibility::Protected,
+        [AdamasV2::SyntaxNodeKind::InstanceVariableParameter, AdamasV2::SyntaxNodeKind::InstanceVariableParameter],
+      },
+    }.each_with_index do |(source, method_name, visibility, expected_signature_kinds), index|
+      result = visibility_receiver_method_parse(source, "receiver-free-multiline-#{index}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      methods = visibility_receiver_method_nodes(tree)
+      methods.size.should eq(1)
+      method = methods.first
+      method.name.should eq(method_name)
+      method.children.size.should eq(2)
+      signature = tree.resolve(method.children.first)
+      signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+      signature.children.map { |ref| tree.resolve(ref).kind }.should eq(expected_signature_kinds)
+      if method_name == "fetch"
+        result_type = tree.resolve(signature.children.last)
+        result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+        visibility_receiver_method_text(tree, result_type.span).should eq("Int32")
+      end
+      tree.resolve(method.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+
+      wrapper = tree.nodes.find { |node| node.kind.visibility_modifier? && node.children == [method.ref] }.not_nil!
+      wrapper.visibility.should eq(visibility)
+      parents = visibility_receiver_method_parent_indices(tree)
+      body_index = parents[wrapper.ref.index.to_i32]
+      body_index.should be >= 0
+      body = tree.nodes[body_index]
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+      owner_index = parents[body_index]
+      owner_index.should be >= 0
+      owner = tree.nodes[owner_index]
+      owner.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+      owner.children.last.should eq(body.ref)
     end
   end
 

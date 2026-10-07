@@ -24,7 +24,8 @@ module AdamasV2
           allow_self_parameter: true,
           parameter_type_position: TypeParsePosition::NominalMethodParameter,
           instance_variable_parameter_type_position: TypeParsePosition::NominalInstanceVariableParameter,
-          result_type_position: TypeParsePosition::NominalMethodResult
+          result_type_position: TypeParsePosition::NominalMethodResult,
+          allow_multiline_typed_header: true
         )
       end
 
@@ -87,10 +88,17 @@ module AdamasV2
                  @methods.parse_definition(
                    declaration,
                    case_disabled_statements(selected_statements),
-                   allow_self_receiver: true
+                   allow_self_receiver: true,
+                   allow_multiline_typed_header: true
                  )
                else
-                 @methods.parse_definition(declaration, case_disabled_statements(selected_statements))
+                 @methods.parse_definition(
+                   declaration,
+                   case_disabled_statements(selected_statements),
+                   parameter_type_position: TypeParsePosition::NominalMethodParameter,
+                   instance_variable_parameter_type_position: TypeParsePosition::NominalInstanceVariableParameter,
+                   allow_multiline_typed_header: true
+                 )
                end
       @session.append(
         SyntaxNodeKind::VisibilityModifier,

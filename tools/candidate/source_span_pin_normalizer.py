@@ -28,6 +28,8 @@ _SOURCE_ROOT_REQUIRE_PREFIX_SCHEMA = "source-root-require-prefix-v1"
 _NOMINAL_IF_ELSE_SCHEMA = "nominal-if-else-v1"
 _UNARY_NOT_SCHEMA = "unary-not-v1"
 _BLOCK_AST_SCHEMA = "source-span-full-ast-block-v1"
+_VISIBILITY_MULTILINE_SIGNATURE_SCHEMA = "visibility-multiline-signature-v1"
+_VISIBILITY_MULTILINE_SIGNATURE_PROFILE = "visibility-multiline-signature-full-ast-v1"
 
 
 def _validate_block_ast_schema(
@@ -135,6 +137,63 @@ def _validate_unary_not_schema(
             "unary-not-v1 requires source-span / call-block-full-ast-v1 / generic-types-v2 "
             "and may compose only with the separately validated block-parameter, root-Require, "
             "or nominal-if selectors"
+        )
+    return True
+
+
+def _validate_visibility_multiline_signature_schema(
+    *,
+    profile: Any,
+    def_field_schema: str,
+    ast_field_schema: str,
+    visibility_multiline_signature_schema: str | None,
+    union_type_schema: str | None,
+    method_ivar_generic_parameter_schema: str | None,
+    case_schema: str | None,
+    case_control_schema: str | None,
+    property_schema: str | None,
+    nominal_constant_schema: str | None,
+    method_ivar_assignment_schema: str | None,
+    index_read_schema: str | None,
+    visibility_receiver_method_schema: str | None,
+    visibility_receiver_class_variable_schema: str | None,
+    shorthand_block_schema: str | None,
+    block_parameter_schema: str | None,
+    block_ast_schema: str | None,
+    index_write_schema: str | None,
+    source_root_require_prefix_schema: str | None,
+    nominal_if_else_schema: str | None,
+    unary_not_schema: str | None,
+) -> bool:
+    if visibility_multiline_signature_schema not in {None, _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA}:
+        raise ProjectionError(
+            "unknown visibility multiline signature projection schema: "
+            f"{visibility_multiline_signature_schema}"
+        )
+    if visibility_multiline_signature_schema is None:
+        if profile == _VISIBILITY_MULTILINE_SIGNATURE_PROFILE:
+            raise ProjectionError(
+                f"{_VISIBILITY_MULTILINE_SIGNATURE_PROFILE} requires its explicit selector"
+            )
+        return False
+    if (
+        profile != _VISIBILITY_MULTILINE_SIGNATURE_PROFILE
+        or def_field_schema != "call-block-full-ast-v1"
+        or ast_field_schema != "generic-types-v2"
+        or union_type_schema not in {None, "union-type-v1"}
+        or method_ivar_generic_parameter_schema not in {None, "method-ivar-generic-parameter-v1"}
+        or any(selector is not None for selector in (
+            case_schema, case_control_schema, property_schema, nominal_constant_schema,
+            method_ivar_assignment_schema, index_read_schema,
+            visibility_receiver_method_schema, visibility_receiver_class_variable_schema,
+            shorthand_block_schema, block_parameter_schema, block_ast_schema, index_write_schema,
+            source_root_require_prefix_schema, nominal_if_else_schema, unary_not_schema,
+        ))
+    ):
+        raise ProjectionError(
+            "visibility-multiline-signature-v1 requires its full-AST profile and "
+            "call-block-full-ast-v1/generic-types-v2; only union-type-v1 and "
+            "method-ivar-generic-parameter-v1 may compose"
         )
     return True
 
@@ -340,8 +399,33 @@ def validate_fixture_profile(
     source_root_require_prefix_schema: str | None = None,
     nominal_if_else_schema: str | None = None,
     unary_not_schema: str | None = None,
+    visibility_multiline_signature_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
+    if _validate_visibility_multiline_signature_schema(
+        profile=profile,
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+        visibility_multiline_signature_schema=visibility_multiline_signature_schema,
+        union_type_schema=union_type_schema,
+        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+        case_schema=case_schema,
+        case_control_schema=case_control_schema,
+        property_schema=property_schema,
+        nominal_constant_schema=nominal_constant_schema,
+        method_ivar_assignment_schema=method_ivar_assignment_schema,
+        index_read_schema=index_read_schema,
+        visibility_receiver_method_schema=visibility_receiver_method_schema,
+        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+        shorthand_block_schema=shorthand_block_schema,
+        block_parameter_schema=block_parameter_schema,
+        block_ast_schema=block_ast_schema,
+        index_write_schema=index_write_schema,
+        source_root_require_prefix_schema=source_root_require_prefix_schema,
+        nominal_if_else_schema=nominal_if_else_schema,
+        unary_not_schema=unary_not_schema,
+    ):
+        return
     # The legacy block schema alias is normalized below for old profiles. The
     # indexed-write tuple is intentionally stricter: its caller must state the
     # generic AST vocabulary and authored-block capability independently.
@@ -997,6 +1081,58 @@ def _validate_nominal_if_else(projector: Any, raw: dict[str, Any]) -> tuple[dict
         raise ProjectionError(str(error)) from error
 
 
+def _visibility_multiline_signature_module() -> Any:
+    """Load the isolated visibility-wrapped signature owner projector."""
+    module_name = "_adamas_visibility_multiline_signature_projection"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("visibility_multiline_signature_projection.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ProjectionError("cannot load the visibility multiline signature projector")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+    return module
+
+
+def _build_visibility_multiline_signature_plan(projector: Any, root: dict[str, Any]) -> Any:
+    module = _visibility_multiline_signature_module()
+    try:
+        return module.build_visibility_multiline_signature_plan(projector, root)
+    except module.VisibilityMultilineSignatureProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _validate_visibility_multiline_signature_owner(
+    projector: Any, raw: dict[str, Any], context: str, plan: Any,
+) -> None:
+    module = _visibility_multiline_signature_module()
+    try:
+        module.validate_visibility_multiline_signature_owner(projector, raw, context, plan)
+    except module.VisibilityMultilineSignatureProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _authenticate_visibility_multiline_empty_method_body(
+    projector: Any, raw: dict[str, Any], context: str,
+) -> None:
+    plan = projector._visibility_multiline_signature_plan
+    if plan is None:
+        raise ProjectionError(
+            "visibility multiline empty MethodBody point requires its exact active complete-root owner plan"
+        )
+    module = _visibility_multiline_signature_module()
+    try:
+        plan.authenticate_empty_method_body(projector, raw, context)
+    except module.VisibilityMultilineSignatureProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
 @dataclass(frozen=True)
 class SourcePosition:
     line: int
@@ -1113,266 +1249,296 @@ class SourceSpanProjector:
         source_root_require_prefix_schema: str | None = None,
         nominal_if_else_schema: str | None = None,
         unary_not_schema: str | None = None,
+        visibility_multiline_signature_schema: str | None = None,
+        profile: str = "source-span",
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
-        _validate_index_write_schema_tuple(
-            profile="source-span",
+        visibility_enabled = _validate_visibility_multiline_signature_schema(
+            profile=profile,
             def_field_schema=def_field_schema,
             ast_field_schema=ast_field_schema,
+            visibility_multiline_signature_schema=visibility_multiline_signature_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            case_schema=case_schema,
+            case_control_schema=case_control_schema,
             property_schema=property_schema,
             nominal_constant_schema=nominal_constant_schema,
-            union_type_schema=union_type_schema,
             method_ivar_assignment_schema=method_ivar_assignment_schema,
-            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
             index_read_schema=index_read_schema,
             visibility_receiver_method_schema=visibility_receiver_method_schema,
             visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
-            block_parameter_schema=block_parameter_schema,
-            case_schema=case_schema,
-            case_control_schema=case_control_schema,
             shorthand_block_schema=shorthand_block_schema,
-            index_write_schema=index_write_schema,
-        )
-        _validate_source_root_require_prefix_schema(
-            profile="source-span",
-            def_field_schema=def_field_schema,
-            ast_field_schema=ast_field_schema,
-            property_schema=property_schema,
-            nominal_constant_schema=nominal_constant_schema,
-            union_type_schema=union_type_schema,
-            method_ivar_assignment_schema=method_ivar_assignment_schema,
-            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
-            index_read_schema=index_read_schema,
-            visibility_receiver_method_schema=visibility_receiver_method_schema,
-            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
-            block_parameter_schema=block_parameter_schema,
-            index_write_schema=index_write_schema,
-            case_schema=case_schema,
-            case_control_schema=case_control_schema,
-            shorthand_block_schema=shorthand_block_schema,
-            source_root_require_prefix_schema=source_root_require_prefix_schema,
-            nominal_if_else_schema=nominal_if_else_schema,
-            unary_not_schema=unary_not_schema,
-        )
-        _validate_unary_not_schema(
-            profile="source-span",
-            def_field_schema=def_field_schema,
-            ast_field_schema=ast_field_schema,
-            property_schema=property_schema,
-            nominal_constant_schema=nominal_constant_schema,
-            union_type_schema=union_type_schema,
-            method_ivar_assignment_schema=method_ivar_assignment_schema,
-            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
-            index_read_schema=index_read_schema,
-            visibility_receiver_method_schema=visibility_receiver_method_schema,
-            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
-            block_parameter_schema=block_parameter_schema,
-            index_write_schema=index_write_schema,
-            case_schema=case_schema,
-            case_control_schema=case_control_schema,
-            shorthand_block_schema=shorthand_block_schema,
-            source_root_require_prefix_schema=source_root_require_prefix_schema,
-            nominal_if_else_schema=nominal_if_else_schema,
-            unary_not_schema=unary_not_schema,
-        )
-        block_ast_schema_enabled = _validate_block_ast_schema(
-            profile="source-span",
-            def_field_schema=def_field_schema,
-            ast_field_schema=ast_field_schema,
             block_parameter_schema=block_parameter_schema,
             block_ast_schema=block_ast_schema,
-            unary_not_schema=unary_not_schema,
-            property_schema=property_schema,
-            nominal_constant_schema=nominal_constant_schema,
-            union_type_schema=union_type_schema,
-            method_ivar_assignment_schema=method_ivar_assignment_schema,
-            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
-            index_read_schema=index_read_schema,
-            visibility_receiver_method_schema=visibility_receiver_method_schema,
-            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
             index_write_schema=index_write_schema,
-            case_schema=case_schema,
-            case_control_schema=case_control_schema,
-            shorthand_block_schema=shorthand_block_schema,
             source_root_require_prefix_schema=source_root_require_prefix_schema,
             nominal_if_else_schema=nominal_if_else_schema,
+            unary_not_schema=unary_not_schema,
         )
-        ast_field_schema, block_parameter_schema = _normalize_block_parameter_schema(
-            ast_field_schema, block_parameter_schema,
-        )
-        if ast_field_schema not in self._AST_FIELD_SCHEMAS:
-            raise ProjectionError(f"unknown AST field schema: {ast_field_schema}")
-        if union_type_schema not in {None, "union-type-v1"}:
-            raise ProjectionError(f"unknown union type projection schema: {union_type_schema}")
-        if method_ivar_assignment_schema not in {None, "method-ivar-assignment-v1"}:
-            raise ProjectionError(
-                f"unknown method instance-variable assignment projection schema: {method_ivar_assignment_schema}"
+        if visibility_enabled:
+            block_ast_schema_enabled = False
+            if ast_field_schema not in self._AST_FIELD_SCHEMAS:
+                raise ProjectionError(f"unknown AST field schema: {ast_field_schema}")
+        else:
+            _validate_index_write_schema_tuple(
+                profile="source-span",
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                property_schema=property_schema,
+                nominal_constant_schema=nominal_constant_schema,
+                union_type_schema=union_type_schema,
+                method_ivar_assignment_schema=method_ivar_assignment_schema,
+                method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+                index_read_schema=index_read_schema,
+                visibility_receiver_method_schema=visibility_receiver_method_schema,
+                visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+                block_parameter_schema=block_parameter_schema,
+                case_schema=case_schema,
+                case_control_schema=case_control_schema,
+                shorthand_block_schema=shorthand_block_schema,
+                index_write_schema=index_write_schema,
             )
-        if method_ivar_generic_parameter_schema not in {None, "method-ivar-generic-parameter-v1"}:
-            raise ProjectionError(
-                "unknown method instance-variable Generic parameter projection schema: "
-                f"{method_ivar_generic_parameter_schema}"
+            _validate_source_root_require_prefix_schema(
+                profile="source-span",
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                property_schema=property_schema,
+                nominal_constant_schema=nominal_constant_schema,
+                union_type_schema=union_type_schema,
+                method_ivar_assignment_schema=method_ivar_assignment_schema,
+                method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+                index_read_schema=index_read_schema,
+                visibility_receiver_method_schema=visibility_receiver_method_schema,
+                visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+                block_parameter_schema=block_parameter_schema,
+                index_write_schema=index_write_schema,
+                case_schema=case_schema,
+                case_control_schema=case_control_schema,
+                shorthand_block_schema=shorthand_block_schema,
+                source_root_require_prefix_schema=source_root_require_prefix_schema,
+                nominal_if_else_schema=nominal_if_else_schema,
+                unary_not_schema=unary_not_schema,
             )
-        if index_read_schema not in {None, "index-read-v1"}:
-            raise ProjectionError(f"unknown index-read projection schema: {index_read_schema}")
-        if visibility_receiver_method_schema not in {None, "visibility-receiver-method-v1"}:
-            raise ProjectionError(
-                "unknown visibility receiver method projection schema: "
-                f"{visibility_receiver_method_schema}"
+            _validate_unary_not_schema(
+                profile="source-span",
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                property_schema=property_schema,
+                nominal_constant_schema=nominal_constant_schema,
+                union_type_schema=union_type_schema,
+                method_ivar_assignment_schema=method_ivar_assignment_schema,
+                method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+                index_read_schema=index_read_schema,
+                visibility_receiver_method_schema=visibility_receiver_method_schema,
+                visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+                block_parameter_schema=block_parameter_schema,
+                index_write_schema=index_write_schema,
+                case_schema=case_schema,
+                case_control_schema=case_control_schema,
+                shorthand_block_schema=shorthand_block_schema,
+                source_root_require_prefix_schema=source_root_require_prefix_schema,
+                nominal_if_else_schema=nominal_if_else_schema,
+                unary_not_schema=unary_not_schema,
             )
-        if visibility_receiver_class_variable_schema not in {None, "visibility-receiver-class-variable-v1"}:
-            raise ProjectionError(
-                "unknown visibility receiver ClassVariable projection schema: "
-                f"{visibility_receiver_class_variable_schema}"
+            block_ast_schema_enabled = _validate_block_ast_schema(
+                profile="source-span",
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                block_parameter_schema=block_parameter_schema,
+                block_ast_schema=block_ast_schema,
+                unary_not_schema=unary_not_schema,
+                property_schema=property_schema,
+                nominal_constant_schema=nominal_constant_schema,
+                union_type_schema=union_type_schema,
+                method_ivar_assignment_schema=method_ivar_assignment_schema,
+                method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+                index_read_schema=index_read_schema,
+                visibility_receiver_method_schema=visibility_receiver_method_schema,
+                visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+                index_write_schema=index_write_schema,
+                case_schema=case_schema,
+                case_control_schema=case_control_schema,
+                shorthand_block_schema=shorthand_block_schema,
+                source_root_require_prefix_schema=source_root_require_prefix_schema,
+                nominal_if_else_schema=nominal_if_else_schema,
             )
-        if shorthand_block_schema not in {None, "receiver-shorthand-block-projection-v1"}:
-            raise ProjectionError(f"unknown shorthand-block projection schema: {shorthand_block_schema}")
-        _validate_index_write_schema_tuple(
-            profile="source-span",
-            def_field_schema=def_field_schema,
-            ast_field_schema=ast_field_schema,
-            property_schema=property_schema,
-            nominal_constant_schema=nominal_constant_schema,
-            union_type_schema=union_type_schema,
-            method_ivar_assignment_schema=method_ivar_assignment_schema,
-            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
-            index_read_schema=index_read_schema,
-            visibility_receiver_method_schema=visibility_receiver_method_schema,
-            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
-            block_parameter_schema=block_parameter_schema,
-            case_schema=case_schema,
-            case_control_schema=case_control_schema,
-            shorthand_block_schema=shorthand_block_schema,
-            index_write_schema=index_write_schema,
-        )
-        if block_parameter_schema is not None and index_write_schema is None and (
-            def_field_schema != "call-block-full-ast-v1"
-            or ast_field_schema != "generic-types-v2"
-            or any(selector is not None for selector in (
-                case_schema, case_control_schema, property_schema, nominal_constant_schema,
-                union_type_schema, method_ivar_assignment_schema,
-                method_ivar_generic_parameter_schema, index_read_schema,
-                visibility_receiver_method_schema, visibility_receiver_class_variable_schema,
-                shorthand_block_schema,
-            ))
-        ):
-            raise ProjectionError(
-                "call-block-params-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST "
-                "schemas without other owner selectors"
+            ast_field_schema, block_parameter_schema = _normalize_block_parameter_schema(
+                ast_field_schema, block_parameter_schema,
             )
-        if shorthand_block_schema is not None and (
-            property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
-            method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
-            index_read_schema is not None or visibility_receiver_method_schema is not None or
-            visibility_receiver_class_variable_schema is not None or case_schema is not None or
-            case_control_schema is not None or def_field_schema != "call-block-full-ast-v1" or
-            ast_field_schema != "generic-types-v2"
-        ):
-            raise ProjectionError(
-                "receiver-shorthand-block-projection-v1 requires call-block-full-ast-v1 Def and "
-                "generic-types-v2 AST schemas without other owner selectors"
+            if ast_field_schema not in self._AST_FIELD_SCHEMAS:
+                raise ProjectionError(f"unknown AST field schema: {ast_field_schema}")
+            if union_type_schema not in {None, "union-type-v1"}:
+                raise ProjectionError(f"unknown union type projection schema: {union_type_schema}")
+            if method_ivar_assignment_schema not in {None, "method-ivar-assignment-v1"}:
+                raise ProjectionError(
+                    f"unknown method instance-variable assignment projection schema: {method_ivar_assignment_schema}"
+                )
+            if method_ivar_generic_parameter_schema not in {None, "method-ivar-generic-parameter-v1"}:
+                raise ProjectionError(
+                    "unknown method instance-variable Generic parameter projection schema: "
+                    f"{method_ivar_generic_parameter_schema}"
+                )
+            if index_read_schema not in {None, "index-read-v1"}:
+                raise ProjectionError(f"unknown index-read projection schema: {index_read_schema}")
+            if visibility_receiver_method_schema not in {None, "visibility-receiver-method-v1"}:
+                raise ProjectionError(
+                    "unknown visibility receiver method projection schema: "
+                    f"{visibility_receiver_method_schema}"
+                )
+            if visibility_receiver_class_variable_schema not in {None, "visibility-receiver-class-variable-v1"}:
+                raise ProjectionError(
+                    "unknown visibility receiver ClassVariable projection schema: "
+                    f"{visibility_receiver_class_variable_schema}"
+                )
+            if shorthand_block_schema not in {None, "receiver-shorthand-block-projection-v1"}:
+                raise ProjectionError(f"unknown shorthand-block projection schema: {shorthand_block_schema}")
+            _validate_index_write_schema_tuple(
+                profile="source-span",
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                property_schema=property_schema,
+                nominal_constant_schema=nominal_constant_schema,
+                union_type_schema=union_type_schema,
+                method_ivar_assignment_schema=method_ivar_assignment_schema,
+                method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+                index_read_schema=index_read_schema,
+                visibility_receiver_method_schema=visibility_receiver_method_schema,
+                visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+                block_parameter_schema=block_parameter_schema,
+                case_schema=case_schema,
+                case_control_schema=case_control_schema,
+                shorthand_block_schema=shorthand_block_schema,
+                index_write_schema=index_write_schema,
             )
-        if visibility_receiver_class_variable_schema is not None and (
-            visibility_receiver_method_schema is not None or property_schema is not None or
-            nominal_constant_schema is not None or union_type_schema is not None or
-            method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
-            index_read_schema is not None or case_schema is not None or case_control_schema is not None or
-            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
-        ):
-            raise ProjectionError(
-                "visibility-receiver-class-variable-v1 requires call-block-full-ast-v1 Def and "
-                "generic-types-v2 AST schemas without other owner selectors"
-            )
-        if visibility_receiver_method_schema is not None and (
-            property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
-            method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
-            index_read_schema is not None or case_schema is not None or case_control_schema is not None or
-            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
-        ):
-            raise ProjectionError(
-                "visibility-receiver-method-v1 requires call-block-full-ast-v1 Def and "
-                "generic-types-v2 AST schemas without other owner selectors"
-            )
-        if index_read_schema is not None and (
-            property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
-            method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
-            case_schema is not None or case_control_schema is not None or
-            def_field_schema != "shared-types-v1" or ast_field_schema != "generic-types-v2"
-        ):
-            raise ProjectionError(
-                "index-read-v1 requires shared-types-v1 Def and generic-types-v2 AST "
-                "schemas without other owner selectors"
-            )
-        if method_ivar_assignment_schema is not None and (
-            property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
-            case_schema is not None or case_control_schema is not None or
-            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
-        ):
-            raise ProjectionError(
-                "method-ivar-assignment-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST "
-                "schemas without other owner selectors"
-            )
-        if method_ivar_generic_parameter_schema is not None and (
-            property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
-            method_ivar_assignment_schema is not None or case_schema is not None or case_control_schema is not None or
-            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
-        ):
-            raise ProjectionError(
-                "method-ivar-generic-parameter-v1 requires call-block-full-ast-v1 Def and "
-                "generic-types-v2 AST schemas without other owner selectors"
-            )
-        if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
-            raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
-        if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1" and not (
-            def_field_schema == "shared-types-v1" and
-            (union_type_schema == "union-type-v1" or index_read_schema == "index-read-v1")
-        ):
-            raise ProjectionError("generic-types-v2 requires the call-block-full-ast-v1 Def field schema")
-        if case_schema not in {None, "case-when-full-ast-v1"}:
-            raise ProjectionError(f"unknown Case projection schema: {case_schema}")
-        if case_schema is not None and (
-            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "call-block-full-ast-v1"
-        ):
-            raise ProjectionError("case-when-full-ast-v1 requires call-block-full-ast-v1 Def and AST schemas")
-        if case_control_schema not in {None, "case-when-control-full-ast-v1"}:
-            raise ProjectionError(f"unknown Case-control projection schema: {case_control_schema}")
-        if case_control_schema is not None and (
-            case_schema != "case-when-full-ast-v1"
-            or def_field_schema != "call-block-full-ast-v1"
-            or ast_field_schema != "call-block-full-ast-v1"
-        ):
-            raise ProjectionError(
-                "case-when-control-full-ast-v1 requires case-when-full-ast-v1 and call-block-full-ast-v1 Def/AST schemas"
-            )
-        if property_schema not in {None, "property-nominal-v1"}:
-            raise ProjectionError(f"unknown Property projection schema: {property_schema}")
-        if property_schema is not None and (
-            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
-        ):
-            raise ProjectionError(
-                "property-nominal-v1 requires generic-types-v2 AST and call-block-full-ast-v1 Def schemas"
-            )
-        if nominal_constant_schema not in {None, "nominal-constant-v1"}:
-            raise ProjectionError(f"unknown nominal constant projection schema: {nominal_constant_schema}")
-        if nominal_constant_schema is not None and (
-            property_schema != "property-nominal-v1" or
-            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
-        ):
-            raise ProjectionError(
-                "nominal-constant-v1 requires property-nominal-v1 with generic-types-v2 AST "
-                "and call-block-full-ast-v1 Def schemas"
-            )
-        if union_type_schema not in {None, "union-type-v1"}:
-            raise ProjectionError(f"unknown union type projection schema: {union_type_schema}")
-        if union_type_schema is not None and (
-            property_schema is not None or nominal_constant_schema is not None or case_schema is not None or
-            def_field_schema != "shared-types-v1" or ast_field_schema != "generic-types-v2"
-        ):
-            raise ProjectionError(
-                "union-type-v1 requires shared-types-v1 Def and generic-types-v2 AST schemas "
-                "without other owner selectors"
-            )
+            if block_parameter_schema is not None and index_write_schema is None and (
+                def_field_schema != "call-block-full-ast-v1"
+                or ast_field_schema != "generic-types-v2"
+                or any(selector is not None for selector in (
+                    case_schema, case_control_schema, property_schema, nominal_constant_schema,
+                    union_type_schema, method_ivar_assignment_schema,
+                    method_ivar_generic_parameter_schema, index_read_schema,
+                    visibility_receiver_method_schema, visibility_receiver_class_variable_schema,
+                    shorthand_block_schema,
+                ))
+            ):
+                raise ProjectionError(
+                    "call-block-params-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST "
+                    "schemas without other owner selectors"
+                )
+            if shorthand_block_schema is not None and (
+                property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+                method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
+                index_read_schema is not None or visibility_receiver_method_schema is not None or
+                visibility_receiver_class_variable_schema is not None or case_schema is not None or
+                case_control_schema is not None or def_field_schema != "call-block-full-ast-v1" or
+                ast_field_schema != "generic-types-v2"
+            ):
+                raise ProjectionError(
+                    "receiver-shorthand-block-projection-v1 requires call-block-full-ast-v1 Def and "
+                    "generic-types-v2 AST schemas without other owner selectors"
+                )
+            if visibility_receiver_class_variable_schema is not None and (
+                visibility_receiver_method_schema is not None or property_schema is not None or
+                nominal_constant_schema is not None or union_type_schema is not None or
+                method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
+                index_read_schema is not None or case_schema is not None or case_control_schema is not None or
+                def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+            ):
+                raise ProjectionError(
+                    "visibility-receiver-class-variable-v1 requires call-block-full-ast-v1 Def and "
+                    "generic-types-v2 AST schemas without other owner selectors"
+                )
+            if visibility_receiver_method_schema is not None and (
+                property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+                method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
+                index_read_schema is not None or case_schema is not None or case_control_schema is not None or
+                def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+            ):
+                raise ProjectionError(
+                    "visibility-receiver-method-v1 requires call-block-full-ast-v1 Def and "
+                    "generic-types-v2 AST schemas without other owner selectors"
+                )
+            if index_read_schema is not None and (
+                property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+                method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
+                case_schema is not None or case_control_schema is not None or
+                def_field_schema != "shared-types-v1" or ast_field_schema != "generic-types-v2"
+            ):
+                raise ProjectionError(
+                    "index-read-v1 requires shared-types-v1 Def and generic-types-v2 AST "
+                    "schemas without other owner selectors"
+                )
+            if method_ivar_assignment_schema is not None and (
+                property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+                case_schema is not None or case_control_schema is not None or
+                def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+            ):
+                raise ProjectionError(
+                    "method-ivar-assignment-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST "
+                    "schemas without other owner selectors"
+                )
+            if method_ivar_generic_parameter_schema is not None and (
+                property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+                method_ivar_assignment_schema is not None or case_schema is not None or case_control_schema is not None or
+                def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+            ):
+                raise ProjectionError(
+                    "method-ivar-generic-parameter-v1 requires call-block-full-ast-v1 Def and "
+                    "generic-types-v2 AST schemas without other owner selectors"
+                )
+            if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
+                raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
+            if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1" and not (
+                def_field_schema == "shared-types-v1" and
+                (union_type_schema == "union-type-v1" or index_read_schema == "index-read-v1")
+            ):
+                raise ProjectionError("generic-types-v2 requires the call-block-full-ast-v1 Def field schema")
+            if case_schema not in {None, "case-when-full-ast-v1"}:
+                raise ProjectionError(f"unknown Case projection schema: {case_schema}")
+            if case_schema is not None and (
+                def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "call-block-full-ast-v1"
+            ):
+                raise ProjectionError("case-when-full-ast-v1 requires call-block-full-ast-v1 Def and AST schemas")
+            if case_control_schema not in {None, "case-when-control-full-ast-v1"}:
+                raise ProjectionError(f"unknown Case-control projection schema: {case_control_schema}")
+            if case_control_schema is not None and (
+                case_schema != "case-when-full-ast-v1"
+                or def_field_schema != "call-block-full-ast-v1"
+                or ast_field_schema != "call-block-full-ast-v1"
+            ):
+                raise ProjectionError(
+                    "case-when-control-full-ast-v1 requires case-when-full-ast-v1 and call-block-full-ast-v1 Def/AST schemas"
+                )
+            if property_schema not in {None, "property-nominal-v1"}:
+                raise ProjectionError(f"unknown Property projection schema: {property_schema}")
+            if property_schema is not None and (
+                def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+            ):
+                raise ProjectionError(
+                    "property-nominal-v1 requires generic-types-v2 AST and call-block-full-ast-v1 Def schemas"
+                )
+            if nominal_constant_schema not in {None, "nominal-constant-v1"}:
+                raise ProjectionError(f"unknown nominal constant projection schema: {nominal_constant_schema}")
+            if nominal_constant_schema is not None and (
+                property_schema != "property-nominal-v1" or
+                def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+            ):
+                raise ProjectionError(
+                    "nominal-constant-v1 requires property-nominal-v1 with generic-types-v2 AST "
+                    "and call-block-full-ast-v1 Def schemas"
+                )
+            if union_type_schema not in {None, "union-type-v1"}:
+                raise ProjectionError(f"unknown union type projection schema: {union_type_schema}")
+            if union_type_schema is not None and (
+                property_schema is not None or nominal_constant_schema is not None or case_schema is not None or
+                def_field_schema != "shared-types-v1" or ast_field_schema != "generic-types-v2"
+            ):
+                raise ProjectionError(
+                    "union-type-v1 requires shared-types-v1 Def and generic-types-v2 AST schemas "
+                    "without other owner selectors"
+                )
         self.source = source
         self.def_field_schema = def_field_schema
         self.ast_field_schema = ast_field_schema
@@ -1392,6 +1558,9 @@ class SourceSpanProjector:
         self.source_root_require_prefix_schema = source_root_require_prefix_schema
         self.nominal_if_else_schema = nominal_if_else_schema
         self.unary_not_schema = unary_not_schema
+        self.visibility_multiline_signature_schema = visibility_multiline_signature_schema
+        self.profile = profile
+        self._visibility_multiline_signature_plan: Any | None = None
         self.visibility_receiver_method_schema = visibility_receiver_method_schema
         self.visibility_receiver_class_variable_schema = visibility_receiver_class_variable_schema
         self.shorthand_block_schema = shorthand_block_schema
@@ -2146,6 +2315,7 @@ class SourceSpanProjector:
         nominal_if_else_scope: bool = False,
         union_nominal_point: bool = False,
         visibility_receiver_self_result_point: bool = False,
+        visibility_multiline_empty_nop_point: bool = False,
         method_ivar_assignment_scope: bool = False,
         visibility_receiver_class_variable_scope: bool = False,
     ) -> Projected:
@@ -2196,9 +2366,21 @@ class SourceSpanProjector:
                 authored_count = 1
         if authored_count == 0:
             if not expressions:
-                if union_nominal_point or visibility_receiver_self_result_point:
+                if (
+                    union_nominal_point
+                    or visibility_receiver_self_result_point
+                    or visibility_multiline_empty_nop_point
+                ):
                     body_start, body_end = self._span(body)
                     if body_start != body_end:
+                        if (
+                            visibility_multiline_empty_nop_point
+                            and not union_nominal_point
+                            and not visibility_receiver_self_result_point
+                        ):
+                            raise ProjectionError(
+                                "visibility multiline empty MethodBody point must be zero-width"
+                            )
                         if visibility_receiver_self_result_point and not union_nominal_point:
                             raise ProjectionError(
                                 "visibility receiver Self-result empty MethodBody point must be zero-width"
@@ -2282,6 +2464,7 @@ class SourceSpanProjector:
             and allow_union_ivar_type
             and kind == "InstanceVariableParameter"
             and default_wrapper is None
+            and not generic_ivar_parameter_type
         )
         if union_ivar_parameter:
             allowed_restriction_kinds.update({"UnionType", "GroupedType"})
@@ -2561,13 +2744,18 @@ class SourceSpanProjector:
         allow_self_parameters: bool,
         allow_nominal_if_else: bool = False,
         allow_generic_types: bool = False,
+        allow_generic_parameter_types: bool | None = None,
+        allow_generic_result_types: bool | None = None,
         allow_union_composition: bool = False,
+        allow_union_empty_nop_point: bool | None = None,
         allow_multiline_typed_header: bool = False,
         allow_case_control: bool = False,
         allow_method_ivar_assignment: bool = False,
         allow_generic_ivar_types: bool = False,
         allow_visibility_receiver_self_result_point: bool = False,
         allow_visibility_receiver_class_variable: bool = False,
+        allow_visibility_multiline_empty_nop_point: bool = False,
+        visibility_multiline_context: str | None = None,
     ) -> Projected:
         if allow_visibility_receiver_class_variable:
             owner = self._active_visibility_receiver_class_variable_owner
@@ -2583,7 +2771,16 @@ class SourceSpanProjector:
                 )
         children = self._children(raw)
         has_receiver = len(children) == 3 and self._child_kind(children[0]) == "MethodSelfReceiver"
-        generic_types_in_method = allow_generic_types and not has_receiver
+        generic_parameter_types_in_method = (
+            allow_generic_types
+            if allow_generic_parameter_types is None
+            else allow_generic_parameter_types
+        ) and not has_receiver
+        generic_result_types_in_method = (
+            allow_generic_types
+            if allow_generic_result_types is None
+            else allow_generic_result_types
+        ) and not has_receiver
         signature_index = 1 if has_receiver else 0
         body_index = signature_index + 1
         if len(children) != (3 if has_receiver else 2) or self._child_kind(children[signature_index]) != "MethodSignature" or self._child_kind(children[body_index]) != "MethodBody":
@@ -2625,7 +2822,7 @@ class SourceSpanProjector:
                 self._claim_ref(item)
                 params.append(item)
             elif (kind in {"Path", "NilableType", "SelfType"} or
-                  (generic_types_in_method and kind == "GenericType")) and return_type is None:
+                  (generic_result_types_in_method and kind == "GenericType")) and return_type is None:
                 if kind == "SelfType" and not has_receiver:
                     raise ProjectionError("SelfType requires a receiver-bearing MethodDef")
                 return_type = item
@@ -2715,7 +2912,10 @@ class SourceSpanProjector:
         param_emitters = [
             lambda parameter=parameter: self._method_arg(
                 parameter,
-                allow_generic_types=generic_types_in_method and self._child_kind(parameter) == "MethodParameter",
+                allow_generic_types=(
+                    generic_parameter_types_in_method
+                    and self._child_kind(parameter) == "MethodParameter"
+                ),
                 allow_union_ivar_type=allow_union_composition and not has_receiver,
                 allow_generic_ivar_types=allow_generic_ivar_types and not has_receiver,
                 allow_multiline_typed_header=allow_multiline_typed_header,
@@ -2733,7 +2933,7 @@ class SourceSpanProjector:
             if has_receiver and self._child_kind(return_type) == "SelfType":
                 result_context = "receiver-result"
             else:
-                result_context = "method-type" if generic_types_in_method else "type"
+                result_context = "method-type" if generic_result_types_in_method else "type"
             edges.append(("return_type", lambda: self.emit(return_type, context=result_context)))
         synthetic = [
             lambda parameter=parameter: self._shorthand_assignment(parameter)
@@ -2752,9 +2952,14 @@ class SourceSpanProjector:
                 for parameter in params
                 if self._child_kind(parameter) == "InstanceVariableParameter"
             ]
+        union_empty_nop_enabled = (
+            allow_union_composition
+            if allow_union_empty_nop_point is None
+            else allow_union_empty_nop_point
+        )
         union_empty_nop_point = (
             self.union_type_schema == "union-type-v1"
-            and allow_union_composition
+            and union_empty_nop_enabled
             and not has_receiver
             and not synthetic
             and empty_body
@@ -2772,6 +2977,21 @@ class SourceSpanProjector:
             and not synthetic
             and empty_body
         )
+        visibility_multiline_empty_nop_point = (
+            allow_visibility_multiline_empty_nop_point
+            and self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA
+            and not has_receiver
+            and not synthetic
+            and empty_body
+        )
+        if visibility_multiline_empty_nop_point:
+            if visibility_multiline_context not in {"nominal", "visibility-multiline-method"}:
+                raise ProjectionError(
+                    "visibility multiline empty MethodBody point has no admitted nominal owner context"
+                )
+            _authenticate_visibility_multiline_empty_method_body(
+                self, raw, visibility_multiline_context
+            )
         method_ivar_assignment_scope = (
             self.method_ivar_assignment_schema == "method-ivar-assignment-v1"
             and allow_method_ivar_assignment
@@ -2780,7 +3000,11 @@ class SourceSpanProjector:
             and len(body_children) == 1
             and self._child_kind(body_children[0]) == "CallWithBlock"
         )
-        if union_empty_nop_point or visibility_receiver_self_result_empty_nop_point:
+        if (
+            union_empty_nop_point
+            or visibility_receiver_self_result_empty_nop_point
+            or visibility_multiline_empty_nop_point
+        ):
             body_start, body_end = self._span(method_body)
             method_start, method_end = self._span(raw)
             closing_start, closing_end = self._span(raw, "end_span")
@@ -2796,6 +3020,12 @@ class SourceSpanProjector:
                 or closing_end - closing_start != 3
                 or self.source[closing_start:closing_end] != b"end"
             ):
+                if visibility_multiline_empty_nop_point and not (
+                    union_empty_nop_point or visibility_receiver_self_result_empty_nop_point
+                ):
+                    raise ProjectionError(
+                        "visibility multiline empty MethodBody point must coincide with its authored closing end token"
+                    )
                 if visibility_receiver_self_result_empty_nop_point and not union_empty_nop_point:
                     raise ProjectionError(
                         "visibility receiver Self-result empty MethodBody point must coincide with its authored closing end token"
@@ -2833,6 +3063,9 @@ class SourceSpanProjector:
                 ),
                 visibility_receiver_self_result_point=(
                     visibility_receiver_self_result_empty_nop_point
+                ),
+                visibility_multiline_empty_nop_point=(
+                    visibility_multiline_empty_nop_point
                 ),
                 method_ivar_assignment_scope=method_ivar_assignment_scope,
                 visibility_receiver_class_variable_scope=(
@@ -3471,6 +3704,16 @@ class SourceSpanProjector:
                      not all(raw.get(flag) is False for flag in ("path_is_absolute", "is_struct", "is_abstract")))):
                 raise ProjectionError("VisibilityModifier carries unrelated metadata in the call-block full-AST schema")
             wrapped_kind = self._child_kind(children[0])
+            if (
+                self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA
+                and wrapped_kind == "MethodDef"
+            ):
+                _validate_visibility_multiline_signature_owner(
+                    self,
+                    raw,
+                    context,
+                    self._visibility_multiline_signature_plan,
+                )
             if wrapped_kind == "Assign":
                 if context != "nominal" or self.nominal_constant_schema != "nominal-constant-v1":
                     raise ProjectionError(
@@ -3503,29 +3746,88 @@ class SourceSpanProjector:
             fields = {"modifier": visibility}
             if self.uses_full_ast_fields:
                 fields["has_doc"] = False
-            target_context = "visibility-method" if wrapped_kind == "MethodDef" else "nominal"
+            target_context = (
+                "visibility-multiline-method"
+                if (
+                    self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA
+                    and wrapped_kind == "MethodDef"
+                )
+                else "visibility-method" if wrapped_kind == "MethodDef" else "nominal"
+            )
             return self._make(
                 "Crystal::VisibilityModifier", span, fields,
                 children=[("exp", lambda: self.emit(children[0], context=target_context))],
             )
         if kind == "MethodDef":
-            if context not in {"nominal", "visibility-method"}:
+            visibility_multiline_method = (
+                context == "visibility-multiline-method"
+                and self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA
+            )
+            if context not in {"nominal", "visibility-method"} and not visibility_multiline_method:
                 raise ProjectionError("MethodDef is only projected within nominal-body context")
+            if visibility_multiline_method:
+                plan = self._visibility_multiline_signature_plan
+                owners = (
+                    [owner for owner in plan.owners if owner.method is raw]
+                    if plan is not None and plan.bound_projector is self
+                    and self._active_projection_root is plan.root
+                    else []
+                )
+                if len(owners) != 1:
+                    raise ProjectionError(
+                        "visibility multiline MethodDef requires its exact active nominal owner route"
+                    )
+                # Re-authenticate the entire route at the point where method
+                # permissions are granted. The context string and the earlier
+                # wrapper dispatch are not themselves an owner certificate.
+                _validate_visibility_multiline_signature_owner(
+                    self,
+                    owners[0].wrapper,
+                    "nominal",
+                    plan,
+                )
             return self._method(
                 raw,
                 allow_self_parameters=context == "nominal",
                 allow_nominal_if_else=context == "nominal",
                 allow_generic_types=context == "nominal" and self.ast_field_schema in {"generic-types-v1", "generic-types-v2"},
-                allow_union_composition=context == "nominal" and self.union_type_schema == "union-type-v1",
-                allow_multiline_typed_header=context == "nominal",
+                allow_generic_parameter_types=(
+                    True
+                    if visibility_multiline_method and self.ast_field_schema == "generic-types-v2"
+                    else None
+                ),
+                allow_generic_result_types=(
+                    False if visibility_multiline_method else None
+                ),
+                allow_union_composition=(
+                    (context == "nominal" or visibility_multiline_method)
+                    and self.union_type_schema == "union-type-v1"
+                ),
+                allow_union_empty_nop_point=(
+                    False if visibility_multiline_method else None
+                ),
+                allow_multiline_typed_header=context == "nominal" or visibility_multiline_method,
                 allow_case_control=context == "nominal",
                 allow_method_ivar_assignment=context == "nominal",
                 allow_generic_ivar_types=(
-                    context == "nominal"
-                    and (
-                        self.method_ivar_generic_parameter_schema == "method-ivar-generic-parameter-v1"
-                        or self.shorthand_block_schema == "receiver-shorthand-block-projection-v1"
+                    (
+                        context == "nominal"
+                        and (
+                            self.method_ivar_generic_parameter_schema == "method-ivar-generic-parameter-v1"
+                            or self.shorthand_block_schema == "receiver-shorthand-block-projection-v1"
+                        )
                     )
+                    or (
+                        visibility_multiline_method
+                        and self.method_ivar_generic_parameter_schema == "method-ivar-generic-parameter-v1"
+                    )
+                ),
+                allow_visibility_multiline_empty_nop_point=(
+                    self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA
+                    and context in {"nominal", "visibility-multiline-method"}
+                ),
+                visibility_multiline_context=(
+                    context if context in {"nominal", "visibility-multiline-method"} else None
                 ),
             )
         if kind == "FunctionDef":
@@ -4120,7 +4422,10 @@ class SourceSpanProjector:
                 raise ProjectionError("unknown integer literal kind")
             kind_field = (
                 "number_kind"
-                if self.uses_full_ast_fields and self.union_type_schema != "union-type-v1" and
+                if self.uses_full_ast_fields and (
+                    self.union_type_schema != "union-type-v1"
+                    or self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA
+                ) and
                 self.index_read_schema != "index-read-v1"
                 else "kind"
             )
@@ -4251,6 +4556,7 @@ class SourceSpanProjector:
         # on entry and in finally so even a failed projection cannot leave a
         # grant available to a later direct emit or different project call.
         self._not_call_block_ownership_plan = None
+        self._visibility_multiline_signature_plan = None
         self._active_projection_root = root
         try:
             if (
@@ -4258,9 +4564,12 @@ class SourceSpanProjector:
                 and self.block_parameter_schema == "call-block-params-v1"
             ):
                 self._not_call_block_ownership_plan = _build_not_call_block_ownership_plan(self, root)
+            if self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA:
+                self._visibility_multiline_signature_plan = _build_visibility_multiline_signature_plan(self, root)
             return self._project_complete_root(root)
         finally:
             self._not_call_block_ownership_plan = None
+            self._visibility_multiline_signature_plan = None
             self._active_projection_root = None
 
     def _project_complete_root(self, root: dict[str, Any]) -> dict[str, Any]:
@@ -4306,6 +4615,11 @@ class SourceSpanProjector:
         if self._index_write_projection_plan is not None:
             try:
                 self._index_write_projection_plan.validate_complete(self.seen_refs)
+            except ValueError as error:
+                raise ProjectionError(str(error)) from error
+        if self._visibility_multiline_signature_plan is not None:
+            try:
+                self._visibility_multiline_signature_plan.validate_complete(self.seen_refs)
             except ValueError as error:
                 raise ProjectionError(str(error)) from error
         if self._pin_location_replay_events:
@@ -4400,229 +4714,278 @@ def compare_files(
     index_read_schema: str | None = None,
     visibility_receiver_method_schema: str | None = None,
     visibility_receiver_class_variable_schema: str | None = None,
+    visibility_multiline_signature_schema: str | None = None,
     index_write_schema: str | None = None,
 ) -> dict[str, Any]:
     fixture = json.loads(fixture_path.read_text())
     candidate = json.loads(candidate_path.read_text())
-    _validate_block_ast_schema(
+    visibility_enabled = _validate_visibility_multiline_signature_schema(
         profile=fixture.get("profile"),
         def_field_schema=def_field_schema,
         ast_field_schema=ast_field_schema,
-        block_parameter_schema=block_parameter_schema,
-        block_ast_schema=block_ast_schema,
-        unary_not_schema=unary_not_schema,
-        property_schema=property_schema,
-        nominal_constant_schema=nominal_constant_schema,
+        visibility_multiline_signature_schema=visibility_multiline_signature_schema,
         union_type_schema=union_type_schema,
-        method_ivar_assignment_schema=method_ivar_assignment_schema,
         method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
-        index_read_schema=index_read_schema,
-        visibility_receiver_method_schema=visibility_receiver_method_schema,
-        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
-        index_write_schema=index_write_schema,
         case_schema=case_schema,
         case_control_schema=case_control_schema,
-        shorthand_block_schema=None,
-        source_root_require_prefix_schema=source_root_require_prefix_schema,
-        nominal_if_else_schema=nominal_if_else_schema,
-    )
-    _validate_index_write_schema_tuple(
-        profile=fixture.get("profile"),
-        def_field_schema=def_field_schema,
-        ast_field_schema=ast_field_schema,
         property_schema=property_schema,
         nominal_constant_schema=nominal_constant_schema,
-        union_type_schema=union_type_schema,
         method_ivar_assignment_schema=method_ivar_assignment_schema,
-        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
         index_read_schema=index_read_schema,
         visibility_receiver_method_schema=visibility_receiver_method_schema,
         visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
-        block_parameter_schema=block_parameter_schema,
-        case_schema=case_schema,
-        case_control_schema=case_control_schema,
         shorthand_block_schema=None,
-        index_write_schema=index_write_schema,
-    )
-    _validate_source_root_require_prefix_schema(
-        profile=fixture.get("profile"),
-        def_field_schema=def_field_schema,
-        ast_field_schema=ast_field_schema,
-        property_schema=property_schema,
-        nominal_constant_schema=nominal_constant_schema,
-        union_type_schema=union_type_schema,
-        method_ivar_assignment_schema=method_ivar_assignment_schema,
-        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
-        index_read_schema=index_read_schema,
-        visibility_receiver_method_schema=visibility_receiver_method_schema,
-        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
-        block_parameter_schema=block_parameter_schema,
-        index_write_schema=index_write_schema,
-        case_schema=case_schema,
-        case_control_schema=case_control_schema,
-        shorthand_block_schema=None,
-        source_root_require_prefix_schema=source_root_require_prefix_schema,
-        nominal_if_else_schema=nominal_if_else_schema,
-        unary_not_schema=unary_not_schema,
-    )
-    _validate_unary_not_schema(
-        profile=fixture.get("profile"),
-        def_field_schema=def_field_schema,
-        ast_field_schema=ast_field_schema,
-        property_schema=property_schema,
-        nominal_constant_schema=nominal_constant_schema,
-        union_type_schema=union_type_schema,
-        method_ivar_assignment_schema=method_ivar_assignment_schema,
-        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
-        index_read_schema=index_read_schema,
-        visibility_receiver_method_schema=visibility_receiver_method_schema,
-        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
-        block_parameter_schema=block_parameter_schema,
-        index_write_schema=index_write_schema,
-        case_schema=case_schema,
-        case_control_schema=case_control_schema,
-        shorthand_block_schema=None,
-        source_root_require_prefix_schema=source_root_require_prefix_schema,
-        nominal_if_else_schema=nominal_if_else_schema,
-        unary_not_schema=unary_not_schema,
-    )
-    ast_field_schema, block_parameter_schema = _normalize_block_parameter_schema(
-        ast_field_schema, block_parameter_schema,
-    )
-    validate_fixture_profile(
-        fixture.get("profile"),
-        def_field_schema=def_field_schema,
-        ast_field_schema=ast_field_schema,
-        property_schema=property_schema,
-        nominal_constant_schema=nominal_constant_schema,
-        union_type_schema=union_type_schema,
-        method_ivar_assignment_schema=method_ivar_assignment_schema,
-        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
-        index_read_schema=index_read_schema,
-        visibility_receiver_method_schema=visibility_receiver_method_schema,
-        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
         block_parameter_schema=block_parameter_schema,
         block_ast_schema=block_ast_schema,
         index_write_schema=index_write_schema,
-        case_schema=case_schema,
-        case_control_schema=case_control_schema,
         source_root_require_prefix_schema=source_root_require_prefix_schema,
         nominal_if_else_schema=nominal_if_else_schema,
         unary_not_schema=unary_not_schema,
     )
-    if block_parameter_schema is not None and (case_schema is not None or case_control_schema is not None):
-        raise ProjectionError("call-block-params-v1 does not combine Case owner selectors")
-    if index_read_schema is not None and (
-        case_schema is not None or case_control_schema is not None
-    ):
-        raise ProjectionError("index-read-v1 does not combine Case owner selectors")
-    if (
-        fixture.get("profile") in {
-            "property-nominal-full-ast-v1", "nominal-constant-full-ast-v1", "union-type-full-ast-v1",
-            "visibility-receiver-method-full-ast-v1", "visibility-receiver-class-variable-full-ast-v1",
-        }
-        and (type(fixture.get("schema")) is not int or fixture.get("schema") != 1)
-    ):
-        raise ProjectionError(f"{fixture.get('profile')} fixture requires schema 1")
-    if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
-        raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
-    if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1" and not (
-        def_field_schema == "shared-types-v1" and
-        (union_type_schema == "union-type-v1" or index_read_schema == "index-read-v1")
-    ):
-        raise ProjectionError("generic-types-v2 requires the call-block-full-ast-v1 Def field schema")
-    if case_schema not in {None, "case-when-full-ast-v1"}:
-        raise ProjectionError(f"unknown Case projection schema: {case_schema}")
-    if case_schema is not None and (
-        def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "call-block-full-ast-v1"
-    ):
-        raise ProjectionError("case-when-full-ast-v1 requires call-block-full-ast-v1 Def and AST schemas")
-    if case_control_schema not in {None, "case-when-control-full-ast-v1"}:
-        raise ProjectionError(f"unknown Case-control projection schema: {case_control_schema}")
-    if case_control_schema is not None and (
-        case_schema != "case-when-full-ast-v1"
-        or def_field_schema != "call-block-full-ast-v1"
-        or ast_field_schema != "call-block-full-ast-v1"
-    ):
-        raise ProjectionError(
-            "case-when-control-full-ast-v1 requires case-when-full-ast-v1 and call-block-full-ast-v1 Def/AST schemas"
+    if visibility_enabled:
+        validate_fixture_profile(
+            fixture.get("profile"),
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            property_schema=property_schema,
+            nominal_constant_schema=nominal_constant_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_assignment_schema=method_ivar_assignment_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            index_read_schema=index_read_schema,
+            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+            block_parameter_schema=block_parameter_schema,
+            block_ast_schema=block_ast_schema,
+            index_write_schema=index_write_schema,
+            case_schema=case_schema,
+            case_control_schema=case_control_schema,
+            source_root_require_prefix_schema=source_root_require_prefix_schema,
+            nominal_if_else_schema=nominal_if_else_schema,
+            unary_not_schema=unary_not_schema,
+            visibility_multiline_signature_schema=visibility_multiline_signature_schema,
         )
-    if property_schema not in {None, "property-nominal-v1"}:
-        raise ProjectionError(f"unknown Property projection schema: {property_schema}")
-    if property_schema is not None and (
-        def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
-    ):
-        raise ProjectionError(
-            "property-nominal-v1 requires generic-types-v2 AST and call-block-full-ast-v1 Def schemas"
+    else:
+        _validate_block_ast_schema(
+            profile=fixture.get("profile"),
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            block_parameter_schema=block_parameter_schema,
+            block_ast_schema=block_ast_schema,
+            unary_not_schema=unary_not_schema,
+            property_schema=property_schema,
+            nominal_constant_schema=nominal_constant_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_assignment_schema=method_ivar_assignment_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            index_read_schema=index_read_schema,
+            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+            index_write_schema=index_write_schema,
+            case_schema=case_schema,
+            case_control_schema=case_control_schema,
+            shorthand_block_schema=None,
+            source_root_require_prefix_schema=source_root_require_prefix_schema,
+            nominal_if_else_schema=nominal_if_else_schema,
         )
-    if nominal_constant_schema not in {None, "nominal-constant-v1"}:
-        raise ProjectionError(f"unknown nominal constant projection schema: {nominal_constant_schema}")
-    if nominal_constant_schema is not None and (
-        property_schema != "property-nominal-v1" or
-        def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
-    ):
-        raise ProjectionError(
-            "nominal-constant-v1 requires property-nominal-v1 with generic-types-v2 AST "
-            "and call-block-full-ast-v1 Def schemas"
+        _validate_index_write_schema_tuple(
+            profile=fixture.get("profile"),
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            property_schema=property_schema,
+            nominal_constant_schema=nominal_constant_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_assignment_schema=method_ivar_assignment_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            index_read_schema=index_read_schema,
+            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+            block_parameter_schema=block_parameter_schema,
+            case_schema=case_schema,
+            case_control_schema=case_control_schema,
+            shorthand_block_schema=None,
+            index_write_schema=index_write_schema,
         )
-    if union_type_schema not in {None, "union-type-v1"}:
-        raise ProjectionError(f"unknown union type projection schema: {union_type_schema}")
-    if union_type_schema is not None and (
-        property_schema is not None or nominal_constant_schema is not None or case_schema is not None or
-        def_field_schema != "shared-types-v1" or ast_field_schema != "generic-types-v2"
-    ):
-        raise ProjectionError(
-            "union-type-v1 requires shared-types-v1 Def and generic-types-v2 AST schemas "
-            "without other owner selectors"
+        _validate_source_root_require_prefix_schema(
+            profile=fixture.get("profile"),
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            property_schema=property_schema,
+            nominal_constant_schema=nominal_constant_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_assignment_schema=method_ivar_assignment_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            index_read_schema=index_read_schema,
+            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+            block_parameter_schema=block_parameter_schema,
+            index_write_schema=index_write_schema,
+            case_schema=case_schema,
+            case_control_schema=case_control_schema,
+            shorthand_block_schema=None,
+            source_root_require_prefix_schema=source_root_require_prefix_schema,
+            nominal_if_else_schema=nominal_if_else_schema,
+            unary_not_schema=unary_not_schema,
         )
-    if method_ivar_assignment_schema not in {None, "method-ivar-assignment-v1"}:
-        raise ProjectionError(
-            f"unknown method instance-variable assignment projection schema: {method_ivar_assignment_schema}"
+        _validate_unary_not_schema(
+            profile=fixture.get("profile"),
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            property_schema=property_schema,
+            nominal_constant_schema=nominal_constant_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_assignment_schema=method_ivar_assignment_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            index_read_schema=index_read_schema,
+            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+            block_parameter_schema=block_parameter_schema,
+            index_write_schema=index_write_schema,
+            case_schema=case_schema,
+            case_control_schema=case_control_schema,
+            shorthand_block_schema=None,
+            source_root_require_prefix_schema=source_root_require_prefix_schema,
+            nominal_if_else_schema=nominal_if_else_schema,
+            unary_not_schema=unary_not_schema,
         )
-    if method_ivar_assignment_schema is not None and (
-        property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
-        case_schema is not None or case_control_schema is not None or
-        def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
-    ):
-        raise ProjectionError(
-            "method-ivar-assignment-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST "
-            "schemas without other owner selectors"
+        ast_field_schema, block_parameter_schema = _normalize_block_parameter_schema(
+            ast_field_schema, block_parameter_schema,
         )
-    if method_ivar_generic_parameter_schema not in {None, "method-ivar-generic-parameter-v1"}:
-        raise ProjectionError(
-            "unknown method instance-variable Generic parameter projection schema: "
-            f"{method_ivar_generic_parameter_schema}"
+        validate_fixture_profile(
+            fixture.get("profile"),
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            property_schema=property_schema,
+            nominal_constant_schema=nominal_constant_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_assignment_schema=method_ivar_assignment_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            index_read_schema=index_read_schema,
+            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+            block_parameter_schema=block_parameter_schema,
+            block_ast_schema=block_ast_schema,
+            index_write_schema=index_write_schema,
+            case_schema=case_schema,
+            case_control_schema=case_control_schema,
+            source_root_require_prefix_schema=source_root_require_prefix_schema,
+            nominal_if_else_schema=nominal_if_else_schema,
+            unary_not_schema=unary_not_schema,
         )
-    if method_ivar_generic_parameter_schema is not None and (
-        property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
-        method_ivar_assignment_schema is not None or case_schema is not None or case_control_schema is not None or
-        def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
-    ):
-        raise ProjectionError(
-            "method-ivar-generic-parameter-v1 requires call-block-full-ast-v1 Def and "
-            "generic-types-v2 AST schemas without other owner selectors"
-        )
-    if visibility_receiver_method_schema is not None and (
-        property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
-        method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
-        index_read_schema is not None or case_schema is not None or case_control_schema is not None or
-        def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
-    ):
-        raise ProjectionError(
-            "visibility-receiver-method-v1 requires call-block-full-ast-v1 Def and "
-            "generic-types-v2 AST schemas without other owner selectors"
-        )
-    if visibility_receiver_class_variable_schema is not None and (
-        visibility_receiver_method_schema is not None or property_schema is not None or
-        nominal_constant_schema is not None or union_type_schema is not None or
-        method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
-        index_read_schema is not None or case_schema is not None or case_control_schema is not None or
-        def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
-    ):
-        raise ProjectionError(
-            "visibility-receiver-class-variable-v1 requires call-block-full-ast-v1 Def and "
-            "generic-types-v2 AST schemas without other owner selectors"
-        )
+        if block_parameter_schema is not None and (case_schema is not None or case_control_schema is not None):
+            raise ProjectionError("call-block-params-v1 does not combine Case owner selectors")
+        if index_read_schema is not None and (
+            case_schema is not None or case_control_schema is not None
+        ):
+            raise ProjectionError("index-read-v1 does not combine Case owner selectors")
+        if (
+            fixture.get("profile") in {
+                "property-nominal-full-ast-v1", "nominal-constant-full-ast-v1", "union-type-full-ast-v1",
+                "visibility-receiver-method-full-ast-v1", "visibility-receiver-class-variable-full-ast-v1",
+            _VISIBILITY_MULTILINE_SIGNATURE_PROFILE,
+            }
+            and (type(fixture.get("schema")) is not int or fixture.get("schema") != 1)
+        ):
+            raise ProjectionError(f"{fixture.get('profile')} fixture requires schema 1")
+        if ast_field_schema == "generic-types-v1" and def_field_schema != "shared-types-v1":
+            raise ProjectionError("generic-types-v1 requires the shared-types-v1 Def field schema")
+        if ast_field_schema == "generic-types-v2" and def_field_schema != "call-block-full-ast-v1" and not (
+            def_field_schema == "shared-types-v1" and
+            (union_type_schema == "union-type-v1" or index_read_schema == "index-read-v1")
+        ):
+            raise ProjectionError("generic-types-v2 requires the call-block-full-ast-v1 Def field schema")
+        if case_schema not in {None, "case-when-full-ast-v1"}:
+            raise ProjectionError(f"unknown Case projection schema: {case_schema}")
+        if case_schema is not None and (
+            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "call-block-full-ast-v1"
+        ):
+            raise ProjectionError("case-when-full-ast-v1 requires call-block-full-ast-v1 Def and AST schemas")
+        if case_control_schema not in {None, "case-when-control-full-ast-v1"}:
+            raise ProjectionError(f"unknown Case-control projection schema: {case_control_schema}")
+        if case_control_schema is not None and (
+            case_schema != "case-when-full-ast-v1"
+            or def_field_schema != "call-block-full-ast-v1"
+            or ast_field_schema != "call-block-full-ast-v1"
+        ):
+            raise ProjectionError(
+                "case-when-control-full-ast-v1 requires case-when-full-ast-v1 and call-block-full-ast-v1 Def/AST schemas"
+            )
+        if property_schema not in {None, "property-nominal-v1"}:
+            raise ProjectionError(f"unknown Property projection schema: {property_schema}")
+        if property_schema is not None and (
+            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "property-nominal-v1 requires generic-types-v2 AST and call-block-full-ast-v1 Def schemas"
+            )
+        if nominal_constant_schema not in {None, "nominal-constant-v1"}:
+            raise ProjectionError(f"unknown nominal constant projection schema: {nominal_constant_schema}")
+        if nominal_constant_schema is not None and (
+            property_schema != "property-nominal-v1" or
+            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "nominal-constant-v1 requires property-nominal-v1 with generic-types-v2 AST "
+                "and call-block-full-ast-v1 Def schemas"
+            )
+        if union_type_schema not in {None, "union-type-v1"}:
+            raise ProjectionError(f"unknown union type projection schema: {union_type_schema}")
+        if union_type_schema is not None and (
+            property_schema is not None or nominal_constant_schema is not None or case_schema is not None or
+            def_field_schema != "shared-types-v1" or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "union-type-v1 requires shared-types-v1 Def and generic-types-v2 AST schemas "
+                "without other owner selectors"
+            )
+        if method_ivar_assignment_schema not in {None, "method-ivar-assignment-v1"}:
+            raise ProjectionError(
+                f"unknown method instance-variable assignment projection schema: {method_ivar_assignment_schema}"
+            )
+        if method_ivar_assignment_schema is not None and (
+            property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+            case_schema is not None or case_control_schema is not None or
+            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "method-ivar-assignment-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST "
+                "schemas without other owner selectors"
+            )
+        if method_ivar_generic_parameter_schema not in {None, "method-ivar-generic-parameter-v1"}:
+            raise ProjectionError(
+                "unknown method instance-variable Generic parameter projection schema: "
+                f"{method_ivar_generic_parameter_schema}"
+            )
+        if method_ivar_generic_parameter_schema is not None and (
+            property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+            method_ivar_assignment_schema is not None or case_schema is not None or case_control_schema is not None or
+            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "method-ivar-generic-parameter-v1 requires call-block-full-ast-v1 Def and "
+                "generic-types-v2 AST schemas without other owner selectors"
+            )
+        if visibility_receiver_method_schema is not None and (
+            property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
+            method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
+            index_read_schema is not None or case_schema is not None or case_control_schema is not None or
+            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "visibility-receiver-method-v1 requires call-block-full-ast-v1 Def and "
+                "generic-types-v2 AST schemas without other owner selectors"
+            )
+        if visibility_receiver_class_variable_schema is not None and (
+            visibility_receiver_method_schema is not None or property_schema is not None or
+            nominal_constant_schema is not None or union_type_schema is not None or
+            method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
+            index_read_schema is not None or case_schema is not None or case_control_schema is not None or
+            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "visibility-receiver-class-variable-v1 requires call-block-full-ast-v1 Def and "
+                "generic-types-v2 AST schemas without other owner selectors"
+            )
     source = fixture["source"].encode("utf-8")
     if hashlib.sha256(source).hexdigest() != fixture["source_sha256"]:
         raise ProjectionError("fixture source SHA does not match its declared digest")
@@ -4673,6 +5036,8 @@ def compare_files(
         source_root_require_prefix_schema=source_root_require_prefix_schema,
         nominal_if_else_schema=nominal_if_else_schema,
         unary_not_schema=unary_not_schema,
+        visibility_multiline_signature_schema=visibility_multiline_signature_schema,
+        profile=fixture.get("profile", "source-span"),
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")
@@ -4752,6 +5117,10 @@ def main() -> int:
         "--visibility-receiver-class-variable-schema",
         choices=("visibility-receiver-class-variable-v1",),
     )
+    parser.add_argument(
+        "--visibility-multiline-signature-schema",
+        choices=(_VISIBILITY_MULTILINE_SIGNATURE_SCHEMA,),
+    )
     args = parser.parse_args()
     try:
         result = compare_files(
@@ -4773,6 +5142,7 @@ def main() -> int:
             unary_not_schema=args.unary_not_schema,
             visibility_receiver_method_schema=args.visibility_receiver_method_schema,
             visibility_receiver_class_variable_schema=args.visibility_receiver_class_variable_schema,
+            visibility_multiline_signature_schema=args.visibility_multiline_signature_schema,
             block_parameter_schema=args.block_parameter_schema,
             block_ast_schema=args.block_ast_schema,
         )

@@ -16,6 +16,7 @@ module AdamasV2
       parameter_type_position : TypeParsePosition = TypeParsePosition::Default,
       instance_variable_parameter_type_position : TypeParsePosition = TypeParsePosition::Default,
       result_type_position : TypeParsePosition = TypeParsePosition::Default,
+      allow_multiline_typed_header : Bool = false,
     ) : NodeRef
       @session.consume_item
       receiver_ref : NodeRef? = nil
@@ -86,7 +87,7 @@ module AdamasV2
               parameter_position,
               instance_variable_parameter_position,
               !receiver_ref.nil?,
-              allow_self_receiver
+              allow_multiline_typed_header
             )
           end
           signature_end = closing.span.end_byte
@@ -138,7 +139,7 @@ module AdamasV2
       signature_span = @session.source_span(signature_start, signature_end)
       if has_default || has_untyped_parameter || has_instance_variable_parameter
         layout = SyntaxSourceLayout.new(@session.revision)
-        multiline_special_owner = allow_self_receiver && receiver_ref.nil? && !has_untyped_parameter
+        multiline_special_owner = allow_multiline_typed_header && receiver_ref.nil? && !has_untyped_parameter
         if !layout.line_terminator_free?(signature_span.start_byte, signature_span.end_byte) &&
            (has_untyped_parameter || ((has_default || has_instance_variable_parameter) && !multiline_special_owner))
           @session.unsupported(signature_span, "multiline method signatures are outside the SourceSpan slice")

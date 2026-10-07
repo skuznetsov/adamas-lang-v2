@@ -895,10 +895,14 @@ describe "UnionType/GroupedType ownership guards" do
     union_type_guard_tree_error(builder, root, "receiver-bearing MethodDef parameters require one Path or NilableType restriction")
   end
 
-  it "preserves the existing Generic-owner visibility preemption" do
+  it "admits source-valid Generic-union parameters under a visibility wrapper" do
     source = "class C\n  private def f(values : Array(Int32 | String))\n  end\nend\n"
     builder, root = union_type_guard_nominal_method_tree(source, "nominal-union-visibility-route", "visibility")
-    union_type_guard_tree_error(builder, root, "GenericType MethodDef must be a direct NominalBody member")
+    tree = builder.finish(root)
+    tree.resolve(tree.root).kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    tree.nodes.any? { |node| node.kind.generic_type? }.should be_true
+    tree.nodes.any? { |node| node.kind.to_s == "UnionType" }.should be_true
+    tree.nodes.any? { |node| node.kind.visibility_modifier? }.should be_true
   end
 
   it "preserves the receiver-owner restriction on ivar parameters after an explicit result" do
@@ -911,10 +915,14 @@ describe "UnionType/GroupedType ownership guards" do
     )
   end
 
-  it "rejects a source-owned no-Generic ivar Union transplanted beneath a visibility wrapper at composition ownership" do
+  it "admits a source-owned no-Generic ivar Union beneath a visibility wrapper" do
     source = "class C\n  private def f(@value : Int32 | String)\n  end\nend\n"
     builder, root = union_type_guard_nominal_ivar_method_tree(source, "ivar-union-visibility-route", "visibility")
-    union_type_guard_tree_error(builder, root, "UnionType/GroupedType owner must be a direct NominalBody member")
+    tree = builder.finish(root)
+    tree.resolve(tree.root).kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    tree.nodes.any? { |node| node.kind.instance_variable_parameter? }.should be_true
+    tree.nodes.any? { |node| node.kind.to_s == "UnionType" }.should be_true
+    tree.nodes.any? { |node| node.kind.visibility_modifier? }.should be_true
   end
 
   it "records existing default-slot rejection before no-Generic ivar Union ownership" do
@@ -1037,7 +1045,7 @@ describe "UnionType/GroupedType ownership guards" do
     union_type_guard_tree_error(
       builder,
       root,
-      "UnionType/GroupedType owner must be a direct NominalBody member"
+      "nominal UnionType/GroupedType composition requires an admitted receiver-free nominal MethodDef parameter"
     )
   end
 

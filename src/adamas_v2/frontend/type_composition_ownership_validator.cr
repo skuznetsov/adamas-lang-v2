@@ -136,8 +136,8 @@ module AdamasV2
     end
 
     private def validate_nominal_generic_parameter_route!(parameter_index : Int32, slot : Int32?, type_root_index : Int32,
-                                                           crossed_generic_argument : Bool, composition_index : Int32,
-                                                           parent_index : Array(Int32)) : Nil
+                                                          crossed_generic_argument : Bool, composition_index : Int32,
+                                                          parent_index : Array(Int32)) : Nil
       parameter = @nodes[parameter_index]
       unless slot == 0 && parameter.children.size == 1 && crossed_generic_argument &&
              generic_parameter_root?(type_root_index) && !contains_kind?(type_root_index, "SelfType") &&
@@ -148,8 +148,8 @@ module AdamasV2
     end
 
     private def validate_getter_type_declaration_route!(declaration_index : Int32, slot : Int32?, type_root_index : Int32,
-                                                         crossed_generic_argument : Bool, composition_index : Int32,
-                                                         parent_index : Array(Int32)) : Nil
+                                                        crossed_generic_argument : Bool, composition_index : Int32,
+                                                        parent_index : Array(Int32)) : Nil
       declaration = @nodes[declaration_index]
       target = declaration.children.first?.try { |ref| @nodes[ref.index.to_i32] }
       target_name = target.try(&.name)
@@ -204,7 +204,7 @@ module AdamasV2
     # particular, a new GroupedType or NilableType beneath that root cannot
     # borrow the getter's measured Path-union capability.
     private def getter_generic_argument_corridor?(composition_index : Int32, root_index : Int32,
-                                                   parent_index : Array(Int32)) : Bool
+                                                  parent_index : Array(Int32)) : Bool
       current = composition_index
       owner_index = parent_index[current]
       return false unless owner_index >= 0 && kind_name(owner_index) == "GenericType" &&
@@ -223,18 +223,16 @@ module AdamasV2
     private def validate_direct_nominal_method_parameter_owner!(parameter_index : Int32, parent_index : Array(Int32)) : Nil
       signature_index = parent_index[parameter_index]
       unless signature_index >= 0 && @nodes[signature_index].kind.to_s == "MethodSignature"
-        raise ArgumentError.new("nominal UnionType/GroupedType composition requires a direct receiver-free MethodDef")
+        raise ArgumentError.new("nominal UnionType/GroupedType composition requires a receiver-free MethodDef parameter")
       end
       method_index = parent_index[signature_index]
       unless method_index >= 0
-        raise ArgumentError.new("nominal UnionType/GroupedType composition requires a direct receiver-free MethodDef")
+        raise ArgumentError.new("nominal UnionType/GroupedType composition requires a receiver-free MethodDef parameter")
       end
-      method = @nodes[method_index]
-      unless method.kind.method_def? && method.children.size == 2 && method.children.first == @nodes[signature_index].ref &&
-             @nodes[method.children.last.index.to_i32].kind.method_body?
-        raise ArgumentError.new("nominal UnionType/GroupedType composition requires a direct receiver-free MethodDef")
+      owner_validator = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
+      unless owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true)
+        raise ArgumentError.new("nominal UnionType/GroupedType composition requires an admitted receiver-free nominal MethodDef parameter")
       end
-      validate_direct_nominal_member_owner!(method_index, parent_index)
     end
 
     private def validate_direct_nominal_member_owner!(member_index : Int32, parent_index : Array(Int32)) : Nil

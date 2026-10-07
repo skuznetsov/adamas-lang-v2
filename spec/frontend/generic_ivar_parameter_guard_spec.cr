@@ -147,12 +147,16 @@ private def generic_ivar_parameter_guard_retag_defaulted_generic_as_ivar(tree : 
   {revision, arena, remapped[tree.root.index.to_i32].not_nil!, nodes}
 end
 
-private def generic_ivar_parameter_guard_forge_visibility_wrapper(tree : AdamasV2::SyntaxTree) : Tuple(AdamasV2::SourceRevision, AdamasV2::ArenaId, AdamasV2::NodeRef, Array(AdamasV2::SyntaxNode))
+private def generic_ivar_parameter_guard_forge_visibility_wrapper(
+  tree : AdamasV2::SyntaxTree,
+  visibility_gap : String = " ",
+) : Tuple(AdamasV2::SourceRevision, AdamasV2::ArenaId, AdamasV2::NodeRef, Array(AdamasV2::SyntaxNode))
   original = String.new(tree.revision.bytes)
   method_index = tree.nodes.index { |node| node.kind.method_def? && node.name == "build" }.not_nil!
   method = tree.nodes[method_index]
   insertion = method.span.start_byte
-  source = original.sub("def build", "private def build")
+  visibility_prefix = "private#{visibility_gap}"
+  source = original.sub("def build", "#{visibility_prefix}def build")
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("generic-ivar-forged-visibility", "mem://generic-ivar-parameter/forged-visibility", "root"),
     source.to_slice
@@ -161,7 +165,7 @@ private def generic_ivar_parameter_guard_forge_visibility_wrapper(tree : AdamasV
   nodes = [] of AdamasV2::SyntaxNode
   remapped = Array(AdamasV2::NodeRef?).new(tree.nodes.size, nil)
   wrapper_refs = Array(AdamasV2::NodeRef?).new(tree.nodes.size, nil)
-  prefix_bytes = "private ".bytesize.to_i64
+  prefix_bytes = visibility_prefix.bytesize.to_i64
 
   shift_start = ->(offset : Int64, node : AdamasV2::SyntaxNode) do
     offset + ((offset > insertion || (offset == insertion && node.ref.index == method.ref.index)) ? prefix_bytes : 0_i64)
@@ -332,7 +336,7 @@ describe "Generic instance-variable parameter boundary guards" do
     error.message.not_nil!.should eq("GenericType must be the sole restriction of an instance-variable MethodParameter")
   end
 
-  it "rejects a source-authentic visibility wrapper around a Generic IVar MethodDef" do
+  it "admits a source-authentic visibility wrapper around a Generic IVar MethodDef" do
     source = "class Box\n  def build(@items : Array(Int32))\n  end\nend\n"
     donor = generic_ivar_parameter_guard_parse(source)
     donor.status.should eq(AdamasV2::ParseStatus::Complete), donor.issue.try(&.message)
@@ -347,10 +351,31 @@ describe "Generic instance-variable parameter boundary guards" do
     wrapped_method = nodes[wrapper.children.first.index.to_i32]
     wrapped_method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
 
-    error = expect_raises(ArgumentError) do
-      AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+    tree = AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+    tree.resolve(tree.root).kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    tree.nodes.any? { |node| node.kind.generic_type? }.should be_true
+    tree.nodes.any? { |node| node.kind.instance_variable_parameter? }.should be_true
+    tree.nodes.find(&.kind.visibility_modifier?).not_nil!.children.should eq([wrapped_method.ref])
+  end
+
+  it "rejects forged visibility wrappers whose keyword gap crosses a newline" do
+    donor = generic_ivar_parameter_guard_parse("class Box\n  def build(@items : Array(Int32))\n  end\nend\n")
+    donor.status.should eq(AdamasV2::ParseStatus::Complete), donor.issue.try(&.message)
+    donor_tree = donor.tree.not_nil!
+
+    {" ", "\t", " \t"}.each do |gap|
+      horizontal = generic_ivar_parameter_guard_forge_visibility_wrapper(donor_tree, gap)
+      horizontal_tree = AdamasV2::SyntaxTree.new(horizontal[0], horizontal[1], horizontal[2], horizontal[3])
+      horizontal_tree.nodes.any? { |node| node.kind.visibility_modifier? }.should be_true
     end
-    error.message.not_nil!.should eq("GenericType MethodDef must be a direct NominalBody member")
+
+    {"\n  ", " # comment\n  "}.each do |gap|
+      forged = generic_ivar_parameter_guard_forge_visibility_wrapper(donor_tree, gap)
+      error = expect_raises(ArgumentError) do
+        AdamasV2::SyntaxTree.new(forged[0], forged[1], forged[2], forged[3])
+      end
+      error.message.not_nil!.should contain("GenericType requires an admitted receiver-free nominal MethodDef owner")
+    end
   end
 
   it "keeps receiver-qualified IVar parameters on their existing earlier rejection path" do
@@ -363,12 +388,23 @@ describe "Generic instance-variable parameter boundary guards" do
     range.end_byte.should eq(target_start + "@items".bytesize)
   end
 
-  it "keeps visibility-wrapped IVar parameters outside the direct nominal slot" do
+  it "admits typed Generic IVar parameters through private and protected wrappers" do
     private_source = "class Box\n  private def build(@items : Array(Int32))\n  end\nend\n"
     protected_source = "class Box\n  protected def build(@items : Array(Int32))\n  end\nend\n"
 
-    generic_ivar_parameter_guard_expect_tree_free_unsupported(private_source)
-    generic_ivar_parameter_guard_expect_tree_free_unsupported(protected_source)
+    {private_source, protected_source}.each_with_index do |source, index|
+      result = generic_ivar_parameter_guard_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == "build" }.not_nil!
+      method.children.size.should eq(2)
+      tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+      parameter = tree.nodes.find(&.kind.instance_variable_parameter?).not_nil!
+      tree.resolve(parameter.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+      tree.nodes.find { |node| node.kind.visibility_modifier? && node.children == [method.ref] }.not_nil!.visibility.should eq(
+        index == 0 ? AdamasV2::DeclarationVisibility::Private : AdamasV2::DeclarationVisibility::Protected
+      )
+    end
   end
 
   it "does not transfer the nominal MethodDef permission to a function parameter" do

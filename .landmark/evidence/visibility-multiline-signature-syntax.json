@@ -1,0 +1,398 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "visibility-multiline-signature-syntax",
+  "title": "Visibility-wrapped receiver-free multiline nominal signatures",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded receiver-free private/protected multiline-signature syntax, source/owner validation, selected full-AST projection, legacy preservation, and fail-closed native-refusal gates pass, including independent frozen comparison and final adversarial guard review.",
+    "scope": "The measured 35-row candidate status corpus, five unchanged production-source probes, exact 20+8 selected Pin/candidate comparison, and recorded focused/format/full gates. All five production sources remain Unsupported after the admitted header.",
+    "not_claimed": [
+      "Whole-production-file AST parity, complete Crystal 1.21.1 or stdlib compatibility, or general semantic/type resolution.",
+      "S1, S2, S3, runtime, LSP, or bootstrap completion."
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The measured syntax/publication/native-refusal gates, all 28 exact selected Pin AST pairs, six legacy direct-result pairs and 33 constructor statements, and frozen owner/point/identity/selector/lifecycle guards.",
+    "falsifier": "A changed admitted source/owner forgery survives the guards, any exact selected comparison diverges, or a regression appears in preserved direct/self-receiver and type-position controls.",
+    "limitation": "ROBUST only within the declared syntax, ownership, selected projection, preservation, and refusal scope. All five unchanged whole-production sources remain Unsupported after their headers; selected-tree equality does not establish full-file parsing, semantics, runtime, or general compatibility."
+  },
+  "lineage": {
+    "head": "ff4053c811c369268145ef6503a20a5cfa703b77",
+    "capture_kind": "Dirty precommit working tree; implementation and tests are present in the worktree.",
+    "freshness_note": "Root rehashed 608 current src/ and spec/ bindings against the full-suite receipt and found them unchanged: 155 compiler-source/non-fixture spec bindings and 453 raw fixture bindings. The independent exact comparison bound 58 inputs before/after; final root guards bound the same inputs plus the checker (59), with unchanged bytes. The 36 implementation/spec/fixture/tool bindings below identify the exact precommit state. Historical total input counts remain receipt-local; not every historical input is claimed current.",
+    "decay_trigger": "Any change to parser, owner validation, specs, fixtures, Pin capture, candidate projection/normalization, or the selected comparison inputs reopens the corresponding claim and requires fresh bounded evidence.",
+    "implementation_bindings": [
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/cases.json",
+        "bytes": 8491,
+        "sha256": "43280993a5f21e49ac6eb767702fa5af5f959c18157f50539b61787ce367c2e1"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/default_rhs_linebreak_private.cr",
+        "bytes": 81,
+        "sha256": "d0e9577537b619e009ba3ee02c36e9c924ce77c55833db30431546c23c6590c9"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/generic_ivar_default_private.cr",
+        "bytes": 77,
+        "sha256": "def822cc9300d8935b455365b7655de6a99df3f70b0cbc936987fff70e2a7e74"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/generic_result_private.cr",
+        "bytes": 86,
+        "sha256": "89f906903e99ba2c7fab2676f82cc21ef8fe9f9388b496617c1d5a9238300387"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/mixed_direct_multiline_int_ivar_int.cr",
+        "bytes": 89,
+        "sha256": "d49e06bef57407ecb1bb9efc10f16f9b49f939c7a1d31c05880760f9753d998f"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/mixed_private_multiline_int_ivar_int.cr",
+        "bytes": 105,
+        "sha256": "3ae2ed8fa21d88a801b41666ed44f23fb2c7ca2cebddb26f2be68e9c16bc6866"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/multiline_generic_ivar_nested_union_private.cr",
+        "bytes": 81,
+        "sha256": "ea25b1794ef14112814b82afd6b515b89f5420a33e6023e7284debc37fe64d7e"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/multiline_generic_ordinary_private.cr",
+        "bytes": 71,
+        "sha256": "3ca915eb70c34f6a9f30da82616fbf37e2971f75dd1ebd72eac00e3bb3943cc8"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/multiline_ivar_top_union_private.cr",
+        "bytes": 100,
+        "sha256": "3d7a2abea8467327de2bbe9c060713d0a2d060e9d4ef9bc30a407799f09903e1"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/nominal_inventory_initialize.cr",
+        "bytes": 262,
+        "sha256": "e8445e268cc41b3ec93c689e28418e62a740028d004bc731ac7587d66230dde0"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/nominal_snapshot_initialize.cr",
+        "bytes": 525,
+        "sha256": "0f59c755c865e6e9db45d618bc317636fbf5be26ece4f3839a67bd5c198f16ab"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/nominal_static_method_index_initialize.cr",
+        "bytes": 342,
+        "sha256": "6678d3110c896197d957c3c588a7021dfeb9e3eb42cebe53e95bed818dccb6cc"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/private_unqualified_multiline_default_guard.cr",
+        "bytes": 113,
+        "sha256": "da6ec0d9e3c2f4a1237dde35f7390ae764942bf224c25891080ecc53316b7f59"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/project_nominal_snapshot_initialize.cr",
+        "bytes": 596,
+        "sha256": "a9011858689683a6fcc8d63234f1cb07030580a3e1312e594fcaa306acf75a9f"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/protected_unqualified_multiline_ivar_guard.cr",
+        "bytes": 107,
+        "sha256": "2ffaebe03088386be2f1a55fc862348ce472678cd17010e74bb1c06acbdf2b26"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/root_visibility_wrapper.cr",
+        "bytes": 53,
+        "sha256": "159210ba129f82460a315bfcce0a877b45278b26dbd6f67ccf2a8f6c2eb43415"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/scalar_emission_plan_initialize.cr",
+        "bytes": 275,
+        "sha256": "f6453d5706223386b22e1bfcefe53f628cd90f099f2c16e42fca5d9783984e5c"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/self_parameter_private.cr",
+        "bytes": 68,
+        "sha256": "eef1674a743046d1a444bb84c45634e988590718bfe3cd6d59e4192a36b30a0a"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/singleline_generic_ivar_private.cr",
+        "bytes": 63,
+        "sha256": "fff0afabf25e4cb9eb9154043b5c6622b826ed7e74352d68626023732500062d"
+      },
+      {
+        "path": "spec/frontend/fixtures/visibility_multiline_signature/untyped_multiline_private.cr",
+        "bytes": 69,
+        "sha256": "d17eba1229c9bdbd9e55df9e797a9788e9262a2104744f36b7ace47b9e6a1b8b"
+      },
+      {
+        "path": "spec/frontend/generic_ivar_parameter_guard_spec.cr",
+        "bytes": 19684,
+        "sha256": "5d5d1c06f296b879a56af0680ab75399005268f59cf7da38ce4cbcdcce8e570d"
+      },
+      {
+        "path": "spec/frontend/generic_type_guard_spec.cr",
+        "bytes": 15572,
+        "sha256": "35e11b6b5f67a21970181ea7c4bec26a15f91c1c0b5cf25b58a2d498268abf57"
+      },
+      {
+        "path": "spec/frontend/method_header_spec.cr",
+        "bytes": 33514,
+        "sha256": "d18da75fca19b4bb03acd9b06990773bde94471bf66fd19b25cfff5f54af9197"
+      },
+      {
+        "path": "spec/frontend/union_type_guard_spec.cr",
+        "bytes": 54846,
+        "sha256": "0ff78bc2df091db05bbb8a57b3a5bea2fb6f212c9a241d3ff45d5051bdc8e39a"
+      },
+      {
+        "path": "spec/frontend/visibility_multiline_signature_spec.cr",
+        "bytes": 8103,
+        "sha256": "094b03dc42faced0dd2a49551decb4570254639bfa4f050214fe7be412d199e7"
+      },
+      {
+        "path": "spec/frontend/visibility_receiver_method_spec.cr",
+        "bytes": 16748,
+        "sha256": "43a3998d76e5689f1732821c65313309e66f5eeea0d3b2764c80e30866697ac1"
+      },
+      {
+        "path": "spec/native/visibility_multiline_signature_guard_spec.cr",
+        "bytes": 2366,
+        "sha256": "349bf50ef36f0bd89d24648582e73e4aa7ae43493bd59bbd50a8d0791e30ca53"
+      },
+      {
+        "path": "src/adamas_v2.cr",
+        "bytes": 3980,
+        "sha256": "c38cc07f0476e9587f5b5d75cfb5ceb076d7769478a440f5167a4113c873982a"
+      },
+      {
+        "path": "src/adamas_v2/frontend/method_parser.cr",
+        "bytes": 22862,
+        "sha256": "b16a4168127786ab011a0a036695b72c0137f4e7b400bca28c6042a83347b864"
+      },
+      {
+        "path": "src/adamas_v2/frontend/nominal_member_parser.cr",
+        "bytes": 11342,
+        "sha256": "7f715fcda2e1df0fa30b1aae2549ef0c304ac41ee99a95758efcf8cf706a2ffb"
+      },
+      {
+        "path": "src/adamas_v2/frontend/receiver_free_nominal_method_owner_validator.cr",
+        "bytes": 2599,
+        "sha256": "d8f5596001698716a273305dcf4dd9955722aaa07a459620e031f54ddf55b37a"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "bytes": 26726,
+        "sha256": "8135864bb523f69c6b99e964adf6c323f99198763f8ee3fb1fc71789524910f5"
+      },
+      {
+        "path": "src/adamas_v2/frontend/type_composition_ownership_validator.cr",
+        "bytes": 15439,
+        "sha256": "39dceefb5e75bbe38e0413a6bbc70170151384d63a8d95ccf4ad530d0b73f6d4"
+      },
+      {
+        "path": "tools/candidate/source_span_pin_normalizer.py",
+        "bytes": 272994,
+        "sha256": "9f64e54d23cc5d608b66a527edd6e33b4be82601466b3d7cb27750fff2a47575"
+      },
+      {
+        "path": "tools/candidate/visibility_multiline_signature_projection.py",
+        "bytes": 30899,
+        "sha256": "97979934b8d44bb262f96ad1841043ae62bde3467ac2f9df6e6e37546256efea"
+      },
+      {
+        "path": "tools/oracle/source_span_full_ast.cr",
+        "bytes": 16085,
+        "sha256": "207ec1e8fa1be4a83e82c9d36c6a455ea3ffd10fea48cbf2b69c2e3f86a6b865"
+      }
+    ],
+    "availability": "Cache receipts/checker are local ignored artifacts. The packet indexes their hashes and scope; committed source, specs, and fixtures support refreshing the declared gates. A missing receipt does not imply PASS."
+  },
+  "evidence": [
+    {
+      "name": "focused parser and owner gate",
+      "path": ".cache/oracle/verification/visibility-multiline-signature/test-gate/runs/visibility-multiline-signature-focused-20261007-03/record.json",
+      "record_sha256": "9f2c9a1de838fb97c15cef9babe95028d0ed07b5c7b1afd94f65b9ddd5e593d2",
+      "result": "PASS",
+      "summary": "161 examples; 0 failures, errors, or pending; 2,262 stable inputs."
+    },
+    {
+      "name": "exact-path Crystal format check",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261007-04/record.json",
+      "record_sha256": "1033e59ebc23d7bedb0fc21a316e14e01566cb5b14145569d7c2c2c1f23f072b",
+      "result": "PASS",
+      "summary": "Exact 14-path compiled-source/spec/emitter roster; 2,261 stable inputs. Raw witness fixtures were excluded."
+    },
+    {
+      "name": "dynamic public Crystal suite",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261007-01/record.json",
+      "record_sha256": "ffbed6a1c729a0d4696c958a9141797fa73897133a4071abd2a84b1eaac8c7b5",
+      "result": "PASS",
+      "summary": "65 specs; 1,100 examples; 0 failures, errors, or pending; 2,260 stable inputs. Current compiler-source and non-fixture spec inputs were subsequently rehashed against this receipt."
+    },
+    {
+      "name": "historical selected Pin/candidate comparison (run01)",
+      "path": ".cache/oracle/verification/visibility-multiline-signature/comparison/runs/visibility-signature-compare-20261007-01/record.json",
+      "record_sha256": "59901a0b8739e2acf058eeee79f08f121fafe23f03bf2173a9787099d833bfc2",
+      "result": "HISTORICAL_RED",
+      "summary": "Historical run01: 28 rows, 24 exact matches and 4 ordinary-generic empty-body Nop.location mismatches. The reported 408 Pin nodes and 504 candidate references include only the 24 matching rows; failed rows omit counts. Superseded as the selected comparison result by run02."
+    },
+    {
+      "name": "historical independent empty-body location reproduction",
+      "path": ".cache/oracle/verification/visibility-multiline-signature/root-review/visibility-empty-body-nop-red-20261007-01.json",
+      "record_sha256": "cc0c1be0ed36c6e009aaabdf86a17170768ae145e3eef5ea6f323dbe961c5da5",
+      "result": "HISTORICAL_RED",
+      "summary": "Historical reproduction of the run01 empty-body location mismatch, without optional selectors. The later run02 and independent frozen comparison match all 28 selected ASTs."
+    },
+    {
+      "name": "selected 20+8 Pin/candidate exact comparison (run02)",
+      "path": ".cache/oracle/verification/visibility-multiline-signature/comparison/runs/visibility-signature-compare-20261007-02/record.json",
+      "record_sha256": "6afddc02b2657fb7b314815c4adce3c99ef2188d1bba4d68ca4c4d1b88c2be50",
+      "result": "PASS",
+      "summary": "All 28 selected Pin ASTs match exactly: 442 Pin nodes and 558 candidate references across 58 bound inputs. Binds normalizer 9f64e54d23cc5d608b66a527edd6e33b4be82601466b3d7cb27750fff2a47575 and projection helper 97979934b8d44bb262f96ad1841043ae62bde3467ac2f9df6e6e37546256efea. Final guard review passed separately at frozen inputs."
+    },
+    {
+      "name": "independent frozen exact Pin AST comparison",
+      "path": ".cache/oracle/verification/visibility-multiline-signature/root-review/frozen-pin-ast-20261007-01.json",
+      "record_sha256": "03fc144ef6d739d73d562b232defe1fba73d48630e781a816515e474c40687c3",
+      "result": "PASS",
+      "summary": "Root independently repeated all 28 exact comparisons: 442 Pin nodes, 558 candidate references, and 58 stable input bindings."
+    },
+    {
+      "name": "legacy direct-owner result and constructor preservation",
+      "path": ".cache/oracle/verification/visibility-multiline-signature/root-review/legacy-direct-preservation-20261007-02.json",
+      "record_sha256": "4a54c48d0acd5fe3569a1690021f2b26d3e7dad22cb3f11286e43b0a5cce1624",
+      "result": "PASS",
+      "summary": "Six legacy direct-owner full-result pairs remain exact; 33 unchanged constructor statements are AST-identical (56 projected nodes in the six pairs)."
+    },
+    {
+      "name": "Pin source corpus capture",
+      "path": ".cache/oracle/verification/visibility-multiline-signature/preparation/batches/visibility-multiline-signature-pin-batch-20261007-05/capture/record.json",
+      "record_sha256": "9e390006693656bfb19da1929bcad9fb6631d47db10d7d7ef182264b096b0004",
+      "result": "CAPTURED",
+      "summary": "27 AST rows captured; 3 emitter stops (BoolLiteral/Arg), which are not parser refusals."
+    },
+    {
+      "name": "supplemental Pin capture",
+      "path": ".cache/oracle/verification/visibility-multiline-signature/preparation/supplements/runs/visibility-multiline-signature-pin-supplement-20261007-02/terminal.json",
+      "record_sha256": "0626ab2e3a31bc65d0cef4347bc624339d9fe26247274d8e739ca5fb0f2dd18e",
+      "preflight_sha256": "a3f78b7fb12fe450917435a20f2763d32103480a5cf0f0f373f587e6ddbbe035",
+      "result": "CAPTURED",
+      "summary": "Three sequential children captured rows 22, 23, and 24; saved trees match complete raw Pin outputs. Pin evidence only."
+    },
+    {
+      "name": "candidate status-only production probes",
+      "path": ".cache/oracle/verification/visibility-multiline-signature/candidate-baseline-preparation/runs/candidate-status-20261007-03/terminal.json",
+      "record_sha256": "15ad7fe3fb882b1e7b58618c047465320718f2a623c7e687c52de2299ceb5686",
+      "result": "STATUS_ONLY",
+      "summary": "35 rows: 28 Complete and 7 Unsupported. All five unchanged production sources remain Unsupported after the header; first-barrier movement is not full-file behavior."
+    },
+    {
+      "name": "candidate AST capture",
+      "path": ".cache/oracle/verification/visibility-multiline-signature/candidate-ast-preparation/runs/candidate-ast-20261007-02/terminal.json",
+      "record_sha256": "05a4101fec89c4441027688bb77fef3bcb29180bc9cf91a213e787ac037ed248",
+      "result": "CAPTURED",
+      "summary": "35 rows: 28 candidate trees and 7 tree-free Unsupported rows. Capture only, no Pin equality claim."
+    },
+    {
+      "name": "legacy direct-owner wire preservation",
+      "path": ".cache/oracle/verification/visibility-multiline-signature/root-review/legacy-direct-preservation-20261007-01.json",
+      "record_sha256": "91cf17c6cfb001bc7442bf37e00183ec529d711c4691f7f8ba64de7db63086ed",
+      "result": "PASS",
+      "summary": "Historical same-slice predecessor to the final02 check: six direct full-result pairs, 56 projected nodes and 78 candidate references using normalizer 64d092. This is distinct from the final02 preservation result and does not describe the new Block selector as absent."
+    },
+    {
+      "name": "independent frozen owner and projection guards",
+      "path": ".cache/oracle/verification/visibility-multiline-signature/root-review/projector-guards-20261007-01.json",
+      "record_sha256": "735eca05fb05c793ded4aecc2cb04aa51610664c4712ac145eaaabf68dbabc3f",
+      "result": "PASS",
+      "summary": "59 stable before/after bindings; four exact Pin empty-body ASTs; 10 owner mutations; wrong-point, stale-span, clone, active-plan, selector/result/lifecycle guards; unchanged 9-node legacy visibility projection. No compiler child. No total-case count is inferred."
+    }
+  ],
+  "next_signal": "Commit the exact verified visibility paths. Review and admit the separate empty-typed-hash SDD before grammar changes, then preserve baseline RED, compare both complete owner fixtures, and attempt both unchanged production files. Full-file and S0-S3 claims remain open.",
+  "allowed_paths": [
+    ".landmark/evidence/visibility-multiline-signature-syntax.json",
+    "FEATURES.md",
+    "LANDMARKS.md",
+    "docs/VISIBILITY_MULTILINE_SIGNATURE_IMPLEMENTATION_PLAN.md",
+    "docs/VISIBILITY_MULTILINE_SIGNATURE_SDD.md",
+    "spec/frontend/fixtures/visibility_multiline_signature/cases.json",
+    "spec/frontend/fixtures/visibility_multiline_signature/default_rhs_linebreak_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/generic_ivar_default_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/generic_result_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/mixed_direct_multiline_int_ivar_int.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/mixed_private_multiline_int_ivar_int.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/multiline_generic_ivar_nested_union_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/multiline_generic_ordinary_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/multiline_ivar_top_union_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/nominal_inventory_initialize.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/nominal_snapshot_initialize.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/nominal_static_method_index_initialize.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/private_unqualified_multiline_default_guard.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/project_nominal_snapshot_initialize.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/protected_unqualified_multiline_ivar_guard.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/root_visibility_wrapper.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/scalar_emission_plan_initialize.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/self_parameter_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/singleline_generic_ivar_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/untyped_multiline_private.cr",
+    "spec/frontend/generic_ivar_parameter_guard_spec.cr",
+    "spec/frontend/generic_type_guard_spec.cr",
+    "spec/frontend/method_header_spec.cr",
+    "spec/frontend/union_type_guard_spec.cr",
+    "spec/frontend/visibility_multiline_signature_spec.cr",
+    "spec/frontend/visibility_receiver_method_spec.cr",
+    "spec/native/visibility_multiline_signature_guard_spec.cr",
+    "src/adamas_v2.cr",
+    "src/adamas_v2/frontend/method_parser.cr",
+    "src/adamas_v2/frontend/nominal_member_parser.cr",
+    "src/adamas_v2/frontend/receiver_free_nominal_method_owner_validator.cr",
+    "src/adamas_v2/frontend/syntax_tree_validator.cr",
+    "src/adamas_v2/frontend/type_composition_ownership_validator.cr",
+    "tools/candidate/source_span_pin_normalizer.py",
+    "tools/candidate/visibility_multiline_signature_projection.py",
+    "tools/oracle/source_span_full_ast.cr"
+  ],
+  "changed_paths": [
+    ".landmark/evidence/visibility-multiline-signature-syntax.json",
+    "FEATURES.md",
+    "LANDMARKS.md",
+    "docs/VISIBILITY_MULTILINE_SIGNATURE_IMPLEMENTATION_PLAN.md",
+    "docs/VISIBILITY_MULTILINE_SIGNATURE_SDD.md",
+    "spec/frontend/fixtures/visibility_multiline_signature/cases.json",
+    "spec/frontend/fixtures/visibility_multiline_signature/default_rhs_linebreak_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/generic_ivar_default_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/generic_result_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/mixed_direct_multiline_int_ivar_int.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/mixed_private_multiline_int_ivar_int.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/multiline_generic_ivar_nested_union_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/multiline_generic_ordinary_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/multiline_ivar_top_union_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/nominal_inventory_initialize.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/nominal_snapshot_initialize.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/nominal_static_method_index_initialize.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/private_unqualified_multiline_default_guard.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/project_nominal_snapshot_initialize.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/protected_unqualified_multiline_ivar_guard.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/root_visibility_wrapper.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/scalar_emission_plan_initialize.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/self_parameter_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/singleline_generic_ivar_private.cr",
+    "spec/frontend/fixtures/visibility_multiline_signature/untyped_multiline_private.cr",
+    "spec/frontend/generic_ivar_parameter_guard_spec.cr",
+    "spec/frontend/generic_type_guard_spec.cr",
+    "spec/frontend/method_header_spec.cr",
+    "spec/frontend/union_type_guard_spec.cr",
+    "spec/frontend/visibility_multiline_signature_spec.cr",
+    "spec/frontend/visibility_receiver_method_spec.cr",
+    "spec/native/visibility_multiline_signature_guard_spec.cr",
+    "src/adamas_v2.cr",
+    "src/adamas_v2/frontend/method_parser.cr",
+    "src/adamas_v2/frontend/nominal_member_parser.cr",
+    "src/adamas_v2/frontend/receiver_free_nominal_method_owner_validator.cr",
+    "src/adamas_v2/frontend/syntax_tree_validator.cr",
+    "src/adamas_v2/frontend/type_composition_ownership_validator.cr",
+    "tools/candidate/source_span_pin_normalizer.py",
+    "tools/candidate/visibility_multiline_signature_projection.py",
+    "tools/oracle/source_span_full_ast.cr"
+  ]
+}

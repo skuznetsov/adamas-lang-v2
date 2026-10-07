@@ -1,0 +1,52 @@
+module AdamasV2
+  # Proves the narrow receiver-free nominal MethodDef owner used by admitted
+  # method-parameter type slots and multiline visibility-wrapped signatures.
+  # This does not grant general nominal-member ownership.
+  private class ReceiverFreeNominalMethodOwnerValidator
+    def initialize(@nodes : Array(SyntaxNode), @layout : SyntaxSourceLayout)
+    end
+
+    def valid?(method_index : Int32, parent_index : Array(Int32), allow_visibility_wrapper : Bool) : Bool
+      return false unless method_index >= 0
+      method = @nodes[method_index]?
+      return false unless method && method.kind.method_def? && method.children.size == 2 &&
+                          method.children[0].index.to_i32 >= 0 &&
+                          @nodes[method.children[0].index.to_i32].kind.method_signature? &&
+                          @nodes[method.children[1].index.to_i32].kind.method_body?
+
+      member_index = method_index
+      method_parent = parent_index[method_index]?
+      return false unless method_parent
+      if method_parent >= 0 && @nodes[method_parent].kind.visibility_modifier?
+        return false unless allow_visibility_wrapper && valid_visibility_wrapper?(@nodes[method_parent], method)
+        member_index = method_parent
+      end
+
+      body_index = parent_index[member_index]?
+      return false unless body_index && body_index >= 0
+      body = @nodes[body_index]
+      return false unless body.kind.nominal_body?
+
+      owner_index = parent_index[body_index]?
+      return false unless owner_index && owner_index >= 0
+      owner = @nodes[owner_index]
+      owner.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) && owner.children.last? == body.ref
+    end
+
+    private def valid_visibility_wrapper?(wrapper : SyntaxNode, method : SyntaxNode) : Bool
+      visibility = wrapper.visibility
+      return false unless wrapper.kind.visibility_modifier? && wrapper.children.size == 1 &&
+                          wrapper.children.first == method.ref && visibility &&
+                          (visibility.private? || visibility.protected?) &&
+                          wrapper.span.end_byte == method.span.end_byte
+
+      keyword = visibility.private? ? "private" : "protected"
+      return false unless @layout.keyword_matches_at?(wrapper.span.start_byte, keyword)
+
+      keyword_end = wrapper.span.start_byte + keyword.bytesize
+      method.span.start_byte > keyword_end &&
+        @layout.skip_horizontal_only(keyword_end, method.span.start_byte) == method.span.start_byte &&
+        @layout.keyword_matches_at?(method.span.start_byte, "def")
+    end
+  end
+end

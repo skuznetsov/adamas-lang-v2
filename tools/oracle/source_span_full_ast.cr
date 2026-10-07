@@ -136,13 +136,13 @@ private def source_span_pin_emit_node(
           json.field "has_doc", false
           json.field "has_free_vars", false
         when Crystal::Arg
-          unless node.parsed_annotations.nil? && node.doc.nil? && node.default_value.nil?
+          unless node.parsed_annotations.nil? && node.doc.nil?
             raise "unsupported Arg metadata"
           end
           json.field "name", node.name
           json.field "external_name", node.external_name
           json.field "has_restriction", !node.restriction.nil?
-          json.field "has_default_value", false
+          json.field "has_default_value", !node.default_value.nil?
           json.field "has_annotations", false
         when Crystal::Path
           json.field "names" { json.array { node.names.each { |name| json.string(name) } } }
@@ -184,6 +184,8 @@ private def source_span_pin_emit_node(
           json.field "else_location" { source_span_pin_emit_location(json, source, node.else_location) }
         when Crystal::Return
         when Crystal::StringLiteral
+          json.field "value", node.value
+        when Crystal::BoolLiteral
           json.field "value", node.value
         when Crystal::InstanceVar, Crystal::ClassVar
           json.field "name", node.name
@@ -260,7 +262,7 @@ private def source_span_pin_emit_node(
           if restriction = node.restriction
             source_span_pin_emit_child(json, "restriction", restriction, source, counter)
           end
-        when Crystal::Path, Crystal::InstanceVar, Crystal::ClassVar, Crystal::Var, Crystal::NumberLiteral, Crystal::NilLiteral, Crystal::Self, Crystal::Nop
+        when Crystal::Path, Crystal::InstanceVar, Crystal::ClassVar, Crystal::Var, Crystal::NumberLiteral, Crystal::BoolLiteral, Crystal::NilLiteral, Crystal::Self, Crystal::Nop
         when Crystal::Generic
           source_span_pin_emit_child(json, "name", node.name, source, counter)
           node.type_vars.each_with_index do |child, index|

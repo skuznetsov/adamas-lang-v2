@@ -1,0 +1,192 @@
+{
+  "schema": 1,
+  "profile": "visibility-multiline-signature-source-fixtures-v1",
+  "source_encoding": "UTF-8",
+  "cases": [
+    {
+      "id": "mixed_direct_multiline_int_ivar_int",
+      "file": "mixed_direct_multiline_int_ivar_int.cr",
+      "source_bytes": 89,
+      "source_sha256": "d49e06bef57407ecb1bb9efc10f16f9b49f939c7a1d31c05880760f9753d998f",
+      "expected_candidate_status": "complete",
+      "provenance": "pin-corpus-20261007-05",
+      "pin_case_id": "mixed_direct_multiline_int_ivar_int"
+    },
+    {
+      "id": "mixed_private_multiline_int_ivar_int",
+      "file": "mixed_private_multiline_int_ivar_int.cr",
+      "source_bytes": 105,
+      "source_sha256": "3ae2ed8fa21d88a801b41666ed44f23fb2c7ca2cebddb26f2be68e9c16bc6866",
+      "expected_candidate_status": "complete",
+      "provenance": "pin-corpus-20261007-05",
+      "pin_case_id": "mixed_private_multiline_int_ivar_int"
+    },
+    {
+      "id": "multiline_generic_ordinary_private",
+      "file": "multiline_generic_ordinary_private.cr",
+      "source_bytes": 71,
+      "source_sha256": "3ca915eb70c34f6a9f30da82616fbf37e2971f75dd1ebd72eac00e3bb3943cc8",
+      "expected_candidate_status": "complete",
+      "provenance": "pin-corpus-20261007-05",
+      "pin_case_id": "multiline_generic_ordinary_private"
+    },
+    {
+      "id": "singleline_generic_ivar_private",
+      "file": "singleline_generic_ivar_private.cr",
+      "source_bytes": 63,
+      "source_sha256": "fff0afabf25e4cb9eb9154043b5c6622b826ed7e74352d68626023732500062d",
+      "expected_candidate_status": "complete",
+      "provenance": "pin-corpus-20261007-05",
+      "pin_case_id": "singleline_generic_ivar_private"
+    },
+    {
+      "id": "multiline_ivar_top_union_private",
+      "file": "multiline_ivar_top_union_private.cr",
+      "source_bytes": 100,
+      "source_sha256": "3d7a2abea8467327de2bbe9c060713d0a2d060e9d4ef9bc30a407799f09903e1",
+      "expected_candidate_status": "complete",
+      "provenance": "pin-corpus-20261007-05",
+      "pin_case_id": "multiline_ivar_top_union_private"
+    },
+    {
+      "id": "multiline_generic_ivar_nested_union_private",
+      "file": "multiline_generic_ivar_nested_union_private.cr",
+      "source_bytes": 81,
+      "source_sha256": "ea25b1794ef14112814b82afd6b515b89f5420a33e6023e7284debc37fe64d7e",
+      "expected_candidate_status": "unsupported",
+      "provenance": "pin-corpus-20261007-05",
+      "pin_case_id": "multiline_generic_ivar_nested_union_private"
+    },
+    {
+      "id": "private_unqualified_multiline_default_guard",
+      "file": "private_unqualified_multiline_default_guard.cr",
+      "source_bytes": 113,
+      "source_sha256": "da6ec0d9e3c2f4a1237dde35f7390ae764942bf224c25891080ecc53316b7f59",
+      "expected_candidate_status": "complete",
+      "provenance": "pin-corpus-20261007-05",
+      "pin_case_id": "private_unqualified_multiline_default_guard"
+    },
+    {
+      "id": "protected_unqualified_multiline_ivar_guard",
+      "file": "protected_unqualified_multiline_ivar_guard.cr",
+      "source_bytes": 107,
+      "source_sha256": "2ffaebe03088386be2f1a55fc862348ce472678cd17010e74bb1c06acbdf2b26",
+      "expected_candidate_status": "complete",
+      "provenance": "pin-corpus-20261007-05",
+      "pin_case_id": "protected_unqualified_multiline_ivar_guard"
+    },
+    {
+      "id": "nominal_snapshot_initialize",
+      "file": "nominal_snapshot_initialize.cr",
+      "source_bytes": 525,
+      "source_sha256": "0f59c755c865e6e9db45d618bc317636fbf5be26ece4f3839a67bd5c198f16ab",
+      "expected_candidate_status": "complete",
+      "provenance": "pin-extracted-header-20261007-05",
+      "original_path": "src/adamas_v2/semantic/nominal_snapshot.cr",
+      "original_source_sha256": "bbdd5c8222c518af43fc389304f5d3a94a8ae9177d9f7e0562ac74cbeebbdcc4",
+      "header_start_byte": 516,
+      "header_end_byte": 1018,
+      "header_sha256": "3a25354d390bcfc1ca847820569e29579eb7b45ac7f9e66e8358d7ec831dc088"
+    },
+    {
+      "id": "nominal_static_method_index_initialize",
+      "file": "nominal_static_method_index_initialize.cr",
+      "source_bytes": 342,
+      "source_sha256": "6678d3110c896197d957c3c588a7021dfeb9e3eb42cebe53e95bed818dccb6cc",
+      "expected_candidate_status": "complete",
+      "provenance": "pin-extracted-header-20261007-05",
+      "original_path": "src/adamas_v2/native/nominal_static_method_index.cr",
+      "original_source_sha256": "b7c6f6e7e1bb2e304959a51b507032d25258e7e29cd5e0c0015d8f2580b7a610",
+      "header_start_byte": 2661,
+      "header_end_byte": 2980,
+      "header_sha256": "3fa59cd8ee26d9a68e2d58e8c029e8c39504a246ab16b9bbf9723012100859ed"
+    },
+    {
+      "id": "scalar_emission_plan_initialize",
+      "file": "scalar_emission_plan_initialize.cr",
+      "source_bytes": 275,
+      "source_sha256": "f6453d5706223386b22e1bfcefe53f628cd90f099f2c16e42fca5d9783984e5c",
+      "expected_candidate_status": "complete",
+      "provenance": "pin-extracted-header-20261007-05",
+      "original_path": "src/adamas_v2/native/scalar_emission_plan.cr",
+      "original_source_sha256": "14bce696c29de8dc1077c4f86f536339371a85b24492922b4bba9867b1b0825f",
+      "header_start_byte": 453,
+      "header_end_byte": 705,
+      "header_sha256": "772ab220d296c923e2929269f020a080d811c27270fbceb7d45892ece15cb18e"
+    },
+    {
+      "id": "project_nominal_snapshot_initialize",
+      "file": "project_nominal_snapshot_initialize.cr",
+      "source_bytes": 596,
+      "source_sha256": "a9011858689683a6fcc8d63234f1cb07030580a3e1312e594fcaa306acf75a9f",
+      "expected_candidate_status": "complete",
+      "provenance": "pin-extracted-header-20261007-05",
+      "original_path": "src/adamas_v2/semantic/project_nominal_snapshot.cr",
+      "original_source_sha256": "c0263c810a6e23db5a43f1b7dbdd770b79241c96e6a2161604730f7e8fa3c397",
+      "header_start_byte": 1287,
+      "header_end_byte": 1860,
+      "header_sha256": "eb579a49216004f1a3aaaf960c1afe092a292b74e2946e7dd08d0d1e7a7b1e11"
+    },
+    {
+      "id": "nominal_inventory_initialize",
+      "file": "nominal_inventory_initialize.cr",
+      "source_bytes": 262,
+      "source_sha256": "e8445e268cc41b3ec93c689e28418e62a740028d004bc731ac7587d66230dde0",
+      "expected_candidate_status": "complete",
+      "provenance": "pin-extracted-header-20261007-05",
+      "original_path": "src/adamas_v2/semantic/nominal_inventory.cr",
+      "original_source_sha256": "cdca5eb4dda43f28dc710cdd30958bfe7a22c1e2e904f0348a4a16e22fd6b498",
+      "header_start_byte": 3484,
+      "header_end_byte": 3723,
+      "header_sha256": "9510cb3eec08bfaf430ad66929b2b33ae62426ecafbd73853b0512290c9894bc"
+    },
+    {
+      "id": "generic_result_private",
+      "file": "generic_result_private.cr",
+      "source_bytes": 86,
+      "source_sha256": "89f906903e99ba2c7fab2676f82cc21ef8fe9f9388b496617c1d5a9238300387",
+      "expected_candidate_status": "unsupported",
+      "provenance": "authored-negative-control"
+    },
+    {
+      "id": "self_parameter_private",
+      "file": "self_parameter_private.cr",
+      "source_bytes": 68,
+      "source_sha256": "eef1674a743046d1a444bb84c45634e988590718bfe3cd6d59e4192a36b30a0a",
+      "expected_candidate_status": "unsupported",
+      "provenance": "authored-negative-control"
+    },
+    {
+      "id": "untyped_multiline_private",
+      "file": "untyped_multiline_private.cr",
+      "source_bytes": 69,
+      "source_sha256": "d17eba1229c9bdbd9e55df9e797a9788e9262a2104744f36b7ace47b9e6a1b8b",
+      "expected_candidate_status": "unsupported",
+      "provenance": "authored-negative-control"
+    },
+    {
+      "id": "default_rhs_linebreak_private",
+      "file": "default_rhs_linebreak_private.cr",
+      "source_bytes": 81,
+      "source_sha256": "d0e9577537b619e009ba3ee02c36e9c924ce77c55833db30431546c23c6590c9",
+      "expected_candidate_status": "unsupported",
+      "provenance": "authored-negative-control"
+    },
+    {
+      "id": "generic_ivar_default_private",
+      "file": "generic_ivar_default_private.cr",
+      "source_bytes": 77,
+      "source_sha256": "def822cc9300d8935b455365b7655de6a99df3f70b0cbc936987fff70e2a7e74",
+      "expected_candidate_status": "unsupported",
+      "provenance": "authored-negative-control"
+    },
+    {
+      "id": "root_visibility_wrapper",
+      "file": "root_visibility_wrapper.cr",
+      "source_bytes": 53,
+      "source_sha256": "159210ba129f82460a315bfcce0a877b45278b26dbd6f67ccf2a8f6c2eb43415",
+      "expected_candidate_status": "unsupported",
+      "provenance": "authored-negative-control"
+    }
+  ]
+}

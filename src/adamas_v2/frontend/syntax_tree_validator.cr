@@ -129,6 +129,7 @@ module AdamasV2
     end
 
     private def validate_multiline_default_and_ivar_method_owner!(parent_index : Array(Int32)) : Nil
+      owner_validator = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
       @nodes.each_with_index do |signature, signature_index|
         next unless signature.kind.method_signature?
         next if @layout.line_terminator_free?(signature.span.start_byte, signature.span.end_byte)
@@ -138,27 +139,28 @@ module AdamasV2
           parameter.kind.instance_variable_parameter? ||
             (parameter.kind.method_parameter? && parameter.children.any? { |child| @nodes[child.index.to_i32].kind.parameter_default? })
         end
-        next unless special_parameter
-
         method_index = parent_index[signature_index]
-        unless method_index >= 0
-          raise ArgumentError.new("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")
+        if method_index < 0
+          if special_parameter
+            raise ArgumentError.new("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")
+          end
+          next
         end
         method = @nodes[method_index]
-        unless method.kind.method_def? && method.children.size == 2 && method.children.first == signature.ref &&
-               @nodes[method.children.last.index.to_i32].kind.method_body?
-          raise ArgumentError.new("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")
+        unless method.kind.method_def?
+          if special_parameter
+            raise ArgumentError.new("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")
+          end
+          next
         end
 
-        body_index = parent_index[method_index]
-        unless body_index >= 0 && @nodes[body_index].kind.nominal_body?
+        member_parent = parent_index[method_index]
+        if member_parent >= 0 && @nodes[member_parent].kind.visibility_modifier? && method.children.size == 2
+          unless owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true)
+            raise ArgumentError.new("multiline visibility-wrapped method requires a receiver-free MethodDef in the final NominalBody")
+          end
+        elsif special_parameter && !owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: false)
           raise ArgumentError.new("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")
-        end
-        body = @nodes[body_index]
-        owner_index = parent_index[body_index]
-        unless owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ClassDef, SyntaxNodeKind::ModuleDef) &&
-               @nodes[owner_index].children.last? == body.ref
-          raise ArgumentError.new("multiline default or instance-variable parameters require the final NominalBody of a ClassDef/ModuleDef")
         end
       end
     end
@@ -201,19 +203,19 @@ module AdamasV2
             unless child_slot == 0
               raise ArgumentError.new("GenericType must occupy the restriction slot of MethodParameter")
             end
-            validate_generic_method_owner!(owner_index, parent_index)
+            validate_generic_method_owner!(owner_index, parent_index, allow_visibility_wrapper: true)
             break
           when .instance_variable_parameter?
             unless child_slot == 0 && owner.children.size == 1
               raise ArgumentError.new("GenericType must be the sole restriction of an instance-variable MethodParameter")
             end
-            validate_generic_method_owner!(owner_index, parent_index)
+            validate_generic_method_owner!(owner_index, parent_index, allow_visibility_wrapper: true)
             break
           when .method_signature?
             unless child_slot == owner.children.size - 1
               raise ArgumentError.new("GenericType must occupy the result slot of MethodSignature")
             end
-            validate_generic_method_owner!(owner_index, parent_index)
+            validate_generic_method_owner!(owner_index, parent_index, allow_visibility_wrapper: false)
             break
           when .type_declaration?
             unless child_slot == 1
@@ -285,7 +287,7 @@ module AdamasV2
       end
     end
 
-    private def validate_generic_method_owner!(slot_index : Int32, parent_index : Array(Int32)) : Nil
+    private def validate_generic_method_owner!(slot_index : Int32, parent_index : Array(Int32), allow_visibility_wrapper : Bool) : Nil
       signature_index = if @nodes[slot_index].kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter)
                           parent_index[slot_index]
                         else
@@ -299,21 +301,9 @@ module AdamasV2
       unless method_index >= 0
         raise ArgumentError.new("GenericType requires a direct receiver-free nominal MethodDef")
       end
-      method = @nodes[method_index]
-      unless method.kind.method_def? && method.children.size == 2 && method.children.first == @nodes[signature_index].ref &&
-             @nodes[method.children.last.index.to_i32].kind.method_body?
-        raise ArgumentError.new("GenericType requires a direct receiver-free nominal MethodDef")
-      end
-
-      body_index = parent_index[method_index]
-      unless body_index >= 0 && @nodes[body_index].kind.nominal_body?
-        raise ArgumentError.new("GenericType MethodDef must be a direct NominalBody member")
-      end
-      body = @nodes[body_index]
-      owner_index = parent_index[body_index]
-      unless owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
-             @nodes[owner_index].children.last? == body.ref
-        raise ArgumentError.new("GenericType requires the final NominalBody of a ModuleDef/ClassDef owner")
+      owner_validator = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
+      unless owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper)
+        raise ArgumentError.new("GenericType requires an admitted receiver-free nominal MethodDef owner")
       end
     end
 
