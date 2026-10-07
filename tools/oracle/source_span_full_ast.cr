@@ -156,6 +156,8 @@ private def source_span_pin_emit_node(
         when Crystal::Union
           json.field "parens", node.parens?
           json.field "singleton", node.singleton?
+        when Crystal::IsA
+          json.field "nil_check", node.nil_check?
         when Crystal::And, Crystal::Or, Crystal::Not
         when Crystal::Call
           unless node.named_args.nil? && node.block_arg.nil? && node.doc.nil?
@@ -315,6 +317,9 @@ private def source_span_pin_emit_node(
           end
         when Crystal::Not
           source_span_pin_emit_child(json, "exp", node.exp, source, counter)
+        when Crystal::IsA
+          source_span_pin_emit_child(json, "obj", node.obj, source, counter)
+          source_span_pin_emit_child(json, "const", node.const, source, counter)
         when Crystal::Expressions
           node.expressions.each_with_index do |child, index|
             source_span_pin_emit_child(json, "expressions[#{index}]", child, source, counter)

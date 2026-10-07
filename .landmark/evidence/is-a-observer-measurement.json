@@ -1,0 +1,957 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "is-a-observer-measurement",
+  "title": "IsA Pin observer measurement and preservation",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded Pin AST observer change emits the measured Crystal::IsA nil_check field and ordered obj/const children; all five no-IsA preservation pairs are byte-identical, and the seven measured ClassDef matrices plus shorthand diagnostic are captured as complete trees.",
+    "scope": "Only the additive Pin serializer observation at the recorded precommit source state, the 5 preservation pairs, 7 complete Pin matrices, and the two diagnostic-only cells. Candidate IsA grammar, candidate AST parity, runtime/type semantics, and bootstrap are not admitted.",
+    "not_claimed": [
+      "Candidate is_a? syntax acceptance or candidate-to-Pin AST parity.",
+      "Runtime type checks, type narrowing/resolution, lowering, LSP, general Crystal compatibility, or bootstrap completion.",
+      "Any form outside the exact captured Pin observations."
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The exact two-case observer delta, five byte-identical no-IsA output/envelope pairs, seven full ClassDef matrix trees with ordered IsA children, and the separately captured receiver-shorthand expansion.",
+    "falsifier": "Any prior no-IsA raw output changes; any matrix IsA omits nil_check or has children other than ordered obj then const; source/output bindings drift; or a diagnostic is mislabeled as parser refusal.",
+    "limitation": "The .as? diagnostic fails closed in the emitter at an unprojected Crystal::NilableCast, and receiver shorthand remains Pin-only. This observer result does not authorize candidate syntax."
+  },
+  "source_state": {
+    "capture_head": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+    "current_head_at_packet": "d904f211b60d1994da5d99a181f80bec4b58a80d",
+    "head_note": "All 14 captures and both batch attestations bind the precommit capture HEAD above. At packet preparation the repository HEAD was d904f21, the parser-port adapter commit; capture records were not rewritten or represented as captured at that later HEAD.",
+    "observer_emitter": {
+      "path": "tools/oracle/source_span_full_ast.cr",
+      "sha256": "22fb8314183190586287a23e3e76e2095261c411cdf1151f826c40dd891a223f",
+      "change": "Exactly two additive Crystal::IsA cases: metadata nil_check=node.nil_check?; ordered child emission obj then const. Other serializer cases, IDs, envelope, and schema were preserved."
+    },
+    "pin_toolchain": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "compiler_binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+      "oracle_build_manifest_sha256": "2d445ccc21bdfebd3842a9bbc3ce12d9abfaf0052e5e1704a1396655f2033971",
+      "sdk_settings_sha256": "f8d005f09381389167f9e0aeaa169bc9e7dff162ef22ca2fd8e98df7ff1acafe",
+      "ast_source_sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912",
+      "lexer_source_sha256": "613421a39cd73bb47d251e9b3fff98768d5e3a9be0977a1c3b802385e5cf144d",
+      "parser_source_sha256": "547b3bf3e290716bd69938572bf02ad1534b4e2bd28701570fd0e547f5bde0b8"
+    },
+    "capture_tools": {
+      "wrapper_path": "tools/candidate/capture_source_span_fixture.py",
+      "wrapper_sha256": "c458c01c441b7d9470a2e34c9bbd030727e43376a20956e8f9c7f4faaa1072e1",
+      "bounded_runner_path": "tools/oracle/compare_native_slice.py",
+      "bounded_runner_sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"
+    },
+    "input_binding_review": "The root independently rehashed all 280 after-input binding entries across the 14 capture records and confirmed each record stable; source basename was checked against inputs_after[0].path. The batch attestations are the detailed input-binding record."
+  },
+  "observer_contract": {
+    "serialized_node": "Crystal::IsA",
+    "metadata_fields": [
+      "nil_check"
+    ],
+    "ordered_children": [
+      "obj",
+      "const"
+    ],
+    "matrix_root_kind": "Crystal::ClassDef",
+    "matrix_node_counts": [
+      39,
+      39,
+      31,
+      45,
+      28,
+      17,
+      17
+    ],
+    "matrix_is_a_counts": [
+      6,
+      6,
+      6,
+      6,
+      5,
+      2,
+      1
+    ],
+    "nil_check_measurement": "Ordinary is_a? nodes serialize nil_check=false. The `.nil?` composition in matrix 31 includes nil_check=true; its true value is retained distinctly.",
+    "diagnostic_40": "Pin expands `&.is_a?` into Call.block containing Block(Var, IsA), with block_arg=false. This is a measured shorthand AST only and does not admit candidate shorthand.",
+    "stale_preparation_note": "The immutable prep plan matrix32 note attributing shorthand exclusion to Call.block_arg emission is refuted and quarantined at JSON pointer /seven_matrices/5/matrix_scope_note. Matrix 32 itself measures prefix and && only; diagnostic 40 determines the shorthand interpretation."
+  },
+  "captures": [
+    {
+      "label": "source-span-full-file-pin-20261007-34",
+      "class": "no-is-a-preservation",
+      "head_before": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "head_after": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "root_kind": "Crystal::ModuleDef",
+      "node_count": 7,
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_minimal_owner.cr",
+        "basename_from_inputs_after_0": "empty_typed_array_minimal_owner.cr",
+        "bytes": 82,
+        "sha256": "1956fcd2d30f1853c8bc97469f7e661ffb5097d8a0925b4c100c3b1f19a739cd"
+      },
+      "fixture": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_minimal_owner.json",
+        "sha256": "b4ef77ab79ac7421d4f010db01966c7f2705072fa251cb32107de21443c529ce",
+        "pin_ast_equals_stdout": true
+      },
+      "stdout": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-34/stdout.raw",
+        "bytes": 2975,
+        "sha256": "a2183f6601f274019857eb4e98c2d44a63f445b2017bc66ecc4a77f1d46ed75e",
+        "historical_path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-22/stdout.raw",
+        "historical_sha256": "a2183f6601f274019857eb4e98c2d44a63f445b2017bc66ecc4a77f1d46ed75e",
+        "byte_identical": true
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-34/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "wrapper_record": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-34/record.json",
+        "sha256": "22c3b8d90274b19a6da69a27f7edffd624be8ce29b3ca33fb4dc40e9aceceedd",
+        "terminal_status": "PASS",
+        "exit_code": 0,
+        "inputs_stable": true,
+        "raw_streams_complete": true
+      },
+      "terminal_status": "PASS",
+      "exit_code": 0,
+      "inputs_stable": true,
+      "raw_streams_complete": true,
+      "parsed_envelope_equal_to_historical": true
+    },
+    {
+      "label": "source-span-full-file-pin-20261007-35",
+      "class": "no-is-a-preservation",
+      "head_before": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "head_after": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "root_kind": "Crystal::ModuleDef",
+      "node_count": 70,
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_inventory_owner.cr",
+        "basename_from_inputs_after_0": "empty_typed_array_inventory_owner.cr",
+        "bytes": 514,
+        "sha256": "4f69d679e3120e7aa66d20c6f3832a367b4267cc1b597cd909cae446807deb4f"
+      },
+      "fixture": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_inventory_owner.json",
+        "sha256": "74d6a2669cf85308e31be91b2be3ed1102bc883d12e2d73546d66347200c34cb",
+        "pin_ast_equals_stdout": true
+      },
+      "stdout": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-35/stdout.raw",
+        "bytes": 20616,
+        "sha256": "a63cb2b5a53620e4ab57f7b918fb9bef8b154b55e2a32b06ef74d7263b38b854",
+        "historical_path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-23/stdout.raw",
+        "historical_sha256": "a63cb2b5a53620e4ab57f7b918fb9bef8b154b55e2a32b06ef74d7263b38b854",
+        "byte_identical": true
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-35/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "wrapper_record": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-35/record.json",
+        "sha256": "6b6e76923b7d1abbfc66fbad13edde72efe5f6823bf63cb97b96b4482329bada",
+        "terminal_status": "PASS",
+        "exit_code": 0,
+        "inputs_stable": true,
+        "raw_streams_complete": true
+      },
+      "terminal_status": "PASS",
+      "exit_code": 0,
+      "inputs_stable": true,
+      "raw_streams_complete": true,
+      "parsed_envelope_equal_to_historical": true
+    },
+    {
+      "label": "source-span-full-file-pin-20261007-36",
+      "class": "no-is-a-preservation",
+      "head_before": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "head_after": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "root_kind": "Crystal::Expressions",
+      "node_count": 12,
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_adapter_controls.cr",
+        "basename_from_inputs_after_0": "empty_typed_array_adapter_controls.cr",
+        "bytes": 40,
+        "sha256": "4d1f7eaa34397137abc86a5230f1bcfdeac422ff3c35a9d61cad17b94895f910"
+      },
+      "fixture": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_adapter_controls.json",
+        "sha256": "0b725040fa49e73e761a8674c68c591c6a89bf9f681d01747d079c3df05c9cf7",
+        "pin_ast_equals_stdout": true
+      },
+      "stdout": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-36/stdout.raw",
+        "bytes": 3990,
+        "sha256": "6240418fc2548d0c36c3b3c6d24ff893695763268d5e004537a842fe888ef1f5",
+        "historical_path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-24/stdout.raw",
+        "historical_sha256": "6240418fc2548d0c36c3b3c6d24ff893695763268d5e004537a842fe888ef1f5",
+        "byte_identical": true
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-36/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "wrapper_record": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-36/record.json",
+        "sha256": "a9c53b5dc4e45744eb29be31a98a0ba8698458aafa1ce7855eea836404629c3c",
+        "terminal_status": "PASS",
+        "exit_code": 0,
+        "inputs_stable": true,
+        "raw_streams_complete": true
+      },
+      "terminal_status": "PASS",
+      "exit_code": 0,
+      "inputs_stable": true,
+      "raw_streams_complete": true,
+      "parsed_envelope_equal_to_historical": true
+    },
+    {
+      "label": "source-span-full-file-pin-20261007-37",
+      "class": "no-is-a-preservation",
+      "head_before": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "head_after": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "root_kind": "Crystal::ModuleDef",
+      "node_count": 15,
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_property_simple_path.cr",
+        "basename_from_inputs_after_0": "empty_typed_array_property_simple_path.cr",
+        "bytes": 167,
+        "sha256": "ac9d2c690629dc3bc9f476485330dadd0e5f5c91f624d71c9df8a1da060cb687"
+      },
+      "fixture": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_property_simple_path.json",
+        "sha256": "6a2ab57ed5c51ad52c2899ed7520930f1430839cfc51eff35ce2647d14bb6ee3",
+        "pin_ast_equals_stdout": true
+      },
+      "stdout": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-37/stdout.raw",
+        "bytes": 5614,
+        "sha256": "eb625b71b59bb9bac4cd53f1c71f147e6729d6b044ea3740c33f2a0086f6a451",
+        "historical_path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-25/stdout.raw",
+        "historical_sha256": "eb625b71b59bb9bac4cd53f1c71f147e6729d6b044ea3740c33f2a0086f6a451",
+        "byte_identical": true
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-37/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "wrapper_record": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-37/record.json",
+        "sha256": "8fc49cf62a1e165f305877dfa0b26f058e36b155c2cbcd432fd43261e443521b",
+        "terminal_status": "PASS",
+        "exit_code": 0,
+        "inputs_stable": true,
+        "raw_streams_complete": true
+      },
+      "terminal_status": "PASS",
+      "exit_code": 0,
+      "inputs_stable": true,
+      "raw_streams_complete": true,
+      "parsed_envelope_equal_to_historical": true
+    },
+    {
+      "label": "source-span-full-file-pin-20261007-38",
+      "class": "no-is-a-preservation",
+      "head_before": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "head_after": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "root_kind": "Crystal::ModuleDef",
+      "node_count": 61,
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/empty_typed_array_consumer_simple_path.cr",
+        "basename_from_inputs_after_0": "empty_typed_array_consumer_simple_path.cr",
+        "bytes": 740,
+        "sha256": "3d285c7e7e470121d4a7074240e47d4a34f978ecccb869ca8405673f5e6d0692"
+      },
+      "fixture": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_consumer_simple_path.json",
+        "sha256": "59f26847c86d65eea79549dab7918e48c631473c947aebb79d9fbb814e7b1b79",
+        "pin_ast_equals_stdout": true
+      },
+      "stdout": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-38/stdout.raw",
+        "bytes": 22417,
+        "sha256": "d405c4fcb587d00743c057b6b280fda1c5d46f6eba862da46fee122d5803c4f7",
+        "historical_path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-26/stdout.raw",
+        "historical_sha256": "d405c4fcb587d00743c057b6b280fda1c5d46f6eba862da46fee122d5803c4f7",
+        "byte_identical": true
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-38/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "wrapper_record": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-38/record.json",
+        "sha256": "79a195bc3bc419b66382c7b0b74bf8b069ab02f41ae13717ce22ec8b2eac70a5",
+        "terminal_status": "PASS",
+        "exit_code": 0,
+        "inputs_stable": true,
+        "raw_streams_complete": true
+      },
+      "terminal_status": "PASS",
+      "exit_code": 0,
+      "inputs_stable": true,
+      "raw_streams_complete": true,
+      "parsed_envelope_equal_to_historical": true
+    },
+    {
+      "label": "source-span-full-file-pin-20261007-27",
+      "class": "pin-matrix",
+      "head_before": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "head_after": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "root_kind": "Crystal::ClassDef",
+      "node_count": 39,
+      "is_a_count": 6,
+      "nil_check_counts": {
+        "false": 6,
+        "true": 0
+      },
+      "is_a_child_edges_all_ordered_obj_then_const": true,
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_parenthesized_types.cr",
+        "basename_from_inputs_after_0": "is_a_parenthesized_types.cr",
+        "bytes": 370,
+        "sha256": "277fcaeb6efb75525ff64603e0fe349fc65dfbceadc2f152357ddb6da2097c90"
+      },
+      "fixture": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_parenthesized_types.json",
+        "bytes": 44726,
+        "sha256": "3893de750e5cefc07fe4fbe9ea23a3bdfb8a19b1bee3f764fc4a0b09c9bed56c",
+        "pin_ast_equals_stdout_ast": true
+      },
+      "stdout": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-27/stdout.raw",
+        "bytes": 13930,
+        "sha256": "efc49ee9d07c748fa83ae2f02577570a57ee5531e70545b9b4ad72d9ec133757"
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-27/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "wrapper_record": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-27/record.json",
+        "bytes": 7835,
+        "sha256": "aa6b595883009fea134dd9e55f28bf6429885299d80633bc7f2ae4f6ccf5bf1f"
+      },
+      "terminal_status": "PASS",
+      "exit_code": 0,
+      "inputs_stable": true,
+      "raw_streams_complete": true
+    },
+    {
+      "label": "source-span-full-file-pin-20261007-28",
+      "class": "pin-matrix",
+      "head_before": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "head_after": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "root_kind": "Crystal::ClassDef",
+      "node_count": 39,
+      "is_a_count": 6,
+      "nil_check_counts": {
+        "false": 6,
+        "true": 0
+      },
+      "is_a_child_edges_all_ordered_obj_then_const": true,
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_unparenthesized_types.cr",
+        "basename_from_inputs_after_0": "is_a_unparenthesized_types.cr",
+        "bytes": 366,
+        "sha256": "8a26ffe1d1d5d0052ae21337f59949ab5fc9ad4b4bc14aec30ebdd192f1b49d1"
+      },
+      "fixture": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_unparenthesized_types.json",
+        "bytes": 44724,
+        "sha256": "4aecd73adf0758ca8d4610ae525e1b7104904ace845f2df9a97dd01b167f0db7",
+        "pin_ast_equals_stdout_ast": true
+      },
+      "stdout": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-28/stdout.raw",
+        "bytes": 13932,
+        "sha256": "74c827f31d2a4bec4df245f461c3ce659dadc245751c58d6711694d3b86ccd61"
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-28/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "wrapper_record": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-28/record.json",
+        "bytes": 7839,
+        "sha256": "e5b2eb53cf85e1098b25c086d39792b41364d6d6b3a713aa74d4ff15cc2da6a7"
+      },
+      "terminal_status": "PASS",
+      "exit_code": 0,
+      "inputs_stable": true,
+      "raw_streams_complete": true
+    },
+    {
+      "label": "source-span-full-file-pin-20261007-29",
+      "class": "pin-matrix",
+      "head_before": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "head_after": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "root_kind": "Crystal::ClassDef",
+      "node_count": 31,
+      "is_a_count": 6,
+      "nil_check_counts": {
+        "false": 6,
+        "true": 0
+      },
+      "is_a_child_edges_all_ordered_obj_then_const": true,
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_layouts.cr",
+        "basename_from_inputs_after_0": "is_a_receiver_layouts.cr",
+        "bytes": 453,
+        "sha256": "5cf7b32e8a56c5374e2c42368063dd5384cbf5dd759cf5be42aa34a3d1087eec"
+      },
+      "fixture": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_layouts.json",
+        "bytes": 37647,
+        "sha256": "fc7a9dcd8e7cbf80ba637ac5b708050b21d116977654a8aefec252af25a18776",
+        "pin_ast_equals_stdout_ast": true
+      },
+      "stdout": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-29/stdout.raw",
+        "bytes": 12240,
+        "sha256": "b8afb0c70d53ead834210724a835a3abb44b649fdd01dcefa4d5455f64d160bf"
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-29/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "wrapper_record": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-29/record.json",
+        "bytes": 7829,
+        "sha256": "b62ef89ce9d4c91fdd9eb697112d73f45b79b03811521bd2c6e79fb945f337e8"
+      },
+      "terminal_status": "PASS",
+      "exit_code": 0,
+      "inputs_stable": true,
+      "raw_streams_complete": true
+    },
+    {
+      "label": "source-span-full-file-pin-20261007-30",
+      "class": "pin-matrix",
+      "head_before": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "head_after": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "root_kind": "Crystal::ClassDef",
+      "node_count": 45,
+      "is_a_count": 6,
+      "nil_check_counts": {
+        "false": 6,
+        "true": 0
+      },
+      "is_a_child_edges_all_ordered_obj_then_const": true,
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_expression_slots.cr",
+        "basename_from_inputs_after_0": "is_a_expression_slots.cr",
+        "bytes": 500,
+        "sha256": "cf289d5b85afceafd425920db85f0987076b1cdcdd57adad72e0747e512b9e6e"
+      },
+      "fixture": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_expression_slots.json",
+        "bytes": 52918,
+        "sha256": "9a582029a05b4e0e612c4ed5318af771d28aaf9d55be1eac29c7686fe3b32750",
+        "pin_ast_equals_stdout_ast": true
+      },
+      "stdout": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-30/stdout.raw",
+        "bytes": 15857,
+        "sha256": "4d2ad54b8ae2492fe848337e31a598b2f4f78ed513b3660ece6b194e8b4731ae"
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-30/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "wrapper_record": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-30/record.json",
+        "bytes": 7829,
+        "sha256": "fc6a577e126671158c0b60c87f22773181f60ed48eafb608533bc6d60e24d2f8"
+      },
+      "terminal_status": "PASS",
+      "exit_code": 0,
+      "inputs_stable": true,
+      "raw_streams_complete": true
+    },
+    {
+      "label": "source-span-full-file-pin-20261007-31",
+      "class": "pin-matrix",
+      "head_before": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "head_after": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "root_kind": "Crystal::ClassDef",
+      "node_count": 28,
+      "is_a_count": 5,
+      "nil_check_counts": {
+        "false": 4,
+        "true": 1
+      },
+      "is_a_child_edges_all_ordered_obj_then_const": true,
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_grouping_and_postfix.cr",
+        "basename_from_inputs_after_0": "is_a_grouping_and_postfix.cr",
+        "bytes": 297,
+        "sha256": "d7553daaff3dfb97489d281efcdd721f260a58cdc7735f040e922f063f5be5fa"
+      },
+      "fixture": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_grouping_and_postfix.json",
+        "bytes": 32227,
+        "sha256": "bbe908acd84ec4b4bd750514b24d27cbb2737385b0755a190e168927d69cfeca",
+        "pin_ast_equals_stdout_ast": true
+      },
+      "stdout": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-31/stdout.raw",
+        "bytes": 10121,
+        "sha256": "4c69ff2de470aef71ce519a2b60d7f9c24b134423ceed915428f8ba4cf0caa63"
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-31/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "wrapper_record": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-31/record.json",
+        "bytes": 7837,
+        "sha256": "b717d1b19d09bdb0c8769089b9813dc40bf4609829686919ce3f840f657ac509"
+      },
+      "terminal_status": "PASS",
+      "exit_code": 0,
+      "inputs_stable": true,
+      "raw_streams_complete": true
+    },
+    {
+      "label": "source-span-full-file-pin-20261007-32",
+      "class": "pin-matrix",
+      "head_before": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "head_after": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "root_kind": "Crystal::ClassDef",
+      "node_count": 17,
+      "is_a_count": 2,
+      "nil_check_counts": {
+        "false": 2,
+        "true": 0
+      },
+      "is_a_child_edges_all_ordered_obj_then_const": true,
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_prefix_binary_shorthand.cr",
+        "basename_from_inputs_after_0": "is_a_prefix_binary_shorthand.cr",
+        "bytes": 150,
+        "sha256": "5846ce36cf439a387b87893c509b606e3ebdc3ada9f84d8e911fa51e48c1143e"
+      },
+      "fixture": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_prefix_binary_shorthand.json",
+        "bytes": 18503,
+        "sha256": "b0a5497032cc80631b14f7d158a89ce62a1ea17ef9c2357bc55b4b61657db02b",
+        "pin_ast_equals_stdout_ast": true
+      },
+      "stdout": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-32/stdout.raw",
+        "bytes": 6008,
+        "sha256": "483c56e4bf7c23ff7bffdcb9875e90e412cc89ae65f2c1476f64ceb261fe2ad5"
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-32/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "wrapper_record": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-32/record.json",
+        "bytes": 7842,
+        "sha256": "1b091997fa7918a3bc3824246943d402d2338c137033e641cf48ce06ee989696"
+      },
+      "terminal_status": "PASS",
+      "exit_code": 0,
+      "inputs_stable": true,
+      "raw_streams_complete": true
+    },
+    {
+      "label": "source-span-full-file-pin-20261007-33",
+      "class": "pin-matrix",
+      "head_before": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "head_after": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "root_kind": "Crystal::ClassDef",
+      "node_count": 17,
+      "is_a_count": 1,
+      "nil_check_counts": {
+        "false": 1,
+        "true": 0
+      },
+      "is_a_child_edges_all_ordered_obj_then_const": true,
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_adjacent_ternary.cr",
+        "basename_from_inputs_after_0": "is_a_adjacent_ternary.cr",
+        "bytes": 172,
+        "sha256": "54bb98a78f097696113f61365359cee4d997d748df0916223b6bb8052faa444e"
+      },
+      "fixture": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_adjacent_ternary.json",
+        "bytes": 18353,
+        "sha256": "076fb28c31cd3a547cd1bebcd37bda72cf90021e0404b169367568397dc0f0c9",
+        "pin_ast_equals_stdout_ast": true
+      },
+      "stdout": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-33/stdout.raw",
+        "bytes": 6024,
+        "sha256": "892c5300ef124aefdd8e01da179bdad90a1d92ec4ffe4c3f9e69d9f280eb24c0"
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-33/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "wrapper_record": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-33/record.json",
+        "bytes": 7828,
+        "sha256": "5a03660325272a907c34877936361a28f04d2138f60cd9afd5ba5ab54de152be"
+      },
+      "terminal_status": "PASS",
+      "exit_code": 0,
+      "inputs_stable": true,
+      "raw_streams_complete": true
+    },
+    {
+      "label": "source-span-full-file-pin-20261007-39",
+      "class": "diagnostic-only",
+      "head_before": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "head_after": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_as_question_diagnostic.cr",
+        "basename_from_inputs_after_0": "is_a_as_question_diagnostic.cr",
+        "bytes": 91,
+        "sha256": "280291308a446418091f309914e016369ed2b3c1ebd40daf14bc3d92d8aff5ef"
+      },
+      "fixture": {
+        "absent": true,
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_as_question_diagnostic.json"
+      },
+      "stdout": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-39/stdout.raw",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-39/stderr.raw",
+        "bytes": 1037,
+        "sha256": "26e8cfa34b475a9774b8f4a4a915af02eaf4cca07a31436fedaa0e47a2ce6e10"
+      },
+      "wrapper_record": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-39/record.json",
+        "bytes": 7880,
+        "sha256": "8e564556ae6126ea6a898134e51e32b1ceedb24541b3d3f1cc4badf4f085968b"
+      },
+      "terminal_status": "FAIL_CLOSED",
+      "exit_code": 1,
+      "inputs_stable": true,
+      "raw_streams_complete": false,
+      "diagnostic": {
+        "classification": "emitter fail-closed on currently unprojected Crystal::NilableCast",
+        "fixture_absent": true,
+        "stdout_empty": true
+      }
+    },
+    {
+      "label": "source-span-full-file-pin-20261007-40",
+      "class": "diagnostic-only",
+      "head_before": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "head_after": "9a939d308d36e586a6ecbadf2b005780dff7e383",
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_shorthand_diagnostic.cr",
+        "basename_from_inputs_after_0": "is_a_receiver_shorthand_diagnostic.cr",
+        "bytes": 102,
+        "sha256": "744995b9e93a0a0d27823699a8dfc8bfded0dc9ab0ac46d557fcfadfb5b9e2c3"
+      },
+      "fixture": {
+        "bytes": 11027,
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_shorthand_diagnostic.json",
+        "pin_ast_equals_stdout_ast": true,
+        "sha256": "a8a026728fbeab343b539d20101f99d1a61ca07b7da54360c1336da5f7b4ae0e"
+      },
+      "stdout": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-40/stdout.raw",
+        "bytes": 4026,
+        "sha256": "9f044dc140c2fc832cac3edae353f39f531e16141d3d09b2328315d2409286bb"
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-40/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "wrapper_record": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261007-40/record.json",
+        "bytes": 7854,
+        "sha256": "92e66a2210f3b60163dadaa5ce1f44fcb3396b1f37049311a2cb950ecb104c47"
+      },
+      "terminal_status": "PASS",
+      "exit_code": 0,
+      "inputs_stable": true,
+      "raw_streams_complete": true,
+      "diagnostic": {
+        "interpretation": "measured Pin expansion; no candidate shorthand admission",
+        "receiver_shorthand_shape": {
+          "block_child_kinds": [
+            "Crystal::Var",
+            "Crystal::IsA"
+          ],
+          "block_edges": [
+            "args[0]",
+            "body"
+          ],
+          "block_fields": {
+            "argument_count": 1,
+            "has_splat": false,
+            "has_unpacks": false,
+            "splat_index": null,
+            "unpack_indices": []
+          },
+          "call_edges": [
+            "obj",
+            "block"
+          ],
+          "call_fields": {
+            "args_in_brackets": false,
+            "expansion": false,
+            "global": false,
+            "has_block": true,
+            "has_block_arg": false,
+            "has_doc": false,
+            "has_named_args": false,
+            "has_obj": true,
+            "has_parentheses": true,
+            "name": "select",
+            "name_size": 6,
+            "visibility": "Public"
+          },
+          "call_path": "$/body/body"
+        }
+      },
+      "root_kind": "Crystal::ClassDef",
+      "node_count": 11,
+      "is_a_count": 1,
+      "is_a_child_edges_all_ordered_obj_then_const": true
+    }
+  ],
+  "evidence": {
+    "preservation_attestation": {
+      "path": ".cache/oracle/verification/is-a-predicate/preparation/matrices-20261007-01/preservation-34-38-20261007-01.json",
+      "sha256": "fe67cc1244320f91ec323152bede28683b286c97ad9a30142355fc4509bcde46",
+      "status": "PASS",
+      "capture_count": 5,
+      "comparison": "Labels 34–38 are byte-identical to labels 22–26, and parsed full envelopes/ordered ASTs match."
+    },
+    "matrix_attestation": {
+      "path": ".cache/oracle/verification/is-a-predicate/preparation/matrices-20261007-01/matrix-27-33-diagnostic-39-40-20261007-01.json",
+      "sha256": "76f9bf35193098b9167ba5f64ad290f993e0bb31d8ce90fbbb00598c8c6a94f7",
+      "status": "PASS_MATRICES_WITH_SCOPED_EMITTER_DIAGNOSTIC",
+      "matrices_27_33": "PASS"
+    },
+    "immutable_preparation_plan": {
+      "path": ".cache/oracle/verification/is-a-predicate/preparation/matrices-20261007-01/is-a-observer-measurement-plan.json",
+      "sha256": "8df8ab12dfb1aefb4e218a9e839be9cdbd480cacc3468467188b78bee03bab90"
+    },
+    "format_gate": {
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261007-08/record.json",
+      "sha256": "f6159c389a05ba45c2e680b16f9a7896bd5efd04b03777ea0ff829048caa0602",
+      "signal": "PASS on the exact four-path format roster; stable 2342 inputs."
+    },
+    "cache_evidence_note": "The .cache receipts and raw streams are local, ignored evidence. This packet indexes them and records current fixture bindings; it is not a substitute for inspecting the underlying receipts."
+  },
+  "lineage": {
+    "decay_trigger": "Any change to the emitter, installed source/fixture bytes, capture wrapper/runner, pinned Crystal binary/source/SDK, or capture plan invalidates the corresponding measurement claim.",
+    "refresh": "Use the existing capture_source_span_fixture.py and bounded runner with fresh no-clobber labels and fixture/record destinations; rebind all inputs before and after each child; stop if HEAD or bound bytes change. Re-run paired no-IsA preservation comparisons before using refreshed matrices.",
+    "artifact_manifest_excludes_packet_self_hash": "The packet lists all other changed files below; its own SHA-256 is reported as part of the handoff to avoid a self-referential hash."
+  },
+  "allowed_paths": [
+    "tools/oracle/source_span_full_ast.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_adjacent_ternary.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_adjacent_ternary.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_as_question_diagnostic.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_expression_slots.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_expression_slots.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_grouping_and_postfix.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_grouping_and_postfix.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_parenthesized_types.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_parenthesized_types.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_prefix_binary_shorthand.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_prefix_binary_shorthand.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_adapter_controls.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_consumer_simple_path.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_inventory_owner.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_minimal_owner.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_property_simple_path.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_layouts.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_layouts.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_shorthand_diagnostic.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_shorthand_diagnostic.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_unparenthesized_types.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_unparenthesized_types.json",
+    "docs/IS_A_PREDICATE_SDD.md",
+    "docs/IS_A_PREDICATE_IMPLEMENTATION_PLAN.md",
+    ".landmark/evidence/is-a-observer-measurement.json"
+  ],
+  "changed_paths": [
+    "tools/oracle/source_span_full_ast.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_adjacent_ternary.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_adjacent_ternary.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_as_question_diagnostic.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_expression_slots.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_expression_slots.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_grouping_and_postfix.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_grouping_and_postfix.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_parenthesized_types.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_parenthesized_types.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_prefix_binary_shorthand.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_prefix_binary_shorthand.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_adapter_controls.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_consumer_simple_path.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_inventory_owner.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_minimal_owner.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_property_simple_path.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_layouts.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_layouts.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_shorthand_diagnostic.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_shorthand_diagnostic.json",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_unparenthesized_types.cr",
+    "spec/frontend/fixtures/parser_source_span_full_file/is_a_unparenthesized_types.json",
+    "docs/IS_A_PREDICATE_SDD.md",
+    "docs/IS_A_PREDICATE_IMPLEMENTATION_PLAN.md",
+    ".landmark/evidence/is-a-observer-measurement.json"
+  ],
+  "artifacts": [
+    {
+      "path": "tools/oracle/source_span_full_ast.cr",
+      "bytes": 17771,
+      "sha256": "22fb8314183190586287a23e3e76e2095261c411cdf1151f826c40dd891a223f"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_adjacent_ternary.cr",
+      "bytes": 172,
+      "sha256": "54bb98a78f097696113f61365359cee4d997d748df0916223b6bb8052faa444e"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_adjacent_ternary.json",
+      "bytes": 18353,
+      "sha256": "076fb28c31cd3a547cd1bebcd37bda72cf90021e0404b169367568397dc0f0c9"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_as_question_diagnostic.cr",
+      "bytes": 91,
+      "sha256": "280291308a446418091f309914e016369ed2b3c1ebd40daf14bc3d92d8aff5ef"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_expression_slots.cr",
+      "bytes": 500,
+      "sha256": "cf289d5b85afceafd425920db85f0987076b1cdcdd57adad72e0747e512b9e6e"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_expression_slots.json",
+      "bytes": 52918,
+      "sha256": "9a582029a05b4e0e612c4ed5318af771d28aaf9d55be1eac29c7686fe3b32750"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_grouping_and_postfix.cr",
+      "bytes": 297,
+      "sha256": "d7553daaff3dfb97489d281efcdd721f260a58cdc7735f040e922f063f5be5fa"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_grouping_and_postfix.json",
+      "bytes": 32227,
+      "sha256": "bbe908acd84ec4b4bd750514b24d27cbb2737385b0755a190e168927d69cfeca"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_parenthesized_types.cr",
+      "bytes": 370,
+      "sha256": "277fcaeb6efb75525ff64603e0fe349fc65dfbceadc2f152357ddb6da2097c90"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_parenthesized_types.json",
+      "bytes": 44726,
+      "sha256": "3893de750e5cefc07fe4fbe9ea23a3bdfb8a19b1bee3f764fc4a0b09c9bed56c"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_prefix_binary_shorthand.cr",
+      "bytes": 150,
+      "sha256": "5846ce36cf439a387b87893c509b606e3ebdc3ada9f84d8e911fa51e48c1143e"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_prefix_binary_shorthand.json",
+      "bytes": 18503,
+      "sha256": "b0a5497032cc80631b14f7d158a89ce62a1ea17ef9c2357bc55b4b61657db02b"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_adapter_controls.json",
+      "bytes": 10025,
+      "sha256": "0b725040fa49e73e761a8674c68c591c6a89bf9f681d01747d079c3df05c9cf7"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_consumer_simple_path.json",
+      "bytes": 82812,
+      "sha256": "59f26847c86d65eea79549dab7918e48c631473c947aebb79d9fbb814e7b1b79"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_inventory_owner.json",
+      "bytes": 97466,
+      "sha256": "74d6a2669cf85308e31be91b2be3ed1102bc883d12e2d73546d66347200c34cb"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_minimal_owner.json",
+      "bytes": 7406,
+      "sha256": "b4ef77ab79ac7421d4f010db01966c7f2705072fa251cb32107de21443c529ce"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_preservation_empty_typed_array_property_simple_path.json",
+      "bytes": 18281,
+      "sha256": "6a2ab57ed5c51ad52c2899ed7520930f1430839cfc51eff35ce2647d14bb6ee3"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_layouts.cr",
+      "bytes": 453,
+      "sha256": "5cf7b32e8a56c5374e2c42368063dd5384cbf5dd759cf5be42aa34a3d1087eec"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_layouts.json",
+      "bytes": 37647,
+      "sha256": "fc7a9dcd8e7cbf80ba637ac5b708050b21d116977654a8aefec252af25a18776"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_shorthand_diagnostic.cr",
+      "bytes": 102,
+      "sha256": "744995b9e93a0a0d27823699a8dfc8bfded0dc9ab0ac46d557fcfadfb5b9e2c3"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_receiver_shorthand_diagnostic.json",
+      "bytes": 11027,
+      "sha256": "a8a026728fbeab343b539d20101f99d1a61ca07b7da54360c1336da5f7b4ae0e"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_unparenthesized_types.cr",
+      "bytes": 366,
+      "sha256": "8a26ffe1d1d5d0052ae21337f59949ab5fc9ad4b4bc14aec30ebdd192f1b49d1"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_unparenthesized_types.json",
+      "bytes": 44724,
+      "sha256": "4aecd73adf0758ca8d4610ae525e1b7104904ace845f2df9a97dd01b167f0db7"
+    },
+    {
+      "path": "docs/IS_A_PREDICATE_SDD.md",
+      "bytes": 8480,
+      "sha256": "5918ad078f5a0c6e4791403a5748ca4ce286108a9fa43068b2397b9b49c5d5ab"
+    },
+    {
+      "path": "docs/IS_A_PREDICATE_IMPLEMENTATION_PLAN.md",
+      "bytes": 12051,
+      "sha256": "65af67e3bd1b65d46196730b6d45731a235feda5afaf6e32b0c2692c282c346c"
+    }
+  ]
+}
