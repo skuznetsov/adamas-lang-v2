@@ -1,0 +1,181 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "source-closure-manifest",
+  "title": "Frozen static source-manifest consumer",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The static consumer validates the exact bounded literal/header source manifest and replays each member's complete admitted header-edge list against its bound source bytes.",
+    "scope": "Offline manifest-consumer harness at HEAD 63a28c4baae7bb376907165fbba8ba969d6403d5; one 105-member snapshot with 139 ordered literal/header edge rows and 24 named assertions.",
+    "not_claimed": [
+      "Crystal parse acceptance per source, S0 typechecking/build of the whole closure, or any compiler result.",
+      "Full AST projection/parity, complete Crystal or stdlib compatibility, macro/generated/conditional requires, recursive external stdlib closure, target/build-flag closure, native link/FFI/runtime/SDK closure, or S0-S3 bootstrap.",
+      "Independent authentication of a Crystal binary; the verifier checks caller-bound Pin version/commit/tree and recorded manifest identity only."
+    ]
+  },
+  "lineage": {
+    "head_at_capture": "63a28c4baae7bb376907165fbba8ba969d6403d5",
+    "input_count": 124,
+    "input_snapshot_sha256": "67ded2d9ffc08bba6bde8d011b9a186d493a24660974bff2380bf860b753747f",
+    "inputs_stable_during_green02": true,
+    "manifest": {
+      "path": "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/static-local-manifest-03.json",
+      "bytes": 68537,
+      "sha256": "619c6436492232dbc13c3596050dd2e7ea9ac5a0a1d187c2898b9a8565684c92",
+      "closure_sha256": "bff6b9fd04739f577132590f51b7a92e02f26de6aca1de55a08b75d5287546c5",
+      "root": "src/adamas_v2.cr",
+      "root_sha256": "d9397924db1dd54ebed6b4503412daf01cf263e55d3ace80f8e2d1e71b807905",
+      "members": 105,
+      "ordered_header_edges": 139,
+      "local_edges": 122,
+      "direct_external_edges": 17,
+      "direct_external_names": 5,
+      "source_bytes_total": 1104545,
+      "largest_source_bytes": 52905,
+      "unresolved_inputs": 0,
+      "limits": {
+        "members": 128,
+        "edges": 2048,
+        "source_bytes_each": 65536,
+        "source_bytes_total": 2097152
+      },
+      "scanner": {
+        "path": "tools/candidate/compare_source_closure.py",
+        "sha256": "07f7f697bec94e9a07910ab92bfee84a8e4ad872c1cda01d2c0ca75e647a860b"
+      },
+      "oracle_manifest": {
+        "path": "tools/oracle/oracle-manifest.json",
+        "sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701"
+      },
+      "pin": {
+        "version": "1.21.1",
+        "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+        "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794"
+      }
+    },
+    "implementation_bindings": [
+      {"path": "tools/candidate/source_closure_manifest.py", "bytes": 15302, "sha256": "672869c2103adbe06b874b839f3b6adebbd95d135ba125705cdde7c0cc5f1af0"},
+      {"path": "tools/candidate/_source_closure_manifest_types.py", "bytes": 5748, "sha256": "5ceb67e3cac0c54223ba1fd43ae9f3d32e4d5ca342cc8fba41fbd206218038a0"},
+      {"path": "tools/candidate/_source_closure_manifest_io.py", "bytes": 9906, "sha256": "48add4abaca8ff1853ceaf83ed5cc79bac7878e598add0e37125c8de2ab2e718"},
+      {"path": "tools/candidate/_source_closure_manifest_metadata.py", "bytes": 16838, "sha256": "85230f48b58be722e0dac59776464cb64089729810941f7c078c763ddffd3609"},
+      {"path": "tools/candidate/_source_closure_manifest_graph.py", "bytes": 7936, "sha256": "77a109224228c2f13cb3686f02f1bb1d7a0ead3dd1874be0e648b3bfd1d42dea"},
+      {"path": "spec/frontend/check_source_closure_manifest.py", "bytes": 20547, "sha256": "bc2a9117fc1d180bd19a6adfe26b652115bf1c84ef38564bc9eda07286be1052"}
+    ]
+  },
+  "verification": {
+    "runner": {
+      "python": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+      "flags": ["-I", "-B"],
+      "environment_keys": ["PATH", "TMPDIR"],
+      "whole_timeout_seconds": 60,
+      "child_timeout_seconds": 55,
+      "post_reserve_seconds": 5,
+      "combined_raw_output_cap_bytes": 16384,
+      "compiler_oracle_native_child_launched": false
+    },
+    "prepare": {
+      "path": "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/green-preflight-02/plan.json",
+      "sha256": "11f7b8fd4ed6387438017470a6f9f44399ce0185e0c03c915744c5b162d2b584"
+    },
+    "green02": {
+      "argv": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12", "-I", "-B",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/check_source_closure_manifest.py",
+        "--manifest", "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/static-local-manifest-03.json",
+        "--manifest-sha256", "619c6436492232dbc13c3596050dd2e7ea9ac5a0a1d187c2898b9a8565684c92",
+        "--expected-closure-sha256", "bff6b9fd04739f577132590f51b7a92e02f26de6aca1de55a08b75d5287546c5",
+        "--repo-root", "/Users/sergey/Projects/Adamas/adamas_v2",
+        "--head", "63a28c4baae7bb376907165fbba8ba969d6403d5",
+        "--pin-version", "1.21.1",
+        "--pin-commit", "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+        "--pin-tree", "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+        "--expected-members", "105",
+        "--expected-edges", "139",
+        "--implementation-module", "/Users/sergey/Projects/Adamas/adamas_v2/tools/candidate/source_closure_manifest.py",
+        "--test-tmp", "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/green-run02/test-tmp"
+      ],
+      "plan_sha256": "11f7b8fd4ed6387438017470a6f9f44399ce0185e0c03c915744c5b162d2b584",
+      "terminal_receipt": {
+        "path": "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/green-run02/record.json",
+        "sha256": "ef0a6a0ee9f8195a884aa6594d424437d7f4f79eb332f8ea49323c0dbcd67c09"
+      },
+      "raw_stdout": {
+        "path": "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/green-run02/stdout.raw",
+        "bytes": 1730,
+        "sha256": "dcf585bb2b5ef6416f560dc873dff72b714b5cdacbc249987d8c8c137aa27956"
+      },
+      "raw_stderr": {
+        "path": "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/green-run02/stderr.raw",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "exit_code": 0,
+      "assertions_passed": 24,
+      "members": 105,
+      "ordered_header_edges": 139,
+      "verified_view_bytes": 49616,
+      "inputs_stable": true,
+      "timed_out": false,
+      "whole_timeout": false,
+      "output_limit_exceeded": false,
+      "head_before_after_equal": true
+    },
+    "lineage": [
+      {
+        "stage": "pre-implementation RED",
+        "preflight": {"path": "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/red-preflight.json", "sha256": "233807e31fb92eaa8e935d9bcac297e2ca6f0f6298e3cc4cdb4cfec9263d5eba"},
+        "receipt": {"path": "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/red-run01/record.json", "sha256": "2384565e1b61caacee54f92fde39a709233d898bf3080a4b2986db1a52b4ed54"},
+        "raw_stdout": {"path": "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/red-run01/stdout.raw", "bytes": 147, "sha256": "792db4c4944e6bddb0aafa2f97003883a84986ce112400235374c871270f1811"},
+        "raw_stderr": {"path": "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/red-run01/stderr.raw", "bytes": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        "exit_code": 1,
+        "named_signal": "loader_api_available was absent"
+      },
+      {
+        "stage": "failed GREEN01 implementation attempt",
+        "preflight": {"path": "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/green-preflight-01/plan.json", "sha256": "91e9ed5599d5d9fa979f2433ae15ecf149ace1c1bedc77b4213dacbfeb208405"},
+        "receipt": {"path": "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/green-run01/record.json", "sha256": "57ea6f6cb39648c236bdcb11ceba1311c98cc8cb3e20c2ae61eae72571efa403"},
+        "raw_stdout": {"path": "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/green-run01/stdout.raw", "bytes": 139, "sha256": "e8ee0a79c2b7831d481af7dc4a04e9070a5910d5b510082561b7919ae7f584e3"},
+        "raw_stderr": {"path": "/private/tmp/adamas-v2-current-closure-manifest-implementation-20261008-01/green-run01/stderr.raw", "bytes": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        "exit_code": 1,
+        "failure": "NameError: _RESOLUTION_STATUS was omitted from the metadata module imports"
+      }
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The frozen static manifest and the exact offline 24-assertion harness profile only.",
+    "observed": "The harness accepts the intact roster; rejects metadata-repaired edge omission using complete header replay; rejects a trust-supplied-roster mutant; and checks order, source/hash/Pin/HEAD drift, path escape, symlink/FIFO, JSON duplicate/unknown/depth cases, byte caps, and detached immutable results."
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "tools/candidate/source_closure_manifest.py",
+      "tools/candidate/_source_closure_manifest_types.py",
+      "tools/candidate/_source_closure_manifest_io.py",
+      "tools/candidate/_source_closure_manifest_metadata.py",
+      "tools/candidate/_source_closure_manifest_graph.py",
+      "spec/frontend/check_source_closure_manifest.py",
+      "docs/SOURCE_CLOSURE_QUALIFICATION_PLAN.md",
+      "FEATURES.md",
+      ".landmark/evidence/source-closure-manifest.json"
+    ],
+    "changed_paths": [
+      "docs/SOURCE_CLOSURE_QUALIFICATION_PLAN.md",
+      "FEATURES.md",
+      ".landmark/evidence/source-closure-manifest.json"
+    ]
+  },
+  "decay": {
+    "stale_when": [
+      "Any bound source member, src/adamas_v2.cr, scanner, manifest, consumer/helper/harness, oracle manifest, or pinned Crystal identity changes.",
+      "The repository HEAD changes: manifest03 and GREEN02 remain historical; a current claim requires a new manifest and fresh preflight bound to the new HEAD, even if source bytes are unchanged.",
+      "The preflight input snapshot or referenced receipt/raw bytes differ, are missing, or cannot be revalidated."
+    ],
+    "refresh": "Rediscover with the bounded header scanner into a fresh manifest destination, bind the caller's current HEAD and Pin identities, rerun the static consumer harness under a fresh no-clobber preflight, and authenticate its terminal/raw hashes.",
+    "failure_policy": "Do not reuse this packet as current after a decay trigger; retain it as historical evidence and keep AST qualification open."
+  },
+  "next_frontier": {
+    "status": "OPEN",
+    "slice": "Per-member Pin and candidate parse classification followed by a separately reviewed complete AST projection and parity wire.",
+    "current_limit": "No compiler, Pin parser, native runtime, or full closure capture was part of GREEN02."
+  }
+}

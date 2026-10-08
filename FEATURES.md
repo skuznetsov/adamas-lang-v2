@@ -25,6 +25,7 @@ frontend can represent the listed form, not resolve or execute it.
 | Lexer and cursor | Lossless byte coverage for the admitted token/trivia subset. The eager Lexer facade and private cursor share one scanner; scoped private parser decisions cover annotation colons, TypeSyntax separators, postfix index brackets, and the adjacent safe-read question mark. Legacy `\|\|` remains `Or`. The measured decimal `digits.identifier` scanner boundary is **VERIFIED**: it splits into existing integer, dot, and identifier tokens while preserving token vocabulary and exact byte coverage; the recorded fractional, trailing-dot, range, suffix, leading-zero, and `nil?` guards remain. This scanner result does not admit receiver AST forms outside their existing parser contexts. Public IDs are assigned only on complete publication. | [Lexer slice](.landmark/evidence/lexer-slice.json), [cursor precursor](.landmark/evidence/contextual-cursor-precursor.json), [shared type parser status](.landmark/evidence/shared-type-parser.json), [union syntax](.landmark/evidence/union-type-syntax.json), [postfix index reads](.landmark/evidence/postfix-index-read-syntax.json), [decimal vertical](docs/DECIMAL_LITERAL_VERTICAL_SDD.md), [arithmetic evidence](.landmark/evidence/nominal-arithmetic.json) |
 | Parser and tree ownership | Bounded `Parser` facade consumes private ID-free scanner events on demand for valid UTF-8; invalid UTF-8 keeps global priority. Events publish no public IDs or partial `LexedRevision`; complete parses demand EOF, and tree publication remains all-or-nothing. The standalone `Lexer.lex` facade stays eager. At the historical Gate A boundary this changed diagnostic selection without adding grammar; later syntax slices add grammar under their own evidence scopes. | [Parser slice](.landmark/evidence/parser-slice.json), [parser extraction](.landmark/evidence/parser-modularity.json), [tree validator](.landmark/evidence/syntax-tree-validator.json), [Gate A](.landmark/evidence/contextual-cursor-gate-a.json) |
 | Differential infrastructure | Pinned Crystal 1.21.1 oracle and bounded native-toolchain manifests support scoped comparisons and native checks. Selected complete inputs may have exact full-AST parity; the evidence does not establish corpus-wide parity or bootstrap. | [Oracle slice](.landmark/evidence/oracle-slice.json), [oracle manifest](tools/oracle/oracle-manifest.json), [native toolchain manifest](tools/native/toolchain-manifest.json) |
+| Frozen source-manifest consumer | **VERIFIED only** for validating a caller-bound static literal/header inventory: 105 source members and 139 ordered header-edge rows passed 24 bounded offline assertions, including complete header replay and omission attacks. This is neither parser acceptance nor AST parity or whole-closure typechecking. | [Qualification plan](docs/SOURCE_CLOSURE_QUALIFICATION_PLAN.md), [evidence](.landmark/evidence/source-closure-manifest.json) |
 
 ## Frontend syntax
 
@@ -106,19 +107,8 @@ compatibility, or `S1` ([SDD](docs/PROJECT_NATIVE_COMPILATION_SDD.md),
 [plan](docs/PROJECT_NATIVE_COMPILATION_IMPLEMENTATION_PLAN.md),
 [evidence](.landmark/evidence/project-scalar-lowering.json)).
 
-B3 project emission is **VERIFIED only** for the internal
-`ParsedSourceSnapshot` API and measured scalar profile. The exact two-unit
-increment witness and a separate candidate-only sparse-nested runtime guard
-returned `VALUE 42\n` in the manifested macOS arm64 debug profile. Pin accepted
-the exact expression-only 40-byte root and 53-byte helper with empty output;
-its separate 56-byte value harness emitted 42, so no same-source stdout
-parity is claimed. Focused04 passed 26 examples; the final dynamic full06
-passed 79 specs / 1,233 examples and format07 passed the exact seven-path
-check at their recorded stable bindings. The [B3 packet](.landmark/evidence/project-native-emission.json)
-binds source/fixture hashes, receipts, the four expected same-policy process
-denials, and historical failure lineage. This is not a multi-unit CLI,
-release-mode runtime, general require initialization/cycle semantics, broad
-graph execution, full Crystal compatibility, or `S1`.
+B3 project emission is summarized under the executable native subset below; it
+does not add general name/type semantics or alter the B1/B2 boundaries.
 
 [One-unit nominal-index evidence](.landmark/evidence/nominal-index.json) ·
 [Project nominal-index evidence](.landmark/evidence/project-nominal-index.json)
@@ -139,6 +129,21 @@ candidate preserves existing `Int32`/`Bool` scalar function behavior while
 qualified, global, and nilable annotations remain outside the native slice.
 This does not provide general type resolution or inference,
 general method dispatch, exception unwinding, or general LLVM correctness.
+
+Project require-graph emission is **VERIFIED only** for the internal
+`ParsedSourceSnapshot` API and measured scalar profile. The exact two-unit
+increment witness compiled; a separate harness printed `VALUE 42\n`, and a
+candidate-only sparse-nested runtime guard returned 42 in the manifested
+macOS arm64 debug profile. Pin accepted the exact expression-only 40-byte root
+and 53-byte helper with empty output; its separate 56-byte value harness
+emitted 42, so no same-source stdout parity is claimed. Focused04 passed 26
+examples; the final dynamic full06
+passed 79 specs / 1,233 examples and format07 passed the exact seven-path
+check at their recorded stable bindings. The [B3 packet](.landmark/evidence/project-native-emission.json)
+binds source/fixture hashes, receipts, the four expected same-policy process
+denials, and historical failure lineage. This is not a multi-unit CLI,
+release-mode runtime, general require initialization/cycle semantics, broad
+graph execution, full Crystal compatibility, or `S1`.
 
 A separate bounded native slice executes source-owned methods called through
 explicit fresh class owners: each owner has one direct public zero-argument
