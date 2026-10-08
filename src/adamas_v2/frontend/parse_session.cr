@@ -91,14 +91,20 @@ module AdamasV2
       end
     end
 
+    def with_ternary_delimiters(&block : -> T) : T forall T
+      @cursor.with_ternary_delimiters do
+        yield
+      end
+    end
+
     def with_empty_typed_hash_preflight(&block : -> T) : T forall T
-      previous = @cursor.decision
+      previous = @cursor.context
       @empty_typed_hash_preflight_depth += 1
       begin
         yield
       ensure
         @empty_typed_hash_preflight_depth -= 1
-        @cursor.select_decision(previous)
+        @cursor.select_context(previous)
       end
     end
 

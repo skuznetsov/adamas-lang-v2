@@ -274,7 +274,7 @@ describe "SourceSpan whole-unit syntax contract" do
     nominal_tree.nodes.each { |node| node.span.validate_for!(nominal.revision) }
   end
 
-  it "keeps type suffix decisions out of Legacy method bodies" do
+  it "reports a missing ternary true arm at the semicolon after Foo?" do
     legacy_question_source = "class Box\n  def value : T?\n    Foo?; 1\n  end\nend\n"
     legacy_question = parse_source_span_probe(legacy_question_source)
     legacy_question.status.should eq(AdamasV2::ParseStatus::Unsupported)
@@ -282,10 +282,13 @@ describe "SourceSpan whole-unit syntax contract" do
     legacy_question.root.should be_nil
     legacy_question_issue = legacy_question.issue.not_nil!
     legacy_question_issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    question_start = legacy_question_source.bytesize - "  end\nend\n".bytesize - "Foo?; 1\n".bytesize + 3
-    legacy_question_issue.range.start_byte.should eq(question_start.to_i64)
-    legacy_question_issue.range.end_byte.should eq(legacy_question_source.bytesize.to_i64)
+    semicolon_start = legacy_question_source.index(";").not_nil!.to_i64
+    legacy_question_issue.range.start_byte.should eq(semicolon_start)
+    legacy_question_issue.range.end_byte.should eq(semicolon_start + 1)
+    legacy_question_source.byte_slice(semicolon_start.to_i32, 1).should eq(";")
+  end
 
+  it "keeps nullable signature suffix handling separate from Legacy body scanning" do
     legacy_colon_source = "def value() : ::Root::Cell?\n  :foo\nend\n"
     legacy_colon = parse_source_span_probe(legacy_colon_source)
     legacy_colon.status.should eq(AdamasV2::ParseStatus::Unsupported)

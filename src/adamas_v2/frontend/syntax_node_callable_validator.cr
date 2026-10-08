@@ -251,7 +251,7 @@ module AdamasV2
         SyntaxNodeKind::Block, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable,
         SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::If, SyntaxNodeKind::While,
         SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable,
-        SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And,
+        SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
         SyntaxNodeKind::Not, SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral)
     end
 

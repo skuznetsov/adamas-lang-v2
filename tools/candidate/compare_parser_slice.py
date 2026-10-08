@@ -1016,6 +1016,7 @@ def compare_source_span_fixture(
     unary_not_schema: str | None = None,
     projection_profile: str | None = None,
     is_a_predicate_schema: str | None = None,
+    ternary_expression_schema: str | None = None,
     empty_typed_hash_schema: str | None = None,
     empty_typed_array_schema: str | None = None,
     index_read_schema: str | None = None,
@@ -1031,12 +1032,20 @@ def compare_source_span_fixture(
         or fixture.get("schema") != 1 or fixture.get("profile") != "source-span"
     ):
         raise RuntimeError("source-span fixture must use schema 1 and profile source-span")
+    if (
+        ternary_expression_schema is not None
+        and projection_profile != "ternary-expression-full-ast-v1"
+    ):
+        raise RuntimeError(
+            "ternary-expression-v1 requires the explicit ternary-expression full-AST profile"
+        )
     raw_fields = {"schema", "profile", "source_sha256", "source", "pin"}
     if projection_profile is None:
         if set(fixture) != raw_fields:
             raise RuntimeError("raw source-span fixture contains unexpected top-level fields")
         if any(value is not None for value in (
             is_a_predicate_schema,
+            ternary_expression_schema,
             empty_typed_hash_schema, visibility_multiline_signature_schema,
             method_ivar_generic_parameter_schema, union_type_schema, method_ivar_assignment_schema,
             empty_typed_array_schema, nominal_unless_else_schema,
@@ -1135,6 +1144,48 @@ def compare_source_span_fixture(
                     union_type_schema=union_type_schema,
                     unary_not_schema=unary_not_schema,
                     selectors={
+                        "is_a_predicate_schema": is_a_predicate_schema,
+                        "def_field_schema": def_field_schema,
+                        "ast_field_schema": ast_field_schema,
+                        "union_type_schema": union_type_schema,
+                        "unary_not_schema": unary_not_schema,
+                        "empty_typed_hash_schema": empty_typed_hash_schema,
+                        "empty_typed_array_schema": empty_typed_array_schema,
+                        "index_read_schema": index_read_schema,
+                        "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                        "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                        "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                        "block_parameter_schema": block_parameter_schema,
+                        "block_ast_schema": block_ast_schema,
+                        "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                        "nominal_if_else_schema": nominal_if_else_schema,
+                        "nominal_unless_else_schema": nominal_unless_else_schema,
+                    },
+                )
+            except ValueError as error:
+                raise RuntimeError(str(error)) from error
+        elif projection_profile == "ternary-expression-full-ast-v1":
+            helper_path = Path(__file__).resolve().with_name("ternary_expression_projection.py")
+            helper_spec = importlib.util.spec_from_file_location("ternary_expression_projection_cli", helper_path)
+            if helper_spec is None or helper_spec.loader is None:
+                raise RuntimeError("could not load the ternary expression selector validator")
+            ternary_projection = importlib.util.module_from_spec(helper_spec)
+            sys.modules[helper_spec.name] = ternary_projection
+            try:
+                helper_spec.loader.exec_module(ternary_projection)
+                ternary_projection.load_raw_fixture(
+                    fixture_path, expected_profile=projection_profile
+                )
+                ternary_projection.validate_profile_tuple(
+                    profile=projection_profile,
+                    ternary_expression_schema=ternary_expression_schema,
+                    is_a_predicate_schema=is_a_predicate_schema,
+                    def_field_schema=def_field_schema,
+                    ast_field_schema=ast_field_schema,
+                    union_type_schema=union_type_schema,
+                    unary_not_schema=unary_not_schema,
+                    selectors={
+                        "ternary_expression_schema": ternary_expression_schema,
                         "is_a_predicate_schema": is_a_predicate_schema,
                         "def_field_schema": def_field_schema,
                         "ast_field_schema": ast_field_schema,
@@ -1276,6 +1327,7 @@ def compare_source_span_fixture(
             unary_not_schema=unary_not_schema,
             profile=projection_profile,
             is_a_predicate_schema=is_a_predicate_schema,
+            ternary_expression_schema=ternary_expression_schema,
             empty_typed_hash_schema=empty_typed_hash_schema,
             empty_typed_array_schema=empty_typed_array_schema,
             index_read_schema=index_read_schema,
@@ -1360,6 +1412,7 @@ def main() -> int:
         "--source-span-projection-profile",
         choices=(
             "is-a-predicate-full-ast-v1",
+            "ternary-expression-full-ast-v1",
             "empty-typed-hash-full-ast-v1",
             "empty-typed-array-full-ast-v1",
             "empty-typed-array-consumer-full-ast-v1",
@@ -1370,6 +1423,11 @@ def main() -> int:
         "--source-span-is-a-predicate-schema",
         choices=("is-a-predicate-v1",),
         help="explicit source-authenticated IsAPredicate projection capability",
+    )
+    parser.add_argument(
+        "--source-span-ternary-expression-schema",
+        choices=("ternary-expression-v1",),
+        help="explicit source-authenticated Ternary and composed IsA full-AST capability",
     )
     parser.add_argument(
         "--source-span-empty-typed-hash-schema",
@@ -1483,6 +1541,7 @@ def main() -> int:
             unary_not_schema=args.source_span_unary_not_schema,
             projection_profile=args.source_span_projection_profile,
             is_a_predicate_schema=args.source_span_is_a_predicate_schema,
+            ternary_expression_schema=args.source_span_ternary_expression_schema,
             empty_typed_hash_schema=args.source_span_empty_typed_hash_schema,
             empty_typed_array_schema=args.source_span_empty_typed_array_schema,
             index_read_schema=args.source_span_index_read_schema,
@@ -1503,6 +1562,7 @@ def main() -> int:
         or args.source_span_unary_not_schema is not None
         or args.source_span_projection_profile is not None
         or args.source_span_is_a_predicate_schema is not None
+        or args.source_span_ternary_expression_schema is not None
         or args.source_span_empty_typed_hash_schema is not None
         or args.source_span_empty_typed_array_schema is not None
         or args.source_span_index_read_schema is not None

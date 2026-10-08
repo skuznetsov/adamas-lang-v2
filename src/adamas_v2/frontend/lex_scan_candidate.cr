@@ -107,6 +107,33 @@ module AdamasV2
     EmptyTypedArray
   end
 
+  # The base scanner grammar and expression delimiter permissions compose
+  # independently. A ternary scope must survive nested postfix/type decisions.
+  private struct LexScanContext
+    getter base_decision : LexScanDecision
+    getter ternary_delimiters_enabled : Bool
+
+    def initialize(@base_decision : LexScanDecision, @ternary_delimiters_enabled : Bool = false)
+    end
+
+    def ternary_delimiters_enabled? : Bool
+      @ternary_delimiters_enabled
+    end
+
+    def with_base_decision(decision : LexScanDecision) : self
+      LexScanContext.new(decision, @ternary_delimiters_enabled)
+    end
+
+    def with_ternary_delimiters(enabled : Bool = true) : self
+      LexScanContext.new(@base_decision, enabled)
+    end
+
+    def ==(other : self) : Bool
+      @base_decision == other.base_decision &&
+        @ternary_delimiters_enabled == other.ternary_delimiters_enabled
+    end
+  end
+
   private enum LexScanCandidateKind
     Token
     Trivia
@@ -160,10 +187,12 @@ module AdamasV2
   private class LexScanHistory
     getter candidate : LexScanCandidate
     getter decision : LexScanDecision
+    getter context : LexScanContext
     getter previous : LexScanHistory?
     getter count : Int32
 
-    def initialize(@candidate : LexScanCandidate, @decision : LexScanDecision, @previous : LexScanHistory?)
+    def initialize(@candidate : LexScanCandidate, @context : LexScanContext, @previous : LexScanHistory?)
+      @decision = @context.base_decision
       @count = (@previous.try(&.count) || 0) + 1
     end
   end

@@ -74,18 +74,22 @@ module AdamasV2
     @buffer : Array(ParseBufferedEvent)
     @head : Int32
     @committed : LexScanCheckpoint
-    @decision : LexScanDecision
+    @context : LexScanContext
 
     def initialize(@revision : SourceRevision)
       @scan = LexScanCursor.new(@revision)
       @buffer = [] of ParseBufferedEvent
       @head = 0
       @committed = @scan.checkpoint
-      @decision = LexScanDecision::Legacy
+      @context = LexScanContext.new(LexScanDecision::Legacy)
+    end
+
+    def context : LexScanContext
+      @context
     end
 
     def decision : LexScanDecision
-      @decision
+      @context.base_decision
     end
 
     def committed_checkpoint : LexScanCheckpoint
@@ -97,17 +101,33 @@ module AdamasV2
     end
 
     def with_decision(decision : LexScanDecision, &block : -> T) : T forall T
-      previous = @decision
-      switch_decision(decision)
+      with_context(@context.with_base_decision(decision)) do
+        yield
+      end
+    end
+
+    def with_ternary_delimiters(&block : -> T) : T forall T
+      with_context(@context.with_ternary_delimiters) do
+        yield
+      end
+    end
+
+    def with_context(context : LexScanContext, &block : -> T) : T forall T
+      previous = @context
+      switch_context(context)
       begin
         yield
       ensure
-        switch_decision(previous)
+        switch_context(previous)
       end
     end
 
     def select_decision(decision : LexScanDecision) : Nil
-      switch_decision(decision) unless @decision == decision
+      select_context(@context.with_base_decision(decision))
+    end
+
+    def select_context(context : LexScanContext) : Nil
+      switch_context(context) unless @context == context
     end
 
     def current_item : ParseEvent?
@@ -168,7 +188,7 @@ module AdamasV2
       return nil if index < @head
       while @buffer.size <= index
         before = @scan.checkpoint
-        candidate = @scan.consume(@decision)
+        candidate = @scan.consume(@context)
         return nil unless candidate
         after = @scan.checkpoint
         @buffer << ParseBufferedEvent.new(to_event(candidate), before, after)
@@ -192,7 +212,7 @@ module AdamasV2
       end
     end
 
-    private def switch_decision(decision : LexScanDecision) : Nil
+    private def switch_context(context : LexScanContext) : Nil
       if entry = @buffer[@head]?
         raise ArgumentError.new("unconsumed scan suffix does not begin at the committed checkpoint") unless entry.before.same?(@committed)
       else
@@ -203,7 +223,7 @@ module AdamasV2
         @buffer.pop
       end
       @scan.restore(@committed)
-      @decision = decision
+      @context = context
     end
 
     private def ignored_trivia?(item : ParseEvent) : Bool

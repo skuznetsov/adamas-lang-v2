@@ -634,6 +634,17 @@ def _nominal_header_prefix(source: bytes, owner: dict[str, Any], kind: str, star
     return path_start - start
 
 
+def _identifier_byte(byte: int) -> bool:
+    """Use Crystal's conservative identifier boundary, including UTF-8 bytes."""
+    return (
+        byte >= 0x80
+        or byte in {0x21, 0x3F, 0x5F}
+        or 0x30 <= byte <= 0x39
+        or 0x41 <= byte <= 0x5A
+        or 0x61 <= byte <= 0x7A
+    )
+
+
 def _source_authentic_path(projector: Any, path: dict[str, Any]) -> tuple[int, int] | None:
     if path.get("kind") != "Path" or path.get("path_is_absolute") is not False:
         return None

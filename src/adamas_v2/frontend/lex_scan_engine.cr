@@ -6,7 +6,7 @@ module AdamasV2
     @status : LexStatus
     @history : LexScanHistory?
     @emitted : LexScanCandidate?
-    @decision : LexScanDecision
+    @context : LexScanContext
     @legacy_policy : LexerLegacyPolicy
 
     def initialize(@revision : SourceRevision)
@@ -16,20 +16,24 @@ module AdamasV2
       @status = LexStatus::Complete
       @history = nil
       @emitted = nil
-      @decision = LexScanDecision::Legacy
+      @context = LexScanContext.new(LexScanDecision::Legacy)
       @legacy_policy = LexerLegacyPolicy.new(@bytes)
     end
 
-    def scan_step(checkpoint : LexScanCheckpoint, decision : LexScanDecision) : LexScanStep
+    def scan_step(checkpoint : LexScanCheckpoint, context : LexScanContext) : LexScanStep
       raise ArgumentError.new("cannot scan at end of revision") if checkpoint.position >= @bytes.size
       @position = checkpoint.position
       @status = checkpoint.status
       @history = checkpoint.history
       @emitted = nil
-      @decision = decision
+      @context = context
       scan_next
       candidate = @emitted || raise ArgumentError.new("scan step did not emit a candidate")
       LexScanStep.new(candidate, checkpoint.advance(@position, @status, @history))
+    end
+
+    def scan_step(checkpoint : LexScanCheckpoint, decision : LexScanDecision) : LexScanStep
+      scan_step(checkpoint, LexScanContext.new(decision))
     end
 
     private def scan_next : Nil
@@ -78,7 +82,7 @@ module AdamasV2
         if @position + 1 < @bytes.size && @bytes[@position + 1] == 0x3a_u8
           add_token(LexTokenKind::DoubleColon, "::", @position, @position + 2)
           @position += 2
-        elsif colon_annotation_context?
+        elsif colon_token_context?
           add_token(LexTokenKind::Colon, ":", @position, @position + 1)
           @position += 1
         else
@@ -88,35 +92,35 @@ module AdamasV2
         add_token(LexTokenKind::Comma, ",", @position, @position + 1)
         @position += 1
       when 0x3f_u8
-        if @decision.type_syntax? || ((@decision.index_read? || @decision.empty_typed_hash?) && @position > 0 && @bytes[@position - 1] == 0x5d_u8)
+        if question_token_context?
           add_token(LexTokenKind::Question, "?", @position, @position + 1)
           @position += 1
         else
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x5b_u8
-        if @decision.index_read? || @decision.empty_typed_hash? || @decision.empty_typed_array?
+        if @context.base_decision.index_read? || @context.base_decision.empty_typed_hash? || @context.base_decision.empty_typed_array?
           add_token(LexTokenKind::LeftBracket, "[", @position, @position + 1)
           @position += 1
         else
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x5d_u8
-        if @decision.index_read? || @decision.empty_typed_hash? || @decision.empty_typed_array?
+        if @context.base_decision.index_read? || @context.base_decision.empty_typed_hash? || @context.base_decision.empty_typed_array?
           add_token(LexTokenKind::RightBracket, "]", @position, @position + 1)
           @position += 1
         else
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x7b_u8
-        if @decision.empty_typed_hash?
+        if @context.base_decision.empty_typed_hash?
           add_token(LexTokenKind::LeftBrace, "{", @position, @position + 1)
           @position += 1
         else
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x7d_u8
-        if @decision.empty_typed_hash?
+        if @context.base_decision.empty_typed_hash?
           add_token(LexTokenKind::RightBrace, "}", @position, @position + 1)
           @position += 1
         else
@@ -164,8 +168,10 @@ module AdamasV2
       add_trivia(TriviaKind::HorizontalSpace, start, @position)
     end
 
-    private def colon_annotation_context? : Bool
-      case @decision
+    private def colon_token_context? : Bool
+      return true if ternary_delimiters_active?
+
+      case @context.base_decision
       when .legacy?
         @legacy_policy.colon_annotation_context?(@history, @position)
       when .type_colon?
@@ -173,6 +179,19 @@ module AdamasV2
       else
         false
       end
+    end
+
+    private def question_token_context? : Bool
+      decision = @context.base_decision
+      decision.type_syntax? || ternary_delimiters_active? ||
+        ((decision.index_read? || decision.empty_typed_hash?) &&
+          @position > 0 && @bytes[@position - 1] == 0x5d_u8)
+    end
+
+    private def ternary_delimiters_active? : Bool
+      @context.ternary_delimiters_enabled? &&
+        @context.base_decision.in?(LexScanDecision::Legacy, LexScanDecision::IndexRead,
+          LexScanDecision::EmptyTypedHash, LexScanDecision::EmptyTypedArray)
     end
 
     private def scan_comment : Nil
@@ -431,7 +450,7 @@ module AdamasV2
 
     private def scan_operator_run : Nil
       start = @position
-      if @decision.empty_typed_hash? && matches_ascii?(start, "=>")
+      if @context.base_decision.empty_typed_hash? && matches_ascii?(start, "=>")
         @position += 2
         add_token(LexTokenKind::FatArrow, "=>", start, @position)
         return
@@ -467,7 +486,7 @@ module AdamasV2
                          {"||", LexTokenKind::Or}
                        elsif matches_ascii?(start, "&&")
                          {"&&", LexTokenKind::And}
-                       elsif @decision.type_syntax? && matches_ascii?(start, "|")
+                       elsif @context.base_decision.type_syntax? && matches_ascii?(start, "|")
                          {"|", LexTokenKind::Pipe}
                        else
                          case @bytes[start]
@@ -649,7 +668,7 @@ module AdamasV2
     private def append_candidate(candidate : LexScanCandidate) : Nil
       raise ArgumentError.new("scan step emitted more than one candidate") if @emitted
       @emitted = candidate
-      @history = LexScanHistory.new(candidate, @decision, @history)
+      @history = LexScanHistory.new(candidate, @context, @history)
     end
 
     private def identifier_part_or_end_at?(position : Int32) : Bool

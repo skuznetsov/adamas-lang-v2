@@ -1,0 +1,571 @@
+{
+  "pin": {
+    "ast": {
+      "children": [
+        {
+          "edge": "name",
+          "node": {
+            "children": [],
+            "end_location": {
+              "byte_offset": 19,
+              "column": 20,
+              "filename": "<source>",
+              "line": 1
+            },
+            "fields": {
+              "global": false,
+              "names": [
+                "PredicateProbe"
+              ],
+              "visibility": "Public"
+            },
+            "id": 1,
+            "kind": "Crystal::Path",
+            "location": {
+              "byte_offset": 6,
+              "column": 7,
+              "filename": "<source>",
+              "line": 1
+            },
+            "name_location": null
+          }
+        },
+        {
+          "edge": "body",
+          "node": {
+            "children": [
+              {
+                "edge": "expressions[0]",
+                "node": {
+                  "children": [
+                    {
+                      "edge": "args[0]",
+                      "node": {
+                        "children": [
+                          {
+                            "edge": "restriction",
+                            "node": {
+                              "children": [],
+                              "end_location": {
+                                "byte_offset": 48,
+                                "column": 28,
+                                "filename": "<source>",
+                                "line": 2
+                              },
+                              "fields": {
+                                "global": false,
+                                "names": [
+                                  "Int32"
+                                ],
+                                "visibility": "Public"
+                              },
+                              "id": 5,
+                              "kind": "Crystal::Path",
+                              "location": {
+                                "byte_offset": 44,
+                                "column": 24,
+                                "filename": "<source>",
+                                "line": 2
+                              },
+                              "name_location": null
+                            }
+                          }
+                        ],
+                        "end_location": null,
+                        "fields": {
+                          "external_name": "value",
+                          "has_annotations": false,
+                          "has_default_value": false,
+                          "has_restriction": true,
+                          "name": "value"
+                        },
+                        "id": 4,
+                        "kind": "Crystal::Arg",
+                        "location": {
+                          "byte_offset": 36,
+                          "column": 16,
+                          "filename": "<source>",
+                          "line": 2
+                        },
+                        "name_location": null
+                      }
+                    },
+                    {
+                      "edge": "body",
+                      "node": {
+                        "children": [
+                          {
+                            "edge": "cond",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "obj",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 59,
+                                      "column": 9,
+                                      "filename": "<source>",
+                                      "line": 3
+                                    },
+                                    "fields": {
+                                      "has_doc": false,
+                                      "name": "value"
+                                    },
+                                    "id": 8,
+                                    "kind": "Crystal::Var",
+                                    "location": {
+                                      "byte_offset": 55,
+                                      "column": 5,
+                                      "filename": "<source>",
+                                      "line": 3
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 64,
+                                "column": 14,
+                                "filename": "<source>",
+                                "line": 3
+                              },
+                              "fields": {
+                                "args_in_brackets": false,
+                                "expansion": false,
+                                "global": false,
+                                "has_block": false,
+                                "has_block_arg": false,
+                                "has_doc": false,
+                                "has_named_args": false,
+                                "has_obj": true,
+                                "has_parentheses": false,
+                                "name": "nil?",
+                                "name_size": 4,
+                                "visibility": "Public"
+                              },
+                              "id": 7,
+                              "kind": "Crystal::Call",
+                              "location": {
+                                "byte_offset": 55,
+                                "column": 5,
+                                "filename": "<source>",
+                                "line": 3
+                              },
+                              "name_location": {
+                                "byte_offset": 61,
+                                "column": 11,
+                                "filename": "<source>",
+                                "line": 3
+                              }
+                            }
+                          },
+                          {
+                            "edge": "then",
+                            "node": {
+                              "children": [],
+                              "end_location": {
+                                "byte_offset": 70,
+                                "column": 20,
+                                "filename": "<source>",
+                                "line": 3
+                              },
+                              "fields": {
+                                "value": true
+                              },
+                              "id": 9,
+                              "kind": "Crystal::BoolLiteral",
+                              "location": {
+                                "byte_offset": 67,
+                                "column": 17,
+                                "filename": "<source>",
+                                "line": 3
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "else",
+                            "node": {
+                              "children": [],
+                              "end_location": {
+                                "byte_offset": 78,
+                                "column": 28,
+                                "filename": "<source>",
+                                "line": 3
+                              },
+                              "fields": {
+                                "value": false
+                              },
+                              "id": 10,
+                              "kind": "Crystal::BoolLiteral",
+                              "location": {
+                                "byte_offset": 74,
+                                "column": 24,
+                                "filename": "<source>",
+                                "line": 3
+                              },
+                              "name_location": null
+                            }
+                          }
+                        ],
+                        "end_location": {
+                          "byte_offset": 78,
+                          "column": 28,
+                          "filename": "<source>",
+                          "line": 3
+                        },
+                        "fields": {
+                          "else_location": null,
+                          "ternary": true
+                        },
+                        "id": 6,
+                        "kind": "Crystal::If",
+                        "location": {
+                          "byte_offset": 55,
+                          "column": 5,
+                          "filename": "<source>",
+                          "line": 3
+                        },
+                        "name_location": null
+                      }
+                    }
+                  ],
+                  "end_location": {
+                    "byte_offset": 84,
+                    "column": 5,
+                    "filename": "<source>",
+                    "line": 4
+                  },
+                  "fields": {
+                    "abstract": false,
+                    "assigns_special_var": false,
+                    "block_arity": null,
+                    "calls_initialize": false,
+                    "calls_previous_def": false,
+                    "calls_super": false,
+                    "has_doc": false,
+                    "has_free_vars": false,
+                    "has_receiver": false,
+                    "macro_def": false,
+                    "name": "adjacent",
+                    "splat_index": null,
+                    "uses_block_arg": false,
+                    "visibility": "Public"
+                  },
+                  "id": 3,
+                  "kind": "Crystal::Def",
+                  "location": {
+                    "byte_offset": 23,
+                    "column": 3,
+                    "filename": "<source>",
+                    "line": 2
+                  },
+                  "name_location": {
+                    "byte_offset": 27,
+                    "column": 7,
+                    "filename": "<source>",
+                    "line": 2
+                  }
+                }
+              },
+              {
+                "edge": "expressions[1]",
+                "node": {
+                  "children": [
+                    {
+                      "edge": "args[0]",
+                      "node": {
+                        "children": [
+                          {
+                            "edge": "restriction",
+                            "node": {
+                              "children": [],
+                              "end_location": {
+                                "byte_offset": 111,
+                                "column": 26,
+                                "filename": "<source>",
+                                "line": 5
+                              },
+                              "fields": {
+                                "global": false,
+                                "names": [
+                                  "Int32"
+                                ],
+                                "visibility": "Public"
+                              },
+                              "id": 13,
+                              "kind": "Crystal::Path",
+                              "location": {
+                                "byte_offset": 107,
+                                "column": 22,
+                                "filename": "<source>",
+                                "line": 5
+                              },
+                              "name_location": null
+                            }
+                          }
+                        ],
+                        "end_location": null,
+                        "fields": {
+                          "external_name": "value",
+                          "has_annotations": false,
+                          "has_default_value": false,
+                          "has_restriction": true,
+                          "name": "value"
+                        },
+                        "id": 12,
+                        "kind": "Crystal::Arg",
+                        "location": {
+                          "byte_offset": 99,
+                          "column": 14,
+                          "filename": "<source>",
+                          "line": 5
+                        },
+                        "name_location": null
+                      }
+                    },
+                    {
+                      "edge": "body",
+                      "node": {
+                        "children": [
+                          {
+                            "edge": "cond",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "obj",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 122,
+                                      "column": 9,
+                                      "filename": "<source>",
+                                      "line": 6
+                                    },
+                                    "fields": {
+                                      "has_doc": false,
+                                      "name": "value"
+                                    },
+                                    "id": 16,
+                                    "kind": "Crystal::Var",
+                                    "location": {
+                                      "byte_offset": 118,
+                                      "column": 5,
+                                      "filename": "<source>",
+                                      "line": 6
+                                    },
+                                    "name_location": null
+                                  }
+                                },
+                                {
+                                  "edge": "const",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": null,
+                                    "fields": {
+                                      "global": true,
+                                      "names": [
+                                        "Nil"
+                                      ],
+                                      "visibility": "Public"
+                                    },
+                                    "id": 17,
+                                    "kind": "Crystal::Path",
+                                    "location": null,
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 127,
+                                "column": 14,
+                                "filename": "<source>",
+                                "line": 6
+                              },
+                              "fields": {
+                                "nil_check": true
+                              },
+                              "id": 15,
+                              "kind": "Crystal::IsA",
+                              "location": {
+                                "byte_offset": 118,
+                                "column": 5,
+                                "filename": "<source>",
+                                "line": 6
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "then",
+                            "node": {
+                              "children": [],
+                              "end_location": {
+                                "byte_offset": 134,
+                                "column": 21,
+                                "filename": "<source>",
+                                "line": 6
+                              },
+                              "fields": {
+                                "value": true
+                              },
+                              "id": 18,
+                              "kind": "Crystal::BoolLiteral",
+                              "location": {
+                                "byte_offset": 131,
+                                "column": 18,
+                                "filename": "<source>",
+                                "line": 6
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "else",
+                            "node": {
+                              "children": [],
+                              "end_location": {
+                                "byte_offset": 142,
+                                "column": 29,
+                                "filename": "<source>",
+                                "line": 6
+                              },
+                              "fields": {
+                                "value": false
+                              },
+                              "id": 19,
+                              "kind": "Crystal::BoolLiteral",
+                              "location": {
+                                "byte_offset": 138,
+                                "column": 25,
+                                "filename": "<source>",
+                                "line": 6
+                              },
+                              "name_location": null
+                            }
+                          }
+                        ],
+                        "end_location": {
+                          "byte_offset": 142,
+                          "column": 29,
+                          "filename": "<source>",
+                          "line": 6
+                        },
+                        "fields": {
+                          "else_location": null,
+                          "ternary": true
+                        },
+                        "id": 14,
+                        "kind": "Crystal::If",
+                        "location": {
+                          "byte_offset": 118,
+                          "column": 5,
+                          "filename": "<source>",
+                          "line": 6
+                        },
+                        "name_location": null
+                      }
+                    }
+                  ],
+                  "end_location": {
+                    "byte_offset": 148,
+                    "column": 5,
+                    "filename": "<source>",
+                    "line": 7
+                  },
+                  "fields": {
+                    "abstract": false,
+                    "assigns_special_var": false,
+                    "block_arity": null,
+                    "calls_initialize": false,
+                    "calls_previous_def": false,
+                    "calls_super": false,
+                    "has_doc": false,
+                    "has_free_vars": false,
+                    "has_receiver": false,
+                    "macro_def": false,
+                    "name": "spaced",
+                    "splat_index": null,
+                    "uses_block_arg": false,
+                    "visibility": "Public"
+                  },
+                  "id": 11,
+                  "kind": "Crystal::Def",
+                  "location": {
+                    "byte_offset": 88,
+                    "column": 3,
+                    "filename": "<source>",
+                    "line": 5
+                  },
+                  "name_location": {
+                    "byte_offset": 92,
+                    "column": 7,
+                    "filename": "<source>",
+                    "line": 5
+                  }
+                }
+              }
+            ],
+            "end_location": {
+              "byte_offset": 148,
+              "column": 5,
+              "filename": "<source>",
+              "line": 7
+            },
+            "fields": {
+              "keyword": "None"
+            },
+            "id": 2,
+            "kind": "Crystal::Expressions",
+            "location": {
+              "byte_offset": 23,
+              "column": 3,
+              "filename": "<source>",
+              "line": 2
+            },
+            "name_location": null
+          }
+        }
+      ],
+      "end_location": {
+        "byte_offset": 152,
+        "column": 3,
+        "filename": "<source>",
+        "line": 8
+      },
+      "fields": {
+        "abstract": false,
+        "has_doc": false,
+        "splat_index": null,
+        "struct": false,
+        "type_vars": null,
+        "visibility": "Public"
+      },
+      "id": 0,
+      "kind": "Crystal::ClassDef",
+      "location": {
+        "byte_offset": 0,
+        "column": 1,
+        "filename": "<source>",
+        "line": 1
+      },
+      "name_location": {
+        "byte_offset": 6,
+        "column": 7,
+        "filename": "<source>",
+        "line": 1
+      }
+    },
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "compiler_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+    "node_count": 20,
+    "parse_mode": "Normal",
+    "projection_sha256": "22fb8314183190586287a23e3e76e2095261c411cdf1151f826c40dd891a223f",
+    "root_kind": "Crystal::ClassDef"
+  },
+  "profile": "source-span",
+  "schema": 1,
+  "source": "class PredicateProbe\n  def adjacent(value : Int32)\n    value.nil?? true : false\n  end\n  def spaced(value : Int32)\n    value.nil? ? true : false\n  end\nend\n",
+  "source_sha256": "0b17cbe7b2286119da81bd7f353ff87894638f13ce6b99f39ba3071d06acdd81"
+}

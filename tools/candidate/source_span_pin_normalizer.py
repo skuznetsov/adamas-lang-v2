@@ -41,6 +41,8 @@ _IS_A_PREDICATE_DEF_SCHEMA = "call-block-full-ast-v1"
 _IS_A_PREDICATE_AST_SCHEMA = "generic-types-v2"
 _IS_A_PREDICATE_UNION_SCHEMA = "union-type-v1"
 _IS_A_PREDICATE_NOT_SCHEMA = "unary-not-v1"
+_TERNARY_EXPRESSION_SCHEMA = "ternary-expression-v1"
+_TERNARY_EXPRESSION_PROFILE = "ternary-expression-full-ast-v1"
 
 
 def _is_a_predicate_module() -> Any:
@@ -84,6 +86,52 @@ def _validate_is_a_predicate_profile(
             selectors=selectors,
         )
     except module.IsAPredicateProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
+def _ternary_expression_module() -> Any:
+    module_name = "_adamas_ternary_expression_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("ternary_expression_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the ternary expression projection helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
+def _validate_ternary_expression_profile(
+    *,
+    profile: str,
+    ternary_expression_schema: str | None,
+    is_a_predicate_schema: str | None,
+    def_field_schema: str,
+    ast_field_schema: str,
+    union_type_schema: str | None,
+    unary_not_schema: str | None,
+    selectors: dict[str, Any],
+) -> str:
+    module = _ternary_expression_module()
+    try:
+        return module.validate_profile_tuple(
+            profile=profile,
+            ternary_expression_schema=ternary_expression_schema,
+            is_a_predicate_schema=is_a_predicate_schema,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            union_type_schema=union_type_schema,
+            unary_not_schema=unary_not_schema,
+            selectors=selectors,
+        )
+    except module.TernaryProjectionError as error:
         raise ProjectionError(str(error)) from error
 
 
@@ -535,6 +583,7 @@ def validate_fixture_profile(
     def_field_schema: str,
     ast_field_schema: str,
     is_a_predicate_schema: str | None = None,
+    ternary_expression_schema: str | None = None,
     empty_typed_hash_schema: str | None = None,
     empty_typed_array_schema: str | None = None,
     property_schema: str | None,
@@ -558,6 +607,44 @@ def validate_fixture_profile(
     visibility_multiline_signature_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
+    if ternary_expression_schema is not None or profile == _TERNARY_EXPRESSION_PROFILE:
+        _validate_ternary_expression_profile(
+            profile=profile,
+            ternary_expression_schema=ternary_expression_schema,
+            is_a_predicate_schema=is_a_predicate_schema,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            union_type_schema=union_type_schema,
+            unary_not_schema=unary_not_schema,
+            selectors={
+                "ternary_expression_schema": ternary_expression_schema,
+                "is_a_predicate_schema": is_a_predicate_schema,
+                "def_field_schema": def_field_schema,
+                "ast_field_schema": ast_field_schema,
+                "union_type_schema": union_type_schema,
+                "unary_not_schema": unary_not_schema,
+                "empty_typed_hash_schema": empty_typed_hash_schema,
+                "empty_typed_array_schema": empty_typed_array_schema,
+                "property_schema": property_schema,
+                "nominal_constant_schema": nominal_constant_schema,
+                "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                "index_read_schema": index_read_schema,
+                "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                "block_parameter_schema": block_parameter_schema,
+                "block_ast_schema": block_ast_schema,
+                "index_write_schema": index_write_schema,
+                "case_schema": case_schema,
+                "case_control_schema": case_control_schema,
+                "shorthand_block_schema": shorthand_block_schema,
+                "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                "nominal_if_else_schema": nominal_if_else_schema,
+                "nominal_unless_else_schema": nominal_unless_else_schema,
+                "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+            },
+        )
+        return
     if is_a_predicate_schema is not None or profile == _IS_A_PREDICATE_PROFILE:
         _validate_is_a_predicate_profile(
             profile=profile,
@@ -1531,6 +1618,7 @@ class SourceSpanProjector:
         nominal_unless_else_schema: str | None = None,
         unary_not_schema: str | None = None,
         is_a_predicate_schema: str | None = None,
+        ternary_expression_schema: str | None = None,
         visibility_multiline_signature_schema: str | None = None,
         empty_typed_hash_schema: str | None = None,
         empty_typed_array_schema: str | None = None,
@@ -1560,9 +1648,36 @@ class SourceSpanProjector:
             "shorthand_block_schema": shorthand_block_schema,
         }
         is_a_predicate_route: str | None = None
+        ternary_expression_route: str | None = None
         empty_hash_route: str | None = None
         empty_array_route: str | None = None
-        if is_a_predicate_schema is not None or profile == _IS_A_PREDICATE_PROFILE:
+        if ternary_expression_schema is not None or profile == _TERNARY_EXPRESSION_PROFILE:
+            ternary_expression_route = _validate_ternary_expression_profile(
+                profile=profile,
+                ternary_expression_schema=ternary_expression_schema,
+                is_a_predicate_schema=is_a_predicate_schema,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                union_type_schema=union_type_schema,
+                unary_not_schema=unary_not_schema,
+                selectors={
+                    "ternary_expression_schema": ternary_expression_schema,
+                    "is_a_predicate_schema": is_a_predicate_schema,
+                    "def_field_schema": def_field_schema,
+                    "ast_field_schema": ast_field_schema,
+                    "union_type_schema": union_type_schema,
+                    "unary_not_schema": unary_not_schema,
+                    **empty_hash_selectors,
+                    "empty_typed_hash_schema": empty_typed_hash_schema,
+                    "empty_typed_array_schema": empty_typed_array_schema,
+                    "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                    "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                },
+            )
+            is_a_predicate_route = ternary_expression_route
+            visibility_enabled = False
+            block_ast_schema_enabled = False
+        elif is_a_predicate_schema is not None or profile == _IS_A_PREDICATE_PROFILE:
             is_a_selectors = {
                 "is_a_predicate_schema": is_a_predicate_schema,
                 "def_field_schema": def_field_schema,
@@ -1940,8 +2055,10 @@ class SourceSpanProjector:
         self.nominal_unless_else_schema = nominal_unless_else_schema
         self.unary_not_schema = unary_not_schema
         self.is_a_predicate_schema = is_a_predicate_schema
+        self.ternary_expression_schema = ternary_expression_schema
         self._is_a_predicate_route = is_a_predicate_route
         self._is_a_predicate_source_index: Any | None = None
+        self._direct_self_is_a_owner_plan: Any | None = None
         self.visibility_multiline_signature_schema = visibility_multiline_signature_schema
         self.empty_typed_hash_schema = empty_typed_hash_schema
         self._empty_typed_hash_route = empty_hash_route
@@ -2015,6 +2132,8 @@ class SourceSpanProjector:
         nominal_unless_else_schema: str | None = None,
         unary_not_schema: str | None = None,
         is_a_predicate_schema: str | None = None,
+        ternary_expression_schema: str | None = None,
+        source_length: int | None = None,
     ) -> None:
         """Validate the selected explicit field contracts in a pin AST."""
         if schema not in cls._AST_FIELD_SCHEMAS:
@@ -2045,6 +2164,10 @@ class SourceSpanProjector:
             raise ProjectionError(f"unknown IsA predicate schema: {is_a_predicate_schema}")
         if is_a_predicate_schema is not None and schema != _IS_A_PREDICATE_AST_SCHEMA:
             raise ProjectionError("is-a-predicate-v1 requires the generic-types-v2 AST field schema")
+        if ternary_expression_schema not in {None, _TERNARY_EXPRESSION_SCHEMA}:
+            raise ProjectionError(f"unknown ternary expression schema: {ternary_expression_schema}")
+        if ternary_expression_schema is not None and schema != _IS_A_PREDICATE_AST_SCHEMA:
+            raise ProjectionError("ternary-expression-v1 requires the generic-types-v2 AST field schema")
         pending = [ast]
         while pending:
             value = pending.pop()
@@ -2117,6 +2240,18 @@ class SourceSpanProjector:
                         and isinstance(children[0].get("node"), dict)
                         and children[0]["node"].get("kind") == "Crystal::IsA"
                     )
+                    if kind == "Crystal::If" and fields.get("ternary") is True:
+                        if ternary_expression_schema != _TERNARY_EXPRESSION_SCHEMA:
+                            raise ProjectionError("Crystal::If ternary=true requires ternary-expression-v1")
+                        if type(source_length) is not int or source_length < 0:
+                            raise ProjectionError("ternary-expression-v1 Pin validation requires exact source length")
+                        module = _ternary_expression_module()
+                        try:
+                            module.validate_pin_ternary_node(value, source_length=source_length)
+                        except module.TernaryProjectionError as error:
+                            raise ProjectionError(str(error)) from error
+                        pending.extend(value.values())
+                        continue
                     if (
                         is_a_predicate_schema == _IS_A_PREDICATE_SCHEMA
                         and direct_is_a_condition
@@ -2577,6 +2712,22 @@ class SourceSpanProjector:
         if kind == "Not":
             return self.unary_not_schema == _UNARY_NOT_SCHEMA
         return kind in self._AND_OPERAND_KINDS
+
+    def _is_a_type_context(self, context: str) -> bool:
+        """Admit type targets only under one of the exact validated IsA profiles."""
+        return (
+            context == "is-a-type"
+            and (
+                (
+                    self._is_a_predicate_route == "is-a"
+                    and self.profile == _IS_A_PREDICATE_PROFILE
+                )
+                or (
+                    self._is_a_predicate_route == "ternary-expression"
+                    and self.profile == _TERNARY_EXPRESSION_PROFILE
+                )
+            )
+        )
 
     def _contains_child_kind(self, raw: dict[str, Any], kind: str) -> bool:
         if self._child_kind(raw) == kind:
@@ -3905,16 +4056,48 @@ class SourceSpanProjector:
             return self._expressions([lambda child=child: self.emit(child, context="expression") for child in children])
         if kind == "ExpressionsParen":
             return self._expressions_paren(raw)
+        if kind == "Ternary":
+            if (
+                self._is_a_predicate_route != "ternary-expression"
+                or self.profile != _TERNARY_EXPRESSION_PROFILE
+                or context not in {"expression", "method-statement"}
+            ):
+                raise ProjectionError("Ternary requires its exact full-AST profile and an existing expression slot")
+            module = _ternary_expression_module()
+            try:
+                shape = module.validate_ternary_node(self.source, raw)
+            except module.TernaryProjectionError as error:
+                raise ProjectionError(str(error)) from error
+            if (shape.start, shape.end) != span:
+                raise ProjectionError("Ternary source helper returned inconsistent complete-node bounds")
+            return self._make(
+                "Crystal::If",
+                span,
+                {"else_location": None, "ternary": True},
+                children=[
+                    ("cond", lambda: self.emit(children[0], context="expression")),
+                    ("then", lambda: self.emit(children[1], context="expression")),
+                    ("else", lambda: self.emit(children[2], context="expression")),
+                ],
+            )
         if kind == "IsAPredicate":
             if (
-                self._is_a_predicate_route != "is-a"
-                or self.profile != _IS_A_PREDICATE_PROFILE
+                self._is_a_predicate_route not in {"is-a", "ternary-expression"}
+                or self.profile not in {_IS_A_PREDICATE_PROFILE, _TERNARY_EXPRESSION_PROFILE}
                 or self._active_projection_root is None
                 or context not in {"expression", "method-statement"}
             ):
                 raise ProjectionError(
                     "IsAPredicate requires its exact full-AST profile and active complete-root expression owner"
                 )
+            if self._is_a_predicate_route == "ternary-expression":
+                owner_plan = self._direct_self_is_a_owner_plan
+                if owner_plan is None:
+                    raise ProjectionError("ternary full-AST IsAPredicate requires its active direct-self owner plan")
+                if owner_plan.requires_direct_self_owner(raw, span[0], span[1]) and not owner_plan.authenticates(
+                    self.source, self._active_projection_root, raw,
+                ):
+                    raise ProjectionError("IsAPredicate inside authored def self method lacks its exact nominal owner route")
             if self._is_a_predicate_source_index is None:
                 self._is_a_predicate_source_index = _is_a_predicate_module().IsAPredicateSourceIndex(self.source)
             module = _is_a_predicate_module()
@@ -4041,11 +4224,7 @@ class SourceSpanProjector:
         if kind == "GenericType":
             expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
             allowed_arguments = {"Path", "GenericType", "NilableType"}
-            is_a_type_context = (
-                context == "is-a-type"
-                and self._is_a_predicate_route == "is-a"
-                and self.profile == _IS_A_PREDICATE_PROFILE
-            )
+            is_a_type_context = self._is_a_type_context(context)
             if is_a_type_context:
                 # The measured IsA target admits a single generic layer whose
                 # base and arguments are simple Paths only.
@@ -4115,11 +4294,7 @@ class SourceSpanProjector:
         if kind == "NilableType":
             expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
             allowed_children = {"Path", "NilableType"}
-            is_a_type_context = (
-                context == "is-a-type"
-                and self._is_a_predicate_route == "is-a"
-                and self.profile == _IS_A_PREDICATE_PROFILE
-            )
+            is_a_type_context = self._is_a_type_context(context)
             if is_a_type_context:
                 allowed_children = {"Path"}
             if context == "method-type" and self.ast_field_schema in {"generic-types-v1", "generic-types-v2"}:
@@ -4637,6 +4812,10 @@ class SourceSpanProjector:
             }
             if self.uses_full_ast_fields and (
                 self.union_type_schema != "union-type-v1"
+                or (
+                    self._is_a_predicate_route == "ternary-expression"
+                    and self.profile == _TERNARY_EXPRESSION_PROFILE
+                )
                 or (
                     self._is_a_predicate_route == "is-a"
                     and self.profile == _IS_A_PREDICATE_PROFILE
@@ -5256,18 +5435,25 @@ class SourceSpanProjector:
                 kind_name = "u64"
             else:
                 raise ProjectionError("unknown integer literal kind")
-            kind_field = (
-                "number_kind"
-                if self.uses_full_ast_fields and (
-                    self.union_type_schema != "union-type-v1"
-                    or self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA
-                ) and
-                (
-                    self.index_read_schema != "index-read-v1"
-                    or self._empty_typed_array_route == "consumer"
+            if self._is_a_predicate_route == "ternary-expression":
+                # The composed ternary tuple also enables union parsing, but its
+                # frozen Pin captures retain the generic full-AST
+                # NumberLiteral `number_kind` field. Keep the union-only
+                # profile's separately measured `kind` schema below.
+                kind_field = "number_kind"
+            else:
+                kind_field = (
+                    "number_kind"
+                    if self.uses_full_ast_fields and (
+                        self.union_type_schema != "union-type-v1"
+                        or self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA
+                    ) and
+                    (
+                        self.index_read_schema != "index-read-v1"
+                        or self._empty_typed_array_route == "consumer"
+                    )
+                    else "kind"
                 )
-                else "kind"
-            )
             return self._make("Crystal::NumberLiteral", span, {"value": str(value), kind_field: kind_name})
         raise ProjectionError(f"candidate syntax kind {kind} is outside SourceSpan projection")
 
@@ -5315,7 +5501,13 @@ class SourceSpanProjector:
         children = self._children(raw)
         if len(children) < 2:
             raise ProjectionError("top-level Expressions requires outer-local bindings followed by nominal declarations")
-        if self.source_root_require_prefix_schema == _SOURCE_ROOT_REQUIRE_PREFIX_SCHEMA:
+        if self._is_a_predicate_route == "ternary-expression":
+            if len(children) != 2 or [self._child_kind(child) for child in children] != ["Ternary", "FunctionDef"]:
+                raise ProjectionError(
+                    "ternary-expression-v1 admits only the measured top-level Ternary followed by one free FunctionDef"
+                )
+            contexts = ["expression", "function-root"]
+        elif self.source_root_require_prefix_schema == _SOURCE_ROOT_REQUIRE_PREFIX_SCHEMA:
             prefix_size = 0
             while prefix_size < len(children) and self._child_kind(children[prefix_size]) == "Require":
                 prefix_size += 1
@@ -5398,8 +5590,15 @@ class SourceSpanProjector:
         self._visibility_multiline_signature_plan = None
         self._empty_typed_hash_projection_plan = None
         self._empty_typed_array_projection_plan = None
+        self._direct_self_is_a_owner_plan = None
         self._active_projection_root = root
         try:
+            if self._is_a_predicate_route == "ternary-expression":
+                module = _ternary_expression_module()
+                try:
+                    self._direct_self_is_a_owner_plan = module.build_direct_self_is_a_owner_plan(self, root)
+                except module.TernaryProjectionError as error:
+                    raise ProjectionError(str(error)) from error
             if (
                 self.unary_not_schema == _UNARY_NOT_SCHEMA
                 and self.block_parameter_schema == "call-block-params-v1"
@@ -5431,6 +5630,7 @@ class SourceSpanProjector:
             self._visibility_multiline_signature_plan = None
             self._empty_typed_hash_projection_plan = None
             self._empty_typed_array_projection_plan = None
+            self._direct_self_is_a_owner_plan = None
             self._active_projection_root = None
 
     def _project_complete_root(self, root: dict[str, Any]) -> dict[str, Any]:
@@ -5570,6 +5770,7 @@ def compare_files(
     *,
     profile: str | None = None,
     is_a_predicate_schema: str | None = None,
+    ternary_expression_schema: str | None = None,
     def_field_schema: str = "legacy-v1",
     ast_field_schema: str = "legacy-v1",
     empty_typed_hash_schema: str | None = None,
@@ -5594,6 +5795,7 @@ def compare_files(
     index_write_schema: str | None = None,
 ) -> dict[str, Any]:
     is_a_route: str | None = None
+    ternary_route: str | None = None
     array_route: str | None = None
     hash_route: str | None = None
     hash_profile = profile
@@ -5645,7 +5847,42 @@ def compare_files(
         "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
         "method_ivar_assignment_schema": method_ivar_assignment_schema,
     }
-    if profile == _IS_A_PREDICATE_PROFILE or is_a_predicate_schema is not None:
+    ternary_selectors = {
+        "ternary_expression_schema": ternary_expression_schema,
+        **is_a_selectors,
+    }
+    if profile == _TERNARY_EXPRESSION_PROFILE or ternary_expression_schema is not None:
+        if profile != _TERNARY_EXPRESSION_PROFILE:
+            raise ProjectionError("an explicit ternary full-AST profile is required for ternary comparison")
+        try:
+            ternary_module = _ternary_expression_module()
+            fixture = ternary_module.load_raw_fixture(fixture_path, expected_profile=profile)
+            ternary_route = _validate_ternary_expression_profile(
+                profile=profile,
+                ternary_expression_schema=ternary_expression_schema,
+                is_a_predicate_schema=is_a_predicate_schema,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                union_type_schema=union_type_schema,
+                unary_not_schema=unary_not_schema,
+                selectors=ternary_selectors,
+            )
+        except _ternary_expression_module().TernaryProjectionError as error:
+            raise ProjectionError(str(error)) from error
+        validate_fixture_profile(
+            profile,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            is_a_predicate_schema=is_a_predicate_schema,
+            ternary_expression_schema=ternary_expression_schema,
+            empty_typed_hash_schema=empty_typed_hash_schema,
+            empty_typed_array_schema=empty_typed_array_schema,
+            property_schema=property_schema,
+            union_type_schema=union_type_schema,
+            unary_not_schema=unary_not_schema,
+        )
+        profile_for_legacy_validation = fixture.get("profile")
+    elif profile == _IS_A_PREDICATE_PROFILE or is_a_predicate_schema is not None:
         if profile != _IS_A_PREDICATE_PROFILE:
             raise ProjectionError("an explicit IsA full-AST profile is required for IsA comparison")
         try:
@@ -5800,7 +6037,7 @@ def compare_files(
             )
         profile_for_legacy_validation = fixture.get("profile")
     candidate = json.loads(candidate_path.read_text())
-    visibility_enabled = False if is_a_route is not None or array_route is not None or hash_route is not None else _validate_visibility_multiline_signature_schema(
+    visibility_enabled = False if ternary_route is not None or is_a_route is not None or array_route is not None or hash_route is not None else _validate_visibility_multiline_signature_schema(
         profile=profile_for_legacy_validation,
         def_field_schema=def_field_schema,
         ast_field_schema=ast_field_schema,
@@ -5823,7 +6060,7 @@ def compare_files(
         nominal_if_else_schema=nominal_if_else_schema,
         unary_not_schema=unary_not_schema,
     )
-    if is_a_route is not None or array_route is not None or hash_route is not None:
+    if ternary_route is not None or is_a_route is not None or array_route is not None or hash_route is not None:
         pass
     elif visibility_enabled:
         validate_fixture_profile(
@@ -6085,6 +6322,8 @@ def compare_files(
         nominal_unless_else_schema=nominal_unless_else_schema,
         unary_not_schema=unary_not_schema,
         is_a_predicate_schema=is_a_predicate_schema,
+        ternary_expression_schema=ternary_expression_schema,
+        source_length=len(source),
     )
     if candidate.get("schema") != 1 or candidate.get("candidate") != "AdamasV2":
         raise ProjectionError("candidate wire document has an unsupported schema")
@@ -6122,7 +6361,8 @@ def compare_files(
         nominal_if_else_schema=nominal_if_else_schema,
         nominal_unless_else_schema=nominal_unless_else_schema,
         unary_not_schema=unary_not_schema,
-        is_a_predicate_schema=is_a_predicate_schema if is_a_route is not None else None,
+        is_a_predicate_schema=is_a_predicate_schema if is_a_route is not None or ternary_route is not None else None,
+        ternary_expression_schema=ternary_expression_schema if ternary_route is not None else None,
         visibility_multiline_signature_schema=visibility_multiline_signature_schema,
         empty_typed_hash_schema=(
             empty_typed_hash_schema
@@ -6132,7 +6372,7 @@ def compare_files(
         empty_typed_array_schema=empty_typed_array_schema if array_route is not None else None,
         profile=(
             hash_profile if hash_route is not None else
-            profile if array_route is not None or is_a_route is not None else fixture.get("profile", "source-span")
+            profile if array_route is not None or is_a_route is not None or ternary_route is not None else fixture.get("profile", "source-span")
         ),
     )
     result = projector.project(row["tree"]["root"])

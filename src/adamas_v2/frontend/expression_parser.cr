@@ -13,6 +13,7 @@ module AdamasV2
     @index_writes : IndexWriteParser
     @empty_typed_hashes : EmptyTypedHashParser
     @empty_typed_arrays : EmptyTypedArrayParser
+    @ternary_parser : TernaryParser
     @shorthand_blocks : ShorthandBlockParser
     @arithmetic : NominalArithmeticParser
     @block_parameter_parser : BlockParameterParser
@@ -28,6 +29,7 @@ module AdamasV2
       @index_writes = IndexWriteParser.new(@session)
       @empty_typed_hashes = EmptyTypedHashParser.new(@session, @paths)
       @empty_typed_arrays = EmptyTypedArrayParser.new(@session, @paths)
+      @ternary_parser = TernaryParser.new(@session)
       @shorthand_blocks = ShorthandBlockParser.new(@session)
       @block_parameter_parser = BlockParameterParser.new(@session)
       @arithmetic = NominalArithmeticParser.new(
@@ -50,7 +52,10 @@ module AdamasV2
       not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
     ) : NodeRef
       @session.with_empty_typed_hash_preflight do
-        expression = parse_or(context, grant, not_operand_finisher)
+        expression = @ternary_parser.parse(
+          -> { parse_or(context, grant, not_operand_finisher) },
+          -> { parse(context) }
+        )
         if @session.empty_typed_hash_operator_composition?(expression)
           @session.unsupported(@session.span_for(expression), "operator composition with an empty typed hash is outside the expression slice")
         end

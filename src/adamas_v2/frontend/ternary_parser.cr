@@ -1,0 +1,50 @@
+module AdamasV2
+  # Adds the low-precedence conditional operator around an existing expression
+  # grammar. The callbacks keep nominal and scalar expression entry points
+  # compositional without carrying statement-only grants into either arm.
+  private class TernaryParser
+    @session : ParseSession
+
+    def initialize(@session : ParseSession)
+    end
+
+    def parse(operand_parser : Proc(NodeRef), expression_parser : Proc(NodeRef)) : NodeRef
+      @session.with_ternary_delimiters do
+        condition = operand_parser.call
+        question = @session.current_token
+        if question && question.kind.question?
+          @session.consume_item
+          skip_continuation_newlines!
+          true_arm = expression_parser.call
+          skip_continuation_newlines!
+
+          colon = @session.current_token
+          unless colon && colon.kind.colon?
+            item = @session.current_item
+            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedExpression, "expected ':' after the true arm of a ternary expression")
+          end
+          @session.consume_item
+          skip_continuation_newlines!
+          false_arm = expression_parser.call
+
+          condition_span = @session.span_for(condition)
+          false_span = @session.span_for(false_arm)
+          @session.append(
+            SyntaxNodeKind::Ternary,
+            @session.source_span(condition_span.start_byte, false_span.end_byte),
+            children: [condition, true_arm, false_arm]
+          )
+        else
+          condition
+        end
+      end
+    end
+
+    private def skip_continuation_newlines! : Nil
+      while item = @session.current_item
+        break unless item.is_a?(ParseTrivia) && item.kind.newline?
+        @session.consume_item
+      end
+    end
+  end
+end

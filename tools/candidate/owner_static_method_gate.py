@@ -90,6 +90,15 @@ SPEC_MODES: dict[str, tuple[str, ...]] = {
         "spec/frontend/keyword_member_receiver_spec.cr",
         "spec/native/is_a_predicate_guard_spec.cr",
     ),
+    "ternary": (
+        "spec/frontend/ternary_expression_spec.cr",
+        "spec/frontend/lex_scan_cursor_spec.cr",
+        "spec/frontend/ternary_expression_shape_spec.cr",
+        "spec/frontend/keyword_member_receiver_spec.cr",
+        "spec/frontend/nil_predicate_spec.cr",
+        "spec/frontend/source_span_parser_spec.cr",
+        "spec/native/ternary_guard_spec.cr",
+    ),
 }
 
 
@@ -607,7 +616,7 @@ def write_prelaunch_failure(args: argparse.Namespace, exc: BaseException) -> Non
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", required=True, choices=("foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "full", "format"))
+    parser.add_argument("--mode", required=True, choices=("foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "full", "format"))
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--preflight", action="store_true")
     action.add_argument("--run", action="store_true")

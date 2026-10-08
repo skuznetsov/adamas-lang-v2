@@ -12,6 +12,10 @@ private def nil_predicate_method_source(body : String) : String
   "class PredicateProbe\n  def check(value : Int32)\n    #{body}\n  end\nend\n"
 end
 
+private def nil_predicate_span_text(source : String, span : AdamasV2::SourceSpan) : String
+  source.byte_slice(span.start_byte.to_i32, (span.end_byte - span.start_byte).to_i32)
+end
+
 describe "receiver nil predicate syntax" do
   it "parses an explicit receiver predicate in a nominal method body" do
     source = nil_predicate_method_source("value.nil?")
@@ -121,13 +125,90 @@ describe "receiver nil predicate syntax" do
     tree.nodes.any?(&.kind.and?).should be_true
   end
 
+  it "uses adjacent nil? punctuation as a receiver call before the ternary" do
+    source = nil_predicate_method_source("value.nil?? true : false")
+    result = parse_nil_predicate_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    tree.nodes.count(&.kind.nil_predicate?).should eq(0)
+    predicate_calls = tree.nodes.select { |node| node.kind.call? && node.name == "nil?" }
+    predicate_calls.size.should eq(1)
+    ternaries = tree.nodes.select(&.kind.ternary?)
+    ternaries.size.should eq(1)
+    ternary = ternaries.first
+    ternary.children.size.should eq(3)
+
+    condition = tree.resolve(ternary.children[0])
+    condition.ref.should eq(predicate_calls.first.ref)
+    condition.children.size.should eq(1)
+    condition.call_form.should eq(AdamasV2::CallForm::Receiver)
+    condition.value.should be_nil
+    condition.name_span.should_not be_nil
+    name_span = condition.name_span.not_nil!
+    nil_predicate_span_text(source, name_span).should eq("nil?")
+    nil_predicate_span_text(source, condition.span).should eq("value.nil?")
+    receiver = tree.resolve(condition.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver.name.should eq("value")
+    nil_predicate_span_text(source, receiver.span).should eq("value")
+    true_arm = tree.resolve(ternary.children[1])
+    false_arm = tree.resolve(ternary.children[2])
+    true_arm.kind.bool_literal?.should be_true
+    true_arm.value.should eq("true")
+    false_arm.kind.bool_literal?.should be_true
+    false_arm.value.should eq("false")
+
+    nil_predicate_span_text(source, true_arm.span).should eq("true")
+    nil_predicate_span_text(source, false_arm.span).should eq("false")
+    nil_predicate_span_text(source, ternary.span).should eq("value.nil?? true : false")
+  end
+
+  it "keeps separated nil? punctuation as a dedicated predicate before the ternary" do
+    source = nil_predicate_method_source("value.nil? ? true : false")
+    result = parse_nil_predicate_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    predicates = tree.nodes.select(&.kind.nil_predicate?)
+    predicates.size.should eq(1)
+    tree.nodes.count { |node| node.kind.call? && node.name == "nil?" }.should eq(0)
+    ternaries = tree.nodes.select(&.kind.ternary?)
+    ternaries.size.should eq(1)
+    ternary = ternaries.first
+    ternary.children.size.should eq(3)
+
+    condition = tree.resolve(ternary.children[0])
+    condition.ref.should eq(predicates.first.ref)
+    condition.children.size.should eq(1)
+    condition.name.should be_nil
+    condition.value.should be_nil
+    condition.name_span.should be_nil
+    condition.call_form.should be_nil
+    condition.end_span.should be_nil
+    receiver = tree.resolve(condition.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver.name.should eq("value")
+    nil_predicate_span_text(source, receiver.span).should eq("value")
+    true_arm = tree.resolve(ternary.children[1])
+    false_arm = tree.resolve(ternary.children[2])
+    true_arm.kind.bool_literal?.should be_true
+    true_arm.value.should eq("true")
+    false_arm.kind.bool_literal?.should be_true
+    false_arm.value.should eq("false")
+
+    nil_predicate_span_text(source, condition.span).should eq("value.nil?")
+    nil_predicate_span_text(source, true_arm.span).should eq("true")
+    nil_predicate_span_text(source, false_arm.span).should eq("false")
+    nil_predicate_span_text(source, ternary.span).should eq("value.nil? ? true : false")
+  end
+
   it "keeps malformed and unsupported suffix boundaries tree-free" do
     {
       {"value.nil?x", AdamasV2::ParseStatus::Rejected},
       {"value.nil?(1)", AdamasV2::ParseStatus::Rejected},
       {"value.nil?(", AdamasV2::ParseStatus::Rejected},
       {"value.nil??", AdamasV2::ParseStatus::Unsupported},
-      {"value.nil?? true : false", AdamasV2::ParseStatus::Unsupported},
       {"1.nil?", AdamasV2::ParseStatus::Unsupported},
     }.each_with_index do |(body, status), index|
       result = parse_nil_predicate_probe(nil_predicate_method_source(body))

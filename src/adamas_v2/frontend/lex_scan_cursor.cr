@@ -7,7 +7,7 @@ module AdamasV2
     @owner_token : LexScanOwner
     @checkpoint : LexScanCheckpoint
     @cached_step : LexScanStep?
-    @cached_decision : LexScanDecision?
+    @cached_context : LexScanContext?
     @cached_base : LexScanCheckpoint?
 
     def initialize(@revision : SourceRevision)
@@ -22,7 +22,7 @@ module AdamasV2
         nil
       )
       @cached_step = nil
-      @cached_decision = nil
+      @cached_context = nil
       @cached_base = nil
     end
 
@@ -30,29 +30,37 @@ module AdamasV2
       @checkpoint
     end
 
-    def peek(decision : LexScanDecision) : LexScanCandidate?
+    def peek(context : LexScanContext) : LexScanCandidate?
       return nil if @checkpoint.position >= @revision.byte_size
-      return @cached_step.not_nil!.candidate if cached_for?(decision)
+      return @cached_step.not_nil!.candidate if cached_for?(context)
 
-      step = @engine.scan_step(@checkpoint, decision)
+      step = @engine.scan_step(@checkpoint, context)
       @cached_step = step
-      @cached_decision = decision
+      @cached_context = context
       @cached_base = @checkpoint
       step.candidate
     end
 
-    def consume(decision : LexScanDecision) : LexScanCandidate?
-      candidate = peek(decision)
+    def peek(decision : LexScanDecision) : LexScanCandidate?
+      peek(LexScanContext.new(decision))
+    end
+
+    def consume(context : LexScanContext) : LexScanCandidate?
+      candidate = peek(context)
       return nil unless candidate
 
       step = @cached_step || raise ArgumentError.new("scan cursor lost its keyed lookahead")
-      unless @cached_decision == decision && @cached_base.try(&.same?(@checkpoint))
+      unless @cached_context == context && @cached_base.try(&.same?(@checkpoint))
         raise ArgumentError.new("scan cursor lookahead key changed before commit")
       end
 
       @checkpoint = step.checkpoint
       clear_cache
       candidate
+    end
+
+    def consume(decision : LexScanDecision) : LexScanCandidate?
+      consume(LexScanContext.new(decision))
     end
 
     def restore(checkpoint : LexScanCheckpoint) : Nil
@@ -66,16 +74,16 @@ module AdamasV2
       LexedRevision.from_scan_checkpoint(@revision, @checkpoint)
     end
 
-    private def cached_for?(decision : LexScanDecision) : Bool
+    private def cached_for?(context : LexScanContext) : Bool
       step = @cached_step
-      cached_decision = @cached_decision
+      cached_context = @cached_context
       base = @cached_base
-      !step.nil? && cached_decision == decision && !base.nil? && base.not_nil!.same?(@checkpoint)
+      !step.nil? && cached_context == context && !base.nil? && base.not_nil!.same?(@checkpoint)
     end
 
     private def clear_cache : Nil
       @cached_step = nil
-      @cached_decision = nil
+      @cached_context = nil
       @cached_base = nil
     end
   end

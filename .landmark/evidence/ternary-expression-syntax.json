@@ -1,0 +1,608 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "ternary-expression-syntax",
+  "title": "Bounded ternary syntax, ownership, and selected full-AST parity",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The measured ternary syntax, source/shape/owner guards, seven selected complete Pin AST projections, preservation gates, and native fail-closed refusal pass within the recorded scope.",
+    "scope": "Rows 43–47, 49, and 50; nominal and non-nominal expression entries exercised by those rows; direct typed self IsA ownership through an authenticated ternary edge; exact source/tree shape; the focused and full public suites; exact format roster; and fixed-35 status-only progress.",
+    "not_claimed": [
+      "Whole-production AST parity: all five production rows in fixed-35 status run12 remain tree-free.",
+      "Full Crystal 1.21.1 or standard-library compatibility, runtime/type semantics, native execution, LSP, or completion of the S0 to S1 to S2 to S3 objective.",
+      "General range-tier compatibility, SymbolLiteral projection (row 48 remains deferred), or ternary-plus-UnaryNot full-AST parity (no selected row contains UnaryNot).",
+      "Private/protected method-wrapper ownership, typed receivers, block or Case/When statement grants, or other unmeasured owner corridors."
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The seven exact full-root AST comparisons; parser/source/shape/owner/native guard cases in the focused suite; ordinary If, IsA, NilPredicate, type punctuation, and Legacy preservation exercised by the gates; and the recorded status-only production frontier.",
+    "falsifier": "Any changed AST edge/field/span, delimiter borrowed from unrelated source, forged/reordered/foreign child, unauthorized owner route, native scalar or partial artifact for Ternary, or a Pin-accepted unmeasured composition that disagrees with the candidate.",
+    "limitation": "The result does not transfer to unmeasured syntax, owners, full-production trees, runtime behavior, or general Crystal compatibility."
+  },
+  "lineage": {
+    "head": "e107b4f319c08174c46d9ea94f5303230502d2fd",
+    "current_head_after_capture": "8142a8cc7b339b7efdcaa5bd885aee7d9d5ffaf1",
+    "capture_kind": "Bounded parser and guard verification plus seven selected complete Pin-tree comparisons; not whole-production AST parity.",
+    "freshness_note": "The focused, full-suite, and exact format records saw HEAD e107b4f319c08174c46d9ea94f5303230502d2fd and 2,367 stable input bindings with snapshot SHA-256 21d3a3fdd02383f1bae81a14bddf31b8d8eaa66a28a0ad054f945d978fbc294b. A separate project-native documentation/evidence commit later moved HEAD to 8142a8cc7b339b7efdcaa5bd885aee7d9d5ffaf1; do not represent the runs as executed at that later HEAD. Root's final rehash of the declared current inputs remains the freshness check.",
+    "decay_trigger": "Recorded historical evidence remains valid for its bound inputs. Changes to captured Pin sources, the AST emitter/observer, capture runner or producer input closure, or pinned Crystal/toolchain require fresh Pin captures. Candidate parser, source/shape/owner validators, projection helpers, comparison normalizers, or parser/projector/comparison-relevant specs require a refreshed sealed comparison before making a new parity claim against unchanged Pin trees. Unrelated compile-session spec edits do not force ternary recapture. Suite/format input changes require their corresponding gate refresh.",
+    "implementation_bindings": {
+      "gate_input_count": 2367,
+      "gate_input_snapshot_sha256": "21d3a3fdd02383f1bae81a14bddf31b8d8eaa66a28a0ad054f945d978fbc294b",
+      "compiled_path_bindings": [
+        {
+          "path": "spec/frontend/keyword_member_receiver_spec.cr",
+          "sha256": "1f593fd0ac4cc5ad2f516ac6163631497218dd4d6794da9b9deb706ceafa043b"
+        },
+        {
+          "path": "spec/frontend/lex_scan_cursor_spec.cr",
+          "sha256": "d4ee2a6b74de48238a99cf0fcb3b45a93774417571e572eb354eb9667de0a55b"
+        },
+        {
+          "path": "spec/frontend/nil_predicate_spec.cr",
+          "sha256": "e6c37f3c08c894a6d62534dbf6f0c928b2d4e2e5b1831798bc9aec223deb63b7"
+        },
+        {
+          "path": "spec/frontend/source_span_parser_spec.cr",
+          "sha256": "c9bdb5e1994553b39ca16152c7a2db0e7bb67575a35bb3c0b2a9709a47e7fca7"
+        },
+        {
+          "path": "spec/frontend/ternary_expression_shape_spec.cr",
+          "sha256": "b3013ba6b8e6b2161317080456c1fa61e19718ebfaa3641c06673d9f3f36a869"
+        },
+        {
+          "path": "spec/frontend/ternary_expression_spec.cr",
+          "sha256": "4862f856b55a12a3c0525685fa359ae8f4cdb3eac97a5669f2830c117f4c60c7"
+        },
+        {
+          "path": "spec/native/ternary_guard_spec.cr",
+          "sha256": "a3581693651c8cb9a87116c592bec12f6d5c9011287afd6b4855bc3e6e5ab889"
+        },
+        {
+          "path": "src/adamas_v2.cr",
+          "sha256": "d6bee051fd245780a5f88032aefe034a8c74cb9daeb98bd7b703dccc72def23b"
+        },
+        {
+          "path": "src/adamas_v2/frontend/direct_self_nominal_method_owner_validator.cr",
+          "sha256": "a862eb010cce67a4779a823c5b23b1aa02c9864f27ac4e544666c0bff78bb2f1"
+        },
+        {
+          "path": "src/adamas_v2/frontend/expression_parser.cr",
+          "sha256": "92ef08096778d310973a4768630d5d6ee2836470fe739d39197b1a6b3a5454b6"
+        },
+        {
+          "path": "src/adamas_v2/frontend/is_a_predicate_ownership_validator.cr",
+          "sha256": "ed8b5722f18e0b6246ee8cf3a099e20c2fd8604dbb7ddd218a864df14cbf6ea9"
+        },
+        {
+          "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+          "sha256": "25498cb3ea9104f667dae0c0a5c39ad030d08b50db059d91260be6f51e5b132f"
+        },
+        {
+          "path": "src/adamas_v2/frontend/lex_scan_cursor.cr",
+          "sha256": "3b93dd04cea3f443685d206fe9ae29c40d467b9c850c83e68cf8029041a39114"
+        },
+        {
+          "path": "src/adamas_v2/frontend/lex_scan_engine.cr",
+          "sha256": "c68fbb7c33624d4f331cd8c37c8052f8c615add51fdbf7f90cd016b911d6ce94"
+        },
+        {
+          "path": "src/adamas_v2/frontend/parse_session.cr",
+          "sha256": "f60c7fc10b927beba31f7250123596736debcfc3de0bfeec80315169f53366e7"
+        },
+        {
+          "path": "src/adamas_v2/frontend/parser.cr",
+          "sha256": "7e47d0b8c1f6d82889e29d69200fdf19c5805789a05573d436a784462d2eaa84"
+        },
+        {
+          "path": "src/adamas_v2/frontend/syntax_node.cr",
+          "sha256": "cf9f6dcbf3b95b3d3a4ecda620316872cb30350e18b317e9a0b7db0e383b8eed"
+        },
+        {
+          "path": "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+          "sha256": "a2a9829c1f02e3908bde93175d66b003230572246c8fffe69f001164dde0f5e2"
+        },
+        {
+          "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+          "sha256": "84d4e08f6d88b2a8f7dc07a3e405b8fa757b028dce06d905ebc5f419c91f6f25"
+        },
+        {
+          "path": "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+          "sha256": "21178e7922cfda22358675aed84f876f32ca93c935fb7455e85f061bbe7f4fb1"
+        },
+        {
+          "path": "src/adamas_v2/frontend/ternary_parser.cr",
+          "sha256": "aa7b31fc897facac01a25d45e3f77fdb2f9d2155ff6aca1811ff90c2ce7f7c10"
+        },
+        {
+          "path": "src/adamas_v2/frontend/ternary_shape_validator.cr",
+          "sha256": "2c840623145fe3e166d21d07889912c05a7b50f6c1b3286e34b9cc62987ea3e3"
+        },
+        {
+          "path": "src/adamas_v2/frontend/token_cursor.cr",
+          "sha256": "17c7682bf96cd6754818be9a675ce9ada1fe2ade9f172d06ec39d8e503d55fad"
+        }
+      ],
+      "projection_and_capture_tool_bindings": [
+        {
+          "path": "tools/candidate/ternary_expression_projection.py",
+          "sha256": "c9c0231676457eadf37e5a52ca9fc37525dce84674d728acbf3d6730bb098f7f"
+        },
+        {
+          "path": "tools/candidate/check_ternary_expression_projection.py",
+          "sha256": "3b08f0265eda3b3749adef520153b8bb4b70c79ed8a1acd8faa722ff067b5aab"
+        },
+        {
+          "path": "tools/candidate/source_span_not_projection.py",
+          "sha256": "8e6c5455827183f4002a8ed178dc8b2d3d6eb03cc6a97a8d5570fc5b2bc699e5"
+        },
+        {
+          "path": "tools/candidate/source_span_pin_normalizer.py",
+          "sha256": "a5a1d6a9e121b54e3efc7dbbc5c3768f64de7d7c25fa653eb686a9a299f81882"
+        },
+        {
+          "path": "tools/candidate/compare_parser_slice.py",
+          "sha256": "4f2715b6c57bd90f81d2320a8fceca39235a8daf8f39bd91131ad963c81f4510"
+        },
+        {
+          "path": "tools/candidate/owner_static_method_gate.py",
+          "sha256": "a5c2ecf85a63cd92036a40a1f633e00684ecbfa7813e5985bbb4fdd5b40cb820"
+        },
+        {
+          "path": "tools/candidate/capture_source_span_fixture.py",
+          "sha256": "c458c01c441b7d9470a2e34c9bbd030727e43376a20956e8f9c7f4faaa1072e1"
+        },
+        {
+          "path": "spec/frontend/check_source_span_unary_not_projection.py",
+          "sha256": "1b346596a8212874adc7c761eb7d9e558999f03384feba4b93ba86a729f1f60f"
+        }
+      ],
+      "pin_fixture_bindings": [
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_operator_matrix.cr",
+          "sha256": "012dfb50072a482563500528b24d3dc1f816bcd0b08fd9f96fd5a5226229d589"
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_nullable_ternary.cr",
+          "sha256": "3241d6e4dfb2c4031e09a4c009e1be0aa7b5f374a942c5f222948186f363edd7"
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_production_arms_receiver_free.cr",
+          "sha256": "ec45db83680a610a2870ff94ff42d394a269c77529b75700b464f7fd7cc5308e"
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_typed_self_owner.cr",
+          "sha256": "38879e98bae56ec9049d618bc5f3a9b38d325b5eead6ad89b526ca1d5a738ca1"
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_nominal_inventory_production.cr",
+          "sha256": "38b259c523f0406863273a925997331bcdd4f3351526ab89584d9560278025c1"
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_scalar_expression_entries.cr",
+          "sha256": "1f7641c6e2829e2a0d40bb982af5f9db9ce5c28ab185a18970ac7a72a67bdd18"
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_nil_question_boundary.cr",
+          "sha256": "0b17cbe7b2286119da81bd7f353ff87894638f13ce6b99f39ba3071d06acdd81"
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_expression_operator_matrix.json",
+          "sha256": "a4fe6e459138f8a9aeefb4c764fad7694c4f96699d9f002fe00dfe1c32f81ef4"
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_expression_is_a_nullable.json",
+          "sha256": "7c99be38409f49095cb0930c841819a5c0032ba5ee4a07cbf8b8ebf27f0693c2"
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_expression_receiver_free_inventory_arms.json",
+          "sha256": "0960327b9ff1dafef9218b37330cf7f3d5dace58af30054dd6d23d73684c0d1c"
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_expression_typed_self_owner.json",
+          "sha256": "83c344282b173f61c7572996b61c2ecd409bcf2160711fa5d6135073a31531fa"
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_expression_nominal_inventory_production.json",
+          "sha256": "c46c28c3e4eeb431e2b89b312851347614a02344502881ebb5cd48c1d69a093b"
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_expression_scalar_entries.json",
+          "sha256": "659513b08b8ab319833c8d8927b00d223e68077134fb3ec64b74d520333ccccc"
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_expression_nil_question_boundary.json",
+          "sha256": "5dcb8f6b79861ddf10ca8ff99b3ac083de87e4f82623909fef78d6db2c2f9f68"
+        }
+      ],
+      "production_trigger": {
+        "path": "src/adamas_v2/semantic/nominal_inventory.cr",
+        "bytes": 11450,
+        "sha256": "cdca5eb4dda43f28dc710cdd30958bfe7a22c1e2e904f0348a4a16e22fd6b498"
+      },
+      "pinned_crystal": {
+        "version": "1.21.1",
+        "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+        "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794"
+      }
+    },
+    "historical_failure_lineage": [
+      {
+        "label": "ternary-source-span-compare-20261007-43-02",
+        "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-43-02/record.json",
+        "sha256": "08de237bf54298d81c84d2f6bf9fc46ce7fed3bacb447cec58ac5ca586290bf0",
+        "cause": "NumberLiteral field mismatch: Pin kind versus candidate number_kind.",
+        "historical": true
+      },
+      {
+        "label": "ternary-source-span-compare-20261007-43-03",
+        "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-43-03/record.json",
+        "sha256": "dd44d9847a2d565384d42f09d877ef7f2d44428eaf9accc7739d2b85e86de009",
+        "cause": "Call.name_size was omitted by the composed projection.",
+        "historical": true
+      },
+      {
+        "label": "ternary-source-span-compare-20261007-44-04",
+        "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-44-04/record.json",
+        "sha256": "d97f71cbe1b98eb20f2df4785e95572f9dca708a88ab968ddea9cab70ca08ecb",
+        "cause": "The nullable IsA target was rejected inside the composed ternary context.",
+        "historical": true
+      },
+      {
+        "label": "ternary-source-span-compare-20261007-45-05",
+        "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-45-05/record.json",
+        "sha256": "481cfee7ae2ab90b94bb0722aec87e50580742e30d9cd50ceb3cf6f2ebd9b9ec",
+        "cause": "The projector called an undefined _identifier_byte helper for a nonzero owner-header offset.",
+        "historical": true
+      },
+      {
+        "label": "ternary-source-span-compare-20261007-47-06",
+        "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-47-06/record.json",
+        "sha256": "8367242a53695bb78e03a8ffe599476a9e54a51520004d597fa26d62d40abc47",
+        "cause": "Shared owner ancestry rejected IsA beneath a Private visibility wrapper around the enclosing ClassDef.",
+        "historical": true
+      }
+    ],
+    "malformed_attempt": {
+      "label": "ternary full-AST comparison attempt -07",
+      "classification": "Malformed launcher; no authenticated comparison receipt and no AST claim. It is distinct from the five recorded comparison failures above."
+    },
+    "availability": "Gate, comparison, capture, and raw-stream artifacts are local under .cache and may not exist in a clean checkout. This packet indexes selected immutable records and bindings; it does not replace the artifacts or prove them by its fields."
+  },
+  "evidence": [
+    {
+      "kind": "focused_parser_shape_owner_and_native_refusal_gate",
+      "label": "owner-static-ternary-20261007-14",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-ternary-20261007-14/record.json",
+      "sha256": "8bb8edfc8fd96b027949954c6f484d5d4a43e3ab7d1139d17e5717a93c6a8964",
+      "result": "81 examples; 0 failures, 0 errors, 0 pending; exit 0; seven selected specs; no timeout or output cap; stable 2,367-input snapshot.",
+      "raw_stdout": {
+        "bytes": 159,
+        "sha256": "efc8bd4ac06884a519091c9657b414a9e0d03066e45e1b6e3ca2bfd4ac4e9a2e"
+      },
+      "raw_stderr": {
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      }
+    },
+    {
+      "kind": "dynamic_full_public_suite",
+      "label": "owner-static-full-20261007-10",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261007-10/record.json",
+      "sha256": "c6b0df76fef74d8cda3a80564b97d69fc7a314e77657c3bd18e4c51764a86206",
+      "result": "78 specs; 1,204 examples; 0 failures, 0 errors, 0 pending; exit 0; no timeout or output cap; stable 2,367-input snapshot.",
+      "raw_stdout": {
+        "bytes": 7325,
+        "sha256": "8baadf391b719c2a76cf4b65952b6b34e26153d6433ebe97d8a7d117777a82a4"
+      },
+      "raw_stderr": {
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      }
+    },
+    {
+      "kind": "exact_compiled_path_format_gate",
+      "label": "owner-static-format-20261007-14",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261007-14/record.json",
+      "sha256": "c385cca456b2625f165bc76cd687b0d9a19e7fabbbd16a52da3ad1285fb501c7",
+      "result": "All 23 selected compiled Crystal paths pass the pinned formatter; stdout and stderr are empty; stable 2,367-input snapshot."
+    },
+    {
+      "kind": "seven_exact_complete_ast_comparisons",
+      "label": "ternary-source-span-compare-20261007-{43,44,45,46,47,49,50}-08",
+      "preparation": {
+        "path": ".cache/oracle/verification/ternary-expression/preparation/ternary-full-ast-comparisons-20261007-08/preparation.json",
+        "sha256": "1709cd70543ddcc8a5f26a0e017917f880bd5964c1b7d37a708a3072562a3bcd"
+      },
+      "result": "Root authenticated the records and raw streams and independently replayed all seven saved wires against their Pin trees; all exact matches.",
+      "totals": {
+        "pin_nodes": 206,
+        "candidate_references": 281,
+        "ternary_nodes": 17
+      },
+      "rows": [
+        {
+          "row": 43,
+          "root_kind": "Crystal::ClassDef",
+          "pin_node_count": 83,
+          "ternary_node_count": 10,
+          "candidate_reference_count": 117,
+          "match": "exact complete AST",
+          "record": {
+            "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-43-08/record.json",
+            "sha256": "248955079754baefbc0f23f5bf9fc1864856b9d8877a422f70212904a28a7c4e"
+          },
+          "candidate_wire": {
+            "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-43-08/candidate-wire.json",
+            "sha256": "3c81131154a9c7729aae6876e2f64041b070d1fb8dc4dd424bbbd75689fb9de6"
+          },
+          "pin_source": {
+            "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_operator_matrix.cr",
+            "sha256": "012dfb50072a482563500528b24d3dc1f816bcd0b08fd9f96fd5a5226229d589"
+          },
+          "pin_fixture": {
+            "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_expression_operator_matrix.json",
+            "sha256": "a4fe6e459138f8a9aeefb4c764fad7694c4f96699d9f002fe00dfe1c32f81ef4"
+          }
+        },
+        {
+          "row": 44,
+          "root_kind": "Crystal::ClassDef",
+          "pin_node_count": 14,
+          "ternary_node_count": 1,
+          "candidate_reference_count": 20,
+          "match": "exact complete AST",
+          "record": {
+            "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-44-08/record.json",
+            "sha256": "edc33cb124d60724b7f1f69600644490073f7931b1abc901c635e01e2a26fe59"
+          },
+          "candidate_wire": {
+            "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-44-08/candidate-wire.json",
+            "sha256": "f17b41712afc234715b6de68b67e01d4e6ece3f5d4684eab1cd53e2ce4149eae"
+          },
+          "pin_source": {
+            "path": "spec/frontend/fixtures/parser_source_span_full_file/is_a_nullable_ternary.cr",
+            "sha256": "3241d6e4dfb2c4031e09a4c009e1be0aa7b5f374a942c5f222948186f363edd7"
+          },
+          "pin_fixture": {
+            "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_expression_is_a_nullable.json",
+            "sha256": "7c99be38409f49095cb0930c841819a5c0032ba5ee4a07cbf8b8ebf27f0693c2"
+          }
+        },
+        {
+          "row": 45,
+          "root_kind": "Crystal::ModuleDef",
+          "pin_node_count": 27,
+          "ternary_node_count": 1,
+          "candidate_reference_count": 35,
+          "match": "exact complete AST",
+          "record": {
+            "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-45-08/record.json",
+            "sha256": "df521b3b3059a83471678b8dfa09c3b6a6225bdfe8503399192a8598dceef10a"
+          },
+          "candidate_wire": {
+            "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-45-08/candidate-wire.json",
+            "sha256": "f7196da4d4f8e83663372eea328d619c756e9005f4a8b5729adc1ad7cbc472a1"
+          },
+          "pin_source": {
+            "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_production_arms_receiver_free.cr",
+            "sha256": "ec45db83680a610a2870ff94ff42d394a269c77529b75700b464f7fd7cc5308e"
+          },
+          "pin_fixture": {
+            "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_expression_receiver_free_inventory_arms.json",
+            "sha256": "0960327b9ff1dafef9218b37330cf7f3d5dace58af30054dd6d23d73684c0d1c"
+          }
+        },
+        {
+          "row": 46,
+          "root_kind": "Crystal::ModuleDef",
+          "pin_node_count": 21,
+          "ternary_node_count": 0,
+          "candidate_reference_count": 30,
+          "match": "exact complete AST",
+          "record": {
+            "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-46-08/record.json",
+            "sha256": "187a27971736b465c02c218e96c4d6b56e1d9af4f374f9d670e34428a7a04bbf"
+          },
+          "candidate_wire": {
+            "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-46-08/candidate-wire.json",
+            "sha256": "c75f0792b4ba139873953020f476d30636223bc5ec11cb16aac09ea604251d45"
+          },
+          "pin_source": {
+            "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_typed_self_owner.cr",
+            "sha256": "38879e98bae56ec9049d618bc5f3a9b38d325b5eead6ad89b526ca1d5a738ca1"
+          },
+          "pin_fixture": {
+            "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_expression_typed_self_owner.json",
+            "sha256": "83c344282b173f61c7572996b61c2ecd409bcf2160711fa5d6135073a31531fa"
+          }
+        },
+        {
+          "row": 47,
+          "root_kind": "Crystal::ModuleDef",
+          "pin_node_count": 28,
+          "ternary_node_count": 1,
+          "candidate_reference_count": 36,
+          "match": "exact complete AST",
+          "record": {
+            "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-47-08/record.json",
+            "sha256": "a8a3a7cc82e419b22b68bddc599b2ac6ff1692d6e73bc65d3677b30340d4f238"
+          },
+          "candidate_wire": {
+            "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-47-08/candidate-wire.json",
+            "sha256": "9d24c66eadfc4ce6b1f165331a30c1423080b262e6fac86f15ab4fb8cd49785f"
+          },
+          "pin_source": {
+            "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_nominal_inventory_production.cr",
+            "sha256": "38b259c523f0406863273a925997331bcdd4f3351526ab89584d9560278025c1"
+          },
+          "pin_fixture": {
+            "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_expression_nominal_inventory_production.json",
+            "sha256": "c46c28c3e4eeb431e2b89b312851347614a02344502881ebb5cd48c1d69a093b"
+          }
+        },
+        {
+          "row": 49,
+          "root_kind": "Crystal::Expressions",
+          "pin_node_count": 13,
+          "ternary_node_count": 2,
+          "candidate_reference_count": 17,
+          "match": "exact complete AST",
+          "record": {
+            "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-49-08/record.json",
+            "sha256": "c94b9dde9b54005f0ba5388de7677f74741b89a9e6fa9b28bb298755fe6bb870"
+          },
+          "candidate_wire": {
+            "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-49-08/candidate-wire.json",
+            "sha256": "bf452d21172f191fed35f90de532488df1ee134fca8556a861557f028cc52272"
+          },
+          "pin_source": {
+            "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_scalar_expression_entries.cr",
+            "sha256": "1f7641c6e2829e2a0d40bb982af5f9db9ce5c28ab185a18970ac7a72a67bdd18"
+          },
+          "pin_fixture": {
+            "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_expression_scalar_entries.json",
+            "sha256": "659513b08b8ab319833c8d8927b00d223e68077134fb3ec64b74d520333ccccc"
+          }
+        },
+        {
+          "row": 50,
+          "root_kind": "Crystal::ClassDef",
+          "pin_node_count": 20,
+          "ternary_node_count": 2,
+          "candidate_reference_count": 26,
+          "match": "exact complete AST",
+          "record": {
+            "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-50-08/record.json",
+            "sha256": "4678a097854f78815f08e127601ae8aae0abdc4666f836aa31637ebbad2aaa98"
+          },
+          "candidate_wire": {
+            "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-50-08/candidate-wire.json",
+            "sha256": "b229d1c1f81195cc741febf3955f4bf42b74f6e46ef12171bc2b40272ff70546"
+          },
+          "pin_source": {
+            "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_nil_question_boundary.cr",
+            "sha256": "0b17cbe7b2286119da81bd7f353ff87894638f13ce6b99f39ba3071d06acdd81"
+          },
+          "pin_fixture": {
+            "path": "spec/frontend/fixtures/parser_source_span_full_file/ternary_expression_nil_question_boundary.json",
+            "sha256": "5dcb8f6b79861ddf10ca8ff99b3ac083de87e4f82623909fef78d6db2c2f9f68"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "fixed_35_status_only_frontier",
+      "label": "candidate-status-20261007-12",
+      "path": ".cache/oracle/verification/visibility-multiline-signature/candidate-baseline-preparation/runs/candidate-status-20261007-12/terminal.json",
+      "sha256": "899082a8bdd04a1fa6ecee46658ac37540928514320b4e42ad7518d86f904115",
+      "result": "35 rows; 28 Complete, 7 Unsupported, 0 Rejected; 122 stable inputs; status-only; all five production roots remain tree-free.",
+      "nominal_inventory": {
+        "status": "Unsupported",
+        "first_diagnostic": "begin",
+        "line": 151,
+        "byte_span": [
+          4927,
+          4932
+        ],
+        "tree_published": false
+      },
+      "raw_stdout": {
+        "bytes": 17916,
+        "sha256": "7c6b0af9f0f75b408efe4cf83d5e3442d70e3e279a8760cf9e65c2ee4fb6a99e"
+      },
+      "raw_stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "kind": "offline_projection_and_legacy_not_guards",
+      "result": "Root-authenticated ternary projection checker: 221 checks passed. Existing unary-Not projection checker: 30 checks passed. No ternary-plus-Not AST parity is inferred.",
+      "bindings": [
+        {
+          "path": "tools/candidate/ternary_expression_projection.py",
+          "sha256": "c9c0231676457eadf37e5a52ca9fc37525dce84674d728acbf3d6730bb098f7f"
+        },
+        {
+          "path": "tools/candidate/check_ternary_expression_projection.py",
+          "sha256": "3b08f0265eda3b3749adef520153b8bb4b70c79ed8a1acd8faa722ff067b5aab"
+        },
+        {
+          "path": "tools/candidate/source_span_not_projection.py",
+          "sha256": "8e6c5455827183f4002a8ed178dc8b2d3d6eb03cc6a97a8d5570fc5b2bc699e5"
+        },
+        {
+          "path": "tools/candidate/source_span_pin_normalizer.py",
+          "sha256": "a5a1d6a9e121b54e3efc7dbbc5c3768f64de7d7c25fa653eb686a9a299f81882"
+        },
+        {
+          "path": "tools/candidate/compare_parser_slice.py",
+          "sha256": "4f2715b6c57bd90f81d2320a8fceca39235a8daf8f39bd91131ad963c81f4510"
+        },
+        {
+          "path": "tools/candidate/owner_static_method_gate.py",
+          "sha256": "a5c2ecf85a63cd92036a40a1f633e00684ecbfa7813e5985bbb4fdd5b40cb820"
+        },
+        {
+          "path": "tools/candidate/capture_source_span_fixture.py",
+          "sha256": "c458c01c441b7d9470a2e34c9bbd030727e43376a20956e8f9c7f4faaa1072e1"
+        },
+        {
+          "path": "spec/frontend/check_source_span_unary_not_projection.py",
+          "sha256": "1b346596a8212874adc7c761eb7d9e558999f03384feba4b93ba86a729f1f60f"
+        }
+      ]
+    },
+    {
+      "kind": "historical_comparison_failures",
+      "result": "Retained to show distinct projector/owner failures that were corrected before -08; these are historical, not current failures.",
+      "records": [
+        {
+          "label": "ternary-source-span-compare-20261007-43-02",
+          "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-43-02/record.json",
+          "sha256": "08de237bf54298d81c84d2f6bf9fc46ce7fed3bacb447cec58ac5ca586290bf0",
+          "cause": "NumberLiteral field mismatch: Pin kind versus candidate number_kind.",
+          "historical": true
+        },
+        {
+          "label": "ternary-source-span-compare-20261007-43-03",
+          "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-43-03/record.json",
+          "sha256": "dd44d9847a2d565384d42f09d877ef7f2d44428eaf9accc7739d2b85e86de009",
+          "cause": "Call.name_size was omitted by the composed projection.",
+          "historical": true
+        },
+        {
+          "label": "ternary-source-span-compare-20261007-44-04",
+          "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-44-04/record.json",
+          "sha256": "d97f71cbe1b98eb20f2df4785e95572f9dca708a88ab968ddea9cab70ca08ecb",
+          "cause": "The nullable IsA target was rejected inside the composed ternary context.",
+          "historical": true
+        },
+        {
+          "label": "ternary-source-span-compare-20261007-45-05",
+          "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-45-05/record.json",
+          "sha256": "481cfee7ae2ab90b94bb0722aec87e50580742e30d9cd50ceb3cf6f2ebd9b9ec",
+          "cause": "The projector called an undefined _identifier_byte helper for a nonzero owner-header offset.",
+          "historical": true
+        },
+        {
+          "label": "ternary-source-span-compare-20261007-47-06",
+          "path": ".cache/oracle/verification/nil-predicate-full-ast/runs/ternary-source-span-compare-20261007-47-06/record.json",
+          "sha256": "8367242a53695bb78e03a8ffe599476a9e54a51520004d597fa26d62d40abc47",
+          "cause": "Shared owner ancestry rejected IsA beneath a Private visibility wrapper around the enclosing ClassDef.",
+          "historical": true
+        }
+      ]
+    }
+  ],
+  "next_signal": "Begin Slice A of the Project-Native Compilation plan: run its require-once compatibility RED, implement and verify the measured graph behavior, and complete its isolated compatibility commit before starting Slice B. Then execute Slice B's two-file native project composition and compare the normalized result 42. Range-tier interaction and additional owner/composition measurements remain falsifiers only if syntax scope is widened later; they are not the immediate next step. The full S0-to-S3 Crystal 1.21.1 objective remains open.",
+  "closure_metadata_paths": [
+    "docs/TERNARY_EXPRESSION_SDD.md",
+    "docs/TERNARY_EXPRESSION_IMPLEMENTATION_PLAN.md",
+    "docs/FRONTIER_SDD.md",
+    "FEATURES.md",
+    "LANDMARKS.md",
+    ".landmark/evidence/ternary-expression-syntax.json"
+  ]
+}

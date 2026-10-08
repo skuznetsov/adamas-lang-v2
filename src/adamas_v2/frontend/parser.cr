@@ -39,12 +39,14 @@ module AdamasV2
     @nominal_parser : NominalDeclarationParser
     @top_level_path_receiver_call_parser : TopLevelPathReceiverCallParser
     @expressions : ExpressionParser
+    @ternary_parser : TernaryParser
     @control_flow : ControlFlowParser
     @case_parser : CaseParser
 
     def initialize(@session : ParseSession)
       @top_level_path_receiver_call_parser = TopLevelPathReceiverCallParser.new(@session)
       @expressions = ExpressionParser.new(@session)
+      @ternary_parser = TernaryParser.new(@session)
       @control_flow = ControlFlowParser.new(@session)
       @case_parser = CaseParser.new(@session)
       @nominal_parser = NominalDeclarationParser.new(
@@ -370,7 +372,10 @@ module AdamasV2
           method_call_block_condition_continuation(allow_call_block)
         )
       end
-      parse_relational(context, allow_top_level_path_receiver_call)
+      @ternary_parser.parse(
+        -> { parse_relational(context, allow_top_level_path_receiver_call) },
+        -> { parse_expression(context, allow_top_level_path_receiver_call: allow_top_level_path_receiver_call) }
+      )
     end
 
     private def expression_continuation : ExpressionContinuation

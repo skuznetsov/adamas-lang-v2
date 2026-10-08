@@ -76,6 +76,21 @@ private def keyword_member_v2_text(tree : AdamasV2::SyntaxTree, span : AdamasV2:
   String.new(tree.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+module AdamasV2
+  class KeywordMemberDirectSelfOwnerProbe
+    def self.valid?(tree : SyntaxTree, method_ref : NodeRef) : Bool
+      nodes = tree.nodes
+      parents = Array(Int32).new(nodes.size, -1)
+      nodes.each_with_index do |node, parent|
+        node.children.each { |child| parents[child.index.to_i32] = parent.to_i32 }
+      end
+
+      DirectSelfNominalMethodOwnerValidator.new(nodes, SyntaxSourceLayout.new(tree.revision))
+        .valid?(method_ref.index.to_i32, parents)
+    end
+  end
+end
+
 # Collect every row's discrepancy so one blocked keyword does not hide the rest
 # of the 57-member inventory from a RED result.
 private def keyword_member_v2_call_issues(
@@ -204,18 +219,36 @@ describe "contextual keyword receiver members" do
     nil_question_nodes.size.should eq(1)
     nil_question_tree.nodes.any? { |node| node.kind.call? && node.name == "nil?" }.should be_false
 
-    is_a_member = keyword_member_v2_parse(
-      keyword_member_v2_source("special_is_a_question", "receiver.is_a?(Int32)"),
-      "special_is_a_question"
-    )
-    is_a_member.status.should eq(AdamasV2::ParseStatus::Unsupported), is_a_member.issue.try(&.message)
-    is_a_member.tree.should be_nil
-
     responds_to_member = keyword_member_v2_parse(
       keyword_member_v2_source("special_responds_to_question", "receiver.responds_to?(:to_s)"),
       "special_responds_to_question"
     )
     responds_to_member.status.should eq(AdamasV2::ParseStatus::Rejected), responds_to_member.issue.try(&.message)
     responds_to_member.tree.should be_nil
+  end
+
+  it "admits source-authenticated IsA in a direct typed self method" do
+    source = "class KeywordMemberReceiverProbe\n  def self.special_is_a_question(receiver : KeywordMemberReceiverProbe) : Bool\n    receiver.is_a?(Int32)\n  end\nend\n"
+    result = keyword_member_v2_parse(source, "special_is_a_question")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    predicates = tree.nodes.select(&.kind.is_a_predicate?)
+    predicates.size.should eq(1)
+    tree.nodes.any? { |node| node.kind.call? && node.name == "is_a?" }.should be_false
+    predicate = predicates.first
+    predicate.children.size.should eq(2)
+    receiver = tree.resolve(predicate.children[0])
+    type = tree.resolve(predicate.children[1])
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    keyword_member_v2_text(tree, receiver.span).should eq("receiver")
+    keyword_member_v2_text(tree, type.span).should eq("Int32")
+    keyword_member_v2_text(tree, predicate.span).should eq("receiver.is_a?(Int32)")
+
+    method = tree.nodes.find do |node|
+      node.kind.method_def? && node.name == "special_is_a_question"
+    end.not_nil!
+    tree.resolve(method.children[0]).kind.method_self_receiver?.should be_true
+    AdamasV2::KeywordMemberDirectSelfOwnerProbe.valid?(tree, method.ref).should be_true
   end
 end

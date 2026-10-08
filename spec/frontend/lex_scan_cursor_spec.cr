@@ -60,6 +60,122 @@ module AdamasV2
       lexed.reconstruct(revision).should eq(revision.bytes)
     end
 
+    it "keys scan lookahead by both the base decision and ternary overlay" do
+      revision = LexScanCursorSpecHelpers.revision("x ?;")
+      cursor = LexScanCursor.new(revision)
+      base = LexScanContext.new(LexScanDecision::Legacy)
+      ternary = base.with_ternary_delimiters
+
+      cursor.consume(base).not_nil!.token_value.should eq("x")
+      cursor.consume(base).not_nil!.trivia_kind.should eq(TriviaKind::HorizontalSpace)
+      checkpoint = cursor.checkpoint
+
+      rejected = cursor.peek(base).not_nil!
+      rejected.event_kind.should eq(LexScanCandidateKind::Unsupported)
+      cursor.checkpoint.same?(checkpoint).should be_true
+
+      admitted = cursor.peek(ternary).not_nil!
+      admitted.event_kind.should eq(LexScanCandidateKind::Token)
+      admitted.token_kind.should eq(LexTokenKind::Question)
+      cursor.checkpoint.same?(checkpoint).should be_true
+
+      cursor.consume(ternary).not_nil!.token_kind.should eq(LexTokenKind::Question)
+      cursor.checkpoint.history.not_nil!.decision.should eq(LexScanDecision::Legacy)
+      cursor.checkpoint.history.not_nil!.context.should eq(ternary)
+      cursor.consume(ternary).not_nil!.token_kind.should eq(LexTokenKind::Semicolon)
+      lexed = cursor.publish
+      lexed.status.should eq(LexStatus::Complete)
+      lexed.reconstruct(revision).should eq(revision.bytes)
+    end
+
+    it "invalidates buffered suffixes when only the ternary overlay changes" do
+      revision = LexScanCursorSpecHelpers.revision("x ?;")
+      cursor = TokenCursor.new(revision)
+      cursor.current_token.not_nil!.value.should eq("x")
+      cursor.advance_raw(2)
+      checkpoint = cursor.committed_checkpoint
+      cursor.raw_item_at(0).as(ParseUnsupported).span.start_byte.should eq(2_i64)
+
+      buffered_semicolon = cursor.with_ternary_delimiters do
+        cursor.context.base_decision.should eq(LexScanDecision::Legacy)
+        cursor.context.ternary_delimiters_enabled?.should be_true
+        cursor.current_token.not_nil!.kind.should eq(LexTokenKind::Question)
+        cursor.advance_raw(1)
+        cursor.current_token.not_nil!
+      end
+
+      cursor.context.base_decision.should eq(LexScanDecision::Legacy)
+      cursor.context.ternary_delimiters_enabled?.should be_false
+      cursor.committed_checkpoint.same?(checkpoint).should be_false
+      rescanned_semicolon = cursor.current_token.not_nil!
+      rescanned_semicolon.kind.should eq(LexTokenKind::Semicolon)
+      rescanned_semicolon.same_occurrence?(buffered_semicolon).should be_true
+    end
+
+    it "restores nested base decisions and the ternary overlay after an exception" do
+      revision = LexScanCursorSpecHelpers.revision("T?;")
+      cursor = TokenCursor.new(revision)
+      original_context = cursor.context
+      cursor.current_token.not_nil!.value.should eq("T")
+      cursor.advance_raw(1)
+      committed = cursor.committed_checkpoint
+      cursor.raw_item_at(0).as(ParseUnsupported).span.start_byte.should eq(1_i64)
+
+      expect_raises(ParserAbort) do
+        cursor.with_ternary_delimiters do
+          cursor.with_decision(LexScanDecision::IndexRead) do
+            cursor.context.base_decision.should eq(LexScanDecision::IndexRead)
+            cursor.context.ternary_delimiters_enabled?.should be_true
+            cursor.current_token.not_nil!.kind.should eq(LexTokenKind::Question)
+            raise ParserAbort.new(
+              ParseStatus::Unsupported,
+              ParseIssue.new(ParseIssueCode::UnsupportedSyntax, "nested scan scope abort probe", SourceSpan.new(revision, 1_i64, 2_i64))
+            )
+          end
+        end
+      end
+
+      cursor.context.base_decision.should eq(LexScanDecision::Legacy)
+      cursor.context.ternary_delimiters_enabled?.should be_false
+      cursor.context.should eq(original_context)
+      cursor.committed_checkpoint.same?(committed).should be_true
+      cursor.raw_item_at(0).as(ParseUnsupported).span.start_byte.should eq(1_i64)
+    end
+
+    it "keeps TypeSyntax and TypeColon punctuation rules under the ternary overlay" do
+      revision = LexScanCursorSpecHelpers.revision("T? : U?")
+      cursor = TokenCursor.new(revision)
+      cursor.current_token.not_nil!.value.should eq("T")
+      cursor.advance_raw(1)
+
+      cursor.with_ternary_delimiters do
+        cursor.with_decision(LexScanDecision::TypeSyntax) do
+          cursor.current_token.not_nil!.kind.should eq(LexTokenKind::Question)
+          cursor.advance_raw(1)
+          space_before_type_colon = cursor.raw_item_at(0).as(ParseTrivia)
+          space_before_type_colon.kind.should eq(TriviaKind::HorizontalSpace)
+          space_before_type_colon.span.start_byte.should eq(2_i64)
+          cursor.advance_raw(1)
+          colon_in_type_syntax = cursor.raw_item_at(0).as(ParseUnsupported)
+          colon_in_type_syntax.span.start_byte.should eq(3_i64)
+        end
+
+        cursor.with_decision(LexScanDecision::TypeColon) do
+          cursor.current_token.not_nil!.kind.should eq(LexTokenKind::Colon)
+          cursor.advance_raw(1)
+          cursor.advance_raw(1)
+          cursor.current_token.not_nil!.value.should eq("U")
+          cursor.advance_raw(1)
+          type_colon_question = cursor.raw_item_at(0).as(ParseUnsupported)
+          type_colon_question.span.start_byte.should eq(6_i64)
+        end
+      end
+
+      cursor.context.base_decision.should eq(LexScanDecision::Legacy)
+      cursor.context.ternary_delimiters_enabled?.should be_false
+      cursor.raw_item_at(0).as(ParseUnsupported).span.start_byte.should eq(6_i64)
+    end
+
     it "rescans a buffered Legacy question only inside a scoped TypeSyntax decision" do
       revision = LexScanCursorSpecHelpers.revision("T?;")
       cursor = TokenCursor.new(revision)

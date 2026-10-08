@@ -177,6 +177,8 @@ module AdamasV2
         valid_method_body_aggregate?(owner_index, slot, parents)
       when .and?
         owner.children.size == 2 && slot == 0
+      when .ternary?
+        owner.children.size == 3 && slot.in?(0, 1, 2)
       when .return?
         owner.children.size == 1 && slot == 0
       when .assign?
@@ -216,11 +218,12 @@ module AdamasV2
       method_index = parents[body_index]?
       return false unless method_index && method_index >= 0
       method = @nodes[method_index]
-      return false unless method.kind.method_def? && method.children.size == 2 &&
-                          body_slot < body.children.size && method.children[1] == body.ref
+      return false unless method.kind.method_def? && method.children.last? == body.ref
 
-      ReceiverFreeNominalMethodOwnerValidator.new(@nodes, SyntaxSourceLayout.new(@revision))
+      layout = SyntaxSourceLayout.new(@revision)
+      receiver_free = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, layout)
         .valid?(method_index, parents, allow_visibility_wrapper: false)
+      receiver_free || DirectSelfNominalMethodOwnerValidator.new(@nodes, layout).valid?(method_index, parents)
     end
   end
 end
