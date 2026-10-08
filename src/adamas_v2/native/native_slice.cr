@@ -3,6 +3,8 @@ require "./scalar_ir"
 require "./scalar_program"
 require "./scalar_lowering"
 require "./scalar_function_lowering"
+require "./project_scalar_lowering"
+require "./project_scalar_emission_plan"
 require "./llvm_scalar_backend"
 
 module AdamasV2
@@ -23,6 +25,80 @@ module AdamasV2
   # toolchain. Callers cannot inject parse trees or scalar IR.
   class NativeSliceCompiler
     def initialize(@toolchain_manifest : String)
+    end
+
+    # Project compilation stays source-only: callers supply the captured and
+    # parsed closure, while ownership, admission, lowering, and emission remain
+    # inside this compiler boundary.
+    def compile(
+      parsed : ParsedSourceSnapshot,
+      output_directory : String,
+      target : String,
+      mode : String = "debug",
+      harness : Bool = false,
+    ) : NativeCompileResult
+      staging = nil.as(String?)
+      return failure(NativeDiagnosticCode::InvalidScalarTree, "project snapshot must be an exact ParsedSourceSnapshot") unless parsed.class == ParsedSourceSnapshot
+
+      return failure(NativeDiagnosticCode::BackendFailure, "mode must be debug or release") unless mode.in?("debug", "release")
+
+      toolchain = NativeToolchain.new(@toolchain_manifest)
+      unless target == toolchain.target
+        return failure(NativeDiagnosticCode::TargetMismatch, "requested target does not match the native toolchain manifest")
+      end
+
+      destination = File.expand_path(output_directory)
+      if File.exists?(destination) || File.symlink?(destination)
+        return failure(NativeDiagnosticCode::OutputExists, "native output destination already exists")
+      end
+
+      case seal = ProjectSourceOrigins.seal(parsed, project_source_budget)
+      when ProjectSourceOriginsSealed
+        origins = seal.origins
+      when ProjectSourceOriginsUnavailable
+        code = seal.reason.budget_exceeded? ? NativeDiagnosticCode::BudgetExceeded : NativeDiagnosticCode::UnsupportedSyntax
+        return failure(code, seal.message)
+      when ProjectSourceOriginsRejected
+        diagnostic = seal.diagnostic
+        code = project_source_diagnostic_code(diagnostic.code)
+        return NativeCompileResult.new(nil, NativeDiagnostic.new(code, diagnostic.message, diagnostic.span))
+      else
+        return failure(NativeDiagnosticCode::InvalidScalarTree, "project source validation returned an unsupported result")
+      end
+
+      inventory = ProjectFunctionInventory.build(origins)
+      lowering = ProjectScalarProgramLowerer.new(origins, inventory, origins.root_origin).lower
+      unless program = lowering.program
+        unavailable = lowering.unavailable || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project lowering returned no outcome")
+        return NativeCompileResult.new(nil, unavailable.diagnostic)
+      end
+
+      emission_plan = begin
+        ProjectScalarEmissionPlan.build(program)
+      rescue abort : ScalarBudgetExceeded
+        return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::BudgetExceeded, abort.message || "project emission budget exceeded", abort.range))
+      rescue error : ArgumentError | IndexError | OverflowError
+        return NativeCompileResult.new(nil, NativeDiagnostic.new(
+          NativeDiagnosticCode::InvalidScalarTree,
+          "project emission validation failed: #{error.message}",
+          origins.root_origin.tree.resolve(origins.root_origin.tree.root).span
+        ))
+      end
+
+      toolchain.verify!
+      parent = File.dirname(destination)
+      FileUtils.mkdir_p(parent)
+      staging = create_staging_directory(parent, File.basename(destination))
+      executable_path = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile(emission_plan, staging, harness, mode)
+      File.rename(staging, destination)
+      staging = nil
+      NativeCompileResult.new(File.join(destination, File.basename(executable_path)), nil)
+    rescue abort : NativeBackendAbort
+      NativeCompileResult.new(nil, NativeDiagnostic.new(abort.code, abort.message || "native compilation failed"))
+    rescue error : Exception
+      NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::BackendFailure, "native compilation failed: #{error.message}"))
+    ensure
+      FileUtils.rm_rf(staging) if staging && File.exists?(staging)
     end
 
     def compile(
@@ -89,6 +165,31 @@ module AdamasV2
 
     private def failure(code : NativeDiagnosticCode, message : String) : NativeCompileResult
       NativeCompileResult.new(nil, NativeDiagnostic.new(code, message))
+    end
+
+    private def project_source_budget : ProjectNominalIndexBudget
+      ProjectNominalIndexBudget.new(
+        max_units: 8,
+        max_nodes: 20_000_i64,
+        max_require_edges: 16_i64,
+        max_events: 20_000_i64,
+        max_unit_depth: 4,
+        max_ast_depth: 256,
+        max_total_source_bytes: 65_536_i64,
+      )
+    end
+
+    private def project_source_diagnostic_code(code : String) : NativeDiagnosticCode
+      case code
+      when "BudgetExceeded"
+        NativeDiagnosticCode::BudgetExceeded
+      when "ParseFailure", "ParserOwnershipMismatch"
+        NativeDiagnosticCode::ParseFailure
+      when "UnsupportedRequire", "UnknownExternalDependency", "UnsupportedProfile", "NotReady"
+        NativeDiagnosticCode::UnsupportedSyntax
+      else
+        NativeDiagnosticCode::InvalidScalarTree
+      end
     end
   end
 end

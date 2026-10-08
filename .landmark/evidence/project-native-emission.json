@@ -1,0 +1,343 @@
+{
+ "bindings": {
+  "current_source_spec_toolchain": [
+   {
+    "bytes": 4943,
+    "path": "src/adamas_v2.cr",
+    "sha256": "d9397924db1dd54ebed6b4503412daf01cf263e55d3ace80f8e2d1e71b807905"
+   },
+   {
+    "bytes": 38950,
+    "path": "src/adamas_v2/native/llvm_scalar_backend.cr",
+    "sha256": "829496776bf90e24a823070c54862f2717dbe6faefa8861fd54ab8f96ff042c9"
+   },
+   {
+    "bytes": 8595,
+    "path": "src/adamas_v2/native/native_slice.cr",
+    "sha256": "20f492c9647399e2c658c3992f7987f2a023c4315914a117de893018c6713f1d"
+   },
+   {
+    "bytes": 6133,
+    "path": "src/adamas_v2/native/project_scalar_emission_plan.cr",
+    "sha256": "8c985b9fb949b1013e67337ca2fb2a49e2e00b5fda1409d5298bd524fa19310c"
+   },
+   {
+    "bytes": 30768,
+    "path": "tools/candidate/owner_static_method_gate.py",
+    "sha256": "084271e64f13c7191ba93e2f96e6202ea3ca94c5113c3ddef64323080a937e0a"
+   },
+   {
+    "bytes": 65091,
+    "path": "spec/native/project_native_compiler_spec.cr",
+    "sha256": "812b8ca8cccab6499a400b02d8102dd997c1ba7f61f8a2c89bdb7d941215da4e"
+   },
+   {
+    "bytes": 3109,
+    "path": "tools/native/toolchain-manifest.json",
+    "sha256": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a"
+   },
+   {
+    "bytes": 1600,
+    "path": "tools/oracle/oracle-manifest.json",
+    "sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701"
+   },
+   {
+    "bytes": 40,
+    "path": "spec/native/fixtures/project_native_compiler/two-unit-increment/main.cr",
+    "sha256": "559c36efe51653f7390a697ca344e9a7dc15f97020dc29e6bf664b2bb4b9f36e"
+   },
+   {
+    "bytes": 53,
+    "path": "spec/native/fixtures/project_native_compiler/two-unit-increment/lib/increment.cr",
+    "sha256": "41f2c179eaa4441abe64dccda7cffcf3a0cf685484c65d84515af3ab758a6412"
+   },
+   {
+    "bytes": 43,
+    "path": "spec/native/fixtures/project_native_compiler/sparse-nested/main.cr",
+    "sha256": "d3881adfed5cc00f0ef22cd7820bd21f795ddf29951d8945e293c86722bac854"
+   },
+   {
+    "bytes": 171,
+    "path": "spec/native/fixtures/project_native_compiler/sparse-nested/lib/functions.cr",
+    "sha256": "ecfd14a2c59f8a1d0ae8c2aa463febc27b498ba81746958567a80dc718ecdc3c"
+   }
+  ],
+  "sandbox_profiles": [
+   {
+    "bytes": 1579,
+    "path": "/private/tmp/adamas-b3-project-observation-prep-20261008-01/runs/project-native-b3-observation-20261008-02/profiles/project-compile.sb",
+    "sha256": "873190504db2265d2c776dd86709611613329e3037df34fe7982cf336411ce6e"
+   },
+   {
+    "bytes": 251,
+    "path": "/private/tmp/adamas-b3-project-observation-prep-20261008-01/runs/project-native-b3-observation-20261008-02/profiles/project-artifact.sb",
+    "sha256": "879be209c5559d30338d8122b2a867cb94ff476a68192076b0195e5664e089a0"
+   }
+  ]
+ },
+ "boundaries": {
+  "next_frontier": "Qualify actual product require-closure parser inputs and compare complete normalized ASTs, then close semantic/runtime obligations before staged self-hosting. Static local source-census observations are not a full-closure claim.",
+  "not_established": [
+   "multi-unit CLI",
+   "release-mode project runtime",
+   "general require initialization order/runtime cycle semantics",
+   "broad graph execution",
+   "stdlib/macro/full Crystal 1.21.1 compatibility",
+   "S1 or S0\u2192S1\u2192S2\u2192S3"
+  ],
+  "refresh_operation": "Rebind source, fixture, Pin/toolchain and policy hashes in a fresh preflight; allocate new labels for the relevant focused/full/format gates and runtime observation; rerun within the bounded profile and independently authenticate terminal/raw receipts before restoring VERIFIED.",
+  "refresh_trigger": "Changes to bound sources, specs, tools, fixtures, compiler or Pin binary, manifest, profile, or receipts invalidate current reuse; retained receipts remain historical observations."
+ },
+ "claim": {
+  "adversary": "ROBUST within the measured profile and listed guards; not universal semantic equivalence or platform proof.",
+  "result": "Project compilation maps source-stable FunctionRefs through separate dense backend transport, stages generated output, and atomically publishes it. The exact two-unit increment witness compiles and its separate harness prints VALUE 42.",
+  "scope": "Internal ParsedSourceSnapshot API, manifested macOS arm64 debug profile, admitted bounded typed scalar project profile."
+ },
+ "history": [
+  {
+   "kind": "semantic-red",
+   "note": "Intended emission-capability assertion failed.",
+   "receipt": {
+    "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-b3-20261008-01/record.json",
+    "sha256": "b4f2c4c3e09586b907615796f5a0f8792b70f0bb85c6fc83226ae165890a5b07"
+   }
+  },
+  {
+   "kind": "compile-failure",
+   "note": "Compile error, not semantic RED.",
+   "receipt": {
+    "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-b3-20261008-02/record.json",
+    "sha256": "ccbaf47745f2f462b22c59bf676ff688402d906635fa6a5e407120c7a9fb7f63"
+   }
+  },
+  {
+   "kind": "focused-pass-superseded",
+   "note": "Earlier focused pass superseded by final focused04.",
+   "receipt": {
+    "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-b3-20261008-03/record.json",
+    "sha256": "f1f8e5e081f8c0875d5aea6c0a92a73c6fd9633e3ef5af450623d13e7827c652"
+   }
+  },
+  {
+   "kind": "format-failure",
+   "note": "Formatting discriminator only.",
+   "receipt": {
+    "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-06/record.json",
+    "sha256": "3c171dddd6c24b9c5c4a27ab10c0f088aea806d54dfa1eb4f76b7f4242c7aff1"
+   }
+  },
+  {
+   "kind": "format-apply",
+   "note": "One whitespace alignment correction.",
+   "receipt": {
+    "path": ".cache/oracle/verification/owner-static-method/format-apply-runs/project-native-b3-format-apply-20261008-01/record.json",
+    "sha256": "04992ae3cddbd8b597717316c93218f58e769241b4949b5662d7e4de77d0e1d3"
+   }
+  },
+  {
+   "kind": "observation-stopped",
+   "note": "Compile/value succeeded; first denial predicate failed, so remaining controls did not run.",
+   "receipt": {
+    "path": "/private/tmp/adamas-b3-project-observation-prep-20261008-01/runs/project-native-b3-observation-20261008-01/record.json",
+    "sha256": "8f1fa3829ed570a1a22ef6e0510fa5d9a2656ff651a59f833611167fbd7bf072"
+   }
+  },
+  {
+   "kind": "sandbox-feasibility-predecessor",
+   "note": "Earlier sandbox_apply host failure is distinct from later feasibility and final observation.",
+   "receipt": {
+    "path": "/private/tmp/adamas-b3-sandbox-feasibility-prep-20261008-02/sandbox-exec-feasibility-index.md",
+    "sha256": "3b5920b82b6925b05b708d3be552a46c9ebbfb19e2e6d8503ea494b9fc37c246"
+   }
+  }
+ ],
+ "precommit_parent_head": "3c8588f8eefa9e141508ce53959b40d8bb7b55b3",
+ "schema": "adamas.project-native-emission-evidence.v1",
+ "status": "VERIFIED",
+ "verification": {
+  "candidate_build": {
+   "candidate_binary": {
+    "bytes": 5674656,
+    "path": "/private/tmp/adamas-b3-project-observation-prep-20261008-01/runs/project-native-b3-harness-build-20261008-02/build/project_native_harness",
+    "sha256": "760d24ed105adace6270074a45562ab09e7816429108dc579376cda0287d8cd3"
+   },
+   "inputs_stable": true,
+   "receipt": {
+    "path": "/private/tmp/adamas-b3-project-observation-prep-20261008-01/runs/project-native-b3-harness-build-20261008-02/record.json",
+    "sha256": "ea3ef13e5aee1bea3bbc58d707d9feb7aceb9f63805382920d707bd8113c2e20"
+   },
+   "timeout_or_cap": false
+  },
+  "candidate_observation": {
+   "artifact": {
+    "exit_code": 0,
+    "stdout": "VALUE 42\n",
+    "stdout_bytes": 9,
+    "stdout_sha256": "6e57418ba3595c2eff4606bfa30d9fa7328ced8d7a0455b8aaa4be5f4f1ef078"
+   },
+   "compile": {
+    "edges": 1,
+    "exit_code": 0,
+    "parses": 2,
+    "readiness": "ReadyForSemanticPhase",
+    "units": 2
+   },
+   "denial_scope": "Four path-bearing execvp denials under this manifested profile; not universal no-delegation proof.",
+   "input_count": 2415,
+   "input_snapshot_sha256": "196212e8ec7c83a9106d7d48644d9c9bf923c74e7deebfc8f48e552522a23303",
+   "inputs_stable": true,
+   "plan_canonical_sha256": "15bd0221fc3d305f752fa3b6d1916e31033475e59a544c1d9a5953962df71806",
+   "plan_raw": {
+    "bytes": 1110893,
+    "path": "/private/tmp/adamas-b3-project-observation-prep-20261008-01/runs/project-native-b3-observation-20261008-02/plan.json",
+    "sha256": "73f3f8c2573daa8c78ebaed22930f1cad0e26d047e0943738135fc2e3ac3c136"
+   },
+   "receipt": {
+    "path": "/private/tmp/adamas-b3-project-observation-prep-20261008-01/runs/project-native-b3-observation-20261008-02/record.json",
+    "sha256": "bdb0e8cb4c8f49875ad96d4555d63b8bd6a25ceb7d8c380877ad4503a325419f"
+   },
+   "same_policy_denials": [
+    {
+     "exit_code": 71,
+     "target": "pinned Crystal"
+    },
+    {
+     "exit_code": 71,
+     "target": "byte-identical Crystal copy"
+    },
+    {
+     "exit_code": 71,
+     "target": "/bin/sh"
+    },
+    {
+     "exit_code": 71,
+     "target": "Python 3.12"
+    }
+   ]
+  },
+  "gates": [
+   {
+    "errors": 0,
+    "examples": 26,
+    "exit_code": 0,
+    "failures": 0,
+    "head": "3c8588f8eefa9e141508ce53959b40d8bb7b55b3",
+    "input_count": 2398,
+    "input_snapshot_sha256": "c038649dcc8e1d91ea630d8d7d0e053995dd363e254425b909e84eaae1c677ee",
+    "label": "owner-static-project-native-b3-20261008-04",
+    "pending": 0,
+    "prechild": {
+     "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-b3-20261008-04/prechild.json",
+     "sha256": "deb2f432a45c662f8e9ed119c3486ab8c981e1bfe5ef212a174454a91f5ce8a4"
+    },
+    "public_roster_specs": 79,
+    "record": {
+     "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-b3-20261008-04/record.json",
+     "sha256": "63d31072c65d725d11f034cbac5a292a2721d2c168b704b26c11fff0c81254b1"
+    }
+   },
+   {
+    "errors": 0,
+    "examples": 1233,
+    "executed_specs": 79,
+    "exit_code": 0,
+    "failures": 0,
+    "head": "3c8588f8eefa9e141508ce53959b40d8bb7b55b3",
+    "input_count": 2398,
+    "input_snapshot_sha256": "f4f29c9c1cf30dd9aee4d0e2afaa7a3427e79e8591343213a08ee62474294e47",
+    "label": "owner-static-full-20261008-06",
+    "pending": 0,
+    "prechild": {
+     "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-06/prechild.json",
+     "sha256": "5f7142ae289859a0421663a967d30dc7a897ac8621621cf28c6d7b4312ee03e6"
+    },
+    "public_roster_specs": 79,
+    "record": {
+     "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-06/record.json",
+     "sha256": "9ce5bbf8a212a0445cba55a5cea087f149c012d600e600e1fc79acc207c55a55"
+    }
+   },
+   {
+    "errors": 0,
+    "examples": 0,
+    "exit_code": 0,
+    "failures": 0,
+    "head": "3c8588f8eefa9e141508ce53959b40d8bb7b55b3",
+    "input_count": 2398,
+    "input_snapshot_sha256": "f4f29c9c1cf30dd9aee4d0e2afaa7a3427e79e8591343213a08ee62474294e47",
+    "label": "owner-static-format-20261008-07",
+    "pending": 0,
+    "prechild": {
+     "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-07/prechild.json",
+     "sha256": "937b80a9114077345b36c9c62ad9209debb874f8903a0f397d7b38c0705464b8"
+    },
+    "public_roster_specs": 79,
+    "record": {
+     "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-07/record.json",
+     "sha256": "1a57f5ad4a0b77a00b3fc312f7f1cee06a62f5a187621d5e8ecace7ce561ab16"
+    }
+   }
+  ],
+  "pin_observation": {
+   "expression_only_acceptance": {
+    "build_exit": 0,
+    "helper": {
+     "bytes": 53,
+     "path": "spec/native/fixtures/project_native_compiler/two-unit-increment/lib/increment.cr",
+     "sha256": "41f2c179eaa4441abe64dccda7cffcf3a0cf685484c65d84515af3ab758a6412"
+    },
+    "interpretation": "Pin accepts/runs exact user-owned source with empty output; this does not establish a value.",
+    "root": {
+     "bytes": 40,
+     "path": "spec/native/fixtures/project_native_compiler/two-unit-increment/main.cr",
+     "sha256": "559c36efe51653f7390a697ca344e9a7dc15f97020dc29e6bf664b2bb4b9f36e"
+    },
+    "run_exit": 0,
+    "run_output_empty": true
+   },
+   "pin_binary": {
+    "bytes": 38792408,
+    "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+    "sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+   },
+   "pin_source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+   "receipt": {
+    "path": "/private/tmp/adamas-v2-project-native-b3-pin-value-20261008-01/capture/record.json",
+    "sha256": "8956d13c56be10c6a1c7aae9d8cd565fb9f723ac08a44b21b45f036dcd8ad8f0"
+   },
+   "separate_harness_value": {
+    "build_exit": 0,
+    "helper": {
+     "bytes": 53,
+     "path": "spec/native/fixtures/project_native_compiler/two-unit-increment/lib/increment.cr",
+     "sha256": "41f2c179eaa4441abe64dccda7cffcf3a0cf685484c65d84515af3ab758a6412"
+    },
+    "interpretation": "VALUE 42 belongs to the distinct harness-owned root.",
+    "root": {
+     "bytes": 56,
+     "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/increment42/main.cr",
+     "sha256": "525fbd81c00fc2469c00a1d9aecb50f8a3d64e2e671693504f1a5618a02d014d"
+    },
+    "run_exit": 0,
+    "run_stderr_bytes": 0,
+    "run_stdout_bytes": 9,
+    "run_stdout_sha256": "6e57418ba3595c2eff4606bfa30d9fa7328ced8d7a0455b8aaa4be5f4f1ef078",
+    "same_source_stdout_parity": false
+   },
+   "whole_timeout": false
+  },
+  "sparse_nested_candidate_only_guard": {
+   "helper": {
+    "bytes": 171,
+    "path": "spec/native/fixtures/project_native_compiler/sparse-nested/lib/functions.cr",
+    "sha256": "ecfd14a2c59f8a1d0ae8c2aa463febc27b498ba81746958567a80dc718ecdc3c"
+   },
+   "main": {
+    "bytes": 43,
+    "path": "spec/native/fixtures/project_native_compiler/sparse-nested/main.cr",
+    "sha256": "d3881adfed5cc00f0ef22cd7820bd21f795ddf29951d8945e293c86722bac854"
+   },
+   "observation": "Candidate-only nested runtime guard returns 42; inventory slots [0,1,2] map reachable [1,2] to dense [0,1]. No Pin comparison/parity claim."
+  }
+ }
+}

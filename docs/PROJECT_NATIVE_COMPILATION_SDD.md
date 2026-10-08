@@ -3,10 +3,16 @@
 **Status: B1 VERIFIED only within its measured source-ownership, ordered
 top-level inventory, and caller-bound scalar-resolution profile; B2 is
 VERIFIED only within the source-only lower-only issuer profile and recorded
-focused/full/format gates. Focused09 passed after the budget-subclass fix;
-post-format full and exact five-path format gates pass on the same stable
-2,395-input snapshot. B3 remains PROPOSED.** The next proposal covers native
-emission and execution from an already captured and parsed source closure.
+focused/full/format gates. B3 is VERIFIED only for the internal
+`ParsedSourceSnapshot` project API and measured admitted scalar profile:
+focused04 passed 26 examples, and the post-format dynamic full and exact
+seven-path format gates passed 79 specs / 1,233 examples at their recorded
+bindings. It includes the exact two-unit increment witness and a separate
+candidate-only sparse-nested runtime guard. The standalone observation used
+the manifested macOS arm64 debug profile and a candidate-only value harness.
+It does not add a multi-unit CLI, release-mode project runtime, or broad graph
+execution. Exact bindings and receipts are indexed in the
+[project-native emission packet](../.landmark/evidence/project-native-emission.json).
 B1 admits no lowering, emission, runtime behavior, CLI change, or bootstrap
 result. Its exact code, fixture, gate, and
 receipt bindings are indexed in the
@@ -47,10 +53,11 @@ resolver binds local name, arity, and scalar types
 ([scalar_function_lowering.cr:10-18, 80-190](../src/adamas_v2/native/scalar_function_lowering.cr)).
 B1 now seals source ownership, inventories captured top-level free-function
 candidates, and binds a caller to a unique explicitly supported scalar
-signature. B2 now lowers and publishes a bounded lower-only program from that
-multi-unit binding; native emission and execution remain open under B3.
+signature. B2 lowers and publishes a bounded lower-only program from that multi-unit
+binding. B3 now emits and executes within the measured internal project API
+and scalar profile described below.
 
-## Verified B2 boundary and proposed B3 vertical
+## Verified B2 boundary and measured B3 vertical
 
 B2 is VERIFIED only as a lower-only step over a ready
 `ParsedSourceSnapshot`: it publishes an immutable project scalar program
@@ -84,17 +91,19 @@ runtime order for arbitrary graphs. Lowering a bounded graph with no dependency
 effects, including a declaration-only require cycle, proves neither runtime
 initialization order nor cycle execution semantics.
 
-The observed S0 increment fixture added `puts "VALUE #{increment(41)}"` to
-its root file to expose the value; it is not byte-identical to the user program
-above and does not establish same-source candidate parity. Keep that S0
-observation and any value-reporting wrapper separately bound; never flatten the
-closure or rewrite the user's source to match a harness. The existing native
-test harness prints tagged output such as `VALUE 42\n`
-([llvm_scalar_backend.cr:671-707](../src/adamas_v2/native/llvm_scalar_backend.cr));
-the B3 oracle comparison must normalize this test-harness result to the integer
-value. It must compare compile acceptance, process status, value, stderr, and
-diagnostic range where applicable against pinned Crystal 1.21.1 (`S0`). It must
-not claim byte-identical stdout between different test wrappers.
+The Pin expression-only observation accepts the exact 40-byte root and
+53-byte helper with exit 0 and empty output. Pin's separate 56-byte
+harness-owned root, with the same helper and require edge, emits `VALUE 42\n`;
+these are distinct observations, not same-source stdout parity. The candidate
+compiled the exact 40/53-byte pair through the internal project API, published
+a fresh artifact, and the candidate-only value harness returned integer 42.
+The separate `sparse-nested` candidate guard checks original inventory slots
+`[0,1,2]`, reachable slots `[1,2]`, dense backend slots `[0,1]`, nested calls,
+and `VALUE 42\n`; it has no Pin parity claim. Neither witness establishes
+runtime initialization order for arbitrary required units or cycles.
+The measured standalone path is debug-only under the manifested macOS arm64
+profile. No release-mode project run, multi-unit CLI, stdlib linking, or broad
+graph execution is admitted.
 
 ## Ownership-preserving project model
 
@@ -378,8 +387,7 @@ the same 2,384-input snapshot at precommit HEAD
 five source/spec/tool files and 13 fixtures. There was no B1 RED attempt and no
 formatter mutation. These checks establish only source ownership, ordered
 inventory, and bounded call-binding behavior; the requirements below describe
-the verified lower-only B2 boundary and the separate proposed executable B3
-slice.
+the verified lower-only B2 boundary and the separately measured B3 slice.
 
 The bounded S0 probes have fixed the fixture-specific require order and
 once-only behavior, helper visibility, tested duplicate/overload behavior, and
@@ -443,27 +451,22 @@ The compact lineage and measured source/fixture bindings are indexed in the
 Intermediate stale preflights, compile failures, and the corrected executed
 failure are preserved there as history, not promoted to passing evidence.
 
-B3 is a separate executable DoD for the exact two-unit witness above. Capture
-the same expression-only user sources with pinned Crystal and compile those
-same bytes with the candidate; any value-reporting wrapper must be separately
-identified, hashed, and kept outside user source ownership. Compare acceptance,
-normalized integer result `42`, exit status, stderr, and diagnostics without
-claiming identical raw stdout or changing/flattening the source closure. Run
-focused, format, and full gates for each implementation state using fresh
-preflighted input closures and labels. Include repeated/cyclic require
-replay, foreign-owner/source tests, mutated snapshots, declaration-order
-perturbation, and mismatched call targets/signatures in B2's falsifiers. For
-the B3 executable claim, place a process monitor around compiler and generated
-program, with a positive control for upstream-Crystal invocation. Source grep
-alone cannot establish runtime absence of hidden delegation.
+B3's final focused, full, and format gates and its standalone candidate
+observation are recorded in the [emission packet](../.landmark/evidence/project-native-emission.json).
+The observation compiled two captured units and one require edge, then ran the
+fresh artifact to `VALUE 42\n`, exit 0, empty stderr. Under the same declared
+process policy, attempts to launch pinned Crystal, an identical Crystal copy,
+the shell, and Python each failed with the expected path-bearing `execvp`
+denial (exit 71). This supports the observed boundary for these commands and
+this manifested profile; it is not a general platform or no-delegation proof.
+Earlier sandbox feasibility failures and the first observation's incomplete
+denial sequence remain separately labeled history in the packet.
 
-Read-only sandbox feasibility research identified unprivileged
-`sandbox-exec` with an exact process allowlist as a candidate B3 boundary,
-with same-policy Pin, copy, and interpreter positive controls. No
-independently receipt-bound candidate binary is available, so the actual probe
-awaits a fresh hash-bound build; no probe/profile run or system change has
-occurred. This is not a B2 blocker. Without an attributable complete violation
-capture, there is no basis for a no-launch-attempt claim.
+The next frontier is parser qualification and full normalized AST comparison
+over the actual product require closure, followed by semantic and runtime
+closure. Historical literal/header-local source counts are not a current
+stdlib or bootstrap census. Refresh the actual product source set and its
+bindings before drawing broader conclusions.
 
 Static inspection currently finds `Process.run` in the native toolchain/backend
 for manifest-selected LLVM/assembler/linker operations

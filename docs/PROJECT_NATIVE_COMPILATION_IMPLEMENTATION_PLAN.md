@@ -3,9 +3,14 @@
 **Status: B1 VERIFIED only within the measured source-owner, ordered
 top-level function inventory, and caller-bound scalar-resolution profile;
 B2 is VERIFIED only within the source-only lower-only issuer profile and
-recorded gates. Focused09 passed after the budget-subclass fix; post-format
-full and exact five-path format gates pass on the same stable 2,395-input
-snapshot. B3 remains PROPOSED.**
+recorded gates. B3 is VERIFIED only within the measured internal
+`ParsedSourceSnapshot` API and admitted scalar profile: focused04 passed 26
+examples, and the post-format full and exact seven-path format gates passed
+79 specs / 1,233 examples at their recorded bindings. The exact two-unit
+increment witness and a separate candidate-only sparse-nested runtime guard
+passed in the manifested macOS arm64 debug profile. The [B3 evidence
+packet](../.landmark/evidence/project-native-emission.json) binds sources,
+fixtures, gates, Pin observations, and the standalone observation.**
 Slice A's require-once behavior is **VERIFIED only**
 for the measured four-unit/six-edge capture and nominal replay. Final focused
 (47 examples), dynamic full (78 specs / 1,207 examples), and exact four-path
@@ -61,7 +66,7 @@ evidence as B2/B3 proceed.
 | A. Require-once compatibility slice | `src/adamas_v2/compiler/compile_session.cr`, `spec/frontend/compile_session_spec.cr`, `src/adamas_v2/semantic/project_nominal_input_validator.cr`, `spec/semantic/project_nominal_index_spec.cr`, and the focused mode in `tools/candidate/owner_static_method_gate.py` | Against the measured four-file graph, a local back-edge remains an ordered edge to its already captured target; it neither captures/parses the target again nor emits a terminal `Cycle` / `RequireCycle`. Session and nominal replay publish the ready graph in discovery order, with four unique captured/parsed units and the six encountered require edges retained in edge order. Missing, external, malformed, and over-budget guards stay effective. The API cycle enum cases remain unchanged. Commit and close the post-format gates for this slice before any files in Slice B. |
 | B1. Project source ownership and inventory | New `project_source_origin.cr`, `project_function_inventory.cr`, `project_call_resolver.cr`; tests in `spec/native/project_native_compiler_spec.cr` and fixtures under `spec/native/fixtures/project_native_compiler/` | **VERIFIED** for the measured seal, ordered captured top-level candidate inventory, and caller-bound unique explicit scalar resolution. B1 passed focused (7 examples), dynamic full (79 specs / 1,214 examples), and exact four-path format gates on one stable 2,384-input snapshot. It does not lower, emit, or execute code; see the [evidence packet](../.landmark/evidence/project-function-inventory.json). |
 | B2. Project lowering and immutable program | New `project_scalar_program.cr` and `project_scalar_lowering.cr`; retain the B1 snapshot/root/edge facts internally in `project_source_origin.cr` without changing B1 public APIs | **VERIFIED only** for source-only issuance of a bounded immutable lower-only project program from the sealed B1 inputs, with closure-wide admission, source-qualified refs, sparse reached bodies, call binding, one exact-class shared budget, and fail-closed publication. The post-format dynamic full gate passed 79 specs / 1,225 examples and the exact five-path format gate passed on the same stable 2,395-input snapshot; the full roster includes the 18 B2 examples. Focused09 passed before a whitespace-only formatter adjustment. Root adversary review was ROBUST within this scope. This proves no arbitrary-IR semantic equivalence, native emission, runtime value `42`, runtime require order, or S1. See the [B2 evidence packet](../.landmark/evidence/project-scalar-lowering.json). |
-| B3. Project emission and native entry | New `project_scalar_emission_plan.cr`; narrow overloads in `llvm_scalar_backend.cr` and `native_slice.cr`; require new modules in dependency order from `src/adamas_v2.cr`; add the `project-native` mode to `tools/candidate/owner_static_method_gate.py` | Keep the compiler generic within the admitted scalar profile; do not special-case the witness by name, source, or count. The initial execution **claim** is limited to the exact two-unit `increment(Int32) : Int32` witness until broader behavior is measured. Validate project refs and every cross-tree target before deriving separate contiguous transport slots and deterministic internal helper symbols. Reuse the current LLVM emission path, toolchain verification, fresh staging directory, and atomic publication path. Preserve same-unit `ScalarProgram`, `ScalarProgramLowerer`, `ScalarEmissionPlan`, and compile behavior. No multi-unit CLI is added. Broader graphs, including cycles, remain lowering-only in the claim until runtime behavior is measured separately. |
+| B3. Project emission and native entry | New `project_scalar_emission_plan.cr`; narrow overloads in `llvm_scalar_backend.cr` and `native_slice.cr`; require new modules in dependency order from `src/adamas_v2.cr`; add the internal `project-native` mode to `tools/candidate/owner_static_method_gate.py` | **VERIFIED only** for the internal `ParsedSourceSnapshot` API in the measured scalar profile. The compiler is generic within that profile; it does not special-case witness names, sources, or counts. It validates project refs and cross-tree targets, then maps stable sparse source `FunctionRef`s to separate contiguous backend transport slots and deterministic internal helper symbols. It reuses LLVM emission, toolchain verification, fresh staging, and atomic publication. The exact two-unit increment witness and separate candidate-only sparse-nested guard both produced `VALUE 42\n`; only the increment source pair has the separate Pin acceptance observation. The standalone witness used the manifested macOS arm64 debug profile and candidate-only value harness. No multi-unit CLI, release-mode project runtime, general require initialization order, cycle execution, broad graph execution, or S1 is included. See the [B3 packet](../.landmark/evidence/project-native-emission.json). Preserve same-unit `ScalarProgram`, `ScalarProgramLowerer`, `ScalarEmissionPlan`, and compile behavior. |
 
 Slice A's RED and GREEN use the measured four-file require topology: `root` requires
 `a`, repeats `a`, then requires `b`; `a` requires `c`, `c` back-edges to `a`,
@@ -390,47 +395,36 @@ B2 adversary cases must distinguish:
   owning call-site origin and optional `ProjectCallResolutionFailureKind`
   alongside the underlying `NativeDiagnostic`.
 
-Only after B2 is green does B3 get a separate success RED: the exact same
-captured two-unit sources produce a fresh native artifact and the candidate
-harness reports `VALUE 42\n`, exit 0, and empty stderr. The RED must assert
-that intended successful result; a missing-symbol compile error is not the
-expected failure. B3's GREEN reruns the same input. Keep a no-artifact
-assertion for unsupported inputs as an independent safety control. No B2
-lowering result establishes runtime require order; the initial B3 execution
-claim stays limited to this exact two-unit witness.
+B3's exact-source Pin observation and candidate run remain distinct
+observations: Pin accepts the 40-byte root plus 53-byte helper with empty
+output, while a separately owned 56-byte Pin value harness emits
+`VALUE 42\n`. The candidate compiles the exact 40/53-byte pair and a separate
+candidate-only harness observes 42. This is not same-source stdout parity.
+The sparse-nested runtime guard separately checks that original inventory
+slots `[0,1,2]` map only reachable refs `[1,2]` to dense transport slots
+`[0,1]`, and that nested calls return 42; it has no Pin comparison.
 
-Run focused, format, and full checks through the existing
-`tools/candidate/owner_static_method_gate.py` lifecycle with fresh labels and
-preflighted current source/toolchain closures. Revalidate bindings around each
-child, preserve raw receipts, use its private allowlisted environment, and
-never launch Crystal directly or inherit the caller's environment. The gate
-bounds a whole run to 120 seconds, reserves five seconds after at most 115
-seconds of child time, caps combined raw output at 1 MiB, and cleans up the
-process group. Use explicit repository `.cr` paths for format checks. Old
-20261007 Slice B label examples are superseded; choose new labels and never
-rerun a consumed label.
+The final focused04 gate passed 26 examples, the dynamic full06 gate passed
+79 specs / 1,233 examples, and format07 passed the exact seven `.cr` paths
+with empty output. Full06 and format07 share the stable 2,398-input snapshot
+`f4f29c9c1cf30dd9aee4d0e2afaa7a3427e79e8591343213a08ee62474294e47` at
+precommit HEAD `3c8588f8eefa9e141508ce53959b40d8bb7b55b3`; focused04 has its own
+stable recorded snapshot. The standalone project compile accepted two units
+and one edge and published a fresh artifact; its candidate harness exited 0
+with `VALUE 42\n` and empty stderr. Four same-policy attempts (pinned Crystal,
+an identical copy, shell, Python) each received the expected path-bearing
+`execvp` denial, exit 71. This is evidence for these controls under the
+manifested macOS arm64 debug policy, not a universal no-delegation proof.
+Earlier REDs, compile failures, a formatting failure, and an initial
+incomplete denial run remain historical in the [B3 packet](../.landmark/evidence/project-native-emission.json).
 
-Before a broader S0 parity claim, capture pinned Crystal's observation of the
-exact expression-only user sources and compile those same source bytes with
-the candidate. Any Oracle-only value-reporting wrapper needs its own path,
-hash, and ownership record, must preserve the original require graph, and
-cannot replace, flatten, or modify the user program. Compare acceptance,
-normalized result `42`, exit status, stderr, and source diagnostic ownership.
-If a wrapper cannot observe the value without changing the user sources,
-parity remains open.
-
-For a runtime claim that the executable uses Adamas rather than hidden Crystal
-delegation, instrument both compiler and generated program and include a
-positive control that detects upstream Crystal invocation. Source inspection
-alone is insufficient; linker/debug tools inside a build group were not
-separately capped or proven absent by the earlier bounded observation.
-Read-only feasibility research identified unprivileged `sandbox-exec` with an
-exact process allowlist as a candidate boundary, with same-policy Pin, copy,
-and interpreter positive controls. No independently receipt-bound candidate
-binary exists yet, so the actual probe awaits a fresh hash-bound build. No
-probe/profile run or system change occurred; this does not block B2. Without an
-attributable complete violation capture, do not claim a no-launch-attempt
-result.
+The standalone path is internal API only: no multi-unit CLI or release-mode
+project runtime was added. The execution claim does not extend to arbitrary
+require graphs, required-unit initialization order, runtime cycles, or broad
+Crystal behavior. The next frontier is parser qualification and complete
+normalized AST comparison over the actual product require closure, followed
+by semantic and runtime closure. Full Crystal 1.21.1/stdlib compatibility
+and `S0 → S1 → S2 → S3` remain open; no S1 receipt exists.
 
 ## Rollback and completion boundary
 

@@ -1,6 +1,7 @@
 require "digest/sha256"
 require "file_utils"
 require "json"
+require "./project_scalar_emission_plan"
 
 module AdamasV2
   private class NativeBackendAbort < Exception
@@ -183,6 +184,8 @@ module AdamasV2
     @tree : ScalarTree
     @program : ScalarProgram?
     @emission_plan : ScalarEmissionPlan?
+    @project_program : ProjectScalarProgram?
+    @project_emission_plan : ProjectScalarEmissionPlan?
     @harness : Bool
     @local_types : Array(ScalarValueType)
     @lines : Array(String)
@@ -194,12 +197,22 @@ module AdamasV2
       @harness : Bool,
       @program : ScalarProgram? = nil,
       @emission_plan : ScalarEmissionPlan? = nil,
+      @project_program : ProjectScalarProgram? = nil,
+      @project_emission_plan : ProjectScalarEmissionPlan? = nil,
     )
       if program = @program
+        raise ArgumentError.new("single-unit and project programs cannot share one emitter") if @project_program || @project_emission_plan
         plan = @emission_plan || raise ArgumentError.new("program emission requires a scalar emission plan")
         raise ArgumentError.new("scalar emission plan belongs to another program") unless plan.bound_to?(program)
       elsif @emission_plan
         raise ArgumentError.new("scalar emission plan requires its bound program")
+      end
+      if project_program = @project_program
+        raise ArgumentError.new("project programs require exact validated input") unless project_program.class == ProjectScalarProgram
+        plan = @project_emission_plan || raise ArgumentError.new("project emission requires a project emission plan")
+        raise ArgumentError.new("project emission plan belongs to another program") unless plan.bound_to?(project_program)
+      elsif @project_emission_plan
+        raise ArgumentError.new("project emission plan requires its bound project program")
       end
       @local_types = @tree.local_types
       @lines = [] of String
@@ -223,9 +236,14 @@ module AdamasV2
         add_format("bool_false", "false")
       end
       @lines << ""
-      if program = @program
-        plan = @emission_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "program has no scalar emission plan")
-        plan.callable_entries.each { |entry| emit_callable(entry) }
+      if @program || @project_program
+        entries = if project_plan = @project_emission_plan
+                    project_plan.callable_entries
+                  else
+                    plan = @emission_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "program has no scalar emission plan")
+                    plan.callable_entries
+                  end
+        entries.each { |entry| emit_callable(entry) }
         @lines << ""
       end
       emit_evaluator
@@ -295,7 +313,7 @@ module AdamasV2
     end
 
     private def emit_evaluator : Nil
-      @tree = @program.try(&.main) || @tree
+      @tree = @program.try(&.main) || @project_program.try(&.main) || @tree
       @local_types = @tree.local_types
       @next_temporary = 0
       @next_label = 0
@@ -395,9 +413,13 @@ module AdamasV2
     end
 
     private def emit_function_call(node : ScalarNode) : String
-      plan = @emission_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall requires a validated ScalarEmissionPlan")
       call_target = node.call_target || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no tagged target")
-      target = plan.resolve(call_target)
+      target = if project_plan = @project_emission_plan
+                 project_plan.resolve(call_target)
+               else
+                 plan = @emission_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall requires a validated emission plan")
+                 plan.resolve(call_target)
+               end
       parameter_types = target.parameter_types
       arguments = node.children
       unless arguments.size == parameter_types.size
@@ -771,6 +793,19 @@ module AdamasV2
       compile_emitter(ScalarLLVMEmitter.new(program.main, harness, program, plan), staging, mode)
     rescue error : ArgumentError
       raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar program validation failed: #{error.message}")
+    end
+
+    def compile(plan : ProjectScalarEmissionPlan, staging : String, harness : Bool, mode : String) : String
+      unless plan.class == ProjectScalarEmissionPlan
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project backend requires an exact validated emission plan")
+      end
+      program = plan.program
+      unless program.class == ProjectScalarProgram && plan.bound_to?(program)
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project emission plan is not bound to its exact program")
+      end
+      compile_emitter(ScalarLLVMEmitter.new(program.main, harness, nil, nil, program, plan), staging, mode)
+    rescue error : ArgumentError | IndexError | OverflowError
+      raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project emission validation failed: #{error.message}")
     end
 
     private def compile_emitter(emitter : ScalarLLVMEmitter, staging : String, mode : String) : String

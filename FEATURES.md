@@ -106,6 +106,20 @@ compatibility, or `S1` ([SDD](docs/PROJECT_NATIVE_COMPILATION_SDD.md),
 [plan](docs/PROJECT_NATIVE_COMPILATION_IMPLEMENTATION_PLAN.md),
 [evidence](.landmark/evidence/project-scalar-lowering.json)).
 
+B3 project emission is **VERIFIED only** for the internal
+`ParsedSourceSnapshot` API and measured scalar profile. The exact two-unit
+increment witness and a separate candidate-only sparse-nested runtime guard
+returned `VALUE 42\n` in the manifested macOS arm64 debug profile. Pin accepted
+the exact expression-only 40-byte root and 53-byte helper with empty output;
+its separate 56-byte value harness emitted 42, so no same-source stdout
+parity is claimed. Focused04 passed 26 examples; the final dynamic full06
+passed 79 specs / 1,233 examples and format07 passed the exact seven-path
+check at their recorded stable bindings. The [B3 packet](.landmark/evidence/project-native-emission.json)
+binds source/fixture hashes, receipts, the four expected same-policy process
+denials, and historical failure lineage. This is not a multi-unit CLI,
+release-mode runtime, general require initialization/cycle semantics, broad
+graph execution, full Crystal compatibility, or `S1`.
+
 [One-unit nominal-index evidence](.landmark/evidence/nominal-index.json) ·
 [Project nominal-index evidence](.landmark/evidence/project-nominal-index.json)
 

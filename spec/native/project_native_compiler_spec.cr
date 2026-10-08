@@ -1,8 +1,14 @@
 require "spec"
 require "file_utils"
+require "digest/sha256"
+require "json"
 require "../../src/adamas_v2"
 require "../../src/adamas_v2/native/project_call_resolver"
 require "../../src/adamas_v2/native/project_scalar_lowering"
+
+private PROJECT_NATIVE_MANIFEST        = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private PROJECT_NATIVE_ORACLE_MANIFEST = File.expand_path("../../tools/oracle/oracle-manifest.json", __DIR__)
+private PROJECT_NATIVE_TARGET          = "aarch64-apple-darwin25.6.0"
 
 private class ProjectNativeCompilerWorkspace
   @@next_id = 0
@@ -74,6 +80,49 @@ private class ProjectNativeBudgetSubclass < AdamasV2::ScalarCompileBudget
 
   def consume_calls : Int32
     @consume_calls
+  end
+end
+
+private class ProjectNativeParsedSnapshotSubclass < AdamasV2::ParsedSourceSnapshot
+  @virtual_getter_calls : Int32
+
+  def initialize(snapshot : AdamasV2::ParsedSourceSnapshot)
+    super(snapshot.sources, snapshot.parses, snapshot.diagnostics, snapshot.readiness)
+    @virtual_getter_calls = 0
+  end
+
+  def sources : AdamasV2::ProjectSourceSnapshot
+    @virtual_getter_calls += 1
+    super
+  end
+
+  def readiness : AdamasV2::CompileReadiness
+    @virtual_getter_calls += 1
+    super
+  end
+
+  def parses : Hash(AdamasV2::SourceUnitKey, AdamasV2::ParseResult)
+    @virtual_getter_calls += 1
+    super
+  end
+
+  def parse_count : Int32
+    @virtual_getter_calls += 1
+    super
+  end
+
+  def diagnostics : Array(AdamasV2::CompileDiagnostic)
+    @virtual_getter_calls += 1
+    super
+  end
+
+  def diagnostic_count : Int32
+    @virtual_getter_calls += 1
+    super
+  end
+
+  def virtual_getter_calls : Int32
+    @virtual_getter_calls
   end
 end
 
@@ -260,6 +309,15 @@ end
 
 private def project_native_text(revision : AdamasV2::SourceRevision, span : AdamasV2::SourceSpan) : String
   String.new(revision.bytes).byte_slice(span.start_byte.to_i32, (span.end_byte - span.start_byte).to_i32)
+end
+
+private def project_native_expect_no_artifacts(output : String) : Nil
+  File.exists?(output).should be_false
+  stage_pattern = File.join(
+    File.dirname(output),
+    ".#{File.basename(output)}.adamas-native-#{Process.pid}-*"
+  )
+  Dir.glob(stage_pattern).should be_empty
 end
 
 describe AdamasV2::ProjectSourceOrigins do
@@ -1121,6 +1179,318 @@ describe AdamasV2::ProjectScalarProgramLowerer do
       one_short.unavailable.not_nil!.diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::BudgetExceeded)
       one_short.unavailable.not_nil!.caller_origin.same?(root).should be_true
       one_short.unavailable.not_nil!.diagnostic.range.as(AdamasV2::SourceSpan).validate_for!(root.revision)
+    ensure
+      workspace.remove
+    end
+  end
+end
+
+describe AdamasV2::NativeSliceCompiler do
+  it "executes the exact captured two-unit increment snapshot" do
+    workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+    output = workspace.absolute("native-output")
+    begin
+      parsed = project_native_parse(workspace, "main.cr")
+      parsed.sources.units.size.should eq(2)
+      root_capture = parsed.sources.units[parsed.sources.root].not_nil!
+      helper_capture = parsed.sources.units.values.find do |unit|
+        unit.key.uri.ends_with?("lib/increment.cr")
+      end.not_nil!
+      root_capture.revision.bytes.size.should eq(40)
+      helper_capture.revision.bytes.size.should eq(53)
+      String.new(root_capture.revision.bytes).should eq("require \"./lib/increment\"\nincrement(41)\n")
+      String.new(helper_capture.revision.bytes).should eq("def increment(value : Int32) : Int32\n  value + 1\nend\n")
+
+      origins = project_native_seal(parsed)
+      inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+      lowered = AdamasV2::ProjectScalarProgramLowerer.new(
+        origins,
+        inventory,
+        origins.root_origin
+      ).lower
+      lowered.success?.should be_true
+
+      result = AdamasV2::NativeSliceCompiler.new(PROJECT_NATIVE_MANIFEST).compile(
+        parsed,
+        output,
+        PROJECT_NATIVE_TARGET,
+        "debug",
+        true
+      )
+      result.success?.should be_true
+      {"module.ll", "module.bc", "module.opt.bc", "module.o", "program"}.each do |name|
+        File.file?(File.join(output, name)).should be_true
+      end
+      stdout = IO::Memory.new
+      stderr = IO::Memory.new
+      status = Process.run(result.executable_path.not_nil!, output: stdout, error: stderr)
+      status.success?.should be_true
+      stdout.to_s.should eq("VALUE 42\n")
+      stderr.to_s.should eq("")
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "maps sparse project refs to dense callable symbols and executes nested calls" do
+    workspace = ProjectNativeCompilerWorkspace.new("sparse-nested")
+    output = workspace.absolute("native-output")
+    begin
+      ready = project_native_ready_program(workspace, "main.cr")
+      inventory = ready[:inventory]
+      program = ready[:program]
+
+      ignored = inventory.lookup_top_level_free_function("ignored_first").as(AdamasV2::ProjectFunctionUnique).candidate
+      choose = inventory.lookup_top_level_free_function("choose_later").as(AdamasV2::ProjectFunctionUnique).candidate
+      finish = inventory.lookup_top_level_free_function("finish").as(AdamasV2::ProjectFunctionUnique).candidate
+      [ignored.reference.slot, choose.reference.slot, finish.reference.slot].should eq([0_i64, 1_i64, 2_i64])
+
+      plan = AdamasV2::ProjectScalarEmissionPlan.build(program)
+      entries = plan.callable_entries
+      entries.map { |entry| entry.reference.as(AdamasV2::FunctionRef).slot }.should eq([1_i64, 2_i64])
+      entries.map(&.transport_slot).should eq([0, 1])
+      entries.map(&.symbol).should eq(["adamas_project_fn0", "adamas_project_fn1"])
+
+      root_call = program.main.nodes.find do |node|
+        node.kind.function_call? && node.name == "choose_later"
+      end.not_nil!
+      root_entry = plan.resolve(root_call.call_target.not_nil!)
+      root_entry.reference.as(AdamasV2::FunctionRef).should eq(choose.reference)
+      root_entry.transport_slot.should eq(0)
+
+      choose_body = program.resolve(choose.reference).tree
+      nested_call = choose_body.nodes.find do |node|
+        node.kind.function_call? && node.name == "finish"
+      end.not_nil!
+      nested_entry = plan.resolve(nested_call.call_target.not_nil!)
+      nested_entry.reference.as(AdamasV2::FunctionRef).should eq(finish.reference)
+      nested_entry.transport_slot.should eq(1)
+
+      foreign_reference = AdamasV2::FunctionRef.new(AdamasV2::FunctionProgramOwner.issue, choose.reference.slot)
+      expect_raises(ArgumentError) { plan.resolve(AdamasV2::ScalarCallTarget.new(foreign_reference)) }
+      expect_raises(ArgumentError) do
+        plan.resolve(AdamasV2::ScalarCallTarget.new(AdamasV2::FunctionRef.new(choose.reference.owner, -1_i64)))
+      end
+      expect_raises(ArgumentError) do
+        plan.resolve(AdamasV2::ScalarCallTarget.new(
+          AdamasV2::FunctionRef.new(choose.reference.owner, inventory.candidate_count.to_i64)
+        ))
+      end
+      nominal_reference = AdamasV2::NominalStaticMethodRef.issue(
+        AdamasV2::NominalStaticMethodTableOwner.issue,
+        0_i64
+      )
+      expect_raises(ArgumentError) { plan.resolve(AdamasV2::ScalarCallTarget.new(nominal_reference)) }
+
+      result = AdamasV2::NativeSliceCompiler.new(PROJECT_NATIVE_MANIFEST).compile(
+        ready[:parsed],
+        output,
+        PROJECT_NATIVE_TARGET,
+        "debug",
+        true
+      )
+      result.success?.should be_true
+      stdout = IO::Memory.new
+      stderr = IO::Memory.new
+      status = Process.run(result.executable_path.not_nil!, output: stdout, error: stderr)
+      status.success?.should be_true
+      stdout.to_s.should eq("VALUE 42\n")
+      stderr.to_s.should eq("")
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "rejects snapshot subclasses before invoking their virtual getters" do
+    workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+    output = workspace.absolute("snapshot-subclass-output")
+    begin
+      parsed = project_native_parse(workspace, "main.cr")
+      subclass = ProjectNativeParsedSnapshotSubclass.new(parsed)
+      result = AdamasV2::NativeSliceCompiler.new(PROJECT_NATIVE_MANIFEST).compile(
+        subclass,
+        output,
+        PROJECT_NATIVE_TARGET,
+        "debug",
+        true
+      )
+      result.success?.should be_false
+      result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidScalarTree)
+      subclass.virtual_getter_calls.should eq(0)
+      project_native_expect_no_artifacts(output)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "rejects unready and foreign parse/source snapshots without staging" do
+    workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+    foreign_workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+    not_ready_output = workspace.absolute("not-ready-output")
+    foreign_output = workspace.absolute("foreign-snapshot-output")
+    begin
+      parsed = project_native_parse(workspace, "main.cr")
+      not_ready = AdamasV2::ParsedSourceSnapshot.new(
+        parsed.sources,
+        parsed.parses,
+        parsed.diagnostics,
+        AdamasV2::CompileReadiness::NotReady
+      )
+      not_ready_result = AdamasV2::NativeSliceCompiler.new(PROJECT_NATIVE_MANIFEST).compile(
+        not_ready,
+        not_ready_output,
+        PROJECT_NATIVE_TARGET,
+        "debug",
+        true
+      )
+      not_ready_result.success?.should be_false
+      not_ready_result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      not_ready_result.diagnostic.not_nil!.message.should contain("not ready")
+      project_native_expect_no_artifacts(not_ready_output)
+
+      foreign = project_native_parse(foreign_workspace, "main.cr")
+      mixed_snapshot = AdamasV2::ParsedSourceSnapshot.new(
+        parsed.sources,
+        foreign.parses,
+        foreign.diagnostics,
+        AdamasV2::CompileReadiness::ReadyForSemanticPhase
+      )
+      foreign_result = AdamasV2::NativeSliceCompiler.new(PROJECT_NATIVE_MANIFEST).compile(
+        mixed_snapshot,
+        foreign_output,
+        PROJECT_NATIVE_TARGET,
+        "debug",
+        true
+      )
+      foreign_result.success?.should be_false
+      foreign_result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidScalarTree)
+      foreign_result.diagnostic.not_nil!.message.should contain("key sets differ")
+      project_native_expect_no_artifacts(foreign_output)
+    ensure
+      workspace.remove
+      foreign_workspace.remove
+    end
+  end
+
+  it "refuses helper top-level effects with the exact dependency source span" do
+    workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+    output = workspace.absolute("helper-effect-output")
+    begin
+      File.write(
+        workspace.absolute("lib/increment.cr"),
+        "initialized = 1\ndef increment(value : Int32) : Int32\n  value + 1\nend\n"
+      )
+      parsed = project_native_parse(workspace, "main.cr")
+      result = AdamasV2::NativeSliceCompiler.new(PROJECT_NATIVE_MANIFEST).compile(
+        parsed,
+        output,
+        PROJECT_NATIVE_TARGET,
+        "debug",
+        true
+      )
+      result.success?.should be_false
+      diagnostic = result.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.message.should contain("dependency units may contain only free functions")
+      span = diagnostic.range.as(AdamasV2::SourceSpan)
+      helper = parsed.sources.units.values.find { |unit| unit.key.uri.ends_with?("lib/increment.cr") }.not_nil!
+      span.validate_for!(helper.revision)
+      project_native_text(helper.revision, span).should eq("initialized = 1")
+      project_native_expect_no_artifacts(output)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "refuses duplicate signatures at the later source-owned declaration" do
+    workspace = ProjectNativeCompilerWorkspace.new("duplicates")
+    output = workspace.absolute("duplicate-output")
+    begin
+      parsed = project_native_parse(workspace, "root.cr")
+      result = AdamasV2::NativeSliceCompiler.new(PROJECT_NATIVE_MANIFEST).compile(
+        parsed,
+        output,
+        PROJECT_NATIVE_TARGET,
+        "debug",
+        true
+      )
+      result.success?.should be_false
+      diagnostic = result.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.message.should contain("duplicate top-level free-function names")
+      span = diagnostic.range.as(AdamasV2::SourceSpan)
+      duplicate = parsed.sources.units.values.find { |unit| unit.key.uri.ends_with?("second.cr") }.not_nil!
+      span.validate_for!(duplicate.revision)
+      project_native_text(duplicate.revision, span).should start_with("def step(left")
+      project_native_expect_no_artifacts(output)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "refuses an unsupported captured signature at its declaration span" do
+    workspace = ProjectNativeCompilerWorkspace.new("unsupported")
+    output = workspace.absolute("unsupported-signature-output")
+    begin
+      parsed = project_native_parse(workspace, "root.cr")
+      result = AdamasV2::NativeSliceCompiler.new(PROJECT_NATIVE_MANIFEST).compile(
+        parsed,
+        output,
+        PROJECT_NATIVE_TARGET,
+        "debug",
+        true
+      )
+      result.success?.should be_false
+      diagnostic = result.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.message.should contain("explicit supported scalar signature")
+      span = diagnostic.range.as(AdamasV2::SourceSpan)
+      helper = parsed.sources.units.values.find { |unit| unit.key.uri.ends_with?("helper.cr") }.not_nil!
+      span.validate_for!(helper.revision)
+      project_native_text(helper.revision, span).should start_with("def text_length(value : String)")
+      project_native_expect_no_artifacts(output)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "cleans staging after a verified llvm-as shim fails on IR input" do
+    workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+    support_root = workspace.absolute("../tool-support")
+    manifest_dir = File.join(support_root, "tools", "native")
+    oracle_dir = File.join(support_root, "tools", "oracle")
+    manifest_path = File.join(manifest_dir, "toolchain-manifest.json")
+    failing_llvm_as = File.join(support_root, "llvm-as-fails-after-version")
+    output = workspace.absolute("backend-failure-output")
+    begin
+      FileUtils.mkdir_p(manifest_dir)
+      FileUtils.mkdir_p(oracle_dir)
+      File.copy(PROJECT_NATIVE_ORACLE_MANIFEST, File.join(oracle_dir, "oracle-manifest.json"))
+      File.write(
+        failing_llvm_as,
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo 'LLVM version 22.1.8'\n  exit 0\nfi\necho 'injected project llvm-as failure' >&2\nexit 78\n"
+      )
+      File.chmod(failing_llvm_as, 0o755)
+
+      manifest = JSON.parse(File.read(PROJECT_NATIVE_MANIFEST))
+      llvm_as = manifest["tools"]["llvm_as"].as_h
+      llvm_as["path"] = JSON::Any.new(failing_llvm_as)
+      llvm_as["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(File.read(failing_llvm_as)))
+      File.write(manifest_path, manifest.to_json)
+
+      parsed = project_native_parse(workspace, "main.cr")
+      result = AdamasV2::NativeSliceCompiler.new(manifest_path).compile(
+        parsed,
+        output,
+        PROJECT_NATIVE_TARGET,
+        "debug",
+        true
+      )
+      result.success?.should be_false
+      diagnostic = result.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::BackendFailure)
+      diagnostic.message.should contain("injected project llvm-as failure")
+      project_native_expect_no_artifacts(output)
     ensure
       workspace.remove
     end
