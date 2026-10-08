@@ -1,0 +1,455 @@
+"""Source and constructor rules for nominal and method definitions."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+
+_METHOD_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*[?!]?\Z")
+_METHOD_OPERATOR_NAMES = frozenset({"=="})
+_PARAMETER_NAME = re.compile(r"[a-z_][A-Za-z0-9_]*\Z")
+
+
+def _fail(api: Any, ref: Any, code: str, field: str, reason: str) -> None:
+    api.unsupported(ref, code, field, reason)
+
+
+def _closed_end(api: Any, ref: Any) -> tuple[int, int]:
+    raw = api.node(ref)["end_span"]
+    if type(raw) is not dict or set(raw) != {"revision_ref", "start_byte", "end_byte"}:
+        _fail(api, ref, "UnownedDefinitionEnd", "end_span", "definition end_span must be a closed source range")
+    start, end = raw["start_byte"], raw["end_byte"]
+    if (
+        raw["revision_ref"] != "r0"
+        or type(start) is not int
+        or type(end) is not int
+        or not 0 <= start < end <= len(api.source)
+        or api.source[start:end] != b"end"
+    ):
+        _fail(api, ref, "UnownedDefinitionEnd", "end_span", "definition end_span must own the exact source `end` token")
+    if api.span(ref)[1] != end:
+        _fail(api, ref, "DefinitionEndSpanMismatch", "span", "definition span must end at its authenticated closing `end` token")
+    return start, end
+
+
+def _path(api: Any, ref: Any) -> tuple[int, int]:
+    return api.span(ref)
+
+
+def _source_trivia_without_ast_effects(value: bytes) -> bool:
+    """Accept spaces, LF, and ordinary line comments in a nominal gap.
+
+    The pinned full-AST observer sets ``wants_doc=false`` and leaves lexer
+    comments disabled, so ordinary comments do not populate AST doc fields.
+    Crystal's ``#<loc:...>`` form is a location pragma, not trivia, and is
+    rejected. Other bytes are not admitted as source trivia here.
+    """
+    cursor = 0
+    while cursor < len(value):
+        byte = value[cursor]
+        if byte in (0x20, 0x0A):
+            cursor += 1
+            continue
+        if byte != 0x23 or value.startswith(b"#<loc:", cursor):
+            return False
+        line_end = value.find(b"\n", cursor)
+        if line_end < 0:
+            return False
+        if any(byte < 0x20 or byte > 0x7E for byte in value[cursor:line_end]):
+            return False
+        cursor = line_end
+    return True
+
+
+def _map_nominal(ctx: Any, ref: Any, api: Any) -> Any:
+    node = api.node(ref)
+    kind = node["kind"]
+    api.neutral(ref, except_fields=("end_span", "is_struct", "is_abstract"))
+    children = api.children(ref)
+    if len(children) != 2 or api.node(children[0])["kind"] != "Path" or api.node(children[1])["kind"] != "NominalBody":
+        _fail(api, ref, "MalformedNominalDefinition", "children", "nominal definition must own one Path and one NominalBody")
+    path_ref, body_ref = children
+    name = api.map_node(path_ref)
+    body = api.map_node(body_ref)
+    name_location = api.location(_path(api, path_ref)[0])
+    _, end = _closed_end(api, ref)
+    start = api.span(ref)[0]
+    path_start, path_end = api.span(path_ref)
+    body_start, _ = api.span(body_ref)
+    header = api.source[start:path_start]
+    if kind == "ModuleDef":
+        expected_header = b"module "
+    elif node["is_abstract"] is True:
+        expected_header = b"abstract class "
+    else:
+        expected_header = b"class "
+    if header != expected_header:
+        _fail(api, ref, "UnsupportedNominalHeader", "span", "nominal header spelling is outside the admitted constructor-owned source forms")
+    if not _source_trivia_without_ast_effects(api.source[path_end:body_start]):
+        _fail(api, ref, "UnsupportedNominalHeaderTail", "children", "nominal gap may contain only spaces, LF, and LF-terminated ordinary comments; superclass, type parameters, location pragmas, and other syntax are not admitted")
+
+    values = {
+        **api.base_values(ref, name_location=name_location, location_end=end - 1),
+        "name": name,
+        "body": body,
+    }
+    if kind == "ClassDef":
+        if node["is_struct"] is not False or type(node["is_abstract"]) is not bool:
+            _fail(api, ref, "UnsupportedClassFlags", "is_struct", "only non-struct classes with a source-authenticated abstract flag are admitted")
+        values.update({"superclass": None, "type_vars": None, "splat_index": None,
+                       "abstract": node["is_abstract"], "struct": node["is_struct"]})
+        return api.object(ref, "ClassDef", values)
+    if node["is_struct"] is not False or node["is_abstract"] is not False:
+        _fail(api, ref, "InvalidModuleFlags", "is_abstract", "ModuleDef cannot carry class flags")
+    values.update({"type_vars": None, "splat_index": None})
+    return api.object(ref, "ModuleDef", values)
+
+
+def _parameter(ctx: Any, ref: Any, api: Any) -> Any:
+    node = api.node(ref)
+    kind = node["kind"]
+    if kind not in {"MethodParameter", "InstanceVariableParameter"}:
+        _fail(api, ref, "UnsupportedParameterKind", "kind", "only positional and simple instance-variable parameters are admitted")
+    api.neutral(ref, except_fields=("name", "name_span"))
+    name = node["name"]
+    span = node["name_span"]
+    if type(name) is not str or not _PARAMETER_NAME.fullmatch(name) or type(span) is not dict or set(span) != {"revision_ref", "start_byte", "end_byte"}:
+        _fail(api, ref, "MalformedParameter", "name_span", "parameter name and token span must be explicit")
+    name_start, name_end = span["start_byte"], span["end_byte"]
+    if span["revision_ref"] != "r0" or type(name_start) is not int or type(name_end) is not int or not 0 <= name_start < name_end <= len(api.source):
+        _fail(api, ref, "MalformedParameter", "name_span", "parameter name span is outside the bound source revision")
+    token = api.source[name_start:name_end]
+    expected_token = (b"@" + api.ascii_bytes(name, ref, "name")) if kind == "InstanceVariableParameter" else api.ascii_bytes(name, ref, "name")
+    if token != expected_token:
+        _fail(api, ref, "ParameterNameMismatch", "name_span", "parameter name token differs from its exact source spelling")
+    if api.span(ref)[0] != name_start:
+        _fail(api, ref, "ParameterSpanMismatch", "span", "parameter span must start at its parser-owned name anchor")
+    child_refs = api.children(ref)
+    if len(child_refs) > 1:
+        _fail(api, ref, "UnsupportedParameterSyntax", "children", "default values, annotations, and multiple parameter facts are not admitted")
+    restriction = api.map_node(child_refs[0]) if child_refs else None
+    _, parameter_end = api.span(ref)
+    if child_refs:
+        _, restriction_end = api.span(child_refs[0])
+        if api.source[name_end:api.span(child_refs[0])[0]] != b" : " or restriction_end != parameter_end:
+            _fail(api, ref, "UnsupportedParameterSyntax", "span", "only `name : Type` parameter restrictions are admitted")
+    elif parameter_end != name_end:
+        _fail(api, ref, "UnsupportedParameterSyntax", "span", "untyped parameter span must equal its name token")
+
+    if kind == "MethodParameter":
+        actual_name = name
+        if b"@" in token:
+            _fail(api, ref, "UnsupportedParameterSyntax", "name_span", "ordinary parameter names cannot contain `@`")
+        obj = api.object(ref, "Arg", {
+            **api.base_values(ref, location_start=name_start, end_location=None, name_size=len(name)),
+            "name": actual_name,
+            "external_name": actual_name,
+            "default_value": None,
+            "restriction": restriction,
+            "parsed_annotations": None,
+        })
+        return obj
+
+    instance_name = "@" + name
+    var_name = name
+    if not name.replace("_", "a").isalnum() or not name[0].isalpha():
+        _fail(api, ref, "UnsupportedInstanceParameterName", "name", "instance-variable parameter requires a simple ASCII identifier")
+    return api.object(ref, "Arg", {
+        **api.base_values(ref, location_start=name_start, end_location=None, name_size=len(var_name)),
+        "name": var_name,
+        "external_name": var_name,
+        "default_value": None,
+        "restriction": restriction,
+        "parsed_annotations": None,
+    })
+
+
+def _signature(ctx: Any, ref: Any, api: Any) -> tuple[list[Any], Any]:
+    node = api.node(ref)
+    api.neutral(ref)
+    start, end = api.span(ref)
+    if end <= start or api.source[start:start + 1] != b"(":
+        _fail(api, ref, "UnsupportedMethodSignature", "span", "method signature must begin with a parenthesized argument list")
+    source = api.source
+    depth = 0
+    quote = 0
+    escaped = False
+    close = None
+    for pos in range(start, end):
+        byte = source[pos]
+        if quote:
+            if escaped:
+                escaped = False
+            elif byte == 0x5C:
+                escaped = True
+            elif byte == quote:
+                quote = 0
+            continue
+        if byte in (0x22, 0x27):
+            quote = byte
+        elif byte == 0x28:
+            depth += 1
+        elif byte == 0x29:
+            depth -= 1
+            if depth == 0:
+                close = pos
+                break
+    if close is None:
+        _fail(api, ref, "UnsupportedMethodSignature", "span", "method signature has no balanced closing parenthesis")
+    child_refs = api.children(ref)
+    return_type_ref = None
+    if child_refs and api.node(child_refs[-1])["kind"] == "Path" and api.span(child_refs[-1])[0] > close:
+        return_type_ref = child_refs.pop()
+        type_start, type_end = api.span(return_type_ref)
+        if source[close + 1:type_start] != b" : " or type_end != end:
+            _fail(api, ref, "UnsupportedReturnTypeSyntax", "children", "only a direct `) : Type` return restriction is admitted")
+    elif source[close + 1:end]:
+        _fail(api, ref, "UnsupportedReturnTypeSyntax", "span", "candidate return type is not represented by one trailing Path")
+    if any(api.span(param)[0] < start + 1 or api.span(param)[1] > close for param in child_refs):
+        _fail(api, ref, "MalformedMethodSignature", "children", "parameter children must lie inside the parenthesized list")
+    previous_end = start + 1
+    args: list[Any] = []
+    for param_ref in child_refs:
+        param_start, param_end = api.span(param_ref)
+        if args and source[previous_end:param_start] != b", ":
+            _fail(api, ref, "UnsupportedParameterSeparator", "children", "only a single comma-space parameter separator is admitted")
+        if not args and not _space_or_empty(source[previous_end:param_start]):
+            _fail(api, ref, "UnsupportedParameterSeparator", "children", "parameter list prefix is not source trivia")
+        args.append(_parameter(ctx, param_ref, api))
+        api.consume(param_ref)
+        previous_end = param_end
+    if not _space_or_empty(source[previous_end:close]):
+        _fail(api, ref, "UnsupportedParameterSeparator", "span", "parameter list suffix is not source trivia")
+    return args, api.map_node(return_type_ref) if return_type_ref is not None else None
+
+
+def _space_or_empty(value: bytes) -> bool:
+    return all(byte in (0x20, 0x0A) for byte in value)
+
+
+def _method_self(ctx: Any, ref: Any, api: Any) -> Any:
+    node = api.node(ref)
+    api.neutral(ref, except_fields=("value",))
+    start, end = api.span(ref)
+    if node["value"] != "self" or api.source[start:end] != b"self" or api.children(ref):
+        _fail(api, ref, "UnsupportedMethodReceiver", "value", "only the exact `self` method receiver is admitted")
+    return api.object(ref, "Var", {
+        **api.base_values(ref, location_start=start, location_end=end - 1, name_size=len(b"self")),
+        "name": "self",
+    })
+
+
+def _generated_ivar_assignment(ctx: Any, ref: Any, api: Any) -> Any:
+    node = api.node(ref)
+    name = node["name"]
+    location = api.location(api.span(ref)[0])
+    target = api.object(ref, "InstanceVar", {
+        **api.base_values(ref, location_start=api.span(ref)[0], end_location=None, name_size=len(name) + 1),
+        "name": "@" + name,
+    })
+    value = api.object(ref, "Var", {
+        **api.base_values(ref, location_start=api.span(ref)[0], end_location=None, name_size=len(name)),
+        "name": name,
+    })
+    assignment = api.object(ref, "Assign", {
+        **api.base_values(ref, location_start=api.span(ref)[0], end_location=None),
+        "target": target,
+        "value": value,
+    })
+    # The source parser gives each of the three synthetic nodes the same
+    # parameter anchor; no node receives an authored end location.
+    target.values["location"] = location
+    value.values["location"] = location
+    assignment.values["location"] = location
+    api.record_generated("Crystal::InstanceVar", f"InstanceVariableParameter[{ref.slot}].target", (ref,))
+    api.record_generated("Crystal::Var", f"InstanceVariableParameter[{ref.slot}].value", (ref,))
+    api.record_generated("Crystal::Assign", f"InstanceVariableParameter[{ref.slot}].assignment", (ref,))
+    return assignment
+
+
+def _method(ctx: Any, ref: Any, api: Any) -> Any:
+    node = api.node(ref)
+    api.neutral(ref, except_fields=("name", "name_span", "end_span", "is_abstract"))
+    children = api.children(ref)
+    receiver_ref = children[0] if children and api.node(children[0])["kind"] == "MethodSelfReceiver" else None
+    rest = children[1:] if receiver_ref is not None else children
+    if len(rest) != 2 or api.node(rest[0])["kind"] != "MethodSignature" or api.node(rest[1])["kind"] != "MethodBody":
+        _fail(api, ref, "MalformedMethodDefinition", "children", "method must own an optional self receiver, one signature, and one body")
+    signature_ref, body_ref = rest
+    name = node["name"]
+    name_span = node["name_span"]
+    if type(name) is not str or type(name_span) is not dict or set(name_span) != {"revision_ref", "start_byte", "end_byte"}:
+        _fail(api, ref, "MalformedMethodName", "name_span", "method name and token span must be explicit")
+    name_start, name_end = name_span["start_byte"], name_span["end_byte"]
+    if (
+        name_span["revision_ref"] != "r0"
+        or type(name_start) is not int
+        or type(name_end) is not int
+        or not 0 <= name_start < name_end <= len(api.source)
+        or not (_METHOD_NAME.fullmatch(name) or name in _METHOD_OPERATOR_NAMES)
+        or api.source[name_start:name_end] != api.ascii_bytes(name, ref, "name")
+    ):
+        _fail(api, ref, "MethodNameMismatch", "name_span", "method name span must own its exact source token")
+    start, end = api.span(ref)
+    end_start, end_end = _closed_end(api, ref)
+    if type(node["is_abstract"]) is not bool:
+        _fail(api, ref, "MalformedMethodFlag", "is_abstract", "method abstract flag must be boolean")
+    if node["is_abstract"] is not False:
+        _fail(api, ref, "UnsupportedAbstractMethod", "is_abstract", "the admitted ordinary `def` header cannot set abstract=true")
+    if api.source[start:start + 4] != b"def ":
+        _fail(api, ref, "UnsupportedMethodHeader", "span", "only ordinary `def` headers are admitted")
+    if receiver_ref is not None:
+        receiver = _method_self(ctx, receiver_ref, api)
+        receiver_start, receiver_end = api.span(receiver_ref)
+        if api.source[start + 4:receiver_start] or api.source[receiver_end:name_start] != b".":
+            _fail(api, ref, "UnsupportedMethodReceiver", "children", "self receiver must be written as `def self.name`")
+        api.consume(receiver_ref)
+    else:
+        receiver = None
+        if api.source[start + 4:name_start]:
+            _fail(api, ref, "UnsupportedMethodHeader", "name_span", "method name must immediately follow `def `")
+    if name_end > end_start:
+        _fail(api, ref, "MalformedMethodName", "name_span", "method name must precede the closing end")
+
+    signature_start, signature_end = api.span(signature_ref)
+    if signature_start != name_end:
+        _fail(api, ref, "UnsupportedMethodHeader", "children", "signature must immediately follow the source-owned method name")
+    body_start, body_end = api.span(body_ref)
+    if not _space_lf(api.source[signature_end:body_start], require_line_break=True):
+        _fail(api, ref, "UnsupportedMethodHeaderTail", "children", "only whitespace and line breaks may separate signature from method body")
+    if not _space_lf(api.source[body_end:end_start], require_line_break=True):
+        _fail(api, ref, "UnsupportedMethodBodyTail", "children", "only whitespace and line breaks may separate body from the closing `end`")
+
+    args, return_type = _signature(ctx, signature_ref, api)
+    api.consume(signature_ref)
+    api.neutral(body_ref)
+    body_children = api.children(body_ref)
+    ivar_parameters = [param_ref for param_ref in api.children(signature_ref)
+                       if api.node(param_ref)["kind"] == "InstanceVariableParameter"]
+    if ivar_parameters:
+        if not body_children:
+            _fail(api, body_ref, "EmptyGeneratedMethodBodyNotAdmitted", "children", "generated parameter assignments require a source-present method body")
+        slot_start, slot_end = api.ordered_slot_span(body_children, body_ref)
+        authored_refs = body_children
+        if len(body_children) == 1 and api.node(body_children[0])["kind"] == "Expressions":
+            expressions_ref = body_children[0]
+            api.neutral(expressions_ref)
+            expression_refs = api.children(expressions_ref)
+            expression_start, expression_end = api.ordered_slot_span(expression_refs, expressions_ref)
+            if (
+                len(expression_refs) < 2
+                or (expression_start, expression_end) != (slot_start, slot_end)
+                or api.span(expressions_ref) != (slot_start, slot_end)
+            ):
+                _fail(api, expressions_ref, "UnprovedGeneratedBodyElision", "span", "only a source-exact unwrapped method-body Expressions slot may be elided for generated parameter assignments")
+            # parse_def_helper concatenates the top-level `body.expressions`
+            # before applying Expressions.from. Only this direct, source-span-
+            # exact body slot is elided; nested Expressions remain authored.
+            authored_refs = expression_refs
+        generated = [_generated_ivar_assignment(ctx, param_ref, api) for param_ref in ivar_parameters]
+        authored = [api.map_node(item) for item in authored_refs]
+        if len(body_children) == 1 and api.node(body_children[0])["kind"] == "Expressions":
+            api.consume(body_children[0])
+        expressions = generated + authored
+        if len(expressions) == 1:
+            body = expressions[0]
+            api.ctx.cache[body_ref] = body
+        else:
+            body = api.object(body_ref, "Expressions", {
+                **api.base_values(body_ref, end_location=None),
+                "expressions": api.sequence("Array(ASTNode)", expressions),
+                "keyword": api.enum(body_ref, "Crystal::Expressions::Keyword", "Keyword", "None"),
+            })
+            body.values["location"] = expressions[0].values.get("location")
+            body.values["end_location"] = expressions[-1].values.get("end_location")
+            api.record_generated("Crystal::Expressions", f"MethodBody.Expressions.from[a0:{body_ref.slot}]", (body_ref,))
+        body.values["location"] = api.location(body_start)
+        body.values["end_location"] = api.location(body_end - 1) if body_end > body_start else None
+    else:
+        body = api.map_node(body_ref)
+    api.consume(body_ref)
+
+    flags = _source_proven_neutral_method_flags(api, body_ref)
+    values = {
+        **api.base_values(ref, name_size=len(api.ascii_bytes(name, ref, "name")),
+                          name_location=api.location(name_start), location_end=end_end - 1),
+        "free_vars": None,
+        "receiver": receiver,
+        "name": name,
+        "args": api.sequence("Array(Arg)", args),
+        "double_splat": None,
+        "body": body,
+        "block_arg": None,
+        "return_type": return_type,
+        "block_arity": None,
+        "splat_index": None,
+        "macro_def": False,
+        **flags,
+        "abstract": node["is_abstract"],
+    }
+    return api.object(ref, "Def", values)
+
+
+def _space_lf(value: bytes, *, require_line_break: bool) -> bool:
+    return all(byte in (0x20, 0x0A) for byte in value) and (not require_line_break or b"\n" in value)
+
+
+def _source_proven_neutral_method_flags(api: Any, body_ref: Any) -> dict[str, bool]:
+    """Admit source-checked ordinary forms whose parser-state flags stay false.
+
+    Crystal writes the three special call flags only in its implicit-call
+    parser path, and writes special-variable/block-argument state separately.
+    Call forms listed here have already passed their family mapper's
+    constructor and source-corridor checks. Special names, nested definitions,
+    and special variables remain outside this inference rule.
+    """
+    neutral_call_forms = {
+        "Receiver",
+        "ReceiverParenthesized",
+        "Operator",
+        "ImplicitArguments",
+        "ParenthesizedDirect",
+        "IndexWrite",
+    }
+    stack = list(reversed(api.children(body_ref)))
+    seen: set[Any] = set()
+    while stack:
+        current = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        node = api.node(current)
+        kind = node["kind"]
+        if kind in {"MethodDef", "ClassDef", "ModuleDef"}:
+            _fail(api, current, "NestedDefinitionStateNotAdmitted", "kind", "method parser-state inference does not cross nested definitions")
+        if kind == "Call":
+            if node["call_form"] not in neutral_call_forms:
+                _fail(api, current, "UnprovedMethodCallState", "call_form", "call form is outside the source-checked neutral parser-state roster")
+            if node["name"] in {"super", "initialize", "previous_def"}:
+                _fail(api, current, "SpecialMethodCallStateNotAdmitted", "name", "special parser-state call names require their own source rule")
+        if kind == "Var" and isinstance(node["name"], str) and node["name"].startswith("$"):
+            _fail(api, current, "SpecialVariableStateNotAdmitted", "name", "special-variable assignment state is not admitted")
+        if kind == "Var" and node["name"] in {"initialize", "previous_def", "super"}:
+            _fail(api, current, "SpecialMethodCallStateNotAdmitted", "name", "special parser-state names are not admitted as Var nodes")
+        stack.extend(reversed(api.children(current)))
+    return {
+        "calls_super": False,
+        "calls_initialize": False,
+        "calls_previous_def": False,
+        "uses_block_arg": False,
+        "assigns_special_var": False,
+    }
+
+
+def map_node(ctx: Any, ref: Any, api: Any) -> Any:
+    kind = api.node(ref)["kind"]
+    if kind in {"ClassDef", "ModuleDef"}:
+        return _map_nominal(ctx, ref, api)
+    if kind == "MethodDef":
+        return _method(ctx, ref, api)
+    if kind == "MethodSelfReceiver":
+        return _method_self(ctx, ref, api)
+    if kind in {"MethodParameter", "InstanceVariableParameter"}:
+        return _parameter(ctx, ref, api)
+    _fail(api, ref, "ConstructorMappingNotImplemented", "kind", f"no definition mapping is admitted for candidate kind {kind!r}")

@@ -1,0 +1,223 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "source-closure-candidate-normalizer-family05",
+  "title": "Two bound whole-file Pin/candidate AST normalization comparisons",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "At the family05 input bindings, the candidate normalizer produced Complete graphs Equal to the complete raw Pin AST graphs for two selected source-closure members.",
+    "scope": "Only candidate full08 orders 4 and 68, paired with Pin capture02 ordinals 5 and 69, under the recorded bounded constructor and source-position profile. The offline checker passed 71,536 assertions, including binding/status controls, wire and comparator falsifiers, and both actual graph comparisons.",
+    "not_claimed": [
+      "AST parity for the other 13 candidate Complete rows, the 89 Unsupported rows, or the 1 Rejected row.",
+      "Whole-closure AST parity, general parser compatibility, or full Crystal and standard-library compatibility.",
+      "Source typechecking, runtime behavior, native execution, or an S0 to S1 to S2 to S3 bootstrap.",
+      "Independent causal testing of every fact merely because role accounting has no unconsumed candidate roles.",
+      "A replay of the family05 run from this packet; the packet indexes retained input bytes and the original run receipt."
+    ]
+  },
+  "lineage": {
+    "repository_head_baseline": "359405027eb79f21135531ab72d09f73ce067287",
+    "head_note": "The normalizer/checker files were uncommitted inputs during family05. The exact code bytes were bound by the preflight; HEAD alone does not identify these files. The eventual atomic commit must contain the same tested bytes.",
+    "current_manifest": {
+      "path": ".cache/oracle/verification/source-closure-candidate-normalizer/family05-20261008-01/objects/de13254cd2785be4f67afd7e32fc540158868bad675f2991174bfd4303989fb5",
+      "sha256": "de13254cd2785be4f67afd7e32fc540158868bad675f2991174bfd4303989fb5",
+      "head": "359405027eb79f21135531ab72d09f73ce067287",
+      "members": 105,
+      "ordered_literal_header_edges": 139,
+      "source_bytes": 1104545,
+      "closure_sha256": "bff6b9fd04739f577132590f51b7a92e02f26de6aca1de55a08b75d5287546c5",
+      "equal_member_and_edge_rows_to_observation_manifest": true
+    },
+    "observation_manifest": {
+      "path": ".cache/oracle/verification/source-closure-observation-infrastructure/p0-20261008-01/objects/391665a59af278156ec209ec936fac55a7f2e9cdd7e19964d325ebabcf820e42",
+      "sha256": "391665a59af278156ec209ec936fac55a7f2e9cdd7e19964d325ebabcf820e42",
+      "head": "30c6020dc4e2ae04b3c4214adda86b69de4ee078"
+    },
+    "candidate_capture": {
+      "index_sha256": "793060d02e80492a099caa899e14177e2f1a3df91539eee6da38dbf40fd38a62",
+      "record_sha256": "5aa5573684e7e1bda3000f8c3172095e7245c0cf9233a48c34050e38ddc65cbb",
+      "producing_head": "30c6020dc4e2ae04b3c4214adda86b69de4ee078",
+      "row_status_counts": {
+        "Complete": 15,
+        "Unsupported": 89,
+        "Rejected": 1
+      }
+    },
+    "pin_capture": {
+      "crystal_version": "1.21.1",
+      "crystal_source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "observer_configuration": "wants_doc=false",
+      "index_sha256": "0d6eb4a6e64e22fc798eb4b2f75813cd0f1e3c31d2296b753a473ec52acd8799",
+      "record_sha256": "2ac853bf5f671d5a64d75172799f3eb99cab563c464c5f854ea17989cbd46b35",
+      "schema_sha256": "feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d"
+    },
+    "family05_preflight": {
+      "sha256": "270c9567a32e415946fac3f0f800e73e223b3caaf11edb3c07d69968e53381e0",
+      "command_sha256": "4a08b096f09ce8d647daf17e516e945ac57dfd180ce39faa032d8a166b2ff9e9",
+      "input_count": 159,
+      "input_total_bytes": 10461350,
+      "input_snapshot_sha256": "54400c6201a7b4fe0d642102c4db999ee3eb31109623d563511516c838aa3724",
+      "fixed_python": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+      "python_sha256": "9465eecde4815c4147a8760199cf4f88ff99f53a6cae3a0230e4310190e79896",
+      "limits": {
+        "whole_seconds": 120,
+        "child_seconds": 115,
+        "post_reserve_seconds": 5,
+        "combined_raw_output_bytes": 1048576
+      },
+      "offline_only": true
+    },
+    "normalizer_profile": {
+      "primary_rules_sha256": "ca1a49154343bb0eaec44a2045e819904e75430955496d768f9e88b0042340a8",
+      "source_constraints": "ASCII/LF without tabs or backslash-LF",
+      "expression_wrapper_rule": "Constructor-slot-specific Crystal::Expressions.from normalization; authored nested wrappers are not globally flattened.",
+      "number_literal_end_rule": "Derived from the pinned node_and_next_token construction; the .at_end fallback hypothesis was falsified.",
+      "unsupported_behavior": "Unadmitted constructors, fields, or source geometry remain typed unsupported/refused; no partial normalized tree is published."
+    },
+    "normalizer_and_checker_hashes": [
+      {"path": "tools/candidate/source_closure_ast_comparison/normalize.py", "sha256": "edfadb78b17576828928c8b567de23b07b8a3c763b1f20f6a0872132e55a4286"},
+      {"path": "tools/candidate/source_closure_ast_comparison/candidate_graph.py", "sha256": "ca59b1375f4cf67b5fafc8a60aaa06176ca88c191eccf36c3646021e6e32b194"},
+      {"path": "tools/candidate/source_closure_ast_comparison/locations.py", "sha256": "cd4b7ea8c6ea54d00b067346c348b841cf873010a31f25cbd8f36c4f27df4019"},
+      {"path": "tools/candidate/source_closure_ast_comparison/constructor_mapping.py", "sha256": "6d3685a559dbeddc435a8031bfd5c742fe08a3215c806c9798e20ca44c6d63bb"},
+      {"path": "tools/candidate/source_closure_ast_comparison/call_mapping.py", "sha256": "3291a37df9a4c01e2bc047313b4c9b4caed05580e3f33cefc8da43f623b7fa2d"},
+      {"path": "tools/candidate/source_closure_ast_comparison/control_mapping.py", "sha256": "e37cc2d872622e4fa1342947827d08f51a1810a11913bdd1b137a3226ab1aac6"},
+      {"path": "tools/candidate/source_closure_ast_comparison/definition_mapping.py", "sha256": "f4ff1c885fe6bb8c8ccb3e38bbdc3d8d0a80c19bea2423a1041a3b106951805f"},
+      {"path": "tools/candidate/source_closure_ast_comparison/expression_mapping.py", "sha256": "ccac412d945c7974309fb8bc7ebc0defef95f773521112a31b04a54ea7dcebcd"},
+      {"path": "tools/candidate/source_closure_ast_comparison/leaf_mapping.py", "sha256": "832a5880fc246962e17cb8771bea09f5ac61619df040d62e918deefec965e577"},
+      {"path": "tools/candidate/source_closure_ast_comparison/type_mapping.py", "sha256": "ebd5a8beb6030c443e86f0e78d6d2759f0614bfcefff6c00c4bda3c21e506cc7"},
+      {"path": "tools/candidate/source_closure_candidate_tree/wire.py", "sha256": "415ee21818d8994de8ce15498c8f4a3e58f2ed6f7806982455cc0c85e7d3df60"},
+      {"path": "spec/frontend/check_source_closure_candidate_ast_normalizer.py", "sha256": "042dc2f4b925cddb90df9217df266682b15d57ff262d4c5020608d01d8082ca6"}
+    ]
+  },
+  "verification": {
+    "result": {
+      "exit_code": 0,
+      "elapsed_seconds": 0.5257972497493029,
+      "inputs_stable": true,
+      "head_before": "359405027eb79f21135531ab72d09f73ce067287",
+      "head_after": "359405027eb79f21135531ab72d09f73ce067287",
+      "whole_timeout": false,
+      "child_timeout": false,
+      "output_limit_exceeded": false,
+      "assertions": 71536,
+      "stdout_bytes": 1329,
+      "stdout_sha256": "891f0e93a66c86eb9fe004b3254414b95606c4063fbde1a48954e559ea02b97f",
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "retained_run_files": [
+      {
+        "role": "preflight",
+        "original_path": "/private/tmp/adamas-v2-candidate-normalizer-offline-preparation-20261008-01/current-manifest05/prospective-family-mapper-05/partial-family-mapper-preflight-05.json",
+        "object_path": ".cache/oracle/verification/source-closure-candidate-normalizer/family05-20261008-01/objects/270c9567a32e415946fac3f0f800e73e223b3caaf11edb3c07d69968e53381e0",
+        "sha256": "270c9567a32e415946fac3f0f800e73e223b3caaf11edb3c07d69968e53381e0"
+      },
+      {
+        "role": "command",
+        "original_path": "/private/tmp/adamas-v2-candidate-normalizer-offline-preparation-20261008-01/current-manifest05/prospective-family-mapper-05/partial-family-mapper-command-05.json",
+        "object_path": ".cache/oracle/verification/source-closure-candidate-normalizer/family05-20261008-01/objects/4a08b096f09ce8d647daf17e516e945ac57dfd180ce39faa032d8a166b2ff9e9",
+        "sha256": "4a08b096f09ce8d647daf17e516e945ac57dfd180ce39faa032d8a166b2ff9e9"
+      },
+      {
+        "role": "runner",
+        "original_path": "/private/tmp/adamas-v2-candidate-normalizer-offline-preparation-20261008-01/current-manifest05/prospective-family-mapper-05/run_normalizer_family05.py",
+        "object_path": ".cache/oracle/verification/source-closure-candidate-normalizer/family05-20261008-01/objects/11c09f23f393c754435fe5b3949f8c8283cf85ae0cfc7ee0389d3e4a530fe0fd",
+        "sha256": "11c09f23f393c754435fe5b3949f8c8283cf85ae0cfc7ee0389d3e4a530fe0fd"
+      },
+      {
+        "role": "receipt",
+        "original_path": "/private/tmp/adamas-v2-candidate-normalizer-offline-preparation-20261008-01/current-manifest05/prospective-family-mapper-05/partial-family-mapper-run-05/record.json",
+        "object_path": ".cache/oracle/verification/source-closure-candidate-normalizer/family05-20261008-01/objects/0609f83738120154acaed524e8b83c5a6e09167617a9a6bfac7605443d67c4f8",
+        "sha256": "0609f83738120154acaed524e8b83c5a6e09167617a9a6bfac7605443d67c4f8"
+      },
+      {
+        "role": "stdout_raw",
+        "original_path": "/private/tmp/adamas-v2-candidate-normalizer-offline-preparation-20261008-01/current-manifest05/prospective-family-mapper-05/partial-family-mapper-run-05/stdout.raw",
+        "object_path": ".cache/oracle/verification/source-closure-candidate-normalizer/family05-20261008-01/objects/891f0e93a66c86eb9fe004b3254414b95606c4063fbde1a48954e559ea02b97f",
+        "sha256": "891f0e93a66c86eb9fe004b3254414b95606c4063fbde1a48954e559ea02b97f"
+      },
+      {
+        "role": "stderr_raw",
+        "original_path": "/private/tmp/adamas-v2-candidate-normalizer-offline-preparation-20261008-01/current-manifest05/prospective-family-mapper-05/partial-family-mapper-run-05/stderr.raw",
+        "object_path": ".cache/oracle/verification/source-closure-candidate-normalizer/family05-20261008-01/objects/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "content_addressed_retention": {
+      "index_path": ".cache/oracle/verification/source-closure-candidate-normalizer/family05-20261008-01/retention-index.json",
+      "index_sha256": "0714df9f888b9e990a397d5dea1cc7070ed1d45ef4f3b0b8dc0beafb3b1f61ff",
+      "new_object_count": 20,
+      "new_object_bytes": 650887,
+      "reused_verified_p0_object_count": 6,
+      "index_read_total_bytes": 1017549,
+      "note": "Each retained object is named by its content SHA-256. Six immutable P0 objects are referenced in the index rather than recopied; the 95 MiB Pin graph corpus was not copied."
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The two exact whole-file candidate/Pin graph pairs and the family05 offline checker controls at the hashes in this packet.",
+    "observed": "Both actual comparisons were Equal after complete normalization. Controls preserved typed refusal for unsupported source roles and Complete+Mismatch for an ordinary-If source mutation. Exact source, schema, manifest, producer, code, raw-stream, and run-receipt bindings were checked; the runner reported stable inputs and no timeout or cap event.",
+    "residual_risk": "Two passing members and a complete role partition do not establish coverage of the other candidate trees, all Crystal AST constructors, or source-position profiles outside the recorded restrictions."
+  },
+  "boundaries": {
+    "meaning": "The paths below are the coherent family05 normalizer implementation and its qualification record. The family05 preflight binds the exact tested bytes; the path list does not assert that later working-tree bytes remain unchanged.",
+    "allowed_paths": [
+      "tools/candidate/source_closure_ast_comparison/normalize.py",
+      "tools/candidate/source_closure_ast_comparison/candidate_graph.py",
+      "tools/candidate/source_closure_ast_comparison/locations.py",
+      "tools/candidate/source_closure_ast_comparison/constructor_mapping.py",
+      "tools/candidate/source_closure_ast_comparison/call_mapping.py",
+      "tools/candidate/source_closure_ast_comparison/control_mapping.py",
+      "tools/candidate/source_closure_ast_comparison/definition_mapping.py",
+      "tools/candidate/source_closure_ast_comparison/expression_mapping.py",
+      "tools/candidate/source_closure_ast_comparison/leaf_mapping.py",
+      "tools/candidate/source_closure_ast_comparison/type_mapping.py",
+      "spec/frontend/check_source_closure_candidate_ast_normalizer.py",
+      "FEATURES.md",
+      "docs/SOURCE_CLOSURE_QUALIFICATION_PLAN.md",
+      ".landmark/evidence/source-closure-candidate-normalizer.json"
+    ],
+    "changed_paths": [
+      "tools/candidate/source_closure_ast_comparison/normalize.py",
+      "tools/candidate/source_closure_ast_comparison/candidate_graph.py",
+      "tools/candidate/source_closure_ast_comparison/locations.py",
+      "tools/candidate/source_closure_ast_comparison/constructor_mapping.py",
+      "tools/candidate/source_closure_ast_comparison/call_mapping.py",
+      "tools/candidate/source_closure_ast_comparison/control_mapping.py",
+      "tools/candidate/source_closure_ast_comparison/definition_mapping.py",
+      "tools/candidate/source_closure_ast_comparison/expression_mapping.py",
+      "tools/candidate/source_closure_ast_comparison/leaf_mapping.py",
+      "tools/candidate/source_closure_ast_comparison/type_mapping.py",
+      "spec/frontend/check_source_closure_candidate_ast_normalizer.py",
+      "FEATURES.md",
+      "docs/SOURCE_CLOSURE_QUALIFICATION_PLAN.md",
+      ".landmark/evidence/source-closure-candidate-normalizer.json"
+    ]
+  },
+  "decay": {
+    "stale_when": [
+      "Either paired source or candidate/Pin artifact changes or fails its recorded digest.",
+      "Manifest membership, ordered edges, or source bytes change without a fresh equality check.",
+      "Pin version/source/schema/projection configuration or candidate schema/wire/normalizer/comparator/constructor rules change.",
+      "The bound checker, runner, tool identity, or any retained receipt/object changes or fails digest validation.",
+      "Contrary primary-source evidence invalidates a constructor or source-position rule."
+    ],
+    "head_policy": "A HEAD change alone does not alter immutable producer observations. A new consumer run needs a fresh current manifest and must bind the exact tested code bytes; this packet's baseline HEAD does not identify the then-uncommitted mapper files.",
+    "refresh": "Preserve this family05 packet as historical. For a later all-member run, prepare a fresh current manifest, authenticate its source rows against the retained producer lineage where applicable, and produce new bounded offline outputs for the exact frozen normalizer/comparator inputs.",
+    "failure_policy": "On any binding mismatch, stop consuming the affected pair as current. Keep old receipts immutable and do not infer equality from matching counts, statuses, or role accounting."
+  },
+  "next_frontier": {
+    "status": "PROPOSED",
+    "slice": "Bounded offline orchestration for all 105 source-manifest rows, pairing by authenticated source path, byte count, and source digest rather than capture order as authority.",
+    "proposed_modules": [
+      {"path": "tools/candidate/source_closure_ast_comparison/batch_inputs.py", "responsibility": "Authenticate the manifest-bound candidate and Pin inputs and form source-identity row pairs."},
+      {"path": "tools/candidate/source_closure_ast_comparison/batch_rows.py", "responsibility": "Encode one deterministic result row per member while keeping parse, projection, normalization, and comparison statuses separate."},
+      {"path": "tools/candidate/source_closure_ast_comparison/offline_batch.py", "responsibility": "Compose the existing validators, normalizer, and comparator under the established bounded runner without duplicating them."},
+      {"path": "spec/frontend/check_source_closure_candidate_ast_all105.py", "responsibility": "Thin offline entry point for the bounded 105-row orchestration."}
+    ],
+    "orchestration_definition_of_done": "Emit one deterministic authenticated status row for each member; attempt normalization/comparison for all 15 candidate Complete trees; preserve the 89 Unsupported and 1 Rejected statuses and frontiers; validate Pin wrappers/receipts and every available complete graph; keep parse, projection, normalization, and comparison outcomes separate; report Equal only after two complete validated graphs were actually compared.",
+    "later_coverage_definition_of_done": "All 15 candidate Complete graphs normalize Complete and compare Equal. This is separate from successful orchestration; typed Unsupported rows may remain and must not be counted as parity.",
+    "pre_execution_gate": "After the family05 implementation is atomically committed, bind a fresh current manifest and authenticate its source rows against immutable producer rows before the all-member offline run.",
+    "open": "Current-closure parity beyond the two recorded pairs, typechecking, general Crystal/stdlib behavior, dynamic external require closure, runtime, and S0 to S1 to S2 to S3 bootstrap remain open."
+  }
+}
