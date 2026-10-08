@@ -1,0 +1,451 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "project-function-inventory",
+  "title": "Project source ownership and ordered function inventory (B1)",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "B1 seals a validated parsed project snapshot, preserves an ordered inventory of captured top-level free-function candidates, and binds a caller to a unique explicitly supported scalar signature.",
+    "scope": "Only the measured B1 source-owner seal, ordered captured top-level inventory, and caller-bound scalar resolver at precommit HEAD 880285a294532f7da9be3e908292adb2dc9f2ca9, with the exact 18 source/spec/tool/fixture bindings below and the stable 2,384-input gate snapshot.",
+    "not_claimed": [
+      "Function-body lowering, project scalar program publication, emission, native artifact creation, or runtime value 42.",
+      "Crystal duplicate precedence or overload resolution; identical and distinct candidates are retained and ambiguous resolution is refused.",
+      "General name/type resolution, full Crystal 1.21.1 or standard-library compatibility, or arbitrary project semantics.",
+      "S1 or completion of the S0 to S1 to S2 to S3 bootstrap."
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Root-reviewed B1 contract and tests at the exact bindings; focused controls cover malformed graph/parse input, same-tree foreign seal versus foreign revision, foreign caller, invalid owner/slot, reversed map construction with stable IDs, identical/distinct duplicate candidates, defensive collections, and nominal-registration conflict without nominal registration.",
+    "limitation": "The two-unit increment witness is inventory and binding only; it was not lowered, emitted, or executed. No B1 RED was attempted."
+  },
+  "lineage": {
+    "precommit_head": "880285a294532f7da9be3e908292adb2dc9f2ca9",
+    "input_count": 2384,
+    "input_snapshot_sha256": "c0d142db097eb8560bb1ad60de41bb96f7e8b01cc0fe338735c0a2470ab89e0c",
+    "all_inputs_current_at_packet_preparation": true,
+    "source_bindings": [
+      {
+        "path": "src/adamas_v2/native/project_source_origin.cr",
+        "bytes": 8150,
+        "sha256": "1510574210017fc6380f67107b1fcffa8be1a4d66f2a98404e4ce7d3e4f46486"
+      },
+      {
+        "path": "src/adamas_v2/native/project_function_inventory.cr",
+        "bytes": 14772,
+        "sha256": "5e02502ba1392ad9a949d4c5b5e566f8bc7d6a3dfb3fb32917ba4aff77cb7b83"
+      },
+      {
+        "path": "src/adamas_v2/native/project_call_resolver.cr",
+        "bytes": 4480,
+        "sha256": "6fa1f0e8644efdeffabb0c3c486b7878b00a42dabcae54acc41a6ee65fdf70d2"
+      },
+      {
+        "path": "spec/native/project_native_compiler_spec.cr",
+        "bytes": 24169,
+        "sha256": "428f320b99c03e89b2a8c2dde25851f6f2cda0ebbc52c6f1c9c2d857444586a8"
+      },
+      {
+        "path": "tools/candidate/owner_static_method_gate.py",
+        "bytes": 30576,
+        "sha256": "2cb7cbcce0b8ff2fa63b49ba5a8cd7a2871623e36051dbe87d298bf5338c4afc"
+      },
+      {
+        "path": "spec/native/fixtures/project_native_compiler/duplicates/first.cr",
+        "bytes": 48,
+        "sha256": "f63dc91b786f3f07bc699b59943108de6c5c4523f1f3ec577a863dc6534df655"
+      },
+      {
+        "path": "spec/native/fixtures/project_native_compiler/duplicates/root.cr",
+        "bytes": 63,
+        "sha256": "7f73230106a5af12ff50d301e1bca5d0c1d08b3b73456106c700287373a42573"
+      },
+      {
+        "path": "spec/native/fixtures/project_native_compiler/duplicates/second.cr",
+        "bytes": 65,
+        "sha256": "dd4c9c0fda52976e38c4f63b9498b2585dd3a637aa977ed9e24d7afa0781b584"
+      },
+      {
+        "path": "spec/native/fixtures/project_native_compiler/duplicates/third.cr",
+        "bytes": 48,
+        "sha256": "e7b7d6a8e0e4d17670c7b43582dab505cc1410be2a7ce7bcee490974dc47625f"
+      },
+      {
+        "path": "spec/native/fixtures/project_native_compiler/increment/helper.cr",
+        "bytes": 53,
+        "sha256": "41f2c179eaa4441abe64dccda7cffcf3a0cf685484c65d84515af3ab758a6412"
+      },
+      {
+        "path": "spec/native/fixtures/project_native_compiler/increment/other.cr",
+        "bytes": 49,
+        "sha256": "c347017ae50f2b3a4309bf0e7892da306d96b871ea2de305bb56cfe3d2b69a23"
+      },
+      {
+        "path": "spec/native/fixtures/project_native_compiler/increment/root.cr",
+        "bytes": 51,
+        "sha256": "b1356752ec3efa393a854b0c92d8e4ec4600c9c6f4452f891989d1214dec0f04"
+      },
+      {
+        "path": "spec/native/fixtures/project_native_compiler/nominal-conflict/child.cr",
+        "bytes": 75,
+        "sha256": "36854831640d6db6133942b7fa4bb40b26544a7e6b9011fd87299502eaba02ce"
+      },
+      {
+        "path": "spec/native/fixtures/project_native_compiler/nominal-conflict/root.cr",
+        "bytes": 92,
+        "sha256": "31849ec8e00aa1c1c03bc6d00d465dea828370ca7749345fb3343f245b251ec4"
+      },
+      {
+        "path": "spec/native/fixtures/project_native_compiler/two-unit-increment/lib/increment.cr",
+        "bytes": 53,
+        "sha256": "41f2c179eaa4441abe64dccda7cffcf3a0cf685484c65d84515af3ab758a6412"
+      },
+      {
+        "path": "spec/native/fixtures/project_native_compiler/two-unit-increment/main.cr",
+        "bytes": 40,
+        "sha256": "559c36efe51653f7390a697ca344e9a7dc15f97020dc29e6bf664b2bb4b9f36e"
+      },
+      {
+        "path": "spec/native/fixtures/project_native_compiler/unsupported/helper.cr",
+        "bytes": 48,
+        "sha256": "beaf81f67ff41e3157ffdcedeae7f7f1a00cf37e501889d91125d0e85e13a1d6"
+      },
+      {
+        "path": "spec/native/fixtures/project_native_compiler/unsupported/root.cr",
+        "bytes": 36,
+        "sha256": "d272c78073911ca013aa67c4db5761eaa9c61f11adab6971d36d84f9098209d2"
+      }
+    ],
+    "pinned_compiler": {
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+      "target": "aarch64-apple-darwin25.6.0"
+    }
+  },
+  "verification": {
+    "definition_of_done": "Focused B1 behavior, exact four-path format check, and current dynamic full suite pass against one immutable input snapshot; no runtime behavior is inferred.",
+    "runner": {
+      "path": "tools/candidate/owner_static_method_gate.py",
+      "sha256": "2cb7cbcce0b8ff2fa63b49ba5a8cd7a2871623e36051dbe87d298bf5338c4afc",
+      "interpreter": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-I",
+        "-B"
+      ],
+      "environment_keys": [
+        "CRYSTAL_CACHE_DIR",
+        "CRYSTAL_PATH",
+        "DEVELOPER_DIR",
+        "HOME",
+        "LC_ALL",
+        "LLVM_CONFIG",
+        "PATH",
+        "SDKROOT",
+        "TEMP",
+        "TMP",
+        "TMPDIR"
+      ],
+      "bounds": {
+        "whole_run_timeout_seconds": 120,
+        "child_timeout_max_seconds": 115,
+        "post_reserve_seconds": 5,
+        "combined_raw_output_cap_bytes": 1048576
+      }
+    },
+    "runs": [
+      {
+        "mode": "project-native-b1",
+        "label": "owner-static-project-native-b1-20261008-02",
+        "selected": [
+          "spec/native/project_native_compiler_spec.cr"
+        ],
+        "preflight": {
+          "path": ".cache/oracle/verification/project-native-b1/preparation/preflight-20261008-02.json",
+          "bytes": 645493,
+          "sha256": "aadd2a9b9691534eb2f4de2109423e00731057b1a966fffef881a6384776d7d4"
+        },
+        "child_argv": [
+          "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "spec",
+          "spec/native/project_native_compiler_spec.cr"
+        ],
+        "summary": "7 examples, 0 failures, 0 errors, 0 pending",
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-b1-20261008-02/record.json",
+          "bytes": 1290445,
+          "sha256": "351e4073714ec59189235901fde234e36aff75f27461cd3ce60a7d79cfc47c77"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-b1-20261008-02/prechild.json",
+          "bytes": 645930,
+          "sha256": "ddd5dad6520b79ef098568bf338b6d6d0bb5c3c6d8551b2680b1c68f712cb7e3"
+        },
+        "stdout": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-b1-20261008-02/stdout.raw",
+          "bytes": 84,
+          "sha256": "d079974c3240e64788af6d5468a2800cbe97b88e7c1675f13b4091997746cea8"
+        },
+        "stderr": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-b1-20261008-02/stderr.raw",
+          "bytes": 184,
+          "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        },
+        "warning": "Nonfatal linker warning: optional Crystal libdir was absent; gate exited 0.",
+        "elapsed_seconds": 5.644245625007898,
+        "commands": {
+          "preflight": [
+            "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+            "-I",
+            "-B",
+            "tools/candidate/owner_static_method_gate.py",
+            "--mode",
+            "project-native-b1",
+            "--label",
+            "owner-static-project-native-b1-20261008-02",
+            "--preflight"
+          ],
+          "run": [
+            "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+            "-I",
+            "-B",
+            "tools/candidate/owner_static_method_gate.py",
+            "--mode",
+            "project-native-b1",
+            "--label",
+            "owner-static-project-native-b1-20261008-02",
+            "--run"
+          ]
+        },
+        "result": {
+          "exit_code": 0,
+          "timed_out": false,
+          "output_limit_exceeded": false,
+          "inputs_stable": true
+        }
+      },
+      {
+        "mode": "format",
+        "label": "owner-static-format-20261008-03",
+        "selected": [
+          "spec/native/project_native_compiler_spec.cr",
+          "src/adamas_v2/native/project_call_resolver.cr",
+          "src/adamas_v2/native/project_function_inventory.cr",
+          "src/adamas_v2/native/project_source_origin.cr"
+        ],
+        "preflight": {
+          "path": ".cache/oracle/verification/project-native-b1/preparation/format-preflight-20261008-03.json",
+          "bytes": 645828,
+          "sha256": "524e2f81bc75ffa1bd6cc2c7c2d43bccdc80893eb24080517f21596c66c7d97e"
+        },
+        "child_argv": [
+          "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "tool",
+          "format",
+          "--check",
+          "spec/native/project_native_compiler_spec.cr",
+          "src/adamas_v2/native/project_call_resolver.cr",
+          "src/adamas_v2/native/project_function_inventory.cr",
+          "src/adamas_v2/native/project_source_origin.cr"
+        ],
+        "summary": "Exact four-path formatter check passed; stdout and stderr empty; no formatter mutation.",
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-03/record.json",
+          "bytes": 1290744,
+          "sha256": "3009f9ba1d04b0fcc1e67699c1f420dedf75756b76851644a026399298ea6130"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-03/prechild.json",
+          "bytes": 646232,
+          "sha256": "02b24a9e37fd8be0cedd63015af089e1fd0c539d6f9db3d727aca6350b9c06ef"
+        },
+        "stdout": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-03/stdout.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-03/stderr.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "elapsed_seconds": 0.02795662498101592,
+        "commands": {
+          "preflight": [
+            "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+            "-I",
+            "-B",
+            "tools/candidate/owner_static_method_gate.py",
+            "--mode",
+            "format",
+            "--label",
+            "owner-static-format-20261008-03",
+            "--preflight",
+            "--path",
+            "spec/native/project_native_compiler_spec.cr",
+            "--path",
+            "src/adamas_v2/native/project_call_resolver.cr",
+            "--path",
+            "src/adamas_v2/native/project_function_inventory.cr",
+            "--path",
+            "src/adamas_v2/native/project_source_origin.cr"
+          ],
+          "run": [
+            "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+            "-I",
+            "-B",
+            "tools/candidate/owner_static_method_gate.py",
+            "--mode",
+            "format",
+            "--label",
+            "owner-static-format-20261008-03",
+            "--run",
+            "--path",
+            "spec/native/project_native_compiler_spec.cr",
+            "--path",
+            "src/adamas_v2/native/project_call_resolver.cr",
+            "--path",
+            "src/adamas_v2/native/project_function_inventory.cr",
+            "--path",
+            "src/adamas_v2/native/project_source_origin.cr"
+          ]
+        },
+        "result": {
+          "exit_code": 0,
+          "timed_out": false,
+          "output_limit_exceeded": false,
+          "inputs_stable": true
+        }
+      },
+      {
+        "mode": "full",
+        "label": "owner-static-full-20261008-03",
+        "selected": [
+          "dynamic public spec roster: 79 paths; exact list is bound in the saved preflight and run record"
+        ],
+        "preflight": {
+          "path": ".cache/oracle/verification/project-native-b1/preparation/full-preflight-20261008-03.json",
+          "bytes": 653826,
+          "sha256": "339bd10be8923920abf0437df9b42ae53b1d6020b445e2c8ffba060f84180bda"
+        },
+        "child_argv": "The exact Crystal argv and sorted 79-spec roster are recorded in the SHA-bound full preflight and terminal record; no roster copy is embedded here.",
+        "summary": "1214 examples, 0 failures, 0 errors, 0 pending; dynamic roster 79 specifications.",
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-03/record.json",
+          "bytes": 1303216,
+          "sha256": "a1b3589196a1e676867ae9ae7356cc896643f6fd25dfef59f999d8fbf845a4e1"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-03/prechild.json",
+          "bytes": 654224,
+          "sha256": "04a3a6639e6f71966df1fe77aacb17ad9c9809dc0ff7dca5493938697fe7c0c1"
+        },
+        "stdout": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-03/stdout.raw",
+          "bytes": 7335,
+          "sha256": "b7a07739ef2000a6c221d4a0c9a9e138d37f2f661b341d069809e3820da150c3"
+        },
+        "stderr": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-03/stderr.raw",
+          "bytes": 184,
+          "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        },
+        "warning": "Nonfatal linker warning: optional Crystal libdir was absent; gate exited 0.",
+        "elapsed_seconds": 62.76320637529716,
+        "commands": {
+          "preflight": [
+            "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+            "-I",
+            "-B",
+            "tools/candidate/owner_static_method_gate.py",
+            "--mode",
+            "full",
+            "--label",
+            "owner-static-full-20261008-03",
+            "--preflight"
+          ],
+          "run": [
+            "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+            "-I",
+            "-B",
+            "tools/candidate/owner_static_method_gate.py",
+            "--mode",
+            "full",
+            "--label",
+            "owner-static-full-20261008-03",
+            "--run"
+          ]
+        },
+        "result": {
+          "exit_code": 0,
+          "timed_out": false,
+          "output_limit_exceeded": false,
+          "inputs_stable": true
+        }
+      }
+    ]
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "src/adamas_v2/native/project_source_origin.cr",
+      "src/adamas_v2/native/project_function_inventory.cr",
+      "src/adamas_v2/native/project_call_resolver.cr",
+      "spec/native/project_native_compiler_spec.cr",
+      "tools/candidate/owner_static_method_gate.py",
+      "spec/native/fixtures/project_native_compiler/duplicates/first.cr",
+      "spec/native/fixtures/project_native_compiler/duplicates/root.cr",
+      "spec/native/fixtures/project_native_compiler/duplicates/second.cr",
+      "spec/native/fixtures/project_native_compiler/duplicates/third.cr",
+      "spec/native/fixtures/project_native_compiler/increment/helper.cr",
+      "spec/native/fixtures/project_native_compiler/increment/other.cr",
+      "spec/native/fixtures/project_native_compiler/increment/root.cr",
+      "spec/native/fixtures/project_native_compiler/nominal-conflict/child.cr",
+      "spec/native/fixtures/project_native_compiler/nominal-conflict/root.cr",
+      "spec/native/fixtures/project_native_compiler/two-unit-increment/lib/increment.cr",
+      "spec/native/fixtures/project_native_compiler/two-unit-increment/main.cr",
+      "spec/native/fixtures/project_native_compiler/unsupported/helper.cr",
+      "spec/native/fixtures/project_native_compiler/unsupported/root.cr"
+    ],
+    "changed_paths": [
+      "src/adamas_v2/native/project_source_origin.cr",
+      "src/adamas_v2/native/project_function_inventory.cr",
+      "src/adamas_v2/native/project_call_resolver.cr",
+      "spec/native/project_native_compiler_spec.cr",
+      "tools/candidate/owner_static_method_gate.py",
+      "spec/native/fixtures/project_native_compiler/duplicates/first.cr",
+      "spec/native/fixtures/project_native_compiler/duplicates/root.cr",
+      "spec/native/fixtures/project_native_compiler/duplicates/second.cr",
+      "spec/native/fixtures/project_native_compiler/duplicates/third.cr",
+      "spec/native/fixtures/project_native_compiler/increment/helper.cr",
+      "spec/native/fixtures/project_native_compiler/increment/other.cr",
+      "spec/native/fixtures/project_native_compiler/increment/root.cr",
+      "spec/native/fixtures/project_native_compiler/nominal-conflict/child.cr",
+      "spec/native/fixtures/project_native_compiler/nominal-conflict/root.cr",
+      "spec/native/fixtures/project_native_compiler/two-unit-increment/lib/increment.cr",
+      "spec/native/fixtures/project_native_compiler/two-unit-increment/main.cr",
+      "spec/native/fixtures/project_native_compiler/unsupported/helper.cr",
+      "spec/native/fixtures/project_native_compiler/unsupported/root.cr"
+    ],
+    "excluded": [
+      "project lowering and emission",
+      "native execution",
+      "Crystal-wide name/type semantics",
+      "S1/bootstrap"
+    ]
+  },
+  "decay": {
+    "stale_when": "Any of the 18 bound source/spec/tool/fixture bytes, the gate/toolchain closure or dynamic roster changes, or a relevant behavior is contradicted.",
+    "refresh": "Re-run fresh preflight and focused, exact-format, and full gates at one stable current input closure; preserve this packet and old receipts as history.",
+    "failure_policy": "Withdraw only this B1 claim on relevant drift or contradiction; do not infer lowering, execution, full compatibility, or bootstrap from these gates."
+  },
+  "next_frontier": {
+    "slice": "B2 project lowering and immutable program",
+    "status": "PROPOSED; read-only preparation ongoing",
+    "open_conditions": [
+      "Preserve the sealed ParsedSourceSnapshot, root, and ordered resolved require edges through filtering.",
+      "Keep full-inventory FunctionRef IDs stable when lowering only reachable bodies; use separate contiguous emission transport slots.",
+      "Charge root/body/call work to one shared ScalarCompileBudget.",
+      "Resolve whether uniqueness is required across the full captured closure or only the reachable call set."
+    ],
+    "umbrella_goal_remains_open": "Full Crystal 1.21.1 and standard-library compatibility plus S0 to S1 to S2 to S3; no S1 receipt exists."
+  }
+}

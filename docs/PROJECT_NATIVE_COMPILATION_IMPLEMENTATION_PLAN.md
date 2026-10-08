@@ -1,13 +1,17 @@
 # Project-Native Compilation Implementation Plan
 
-**Status: PROPOSED.** Slice A's require-once behavior is **VERIFIED only** for
-the measured four-unit/six-edge capture and nominal replay. Final focused (47
-examples), dynamic full (78 specs / 1,207 examples), and exact four-path format
-gates passed at the recorded dirty source bindings; the RED and historical
+**Status: B1 VERIFIED only within the measured source-owner, ordered
+top-level function inventory, and caller-bound scalar-resolution profile;
+B2/B3 remain PROPOSED.** Slice A's require-once behavior is **VERIFIED only**
+for the measured four-unit/six-edge capture and nominal replay. Final focused
+(47 examples), dynamic full (78 specs / 1,207 examples), and exact four-path
+format gates passed at the recorded source bindings; the RED and historical
 formatter delta are indexed in the
 [compatibility packet](../.landmark/evidence/project-require-once-compatibility.json).
-Slice B remains a plan for one bounded project-native vertical. No Slice B
-implementation, native execution, or bootstrap-stage transition is admitted.
+B1's exact bindings and receipts are in the
+[project-function inventory packet](../.landmark/evidence/project-function-inventory.json).
+Project lowering, native execution, and bootstrap-stage transitions remain
+open.
 The fixture-specific S0 evidence is indexed in
 [`project-native-s0-observations.json`](../.landmark/evidence/project-native-s0-observations.json);
 the governing boundary remains
@@ -40,16 +44,15 @@ compatibility, or close `S0 → S1 → S2 → S3`.
 
 ## Sequence and ownership
 
-The require correction is a separate Slice A source change whose final focused,
-full, and format receipts are indexed in the compatibility packet. Its isolated
-commit remains a prerequisite before Slice B starts. This keeps
-the observed language contract independently revertible and prevents
-project-native work from hiding a cycle regression.
+Slice A remains separately scoped by its require-once compatibility packet.
+B1's source ownership and inventory work does not change require execution
+order or admit candidate runtime behavior; preserve the Slice A guards and
+evidence as B2/B3 proceed.
 
 | Slice | Exact ownership | Required result |
 | --- | --- | --- |
 | A. Require-once compatibility slice | `src/adamas_v2/compiler/compile_session.cr`, `spec/frontend/compile_session_spec.cr`, `src/adamas_v2/semantic/project_nominal_input_validator.cr`, `spec/semantic/project_nominal_index_spec.cr`, and the focused mode in `tools/candidate/owner_static_method_gate.py` | Against the measured four-file graph, a local back-edge remains an ordered edge to its already captured target; it neither captures/parses the target again nor emits a terminal `Cycle` / `RequireCycle`. Session and nominal replay publish the ready graph in discovery order, with four unique captured/parsed units and the six encountered require edges retained in edge order. Missing, external, malformed, and over-budget guards stay effective. The API cycle enum cases remain unchanged. Commit and close the post-format gates for this slice before any files in Slice B. |
-| B1. Project source ownership and inventory | New `project_source_origin.cr`, `project_function_inventory.cr`, `project_call_resolver.cr`; tests in `spec/native/project_native_compiler_spec.cr` and fixtures under `spec/native/fixtures/project_native_compiler/` | Validate each `CapturedUnit` against the exact parse result/tree in `ParsedSourceSnapshot`; sort by `discovery_ordinal`; inventory declarations by unit order then source position; resolve one admitted `increment(Int32) : Int32` across trees. |
+| B1. Project source ownership and inventory | New `project_source_origin.cr`, `project_function_inventory.cr`, `project_call_resolver.cr`; tests in `spec/native/project_native_compiler_spec.cr` and fixtures under `spec/native/fixtures/project_native_compiler/` | **VERIFIED** for the measured seal, ordered captured top-level candidate inventory, and caller-bound unique explicit scalar resolution. B1 passed focused (7 examples), dynamic full (79 specs / 1,214 examples), and exact four-path format gates on one stable 2,384-input snapshot. It does not lower, emit, or execute code; see the [evidence packet](../.landmark/evidence/project-function-inventory.json). |
 | B2. Project lowering and immutable program | New `project_scalar_program.cr` and `project_scalar_lowering.cr` | Lower the root and each accepted body separately through `ScalarLowerer#lower_roots`, each with its owning revision/tree and a caller-origin-bound resolver. Publish one immutable project program containing the snapshot owner, qualified origins, root scalar tree, project function table, and each function's own scalar body tree. |
 | B3. Project emission and native entry | New `project_scalar_emission_plan.cr`; narrow overloads in `llvm_scalar_backend.cr` and `native_slice.cr`; require new modules in dependency order from `src/adamas_v2.cr`; add the `project-native` mode to `tools/candidate/owner_static_method_gate.py` | Validate project refs and every cross-tree target before deriving deterministic internal helper symbols; emit the project functions and root through the current LLVM scalar emission path. The `NativeSliceCompiler` snapshot overload reuses its existing toolchain verification, fresh staging directory, and atomic publication path. Preserve same-unit `ScalarProgram`, `ScalarProgramLowerer`, `ScalarEmissionPlan`, and compile behavior. No multi-unit CLI is added. |
 
@@ -107,7 +110,70 @@ fixture specifically observes later same-signature replacement and dispatch
 between `Int32` and `String`; those remain future candidate capability work,
 not removed language behavior.
 
+## B1 source ownership and inventory contract
+
+`ProjectSourceOrigins.seal(parsed, budget : ProjectNominalIndexBudget)` is the
+only B1 entrance from `ParsedSourceSnapshot`. It must invoke the existing
+private `ProjectNominalInputValidator.validate` from the same `AdamasV2`
+namespace, consume its validated result read-only, and propagate unavailable
+or rejected outcomes. That path already authenticates bounded capture/parse
+correspondence, edge geometry, root reachability and order, digests,
+node/event limits, and depth. Do not call `ProjectNominalIndexBuilder` or
+nominal registration, and do not duplicate the graph validator.
+
+The sealed `ProjectSourceOwner` owns per-unit `Origin` records and
+`ProjectSourceRef`s. A ref carries owner, unit key, revision identity,
+`ArenaId`, and `NodeRef`. Resolve it by validating owner first, then unit,
+revision, arena, and slot against that unit's exact tree. Independently sealing
+the same `ParsedSourceSnapshot` creates distinct owners; either seal must
+reject the other's refs. Keep exposed maps, candidate lists, and other
+collections defensive so caller mutation cannot change a sealed result.
+
+Assign stable inventory order by captured-unit `discovery_ordinal`, then
+authored node/source order inside each exact tree. This order assigns IDs only;
+it is not a prediction of Crystal's duplicate-declaration precedence. The
+`ProjectFunctionInventory` preserves every same-name top-level free-function
+candidate in that order, owns a fresh `FunctionProgramOwner`, and returns the
+explicit states `Unknown`, `AbsentWithinCapturedTopLevelFreeFunctions`,
+`Unique`, or `Multiple`. A `FunctionRef` must validate its owner and slot before
+inventory access. `Unknown` must not be collapsed into an absence result, and
+`Multiple` must not pick a hash- or order-based winner.
+
+`ProjectCallResolver` binds one caller `Origin` at construction and rejects a
+foreign-seal caller. It returns a binding only for a unique candidate with an
+explicit supported scalar parameter/result signature and matching arity.
+Missing-name and wrong-arity spans stay in the caller unit's revision;
+ambiguity and unsupported signatures return explicit unsupported outcomes,
+not Crystal language diagnostics. B1 exercised the real 40-byte root / 53-byte
+helper `increment(Int32) : Int32` inventory and binding without lowering or
+execution; malformed graph and parse inputs; same-tree foreign-seal and
+foreign-revision refs; a foreign caller; invalid function owners and slots;
+stable IDs under reversed map construction; preserved identical and distinct
+duplicate candidates with ambiguous-resolution refusal; defensive
+collections; and nominal-registration conflict handling that only seals and
+inventories the input. The focused gate passed 7 examples, the dynamic full
+gate passed 1,214 examples across 79 specifications, and the exact four-path
+format check passed. The receipts bind all 2,384 inputs stably at precommit
+HEAD `880285a294532f7da9be3e908292adb2dc9f2ca9`; no RED was attempted and
+formatting was check-only. B1 establishes ownership and binding only; it does
+not claim runtime value `42`, a native artifact, or `S1`.
+
 ## Project representation and lowering constraints
+
+### B2 entry conditions
+
+Read-only B2 preparation is in progress. Before implementation, resolve four
+representation obligations from the current B1 shape. Preserve the original
+sealed `ParsedSourceSnapshot`, root,
+and ordered resolved require edges through any require filter; the current
+origin collection contains per-unit origins only. Keep all inventory
+`FunctionRef` slots stable even when body lowering selects a sparse reachable
+subset, and assign separate contiguous transport slots for emission. Charge
+the root body, each function body, and call bindings against one shared
+`ScalarCompileBudget`. Finally, settle whether B2 requires unique names across
+the whole captured closure or permits ambiguity outside the reachable call
+set. This policy is open; B1 preserves all candidates and chooses no duplicate
+winner.
 
 The current seams have concrete limits that the project types must respect:
 
@@ -247,8 +313,10 @@ project-native mode selects those plus the new integration spec):
 
 The Slice A compatibility labels already present in the gate run root are
 consumed and their RED/GREEN records are indexed in the compatibility packet.
-The Slice B labels below are planning examples only. Before any new run, choose
-fresh labels, preflight the exact input set, and never rerun a consumed label.
+The older Slice B command labels below are planning examples, not B1 receipts;
+the B1 labels and outcomes are recorded in the project-function inventory
+packet. Before any B2 run, choose fresh labels, preflight the exact input set,
+and never rerun a consumed label.
 
 The preflight must report the exact derived Crystal argv, fixed toolchain
 identity, source closure, HEAD, and an absent fresh run destination. Its

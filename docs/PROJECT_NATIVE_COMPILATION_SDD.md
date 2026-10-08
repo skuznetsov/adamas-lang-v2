@@ -1,11 +1,15 @@
 # Project-Native Compilation Frontier SDD
 
-**Status: PROPOSED.** This document proposes the next executable vertical from
-an already captured and parsed source closure to the existing native backend.
-It admits no language feature, compiler stage, default parser wiring, CLI
-behavior, or bootstrap result. The repository goal remains full Crystal
-1.21.1 and standard-library compatibility followed by `S0 → S1 → S2 → S3`, as
-defined in [BOOTSTRAP_SDD.md](BOOTSTRAP_SDD.md).
+**Status: B1 VERIFIED only within its measured source-ownership, ordered
+top-level inventory, and caller-bound scalar-resolution profile; B2/B3 remain
+PROPOSED.** The remaining proposal covers project lowering and native entry
+from an already captured and parsed source closure. B1 admits no lowering,
+emission, runtime behavior, CLI change, or bootstrap result. Its exact code,
+fixture, gate, and receipt bindings are indexed in the
+[project-function inventory packet](../.landmark/evidence/project-function-inventory.json).
+The repository goal remains full Crystal 1.21.1 and standard-library
+compatibility followed by `S0 → S1 → S2 → S3`, as defined in
+[BOOTSTRAP_SDD.md](BOOTSTRAP_SDD.md).
 
 Six bounded pinned-Crystal observations now inform this proposal; their exact
 input, pin, and receipt bindings are indexed in
@@ -37,13 +41,17 @@ tree, including each definition reference
 `ScalarProgramLowerer` indexes top-level functions in that same tree and its
 resolver binds local name, arity, and scalar types
 ([scalar_function_lowering.cr:10-18, 80-190](../src/adamas_v2/native/scalar_function_lowering.cr)).
-Therefore a parsed multi-unit snapshot currently has no project-wide ordinary
-function-binding path into native emission.
+B1 now seals source ownership, inventories captured top-level free-function
+candidates, and binds a caller to a unique explicitly supported scalar
+signature. Project body lowering and emission from that multi-unit binding
+remain unimplemented.
 
 ## Proposed vertical
 
-The first falsifier is a two-unit local-require program. The helper contains a
-single typed scalar declaration; the root requires that helper and calls it:
+The eventual end-to-end B2/B3 falsifier is a two-unit local-require program.
+B1 first establishes source ownership and a bounded free-function inventory;
+it does not lower, emit, or execute this program. The helper contains a single
+typed scalar declaration; the root requires that helper and calls it:
 
 ```crystal
 # lib/increment.cr
@@ -119,6 +127,43 @@ This boundary should compose with later declaration kinds and semantic facts:
 qualified source origins, a sealed project owner, declaration/signature facts,
 typed call bindings, and a backend-only emission map are reusable primitives.
 The initial vertical is not a name-based special case for `increment`.
+
+### B1 source ownership and inventory contract
+
+B1 seals source ownership before it inventories declarations. The implementation
+adds `ProjectSourceOwner`, `ProjectSourceOrigins.seal(parsed,
+budget : ProjectNominalIndexBudget)`, one per-unit `Origin`, and a
+`ProjectSourceRef` carrying the seal owner, unit key, source revision, arena
+identity, and node reference. The seal must call the existing private
+`ProjectNominalInputValidator.validate` in the same `AdamasV2` namespace. That
+validator already checks bounded capture/parse correspondence, require-edge
+geometry, root reachability and order, digests, node/event limits, and depth.
+Reuse its validated input read-only; do not route through
+`ProjectNominalIndexBuilder` or nominal registration, and do not create a
+second project-graph validator.
+
+Resolve a `ProjectSourceRef` by checking the project seal owner first, then its
+unit, revision, arena, and slot against that unit's exact parse tree. Two
+independently sealed owners over the same parsed tree must reject one
+another's references. Build deterministic origins by unit discovery ordinal
+and authored node/source order; these IDs are stable inventory order only,
+not Crystal's future duplicate-declaration precedence. The inventory records
+all captured top-level free-function candidates in that order, preserves
+same-name candidates, and distinguishes `Unknown`,
+`AbsentWithinCapturedTopLevelFreeFunctions`, `Unique`, and `Multiple` without
+choosing a winner by hash order. It owns a `FunctionProgramOwner`; every
+function reference validates that owner and its slot before table access.
+
+`ProjectCallResolver` is bound to a caller `Origin` and rejects a caller from
+another seal at construction. It may bind only one unique candidate whose
+parameter and result types are explicit and supported scalar types. A missing
+name or wrong-arity diagnostic for a call in the root remains qualified to
+the root revision. `Multiple`, unsupported signatures, and lookup states
+outside the bounded inventory remain explicit candidate-unsupported or
+unknown outcomes; they never select a candidate or masquerade as a Crystal
+language error. B1 stops at source-qualified inventory and call-binding facts:
+no body lowering, native artifact, runtime value `42`, or `S1` result belongs
+to its claim.
 
 ## Evaluation, errors, and immutable inputs
 
@@ -198,7 +243,7 @@ source range, and publish no executable.
 
 ## Admission boundary
 
-The first vertical is limited to one stable local-require closure with a root
+The eventual executable B2/B3 vertical is limited to one stable local-require closure with a root
 unit, one declaration-only helper unit, unique top-level free-function names,
 explicit positional scalar parameters/results already supported by the native
 slice, and an exact positional call whose body and arguments use admitted
@@ -212,6 +257,15 @@ include-once capture and nominal replay only; runtime output order and
 multi-unit native execution remain open.
 
 ## Verification and rollback
+
+B1 passed its focused gate (7 examples), the dynamic full gate (79 specs,
+1,214 examples), and the exact four-path format check. All three receipts bind
+the same 2,384-input snapshot at precommit HEAD
+`880285a294532f7da9be3e908292adb2dc9f2ca9`; the evidence packet records the
+five source/spec/tool files and 13 fixtures. There was no B1 RED attempt and no
+formatter mutation. These checks establish only source ownership, ordered
+inventory, and bounded call-binding behavior; the requirements below apply to
+the future executable B2/B3 vertical.
 
 The bounded S0 probes have fixed the fixture-specific require order and
 once-only behavior, helper visibility, tested duplicate/overload behavior, and
