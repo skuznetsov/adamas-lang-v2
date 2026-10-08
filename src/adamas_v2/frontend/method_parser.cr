@@ -42,7 +42,8 @@ module AdamasV2
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after 'self.'")
         end
       end
-      unless method_name_token?(name.kind)
+      unless method_name_token?(name.kind) ||
+             (receiver_ref.nil? && name.kind.keyword? && name.value == "union")
         if name.kind.integer_literal?
           @session.reject(name.span, ParseIssueCode::UnexpectedToken, "expected a method name after 'def'")
         end

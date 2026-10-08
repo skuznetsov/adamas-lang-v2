@@ -159,7 +159,16 @@ def project_type_composition(projector: Any, raw: dict[str, Any], context: str) 
     span, children = _validate_node(projector, raw, kind)
 
     if kind == "UnionType":
-        if context == "union-getter-root":
+        if context == "is-a-type":
+            # This is a separately measured predicate target corridor. The
+            # normalizer installs this route only after validating the exact
+            # IsA profile tuple; do not let a caller-selected context alone
+            # authorize Union projection.
+            if getattr(projector, "_is_a_predicate_route", None) != "is-a":
+                raise ProjectionError("IsA UnionType requires an active exact predicate-profile route")
+            allowed_child_kinds = {"Path"}
+            arm_context = "is-a-union-path-arm"
+        elif context == "union-getter-root":
             allowed_child_kinds = {"Path"}
             arm_context = "union-getter-path-arm"
         elif context == "union-getter-generic-argument":

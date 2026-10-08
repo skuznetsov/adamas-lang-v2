@@ -83,6 +83,11 @@ module AdamasV2
       end
       raise ArgumentError.new("syntax tree contains unreachable nodes") unless reachable.all?
 
+      # IsAPredicate owns only its exact type child and the measured
+      # receiver-free expression corridor. Run this after the complete parent
+      # and reachability facts exist, before generic/composition routes inspect
+      # that child.
+      IsAPredicateOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
       ShorthandBlockOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       validate_parameter_default_ownership!(parent_index)
       validate_multiline_default_and_ivar_method_owner!(parent_index)
@@ -222,6 +227,14 @@ module AdamasV2
               raise ArgumentError.new("GenericType must occupy the type slot of TypeDeclaration")
             end
             validate_generic_annotation_owner!(owner_index, parent_index)
+            break
+          when .is_a_predicate?
+            target = @nodes[current_index]
+            unless child_slot == 1 && owner.children.size == 2 && owner.children[1] == target.ref &&
+                   target.kind.generic_type? && target.children.size >= 2 &&
+                   target.children.all? { |ref| @nodes[ref.index.to_i32].kind.path? }
+              raise ArgumentError.new("GenericType requires the direct Path-based type child of IsAPredicate")
+            end
             break
           else
             raise ArgumentError.new("GenericType is outside an admitted nominal annotation slot")

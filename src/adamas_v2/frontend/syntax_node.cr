@@ -64,6 +64,7 @@ module AdamasV2
     Not
     HashLiteral
     ArrayLiteral
+    IsAPredicate
   end
 
   enum CallForm

@@ -65,8 +65,10 @@ module AdamasV2
   private class TypeParser
     @session : ParseSession
     @paths : PathParser
+    @layout : SyntaxSourceLayout
 
     def initialize(@session : ParseSession, @paths : PathParser)
+      @layout = SyntaxSourceLayout.new(@session.revision)
     end
 
     def parse(description : String, position : TypeParsePosition = TypeParsePosition::Default) : NodeRef
@@ -82,6 +84,76 @@ module AdamasV2
           position.generic_application_allowed?
         )
       end
+    end
+
+    # IsAPredicate owns a deliberately narrower type grammar than the other
+    # annotation positions. Keep this entry point separate from
+    # parse_with_details so its permission cannot flow into neighboring
+    # parameter, result, property, or generic-argument slots.
+    def parse_is_a_target(parenthesized : Bool = false) : NodeRef
+      skip_is_a_type_trivia(parenthesized)
+      first = parse_is_a_primary(parenthesized)
+      arms = [first]
+
+      loop do
+        skip_is_a_type_trivia(parenthesized)
+        separator = @session.current_token
+        break unless separator && separator.kind.pipe?
+        unless @session.path_node?(arms.last)
+          @session.unsupported(separator.span, "IsA unions admit Path operands only")
+        end
+
+        @session.consume_item
+        skip_is_a_type_trivia(parenthesized)
+        arm = parse_is_a_primary(parenthesized)
+        unless @session.path_node?(arm)
+          @session.unsupported(@session.span_for(arm), "IsA unions admit Path operands only")
+        end
+        arms << arm
+      end
+
+      if arms.size > 1
+        skip_is_a_type_trivia(parenthesized)
+        if suffix = @session.current_token
+          if suffix.kind.question?
+            @session.unsupported(suffix.span, "nullable union types are outside the IsA target slice")
+          end
+        end
+        first_span = @session.span_for(arms.first)
+        last_span = @session.span_for(arms.last)
+        return @session.append(
+          SyntaxNodeKind::UnionType,
+          @session.source_span(first_span.start_byte, last_span.end_byte),
+          children: arms
+        )
+      end
+
+      target = first
+      if question = @session.current_token
+        if question.kind.question?
+          unless target_kind_path?(target)
+            @session.unsupported(question.span, "IsA nullable targets require one Path operand")
+          end
+          target_span = @session.span_for(target)
+          nullable_span = @session.source_span(target_span.start_byte, question.span.end_byte)
+          unless @layout.valid_nilable_type_layout?(target_span, nullable_span)
+            @session.unsupported(question.span, "IsA nullable target suffix must follow its Path with horizontal spacing only")
+          end
+          @session.consume_item
+          target = @session.append(
+            SyntaxNodeKind::NilableType,
+            nullable_span,
+            children: [target]
+          )
+          skip_is_a_type_trivia(parenthesized)
+          if repeated = @session.current_token
+            if repeated.kind.question?
+              @session.unsupported(repeated.span, "repeated nullable IsA targets are outside the measured slice")
+            end
+          end
+        end
+      end
+      target
     end
 
     private def composition_permission(position : TypeParsePosition) : TypeCompositionPermission
@@ -402,6 +474,108 @@ module AdamasV2
         break unless item.is_a?(ParseTrivia)
         @session.consume_item
       end
+    end
+
+    private def parse_is_a_primary(parenthesized : Bool) : NodeRef
+      skip_is_a_type_trivia(parenthesized)
+      item = @session.current_item
+      token = item.as?(ParseToken)
+      unless token
+        if item
+          @session.unsupported(item.span, "IsA target must be a measured constant type")
+        end
+        @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected an IsA target type")
+      end
+      if token.kind.left_paren?
+        @session.unsupported(token.span, "grouped IsA target types are outside the measured slice")
+      end
+
+      base = parse_is_a_path
+      opener = @session.current_token
+      return base unless opener && opener.kind.left_paren?
+
+      base_span = @session.span_for(base)
+      unless base_span.end_byte == opener.span.start_byte
+        @session.unsupported(opener.span, "IsA generic opener must be adjacent to its Path")
+      end
+
+      generic : NodeRef? = nil
+      @session.with_nesting(opener.span, "IsA generic type") do
+        @session.consume_item
+        children = [base]
+        skip_is_a_type_trivia(parenthesized)
+        if closing = @session.current_token
+          if closing.kind.right_paren?
+            @session.unsupported(closing.span, "empty IsA generic argument lists are outside the measured slice")
+          end
+        end
+
+        loop do
+          argument = parse_is_a_path
+          children << argument
+          skip_is_a_type_trivia(parenthesized)
+          delimiter = @session.current_token
+          unless delimiter
+            item = @session.current_item
+            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' after IsA generic arguments")
+          end
+          if delimiter.kind.comma?
+            @session.consume_item
+            skip_is_a_type_trivia(parenthesized)
+            next_item = @session.current_token
+            unless next_item
+              item = @session.current_item
+              @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected an IsA generic argument")
+            end
+            if next_item.kind.right_paren?
+              @session.unsupported(next_item.span, "trailing IsA generic commas are outside the measured slice")
+            end
+            next
+          elsif delimiter.kind.right_paren?
+            @session.consume_item
+            generic = @session.append(
+              SyntaxNodeKind::GenericType,
+              @session.source_span(base_span.start_byte, delimiter.span.end_byte),
+              children: children
+            )
+            break
+          else
+            @session.unsupported(delimiter.span, "IsA generic arguments must be Paths separated by commas")
+          end
+        end
+      end
+
+      # The generic parser returns the node it appended through this captured
+      # local so the IsA-specific type grammar does not recurse through the
+      # ordinary annotation-position permissions.
+      generic.not_nil!
+    end
+
+    private def parse_is_a_path : NodeRef
+      @session.skip_horizontal_and_comments
+      item = @session.current_item
+      if token = item.as?(ParseToken)
+        unless token.kind.constant? || token.kind.double_colon?
+          @session.unsupported(token.span, "IsA type children must be constant Paths")
+        end
+      elsif item
+        @session.unsupported(item.span, "IsA type children must be constant Paths")
+      else
+        @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected an IsA constant Path")
+      end
+      @paths.parse("IsA target")
+    end
+
+    private def skip_is_a_type_trivia(parenthesized : Bool) : Nil
+      while item = @session.current_item
+        trivia = item.as?(ParseTrivia)
+        break unless trivia && parenthesized && trivia.kind.newline?
+        @session.consume_item
+      end
+    end
+
+    private def target_kind_path?(ref : NodeRef) : Bool
+      @session.path_node?(ref)
     end
   end
 end

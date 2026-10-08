@@ -867,7 +867,13 @@ def _not_call_block_initial_spine(
     return edges, outermost
 
 
-def validate_not(projector: Any, raw: Any, source_index: PrefixNotSourceIndex) -> dict[str, Any]:
+def validate_not(
+    projector: Any,
+    raw: Any,
+    source_index: PrefixNotSourceIndex,
+    *,
+    allow_is_a_predicate: bool = False,
+) -> dict[str, Any]:
     """Validate and return the sole expression child of a raw candidate Not."""
     if not isinstance(projector.source, bytes) or source_index.source != projector.source:
         _fail("Not source index does not match the candidate source revision")
@@ -883,7 +889,10 @@ def validate_not(projector: Any, raw: Any, source_index: PrefixNotSourceIndex) -
         _fail("Not must own exactly one expression child")
     child = children[0]
     operand_kind = child.get("kind")
-    if not isinstance(operand_kind, str) or operand_kind not in _NOT_OPERAND_KINDS:
+    if not isinstance(operand_kind, str) or (
+        operand_kind not in _NOT_OPERAND_KINDS
+        and not (allow_is_a_predicate is True and operand_kind == "IsAPredicate")
+    ):
         _fail("Not operand kind is outside the admitted expression atom set")
     child_span = _span(projector, child, "Not operand")
     start, end = parent_span

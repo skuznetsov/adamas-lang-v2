@@ -191,6 +191,12 @@ module AdamasV2
       @nodes[ref.index.to_i32].span
     end
 
+    # The pre-publication ownership pass receives a stable view of the arena;
+    # callers cannot mutate the builder's append-only node storage.
+    def nodes_snapshot : Array(SyntaxNode)
+      @nodes.dup
+    end
+
     def bare_call?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       node = @nodes[ref.index.to_i32]

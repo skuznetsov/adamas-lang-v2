@@ -79,7 +79,7 @@ module AdamasV2
       when .nil_predicate?
         receiver = children.first?
         receiver_is_point = receiver.try(&.kind.implicit_block_receiver?) == true && valid_implicit_block_receiver?(receiver.not_nil!)
-        receiver_is_expression = receiver.try { |candidate| and_expression_operand?(candidate) && candidate.span.start_byte < candidate.span.end_byte } == true
+        receiver_is_expression = receiver.try { |candidate| (and_expression_operand?(candidate) || candidate.kind.is_a_predicate?) && candidate.span.start_byte < candidate.span.end_byte } == true
         unless children.size == 1 && receiver && (receiver_is_expression || receiver_is_point) && no_payload && no_call_metadata &&
                node.span.start_byte == receiver.span.start_byte &&
                @layout.valid_nil_predicate_layout?(receiver.span, node.span)
@@ -206,7 +206,7 @@ module AdamasV2
         end
       when .and?
         unless children.size == 2 && no_payload && no_call_metadata &&
-               and_expression_operand?(children.first) && and_expression_operand?(children.last) &&
+               (and_expression_operand?(children.first) || children.first.kind.is_a_predicate?) && and_expression_operand?(children.last) &&
                children.first.span.start_byte < children.first.span.end_byte &&
                children.last.span.start_byte < children.last.span.end_byte &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&

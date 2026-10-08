@@ -35,6 +35,56 @@ _EMPTY_TYPED_HASH_PROFILE = "empty-typed-hash-full-ast-v1"
 _EMPTY_TYPED_ARRAY_SCHEMA = "empty-typed-array-v1"
 _EMPTY_TYPED_ARRAY_PROFILE = "empty-typed-array-full-ast-v1"
 _EMPTY_TYPED_ARRAY_CONSUMER_PROFILE = "empty-typed-array-consumer-full-ast-v1"
+_IS_A_PREDICATE_SCHEMA = "is-a-predicate-v1"
+_IS_A_PREDICATE_PROFILE = "is-a-predicate-full-ast-v1"
+_IS_A_PREDICATE_DEF_SCHEMA = "call-block-full-ast-v1"
+_IS_A_PREDICATE_AST_SCHEMA = "generic-types-v2"
+_IS_A_PREDICATE_UNION_SCHEMA = "union-type-v1"
+_IS_A_PREDICATE_NOT_SCHEMA = "unary-not-v1"
+
+
+def _is_a_predicate_module() -> Any:
+    module_name = "_adamas_is_a_predicate_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("is_a_predicate_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the IsA predicate projection helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
+def _validate_is_a_predicate_profile(
+    *,
+    profile: str,
+    is_a_predicate_schema: str | None,
+    def_field_schema: str,
+    ast_field_schema: str,
+    union_type_schema: str | None,
+    unary_not_schema: str | None,
+    selectors: dict[str, Any],
+) -> str:
+    module = _is_a_predicate_module()
+    try:
+        return module.validate_profile_tuple(
+            profile=profile,
+            is_a_predicate_schema=is_a_predicate_schema,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            union_type_schema=union_type_schema,
+            unary_not_schema=unary_not_schema,
+            selectors=selectors,
+        )
+    except module.IsAPredicateProjectionError as error:
+        raise ProjectionError(str(error)) from error
 
 
 def _empty_typed_hash_module() -> Any:
@@ -484,6 +534,7 @@ def validate_fixture_profile(
     *,
     def_field_schema: str,
     ast_field_schema: str,
+    is_a_predicate_schema: str | None = None,
     empty_typed_hash_schema: str | None = None,
     empty_typed_array_schema: str | None = None,
     property_schema: str | None,
@@ -507,6 +558,42 @@ def validate_fixture_profile(
     visibility_multiline_signature_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
+    if is_a_predicate_schema is not None or profile == _IS_A_PREDICATE_PROFILE:
+        _validate_is_a_predicate_profile(
+            profile=profile,
+            is_a_predicate_schema=is_a_predicate_schema,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            union_type_schema=union_type_schema,
+            unary_not_schema=unary_not_schema,
+            selectors={
+                "is_a_predicate_schema": is_a_predicate_schema,
+                "def_field_schema": def_field_schema,
+                "ast_field_schema": ast_field_schema,
+                "union_type_schema": union_type_schema,
+                "unary_not_schema": unary_not_schema,
+                "case_schema": case_schema,
+                "case_control_schema": case_control_schema,
+                "property_schema": property_schema,
+                "nominal_constant_schema": nominal_constant_schema,
+                "index_read_schema": index_read_schema,
+                "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                "shorthand_block_schema": shorthand_block_schema,
+                "block_parameter_schema": block_parameter_schema,
+                "block_ast_schema": block_ast_schema,
+                "index_write_schema": index_write_schema,
+                "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                "nominal_if_else_schema": nominal_if_else_schema,
+                "nominal_unless_else_schema": nominal_unless_else_schema,
+                "empty_typed_hash_schema": empty_typed_hash_schema,
+                "empty_typed_array_schema": empty_typed_array_schema,
+                "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                "method_ivar_assignment_schema": method_ivar_assignment_schema,
+            },
+        )
+        return
     if empty_typed_array_schema is not None or profile in {
         _EMPTY_TYPED_ARRAY_PROFILE, _EMPTY_TYPED_ARRAY_CONSUMER_PROFILE,
     }:
@@ -1443,6 +1530,7 @@ class SourceSpanProjector:
         nominal_if_else_schema: str | None = None,
         nominal_unless_else_schema: str | None = None,
         unary_not_schema: str | None = None,
+        is_a_predicate_schema: str | None = None,
         visibility_multiline_signature_schema: str | None = None,
         empty_typed_hash_schema: str | None = None,
         empty_typed_array_schema: str | None = None,
@@ -1471,9 +1559,48 @@ class SourceSpanProjector:
             "unary_not_schema": unary_not_schema,
             "shorthand_block_schema": shorthand_block_schema,
         }
+        is_a_predicate_route: str | None = None
         empty_hash_route: str | None = None
         empty_array_route: str | None = None
-        if empty_typed_array_schema is not None or profile in {
+        if is_a_predicate_schema is not None or profile == _IS_A_PREDICATE_PROFILE:
+            is_a_selectors = {
+                "is_a_predicate_schema": is_a_predicate_schema,
+                "def_field_schema": def_field_schema,
+                "ast_field_schema": ast_field_schema,
+                "union_type_schema": union_type_schema,
+                "unary_not_schema": unary_not_schema,
+                "case_schema": case_schema,
+                "case_control_schema": case_control_schema,
+                "property_schema": property_schema,
+                "nominal_constant_schema": nominal_constant_schema,
+                "index_read_schema": index_read_schema,
+                "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                "shorthand_block_schema": shorthand_block_schema,
+                "block_parameter_schema": block_parameter_schema,
+                "block_ast_schema": block_ast_schema,
+                "index_write_schema": index_write_schema,
+                "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                "nominal_if_else_schema": nominal_if_else_schema,
+                "nominal_unless_else_schema": nominal_unless_else_schema,
+                "empty_typed_hash_schema": empty_typed_hash_schema,
+                "empty_typed_array_schema": empty_typed_array_schema,
+                "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                "method_ivar_assignment_schema": method_ivar_assignment_schema,
+            }
+            is_a_predicate_route = _validate_is_a_predicate_profile(
+                profile=profile,
+                is_a_predicate_schema=is_a_predicate_schema,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                union_type_schema=union_type_schema,
+                unary_not_schema=unary_not_schema,
+                selectors=is_a_selectors,
+            )
+            visibility_enabled = False
+            block_ast_schema_enabled = False
+        elif empty_typed_array_schema is not None or profile in {
             _EMPTY_TYPED_ARRAY_PROFILE, _EMPTY_TYPED_ARRAY_CONSUMER_PROFILE,
         }:
             empty_array_route = _validate_empty_typed_array_profile(
@@ -1524,7 +1651,9 @@ class SourceSpanProjector:
                 nominal_if_else_schema=nominal_if_else_schema,
                 unary_not_schema=unary_not_schema,
             )
-        if empty_array_route is not None:
+        if is_a_predicate_route is not None:
+            pass
+        elif empty_array_route is not None:
             pass
         elif empty_hash_route is not None:
             pass
@@ -1810,6 +1939,9 @@ class SourceSpanProjector:
         self.nominal_if_else_schema = nominal_if_else_schema
         self.nominal_unless_else_schema = nominal_unless_else_schema
         self.unary_not_schema = unary_not_schema
+        self.is_a_predicate_schema = is_a_predicate_schema
+        self._is_a_predicate_route = is_a_predicate_route
+        self._is_a_predicate_source_index: Any | None = None
         self.visibility_multiline_signature_schema = visibility_multiline_signature_schema
         self.empty_typed_hash_schema = empty_typed_hash_schema
         self._empty_typed_hash_route = empty_hash_route
@@ -1882,6 +2014,7 @@ class SourceSpanProjector:
         nominal_if_else_schema: str | None = None,
         nominal_unless_else_schema: str | None = None,
         unary_not_schema: str | None = None,
+        is_a_predicate_schema: str | None = None,
     ) -> None:
         """Validate the selected explicit field contracts in a pin AST."""
         if schema not in cls._AST_FIELD_SCHEMAS:
@@ -1908,11 +2041,31 @@ class SourceSpanProjector:
             raise ProjectionError(f"unknown unary Not projection schema: {unary_not_schema}")
         if unary_not_schema is not None and schema != "generic-types-v2":
             raise ProjectionError("unary-not-v1 requires the generic-types-v2 AST field schema")
+        if is_a_predicate_schema not in {None, _IS_A_PREDICATE_SCHEMA}:
+            raise ProjectionError(f"unknown IsA predicate schema: {is_a_predicate_schema}")
+        if is_a_predicate_schema is not None and schema != _IS_A_PREDICATE_AST_SCHEMA:
+            raise ProjectionError("is-a-predicate-v1 requires the generic-types-v2 AST field schema")
         pending = [ast]
         while pending:
             value = pending.pop()
             if isinstance(value, dict):
                 kind = value.get("kind")
+                if kind == "Crystal::IsA":
+                    fields = value.get("fields")
+                    if is_a_predicate_schema is None and isinstance(fields, dict) and fields.get("nil_check") is True:
+                        # Crystal::IsA(nil_check=true) is the existing Pin form
+                        # of the separately measured `.nil?` projection. Keep
+                        # that legacy route independent of the new ordinary
+                        # IsAPredicate selector.
+                        pass
+                    elif is_a_predicate_schema != _IS_A_PREDICATE_SCHEMA:
+                        raise ProjectionError("Crystal::IsA requires the is-a-predicate-v1 selector")
+                    else:
+                        module = _is_a_predicate_module()
+                        try:
+                            module.validate_pin_is_a_node(value)
+                        except module.IsAPredicateProjectionError as error:
+                            raise ProjectionError(str(error)) from error
                 if kind == "Crystal::Block" and block_ast_schema == _BLOCK_AST_SCHEMA:
                     fields = value.get("fields")
                     expected = {
@@ -1954,6 +2107,30 @@ class SourceSpanProjector:
                     fields = value.get("fields")
                     if not isinstance(fields, dict):
                         raise ProjectionError(f"{kind} has no field object")
+                    children = value.get("children")
+                    direct_is_a_condition = (
+                        isinstance(children, list)
+                        and len(children) == 3
+                        and isinstance(children[0], dict)
+                        and set(children[0]) == {"edge", "node"}
+                        and children[0].get("edge") == "cond"
+                        and isinstance(children[0].get("node"), dict)
+                        and children[0]["node"].get("kind") == "Crystal::IsA"
+                    )
+                    if (
+                        is_a_predicate_schema == _IS_A_PREDICATE_SCHEMA
+                        and direct_is_a_condition
+                        and fields.get("else_location") is not None
+                    ):
+                        module = _is_a_predicate_module()
+                        try:
+                            module.validate_pin_is_a_control(value)
+                        except module.IsAPredicateProjectionError as error:
+                            raise ProjectionError(str(error)) from error
+                        # This exact profile owns measured explicit IsA If/Unless
+                        # controls without opting into either legacy else selector.
+                        pending.extend(value.values())
+                        continue
                     if case_control_schema == "case-when-control-full-ast-v1":
                         expected = {"has_else", "else_location", "end_keyword_at_end_location"}
                         if kind == "Crystal::If":
@@ -3728,6 +3905,38 @@ class SourceSpanProjector:
             return self._expressions([lambda child=child: self.emit(child, context="expression") for child in children])
         if kind == "ExpressionsParen":
             return self._expressions_paren(raw)
+        if kind == "IsAPredicate":
+            if (
+                self._is_a_predicate_route != "is-a"
+                or self.profile != _IS_A_PREDICATE_PROFILE
+                or self._active_projection_root is None
+                or context not in {"expression", "method-statement"}
+            ):
+                raise ProjectionError(
+                    "IsAPredicate requires its exact full-AST profile and active complete-root expression owner"
+                )
+            if self._is_a_predicate_source_index is None:
+                self._is_a_predicate_source_index = _is_a_predicate_module().IsAPredicateSourceIndex(self.source)
+            module = _is_a_predicate_module()
+            try:
+                shape = module.validate_is_a_predicate(
+                    self.source,
+                    raw,
+                    source_index=self._is_a_predicate_source_index,
+                )
+            except module.IsAPredicateProjectionError as error:
+                raise ProjectionError(str(error)) from error
+            if shape.start != span[0] or shape.end != span[1]:
+                raise ProjectionError("IsAPredicate source helper returned inconsistent complete-node bounds")
+            return self._make(
+                "Crystal::IsA",
+                span,
+                {"nil_check": False},
+                children=[
+                    ("obj", lambda: self.emit(shape.receiver, context="expression")),
+                    ("const", lambda: self.emit(shape.type_node, context="is-a-type")),
+                ],
+            )
         if kind == "Case":
             if self.case_schema != "case-when-full-ast-v1":
                 raise ProjectionError("candidate syntax kind Case is outside SourceSpan projection")
@@ -3832,6 +4041,15 @@ class SourceSpanProjector:
         if kind == "GenericType":
             expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
             allowed_arguments = {"Path", "GenericType", "NilableType"}
+            is_a_type_context = (
+                context == "is-a-type"
+                and self._is_a_predicate_route == "is-a"
+                and self.profile == _IS_A_PREDICATE_PROFILE
+            )
+            if is_a_type_context:
+                # The measured IsA target admits a single generic layer whose
+                # base and arguments are simple Paths only.
+                allowed_arguments = {"Path"}
             union_generic_contexts = {
                 "union-method-generic-root", "union-method-generic-argument",
                 "union-getter-generic-root", "union-getter-generic-argument",
@@ -3842,7 +4060,7 @@ class SourceSpanProjector:
                 context == "owner-type" and self.ast_field_schema == "generic-types-v2"
             ) or (
                 context in union_generic_contexts and self.union_type_schema == "union-type-v1"
-            )
+            ) or is_a_type_context
             if (context in {"union-method-generic-root", "union-method-generic-argument"}
                     and self.union_type_schema == "union-type-v1"):
                 allowed_arguments.update({"UnionType", "GroupedType"})
@@ -3867,6 +4085,8 @@ class SourceSpanProjector:
                 argument_context = "union-method-generic-argument"
             elif context == "union-getter-generic-root":
                 argument_context = "union-getter-generic-argument"
+            elif is_a_type_context:
+                argument_context = "type"
             else:
                 argument_context = context
             edges.extend(
@@ -3895,6 +4115,13 @@ class SourceSpanProjector:
         if kind == "NilableType":
             expected_fields = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
             allowed_children = {"Path", "NilableType"}
+            is_a_type_context = (
+                context == "is-a-type"
+                and self._is_a_predicate_route == "is-a"
+                and self.profile == _IS_A_PREDICATE_PROFILE
+            )
+            if is_a_type_context:
+                allowed_children = {"Path"}
             if context == "method-type" and self.ast_field_schema in {"generic-types-v1", "generic-types-v2"}:
                 allowed_children.add("GenericType")
             if context == "owner-type" and self.ast_field_schema == "generic-types-v2":
@@ -3922,6 +4149,8 @@ class SourceSpanProjector:
             if self.union_type_schema == "union-type-v1" and context in union_group_contexts:
                 allowed_children = {"Path", "NilableType", "GroupedType"}
             admitted_nilable_contexts = {"type", "method-type", "owner-type"}
+            if is_a_type_context:
+                admitted_nilable_contexts.add("is-a-type")
             if self.union_type_schema == "union-type-v1":
                 admitted_nilable_contexts.update(union_root_contexts)
                 admitted_nilable_contexts.update(union_arm_contexts)
@@ -3945,7 +4174,7 @@ class SourceSpanProjector:
 
             def emit_wrapped() -> Projected:
                 nonlocal wrapped
-                child_context = context
+                child_context = "type" if is_a_type_context else context
                 if context == "union-getter-generic-argument":
                     child_context = "owner-type"
                 wrapped = self.emit(children[0], context=child_context)
@@ -4242,7 +4471,15 @@ class SourceSpanProjector:
             if module is None:
                 raise ProjectionError("unary-Not source-span projector was not loaded")
             try:
-                operand = module.validate_not(self, raw, self._unary_not_source_index)
+                operand = module.validate_not(
+                    self,
+                    raw,
+                    self._unary_not_source_index,
+                    allow_is_a_predicate=(
+                        self._is_a_predicate_route == "is-a"
+                        and self.profile == _IS_A_PREDICATE_PROFILE
+                    ),
+                )
             except module.NotProjectionError as error:
                 raise ProjectionError(str(error)) from error
             plan = self._not_call_block_ownership_plan
@@ -4398,7 +4635,13 @@ class SourceSpanProjector:
                 "has_parentheses": call_form in {"ParenthesizedDirect", "ReceiverParenthesized"},
                 "has_named_args": False, "has_block": False, "has_block_arg": False, "has_doc": False,
             }
-            if self.uses_full_ast_fields and self.union_type_schema != "union-type-v1":
+            if self.uses_full_ast_fields and (
+                self.union_type_schema != "union-type-v1"
+                or (
+                    self._is_a_predicate_route == "is-a"
+                    and self.profile == _IS_A_PREDICATE_PROFILE
+                )
+            ):
                 fields["name_size"] = len(name) - int(name.endswith(("=", "@")))
             output_span = span
             if (
@@ -4418,6 +4661,12 @@ class SourceSpanProjector:
                 self, raw, context, postfix_parent=postfix_parent,
             )
         if kind == "NilPredicate":
+            is_a_predicate_receiver = (
+                self._is_a_predicate_route == "is-a"
+                and self.profile == _IS_A_PREDICATE_PROFILE
+                and len(children) == 1
+                and self._child_kind(children[0]) == "IsAPredicate"
+            )
             shorthand_body_spine = (
                 self.shorthand_block_schema == "receiver-shorthand-block-projection-v1"
                 and self._shorthand_projection_plan is not None
@@ -4432,7 +4681,8 @@ class SourceSpanProjector:
             if (context not in {"expression", "method-statement"} or set(raw) != expected_fields or
                     raw.get("path_is_absolute") is not False or raw.get("is_struct") is not False or
                     raw.get("is_abstract") is not False or len(children) != 1 or
-                    (not self._is_and_operand_kind(children[0]) and not shorthand_implicit_receiver)):
+                    (not self._is_and_operand_kind(children[0]) and
+                     not shorthand_implicit_receiver and not is_a_predicate_receiver)):
                 raise ProjectionError("NilPredicate requires one admitted expression receiver and no unrelated metadata")
             receiver_span = self._span(children[0])
             if not shorthand_body_spine and not self._valid_nil_predicate_layout(receiver_span, span):
@@ -4720,10 +4970,6 @@ class SourceSpanProjector:
                 and context == "method-statement"
                 and nominal_if_else_statement
             )
-            if authored_else and not (nominal_if_else_path or nominal_unless_else_path):
-                raise ProjectionError(f"{kind} explicit else branch is outside this nominal-method projection")
-            if not authored_else:
-                self._claim_ref(children[2])
             case_control_selected = self.case_control_schema == "case-when-control-full-ast-v1"
             case_control_path = (
                 case_control_selected
@@ -4733,6 +4979,33 @@ class SourceSpanProjector:
             )
             condition_context = "expression"
             condition_parent = None
+            is_a_predicate_condition = (
+                self._is_a_predicate_route == "is-a"
+                and self.profile == _IS_A_PREDICATE_PROFILE
+                and context == "method-statement"
+                and self._child_kind(children[0]) == "IsAPredicate"
+            )
+            is_a_if_else_path = (
+                authored_else
+                and kind == "If"
+                and is_a_predicate_condition
+                and nominal_if_else_statement
+            )
+            is_a_unless_else_path = (
+                authored_else
+                and kind == "Unless"
+                and is_a_predicate_condition
+                and nominal_if_else_statement
+            )
+            if authored_else and not (
+                nominal_if_else_path
+                or nominal_unless_else_path
+                or is_a_if_else_path
+                or is_a_unless_else_path
+            ):
+                raise ProjectionError(f"{kind} explicit else branch is outside this nominal-method projection")
+            if not authored_else:
+                self._claim_ref(children[2])
             if (
                 self.block_parameter_schema
                 and context in {"method-statement", "method-block-statement"}
@@ -4747,9 +5020,9 @@ class SourceSpanProjector:
                     kind,
                     require_case_gaps=case_control_path,
                 )
-            elif nominal_if_else_path:
+            elif nominal_if_else_path or is_a_if_else_path:
                 fields, _else_marker = _validate_nominal_if_else(self, raw)
-            elif nominal_unless_else_path:
+            elif nominal_unless_else_path or is_a_unless_else_path:
                 fields, _else_marker = _validate_nominal_unless_else(self, raw)
             elif self.ast_field_schema == "legacy-v1":
                 fields = {"has_else_location": False}
@@ -4781,7 +5054,12 @@ class SourceSpanProjector:
                     (
                         "else",
                         lambda: self.emit(children[2], context="expression")
-                        if nominal_if_else_path or nominal_unless_else_path
+                        if (
+                            nominal_if_else_path
+                            or nominal_unless_else_path
+                            or is_a_if_else_path
+                            or is_a_unless_else_path
+                        )
                         else self._nop(),
                     ),
                 ],
@@ -4797,7 +5075,15 @@ class SourceSpanProjector:
                 ],
             )
         if kind == "And":
-            if (len(children) != 2 or any(not self._is_and_operand_kind(child) for child in children) or
+            is_a_left_operand = (
+                len(children) == 2
+                and self._is_a_predicate_route == "is-a"
+                and self.profile == _IS_A_PREDICATE_PROFILE
+                and self._child_kind(children[0]) == "IsAPredicate"
+            )
+            if (len(children) != 2 or
+                    (not is_a_left_operand and not self._is_and_operand_kind(children[0])) or
+                    not self._is_and_operand_kind(children[1]) or
                     raw.get("name") is not None or raw.get("value") is not None or
                     raw.get("integer_literal") is not None or raw.get("call_form") is not None or
                     raw.get("name_span") is not None or raw.get("path_is_absolute") is not False or
@@ -5283,6 +5569,7 @@ def compare_files(
     fixture_path: Path,
     *,
     profile: str | None = None,
+    is_a_predicate_schema: str | None = None,
     def_field_schema: str = "legacy-v1",
     ast_field_schema: str = "legacy-v1",
     empty_typed_hash_schema: str | None = None,
@@ -5306,6 +5593,7 @@ def compare_files(
     visibility_multiline_signature_schema: str | None = None,
     index_write_schema: str | None = None,
 ) -> dict[str, Any]:
+    is_a_route: str | None = None
     array_route: str | None = None
     hash_route: str | None = None
     hash_profile = profile
@@ -5331,7 +5619,78 @@ def compare_files(
         "unary_not_schema": unary_not_schema,
         "shorthand_block_schema": None,
     }
-    if profile in {_EMPTY_TYPED_ARRAY_PROFILE, _EMPTY_TYPED_ARRAY_CONSUMER_PROFILE} or empty_typed_array_schema is not None:
+    is_a_selectors = {
+        "is_a_predicate_schema": is_a_predicate_schema,
+        "def_field_schema": def_field_schema,
+        "ast_field_schema": ast_field_schema,
+        "union_type_schema": union_type_schema,
+        "unary_not_schema": unary_not_schema,
+        "case_schema": case_schema,
+        "case_control_schema": case_control_schema,
+        "property_schema": property_schema,
+        "nominal_constant_schema": nominal_constant_schema,
+        "index_read_schema": index_read_schema,
+        "visibility_receiver_method_schema": visibility_receiver_method_schema,
+        "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+        "shorthand_block_schema": None,
+        "block_parameter_schema": block_parameter_schema,
+        "block_ast_schema": block_ast_schema,
+        "index_write_schema": index_write_schema,
+        "source_root_require_prefix_schema": source_root_require_prefix_schema,
+        "nominal_if_else_schema": nominal_if_else_schema,
+        "nominal_unless_else_schema": nominal_unless_else_schema,
+        "empty_typed_hash_schema": empty_typed_hash_schema,
+        "empty_typed_array_schema": empty_typed_array_schema,
+        "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+        "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+        "method_ivar_assignment_schema": method_ivar_assignment_schema,
+    }
+    if profile == _IS_A_PREDICATE_PROFILE or is_a_predicate_schema is not None:
+        if profile != _IS_A_PREDICATE_PROFILE:
+            raise ProjectionError("an explicit IsA full-AST profile is required for IsA comparison")
+        try:
+            is_a_module = _is_a_predicate_module()
+            fixture = is_a_module.load_raw_fixture(fixture_path, expected_profile=profile)
+            is_a_route = _validate_is_a_predicate_profile(
+                profile=profile,
+                is_a_predicate_schema=is_a_predicate_schema,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                union_type_schema=union_type_schema,
+                unary_not_schema=unary_not_schema,
+                selectors=is_a_selectors,
+            )
+        except _is_a_predicate_module().IsAPredicateProjectionError as error:
+            raise ProjectionError(str(error)) from error
+        validate_fixture_profile(
+            profile,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            is_a_predicate_schema=is_a_predicate_schema,
+            empty_typed_hash_schema=empty_typed_hash_schema,
+            empty_typed_array_schema=empty_typed_array_schema,
+            property_schema=property_schema,
+            nominal_constant_schema=nominal_constant_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_assignment_schema=method_ivar_assignment_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            index_read_schema=index_read_schema,
+            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+            shorthand_block_schema=None,
+            block_parameter_schema=block_parameter_schema,
+            block_ast_schema=block_ast_schema,
+            index_write_schema=index_write_schema,
+            source_root_require_prefix_schema=source_root_require_prefix_schema,
+            nominal_if_else_schema=nominal_if_else_schema,
+            nominal_unless_else_schema=nominal_unless_else_schema,
+            unary_not_schema=unary_not_schema,
+            case_schema=case_schema,
+            case_control_schema=case_control_schema,
+            visibility_multiline_signature_schema=visibility_multiline_signature_schema,
+        )
+        profile_for_legacy_validation = fixture.get("profile")
+    elif profile in {_EMPTY_TYPED_ARRAY_PROFILE, _EMPTY_TYPED_ARRAY_CONSUMER_PROFILE} or empty_typed_array_schema is not None:
         if profile not in {_EMPTY_TYPED_ARRAY_PROFILE, _EMPTY_TYPED_ARRAY_CONSUMER_PROFILE}:
             raise ProjectionError("an explicit projection profile is required for empty typed-Array comparison")
         try:
@@ -5441,7 +5800,7 @@ def compare_files(
             )
         profile_for_legacy_validation = fixture.get("profile")
     candidate = json.loads(candidate_path.read_text())
-    visibility_enabled = False if array_route is not None or hash_route is not None else _validate_visibility_multiline_signature_schema(
+    visibility_enabled = False if is_a_route is not None or array_route is not None or hash_route is not None else _validate_visibility_multiline_signature_schema(
         profile=profile_for_legacy_validation,
         def_field_schema=def_field_schema,
         ast_field_schema=ast_field_schema,
@@ -5464,7 +5823,7 @@ def compare_files(
         nominal_if_else_schema=nominal_if_else_schema,
         unary_not_schema=unary_not_schema,
     )
-    if array_route is not None or hash_route is not None:
+    if is_a_route is not None or array_route is not None or hash_route is not None:
         pass
     elif visibility_enabled:
         validate_fixture_profile(
@@ -5725,6 +6084,7 @@ def compare_files(
         nominal_if_else_schema=nominal_if_else_schema,
         nominal_unless_else_schema=nominal_unless_else_schema,
         unary_not_schema=unary_not_schema,
+        is_a_predicate_schema=is_a_predicate_schema,
     )
     if candidate.get("schema") != 1 or candidate.get("candidate") != "AdamasV2":
         raise ProjectionError("candidate wire document has an unsupported schema")
@@ -5762,6 +6122,7 @@ def compare_files(
         nominal_if_else_schema=nominal_if_else_schema,
         nominal_unless_else_schema=nominal_unless_else_schema,
         unary_not_schema=unary_not_schema,
+        is_a_predicate_schema=is_a_predicate_schema if is_a_route is not None else None,
         visibility_multiline_signature_schema=visibility_multiline_signature_schema,
         empty_typed_hash_schema=(
             empty_typed_hash_schema
@@ -5771,7 +6132,7 @@ def compare_files(
         empty_typed_array_schema=empty_typed_array_schema if array_route is not None else None,
         profile=(
             hash_profile if hash_route is not None else
-            profile if array_route is not None else fixture.get("profile", "source-span")
+            profile if array_route is not None or is_a_route is not None else fixture.get("profile", "source-span")
         ),
     )
     result = projector.project(row["tree"]["root"])
@@ -5860,6 +6221,10 @@ def main() -> int:
         choices=(_UNARY_NOT_SCHEMA,),
     )
     parser.add_argument(
+        "--is-a-predicate-schema",
+        choices=(_IS_A_PREDICATE_SCHEMA,),
+    )
+    parser.add_argument(
         "--visibility-receiver-method-schema",
         choices=("visibility-receiver-method-v1",),
     )
@@ -5894,6 +6259,7 @@ def main() -> int:
             nominal_if_else_schema=args.nominal_if_else_schema,
             nominal_unless_else_schema=args.nominal_unless_else_schema,
             unary_not_schema=args.unary_not_schema,
+            is_a_predicate_schema=args.is_a_predicate_schema,
             visibility_receiver_method_schema=args.visibility_receiver_method_schema,
             visibility_receiver_class_variable_schema=args.visibility_receiver_class_variable_schema,
             visibility_multiline_signature_schema=args.visibility_multiline_signature_schema,

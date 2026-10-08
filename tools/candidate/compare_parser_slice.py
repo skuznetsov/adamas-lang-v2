@@ -1015,6 +1015,7 @@ def compare_source_span_fixture(
     nominal_unless_else_schema: str | None = None,
     unary_not_schema: str | None = None,
     projection_profile: str | None = None,
+    is_a_predicate_schema: str | None = None,
     empty_typed_hash_schema: str | None = None,
     empty_typed_array_schema: str | None = None,
     index_read_schema: str | None = None,
@@ -1035,6 +1036,7 @@ def compare_source_span_fixture(
         if set(fixture) != raw_fields:
             raise RuntimeError("raw source-span fixture contains unexpected top-level fields")
         if any(value is not None for value in (
+            is_a_predicate_schema,
             empty_typed_hash_schema, visibility_multiline_signature_schema,
             method_ivar_generic_parameter_schema, union_type_schema, method_ivar_assignment_schema,
             empty_typed_array_schema, nominal_unless_else_schema,
@@ -1072,6 +1074,7 @@ def compare_source_span_fixture(
                 or source_root_require_prefix_schema is not None or nominal_if_else_schema is not None
                 or nominal_unless_else_schema is not None or unary_not_schema is not None
                 or empty_typed_array_schema is not None or index_read_schema is not None
+                or is_a_predicate_schema is not None
             ):
                 raise RuntimeError("empty-hash profile cannot compose with unrelated source-span selectors")
         elif projection_profile in {
@@ -1109,8 +1112,49 @@ def compare_source_span_fixture(
             if (
                 block_parameter_schema is not None or block_ast_schema is not None
                 or source_root_require_prefix_schema is not None or unary_not_schema is not None
+                or is_a_predicate_schema is not None
             ):
                 raise RuntimeError("empty typed-Array profile cannot compose with unrelated source-span selectors")
+        elif projection_profile == "is-a-predicate-full-ast-v1":
+            helper_path = Path(__file__).resolve().with_name("is_a_predicate_projection.py")
+            helper_spec = importlib.util.spec_from_file_location("is_a_predicate_projection_cli", helper_path)
+            if helper_spec is None or helper_spec.loader is None:
+                raise RuntimeError("could not load the IsA predicate selector validator")
+            is_a_projection = importlib.util.module_from_spec(helper_spec)
+            sys.modules[helper_spec.name] = is_a_projection
+            try:
+                helper_spec.loader.exec_module(is_a_projection)
+                is_a_projection.load_raw_fixture(
+                    fixture_path, expected_profile=projection_profile
+                )
+                is_a_projection.validate_profile_tuple(
+                    profile=projection_profile,
+                    is_a_predicate_schema=is_a_predicate_schema,
+                    def_field_schema=def_field_schema,
+                    ast_field_schema=ast_field_schema,
+                    union_type_schema=union_type_schema,
+                    unary_not_schema=unary_not_schema,
+                    selectors={
+                        "is_a_predicate_schema": is_a_predicate_schema,
+                        "def_field_schema": def_field_schema,
+                        "ast_field_schema": ast_field_schema,
+                        "union_type_schema": union_type_schema,
+                        "unary_not_schema": unary_not_schema,
+                        "empty_typed_hash_schema": empty_typed_hash_schema,
+                        "empty_typed_array_schema": empty_typed_array_schema,
+                        "index_read_schema": index_read_schema,
+                        "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                        "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                        "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                        "block_parameter_schema": block_parameter_schema,
+                        "block_ast_schema": block_ast_schema,
+                        "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                        "nominal_if_else_schema": nominal_if_else_schema,
+                        "nominal_unless_else_schema": nominal_unless_else_schema,
+                    },
+                )
+            except ValueError as error:
+                raise RuntimeError(str(error)) from error
         else:
             raise RuntimeError(f"unknown source-span comparison profile: {projection_profile}")
     if candidate_wire_output is not None:
@@ -1231,6 +1275,7 @@ def compare_source_span_fixture(
             nominal_unless_else_schema=nominal_unless_else_schema,
             unary_not_schema=unary_not_schema,
             profile=projection_profile,
+            is_a_predicate_schema=is_a_predicate_schema,
             empty_typed_hash_schema=empty_typed_hash_schema,
             empty_typed_array_schema=empty_typed_array_schema,
             index_read_schema=index_read_schema,
@@ -1314,11 +1359,17 @@ def main() -> int:
     parser.add_argument(
         "--source-span-projection-profile",
         choices=(
+            "is-a-predicate-full-ast-v1",
             "empty-typed-hash-full-ast-v1",
             "empty-typed-array-full-ast-v1",
             "empty-typed-array-consumer-full-ast-v1",
         ),
         help="explicit comparison-only source-span projection profile",
+    )
+    parser.add_argument(
+        "--source-span-is-a-predicate-schema",
+        choices=("is-a-predicate-v1",),
+        help="explicit source-authenticated IsAPredicate projection capability",
     )
     parser.add_argument(
         "--source-span-empty-typed-hash-schema",
@@ -1431,6 +1482,7 @@ def main() -> int:
             nominal_unless_else_schema=args.source_span_nominal_unless_else_schema,
             unary_not_schema=args.source_span_unary_not_schema,
             projection_profile=args.source_span_projection_profile,
+            is_a_predicate_schema=args.source_span_is_a_predicate_schema,
             empty_typed_hash_schema=args.source_span_empty_typed_hash_schema,
             empty_typed_array_schema=args.source_span_empty_typed_array_schema,
             index_read_schema=args.source_span_index_read_schema,
@@ -1450,6 +1502,7 @@ def main() -> int:
         or args.source_span_nominal_unless_else_schema is not None
         or args.source_span_unary_not_schema is not None
         or args.source_span_projection_profile is not None
+        or args.source_span_is_a_predicate_schema is not None
         or args.source_span_empty_typed_hash_schema is not None
         or args.source_span_empty_typed_array_schema is not None
         or args.source_span_index_read_schema is not None

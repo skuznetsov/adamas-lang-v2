@@ -24,7 +24,8 @@ module AdamasV2
         SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock,
         SyntaxNodeKind::StringLiteral, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::InstanceVariable,
         SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast,
-        SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::Unless, SyntaxNodeKind::Not)
+        SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::Unless, SyntaxNodeKind::Not,
+        SyntaxNodeKind::IsAPredicate)
     end
   end
 end

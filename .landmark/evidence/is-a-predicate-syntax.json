@@ -1,0 +1,123 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "is-a-predicate-syntax",
+  "title": "Bounded IsA syntax, source ownership, and selected AST parity",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The measured payload-free is_a? syntax, source/owner guards, exact six selected full-AST projections, preservation checks, and native fail-closed refusal pass at the recorded bounded source state.",
+    "scope": "Only Pin matrix rows 27\u201332, the exact IsAPredicate receiver/type grammar and measured owner/composition slots, their source/shape guards, selected complete ClassDef AST comparisons, the bounded focused/format/public gates, and typed native refusal.",
+    "not_claimed": [
+      "Whole-production-source AST parity or support; the fixed-35 result is status-only and all five production witnesses remain tree-free.",
+      "Runtime type checks or narrowing, type resolution, HIR/MIR, LSP, general Crystal/stdlib compatibility, or S0-to-S3 bootstrap completion.",
+      "Adjacent ternary, receiver-qualified def self.collect ownership, receiver shorthand, .as? projection, or unmeasured IsA type/consumer positions."
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The exact six source/owner/full-AST rows, bounded parser and native refusal gates, source/projection helper controls, and preserved raw-Pin Call metadata behavior.",
+    "falsifier": "A changed complete AST field/edge/span, source or owner borrowing accepted by the guards, changed legacy Call metadata, an untyped/publication failure in a refused owner, or a native artifact produced for the unsupported predicate.",
+    "limitation": "The verdict does not transfer to whole-source parsing, unmeasured owners/compositions, runtime semantics, or bootstrap."
+  },
+  "lineage": {
+    "head": "3ccc0809f5b04cead81981c6566a3ab7109c18e8",
+    "capture_kind": "Bounded syntax/ownership verification with six selected complete Pin ClassDef comparisons; no whole-production AST capture is claimed.",
+    "freshness_note": "The focused, format, and full-suite records bind 2,347 stable inputs; parity02 binds 139 stable inputs; status11 binds 119 stable inputs. The root rechecked the recorded current source/spec bindings. These counts are per receipt and are not interchangeable.",
+    "decay_trigger": "Refresh the affected evidence if IsA parser, source/shape/owner validators, node representation, projection helper/normalizer, relevant specs or fixtures, Pin source/binary, toolchain, or selected profile changes.",
+    "implementation_bindings": {
+      "profile": "is-a-predicate-full-ast-v1",
+      "selectors": {
+        "is_a_predicate_schema": "is-a-predicate-v1",
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2",
+        "union_type_schema": "union-type-v1",
+        "unary_not_schema": "unary-not-v1"
+      },
+      "all_unlisted_selectors": "Absent; no selector is inferred.",
+      "candidate_shape": "Payload-free IsAPredicate(receiver, type), with ordered children receiver then type. The existing NilPredicate(IsAPredicate(...)) representation carries the measured .nil? composition; there is no candidate nil_check payload.",
+      "projection": "Ordinary IsA maps to Pin nil_check=false; the measured .nil? composition maps to nil_check=true."
+    },
+    "availability": "Detailed capture and gate records are local under .cache and may not exist in a clean checkout. The checked-in packet and docs index those records but do not replace them or prove their contents merely by reference."
+  },
+  "evidence": [
+    {
+      "kind": "focused_parser_and_native_refusal_gate",
+      "label": "owner-static-is-a-20261007-04",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-is-a-20261007-04/record.json",
+      "sha256": "72884cb1dbdea78b7719b0cb88f20851a2f8effc94c729ed330f0608497de7c9",
+      "result": "29 examples; 0 failures, 0 errors, 0 pending; exit 0; 2,347 stable bound inputs; exact four-spec IsA roster."
+    },
+    {
+      "kind": "exact_compiled_path_format_gate",
+      "label": "owner-static-format-20261007-10",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261007-10/record.json",
+      "sha256": "4a3147f5719b121be7e5883a367ffa912a404d430cf18ad028fa9a1eab7f2f4a",
+      "result": "Exact 19 compiled Crystal paths formatted successfully; 2,347 stable inputs. Earlier format09 remains a historical failure record."
+    },
+    {
+      "kind": "dynamic_public_suite_gate",
+      "label": "owner-static-full-20261007-07",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261007-07/record.json",
+      "sha256": "176bf3690ef5106e99a034ae24ef9513aa8c059fc24cd6dae300269ea659e8fd",
+      "result": "75 specs; 1,182 examples; 0 failures, 0 errors, 0 pending; exit 0; 2,347 stable bound inputs."
+    },
+    {
+      "kind": "six_complete_ast_comparisons",
+      "label": "is-a-full-ast-20261007-02",
+      "path": ".cache/oracle/verification/is-a-predicate/parity/is-a-full-ast-20261007-02/record.json",
+      "sha256": "d0e24300029a2f2b65f9125ae9e46cc767bff1b1be8afe55d0847ee888a97138",
+      "result": "All six complete ClassDef ASTs matched exactly; 199 Pin nodes / 298 candidate references; 139 stable inputs; no derived rows.",
+      "rows": [
+        "is_a_parenthesized_types: 39 Pin nodes / 60 candidate refs",
+        "is_a_unparenthesized_types: 39 / 60",
+        "is_a_receiver_layouts: 31 / 50",
+        "is_a_expression_slots: 45 / 64",
+        "is_a_grouping_and_postfix: 28 / 40",
+        "is_a_prefix_binary_shorthand: 17 / 24"
+      ]
+    },
+    {
+      "kind": "source_projection_and_owner_guard_checks",
+      "path": "tools/candidate/check_is_a_predicate_projection.py",
+      "sha256": "f3e7f5da9621e1a33bd107d118f434df04205f7276a75d4c10592d9a7220f6c4",
+      "companion_helper": {
+        "path": "tools/candidate/is_a_predicate_projection.py",
+        "sha256": "498fbbf5ba0c0006d0b36da2cab769fdc88ea8f464850a71c1bacae89ca2f48f"
+      },
+      "result": "88 offline guard controls passed, including source/owner/profile attacks, exact boolean handling, and NilPredicate preservation. Root review also refused five saved-wire mutations: swapped IsA children, bool-like refs, duplicate refs, extra name metadata, and shifted/borrowed source span."
+    },
+    {
+      "kind": "legacy_pin_call_metadata_preservation",
+      "path": "tools/candidate/check_is_a_call_metadata_projection.py",
+      "sha256": "eb9d37f474e327f088ce03c95b6029a8a5791c1a46ef350cb6874acd336d08b7",
+      "result": "The check covered two authenticated raw-Pin Calls (value_factory and wrapper), bool/int sensitivity, generic-full-AST name_size, legacy-Union preservation, and two invalid selector tuples. Root also preserved legacy Not30 and Union14 outputs and rejected a non-boolean synthetic Nil global field."
+    },
+    {
+      "kind": "post_change_status_only_frontier",
+      "label": "candidate-status-20261007-11",
+      "path": ".cache/oracle/verification/visibility-multiline-signature/candidate-baseline-preparation/runs/candidate-status-20261007-11/terminal.json",
+      "sha256": "fad9ca87a70414ab8edfc1dec50bafcd5b1f4ac26d5e5d05bfa2574c20e4f4ca",
+      "result": "35 rows: 28 Complete, 7 Unsupported, 0 Rejected; 119 stable inputs. Status-only. All five whole-production rows are Unsupported with no tree.",
+      "nominal_inventory": "UnsupportedSyntax [4154,11450) at the ternary ? on line 133 inside receiver-qualified def self.collect at line 131. No production-prefix AST is published."
+    },
+    {
+      "kind": "separate_pin_observer_measurement",
+      "path": ".landmark/evidence/is-a-observer-measurement.json",
+      "result": "The separate observer packet records the exact two additive Crystal::IsA serializer cases and five byte-identical no-IsA preservation pairs. Its captures are Pin-only and do not establish candidate parsing or parity."
+    },
+    {
+      "kind": "historical_red_lineage",
+      "label": "owner-static-is-a-20261007-01",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-is-a-20261007-01/record.json",
+      "result": "Three-spec, 14-example initial RED with eight intended positive syntax failures. It did not test malformed/source-borrowing cases; those guards are in the later shape spec and passing gate04. Failed gates02/03 and format09 remain historical records, not current failures."
+    }
+  ],
+  "next_signal": "Advance whole-source progress only after a separately measured ternary grammar route and receiver-qualified def self.collect owner corridor are admitted and falsified. Re-run the fixed-35 status capture after those changes, then compare complete production roots; the current status movement alone is not closure.",
+  "closure_metadata_paths": [
+    "docs/IS_A_PREDICATE_SDD.md",
+    "docs/IS_A_PREDICATE_IMPLEMENTATION_PLAN.md",
+    "FEATURES.md",
+    "LANDMARKS.md",
+    ".landmark/evidence/is-a-predicate-syntax.json"
+  ]
+}

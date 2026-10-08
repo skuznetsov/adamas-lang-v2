@@ -204,12 +204,18 @@ describe "contextual keyword receiver members" do
     nil_question_nodes.size.should eq(1)
     nil_question_tree.nodes.any? { |node| node.kind.call? && node.name == "nil?" }.should be_false
 
-    { {"special_is_a_question", "receiver.is_a?(Int32)"}, {"special_responds_to_question", "receiver.responds_to?(:to_s)"} }.each do |control|
-      label = control[0]
-      body = control[1]
-      result = keyword_member_v2_parse(keyword_member_v2_source(label, body), label)
-      result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
-      result.tree.should be_nil
-    end
+    is_a_member = keyword_member_v2_parse(
+      keyword_member_v2_source("special_is_a_question", "receiver.is_a?(Int32)"),
+      "special_is_a_question"
+    )
+    is_a_member.status.should eq(AdamasV2::ParseStatus::Unsupported), is_a_member.issue.try(&.message)
+    is_a_member.tree.should be_nil
+
+    responds_to_member = keyword_member_v2_parse(
+      keyword_member_v2_source("special_responds_to_question", "receiver.responds_to?(:to_s)"),
+      "special_responds_to_question"
+    )
+    responds_to_member.status.should eq(AdamasV2::ParseStatus::Rejected), responds_to_member.issue.try(&.message)
+    responds_to_member.tree.should be_nil
   end
 end

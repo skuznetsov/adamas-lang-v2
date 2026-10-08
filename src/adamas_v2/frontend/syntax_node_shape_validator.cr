@@ -1,7 +1,10 @@
 module AdamasV2
   private class SyntaxNodeShapeValidator
+    @is_a_predicate_validator : IsAPredicateShapeValidator
+
     def initialize(revision : SourceRevision)
       layout = SyntaxSourceLayout.new(revision)
+      @is_a_predicate_validator = IsAPredicateShapeValidator.new(revision, layout)
       @case_validator = CaseWhenOwnershipValidator.new(revision)
       @empty_typed_hash_validator = EmptyTypedHashValidator.new(revision, layout)
       @empty_typed_array_validator = EmptyTypedArrayValidator.new(revision, layout)
@@ -18,6 +21,8 @@ module AdamasV2
 
       facts = SyntaxNodeShapeFacts.new(node)
       case node.kind
+      when SyntaxNodeKind::IsAPredicate
+        @is_a_predicate_validator.validate!(input)
       when SyntaxNodeKind::HashLiteral
         @empty_typed_hash_validator.validate!(input)
       when SyntaxNodeKind::ArrayLiteral

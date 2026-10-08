@@ -80,6 +80,8 @@ module AdamasV2
 
         slot_root = current_index
         case owner_kind
+        when "IsAPredicate"
+          validate_is_a_predicate_union_route!(parent, slot, slot_root)
         when "Parameter"
           validate_function_parameter_route!(parent, slot, slot_root, parent_index)
         when "InstanceVariableParameter"
@@ -92,6 +94,16 @@ module AdamasV2
           raise ArgumentError.new("UnionType/GroupedType composition is outside an admitted parameter or getter type slot")
         end
         break
+      end
+    end
+
+    private def validate_is_a_predicate_union_route!(predicate_index : Int32, slot : Int32?, type_root_index : Int32) : Nil
+      predicate = @nodes[predicate_index]
+      type_root = @nodes[type_root_index]
+      unless slot == 1 && predicate.children.size == 2 && predicate.children[1] == type_root.ref &&
+             type_root.kind.to_s == "UnionType" && type_root.children.size >= 2 &&
+             type_root.children.all? { |ref| @nodes[ref.index.to_i32].kind.path? }
+        raise ArgumentError.new("IsAPredicate permits only a direct flat Path-arm UnionType target")
       end
     end
 

@@ -5,6 +5,7 @@ module AdamasV2
     @session : ParseSession
     @paths : PathParser
     @types : TypeParser
+    @is_a_predicates : IsAPredicateParser
     @nil_predicates : NilPredicateParser
     @nilable_casts : NilableCastParser
     @index_accesses : IndexAccessParser
@@ -19,6 +20,7 @@ module AdamasV2
     def initialize(@session : ParseSession)
       @paths = PathParser.new(@session)
       @types = TypeParser.new(@session, @paths)
+      @is_a_predicates = IsAPredicateParser.new(@session, @types)
       @nil_predicates = NilPredicateParser.new(@session)
       @nilable_casts = NilableCastParser.new(@session, @types)
       @index_accesses = IndexAccessParser.new(@session)
@@ -421,6 +423,13 @@ module AdamasV2
         break unless dot && dot.kind.dot?
         @session.consume_item
         name = @session.current_token
+        if name && name.kind.keyword? && name.value == "is_a?"
+          if @session.in_receiver_shorthand_body?
+            @session.unsupported(name.span, "receiver shorthand is_a? is outside the measured expression slice")
+          end
+          expression = @is_a_predicates.parse_after(expression, dot, name)
+          next
+        end
         if name && name.kind.bang?
           @session.unsupported(name.span, "receiver suffix negation is outside the admitted expression slice")
         end

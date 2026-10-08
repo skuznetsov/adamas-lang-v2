@@ -1,26 +1,50 @@
 # `is_a?` predicate syntax frontier
 
-**Status: observer measurement VERIFIED; candidate syntax PROPOSED.**
-The exact two-case Pin observer change and its preservation/matrix captures
-were independently reviewed. No candidate `is_a?` capability is admitted by
-this document. The current objective remains complete Crystal compatibility
-and bootstrap; this evidence closes only the bounded Pin-observation step.
+**Status: VERIFIED within measured `is_a?` syntax, source/owner validation, fail-closed native refusal, and six selected complete-AST comparisons; whole-source compatibility and the overall compiler/bootstrap objective remain IN_PROGRESS.**
+
+The exact two-case Pin observer change, candidate implementation, source/owner guards, and selected complete-AST projection are verified within the measured boundary below. RED01 is historical evidence of the original parser gap; later failed attempts and passing gates remain separate records. This closure makes no whole-language, runtime, or bootstrap claim.
+
+The measured parser implementation passed at unchanged HEAD
+`3ccc0809f5b04cead81981c6566a3ab7109c18e8`, with 2,347 stable bound inputs:
+focused gate `owner-static-is-a-20261007-04` passed 29 examples; format gate
+`owner-static-format-20261007-10` passed its exact 19 compiled Crystal paths;
+full gate `owner-static-full-20261007-07` passed 75 specs and 1,182 examples.
+The corresponding record files are in
+`.cache/oracle/verification/owner-static-method/test-gate/runs/`. These gates
+verify the measured parser/owner/refusal behavior and selected public suite at
+those inputs. Complete-AST parity for the six selected roots passed in parity
+run02 below; broader whole-source AST progress remains open.
 
 ## Measured boundary
 
-The latest authenticated fixed-35 candidate status run is
+The historical pre-IsA fixed-35 baseline is
 `.cache/oracle/verification/visibility-multiline-signature/candidate-baseline-preparation/runs/candidate-status-20261007-10/terminal.json`
 (SHA-256 `fea24db2410fa399a3a4f6758808dd15e848becf00876b5cb396ed32e9dc5e73`).
-It recorded 28 Complete, 6 Unsupported, and 1 Rejected rows; the five whole
-production-source rows were tree-free. This is status evidence, not AST
-parity. The first barrier in `src/adamas_v2/semantic/nominal_inventory.cr`
-(11,450 bytes, SHA-256
-`cdca5eb4dda43f28dc710cdd30958bfe7a22c1e2e904f0348a4a16e22fd6b498`) moved
-to `UnexpectedToken` at bytes `[4121, 4126)`, line 133:
+It recorded 28 Complete, 6 Unsupported, and 1 Rejected rows, with the five
+whole-production rows tree-free. The post-IsA status-only run
+`.cache/oracle/verification/visibility-multiline-signature/candidate-baseline-preparation/runs/candidate-status-20261007-11/terminal.json`
+(SHA-256 `fad9ca87a70414ab8edfc1dec50bafcd5b1f4ac26d5e5d05bfa2574c20e4f4ca`)
+passed at HEAD `3ccc0809f5b04cead81981c6566a3ab7109c18e8`: 35 rows, 28
+Complete, 7 Unsupported, and 0 Rejected, with all five whole-production
+rows tree-free. Its 119 bound inputs were stable before and after. This is
+status evidence only, not AST parity or whole-source support. In
+`src/adamas_v2/semantic/nominal_inventory.cr` (11,450 bytes, SHA-256
+`cdca5eb4dda43f28dc710cdd30958bfe7a22c1e2e904f0348a4a16e22fd6b498`), the
+first diagnostic moved from the baseline `UnexpectedToken` at `[4121, 4126)`
+to `UnsupportedSyntax` at `[4154, 11450)`, line 133, beginning at the ternary
+`?`:
 
 ```crystal
 outcome.is_a?(NominalInventoryCollected) ? outcome.inventory : nil
 ```
+
+This expression is inside receiver-qualified `def self.collect` at line 131,
+not a receiver-free nominal method. The measured IsA matrices 27–32 cover only
+receiver-free method owners and do not admit that owner route. The moved
+diagnostic does not establish a published production-prefix AST or whole-source
+support. Reaching this source requires two separate advances: measured ternary
+syntax and a separately measured receiver-qualified method-owner corridor.
+Neither is part of the sealed six-matrix contract.
 
 The pinned parser identifies `is_a?` as a dedicated receiver pseudo-method.
 In Crystal 1.21.1, `Parser#parse_atomic` dispatches `Keyword::IS_A_QUESTION`
@@ -45,50 +69,125 @@ evidence. The curated measurement index, including the exact 14 capture
 records, current emitter/fixture hashes, scoped outcomes, and freshness limits,
 is [the IsA observer evidence packet](../.landmark/evidence/is-a-observer-measurement.json).
 
-In the candidate, `LexScanCandidate` already recognizes `is_a?` as a keyword.
-`ExpressionParser#parse_receiver_postfix` rejects special receiver suffixes
-through the generic-method path, and `generic_receiver_method_name?`
-explicitly excludes `is_a?` (`src/adamas_v2/frontend/expression_parser.cr`,
-around lines 449–454 and 526–529). The receiver-shorthand path also has an
-explicit refusal at lines 450–452. These are current guard points, not proof
-that any broader Crystal form is admitted.
+At the historical RED01 baseline, `LexScanCandidate` recognized `is_a?` as a
+keyword while `ExpressionParser#parse_receiver_postfix` and
+`generic_receiver_method_name?` refused it through the generic-method path
+(`src/adamas_v2/frontend/expression_parser.cr`). The implemented dedicated
+IsA route retains special-keyword treatment and the receiver-shorthand
+refusal; the focused tests verify measured forms and those unadmitted guards.
 
-## Proposed question and boundary
+## Design-sealed candidate boundary
 
-The next question is whether a source-authenticated `IsAPredicate` node can
-represent the measured pinned `Crystal::IsA` shape in the receiver-expression
-positions already supported by this parser. The complete Pin matrices 27–33
-cover the dimensions below; they do not show that the candidate accepts these
-forms. Do not remove `is_a?` from the special-keyword guard and treat it as a
-generic call: that would emit the wrong pinned AST.
+The candidate node is payload-free `IsAPredicate(receiver, type)`, with
+children ordered receiver then type. The Pin observer's `nil_check` field is
+not a candidate payload: ordinary `is_a?` maps to `nil_check: false`, while the
+measured `.nil?` composition remains the existing
+`NilPredicate(IsAPredicate(...))` candidate shape and projects to
+`Crystal::IsA(nil_check: true)`. Preserve existing `NilPredicate` and
+`NilableType` normalization.
+
+Only measured matrix rows 27–32 define candidate admission. Matrix 33 is an
+adjacent-ternary diagnostic and stays outside this slice. Do not remove
+`is_a?` from the special-keyword guard and treat it as a generic call: that
+would emit the wrong pinned AST. The historical candidate RED baseline is
+`owner-static-is-a-20261007-01` at HEAD
+`3ccc0809f5b04cead81981c6566a3ab7109c18e8`: 14 examples, 8 intended positive
+failures, 0 errors, 0 pending, exit 1, with stable inputs. This is a genuine
+measured parser RED, distinct from the successful Pin observer captures.
+That historical RED01 used three specs and 14 examples; it remains unchanged.
+The passing focused implementation gate uses four specs, adding
+`spec/frontend/is_a_predicate_shape_spec.cr` to the parser, receiver-keyword,
+and native guard specs listed in the implementation plan.
 
 The measured Pin dimensions are:
 
-- Parenthesized type operands: a simple path, qualified path, global path,
-  generic path, union, and nullable type.
-- Unparenthesized operands: simple and qualified paths, generic path, union,
-  and nullable type. Pin's separate `parse_union_type` route means these
-  cannot be inferred from the parenthesized results.
+- Parenthesized type operands: simple, qualified, and global paths, generic
+  paths, unions, and nullable types.
+- Unparenthesized operands: simple and qualified paths, generic paths, unions,
+  and nullable types. Pin's separate `parse_union_type` route means these
+  cannot be inferred from the parenthesized results. Candidate parsing gets a
+  dedicated IsA type position for exactly the `IsAPredicate` type child at
+  slot 1. It may parse the measured Path, GenericType, UnionType, and
+  NilableType children there without widening neighboring type positions or
+  granting Self, composite-path, or unrelated owner capabilities.
 - Receiver and expression positions: a simple local receiver, instance
-  variable, call result, and method-call result; method body, return value,
-  call argument, assignment value, and `if`/`unless` condition where Pin
-  accepts them.
+  variable, call result, and method-call result; direct method-body value,
+  return value, ordinary call argument, assignment RHS, and `if`/`unless`
+  condition. The admitted composition set is limited to the measured ordinary
+  method suffix, grouping, `.nil?` through `NilPredicate`, prefix `!`, and
+  `&&` cases in rows 27–32. Each consumer is admitted through its existing
+  exact slot validator; this does not grant a general IsA expression escape.
 - Layout and grouping: whitespace at the dot and before the type delimiter,
   line/comment corridors, parenthesized receiver, and parenthesized predicate.
   Each accepted corridor must come from a measured Pin tree and exact byte
   spans.
 - Composition probes, kept independent: following `.nil?` or an ordinary
-  method; grouping; binary `&&`; and prefix `!`. The `.nil?` row must assert
-  `nil_check: true` exactly. Diagnostic 39 for `.as?` failed closed in the
+  method; grouping; binary `&&`; and prefix `!`. The `.nil?` row asserts Pin
+  `nil_check: true` exactly, through the existing candidate NilPredicate
+  wrapper. Diagnostic 39 for `.as?` failed closed in the
   emitter on `Crystal::NilableCast` (zero stdout, no fixture); this is an
   observer limitation, not a Pin parser refusal. Diagnostic 40 captured
   receiver shorthand: Pin emits `Call.block` containing `Block(Var, IsA)` and
   `block_arg: false`. This remains a Pin-only observation; preserve the
-  candidate shorthand guard.
+  candidate shorthand guard. Matrix 33 remains excluded because its adjacent
+  ternary is a separate syntax feature.
 - Adjacent ternary syntax, for example
   `value.is_a?(Item) ? true : false`, is a separate operator frontier. A
   `Crystal::If(ternary: true)` result is not evidence that the predicate
-  parser or candidate ternary parser is complete.
+  parser or candidate ternary parser is complete. The production occurrence
+  at `nominal_inventory.cr:133` additionally sits under `def self.collect`;
+  its receiver-qualified owner corridor is separately unmeasured.
+
+### Measured method-name token boundary
+
+Both immutable type matrices also contain the exact header `def union(value)`:
+`is_a_parenthesized_types.cr:18` and
+`is_a_unparenthesized_types.cr:18`. Their Pin trees preserve the method name
+as `Crystal::Def.fields.name == "union"`; the intended type difference is in
+the method body, not in a special method-name grammar. The candidate lexer
+classifies `union` as a keyword, while `MethodParser#method_name_token?`
+continues to accept identifiers and listed operators only
+(`src/adamas_v2/frontend/method_parser.cr:425-428`). At the measured RED
+baseline, the method-name call site rejected this keyword, causing the two
+whole-root cases to fail before their IsA type bodies were parsed. The
+implementation adds a call-site exception only for the exact `union` keyword
+on a receiver-free method; the general token predicate and lexer
+classification stay unchanged. The focused header guard and full suite passed.
+This was a method-header boundary, not a UnionType parse or Pin limitation. Pinned Crystal switches to
+def-name tokenization in `parse_def_helper` and then calls
+`check_valid_def_name`; its def-name token set includes `IDENT`, keyword
+spellings become identifiers in that mode, and validation rejects a specific
+pseudo-method set rather than every reserved word
+(`.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src/compiler/crystal/syntax/parser.cr:3678-3707,3891-3894`;
+`.../source/src/compiler/crystal/syntax/lexer.cr:1129-1135,6402-6419`).
+
+The narrow candidate amendment is implemented: accept the exact keyword token
+spelling `union` when a receiver-free MethodParser consumes a method name,
+without reclassifying that word in expression/type positions or admitting
+other keywords as method names. `def self.union` remains outside the measured
+owner route.
+Preserve the existing pseudo-method exclusions and keep unmeasured keyword
+headers, including `def unless`, refused. The focused header guard checks
+that both matrix methods retain `name == "union"`, alongside tree-free
+refusals for `def unless`, `def self.union`, and pseudo-method `def is_a?`.
+The full fixture comparisons remain the authority for the two measured
+headers.
+
+The owner check must also respect the measured representation differences.
+Pin `Crystal::Def` records a receiver-free method as `has_receiver: false`
+without a synthetic `Receiver(Implicit)` child; the candidate MethodDef also
+has no explicit implicit-receiver child. For an expression such as
+`value.wrapper.is_a?(Item)`, however, Pin represents the bare `value` receiver
+as a childless `Call` (`has_obj: false`), while the candidate parser represents
+that bare name as a childless `CallForm::Implicit` beneath the receiver call.
+The receiver validator must account for that exact expression shape without
+admitting arbitrary implicit calls. Pin wraps method statements in an
+`Expressions` body node; the candidate can store a sole statement directly
+under `MethodBody` and uses `Expressions` for multiple statements. The owner
+corridor may account for the measured direct aggregate, but must not infer
+general body-expression permission from it. An IsA predicate under an explicit
+`self` method remains a typed, tree-free Unsupported result;
+receiver-qualified method ownership is still outside rows 27–32.
 
 Malformed and source-borrowing probes include a missing type, empty or
 unclosed parentheses, a type path clipped before an identifier suffix, and
@@ -102,35 +201,38 @@ that parsing proves runtime type membership. Native lowering must remain
 fail-closed with a typed `UnsupportedSyntax` diagnostic at the predicate
 span until its own semantic work is authorized.
 
-## Required evidence before admission
+The parser and source/shape ownership guards are implemented. They keep valid
+but unadmitted owners and compositions on the typed Unsupported/Rejected path
+before publication, because publication validators raise on forged trees. The
+focused gate includes malformed and source-borrowing controls; the parser uses
+one source-origin index per validation/layout operation rather than rescanning
+the full source for every predicate or type child.
 
-The proposed fixture and command matrix is in
-[`IS_A_PREDICATE_IMPLEMENTATION_PLAN.md`](IS_A_PREDICATE_IMPLEMENTATION_PLAN.md).
-Admission requires:
+## Closure evidence and remaining frontier
 
-1. The observer measurement DoD is complete within the recorded bounded
-   capture set: preservation labels 34–38 are byte-identical to 22–26, and
-   matrices 27–33 have complete ClassDef trees with source/input bindings and
-   ordered IsA children. Diagnostic 39 is classified as an emitter limitation
-   at `Crystal::NilableCast`; diagnostic 40 records the actual shorthand block
-   expansion. The durable batch attestation above is local cache evidence and
-   can decay if any bound source, emitter, runner, compiler, or fixture changes.
-   Refresh by rerunning the existing bounded capture procedure under fresh
-   no-clobber labels.
-2. Public-parser RED tests that fail because `is_a?` is rejected after `.`,
-   while ordinary receiver calls and existing `.nil?`, `.as?`,
-   `.responds_to?`, and shorthand guards remain discriminating controls.
-3. A dedicated source validator for exact receiver, type child, span, token
-   corridor, and metadata; malformed or borrowed source must publish no tree.
-4. A native refusal test proving parsing does not imply lowering. Full public
-   and formatter gates must bind the actual changed source/spec roster.
-5. Exact complete-AST comparisons for all admitted Pin fixtures, followed by
-   a fresh fixed-35 status run. The latter may show the next barrier; it is
-   not an AST-parity or bootstrap claim.
+This slice is **VERIFIED** for the six measured candidate syntax matrices, their exact source/owner guards, fail-closed native refusal, and selected full-AST projection. The implementation and test receipts are bound to HEAD `3ccc0809f5b04cead81981c6566a3ab7109c18e8` and the stable input closures recorded with each run.
 
-The candidate-syntax proposal remains open until candidate RED tests, narrow
-implementation, full-AST parity, focused/full gates, and adversarial review
-are completed. The accepted observer design does not admit grammar, owner,
-type-position, shorthand, or runtime behavior.
-No change is authorized here to Case handling, generic type permissions,
-receiver-shorthand ownership, or ternary parsing.
+- Focused gate `owner-static-is-a-20261007-04`: the exact four IsA specs passed 29 examples with zero failures, errors, or pending; 2,347 inputs were stable. Format gate `owner-static-format-20261007-10` passed the exact 19 compiled Crystal paths. Full gate `owner-static-full-20261007-07` passed 75 specs and 1,182 examples with zero failures, errors, or pending; 2,347 inputs were stable. Record paths and hashes are indexed in [the IsA evidence packet](../.landmark/evidence/is-a-predicate-syntax.json).
+- Full-AST run02 compared all six complete `Crystal::ClassDef` roots with the explicit `is-a-predicate-full-ast-v1` profile and exact selector tuple documented in the plan. All six passed: 199 Pin nodes and 298 candidate references, with 139 stable inputs and no derived rows. The `.nil?` case preserves Pin `nil_check: true`; ordinary IsA nodes have `nil_check: false`.
+- The IsA source/projection guard checker passed 88 controls, including source/owner/profile mutations, exact-boolean checks, and NilPredicate preservation. The raw-Pin Call metadata regression check passed for the two authenticated Calls (`value_factory` and `wrapper`), bool/int sensitivity, generic-full-AST `name_size`, legacy-Union preservation, and two invalid selector tuples. Root review also rejected swapped IsA edges, bool-like refs, duplicate refs, extra metadata, and shifted/borrowed source spans. Historical comparison REDs and the original RED01 remain preserved as historical evidence, not current failures.
+- Native lowering remains deliberately fail-closed: the native guard returns typed `UnsupportedSyntax` at the IsA predicate span and publishes no lowered artifact.
+
+The exact bounded refresh routes are the existing tools, with fresh no-clobber labels and their recorded input rosters:
+
+```sh
+/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B \
+  tools/candidate/owner_static_method_gate.py --mode is-a --run \
+  --label owner-static-is-a-<fresh>
+/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B \
+  tools/candidate/owner_static_method_gate.py --mode format --run \
+  --label owner-static-format-<fresh>
+/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B \
+  tools/candidate/owner_static_method_gate.py --mode full --run \
+  --label owner-static-full-<fresh>
+```
+
+Refresh the six comparisons through the exact row-specific `compare_parser_slice.py` argv recorded in the parity receipt, retaining the same explicit profile/selectors and complete-root comparator. Do not infer a selector, reuse an output path, or replace the bounded runner.
+
+The post-IsA fixed-35 run `candidate-status-20261007-11` is status-only: 28 Complete, 7 Unsupported, and 0 Rejected across 35 rows, with 119 stable inputs. All five whole-production witnesses remain tree-free. In `nominal_inventory.cr`, the first diagnostic moved to `UnsupportedSyntax` `[4154, 11450)` at the ternary `?` in `outcome.is_a?(NominalInventoryCollected) ? outcome.inventory : nil`, inside receiver-qualified `def self.collect`. This does not publish a production-prefix AST or establish whole-source support. Further progress requires separate measurement of ternary syntax and the receiver-qualified owner corridor; neither is admitted by this slice.
+
+The ROBUST verdict is limited to the declared syntax, source/owner, selected projection, preservation, and native-refusal boundary. Full Crystal/stdlib compatibility, arbitrary owner/type positions, runtime type narrowing, HIR/MIR, LSP, semantics, full-source AST parity, and `S0 → S1 → S2 → S3` bootstrap remain open. Cache receipts are local evidence and may be unavailable outside this checkout; changes to relevant parser/validator/projection code, fixtures, Pin/compiler inputs, or toolchain reopen the corresponding claim and require fresh bounded checks.

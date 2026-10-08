@@ -14,6 +14,8 @@ module AdamasV2
     @receiver_shorthand_suppression_depth : Int32
     @receiver_shorthand_body_depth : Int32
     @empty_typed_hash_preflight_depth : Int32
+    @has_is_a_predicate : Bool
+    @is_a_predicate_shape_validator : IsAPredicateShapeValidator?
 
     def initialize(@revision : SourceRevision, @budget : ParseBudget)
       @cursor = TokenCursor.new(@revision)
@@ -25,6 +27,8 @@ module AdamasV2
       @receiver_shorthand_suppression_depth = 0
       @receiver_shorthand_body_depth = 0
       @empty_typed_hash_preflight_depth = 0
+      @has_is_a_predicate = false
+      @is_a_predicate_shape_validator = nil
     end
 
     def current_item : ParseEvent?
@@ -127,11 +131,30 @@ module AdamasV2
       block_parameters : Array(BlockParameterMetadata) = [] of BlockParameterMetadata,
       header_span : SourceSpan? = nil,
     ) : NodeRef
-      @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span)
+      ref = @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span)
+      @has_is_a_predicate = true if kind.is_a_predicate?
+      ref
     end
 
     def span_for(ref : NodeRef) : SourceSpan
       @arena.span_for(ref)
+    end
+
+    def is_a_predicate_shape_validator : IsAPredicateShapeValidator
+      if validator = @is_a_predicate_shape_validator
+        validator
+      else
+        validator = IsAPredicateShapeValidator.new(
+          @revision,
+          SyntaxSourceLayout.new(@revision)
+        )
+        @is_a_predicate_shape_validator = validator
+        validator
+      end
+    end
+
+    def nodes_snapshot : Array(SyntaxNode)
+      @arena.nodes_snapshot
     end
 
     def bare_call?(ref : NodeRef) : Bool
@@ -250,6 +273,11 @@ module AdamasV2
     end
 
     def finish(root : NodeRef) : SyntaxTree
+      if @has_is_a_predicate
+        if offender = IsAPredicateOwnershipValidator.new(@revision, nodes_snapshot, root).first_unadmitted
+          unsupported(offender.span, "IsAPredicate is outside an admitted expression/type owner")
+        end
+      end
       @arena.finish(root)
     end
 
