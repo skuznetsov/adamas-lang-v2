@@ -1,0 +1,581 @@
+{
+  "claim": {
+    "level": "VERIFIED",
+    "not_claimed": [
+      "Same-source parity with the expression-only proposed user program; the increment S0 fixture adds a puts wrapper in main.cr.",
+      "General Crystal 1.21.1 language or standard-library compatibility, broad require search/visibility, all top-level effects, general overload resolution, or complete diagnostics.",
+      "Any candidate implementation, native backend result, S1, or S0-to-S1-to-S2-to-S3/bootstrap completion.",
+      "A total executable-process cap or proof that Crystal build does not delegate to linker/debug tools; only direct bounded process groups are counted."
+    ],
+    "scope": "Only the 14 bound fixture source files, pinned compiler/source identity, toolchain closure, private environments, and single released continuation observation project-native-s0-20261007-03. The increment build artifact was built in immutable observation-01 and reused without rebuilding. The observation was produced with workspace HEAD e107b4f319c08174c46d9ea94f5303230502d2fd; that HEAD is lineage, not a freshness condition for immutable Pin behavior.",
+    "statement": "Six exact bounded fixtures were built/run against the pinned Crystal 1.21.1 compiler; raw receipts and bound source bytes show cross-unit free-function visibility, DFS include-once require behavior including a cycle, the tested duplicate/overload result, and three build diagnostics."
+  },
+  "decay": {
+    "candidate_cycle_mismatch": {
+      "refresh": "Re-read and hash all four candidate files/specs and rerun the bounded focused red/green compatibility gate before implementation; do not require a new Pin run solely because an unrelated candidate file or HEAD changed.",
+      "stale_when": "Any of the four bound candidate files/specs in source_state.candidate_cycle_mismatch changes, or before the require-cycle compatibility correction is implemented."
+    },
+    "failure_policy": "Withdraw only claims whose own bindings drift or are contradicted. The candidate-cycle diagnosis is a separate working-tree assessment and never a dependency of immutable Pin observations; refresh it before changing the candidate.",
+    "pinned_oracle_observations": {
+      "refresh": "For a dependent behavior claim, review a fresh exclusive bounded observation with exact fixture/pin/toolchain bindings and new destinations; retain this packet and raw receipts as historical evidence.",
+      "stale_when": "Any bound fixture byte/hash, pinned Crystal source commit or binary, build manifest, SDK/toolchain closure, capture adapter/release/terminal receipt/raw stream, or source-backed semantic anchor changes or is contradicted. Workspace HEAD changes alone do not stale these observations."
+    }
+  },
+  "execution": {
+    "adapter": {
+      "bytes": 59814,
+      "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/capture_s0_continuation.py",
+      "sha256": "c64e073f6f2b0ed69e1ee3fca29089ce8e2152ef6ab50a42f10e6a5275cc4578"
+    },
+    "canonical_plan_sha256": "1046b2d31d68e18f985509dd10f73e2e05a9c5b996eeb065c6c7217188f7c162",
+    "case_count_observed": 6,
+    "case_count_planned": 6,
+    "command": [
+      "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+      "-I",
+      "-B",
+      "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/capture_s0_continuation.py",
+      "--execute",
+      "--release-record",
+      "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/continuation-release-03.json"
+    ],
+    "direct_process_groups": {
+      "all17_persisted_stdout_stderr_reconciled": true,
+      "cap": 18,
+      "combined_output_cap_bytes_per_group": 1048576,
+      "observed": 17,
+      "timeout_seconds": {
+        "build_and_verify": 120,
+        "tool_and_program": 15
+      }
+    },
+    "inputs_stable": true,
+    "nested_process_policy": "Four known verifier subprocesses are source-derived; Crystal build linker, shell-wrapper, and dsymutil processes remain inside run_bounded process groups and are not counted as direct adapter calls or assigned a separate total-process cap.",
+    "prior_build_observation": {
+      "bytes": 45293,
+      "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-01/record.json",
+      "reused_build_child_id": "child-09",
+      "reused_build_receipt_path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-01/children/child-09/record.json",
+      "sha256": "c7e3ff6630ee1aefcc4e2e1e87e55ecdbb09df03e351d8a27c8c78768924ca91"
+    },
+    "raw_stream_receipts_complete": true,
+    "release_record": {
+      "bytes": 2499,
+      "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/continuation-release-03.json",
+      "sha256": "f37f73aad509eff0bce71f44e68257b69108d1ed45884b7dac4578a0f2a416c6"
+    },
+    "selected_child_receipts": [
+      {
+        "child_id": "child-09",
+        "exit_code": 0,
+        "label": "S0 increment42 Crystal build",
+        "observation": "project-native-s0-20261007-01",
+        "record_path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-01/children/child-09/record.json",
+        "record_sha256": "c1e68846380b1f334d8a1ee5b18cafa99501d3b311c2dd8ee63c15ffb28d2b91",
+        "streams": {
+          "stderr": {
+            "bytes": 0,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-01/children/child-09/stderr.raw",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stdout": {
+            "bytes": 0,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-01/children/child-09/stdout.raw",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "timeout_seconds": 120
+      },
+      {
+        "child_id": "child-09",
+        "exit_code": 0,
+        "label": "S0 increment42 reused program",
+        "observation": "project-native-s0-20261007-03",
+        "record_path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-09/record.json",
+        "record_sha256": "3562533fddbf75c766e77acc03e0aa93b84f63bc887ecd4f8c09b5dea596ce0a",
+        "streams": {
+          "stderr": {
+            "bytes": 0,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-09/stderr.raw",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stdout": {
+            "bytes": 9,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-09/stdout.raw",
+            "sha256": "6e57418ba3595c2eff4606bfa30d9fa7328ced8d7a0455b8aaa4be5f4f1ef078"
+          }
+        },
+        "timeout_seconds": 15
+      },
+      {
+        "child_id": "child-10",
+        "exit_code": 0,
+        "label": "S0 require-order-cycle Crystal build",
+        "observation": "project-native-s0-20261007-03",
+        "record_path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-10/record.json",
+        "record_sha256": "e2b0464a492125a8299d261b7e44b050d041671fb9ae0e24d59c532fe274a967",
+        "streams": {
+          "stderr": {
+            "bytes": 0,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-10/stderr.raw",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stdout": {
+            "bytes": 0,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-10/stdout.raw",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "timeout_seconds": 120
+      },
+      {
+        "child_id": "child-11",
+        "exit_code": 0,
+        "label": "S0 require-order-cycle program",
+        "observation": "project-native-s0-20261007-03",
+        "record_path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-11/record.json",
+        "record_sha256": "ae4a3a13236884798e8ca2ed40e381eca4e3d05e29c0ecfe1eabea753886f97c",
+        "streams": {
+          "stderr": {
+            "bytes": 0,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-11/stderr.raw",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stdout": {
+            "bytes": 11,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-11/stdout.raw",
+            "sha256": "e9b8d90b16e0d7c2878dd231175c656d7373e581ce7d61c3723f0abb909101b6"
+          }
+        },
+        "timeout_seconds": 15
+      },
+      {
+        "child_id": "child-12",
+        "exit_code": 0,
+        "label": "S0 duplicate-overload Crystal build",
+        "observation": "project-native-s0-20261007-03",
+        "record_path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-12/record.json",
+        "record_sha256": "863fa3de3dd1ce15bd9577f523cc0e8e982b52d5a29340331d18579b923085ec",
+        "streams": {
+          "stderr": {
+            "bytes": 0,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-12/stderr.raw",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stdout": {
+            "bytes": 0,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-12/stdout.raw",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "timeout_seconds": 120
+      },
+      {
+        "child_id": "child-13",
+        "exit_code": 0,
+        "label": "S0 duplicate-overload program",
+        "observation": "project-native-s0-20261007-03",
+        "record_path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-13/record.json",
+        "record_sha256": "58ee6fcde78c3e388073d5646aa60b760b51006c0aa373f2f40898f0db334eaa",
+        "streams": {
+          "stderr": {
+            "bytes": 0,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-13/stderr.raw",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stdout": {
+            "bytes": 15,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-13/stdout.raw",
+            "sha256": "cc2f55250ac94ce55cfd387b713f2981411e071392665b69d7bd27d5a1210fac"
+          }
+        },
+        "timeout_seconds": 15
+      },
+      {
+        "child_id": "child-14",
+        "exit_code": 1,
+        "label": "S0 missing-require Crystal build",
+        "observation": "project-native-s0-20261007-03",
+        "record_path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-14/record.json",
+        "record_sha256": "5ff03a957dd9df05ac95e5c086e6fd1f036348dec64283a5fa0dcf8706b0802f",
+        "streams": {
+          "stderr": {
+            "bytes": 309,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-14/stderr.raw",
+            "sha256": "5732334153765d0e268652820969d5599dda3d95ae720e140c77d2e378301f95"
+          },
+          "stdout": {
+            "bytes": 0,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-14/stdout.raw",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "timeout_seconds": 120
+      },
+      {
+        "child_id": "child-15",
+        "exit_code": 1,
+        "label": "S0 arity Crystal build",
+        "observation": "project-native-s0-20261007-03",
+        "record_path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-15/record.json",
+        "record_sha256": "caae2baa78ecb64216fc91603057d8df66e4c9f691ff22b1ec2dfea4802ba0a5",
+        "streams": {
+          "stderr": {
+            "bytes": 233,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-15/stderr.raw",
+            "sha256": "26082dfb9276367ac6b024d16aa84970c62886da346373cb9fffa8c1d6b5b870"
+          },
+          "stdout": {
+            "bytes": 0,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-15/stdout.raw",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "timeout_seconds": 120
+      },
+      {
+        "child_id": "child-16",
+        "exit_code": 1,
+        "label": "S0 type Crystal build",
+        "observation": "project-native-s0-20261007-03",
+        "record_path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-16/record.json",
+        "record_sha256": "add9e7c8d933d7cdfdeae0efa19b1bdc98ef2001caa5d3aa4fddcf6a46ead455",
+        "streams": {
+          "stderr": {
+            "bytes": 230,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-16/stderr.raw",
+            "sha256": "73810a108da0e37e6c3ac487833c4a5b2f3e6239e2c1bbc37d19c91c891c859e"
+          },
+          "stdout": {
+            "bytes": 0,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/children/child-16/stdout.raw",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "timeout_seconds": 120
+      }
+    ],
+    "snapshot_sha256": "a21d4b507062656d3e04f7f86ba34ce3fa0d289c2e7e6639d6a48f9a0e200641",
+    "terminal_record": {
+      "bytes": 451809,
+      "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/observations/project-native-s0-20261007-03/record.json",
+      "sha256": "88a7e55fe4b6aa293eed3bdad39c3066224d8c64364a74285a042851800134db",
+      "status": "COMPLETE"
+    },
+    "working_directory": "/Users/sergey/Projects/Adamas/adamas_v2"
+  },
+  "observations": [
+    {
+      "case_id": "increment42",
+      "observation": {
+        "build_child_id": "child-09 from project-native-s0-20261007-01",
+        "classification": "output-matches-hypothesis",
+        "exit_code": 0,
+        "reused_build_artifact": {
+          "debug_sidecar": {
+            "bytes": 777697,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/runs/pin/increment42/program.dwarf",
+            "sha256": "6a3bb4a72787938ec94ea85454f466bcad3d3a6ac72702c31c0274b60d2562ce"
+          },
+          "program": {
+            "bytes": 1585568,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/runs/pin/increment42/program",
+            "sha256": "7a0a35c28b50314b7e3071a67c116f756cef731bdd09d8717f7383461e9ac26e"
+          }
+        },
+        "run_child_id": "child-09 from project-native-s0-20261007-03",
+        "run_receipt_child_id": "child-09 from project-native-s0-20261007-03",
+        "stderr_exact": "",
+        "stdout_exact": "VALUE 42\n"
+      },
+      "scope_note": "This exact S0 root contains puts \"VALUE #{increment(41)}\". It observes cross-unit visibility and value 42, but is not the expression-only user program and not candidate parity.",
+      "source_input_paths": [
+        ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/increment42/main.cr",
+        ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/increment42/lib/increment.cr"
+      ]
+    },
+    {
+      "case_id": "require-order-cycle",
+      "observation": {
+        "artifacts": {
+          "cache": {
+            "bytes": null,
+            "mode": 448,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/runs/pin/require-order-cycle/crystal-cache",
+            "sha256": null
+          },
+          "debug_sidecar": {
+            "bytes": 777486,
+            "mode": null,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/runs/pin/require-order-cycle/program.dwarf",
+            "sha256": "b67478c110daf3ba1d3fd5f6252d1e136d384ca1999f1bceb8bba602840ff121"
+          },
+          "program": {
+            "bytes": 1591248,
+            "mode": null,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/runs/pin/require-order-cycle/program",
+            "sha256": "5115cb46fa3c2efc969d1968d22507efffc13dc5c71226d53746f6c94de2ad14"
+          }
+        },
+        "build_child_id": "child-10",
+        "build_exit_code": 0,
+        "interpretation": "Depth-first encounter order; root repeats a; a requires c; c back-requires a; b later requires c. A, C, B, ROOT print once each.",
+        "run_child_id": "child-11",
+        "run_exit_code": 0,
+        "run_receipt_child_id": "child-11",
+        "stderr_exact": "",
+        "stdout_exact": "A\nC\nB\nROOT\n"
+      },
+      "source_input_paths": [
+        ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/require-order-cycle/root.cr",
+        ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/require-order-cycle/a.cr",
+        ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/require-order-cycle/c.cr",
+        ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/require-order-cycle/b.cr"
+      ]
+    },
+    {
+      "case_id": "duplicate-overload",
+      "observation": {
+        "artifacts": {
+          "cache": {
+            "bytes": null,
+            "mode": 448,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/runs/pin/duplicate-overload/crystal-cache",
+            "sha256": null
+          },
+          "debug_sidecar": {
+            "bytes": 777620,
+            "mode": null,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/runs/pin/duplicate-overload/program.dwarf",
+            "sha256": "4beaab93af596f7aa577073bfd48190efc631fd0bcb82da1d7e3d9da4d1c639e"
+          },
+          "program": {
+            "bytes": 1590688,
+            "mode": null,
+            "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/runs/pin/duplicate-overload/program",
+            "sha256": "c3dfaa75cc45bfc27fab5c5ec65a48fefccdc841e79fd4be6f16f53ad9feefd4"
+          }
+        },
+        "build_child_id": "child-12",
+        "build_exit_code": 0,
+        "interpretation": "Later identical replace(Int32) body returns 2; choose(Int32) and choose(String) return 10 and 20. This fixture does not establish general overload resolution.",
+        "run_child_id": "child-13",
+        "run_exit_code": 0,
+        "run_receipt_child_id": "child-13",
+        "stderr_exact": "",
+        "stdout_exact": "RESULT 2 10 20\n"
+      },
+      "source_input_paths": [
+        ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/duplicate-overload/first.cr",
+        ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/duplicate-overload/second.cr",
+        ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/duplicate-overload/root.cr"
+      ]
+    },
+    {
+      "case_id": "missing-require",
+      "observation": {
+        "case_record_artifacts": null,
+        "diagnostic_message": "can't find file './missing'",
+        "exit_code": 1,
+        "failed_build_artifacts": null,
+        "receipt_child_id": "child-14",
+        "source_range": "main.cr:1:1"
+      },
+      "source_input_paths": [
+        ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/missing-require/main.cr"
+      ]
+    },
+    {
+      "case_id": "arity",
+      "observation": {
+        "case_record_artifacts": null,
+        "diagnostic_message": "wrong number of arguments for 'only' (given 2, expected 1)",
+        "exit_code": 1,
+        "failed_build_artifacts": null,
+        "receipt_child_id": "child-15",
+        "source_range": "main.cr:2:15"
+      },
+      "source_input_paths": [
+        ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/arity/main.cr",
+        ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/arity/helper.cr"
+      ]
+    },
+    {
+      "case_id": "type",
+      "observation": {
+        "case_record_artifacts": null,
+        "diagnostic_message": "expected argument #1 to 'only' to be Int32, not String",
+        "exit_code": 1,
+        "failed_build_artifacts": null,
+        "receipt_child_id": "child-16",
+        "source_range": "main.cr:2:20"
+      },
+      "source_input_paths": [
+        ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/type/main.cr",
+        ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/type/helper.cr"
+      ]
+    }
+  ],
+  "packet_id": "project-native-s0-observations",
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "source_state": {
+    "candidate_cycle_mismatch": [
+      {
+        "bytes": 21540,
+        "lines": "188-210",
+        "path": "src/adamas_v2/compiler/compile_session.cr",
+        "sha256": "22b43cbefc8c2fb3a0df5cbe4d892cfd18560e830f193c6af52038b677d0b71a",
+        "source_state": "working-tree bytes read for this packet; HEAD e107b4f319c08174c46d9ea94f5303230502d2fd",
+        "statement": "active require back-edge is classified Cycle and produces a diagnostic before the already-captured-unit path"
+      },
+      {
+        "bytes": 18011,
+        "lines": "225-243",
+        "path": "src/adamas_v2/semantic/project_nominal_input_validator.cr",
+        "sha256": "da5b6ae88671ceecd6ed5e755d6a7b03ff5d21df87b79ecda238a72e602541a9",
+        "source_state": "working-tree bytes read for this packet; HEAD e107b4f319c08174c46d9ea94f5303230502d2fd",
+        "statement": "active edge returns RequireCycle before the visited-target skip"
+      },
+      {
+        "bytes": 47822,
+        "lines": "422-436",
+        "path": "spec/frontend/compile_session_spec.cr",
+        "sha256": "14853ffcbd6162f7af2949b6e15913e5169382447b9696bcc6d279da72639e29",
+        "source_state": "working-tree bytes read for this packet; HEAD e107b4f319c08174c46d9ea94f5303230502d2fd",
+        "statement": "cycle test expects NotReady and a RequireCycle diagnostic"
+      },
+      {
+        "bytes": 56474,
+        "lines": "1019-1050",
+        "path": "spec/semantic/project_nominal_index_spec.cr",
+        "sha256": "7a80573ade5667ca9abf28f13b4bca4b2aa0aee8ed01b87f07cfb36fff7b00d3",
+        "source_state": "working-tree bytes read for this packet; HEAD e107b4f319c08174c46d9ea94f5303230502d2fd",
+        "statement": "cycle graph test expects RequireCycle"
+      }
+    ],
+    "candidate_source_note": "These exact current files/specs classify local require back-edges as terminal Cycle/RequireCycle; their byte hashes bind this diagnosis. Refresh before implementation because the planned compatibility correction will intentionally change them.",
+    "capture_kind": "pinned oracle execution receipts plus exact fixture bytes; candidate cycle references are read-only working-tree observations",
+    "fixture_inputs": [
+      {
+        "bytes": 44,
+        "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/arity/helper.cr",
+        "sha256": "85bfa48530b0c11e9a49fab2ae8b96ee17a6f60ac84ffbf3f25a25d5fd26fa90"
+      },
+      {
+        "bytes": 46,
+        "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/arity/main.cr",
+        "sha256": "2d51833bcd65f53360885687f97e289e273e01bec788ee5687e4e03cad90b715"
+      },
+      {
+        "bytes": 87,
+        "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/duplicate-overload/first.cr",
+        "sha256": "52203a0b061ba9b603b2bdddd0c2ca98fe487cb426f028f60a48abc5f0523a7d"
+      },
+      {
+        "bytes": 93,
+        "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/duplicate-overload/root.cr",
+        "sha256": "68b4d78419c8a25c0122fcd8ceaec1653d13e1bbaf55d007a594e538822d5c08"
+      },
+      {
+        "bytes": 88,
+        "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/duplicate-overload/second.cr",
+        "sha256": "c88908cf0bc273672ef3b1ba445fe432f5beba6d477ccdfc7e991edb67613151"
+      },
+      {
+        "bytes": 53,
+        "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/increment42/lib/increment.cr",
+        "sha256": "41f2c179eaa4441abe64dccda7cffcf3a0cf685484c65d84515af3ab758a6412"
+      },
+      {
+        "bytes": 56,
+        "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/increment42/main.cr",
+        "sha256": "525fbd81c00fc2469c00a1d9aecb50f8a3d64e2e671693504f1a5618a02d014d"
+      },
+      {
+        "bytes": 39,
+        "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/missing-require/main.cr",
+        "sha256": "a495e54cb64d3e008f0372719b665e57773257d4c4a97cb610a8c83d9c9e241e"
+      },
+      {
+        "bytes": 23,
+        "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/require-order-cycle/a.cr",
+        "sha256": "cd8d694423a7eb14db20303b416faabfde10854d00c7cd4da6f6529ea5b5ea49"
+      },
+      {
+        "bytes": 23,
+        "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/require-order-cycle/b.cr",
+        "sha256": "b750060ab6f48997691e12552f340bb75c16ca575667b43b3650ae78d001c350"
+      },
+      {
+        "bytes": 23,
+        "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/require-order-cycle/c.cr",
+        "sha256": "c83779faca8c3f6062b23cbd2206f8045a2ea126c344336a5251a91bab270017"
+      },
+      {
+        "bytes": 54,
+        "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/require-order-cycle/root.cr",
+        "sha256": "b1ec8d206aa607d854d19bd31e0ecc788146a58bba2d782c2d6107576262ed9a"
+      },
+      {
+        "bytes": 44,
+        "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/type/helper.cr",
+        "sha256": "85bfa48530b0c11e9a49fab2ae8b96ee17a6f60ac84ffbf3f25a25d5fd26fa90"
+      },
+      {
+        "bytes": 45,
+        "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/inputs/type/main.cr",
+        "sha256": "f57f00d028f1cf50133c392b873cf4cfeaa7c98b53100c0ab0ef3478e803d3ae"
+      }
+    ],
+    "head_after": "e107b4f319c08174c46d9ea94f5303230502d2fd",
+    "head_before": "e107b4f319c08174c46d9ea94f5303230502d2fd",
+    "lineage_note": "HEAD e107b4f319c08174c46d9ea94f5303230502d2fd was observed before and after the released run and records its historical producer state. Unrelated candidate commits do not change the bound fixture bytes, pinned compiler, toolchain, or immutable raw receipts.",
+    "pin": {
+      "binary": {
+        "bytes": 38792408,
+        "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+      },
+      "build_manifest": {
+        "bytes": 3143,
+        "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/oracle-build.json",
+        "sha256": "2d445ccc21bdfebd3842a9bbc3ce12d9abfaf0052e5e1704a1396655f2033971"
+      },
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree_sha256": "d95e6e459d8d93fa75db3909abf8971c93ed6357a08dbc16a614ff919e9bac28"
+    },
+    "primary_sources": [
+      {
+        "bytes": 28257,
+        "lines": "543-556",
+        "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src/compiler/crystal/program.cr",
+        "sha256": "76f65c723ece7be374312c8ce6f00458413a19fe2e628caa9f62b8fa3830cb15",
+        "supports": "run_requires sets inclusion before yielding"
+      },
+      {
+        "bytes": 17376,
+        "lines": "70-102",
+        "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src/compiler/crystal/semantic/semantic_visitor.cr",
+        "sha256": "67edc7c5123db66b6a29525861fe4be2a02d7aac8c4d4f9edb49b246d293db20",
+        "supports": "required ASTs are parsed/accepted in visit order"
+      },
+      {
+        "bytes": 97387,
+        "lines": "911-937",
+        "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src/compiler/crystal/types.cr",
+        "sha256": "c6c457af8bc7c285f9b9419c96bc28624abfb7d8a4962afdbc8d0ec17c627ec6",
+        "supports": "same-signature replacement and retained overload candidates"
+      },
+      {
+        "bytes": 59233,
+        "lines": "3-23",
+        "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src/compiler/crystal/semantic/restrictions.cr",
+        "sha256": "f26f92d92572cd2e7bcea6824b5edfbec161e3bd3f729d9fec331a7340845b7a",
+        "supports": "strictness equality means equivalent signature replacement"
+      }
+    ]
+  },
+  "title": "Bounded pinned Crystal 1.21.1 project-native S0 observations"
+}
