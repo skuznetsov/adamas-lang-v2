@@ -1,0 +1,523 @@
+{
+  "adversary": {
+    "residual": "Twelve of the fifteen candidate-complete inputs remain typed Unsupported. The other 90 matrix rows are NotAttempted for normalization. This does not establish all-15 parity, whole-closure AST parity, full Crystal/stdlib compatibility, typechecking, runtime semantics, native compilation, or bootstrap.",
+    "scope": "Authenticated checkpoint08 diagnostic matrix, bounded visibility-wrapper mapping, 25 control groups / 132 assertions, three complete whole-graph comparisons, and row-by-row preservation against checkpoint06.",
+    "verdict": "ROBUST"
+  },
+  "bound_repository_files": [
+    {
+      "bytes": 9836,
+      "path": "docs/VISIBILITY_MODIFIER_NORMALIZER_SDD.md",
+      "sha256": "588b6b0bac97c22550f09ac109f3f5534d5daa12ebd07a8241cbe5c90ef525c2"
+    },
+    {
+      "bytes": 5114,
+      "path": "docs/VISIBILITY_MODIFIER_NORMALIZER_IMPLEMENTATION_PLAN.md",
+      "sha256": "e111207836dc16c8f7c15c1a3a8a87021fa045f4924f8e72410b91cd2e15293a"
+    },
+    {
+      "bytes": 50347,
+      "path": "FEATURES.md",
+      "sha256": "e6c3fab2154e55585ce5b80ea6b918e1136c1a466f03b74b51a028f80d6ff17c"
+    },
+    {
+      "bytes": 51875,
+      "path": "LANDMARKS.md",
+      "sha256": "ab3876575698c6517257a250084c24127338b8470b77ca5edf2ac94593b211fa"
+    },
+    {
+      "bytes": 26031,
+      "path": "tools/candidate/source_closure_ast_comparison/definition_mapping.py",
+      "sha256": "2ef0a58ad84c09aa52b157f8077c6af428dd6406206cf0d2bd5726340983c592"
+    },
+    {
+      "bytes": 27427,
+      "path": "tools/candidate/source_closure_ast_comparison/constructor_mapping.py",
+      "sha256": "adbe08236a4d9fa902bbdc17ef4981b8d86056ba121b3a020a45c16a298526c9"
+    },
+    {
+      "bytes": 46834,
+      "path": "spec/frontend/source_closure_all105_checks/normalizer_boundary_falsifiers.py",
+      "sha256": "fd6fca3988a9fb36f3eb7d0dc081011aad077c4411430bfeeb78da0348c45f30"
+    },
+    {
+      "bytes": 21215,
+      "path": "spec/frontend/check_source_closure_candidate_ast_all105.py",
+      "sha256": "8a63f6fb94b515af4902a3ba1f5f4db8420e0d98af11ca00af6f470477804018"
+    }
+  ],
+  "claim": {
+    "level": "VERIFIED",
+    "not_claimed": [
+      "All-15 normalization/comparison coverage: 12 candidate-complete inputs remain Unsupported; 90 rows are NotAttempted.",
+      "Whole-closure AST parity, parser acceptance beyond captured statuses, typechecking, runtime behavior, native compilation, general Crystal/stdlib compatibility, or S0 to S1 to S2 to S3 bootstrap.",
+      "Historical capture-time candidate and Pin input snapshots were remeasured; they were crosslinked from authenticated capture records.",
+      "The component-only receipt mutation controls replay the complete Pin envelope, or timeout/raw-output exhaustion injection was exercised.",
+      "The checkpoint07 failed checker source bytes were retained or replayed; only its immutable plan, record, and stderr are retained."
+    ],
+    "scope": "A bounded constructor mapping for source-proved Private visibility wrappers around direct ClassDef-under-ModuleDef and MethodDef-under-ClassDef nominal members, plus three retained whole-graph Equal witnesses and the authenticated checkpoint08 diagnostic/control run.",
+    "statement": "At validation baseline HEAD 1dc5f8ae9e5a15eddee5e00a2ed0812a64dc0a16, the source-closure normalizer maps the admitted Private nominal visibility wrappers and retains three exact whole-graph Equal comparisons under the authenticated checkpoint08 run."
+  },
+  "control_result": {
+    "assertions": 132,
+    "groups": 25,
+    "visibility_helper_construction_assertions": 18,
+    "visibility_helper_refusal_assertions": 2,
+    "visibility_public_repaired_digest_refusals": 8
+  },
+  "decay": {
+    "failure_policy": "Do not reuse the consumed checkpoint08 output or alter predecessor packets/receipts. Preserve all source-key rows and narrow claims to the last authenticated run if any binding changes.",
+    "refresh": "Replay the current source/header inventory against immutable manifest04, issue a fresh versioned lineage, bind changed runtime/checker/source/schema/capture bytes, and use new no-clobber preflight and output labels after review.",
+    "stale_when": "Any current source row, manifest09 lineage, candidate or Pin capture/schema, pinned Crystal source, one of 41 plan-bound runtime/check inputs, interpreter/runner binding, or relevant profile changes."
+  },
+  "lineage": {
+    "baseline_head": "1dc5f8ae9e5a15eddee5e00a2ed0812a64dc0a16",
+    "candidate_capture": {
+      "index_sha256": "793060d02e80492a099caa899e14177e2f1a3df91539eee6da38dbf40fd38a62",
+      "record_sha256": "5aa5573684e7e1bda3000f8c3172095e7245c0cf9233a48c34050e38ddc65cbb",
+      "verified_view_sha256": "b1e62b12b5643f289b51ae66c39dfb1565b4029adc7c43b1a5e398aa01a5368e"
+    },
+    "capture_producer_head": "30c6020dc4e2ae04b3c4214adda86b69de4ee078",
+    "closure_sha256": "bff6b9fd04739f577132590f51b7a92e02f26de6aca1de55a08b75d5287546c5",
+    "current_manifest09": {
+      "bytes": 68537,
+      "path": "/private/tmp/adamas-v2-source-closure-all105-preparation-20261008-04/static-local-manifest-09.json",
+      "sha256": "d8f79e59472982ee2cb0f1dd63092419e26c71edbf182854d7439b9fc28c6539"
+    },
+    "historical_manifest04_sha256": "391665a59af278156ec209ec936fac55a7f2e9cdd7e19964d325ebabcf820e42",
+    "historical_manifest06_component": {
+      "lineage_receipt_sha256": "6f08096b7b01d567885c2b58d6bde2db85dd35e5e1ab7f7582bd0f901bf5582c",
+      "manifest_sha256": "96378cf2fa7fa1839cac7f43f86103a7ed67405afa52bb74dfb6d08507d1df48"
+    },
+    "manifest09_lineage_receipt": {
+      "bytes": 2130,
+      "path": "/private/tmp/adamas-v2-source-closure-all105-preparation-20261008-04/manifest09-lineage-check.json",
+      "sha256": "d06603f1715d870f86183f7c5e3e99dca1317a9b8ca6f4b5990cd83f090eae6e"
+    },
+    "pin_capture": {
+      "index_sha256": "0d6eb4a6e64e22fc798eb4b2f75813cd0f1e3c31d2296b753a473ec52acd8799",
+      "ordinal_range": [
+        1,
+        105
+      ],
+      "pinned_crystal_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "pinned_crystal_version": "1.21.1"
+    },
+    "source_rows": {
+      "members": 105,
+      "ordered_header_edges": 139
+    }
+  },
+  "normalization_delta_from_checkpoint06": [
+    {
+      "after": {
+        "issue": {
+          "code": "UnsupportedAssignmentTarget",
+          "details": null,
+          "message": "only local-variable, instance-variable, or admitted simple constant Path targets are supported",
+          "path": "tree.nodes[a0:10].children"
+        },
+        "provenance": {
+          "candidate_node_count": 284,
+          "canonical_sha256": "cf97358f7aed14f95f19204b17667c40c2fbbd2a90f31d806c0ed28dc072bb85",
+          "consumed_source_role_count": 81,
+          "generated_constructor_node_count": 0,
+          "state": "Generated",
+          "transport_wrapper_count": 1152,
+          "unconsumed_candidate_role_count": 5028
+        },
+        "status": "Unsupported"
+      },
+      "before": {
+        "issue": {
+          "code": "ConstructorMappingNotImplemented",
+          "details": null,
+          "message": "no constructor-owned Pin mapping is admitted yet for candidate kind 'VisibilityModifier'",
+          "path": "tree.nodes[a0:75].kind"
+        },
+        "provenance": {
+          "candidate_node_count": 284,
+          "canonical_sha256": "eaec6b2f0212f8a5c72aefba41c6180440d21e6863e343855d9f154389631320",
+          "consumed_source_role_count": 48,
+          "generated_constructor_node_count": 0,
+          "state": "Generated",
+          "transport_wrapper_count": 1152,
+          "unconsumed_candidate_role_count": 5061
+        },
+        "status": "Unsupported"
+      },
+      "order": 1,
+      "source_path": "src/adamas_v2/frontend/source_revision.cr"
+    },
+    {
+      "after": {
+        "issue": {
+          "code": "UnsupportedTypeDeclaration",
+          "details": null,
+          "message": "simple local or instance variable declarations with a Path type are admitted",
+          "path": "tree.nodes[a0:13].children"
+        },
+        "provenance": {
+          "candidate_node_count": 298,
+          "canonical_sha256": "ddd008fc64feadf83a7cc39eaa82e92b828d208aee194cdff4f084b6a4668eb6",
+          "consumed_source_role_count": 153,
+          "generated_constructor_node_count": 0,
+          "state": "Generated",
+          "transport_wrapper_count": 1208,
+          "unconsumed_candidate_role_count": 5208
+        },
+        "status": "Unsupported"
+      },
+      "before": {
+        "issue": {
+          "code": "ConstructorMappingNotImplemented",
+          "details": null,
+          "message": "no constructor-owned Pin mapping is admitted yet for candidate kind 'VisibilityModifier'",
+          "path": "tree.nodes[a0:27].kind"
+        },
+        "provenance": {
+          "candidate_node_count": 298,
+          "canonical_sha256": "38f2fcdb968bf496df3325943a8eccb2f21f94017d0f114f19cc738e67f1fb94",
+          "consumed_source_role_count": 33,
+          "generated_constructor_node_count": 0,
+          "state": "Generated",
+          "transport_wrapper_count": 1208,
+          "unconsumed_candidate_role_count": 5328
+        },
+        "status": "Unsupported"
+      },
+      "order": 18,
+      "source_path": "src/adamas_v2/frontend/syntax_node_shape_input.cr"
+    },
+    {
+      "after": {
+        "issue": {
+          "code": "ConstructorMappingNotImplemented",
+          "details": null,
+          "message": "no constructor-owned Pin mapping is admitted yet for candidate kind 'Not'",
+          "path": "tree.nodes[a0:99].kind"
+        },
+        "provenance": {
+          "candidate_node_count": 384,
+          "canonical_sha256": "2286aa4e2ff420a876ce7ae7bbb3cbea470c292af3fa51a5edcb586ed4690d78",
+          "consumed_source_role_count": 1599,
+          "generated_constructor_node_count": 0,
+          "state": "Generated",
+          "transport_wrapper_count": 1552,
+          "unconsumed_candidate_role_count": 5310
+        },
+        "status": "Unsupported"
+      },
+      "before": {
+        "issue": {
+          "code": "ConstructorMappingNotImplemented",
+          "details": null,
+          "message": "no constructor-owned Pin mapping is admitted yet for candidate kind 'VisibilityModifier'",
+          "path": "tree.nodes[a0:381].kind"
+        },
+        "provenance": {
+          "candidate_node_count": 384,
+          "canonical_sha256": "c9508d2fc98dc7ce8969fa28ac98fa30ca5e988742f48af10a202a65a41d28ee",
+          "consumed_source_role_count": 33,
+          "generated_constructor_node_count": 0,
+          "state": "Generated",
+          "transport_wrapper_count": 1552,
+          "unconsumed_candidate_role_count": 6876
+        },
+        "status": "Unsupported"
+      },
+      "order": 27,
+      "source_path": "src/adamas_v2/frontend/syntax_node_shape_validator.cr"
+    },
+    {
+      "after": {
+        "issue": {
+          "code": "UnsupportedMethodBodyTail",
+          "details": null,
+          "message": "only whitespace and line breaks may separate body from the closing `end`",
+          "path": "tree.nodes[a0:38].children"
+        },
+        "provenance": {
+          "candidate_node_count": 320,
+          "canonical_sha256": "94c5d34ae980f07a4c188704a6fccf57549a1e1daf0efe96936d724f7fe5207e",
+          "consumed_source_role_count": 414,
+          "generated_constructor_node_count": 0,
+          "state": "Generated",
+          "transport_wrapper_count": 1296,
+          "unconsumed_candidate_role_count": 5343
+        },
+        "status": "Unsupported"
+      },
+      "before": {
+        "issue": {
+          "code": "ConstructorMappingNotImplemented",
+          "details": null,
+          "message": "no constructor-owned Pin mapping is admitted yet for candidate kind 'VisibilityModifier'",
+          "path": "tree.nodes[a0:41].kind"
+        },
+        "provenance": {
+          "candidate_node_count": 320,
+          "canonical_sha256": "9d731a9be88bed5b1caab735c8be38226cb19c3149bb59a52ed53cbb134b1e25",
+          "consumed_source_role_count": 33,
+          "generated_constructor_node_count": 0,
+          "state": "Generated",
+          "transport_wrapper_count": 1296,
+          "unconsumed_candidate_role_count": 5724
+        },
+        "status": "Unsupported"
+      },
+      "order": 28,
+      "source_path": "src/adamas_v2/frontend/visibility_receiver_method_ownership_validator.cr"
+    },
+    {
+      "after": {
+        "issue": {
+          "code": "UnsupportedMethodBodyTail",
+          "details": null,
+          "message": "only whitespace and line breaks may separate body from the closing `end`",
+          "path": "tree.nodes[a0:15].children"
+        },
+        "provenance": {
+          "candidate_node_count": 299,
+          "canonical_sha256": "58ea274ff6ddccfe6301f85f1eff9db089488aa1edc6db9ae1952effd0d7cf19",
+          "consumed_source_role_count": 66,
+          "generated_constructor_node_count": 0,
+          "state": "Generated",
+          "transport_wrapper_count": 1212,
+          "unconsumed_candidate_role_count": 5313
+        },
+        "status": "Unsupported"
+      },
+      "before": {
+        "issue": {
+          "code": "ConstructorMappingNotImplemented",
+          "details": null,
+          "message": "no constructor-owned Pin mapping is admitted yet for candidate kind 'VisibilityModifier'",
+          "path": "tree.nodes[a0:296].kind"
+        },
+        "provenance": {
+          "candidate_node_count": 299,
+          "canonical_sha256": "9cd9d418235ff664133b5c8495e97676eebf03ff2bb194b771fac28dda2eac56",
+          "consumed_source_role_count": 33,
+          "generated_constructor_node_count": 0,
+          "state": "Generated",
+          "transport_wrapper_count": 1212,
+          "unconsumed_candidate_role_count": 5346
+        },
+        "status": "Unsupported"
+      },
+      "order": 33,
+      "source_path": "src/adamas_v2/frontend/receiver_free_nominal_method_owner_validator.cr"
+    }
+  ],
+  "packet_id": "source-closure-visibility-modifier-normalizer-checkpoint08",
+  "packet_type": "source-closure-bounded-normalizer-verification",
+  "predecessors": [
+    {
+      "path": ".landmark/evidence/source-closure-constant-assignment-normalizer.json",
+      "role": "immutable prior constant-assignment slice",
+      "sha256": "c8539b76244bc46c2c954f6bb0a54c6ccef245949cd65cbd537a6a0bbcc7c417"
+    },
+    {
+      "path": ".landmark/evidence/source-closure-all105-matrix.json",
+      "role": "immutable all105 matrix predecessor",
+      "sha256": "eb2824b8da778cde8b3fd72e9a5f5b95604417bfd5cf9033dad619e3f128d8c2"
+    },
+    {
+      "path": ".cache/oracle/verification/source-closure-constant-assignment-normalizer/checkpoint06-20261008/retention-index.json",
+      "role": "constant-assignment retained CAS index",
+      "sha256": "f2f1b150fc7f2cc503a20f31811e65911e66b42dc1e895b163227e56d3541e49"
+    },
+    {
+      "path": ".cache/oracle/verification/source-closure-all105-matrix/retry04-20261008/retention-index.json",
+      "role": "all105 retained CAS index",
+      "sha256": "b8e2793c689a3c96eb81de265c9e61f0ab52c116dc2649b5499e45e0250c4cb6"
+    }
+  ],
+  "retention": {
+    "external_reused_references": 6,
+    "index_path": ".cache/oracle/verification/source-closure-visibility-modifier-normalizer/checkpoint08-20261008/retention-index.json",
+    "index_sha256": "51849cbe267bffb75db2d414a0bd75e064a1b76cf78138a3aacd1353bd186d4c",
+    "local_object_bytes": 6520211,
+    "local_object_count": 401,
+    "reference_count": 512,
+    "retained_input_paths": 512,
+    "scope": "Selected checkpoint lineage, all 105 source rows, 41 plan-bound runtime inputs, capture metadata/receipts/raw streams, and the three Equal graph pairs; excludes the other 102 candidate and 102 Pin AST graph artifacts."
+  },
+  "schema_version": 1,
+  "title": "Adamas v2 source-closure visibility-modifier normalizer, checkpoint08",
+  "verification": {
+    "artifacts": [
+      {
+        "bytes": 257121,
+        "path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-08/matrix-preflight.json",
+        "retained_path": ".cache/oracle/verification/source-closure-visibility-modifier-normalizer/checkpoint08-20261008/objects/0a4990deadc101aba8f3c1569c9aa8baab53c4a3ca355a54fa6242415db379b3",
+        "role": "checkpoint08_preflight",
+        "sha256": "0a4990deadc101aba8f3c1569c9aa8baab53c4a3ca355a54fa6242415db379b3"
+      },
+      {
+        "bytes": 10465,
+        "path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-08/matrix-run-08/record.json",
+        "retained_path": ".cache/oracle/verification/source-closure-visibility-modifier-normalizer/checkpoint08-20261008/objects/baee2c250f54f67daacff7aa76ff45f06eb70bc3a627ce27b261a8eb0c07720b",
+        "role": "checkpoint08_run_record",
+        "sha256": "baee2c250f54f67daacff7aa76ff45f06eb70bc3a627ce27b261a8eb0c07720b"
+      },
+      {
+        "bytes": 1658,
+        "path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-08/matrix-run-08/checker.stdout.raw",
+        "retained_path": ".cache/oracle/verification/source-closure-visibility-modifier-normalizer/checkpoint08-20261008/objects/72a5e78e74ac2ee386c1781610f9aec399edb272547d367123ae3b529e3ec6a6",
+        "role": "checkpoint08_stdout_raw",
+        "sha256": "72a5e78e74ac2ee386c1781610f9aec399edb272547d367123ae3b529e3ec6a6"
+      },
+      {
+        "bytes": 0,
+        "path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-08/matrix-run-08/checker.stderr.raw",
+        "retained_path": ".cache/oracle/verification/source-closure-visibility-modifier-normalizer/checkpoint08-20261008/objects/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "role": "checkpoint08_stderr_raw",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 155616,
+        "path": "/private/tmp/adamas-v2-source-closure-all105-preparation-20261008-04/all105-checkpoint-08/matrix-output-01/matrix.json",
+        "retained_path": ".cache/oracle/verification/source-closure-visibility-modifier-normalizer/checkpoint08-20261008/objects/b2cdafabb5c9bb8e2ab4203ea87087198c0c6f95f63b69d0630457f5f6ee4c67",
+        "role": "checkpoint08_matrix",
+        "sha256": "b2cdafabb5c9bb8e2ab4203ea87087198c0c6f95f63b69d0630457f5f6ee4c67"
+      }
+    ],
+    "candidate_frontiers": {
+      "Complete": 15,
+      "Rejected": 1,
+      "Unsupported": 89
+    },
+    "comparison_counts": {
+      "Equal": 3,
+      "Mismatch": 0,
+      "NotAttempted": 102,
+      "ProjectionUnsupported": 0
+    },
+    "control_group_breakdown": {
+      "helper_construction": 18,
+      "helper_refusal": 2,
+      "public_repaired_digest_refusal": 8
+    },
+    "control_groups": 25,
+    "current_vs_checkpoint06": {
+      "new_equal_rows": 0,
+      "normalization_diagnostic_rows_advanced": [
+        1,
+        18,
+        27,
+        28,
+        33
+      ],
+      "source_candidate_pin_and_comparison_rows_identical": true
+    },
+    "failed_checkpoint07": {
+      "child_elapsed_seconds": 20.249072209,
+      "exit_code": 1,
+      "failure": "The shifted wrapper-start negative hit an earlier parent-body ConstructorSlotSpanMismatch guard; the matrix and post-input checks were not reached.",
+      "matrix_generated": false,
+      "plan_sha256": "f677bee6442d685ecfd8b48f347ed6331e983214253205f85bee931a3e6d1efb",
+      "postchecks_reached": false,
+      "record_sha256": "9ed5be121bb06d9e4701a6052bbf95fa342319bd79dd9fbd4e004e4d031254aa",
+      "stderr_bytes": 631205,
+      "stderr_sha256": "7dc9959f7cb7b3e32ca27aed6dc7ae53d0fd219af512afd2db6d0eb38b7c9a99"
+    },
+    "normalization_counts": {
+      "Complete": 3,
+      "NotAttempted": 90,
+      "Unsupported": 12
+    },
+    "parse_frontiers": {
+      "Complete": 15,
+      "Rejected": 1,
+      "Unsupported": 89
+    },
+    "projection_frontiers": {
+      "Complete": 15,
+      "NotAttempted": 90
+    },
+    "run": {
+      "child_elapsed_seconds": 40.421043042093515,
+      "child_timeout_seconds": 114,
+      "git_status_stable": true,
+      "input_count": 707,
+      "input_snapshot_sha256": "4e0adda5d1486c86fac68479f02437cfb0fe0ab05e5dfdd0971d21c271a91ae1",
+      "inputs_stable": true,
+      "output_limit_exceeded": false,
+      "post_reserve_seconds": 5,
+      "raw_receipt_complete": true,
+      "sealed": true,
+      "status": "diagnostic_matrix_generated",
+      "timed_out": false,
+      "whole_elapsed_seconds": 40.704141,
+      "whole_timeout": false,
+      "whole_timeout_seconds": 120
+    },
+    "three_equal_witnesses": [
+      {
+        "candidate": {
+          "artifact": "member-000000.json",
+          "bytes": 42748,
+          "order": 0,
+          "sha256": "7f983fd9911b6477bc2580d9a7cc12dea4257813f8be370dcabfbba06675cbfe"
+        },
+        "comparison": "Equal",
+        "pin": {
+          "artifact_bytes": 77087,
+          "artifact_sha256": "75e8f092f6c9f93a799be9346969709e04e31bb5bd36ae4791557c2af4b7c82a",
+          "object_count": 97,
+          "ordinal": 1,
+          "receipt_sha256": "be6b8f6809f5d70fa88d8801ed55b290514a295fc1c1bd82041db129ab798b43"
+        },
+        "source": {
+          "bytes": 4943,
+          "path": "src/adamas_v2.cr",
+          "sha256": "d9397924db1dd54ebed6b4503412daf01cf263e55d3ace80f8e2d1e71b807905"
+        }
+      },
+      {
+        "candidate": {
+          "artifact": "member-000004.json",
+          "bytes": 62265,
+          "order": 4,
+          "sha256": "d8805de8779c558497e7ef81d09fad648d4888609b7ffa917e8cd6f0e65afec6"
+        },
+        "comparison": "Equal",
+        "pin": {
+          "artifact_bytes": 123871,
+          "artifact_sha256": "3de2b1f032dcef17f42fbd3045fac022bd0d731f5d7c627f795de3df56804de8",
+          "object_count": 130,
+          "ordinal": 5,
+          "receipt_sha256": "8e04992eb019245167b76d33030222eedb037b7bf7ed1601cf45db7f8fcaefbf"
+        },
+        "source": {
+          "bytes": 1368,
+          "path": "src/adamas_v2/frontend/raw_byte_range.cr",
+          "sha256": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1"
+        }
+      },
+      {
+        "candidate": {
+          "artifact": "member-000068.json",
+          "bytes": 33560,
+          "order": 68,
+          "sha256": "65c3cf75e07a1be2d59f050d625595f8c10aa64c8d6292b0908934c43e6a13f8"
+        },
+        "comparison": "Equal",
+        "pin": {
+          "artifact_bytes": 63047,
+          "artifact_sha256": "22aa3ee608a8b946babcccadb12de657c81b3c7935835277710502dae0d956f4",
+          "object_count": 66,
+          "ordinal": 69,
+          "receipt_sha256": "fed516a78ab026d566122cb2be727e16863fa975b202982845602ea8cf82a64d"
+        },
+        "source": {
+          "bytes": 1091,
+          "path": "src/adamas_v2/semantic/nominal_index.cr",
+          "sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4"
+        }
+      }
+    ]
+  }
+}

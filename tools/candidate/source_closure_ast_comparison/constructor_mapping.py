@@ -545,7 +545,7 @@ def _map_node(ctx: _Context, ref: Any) -> _PinObject:
             role=f"{kind}.Expressions.from[a0:{ref.slot}]",
             reanchor_to_slot=(kind == "MethodBody"),
         )
-    elif kind in {"ClassDef", "ModuleDef", "MethodDef", "MethodSelfReceiver", "MethodParameter", "InstanceVariableParameter"}:
+    elif kind in {"ClassDef", "ModuleDef", "MethodDef", "MethodSelfReceiver", "MethodParameter", "InstanceVariableParameter", "VisibilityModifier"}:
         result = _family("definition_mapping").map_node(ctx, ref, _MappingAPI(ctx))
     elif kind in {"Require", "StringLiteral", "Var", "InstanceVariable", "Assign"}:
         result = _family("leaf_mapping").map_node(ctx, ref, _MappingAPI(ctx))

@@ -7,6 +7,7 @@ import hashlib
 from typing import Any, Callable
 
 from tools.candidate.source_closure_ast_comparison import constructor_mapping, leaf_mapping
+from tools.candidate.source_closure_ast_comparison import normalize as normalize_module
 from tools.candidate.source_closure_ast_comparison.normalize import normalize_member
 from tools.candidate.source_closure_candidate_tree import wire
 
@@ -18,6 +19,14 @@ CONSTANT_ASSIGNMENT_SOURCE_KEY = (
 )
 CONSTANT_ASSIGNMENT_CANDIDATE_SHA256 = "7f983fd9911b6477bc2580d9a7cc12dea4257813f8be370dcabfbba06675cbfe"
 CONSTANT_ASSIGNMENT_PIN_SHA256 = "75e8f092f6c9f93a799be9346969709e04e31bb5bd36ae4791557c2af4b7c82a"
+VISIBILITY_MODIFIER_SOURCE_KEY = (
+    "src/adamas_v2/frontend/source_revision.cr",
+    2_628,
+    "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+)
+VISIBILITY_MODIFIER_CANDIDATE_SHA256 = "39d00512144981a83d40230a6789c5dd8b76a86b23be7718fbed7a66048c6e81"
+VISIBILITY_MODIFIER_PIN_SHA256 = "25d705e28e0413ffa2a64b2de6881a72c89ab70d46221d5b1589aa209a0522df"
+VISIBILITY_MODIFIER_CHILD_KINDS = {53: "MethodDef", 75: "ClassDef", 228: "MethodDef"}
 
 
 class NormalizerBoundaryFalsifierError(AssertionError):
@@ -174,6 +183,19 @@ def _expect_unsupported(
     reason: str,
 ) -> None:
     issue = getattr(result, "issue", None)
+
+    def issue_summary(value: Any) -> tuple[Any, Any, Any] | None:
+        if value is None:
+            return None
+        return (
+            getattr(value, "code", None),
+            getattr(value, "path", None),
+            getattr(value, "reason", None),
+        )
+
+    parse_issue = issue_summary(getattr(result, "candidate_parse_issue", None))
+    projection_issue = issue_summary(getattr(result, "candidate_projection_issue", None))
+    normalization_issue = issue_summary(issue)
     if (
         getattr(result, "candidate_parse_status", None) != "Complete"
         or getattr(result, "candidate_parse_issue", object()) is not None
@@ -187,7 +209,13 @@ def _expect_unsupported(
         or getattr(issue, "reason", None) != reason
     ):
         raise NormalizerBoundaryFalsifierError(
-            f"{label} did not reach {code} at {path} with no tree: {result!r}"
+            f"{label} did not reach {code} at {path} with no tree: "
+            f"parse={getattr(result, 'candidate_parse_status', None)!r}, "
+            f"parse_issue={parse_issue!r}, "
+            f"projection={getattr(result, 'candidate_projection_status', None)!r}, "
+            f"projection_issue={projection_issue!r}, "
+            f"normalization={getattr(result, 'normalization_status', None)!r}, "
+            f"issue={normalization_issue!r}, tree_is_none={getattr(result, 'tree', object()) is None}"
         )
 
 
@@ -325,12 +353,7 @@ class _OwnerHelperAPI:
 
 
 def check_order_zero_constant_assignment_witness(inputs: Any, result: Any) -> dict[str, Any]:
-    """Keep order-zero status conditional while binding it to its exact source key.
-
-    A successful whole-row result must cover all 97 Pin objects. A later typed
-    Unsupported result remains diagnostic progress and is reported in the
-    matrix; this check does not predict whole-file completion.
-    """
+    """Preserve the source-key-bound 97-object equality regression witness."""
     from tools.candidate.source_closure_ast_comparison.batch_rows import SourceKey
 
     path, source_size, source_sha = CONSTANT_ASSIGNMENT_SOURCE_KEY
@@ -360,26 +383,16 @@ def check_order_zero_constant_assignment_witness(inputs: Any, result: Any) -> di
         or row.pin_object_count != 97
     ):
         raise NormalizerBoundaryFalsifierError("constant-assignment matrix row lost its paired 97-object Pin graph")
-    if row.normalization_status == "Complete":
-        if row.comparison_status != "Equal" or row.comparison_object_pairs != 97:
-            raise NormalizerBoundaryFalsifierError("Complete order-zero assignment did not compare Equal over all 97 Pin objects")
-        return {"normalization_status": "Complete", "comparison_status": "Equal", "pin_object_count": 97}
-    if row.normalization_status == "Unsupported":
-        issue = row.normalization_issue
-        if issue is None or row.comparison_status != "NotAttempted":
-            raise NormalizerBoundaryFalsifierError("conditional order-zero refusal lacks its typed issue or skipped comparison")
-        return {
-            "normalization_status": "Unsupported",
-            "comparison_status": "NotAttempted",
-            "issue_code": issue.code,
-            "issue_path": issue.path,
-            "issue_reason": issue.message,
-            "pin_object_count": 97,
-        }
-    raise NormalizerBoundaryFalsifierError(
-        f"order-zero constant assignment left the conditional Complete/Unsupported frontier: "
-        f"{row.normalization_status}/{row.comparison_status}"
-    )
+    if (
+        row.normalization_status != "Complete"
+        or row.comparison_status != "Equal"
+        or row.comparison_object_pairs != 97
+    ):
+        raise NormalizerBoundaryFalsifierError(
+            "order-zero constant assignment regression witness did not compare Equal over all 97 Pin objects: "
+            f"{row.normalization_status}/{row.comparison_status} {row.comparison_path!r} {row.comparison_reason!r}"
+        )
+    return {"normalization_status": "Complete", "comparison_status": "Equal", "pin_object_count": 97}
 
 
 def check_constant_assignment_normalizer_boundaries(materialized: Any) -> int:
@@ -529,3 +542,435 @@ def check_constant_assignment_normalizer_boundaries(materialized: Any) -> int:
     )
 
     return 7
+
+
+def _visibility_candidate(materialized: Any) -> tuple[dict[str, Any], Any, dict[int, dict[str, Any]]]:
+    key = materialized.pair.key
+    if (key.path, key.source_bytes, key.source_sha256) != VISIBILITY_MODIFIER_SOURCE_KEY:
+        raise NormalizerBoundaryFalsifierError("visibility controls require the source-key-bound order-1 source_revision.cr row")
+    if materialized.pair.candidate.order != 1 or materialized.pair.pin.ordinal != 2:
+        raise NormalizerBoundaryFalsifierError("visibility controls require candidate order 1 paired with Pin ordinal 2")
+    if (
+        materialized.pair.candidate.artifact_sha256 != VISIBILITY_MODIFIER_CANDIDATE_SHA256
+        or hashlib.sha256(materialized.candidate_artifact_bytes).hexdigest() != VISIBILITY_MODIFIER_CANDIDATE_SHA256
+    ):
+        raise NormalizerBoundaryFalsifierError("visibility controls received a different candidate artifact")
+    if (
+        materialized.pair.pin.artifact_sha256 != VISIBILITY_MODIFIER_PIN_SHA256
+        or len(materialized.source_bytes) != key.source_bytes
+        or hashlib.sha256(materialized.source_bytes).hexdigest() != key.source_sha256
+    ):
+        raise NormalizerBoundaryFalsifierError("visibility controls lost their source or paired Pin identity binding")
+    if materialized.pair.candidate.parse_status != "Complete" or materialized.pair.candidate.projection_status != "Complete":
+        raise NormalizerBoundaryFalsifierError("visibility controls require the authenticated candidate Complete frontier")
+
+    document = wire.validate_artifact_bytes(
+        materialized.candidate_artifact_bytes,
+        expected_sha256=VISIBILITY_MODIFIER_CANDIDATE_SHA256,
+        expected_member=materialized.candidate_expected_member,
+        capture=materialized.candidate_capture,
+        schema=materialized.candidate_schema,
+        source_bytes=materialized.source_bytes,
+    )
+    graph = normalize_module._graph.build_candidate_graph(document, materialized.candidate_schema)
+    _, by_slot = _candidate_nodes(document)
+    wrapper_slots = sorted(slot for slot, node in by_slot.items() if node.get("kind") == "VisibilityModifier")
+    if wrapper_slots != sorted(VISIBILITY_MODIFIER_CHILD_KINDS):
+        raise NormalizerBoundaryFalsifierError(f"visibility witness wrapper inventory changed: {wrapper_slots}")
+    ref_type = type(graph.root)
+    for wrapper_slot, expected_child_kind in VISIBILITY_MODIFIER_CHILD_KINDS.items():
+        wrapper_ref = ref_type("a0", wrapper_slot)
+        wrapper = graph.nodes[wrapper_ref]
+        child_refs = [ref_type(item["arena_ref"], item["slot"]) for item in wrapper["children"]]
+        if len(child_refs) != 1 or graph.nodes[child_refs[0]]["kind"] != expected_child_kind:
+            raise NormalizerBoundaryFalsifierError(f"visibility wrapper a0:{wrapper_slot} changed its admitted child shape")
+        child_ref = child_refs[0]
+        body_ref = graph.parent_of[wrapper_ref]
+        owner_ref = graph.parent_of[body_ref] if body_ref is not None else None
+        expected_owner_kind = "ModuleDef" if expected_child_kind == "ClassDef" else "ClassDef"
+        if (
+            body_ref is None
+            or graph.nodes[body_ref]["kind"] != "NominalBody"
+            or owner_ref is None
+            or graph.nodes[owner_ref]["kind"] != expected_owner_kind
+            or graph.parent_of[child_ref] != wrapper_ref
+            or _reference_slot(graph.nodes[owner_ref]["children"][-1], "visibility owner final child") != body_ref.slot
+        ):
+            raise NormalizerBoundaryFalsifierError(f"visibility wrapper a0:{wrapper_slot} lost its direct final-body owner chain")
+        start, end = wrapper["span"]["start_byte"], wrapper["span"]["end_byte"]
+        child_start, child_end = graph.nodes[child_ref]["span"]["start_byte"], graph.nodes[child_ref]["span"]["end_byte"]
+        if (
+            wrapper["visibility"] != "Private"
+            or not start < child_start < child_end
+            or end != child_end
+            or materialized.source_bytes[start:child_start] != b"private "
+        ):
+            raise NormalizerBoundaryFalsifierError(f"visibility wrapper a0:{wrapper_slot} lost its source-owned Private geometry")
+    return document, graph, by_slot
+
+
+def _visibility_context(materialized: Any, graph: Any) -> tuple[Any, Any, Any]:
+    mapping = normalize_module._mapping
+    source_index = normalize_module._locations.SourceIndex(materialized.source_bytes)
+    context = mapping._Context(
+        graph,
+        materialized.source_bytes,
+        materialized.pin_schema,
+        VISIBILITY_MODIFIER_SOURCE_KEY[0],
+        source_index,
+    )
+    api = mapping._MappingAPI(context)
+    definition_family = mapping._family("definition_mapping")
+    return context, api, definition_family
+
+
+def _pin_effective_field_names(schema: dict[str, Any], short_type: str) -> tuple[str, ...]:
+    rows = {row["name"]: row for row in schema["classes"]}
+    chain: list[dict[str, Any]] = []
+    row = rows.get(short_type)
+    if row is None:
+        raise NormalizerBoundaryFalsifierError(f"Pin schema is missing Crystal::{short_type}")
+    while row is not None:
+        chain.append(row)
+        parent = row["parent"]
+        row = None if parent is None else rows.get(parent)
+        if parent is not None and row is None:
+            raise NormalizerBoundaryFalsifierError(f"Pin schema has an unbound parent {parent!r} for {short_type}")
+    fields: list[dict[str, Any]] = []
+    for class_row in reversed(chain):
+        for field in class_row["direct_fields"]:
+            for index, prior in enumerate(fields):
+                if prior["name"] == field["name"]:
+                    fields[index] = field
+                    break
+            else:
+                fields.append(field)
+    return tuple(field["name"] for field in fields)
+
+
+def _pin_enum_value(schema: dict[str, Any], domain_name: str, declared_type: str, variant_name: str) -> dict[str, Any]:
+    domains = [domain for domain in schema["enum_domains"] if domain["name"] == domain_name]
+    if len(domains) != 1:
+        raise NormalizerBoundaryFalsifierError(f"Pin schema does not uniquely bind enum {domain_name}")
+    variants = [variant for variant in domains[0]["variants"] if variant["name"] == variant_name]
+    if len(variants) != 1 or type(variants[0]["value"]) is not int:
+        raise NormalizerBoundaryFalsifierError(f"Pin schema does not uniquely bind enum {domain_name}::{variant_name}")
+    return {"$enum": domain_name, "declared_type": declared_type, "name": variant_name, "value": variants[0]["value"]}
+
+
+def _expect_mapping_refusal(
+    action: Callable[[], Any],
+    *,
+    label: str,
+    code: str,
+    path: str,
+    reason: str,
+) -> None:
+    mapping_error = normalize_module._mapping.MappingUnsupported
+    try:
+        action()
+    except mapping_error as exc:
+        if (exc.code, exc.path, exc.reason) != (code, path, reason):
+            raise NormalizerBoundaryFalsifierError(f"{label} reached a different helper refusal: {exc!r}") from exc
+    else:
+        raise NormalizerBoundaryFalsifierError(f"{label} did not reach {code} at {path}")
+
+
+def check_visibility_modifier_helper_construction(materialized: Any) -> int:
+    """Check wrapper fields with a child sentinel; this is helper-only, not parity evidence."""
+    _, graph, _ = _visibility_candidate(materialized)
+    context, base_api, definition_family = _visibility_context(materialized, graph)
+    mapping = normalize_module._mapping
+    source_index = context.source_index
+    ref_type = type(graph.root)
+    assertion_count = 0
+
+    class SentinelMapAPI(type(base_api)):
+        def __init__(self, ctx: Any, target_ref: Any, sentinel: Any) -> None:
+            super().__init__(ctx)
+            self.target_ref = target_ref
+            self.sentinel = sentinel
+            self.calls: list[Any] = []
+
+        def map_node(self, ref: Any) -> Any:
+            self.calls.append(ref)
+            if ref != self.target_ref:
+                raise NormalizerBoundaryFalsifierError("visibility helper mapped an unexpected candidate child")
+            return self.sentinel
+
+    for wrapper_slot, child_kind in VISIBILITY_MODIFIER_CHILD_KINDS.items():
+        wrapper_ref = ref_type("a0", wrapper_slot)
+        child_ref = ref_type("a0", _reference_slot(graph.nodes[wrapper_ref]["children"][0], "visibility child"))
+        child_end = {
+            "$record": "Crystal::Location",
+            "fields": [
+                {"name": "filename", "value": "child-end-sentinel"},
+                {"name": "line_number", "value": 700 + wrapper_slot},
+                {"name": "column_number", "value": 9},
+            ],
+        }
+        child_sentinel = mapping._PinObject(f"Crystal::{child_kind}", {"end_location": child_end})
+        api = SentinelMapAPI(context, child_ref, child_sentinel)
+        result = definition_family._visibility_modifier(context, wrapper_ref, api)
+        if api.calls != [child_ref]:
+            raise NormalizerBoundaryFalsifierError(f"visibility helper a0:{wrapper_slot} did not map exactly its sole child")
+        assertion_count += 1
+        if result.type_name != "Crystal::VisibilityModifier" or result.values.get("exp") is not child_sentinel:
+            raise NormalizerBoundaryFalsifierError(f"visibility helper a0:{wrapper_slot} lost its Pin type or child identity")
+        assertion_count += 1
+        if result.values.get("end_location") is not child_end:
+            raise NormalizerBoundaryFalsifierError(f"visibility helper a0:{wrapper_slot} did not preserve child end-location identity")
+        assertion_count += 1
+        if tuple(result.values) != _pin_effective_field_names(materialized.pin_schema, "VisibilityModifier"):
+            raise NormalizerBoundaryFalsifierError(f"visibility helper a0:{wrapper_slot} did not emit the Pin-schema field order")
+        assertion_count += 1
+
+        wrapper_start = graph.nodes[wrapper_ref]["span"]["start_byte"]
+        source_location = source_index.at_boundary(wrapper_start)
+        expected_location = {
+            "$record": "Crystal::Location",
+            "fields": [
+                {"name": "filename", "value": VISIBILITY_MODIFIER_SOURCE_KEY[0]},
+                {"name": "line_number", "value": source_location.line},
+                {"name": "column_number", "value": source_location.column},
+            ],
+        }
+        if result.values.get("location") != expected_location:
+            raise NormalizerBoundaryFalsifierError(f"visibility helper a0:{wrapper_slot} location is not source-derived")
+        assertion_count += 1
+        if (
+            result.values.get("modifier") != _pin_enum_value(materialized.pin_schema, "Crystal::Visibility", "Visibility", "Private")
+            or result.values.get("visibility") != _pin_enum_value(materialized.pin_schema, "Crystal::Visibility", "Visibility", "Public")
+            or result.values.get("doc") is not None
+            or result.values.get("name_location") is not None
+            or result.values.get("name_size") != 0
+        ):
+            raise NormalizerBoundaryFalsifierError(f"visibility helper a0:{wrapper_slot} changed its modifier/default fields")
+        assertion_count += 1
+    return assertion_count
+
+
+def _rebound_visibility_source(
+    materialized: Any,
+    document: dict[str, Any],
+    replacement: bytes,
+    wrapper_start: int,
+    child_start: int,
+) -> tuple[dict[str, Any], bytes, dict[str, Any]]:
+    source = materialized.source_bytes
+    if replacement == source[wrapper_start:child_start] or len(replacement) != child_start - wrapper_start:
+        raise NormalizerBoundaryFalsifierError("visibility source mutation must replace the exact fixed-width keyword gap")
+    changed_source = source[:wrapper_start] + replacement + source[child_start:]
+    changed_member = {
+        **materialized.candidate_expected_member,
+        "bytes": len(changed_source),
+        "sha256": hashlib.sha256(changed_source).hexdigest(),
+    }
+    changed_document = deepcopy(document)
+    changed_document["member"] = dict(changed_member)
+    return changed_document, changed_source, changed_member
+
+
+def _moved_visibility_parent_document(document: dict[str, Any], wrapper_slot: int) -> tuple[dict[str, Any], int]:
+    moved = deepcopy(document)
+    _, by_slot = _candidate_nodes(moved)
+    wrapper = by_slot.get(wrapper_slot)
+    if type(wrapper) is not dict:
+        raise NormalizerBoundaryFalsifierError("moved-owner control lost its selected visibility wrapper")
+    body_slot = next(
+        (
+            slot
+            for slot, node in by_slot.items()
+            if node.get("kind") == "NominalBody"
+            and any(_reference_slot(child, "visibility body child") == wrapper_slot for child in node["children"])
+        ),
+        None,
+    )
+    if body_slot is None:
+        raise NormalizerBoundaryFalsifierError("moved-owner control cannot find the wrapper's direct NominalBody")
+    insertion_slot = body_slot
+    new_wrapper_slot = wrapper_slot + int(wrapper_slot >= insertion_slot)
+    new_body_slot = body_slot + 1
+    wrapper_span = deepcopy(wrapper["span"])
+    expression = _neutral_candidate_node("Expressions", wrapper_span, [])
+    _insert_node(moved, insertion_slot, expression)
+    expression["children"] = [{"arena_ref": "a0", "slot": new_wrapper_slot}]
+    _, shifted = _candidate_nodes(moved)
+    body = shifted[new_body_slot]
+    replaced = 0
+    for index, child in enumerate(body["children"]):
+        if _reference_slot(child, "shifted NominalBody child") == new_wrapper_slot:
+            body["children"][index] = {"arena_ref": "a0", "slot": insertion_slot}
+            replaced += 1
+    if replaced != 1:
+        raise NormalizerBoundaryFalsifierError("moved-owner control did not reparent exactly one wrapper edge")
+    return moved, new_wrapper_slot
+
+
+def check_visibility_modifier_normalizer_boundaries(materialized: Any) -> int:
+    """Exercise repaired-digest visibility guards through the public normalizer."""
+    document, graph, by_slot = _visibility_candidate(materialized)
+    wrapper_slot = 75
+    wrapper = by_slot[wrapper_slot]
+    child_slot = _reference_slot(wrapper["children"][0], "visibility wrapper child")
+    wrapper_path = f"tree.nodes[a0:{wrapper_slot}]"
+    start = wrapper["span"]["start_byte"]
+    end = wrapper["span"]["end_byte"]
+    child_start = by_slot[child_slot]["span"]["start_byte"]
+    child_end = by_slot[child_slot]["span"]["end_byte"]
+    cases = 0
+
+    protected = deepcopy(document)
+    _, protected_nodes = _candidate_nodes(protected)
+    protected_nodes[wrapper_slot]["visibility"] = "Protected"
+    _expect_unsupported(
+        _repaired_document_call(materialized, protected),
+        label="Protected candidate wrapper over source-private member",
+        code="UnsupportedVisibilityModifier",
+        path=f"{wrapper_path}.visibility",
+        reason="only a source-matched Private visibility wrapper is admitted",
+    )
+    cases += 1
+
+    for spelling in (b"Private ", b"privateX"):
+        changed_document, changed_source, changed_member = _rebound_visibility_source(
+            materialized, document, spelling, start, child_start
+        )
+        _expect_unsupported(
+            _repaired_document_call(
+                materialized,
+                changed_document,
+                source_bytes=changed_source,
+                expected_member=changed_member,
+            ),
+            label=f"caller-rebound visibility spelling {spelling!r}",
+            code="VisibilityModifierSourceMismatch",
+            path=f"{wrapper_path}.span",
+            reason="wrapper must start at `private ` and end at the exact end of its sole child",
+        )
+        cases += 1
+
+    shifted_start = deepcopy(document)
+    _, shifted_nodes = _candidate_nodes(shifted_start)
+    shifted_nodes[wrapper_slot]["span"]["start_byte"] = start + 1
+    wrapper_ref = type(graph.root)("a0", wrapper_slot)
+    body_ref = graph.parent_of.get(wrapper_ref)
+    if body_ref is None or graph.nodes[body_ref]["kind"] != "NominalBody":
+        raise NormalizerBoundaryFalsifierError("shifted-start control lost the wrapper's direct NominalBody")
+    body = shifted_nodes.get(body_ref.slot)
+    if type(body) is not dict or body["span"]["start_byte"] != start:
+        raise NormalizerBoundaryFalsifierError("shifted-start control cannot repair the first-child NominalBody anchor")
+    # The wrapper is the body's first child. Move the body anchor with it so
+    # the constructor-slot geometry passes and the wrapper's source guard is
+    # the first applicable refusal.
+    body["span"]["start_byte"] = start + 1
+    _expect_unsupported(
+        _repaired_document_call(materialized, shifted_start),
+        label="visibility wrapper start shifted past its keyword",
+        code="VisibilityModifierSourceMismatch",
+        path=f"{wrapper_path}.span",
+        reason="wrapper must start at `private ` and end at the exact end of its sole child",
+    )
+    cases += 1
+
+    extended_end = deepcopy(document)
+    _, extended_nodes = _candidate_nodes(extended_end)
+    body_ref = graph.parent_of.get(type(graph.root)("a0", wrapper_slot))
+    if body_ref is None:
+        raise NormalizerBoundaryFalsifierError("end-mismatch control lost the wrapper's parent")
+    body_children = graph.nodes[body_ref]["children"]
+    wrapper_index = next(
+        (index for index, item in enumerate(body_children) if _reference_slot(item, "NominalBody child") == wrapper_slot),
+        None,
+    )
+    if wrapper_index is None or wrapper_index + 1 >= len(body_children):
+        raise NormalizerBoundaryFalsifierError("end-mismatch control requires a following sibling to preserve wire containment")
+    next_sibling_slot = _reference_slot(body_children[wrapper_index + 1], "NominalBody next sibling")
+    next_sibling_start = by_slot[next_sibling_slot]["span"]["start_byte"]
+    if child_end + 1 >= next_sibling_start:
+        raise NormalizerBoundaryFalsifierError("one-byte wrapper extension would overlap the next nominal member")
+    extended_nodes[wrapper_slot]["span"]["end_byte"] = child_end + 1
+    _expect_unsupported(
+        _repaired_document_call(materialized, extended_end),
+        label="visibility wrapper end extended past child end",
+        code="VisibilityModifierSourceMismatch",
+        path=f"{wrapper_path}.span",
+        reason="wrapper must start at `private ` and end at the exact end of its sole child",
+    )
+    cases += 1
+
+    nonneutral = deepcopy(document)
+    _, nonneutral_nodes = _candidate_nodes(nonneutral)
+    nonneutral_nodes[wrapper_slot]["is_abstract"] = True
+    _expect_unsupported(
+        _repaired_document_call(materialized, nonneutral),
+        label="inapplicable VisibilityModifier abstract flag",
+        code="NonNeutralCandidateFact",
+        path=f"{wrapper_path}.is_abstract",
+        reason="field is inapplicable to VisibilityModifier and must retain its explicit neutral value False",
+    )
+    cases += 1
+
+    wrong_child = deepcopy(document)
+    _, wrong_child_nodes = _candidate_nodes(wrong_child)
+    wrong_child_nodes[child_slot]["kind"] = "Nop"
+    _expect_unsupported(
+        _repaired_document_call(materialized, wrong_child),
+        label="visibility wrapper with a wire-valid unsupported child kind",
+        code="UnsupportedVisibilityChild",
+        path=f"{wrapper_path}.children",
+        reason="only ClassDef-under-ModuleDef and MethodDef-under-ClassDef Private wrappers are admitted",
+    )
+    cases += 1
+
+    moved_owner, moved_wrapper_slot = _moved_visibility_parent_document(document, wrapper_slot)
+    _expect_unsupported(
+        _repaired_document_call(materialized, moved_owner),
+        label="wire-valid reachable wrapper moved below an Expressions node",
+        code="UnsupportedVisibilityOwner",
+        path=f"tree.nodes[a0:{moved_wrapper_slot}].children",
+        reason="Private wrapper must be a direct child of a nominal body",
+    )
+    cases += 1
+    return cases
+
+
+def check_visibility_modifier_helper_guard_controls(materialized: Any) -> int:
+    """Exercise arity/final-body branches with explicit helper-only API substitutions."""
+    _, graph, _ = _visibility_candidate(materialized)
+    context, base_api, definition_family = _visibility_context(materialized, graph)
+    ref_type = type(graph.root)
+    wrapper_ref = ref_type("a0", 75)
+    body_ref = graph.parent_of[wrapper_ref]
+    owner_ref = graph.parent_of[body_ref]
+    count = 0
+
+    class ArityAPI(type(base_api)):
+        def children(self, ref: Any) -> list[Any]:
+            return [] if ref == wrapper_ref else super().children(ref)
+
+    _expect_mapping_refusal(
+        lambda: definition_family._visibility_modifier(context, wrapper_ref, ArityAPI(context)),
+        label="helper-only zero-child visibility wrapper",
+        code="MalformedVisibilityModifier",
+        path="tree.nodes[a0:75].children",
+        reason="Private visibility wrapper must own exactly one nominal member",
+    )
+    count += 1
+
+    class NonFinalBodyAPI(type(base_api)):
+        def last_child(self, ref: Any) -> Any | None:
+            if ref == owner_ref:
+                owner_children = super().children(ref)
+                return owner_children[0] if owner_children else None
+            return super().last_child(ref)
+
+    _expect_mapping_refusal(
+        lambda: definition_family._visibility_modifier(context, wrapper_ref, NonFinalBodyAPI(context)),
+        label="helper-only owner whose NominalBody is not its reported final child",
+        code="UnsupportedVisibilityOwner",
+        path="tree.nodes[a0:75].children",
+        reason="wrapper, member, and final nominal-body owner must match an admitted direct ownership chain",
+    )
+    count += 1
+    return count

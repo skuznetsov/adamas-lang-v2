@@ -12,12 +12,12 @@ from typing import Any
 
 
 ROOT = Path("/Users/sergey/Projects/Adamas/adamas_v2")
-SCRATCH = Path("/private/tmp/adamas-v2-source-closure-all105-preparation-20261008-03")
-CHECKPOINT = SCRATCH / "all105-checkpoint-06"
+SCRATCH = Path("/private/tmp/adamas-v2-source-closure-all105-preparation-20261008-04")
+CHECKPOINT = SCRATCH / "all105-checkpoint-08"
 MATRIX_OUTPUT = CHECKPOINT / "matrix-output-01"
 PYTHON = Path("/opt/homebrew/Caskroom/miniconda/base/bin/python3.12")
-CURRENT_MANIFEST = SCRATCH / "static-local-manifest-08.json"
-LINEAGE_RECEIPT = SCRATCH / "manifest08-lineage-check.json"
+CURRENT_MANIFEST = SCRATCH / "static-local-manifest-09.json"
+LINEAGE_RECEIPT = SCRATCH / "manifest09-lineage-check.json"
 HISTORICAL_MANIFEST = Path(
     "/private/tmp/adamas-v2-current-closure-manifest-refresh-20261008-01/static-local-manifest-04.json"
 )
@@ -30,11 +30,11 @@ PIN_ROOT = Path(
 PIN_SCHEMA = ROOT / "tools/oracle/pin_full_ast_projection/schema-v1.json"
 CANDIDATE_SCHEMA = ROOT / "tools/candidate/source_closure_candidate_schema_v1.json"
 
-CURRENT_HEAD = "a0cff088fa5c3f72c7cf1ceccd5a7bce31d45641"
+CURRENT_HEAD = "1dc5f8ae9e5a15eddee5e00a2ed0812a64dc0a16"
 HISTORICAL_HEAD = "30c6020dc4e2ae04b3c4214adda86b69de4ee078"
-CURRENT_MANIFEST_SHA256 = "3e71a046a4c088f446e1251d9c321698ef73223d74bc7bba338744483c2eb7a3"
+CURRENT_MANIFEST_SHA256 = "d8f79e59472982ee2cb0f1dd63092419e26c71edbf182854d7439b9fc28c6539"
 CURRENT_CLOSURE_SHA256 = "bff6b9fd04739f577132590f51b7a92e02f26de6aca1de55a08b75d5287546c5"
-LINEAGE_SHA256 = "756f6294185025f017b8b9960abe6a573eed254eaf920686d5ab15b38f40c5f2"
+LINEAGE_SHA256 = "d06603f1715d870f86183f7c5e3e99dca1317a9b8ca6f4b5990cd83f090eae6e"
 HISTORICAL_MANIFEST_SHA256 = "391665a59af278156ec209ec936fac55a7f2e9cdd7e19964d325ebabcf820e42"
 HISTORICAL_CLOSURE_SHA256 = CURRENT_CLOSURE_SHA256
 CANDIDATE_VIEW_SHA256 = "b1e62b12b5643f289b51ae66c39dfb1565b4029adc7c43b1a5e398aa01a5368e"
@@ -77,6 +77,9 @@ def _imports() -> tuple[Any, ...]:
         check_candidate_authentication_refusals,
         check_constant_assignment_normalizer_boundaries,
         check_order_zero_constant_assignment_witness,
+        check_visibility_modifier_helper_construction,
+        check_visibility_modifier_helper_guard_controls,
+        check_visibility_modifier_normalizer_boundaries,
     )
     from spec.frontend.source_closure_all105_checks.output_falsifiers import (
         check_occupied_output_is_preserved,
@@ -116,6 +119,9 @@ def _imports() -> tuple[Any, ...]:
         check_candidate_authentication_refusals,
         check_constant_assignment_normalizer_boundaries,
         check_order_zero_constant_assignment_witness,
+        check_visibility_modifier_helper_construction,
+        check_visibility_modifier_helper_guard_controls,
+        check_visibility_modifier_normalizer_boundaries,
         check_occupied_output_is_preserved,
         claim_absent_output_directory,
         check_pin_caller_bound_capture_digests,
@@ -218,6 +224,9 @@ def main() -> int:
         check_candidate_authentication_refusals,
         check_constant_assignment_normalizer_boundaries,
         check_order_zero_constant_assignment_witness,
+        check_visibility_modifier_helper_construction,
+        check_visibility_modifier_helper_guard_controls,
+        check_visibility_modifier_normalizer_boundaries,
         check_occupied_output_is_preserved,
         claim_absent_output_directory,
         check_pin_caller_bound_capture_digests,
@@ -311,6 +320,36 @@ def main() -> int:
         constant_assignment_materialized
     )
     del constant_assignment_materialized
+
+    visibility_modifier_pair = next(
+        (
+            pair
+            for pair in ready
+            if (pair.key.path, pair.key.source_bytes, pair.key.source_sha256)
+            == (
+                "src/adamas_v2/frontend/source_revision.cr",
+                2_628,
+                "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+            )
+            and pair.candidate.order == 1
+            and pair.pin.ordinal == 2
+        ),
+        None,
+    )
+    if visibility_modifier_pair is None:
+        raise RuntimeError("source-key-bound order-1 visibility-modifier candidate row is absent")
+    visibility_modifier_materialized = inputs.materialize_pair(visibility_modifier_pair)
+    controls["visibility_modifier_helper_construction"] = check_visibility_modifier_helper_construction(
+        visibility_modifier_materialized
+    )
+    controls["visibility_modifier_helper_guard_controls"] = check_visibility_modifier_helper_guard_controls(
+        visibility_modifier_materialized
+    )
+    controls["visibility_modifier_normalizer_boundaries"] = check_visibility_modifier_normalizer_boundaries(
+        visibility_modifier_materialized
+    )
+    del visibility_modifier_materialized
+
     selected = next(pair for pair in inputs.pairs if pair.candidate.order == 4)
     materialized = inputs.materialize_pair(selected)
     if materialized.pin_tree is None:
@@ -347,6 +386,7 @@ def main() -> int:
         raise RuntimeError("matrix changed the skipped normalization count for incomplete candidate frontiers")
     rows_by_path = {row.key.path: row for row in result.rows}
     expected_equal = {
+        "src/adamas_v2.cr": (0, 1, 97),
         "src/adamas_v2/frontend/raw_byte_range.cr": (4, 5, 130),
         "src/adamas_v2/semantic/nominal_index.cr": (68, 69, 66),
     }
@@ -361,7 +401,7 @@ def main() -> int:
             )
         if row.comparison_object_pairs != object_count or row.pin_object_count != object_count:
             raise RuntimeError(f"mandatory witness did not compare every Pin object for {path}")
-    controls["equal_regression_witnesses"] = 2
+    controls["equal_regression_witnesses"] = 3
     if matrix_doc.get("member_count") != 105 or matrix_doc.get("summary") != result.summary:
         raise RuntimeError("canonical matrix encoding disagrees with the validated BatchResult")
     if len(matrix_raw) > 1024 * 1024:
@@ -378,7 +418,7 @@ def main() -> int:
         "matrix_sha256": hashlib.sha256(matrix_raw).hexdigest(),
         "summary": result.summary,
         "candidate_frontiers": frontier_counts,
-        "equal_regression_witnesses": 2,
+        "equal_regression_witnesses": 3,
         "constant_assignment_order_zero": constant_assignment_outcome,
         "control_groups": controls,
         "control_group_count": len(controls),

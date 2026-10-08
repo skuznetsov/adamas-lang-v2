@@ -37,6 +37,92 @@ def _path(api: Any, ref: Any) -> tuple[int, int]:
     return api.span(ref)
 
 
+def _visibility_modifier(ctx: Any, ref: Any, api: Any) -> Any:
+    """Map the admitted unary Private wrapper around a direct nominal member."""
+    node = api.node(ref)
+    if type(node["visibility"]) is not str or node["visibility"] != "Private":
+        _fail(
+            api,
+            ref,
+            "UnsupportedVisibilityModifier",
+            "visibility",
+            "only a source-matched Private visibility wrapper is admitted",
+        )
+    api.neutral(ref, except_fields=("visibility",))
+
+    children = api.children(ref)
+    if len(children) != 1:
+        _fail(
+            api,
+            ref,
+            "MalformedVisibilityModifier",
+            "children",
+            "Private visibility wrapper must own exactly one nominal member",
+        )
+    child_ref = children[0]
+    child_kind = api.node(child_ref)["kind"]
+    owner_by_child = {"ClassDef": "ModuleDef", "MethodDef": "ClassDef"}
+    expected_owner = owner_by_child.get(child_kind)
+    if expected_owner is None:
+        _fail(
+            api,
+            ref,
+            "UnsupportedVisibilityChild",
+            "children",
+            "only ClassDef-under-ModuleDef and MethodDef-under-ClassDef Private wrappers are admitted",
+        )
+
+    body_ref = api.parent(ref)
+    if body_ref is None or api.node(body_ref)["kind"] != "NominalBody":
+        _fail(
+            api,
+            ref,
+            "UnsupportedVisibilityOwner",
+            "children",
+            "Private wrapper must be a direct child of a nominal body",
+        )
+    owner_ref = api.parent(body_ref)
+    if (
+        owner_ref is None
+        or api.node(owner_ref)["kind"] != expected_owner
+        or api.parent(child_ref) != ref
+        or api.last_child(owner_ref) != body_ref
+    ):
+        _fail(
+            api,
+            ref,
+            "UnsupportedVisibilityOwner",
+            "children",
+            "wrapper, member, and final nominal-body owner must match an admitted direct ownership chain",
+        )
+
+    wrapper_start, wrapper_end = api.span(ref)
+    child_start, child_end = api.span(child_ref)
+    if (
+        not wrapper_start < child_start < child_end
+        or wrapper_end != child_end
+        or api.source[wrapper_start:child_start] != b"private "
+    ):
+        _fail(
+            api,
+            ref,
+            "VisibilityModifierSourceMismatch",
+            "span",
+            "wrapper must start at `private ` and end at the exact end of its sole child",
+        )
+
+    expression = api.map_node(child_ref)
+    return api.object(ref, "VisibilityModifier", {
+        **api.base_values(
+            ref,
+            location_start=wrapper_start,
+            end_location=expression.values.get("end_location"),
+        ),
+        "modifier": api.enum(ref, "Crystal::Visibility", "Visibility", "Private"),
+        "exp": expression,
+    })
+
+
 def _source_trivia_without_ast_effects(value: bytes) -> bool:
     """Accept spaces, LF, and ordinary line comments in a nominal gap.
 
@@ -444,6 +530,8 @@ def _source_proven_neutral_method_flags(api: Any, body_ref: Any) -> dict[str, bo
 
 def map_node(ctx: Any, ref: Any, api: Any) -> Any:
     kind = api.node(ref)["kind"]
+    if kind == "VisibilityModifier":
+        return _visibility_modifier(ctx, ref, api)
     if kind in {"ClassDef", "ModuleDef"}:
         return _map_nominal(ctx, ref, api)
     if kind == "MethodDef":
