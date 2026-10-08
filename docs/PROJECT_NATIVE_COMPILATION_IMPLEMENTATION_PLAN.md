@@ -1,9 +1,14 @@
 # Project-Native Compilation Implementation Plan
 
-**Status: PROPOSED.** This is a plan for one bounded project-native vertical
-and a preceding, separate local-require compatibility slice. It authorizes no
-production edit, compiler run, commit, or bootstrap-stage transition. The
-fixture-specific S0 evidence is indexed in
+**Status: PROPOSED.** Slice A's require-once behavior is **VERIFIED only** for
+the measured four-unit/six-edge capture and nominal replay. Final focused (47
+examples), dynamic full (78 specs / 1,207 examples), and exact four-path format
+gates passed at the recorded dirty source bindings; the RED and historical
+formatter delta are indexed in the
+[compatibility packet](../.landmark/evidence/project-require-once-compatibility.json).
+Slice B remains a plan for one bounded project-native vertical. No Slice B
+implementation, native execution, or bootstrap-stage transition is admitted.
+The fixture-specific S0 evidence is indexed in
 [`project-native-s0-observations.json`](../.landmark/evidence/project-native-s0-observations.json);
 the governing boundary remains
 [`PROJECT_NATIVE_COMPILATION_SDD.md`](PROJECT_NATIVE_COMPILATION_SDD.md).
@@ -35,19 +40,20 @@ compatibility, or close `S0 → S1 → S2 → S3`.
 
 ## Sequence and ownership
 
-The require correction is an atomic compatibility commit completed and reviewed
-before the native bridge starts. This keeps the observed language contract
-independently revertible and prevents project-native work from hiding a cycle
-regression.
+The require correction is a separate Slice A source change whose final focused,
+full, and format receipts are indexed in the compatibility packet. Its isolated
+commit remains a prerequisite before Slice B starts. This keeps
+the observed language contract independently revertible and prevents
+project-native work from hiding a cycle regression.
 
 | Slice | Exact ownership | Required result |
 | --- | --- | --- |
-| A. Require-once compatibility commit | `src/adamas_v2/compiler/compile_session.cr`, `src/adamas_v2/compiler/compile_session_types.cr`, `spec/frontend/compile_session_spec.cr`, `src/adamas_v2/semantic/project_nominal_input_validator.cr`, `spec/semantic/project_nominal_index_spec.cr`, and a focused mode in `tools/candidate/owner_static_method_gate.py` | Against the measured four-file graph, a local back-edge remains an ordered edge to its already captured target; it neither captures/parses the target again nor emits a terminal `Cycle` / `RequireCycle`. Session and nominal replay publish the ready graph in discovery order, with four unique captured/parsed units and the six encountered require edges retained in edge order. Missing, external, malformed, and over-budget guards stay effective. Commit and verify this slice before any files in Slice B. |
+| A. Require-once compatibility slice | `src/adamas_v2/compiler/compile_session.cr`, `spec/frontend/compile_session_spec.cr`, `src/adamas_v2/semantic/project_nominal_input_validator.cr`, `spec/semantic/project_nominal_index_spec.cr`, and the focused mode in `tools/candidate/owner_static_method_gate.py` | Against the measured four-file graph, a local back-edge remains an ordered edge to its already captured target; it neither captures/parses the target again nor emits a terminal `Cycle` / `RequireCycle`. Session and nominal replay publish the ready graph in discovery order, with four unique captured/parsed units and the six encountered require edges retained in edge order. Missing, external, malformed, and over-budget guards stay effective. The API cycle enum cases remain unchanged. Commit and close the post-format gates for this slice before any files in Slice B. |
 | B1. Project source ownership and inventory | New `project_source_origin.cr`, `project_function_inventory.cr`, `project_call_resolver.cr`; tests in `spec/native/project_native_compiler_spec.cr` and fixtures under `spec/native/fixtures/project_native_compiler/` | Validate each `CapturedUnit` against the exact parse result/tree in `ParsedSourceSnapshot`; sort by `discovery_ordinal`; inventory declarations by unit order then source position; resolve one admitted `increment(Int32) : Int32` across trees. |
 | B2. Project lowering and immutable program | New `project_scalar_program.cr` and `project_scalar_lowering.cr` | Lower the root and each accepted body separately through `ScalarLowerer#lower_roots`, each with its owning revision/tree and a caller-origin-bound resolver. Publish one immutable project program containing the snapshot owner, qualified origins, root scalar tree, project function table, and each function's own scalar body tree. |
 | B3. Project emission and native entry | New `project_scalar_emission_plan.cr`; narrow overloads in `llvm_scalar_backend.cr` and `native_slice.cr`; require new modules in dependency order from `src/adamas_v2.cr`; add the `project-native` mode to `tools/candidate/owner_static_method_gate.py` | Validate project refs and every cross-tree target before deriving deterministic internal helper symbols; emit the project functions and root through the current LLVM scalar emission path. The `NativeSliceCompiler` snapshot overload reuses its existing toolchain verification, fresh staging directory, and atomic publication path. Preserve same-unit `ScalarProgram`, `ScalarProgramLowerer`, `ScalarEmissionPlan`, and compile behavior. No multi-unit CLI is added. |
 
-Slice A's RED uses the measured four-file require topology: `root` requires
+Slice A's RED and GREEN use the measured four-file require topology: `root` requires
 `a`, repeats `a`, then requires `b`; `a` requires `c`, `c` back-edges to `a`,
 and `b` requires the already included `c`. Keep the original S0 fixture bytes
 unchanged. Its top-level `puts` sources and `A`, `C`, `B`, `ROOT` output trace
@@ -82,12 +88,17 @@ The snapshot must be `ReadyForSemanticPhase`; replaying that same immutable
 snapshot through the nominal validator must return `ProjectNominalIndexed`.
 Assert discovery ordinals, captured revisions/digests, and budget accounting
 remain valid; mutate backing files after capture and prove the snapshot retains
-the original bytes. The current session and nominal cycle specs are RED against
-this expectation because they require `NotReady` and `RequireCycle`. After the
-isolated compatibility commit, the existing missing-target, path, capture,
-depth, edge-count, byte-budget, and snapshot-stability guards must still pass.
-Slice B starts only after that commit's focused and full existing test gates
-pass.
+the original bytes. The compatibility packet preserves the baseline RED,
+earlier pre-format GREEN receipts, failed-format discriminator, and final
+receipts. The final focused gate records 47 examples, the dynamic 78-spec full
+gate records 1,207 examples, and the exact four-path format gate passes. They
+bind the 2,367-input snapshot
+`bb4bbdaad682e899cbd3adbc1e93a9d464daa907bd0ac1f8729ce46db1e17505` at
+precommit HEAD `2a23a0bdf439b453838ce5f0551ce3144c192de3`; the packet records the
+five changed source/spec/tool hashes. This verifies only the measured local
+capture and nominal replay profile, not candidate runtime order, multi-unit
+native execution, or S1. Existing missing-target, path, capture, depth,
+edge-count, byte-budget, and snapshot-stability guards remain required.
 
 The candidate slice may temporarily return a structured unsupported result for
 overloads, duplicate signatures, helper initialization, or other unadmitted
@@ -191,10 +202,12 @@ The current seams have concrete limits that the project types must respect:
 
 ## RED, bounded verification, and adversary checks
 
-For Slice A, first add the expected include-once assertions above and run them
-red through the owner-static gate's focused compatibility mode. After the
-compatibility commit, rerun that mode and the full public spec roster. For
-Slice B, add a focused native integration spec that captures both fixture
+Slice A's include-once assertions were run red and then green through the
+owner-static gate, and its final focused/full/format gates pass at the recorded
+source bindings. The compatibility packet preserves the earlier failed-format
+discriminator. Close the isolated Slice A commit before the separate bridge.
+For Slice B, add a
+focused native integration spec that captures both fixture
 files through `CompileSession` and `FrontendSingleUnitParserPort`, then asks the
 project lowering/compiler seam to emit and run a fresh artifact. Its RED must
 assert the intended successful result: a ready project program, a published
@@ -232,12 +245,10 @@ project-native mode selects those plus the new integration spec):
 /opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B tools/candidate/owner_static_method_gate.py --mode full --label owner-static-full-20261007-01 --run
 ```
 
-Use the `project-native-compat` `-01` label for the expected RED before the
-compatibility correction and the fresh `-02` label after the correction. Use
-`project-native` `-01` for the absent cross-unit binding RED and fresh `-02`
-after the bridge. Any label already present in the gate run root must be
-replaced with a verified fresh date/sequence before use; never rerun a consumed
-label.
+The Slice A compatibility labels already present in the gate run root are
+consumed and their RED/GREEN records are indexed in the compatibility packet.
+The Slice B labels below are planning examples only. Before any new run, choose
+fresh labels, preflight the exact input set, and never rerun a consumed label.
 
 The preflight must report the exact derived Crystal argv, fixed toolchain
 identity, source closure, HEAD, and an absent fresh run destination. Its

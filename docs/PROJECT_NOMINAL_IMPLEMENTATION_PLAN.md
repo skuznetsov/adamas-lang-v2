@@ -1,10 +1,6 @@
 # Project Nominal Inventory Implementation Plan
 
-**Status: VERIFIED only within the implementation and evidence scopes below.**
-This record describes [Project Nominal Inventory and Cross-Unit Query](PROJECT_NOMINAL_SDD.md)
-built on the committed CompileSession baseline
-`34a21d51f003cc458fc0df44be34fdb6c62a11db`. Source-status counts, AST parity,
-runtime, and bootstrap remain separate claims.
+**Status: VERIFIED only within the implementation and evidence scopes below.** This record describes [Project Nominal Inventory and Cross-Unit Query](PROJECT_NOMINAL_SDD.md) built on the committed CompileSession baseline `34a21d51f003cc458fc0df44be34fdb6c62a11db`. Slice A's require-once validator update permits an authenticated back-edge to an already captured unit in the measured graph; final focused (47 examples), dynamic full (78 specs / 1,207 examples), and exact four-path format gates passed at the recorded dirty source bindings in [the compatibility packet](../.landmark/evidence/project-require-once-compatibility.json). This evidence covers the measured capture and nominal replay only. Source-status counts, AST parity, runtime, and bootstrap remain separate claims.
 
 ## Implemented ownership and sequence
 
@@ -71,7 +67,7 @@ of pending work.
    a parse supplied from a separately constructed same-unit revision (so its
    revision, bytes, and constructor-derived digest disagree with the captured
    unit), key/path mismatch, missing, duplicated or reordered require edge,
-   foreign consumer revision, nonmember target, cycle, orphan unit,
+   foreign consumer revision, nonmember target, forged back-edge, orphan unit,
    invalid declaration owner, foreign qualified ref, a namespace handle from
    another project snapshot, and exact-concrete-class refusal where applicable.
    Also prove that a caller-constructed, structurally self-consistent snapshot

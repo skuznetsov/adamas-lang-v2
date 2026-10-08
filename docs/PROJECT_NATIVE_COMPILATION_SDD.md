@@ -124,19 +124,21 @@ The initial vertical is not a name-based special case for `increment`.
 
 The project compiler accepts only a snapshot whose readiness is
 `ReadyForSemanticPhase`; missing, rejected, changed-during-capture, and
-over-budget outcomes propagate without semantic publication. The current
-candidate also turns an active local-require back-edge into `Cycle` /
-`RequireCycle`, but that is a measured compatibility gap: pinned Crystal
-includes a required file once, depth-first, and skips a repeated or cyclic
-back-edge after first encounter. The implementation plan must explicitly
-resolve this gap; do not present cycle rejection as S0 behavior or as a
-permanent language exclusion. Recheck that every local-require edge targets a
-unit in the same captured snapshot. Preserve authored root statement order and
-each `LocalRequireEdge.ordinal` / unit `discovery_ordinal`; never derive
-execution or declaration precedence from a `Hash` traversal. The first native
-vertical may remain limited to a declaration-only helper and refuse or report
-unknown for unsupported required-unit side effects; it must not silently
-discard them.
+over-budget outcomes propagate without semantic publication. Slice A now
+resolves active local-require back-edges to their already captured target for
+the measured four-unit/six-edge graph, preserving every ordered edge encounter
+without another capture/parse or a terminal `Cycle` / `RequireCycle`. Focused
+(47 examples), dynamic full (78 specs / 1,207 examples), and exact four-path
+format gates passed at the recorded dirty source bindings; the RED and
+historical formatter delta are indexed with them in the
+[require-once compatibility packet](../.landmark/evidence/project-require-once-compatibility.json).
+This does not establish arbitrary require-graph behavior, candidate runtime
+order, or multi-unit native execution. Recheck that every local-require edge targets a unit in the same captured
+snapshot. Preserve authored root statement order and each
+`LocalRequireEdge.ordinal` / unit `discovery_ordinal`; never derive execution or
+declaration precedence from a `Hash` traversal. The first native vertical may
+remain limited to a declaration-only helper and refuse or report unknown for
+unsupported required-unit side effects; it must not silently discard them.
 
 ## Bounded S0 observations
 
@@ -154,7 +156,7 @@ establishes:
   This printed trace is Pin-only evidence from those exact fixture bytes. The
   candidate cycle test uses separate top-level string-literal body markers
   admitted by the current parser and asserts parse/capture/edge/replay state,
-  not candidate runtime or output order.
+  not candidate runtime or output order. The bounded candidate capture/replay assertions are indexed in the require-once compatibility packet; the Pin print trace remains Pin-only evidence.
 - In the tested two-file declaration sequence, a later identical
   `replace(Int32)` definition supplies the result `2`; distinct
   `choose(Int32)` and `choose(String)` definitions dispatch to `10` and `20`.
@@ -205,7 +207,9 @@ nominal method lookup, arbitrary top-level initialization, external/stdlib
 linking, FFI, closures, dynamic dispatch, or broad language compatibility.
 Those are future capability increments, not permanent language exclusions.
 The bounded S0 cycle behavior is a compatibility obligation even though it is
-outside the initial declaration-only native slice.
+outside the initial declaration-only native slice. Slice A covers measured
+include-once capture and nominal replay only; runtime output order and
+multi-unit native execution remain open.
 
 ## Verification and rollback
 

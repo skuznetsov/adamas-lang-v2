@@ -3,6 +3,7 @@
 # constructors; they never synthesize a combined syntax tree.
 require "spec"
 require "file_utils"
+require "digest/sha256"
 require "../../src/adamas_v2"
 
 private class ProjectNominalSpecWorkspace
@@ -106,6 +107,17 @@ private def project_nominal_session(workspace : ProjectNominalSpecWorkspace)
     unit_parser: ProjectNominalSpecParser.new,
     budget: budget
   ).run(root_path: workspace.absolute("root.cr"))
+end
+
+private def project_nominal_require_once_fixture(workspace : ProjectNominalSpecWorkspace) : Hash(String, String)
+  source_bytes = {
+    "root.cr" => "require \"./a\"\nrequire \"./a\"\nrequire \"./b\"\n\"ROOT\"\n",
+    "a.cr"    => "\"A\"\nrequire \"./c\"\n",
+    "c.cr"    => "\"C\"\nrequire \"./a\"\n",
+    "b.cr"    => "\"B\"\nrequire \"./c\"\n",
+  }
+  source_bytes.each { |path, source| workspace.write(path, source) }
+  source_bytes
 end
 
 private def project_nominal_budget(
@@ -1011,7 +1023,7 @@ describe "ProjectNominalIndexBuilder structural and ownership guards" do
     end
   end
 
-  it "rejects a cycle and a disconnected captured unit" do
+  it "indexes a two-unit require cycle within exact unit, edge, and depth budgets" do
     directory = File.join(
       Dir.current,
       ".cache/oracle/verification/project-nominal/preparation/manual-graph"
@@ -1045,10 +1057,20 @@ describe "ProjectNominalIndexBuilder structural and ownership guards" do
       cyclic_sources,
       {root[:key] => root[:parsed], child[:key] => child[:parsed]}
     )
-    project_nominal_input_code(
-      AdamasV2::ProjectNominalIndexBuilder.build(cyclic_parsed, project_nominal_budget)
-    ).should eq("RequireCycle")
+    cycle_result = AdamasV2::ProjectNominalIndexBuilder.build(
+      cyclic_parsed,
+      project_nominal_budget(max_units: 2, max_require_edges: 2, max_unit_depth: 1)
+    )
+    cycle_result.should be_a(AdamasV2::ProjectNominalIndexed)
+  end
 
+  it "rejects a disconnected captured unit" do
+    directory = File.join(
+      Dir.current,
+      ".cache/oracle/verification/project-nominal/preparation/manual-graph"
+    )
+    root_path = File.join(directory, "root.cr")
+    child_path = File.join(directory, "child.cr")
     orphan_root = project_nominal_manual_unit(
       root_path,
       "class OrphanRoot\nend\n",
@@ -1155,6 +1177,100 @@ describe "ProjectNominalIndexBuilder structural and ownership guards" do
 end
 
 describe "ProjectNominalIndexBuilder require replay graph" do
+  it "replays the captured four-unit require-once graph at exact budgets" do
+    workspace = ProjectNominalSpecWorkspace.new
+    begin
+      source_bytes = project_nominal_require_once_fixture(workspace)
+      parsed = project_nominal_session(workspace)
+
+      # Establish complete single-unit parses and the retained DFS graph before
+      # checking the cycle compatibility expectation.
+      parsed.parses.size.should eq(4)
+      parsed.parses.values.each do |result|
+        result.status.should eq(AdamasV2::ParseStatus::Complete)
+      end
+      ordered_units = parsed.sources.units.values.to_a.sort_by(&.discovery_ordinal)
+      expected_paths = [
+        workspace.absolute("root.cr"),
+        workspace.absolute("a.cr"),
+        workspace.absolute("c.cr"),
+        workspace.absolute("b.cr"),
+      ]
+      ordered_units.map(&.canonical_absolute_path).should eq(expected_paths)
+      ordered_units.map(&.discovery_ordinal).should eq([0_u64, 1_u64, 2_u64, 3_u64])
+      ordered_units.each do |unit|
+        filename = unit.canonical_absolute_path.split('/').last
+        String.new(unit.revision.bytes).should eq(source_bytes[filename])
+        unit.content_sha256.should eq(Digest::SHA256.hexdigest(source_bytes[filename]))
+        parsed.parses[unit.key].revision.id.should eq(unit.revision.id)
+      end
+
+      edges = parsed.sources.local_requires
+      edges.size.should eq(6)
+      edges.map(&.ordinal).should eq([0_u64, 1_u64, 2_u64, 3_u64, 4_u64, 5_u64])
+      edges.map { |edge| edge.consumer.uri.split('/').last }.should eq([
+        "root.cr", "a.cr", "c.cr", "root.cr", "root.cr", "b.cr",
+      ])
+      edges.map(&.literal).should eq(["./a", "./c", "./a", "./a", "./b", "./c"])
+      edges.map { |edge| edge.target.not_nil!.uri.split('/').last }.should eq([
+        "a.cr", "c.cr", "a.cr", "a.cr", "b.cr", "c.cr",
+      ])
+
+      # Mutations happen after the captured snapshot was published. The same
+      # ParsedSourceSnapshot must continue to own and replay the original bytes.
+      source_bytes.each do |path, _source|
+        workspace.write(path, "\"changed after capture\"\n")
+      end
+      ordered_units.each do |unit|
+        filename = unit.canonical_absolute_path.split('/').last
+        String.new(unit.revision.bytes).should eq(source_bytes[filename])
+        unit.content_sha256.should eq(Digest::SHA256.hexdigest(source_bytes[filename]))
+        parsed.parses[unit.key].revision.id.should eq(unit.revision.id)
+      end
+
+      exact = AdamasV2::ProjectNominalIndexBuilder.build(
+        parsed,
+        project_nominal_budget(max_units: 4, max_require_edges: 6, max_unit_depth: 2)
+      )
+      exact.should be_a(AdamasV2::ProjectNominalIndexed)
+
+      parsed.sources.capture_status.should eq(AdamasV2::SourceCaptureStatus::Stable)
+      parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+      parsed.sources.closure_status.should eq(AdamasV2::SourceClosureStatus::CapturedForLocalProfile)
+      edges.all? { |edge| edge.resolution.resolved? }.should be_true
+      parsed.diagnostics.any? { |item| item.code.to_s == "RequireCycle" }.should be_false
+
+      unit_limited = AdamasV2::ProjectNominalIndexBuilder.build(
+        parsed,
+        project_nominal_budget(max_units: 3, max_require_edges: 6, max_unit_depth: 2)
+      )
+      unit_limited.should be_a(AdamasV2::ProjectNominalUnavailable)
+      unit_limited.as(AdamasV2::ProjectNominalUnavailable).reason.should eq(
+        AdamasV2::ProjectNominalUnavailableReason::BudgetExceeded
+      )
+
+      edge_limited = AdamasV2::ProjectNominalIndexBuilder.build(
+        parsed,
+        project_nominal_budget(max_units: 4, max_require_edges: 5, max_unit_depth: 2)
+      )
+      edge_limited.should be_a(AdamasV2::ProjectNominalUnavailable)
+      edge_limited.as(AdamasV2::ProjectNominalUnavailable).reason.should eq(
+        AdamasV2::ProjectNominalUnavailableReason::BudgetExceeded
+      )
+
+      depth_limited = AdamasV2::ProjectNominalIndexBuilder.build(
+        parsed,
+        project_nominal_budget(max_units: 4, max_require_edges: 6, max_unit_depth: 1)
+      )
+      depth_limited.should be_a(AdamasV2::ProjectNominalUnavailable)
+      depth_limited.as(AdamasV2::ProjectNominalUnavailable).reason.should eq(
+        AdamasV2::ProjectNominalUnavailableReason::BudgetExceeded
+      )
+    ensure
+      workspace.remove
+    end
+  end
+
   it "reuses a shared dependency without charging its deeper revisitation and ignores map insertion order" do
     workspace = ProjectNominalSpecWorkspace.new
     begin

@@ -268,6 +268,17 @@ private def run_compile_session(
   {result, source_provider, unit_parser}
 end
 
+private def compile_session_require_once_fixture(workspace : CompileSessionSpecWorkspace) : Hash(String, String)
+  source_bytes = {
+    "root.cr" => "require \"./a\"\nrequire \"./a\"\nrequire \"./b\"\n\"ROOT\"\n",
+    "a.cr"    => "\"A\"\nrequire \"./c\"\n",
+    "c.cr"    => "\"C\"\nrequire \"./a\"\n",
+    "b.cr"    => "\"B\"\nrequire \"./c\"\n",
+  }
+  source_bytes.each { |path, source| workspace.write(path, source) }
+  source_bytes
+end
+
 describe "AdamasV2::CompileSession" do
   it "freezes a stable two-unit closure and preserves duplicate edges while capturing and parsing once" do
     workspace = CompileSessionSpecWorkspace.new
@@ -419,7 +430,100 @@ describe "AdamasV2::CompileSession" do
     end
   end
 
-  it "retains the ordered cycle and fails closed within the declared depth and edge budgets" do
+  it "includes a four-unit repeated and cyclic require graph once within exact budgets" do
+    workspace = CompileSessionSpecWorkspace.new
+    begin
+      source_bytes = compile_session_require_once_fixture(workspace)
+      result, provider, unit_parser = run_compile_session(
+        workspace,
+        compile_session_budget(max_units: 4, max_require_edges: 6, max_dependency_depth: 2)
+      )
+
+      # Establish that every real parse completed before asserting the disputed
+      # require-cycle behavior.
+      result.parses.size.should eq(4)
+      result.parses.values.each do |parsed|
+        parsed.status.should eq(AdamasV2::ParseStatus::Complete)
+      end
+
+      ordered_units = result.sources.units.values.to_a.sort_by(&.discovery_ordinal)
+      expected_paths = [
+        workspace.absolute("root.cr"),
+        workspace.absolute("a.cr"),
+        workspace.absolute("c.cr"),
+        workspace.absolute("b.cr"),
+      ]
+      ordered_units.map(&.canonical_absolute_path).should eq(expected_paths)
+      ordered_units.map(&.discovery_ordinal).should eq([0_u64, 1_u64, 2_u64, 3_u64])
+      ordered_units.each do |unit|
+        filename = unit.canonical_absolute_path.split('/').last
+        String.new(unit.revision.bytes).should eq(source_bytes[filename])
+        unit.byte_count.should eq(source_bytes[filename].bytesize.to_i64)
+        unit.content_sha256.should eq(Digest::SHA256.hexdigest(source_bytes[filename]))
+        result.parses[unit.key].revision.id.should eq(unit.revision.id)
+        provider.capture_success_counts[unit.canonical_absolute_path].should eq(1)
+        unit_parser.calls[unit.key].should eq(1)
+      end
+      provider.capture_attempts.map(&.[:path]).should eq(expected_paths)
+      provider.capture_attempts.map(&.[:ordinal]).should eq([0_u64, 1_u64, 2_u64, 3_u64])
+      provider.revalidation_attempts.size.should eq(4)
+      provider.revalidation_attempts.map(&.[:path]).sort.should eq(expected_paths.sort)
+      unit_parser.calls.size.should eq(4)
+
+      edges = result.sources.local_requires
+      edges.size.should eq(6)
+      edges.map(&.ordinal).should eq([0_u64, 1_u64, 2_u64, 3_u64, 4_u64, 5_u64])
+      edges.map { |edge| edge.consumer.uri.split('/').last }.should eq([
+        "root.cr", "a.cr", "c.cr", "root.cr", "root.cr", "b.cr",
+      ])
+      edges.map(&.literal).should eq(["./a", "./c", "./a", "./a", "./b", "./c"])
+      edges.map { |edge| edge.target.not_nil!.uri.split('/').last }.should eq([
+        "a.cr", "c.cr", "a.cr", "a.cr", "b.cr", "c.cr",
+      ])
+      result.sources.capture_status.should eq(AdamasV2::SourceCaptureStatus::Stable)
+      result.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+      result.sources.closure_status.should eq(AdamasV2::SourceClosureStatus::CapturedForLocalProfile)
+      result.diagnostics.any? { |item| item.code.to_s == "RequireCycle" }.should be_false
+      edges.all? { |edge| edge.resolution.resolved? }.should be_true
+
+      unit_limited = run_compile_session(
+        workspace,
+        compile_session_budget(max_units: 3, max_require_edges: 6, max_dependency_depth: 2)
+      )[0]
+      unit_limited.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+      unit_limited.diagnostics.any? { |item| item.code.to_s == "BudgetExceeded" }.should be_true
+
+      edge_limited = run_compile_session(
+        workspace,
+        compile_session_budget(max_units: 4, max_require_edges: 5, max_dependency_depth: 2)
+      )[0]
+      edge_limited.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+      edge_limited.diagnostics.any? { |item| item.code.to_s == "BudgetExceeded" }.should be_true
+
+      depth_limited = run_compile_session(
+        workspace,
+        compile_session_budget(max_units: 4, max_require_edges: 6, max_dependency_depth: 1)
+      )[0]
+      depth_limited.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+      depth_limited.diagnostics.any? { |item| item.code.to_s == "BudgetExceeded" }.should be_true
+
+      # Backing files may change after publication; the captured revisions and
+      # their parse ownership remain immutable.
+      source_bytes.each do |path, _source|
+        workspace.write(path, "\"changed after capture\"\n")
+      end
+      ordered_units.each do |unit|
+        filename = unit.canonical_absolute_path.split('/').last
+        String.new(unit.revision.bytes).should eq(source_bytes[filename])
+        unit.content_sha256.should eq(Digest::SHA256.hexdigest(source_bytes[filename]))
+        result.parses[unit.key].revision.id.should eq(unit.revision.id)
+      end
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "retains a two-unit require cycle as a ready exact-budget closure" do
     workspace = CompileSessionSpecWorkspace.new
     begin
       workspace.write("root.cr", "require \"./unit\"\n1\n")
@@ -432,8 +536,14 @@ describe "AdamasV2::CompileSession" do
 
       result.sources.local_requires.size.should eq(2)
       result.sources.local_requires.map(&.consumer.uri).map(&.split('/').last).should eq(["root.cr", "unit.cr"])
-      result.readiness.to_s.should eq("NotReady")
-      result.diagnostics.any? { |item| item.code.to_s == "RequireCycle" }.should be_true
+      result.sources.local_requires.map(&.ordinal).should eq([0_u64, 1_u64])
+      result.sources.units.size.should eq(2)
+      result.parses.size.should eq(2)
+      result.parses.values.each { |parsed| parsed.status.should eq(AdamasV2::ParseStatus::Complete) }
+      result.sources.capture_status.should eq(AdamasV2::SourceCaptureStatus::Stable)
+      result.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+      result.diagnostics.any? { |item| item.code.to_s == "RequireCycle" }.should be_false
+      result.sources.local_requires.all? { |edge| edge.resolution.resolved? }.should be_true
     ensure
       workspace.remove
     end

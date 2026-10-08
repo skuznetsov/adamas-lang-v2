@@ -206,11 +206,9 @@ module AdamasV2
       budget : ProjectNominalIndexBudget,
     ) : ProjectNominalGraphValidation
       visited = Set(SourceUnitKey).new
-      active = Set(SourceUnitKey).new
       order = [] of SourceUnitKey
       observed_edge_order = [] of LocalRequireEdge
       stack = [{root, 0, 0}] of Tuple(SourceUnitKey, Int32, Int32)
-      active.add(root)
       visited.add(root)
       order << root
       while frame = stack.last?
@@ -218,23 +216,18 @@ module AdamasV2
         unit_edges = edges_by_consumer[key]
         if edge_index >= unit_edges.size
           stack.pop
-          active.delete(key)
           next
         end
         stack[-1] = {key, depth, edge_index + 1}
         edge = unit_edges[edge_index]
         observed_edge_order << edge
         target = edge.target.not_nil!
-        if active.includes?(target)
-          return ProjectNominalGraphInvalid.new("RequireCycle", "captured require graph contains a cycle")
-        end
         next if visited.includes?(target)
         return ProjectNominalGraphBudget.new("require replay depth budget exceeded") if depth >= budget.max_unit_depth
         child_depth = depth + 1
         return ProjectNominalGraphBudget.new("captured unit count exceeds replay budget") if visited.size >= budget.max_units
         visited.add(target)
         order << target
-        active.add(target)
         stack << {target, child_depth, 0}
       end
       return ProjectNominalGraphInvalid.new("UnreachableUnit", "captured graph contains a unit unreachable from root") unless visited.size == units.size

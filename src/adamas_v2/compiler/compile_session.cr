@@ -38,7 +38,6 @@ module AdamasV2
       edges = [] of LocalRequireEdge
       diagnostics = [] of CompileDiagnostic
       captured_order = [] of CapturedUnit
-      active = Hash(SourceUnitKey, Bool).new
       frames = [] of CompileSessionFrame
       aggregate_bytes = 0_i64
       closure_status = SourceClosureStatus::CapturedForLocalProfile
@@ -66,7 +65,6 @@ module AdamasV2
                 if parse_result.status.complete?
                   root_requires = LocalRequireDiscovery.discover(parse_result)
                   frames << CompileSessionFrame.new(captured, 0, root_requires)
-                  active[root_key] = true
                 else
                   closure_status = SourceClosureStatus::Rejected
                   issue = parse_result.issue.not_nil!
@@ -118,7 +116,6 @@ module AdamasV2
       until frames.empty?
         frame = frames.last
         if frame.next_require >= frame.requires.size
-          active.delete(frame.unit.key)
           frames.pop
           next
         end
@@ -175,30 +172,9 @@ module AdamasV2
           target_path = resolution.canonical_absolute_path
           target_key = context.key_for(target_path)
 
-          # A back-edge is classified before depth limits, including when it
-          # points at the root whose depth is zero.
-          if active.has_key?(target_key)
-            edges << LocalRequireEdge.new(
-              frame.unit.key,
-              frame.unit.revision,
-              discovered.literal,
-              discovered.source_range,
-              edge_ordinal,
-              target_key,
-              LocalRequireResolution::Cycle
-            )
-            closure_status = SourceClosureStatus::Cycle
-            diagnostics << CompileDiagnostic.new(
-              CompileDiagnosticPhase::Discovery,
-              CompileDiagnosticCode::RequireCycle,
-              "local require cycle reaches #{target_path}",
-              frame.unit.key,
-              frame.unit.revision,
-              discovered.source_range
-            )
-            next
-          end
-
+          # A previously captured target is already included, whether it is an
+          # active ancestor or a completed dependency. Retain the authored edge
+          # without recapturing the source or charging depth again.
           if units.has_key?(target_key)
             edges << LocalRequireEdge.new(
               frame.unit.key,
@@ -349,7 +325,6 @@ module AdamasV2
               child_requires = LocalRequireDiscovery.discover(parse_result)
               next_depth = frame.depth + 1
               frames << CompileSessionFrame.new(captured, next_depth, child_requires)
-              active[target_key] = true
             else
               closure_status = SourceClosureStatus::Rejected
               issue = parse_result.issue.not_nil!

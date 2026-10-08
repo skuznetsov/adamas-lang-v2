@@ -1,11 +1,6 @@
 # Project Nominal Inventory and Cross-Unit Query
 
-**Status: VERIFIED only within the bounded project-index contract and records in
-[the evidence packet](../.landmark/evidence/project-nominal-index.json).** The
-implementation builds on the bounded Compile Session committed at
-`34a21d51f003cc458fc0df44be34fdb6c62a11db`. It leaves that session's capture,
-resolver, and readiness contract unchanged; `ReadyForSemanticPhase` is not
-semantic or Crystal-compatibility readiness.
+**Status: VERIFIED only within the bounded project-index contract and records in [the evidence packet](../.landmark/evidence/project-nominal-index.json).** The implementation builds on the bounded Compile Session committed at `34a21d51f003cc458fc0df44be34fdb6c62a11db`. Slice A separately admits the authenticated once-only back-edge shape for its measured local-require graph and nominal replay; its final focused (47 examples), dynamic full (78 specs / 1,207 examples), and exact four-path format gates passed at the recorded dirty source bindings in the [require-once packet](../.landmark/evidence/project-require-once-compatibility.json). `ReadyForSemanticPhase` remains neither semantic nor Crystal-compatibility readiness; no native runtime or multi-unit execution is established.
 
 ## Goal and boundary
 
@@ -115,12 +110,14 @@ ordinals, root capture/parse ownership, key/revision/path identity, byte count
 and digest, and exact parse/tree revision ownership. It rediscovers admitted
 require markers and matches every edge by consumer key/revision, authored
 literal and span. Edge order and ordinals must agree with source traversal;
-targets must be captured members; the graph must be acyclic, root-reachable,
-and consistent with first-discovery order. A missing/duplicated/reordered
-edge, foreign consumer revision, wrong target, cycle, orphan unit, or missing
-parse rejects the snapshot. The public `LocalRequireEdge` constructor rejects
-a span paired with a different consumer revision, so that foreign-span-only
-combination is not a separately reachable builder input.
+targets must be captured members; the graph must be root-reachable and
+consistent with first-discovery order. A correctly authenticated edge to an
+already captured unit may close a cycle; the cycle alone is not a rejection.
+A missing/duplicated/reordered edge, foreign consumer revision, wrong target,
+orphan unit, or missing parse rejects the snapshot. The public
+`LocalRequireEdge` constructor rejects a span paired with a different consumer
+revision, so that foreign-span-only combination is not a separately reachable
+builder input.
 
 `SyntaxTreeValidator` requires a parentless root, exactly one parent for each
 nonroot node, and reachability of every node. Therefore a validated tree of

@@ -1,0 +1,178 @@
+{
+ "packet_type": "landmark-evidence",
+ "schema_version": 1,
+ "packet_id": "project-require-once-compatibility",
+ "title": "Measured local require-once capture and nominal replay",
+ "claim": {
+  "level": "VERIFIED",
+  "statement": "For the measured local-require graph, repeated and active-path require edges resolve to previously captured units, preserving all ordered edge encounters without recapture or reparsing, and the captured snapshot is accepted by nominal replay.",
+  "scope": "Four unique captured/parsed units, six authored require-edge encounters, focused 47-example gate, dynamic 78-spec / 1,207-example full gate, and exact four-path format gate. Final receipts bind the five listed dirty source/spec/tool files at precommit HEAD 2a23a0bdf439b453838ce5f0551ce3144c192de3 and the stable 2,367-input snapshot.",
+  "not_claimed": [
+   "Arbitrary Crystal require-graph behavior, general resolution, symlink or excluded-path support, or semantics beyond the measured local profile.",
+   "Candidate runtime/output order or multi-unit native execution.",
+   "Full Crystal 1.21.1 or standard-library compatibility, S1, or completion of S0 → S1 → S2 → S3."
+  ]
+ },
+ "adversary": {
+  "verdict": "ROBUST",
+  "scope": "The measured four-unit/six-edge capture and nominal replay; final focused/full/format gates; preserved missing-target, path, ownership, edge/depth/byte-budget, malformed-input, ordering, and snapshot-stability guard tests.",
+  "causal_red": "The baseline reached complete parsing and edge/order assertions, then failed the four assertions that required the measured active/repeated cycle edges to resolve to existing captured units.",
+  "limitation": "No runtime-order or multi-unit native execution claim follows from these capture/replay checks."
+ },
+ "lineage": {
+  "precommit_head": "2a23a0bdf439b453838ce5f0551ce3144c192de3",
+  "input_count": 2367,
+  "final_input_snapshot_sha256": "bb4bbdaad682e899cbd3adbc1e93a9d464daa907bd0ac1f8729ce46db1e17505",
+  "final_bindings": [
+   {
+    "path": "src/adamas_v2/compiler/compile_session.cr",
+    "sha256": "4fd84afdffc9e0440f9307bb0d379cf542d54f86099de1eb36b00f5fe63ace64"
+   },
+   {
+    "path": "src/adamas_v2/semantic/project_nominal_input_validator.cr",
+    "sha256": "f72ace28c57ff27ead4708be738c8bb53c7bbb573c37b930c743a16cbca3df61"
+   },
+   {
+    "path": "spec/frontend/compile_session_spec.cr",
+    "sha256": "e1ad226ae0957d0e0d176dc13dca66d5fd031884d63491e0fded4ac8e271f11a"
+   },
+   {
+    "path": "spec/semantic/project_nominal_index_spec.cr",
+    "sha256": "97f767360c461eb9ebf68df6eb71c8113f4075780ddf17ac8f9e8d3808f8649b"
+   },
+   {
+    "path": "tools/candidate/owner_static_method_gate.py",
+    "sha256": "59d8000153f16c224a987c46af367007a86feb8d8516bb6af27062c9bc92dacc"
+   }
+  ],
+  "baseline_red": {
+   "label": "owner-static-project-native-compat-20261007-01",
+   "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-compat-20261007-01/record.json",
+   "record_sha256": "4555955ee7b439ea207c5d80afce4952ee3f7d8de952dc6388c38ff0c6714f4e",
+   "prechild_sha256": "7c441f039b2a5eda8894911de41cb18e11e0141374f9195324aec65604186784",
+   "summary": "47 examples; 4 assertion failures; 0 errors; 0 pending; exit 1.",
+   "stdout_sha256": "3505767b4fd79ff8a9025db63b23a688bb49521f8998fe926df3148e4a0c2850",
+   "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+   "input_snapshot_sha256": "299b4ff7ef28ac11559eb51c3294ccdcf4673f3d58d68a9fd197351179108178"
+  },
+  "historical_preformat_green": [
+   {
+    "label": "owner-static-project-native-compat-20261008-01",
+    "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-compat-20261008-01/record.json",
+    "record_sha256": "5b03c87a7f3deff8b36b84d20091ce250f60209ce428b0ac1d1b24d26ba7df38",
+    "summary": "47 examples; 0 failures/errors/pending; exit 0.",
+    "input_snapshot_sha256": "93df382d2c3b46674a68c30e7a1e6a7fad643be6adcd528af42eb42f3712ce82"
+   },
+   {
+    "label": "owner-static-full-20261008-01",
+    "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-01/record.json",
+    "record_sha256": "aa4508c8642eb7d24cb925e8afa9506a57290b8218d466141f760b327b2b8ada",
+    "summary": "1,207 examples across 78 specs; 0 failures/errors/pending; exit 0.",
+    "input_snapshot_sha256": "93df382d2c3b46674a68c30e7a1e6a7fad643be6adcd528af42eb42f3712ce82"
+   }
+  ],
+  "historical_format_failure": {
+   "label": "owner-static-format-20261008-01",
+   "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-01/record.json",
+   "record_sha256": "73b9677db6d515c8b66911c80f03b6a6f535fcd5f96b70fc094322ff4f1786ed",
+   "prechild_sha256": "c291ee2b84f7865be4e21121fa2fe5e6794d51880d3cb57ae6b1e7a66ade3397",
+   "stderr_sha256": "f58d56eb1f82ac566d335eca1a081d10b2d79921dc1642a4516580b9484bc9b3",
+   "summary": "Exit 1; formatter reported changes to both edited specs. Superseded by final format pass.",
+   "input_snapshot_sha256": "93df382d2c3b46674a68c30e7a1e6a7fad643be6adcd528af42eb42f3712ce82",
+   "formatter_delta": [
+    {
+     "path": "spec/frontend/compile_session_spec.cr",
+     "before_sha256": "00cd28a3b1e2d8a730c9d95f7ffbc55da10a3eddba3837eafe61cc78d51cdab3",
+     "after_sha256": "e1ad226ae0957d0e0d176dc13dca66d5fd031884d63491e0fded4ac8e271f11a"
+    },
+    {
+     "path": "spec/semantic/project_nominal_index_spec.cr",
+     "before_sha256": "5e18abe7620d18fda674bb208df28c636a3f208a91a50c2e69635bb60b4f1a8b",
+     "after_sha256": "97f767360c461eb9ebf68df6eb71c8113f4075780ddf17ac8f9e8d3808f8649b"
+    }
+   ]
+  },
+  "final_runs": [
+   {
+    "label": "owner-static-project-native-compat-20261008-02",
+    "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-compat-20261008-02/record.json",
+    "record_sha256": "978c83c808e914779a8a2c007275c62d7ef0487186bd4dcf17abeec8b0a16b30",
+    "summary": "47 examples; 0 failures/errors/pending; exit 0.",
+    "stdout_raw": {
+     "path": "stdout.raw",
+     "bytes": 125,
+     "sha256": "9f921f518694195b9a59aa709daaa639831a9701e211791c5397f02520eb590f"
+    },
+    "stderr_raw": {
+     "path": "stderr.raw",
+     "bytes": 184,
+     "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+    },
+    "prechild_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-compat-20261008-02/prechild.json",
+    "prechild_sha256": "4a465871ad074244a97b2273e16692f27ff38cce62fcae2a3c91c07c3ceb90e9"
+   },
+   {
+    "label": "owner-static-full-20261008-02",
+    "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-02/record.json",
+    "record_sha256": "ac3fa796a016a474f21f3ee39124c3ab6fca576735f92a17b1e3083ca2020a35",
+    "summary": "1,207 examples across 78 specs; 0 failures/errors/pending; exit 0.",
+    "stdout_raw": {
+     "path": "stdout.raw",
+     "bytes": 7328,
+     "sha256": "5ce28607427c168789bf81416d8b7dc20cc0eec95287bfc9067cf74120eab71e"
+    },
+    "stderr_raw": {
+     "path": "stderr.raw",
+     "bytes": 184,
+     "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+    },
+    "prechild_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-02/prechild.json",
+    "prechild_sha256": "7605d89b6ae26586b515b63307f1c45cb7d2b51fc5f67786dd0b26dada2c85b8"
+   },
+   {
+    "label": "owner-static-format-20261008-02",
+    "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-02/record.json",
+    "record_sha256": "ec8c42cc11c185aecd8c18e471e14ea77c75f91401e748d18c307ff83f2c4059",
+    "summary": "Exact four-path format gate; exit 0.",
+    "stdout_raw": {
+     "path": "stdout.raw",
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "stderr_raw": {
+     "path": "stderr.raw",
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "prechild_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-02/prechild.json",
+    "prechild_sha256": "ccfb61f742b65a94e07792c9612ce446c4d308c39d524fa0198267aa44c9b348"
+   }
+  ],
+  "format_roster": [
+   "src/adamas_v2/compiler/compile_session.cr",
+   "src/adamas_v2/semantic/project_nominal_input_validator.cr",
+   "spec/frontend/compile_session_spec.cr",
+   "spec/semantic/project_nominal_index_spec.cr"
+  ],
+  "decay_trigger": "Re-run the scoped gates when any of the five listed files, relevant suite/format inputs, toolchain, or gate selection changes. Broader claims require new evidence; this packet is not a proof by metadata.",
+  "next_signal": "After the isolated Slice A commit, begin B1 project-source ownership/inventory. Slice B is unstarted. The full Crystal 1.21.1 S0 → S1 → S2 → S3 objective remains open; no S1 exists.",
+  "formatter_apply": {
+   "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/slice-a-format-apply-20261008-01/formatter-apply.json",
+   "sha256": "99c97d54327e8c335cf0bace13c5dc9cabec048519c7110d7bd9ea52d854c4dc",
+   "status": "completed",
+   "success": true,
+   "input_snapshot_before": "93df382d2c3b46674a68c30e7a1e6a7fad643be6adcd528af42eb42f3712ce82",
+   "input_snapshot_after": "bb4bbdaad682e899cbd3adbc1e93a9d464daa907bd0ac1f8729ce46db1e17505",
+   "stdout_raw": {
+    "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/slice-a-format-apply-20261008-01/stdout.raw",
+    "bytes": 100,
+    "sha256": "9dc99619e96060540cb17bba0fa91bcf3a4211774dc540cc03a5d61899960ae4"
+   },
+   "stderr_raw": {
+    "path": ".cache/oracle/verification/project-native/preparation/project-native-s0-20261007-01/slice-a-format-apply-20261008-01/stderr.raw",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   }
+  }
+ }
+}
