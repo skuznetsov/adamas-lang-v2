@@ -1,0 +1,798 @@
+"""Strict, bounded validation for candidate per-member wire artifacts.
+
+This module checks the closed transport schema, source/revision/arena labels,
+range bounds, allocation refs, reachability, one-parent topology, and parent
+span containment. It does not re-run parser semantics or certify kind-specific
+AST shapes; those remain the authenticated Crystal producer's responsibility.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+from typing import Any
+
+
+WIRE_SCHEMA = "adamas-v2-candidate-syntax-graph/v1"
+RUN_SCHEMA = "adamas-v2-candidate-syntax-run/v1"
+VIEW_SCHEMA = "adamas-v2-verified-source-closure-view/v1"
+MAX_JSON_DEPTH = 64
+MAX_VIEW_BYTES = 128 * 1024
+MAX_MEMBERS = 128
+MAX_SOURCE_BYTES_EACH = 64 * 1024
+MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
+MAX_ARTIFACT_BYTES_EACH = 16 * 1024 * 1024
+MAX_ARTIFACT_BYTES_TOTAL = 256 * 1024 * 1024
+MAX_RUN_INDEX_BYTES = 128 * 1024
+MAX_NODES = 100_000
+HEX_64 = re.compile(r"[0-9a-f]{64}\Z")
+HEX_40 = re.compile(r"[0-9a-f]{40}\Z")
+DECIMAL = re.compile(r"(?:0|-[1-9][0-9]*|[1-9][0-9]*)\Z")
+
+
+class CandidateWireError(ValueError):
+    """An artifact violates its schema, binding, topology, or hard cap."""
+
+
+def sha256(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def canonical_json(value: Any) -> bytes:
+    try:
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    except (TypeError, ValueError, UnicodeEncodeError) as exc:
+        raise CandidateWireError(f"value cannot be represented by the closed canonical JSON wire: {exc}") from exc
+
+
+def _scan_depth(raw: bytes, label: str) -> None:
+    depth = 0
+    in_string = False
+    escaped = False
+    for byte in raw:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif byte == 0x5C:
+                escaped = True
+            elif byte == 0x22:
+                in_string = False
+        elif byte == 0x22:
+            in_string = True
+        elif byte in (0x7B, 0x5B):
+            depth += 1
+            if depth > MAX_JSON_DEPTH:
+                raise CandidateWireError(f"{label} exceeds JSON depth {MAX_JSON_DEPTH}")
+        elif byte in (0x7D, 0x5D):
+            depth -= 1
+            if depth < 0:
+                raise CandidateWireError(f"{label} has unbalanced JSON containers")
+    if in_string or depth != 0:
+        raise CandidateWireError(f"{label} has incomplete JSON text")
+
+
+def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise CandidateWireError(f"duplicate JSON object key: {key}")
+        result[key] = value
+    return result
+
+
+def parse_json(raw: bytes, *, cap: int, label: str) -> Any:
+    if type(raw) is not bytes or len(raw) > cap:
+        raise CandidateWireError(f"{label} exceeds its {cap} byte cap")
+    _scan_depth(raw, label)
+    try:
+        return json.loads(
+            raw.decode("utf-8", "strict"),
+            object_pairs_hook=_pairs,
+            parse_constant=lambda value: (_ for _ in ()).throw(CandidateWireError(f"invalid JSON constant {value}")),
+        )
+    except CandidateWireError:
+        raise
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError) as exc:
+        raise CandidateWireError(f"{label} is not strict UTF-8 JSON: {exc}") from exc
+
+
+def _object(value: Any, keys: set[str], label: str) -> dict[str, Any]:
+    if type(value) is not dict or set(value) != keys:
+        missing = sorted(keys - set(value) if type(value) is dict else keys)
+        extra = sorted(set(value) - keys) if type(value) is dict else []
+        raise CandidateWireError(f"{label} fields differ (missing={missing}, extra={extra})")
+    return value
+
+
+def _text(value: Any, label: str, *, empty: bool = False) -> str:
+    if type(value) is not str or (not empty and not value):
+        raise CandidateWireError(f"{label} must be a {'possibly empty ' if empty else 'non-empty '}string")
+    try:
+        value.encode("utf-8", "strict")
+    except UnicodeEncodeError as exc:
+        raise CandidateWireError(f"{label} contains an invalid Unicode scalar") from exc
+    return value
+
+
+def _integer(value: Any, label: str, minimum: int, maximum: int) -> int:
+    if type(value) is not int or value < minimum or value > maximum:
+        raise CandidateWireError(f"{label} is outside [{minimum}, {maximum}]")
+    return value
+
+
+def _digest(value: Any, label: str, length: int = 64) -> str:
+    pattern = HEX_64 if length == 64 else HEX_40
+    if type(value) is not str or pattern.fullmatch(value) is None:
+        raise CandidateWireError(f"{label} is not a lowercase digest")
+    return value
+
+
+def _safe_path(value: Any, label: str) -> str:
+    text = _text(value, label)
+    if text.startswith("/") or "\\" in text or "\x00" in text or any(part in ("", ".", "..") for part in text.split("/")):
+        raise CandidateWireError(f"{label} is not a normalized relative path")
+    return text
+
+
+def _validate_pin(value: Any, expected: dict[str, str] | None = None) -> dict[str, str]:
+    pin = _object(value, {"version", "commit", "tree"}, "Pin identity")
+    result = {
+        "version": _text(pin["version"], "Pin version"),
+        "commit": _digest(pin["commit"], "Pin commit", 40),
+        "tree": _digest(pin["tree"], "Pin tree", 40),
+    }
+    if expected is not None and result != expected:
+        raise CandidateWireError("Pin identity differs from caller-bound values")
+    return result
+
+
+def _capture_identity(value: Any, *, manifest_sha256: str, closure_sha256: str, head: str,
+                      pin: dict[str, str], schema_sha256: str) -> dict[str, Any]:
+    capture = _object(value, {"manifest_sha256", "closure_sha256", "head", "pin", "schema_sha256"}, "capture identity")
+    if _digest(capture["manifest_sha256"], "capture manifest digest") != manifest_sha256:
+        raise CandidateWireError("capture manifest digest differs from caller-bound input")
+    if _digest(capture["closure_sha256"], "capture closure digest") != closure_sha256:
+        raise CandidateWireError("capture closure digest differs from caller-bound input")
+    if _digest(capture["head"], "capture HEAD", 40) != head:
+        raise CandidateWireError("capture HEAD differs from caller-bound input")
+    if _digest(capture["schema_sha256"], "capture schema-map digest") != schema_sha256:
+        raise CandidateWireError("capture schema-map digest differs from caller-bound input")
+    _validate_pin(capture["pin"], pin)
+    return capture
+
+
+def validate_verified_view(raw: bytes, *, expected_sha256: str, expected_manifest_sha256: str,
+                           expected_closure_sha256: str, expected_head: str,
+                           expected_pin: dict[str, str], expected_schema_sha256: str) -> dict[str, Any]:
+    """Validate the sealed handoff emitted by the manifest verifier helper."""
+    if sha256(raw) != expected_sha256:
+        raise CandidateWireError("verified source view bytes differ from caller-bound digest")
+    wrapper = parse_json(raw, cap=MAX_VIEW_BYTES, label="verified source view")
+    wrapper = _object(wrapper, {
+        "schema", "manifest_sha256", "closure_sha256", "head", "pin", "schema_sha256",
+        "source_unit_key_policy", "view",
+    }, "verified source view")
+    if wrapper["schema"] != VIEW_SCHEMA:
+        raise CandidateWireError("verified source view schema is unsupported")
+    capture = _capture_identity(
+        {key: wrapper[key] for key in ("manifest_sha256", "closure_sha256", "head", "pin", "schema_sha256")},
+        manifest_sha256=expected_manifest_sha256,
+        closure_sha256=expected_closure_sha256,
+        head=expected_head,
+        pin=expected_pin,
+        schema_sha256=expected_schema_sha256,
+    )
+    policy = _object(wrapper["source_unit_key_policy"], {
+        "workspace_id", "uri_template", "resolution_root_template", "envelope_fields",
+    }, "SourceUnitKey derivation policy")
+    if policy != {
+        "workspace_id": "adamas-v2-source-closure",
+        "uri_template": "source-closure://{manifest_sha256}/{member_path}",
+        "resolution_root_template": "closure:{closure_sha256}",
+        "envelope_fields": ["workspace_id", "uri", "resolution_root_id"],
+    }:
+        raise CandidateWireError("SourceUnitKey derivation policy is not the reviewed explicit policy")
+    view = _object(wrapper["view"], {
+        "schema", "root", "head", "pin", "members", "edges", "counts", "closure_sha256", "manifest_sha256",
+    }, "verified view payload")
+    if view["schema"] != "adamas-v2-static-literal-local-require-closure/v1":
+        raise CandidateWireError("verified manifest schema is unsupported")
+    if view["head"] != capture["head"] or view["pin"] != capture["pin"]:
+        raise CandidateWireError("verified view identity differs from its wrapper")
+    if view["manifest_sha256"] != capture["manifest_sha256"] or view["closure_sha256"] != capture["closure_sha256"]:
+        raise CandidateWireError("verified view digests differ from their wrapper")
+    if _safe_path(view["root"], "verified root") != "src/adamas_v2.cr":
+        raise CandidateWireError("verified view root is not the current aggregator")
+    members = view["members"]
+    counts = view["counts"]
+    if type(members) is not list or not 1 <= len(members) <= MAX_MEMBERS:
+        raise CandidateWireError("verified member roster exceeds its bound")
+    counts = _object(counts, {
+        "cycle_back_edges", "external_edges", "external_names", "local_edges", "members", "source_bytes", "unresolved_inputs",
+    }, "verified counts")
+    validated_counts = {key: _integer(value, f"verified counts.{key}", 0, 2_147_483_647) for key, value in counts.items()}
+    if validated_counts["cycle_back_edges"] != 0 or validated_counts["unresolved_inputs"] != 0:
+        raise CandidateWireError("verified closure contains cycles or unresolved source edges")
+    if _integer(counts["members"], "verified member count", 1, MAX_MEMBERS) != len(members):
+        raise CandidateWireError("verified member count disagrees with roster")
+    total_source = 0
+    paths: set[str] = set()
+    validated_members: list[dict[str, Any]] = []
+    for index, row in enumerate(members):
+        row = _object(row, {"order", "path", "bytes", "sha256"}, f"verified member[{index}]")
+        if _integer(row["order"], f"member[{index}].order", 0, MAX_MEMBERS - 1) != index:
+            raise CandidateWireError("verified member order is not contiguous")
+        path = _safe_path(row["path"], f"member[{index}].path")
+        if not path.startswith("src/") or not path.endswith(".cr") or path in paths:
+            raise CandidateWireError("verified member path is invalid or duplicated")
+        paths.add(path)
+        size = _integer(row["bytes"], f"member[{index}].bytes", 0, MAX_SOURCE_BYTES_EACH)
+        digest = _digest(row["sha256"], f"member[{index}].sha256")
+        total_source += size
+        if total_source > MAX_SOURCE_BYTES_TOTAL:
+            raise CandidateWireError("verified member sources exceed the total source cap")
+        validated_members.append({"order": index, "path": path, "bytes": size, "sha256": digest})
+    if members[0]["path"] != view["root"] or total_source != validated_counts["source_bytes"]:
+        raise CandidateWireError("verified member root or byte count disagrees with manifest")
+    edges = view["edges"]
+    if type(edges) is not list or len(edges) > 2048:
+        raise CandidateWireError("verified edge roster is not an array within its bound")
+    member_paths = {row["path"] for row in validated_members}
+    ordinal_by_owner: dict[str, int] = {}
+    validated_edges: list[dict[str, Any]] = []
+    local = 0
+    external = 0
+    external_names: set[str] = set()
+    for index, edge in enumerate(edges):
+        if type(edge) is not dict:
+            raise CandidateWireError(f"verified edge[{index}] is not an object")
+        classification = edge.get("classification")
+        if classification == "local":
+            edge = _object(edge, {"classification", "line", "literal", "ordinal", "owner", "target", "walk_order"}, f"verified edge[{index}]")
+            target = _safe_path(edge["target"], f"verified edge[{index}].target")
+            if target not in member_paths:
+                raise CandidateWireError(f"verified local edge[{index}] targets a member outside the roster")
+            normalized = {"classification": "local", "line": _integer(edge["line"], f"edge[{index}].line", 1, 2_147_483_647),
+                          "literal": _text(edge["literal"], f"edge[{index}].literal"),
+                          "ordinal": _integer(edge["ordinal"], f"edge[{index}].ordinal", 0, 2047),
+                          "owner": _safe_path(edge["owner"], f"edge[{index}].owner"), "target": target,
+                          "walk_order": _integer(edge["walk_order"], f"edge[{index}].walk_order", 0, 2047)}
+            local += 1
+        elif classification == "external":
+            edge = _object(edge, {"classification", "line", "literal", "ordinal", "owner", "pinned_source", "resolution_status", "walk_order"}, f"verified edge[{index}]")
+            pinned = _object(edge["pinned_source"], {"bytes", "path", "resolution_basis", "sha256"}, f"verified edge[{index}].pinned_source")
+            literal = _text(edge["literal"], f"verified edge[{index}].literal")
+            if edge["resolution_status"] != "pinned_crystal_stdlib":
+                raise CandidateWireError(f"verified external edge[{index}] has an unknown resolution status")
+            pinned_bytes = _integer(pinned["bytes"], f"edge[{index}].pinned_source.bytes", 0, 64 * 1024)
+            pinned_path = _safe_path(pinned["path"], f"edge[{index}].pinned_source.path")
+            if pinned_path != f"{literal}.cr" or pinned["resolution_basis"] != "exact literal path under pinned Crystal source/src with .cr suffix":
+                raise CandidateWireError(f"verified external edge[{index}] has an inconsistent Pin path")
+            pinned_sha = _digest(pinned["sha256"], f"edge[{index}].pinned_source.sha256")
+            normalized = {"classification": "external", "line": _integer(edge["line"], f"edge[{index}].line", 1, 2_147_483_647),
+                          "literal": literal,
+                          "ordinal": _integer(edge["ordinal"], f"edge[{index}].ordinal", 0, 2047),
+                          "owner": _safe_path(edge["owner"], f"edge[{index}].owner"),
+                          "pinned_source": {"bytes": pinned_bytes, "path": pinned_path,
+                                            "resolution_basis": pinned["resolution_basis"], "sha256": pinned_sha},
+                          "resolution_status": "pinned_crystal_stdlib",
+                          "walk_order": _integer(edge["walk_order"], f"edge[{index}].walk_order", 0, 2047)}
+            external += 1
+            external_names.add(literal)
+        else:
+            raise CandidateWireError(f"verified edge[{index}] has unknown classification")
+        if normalized["walk_order"] != index or normalized["owner"] not in member_paths:
+            raise CandidateWireError(f"verified edge[{index}] has invalid order or owner")
+        expected_ordinal = ordinal_by_owner.get(normalized["owner"], 0)
+        if normalized["ordinal"] != expected_ordinal:
+            raise CandidateWireError(f"verified edge[{index}] owner-local ordinal is not contiguous")
+        ordinal_by_owner[normalized["owner"]] = expected_ordinal + 1
+        validated_edges.append(normalized)
+    if local != validated_counts["local_edges"] or external != validated_counts["external_edges"] or len(external_names) != validated_counts["external_names"] or local + external != len(edges):
+        raise CandidateWireError("verified edge roster disagrees with manifest counts")
+    closure_record = {"root": view["root"], "members": validated_members, "edges": validated_edges,
+                      "counts": validated_counts}
+    if sha256(canonical_json(closure_record)) != capture["closure_sha256"]:
+        raise CandidateWireError("verified view graph does not reproduce the caller-bound closure digest")
+    return wrapper
+
+
+def _validate_range(value: Any, *, source_bytes: bytes, revision_ref: str, typed: bool, label: str) -> dict[str, Any]:
+    keys = {"revision_ref", "start_byte", "end_byte"}
+    if typed:
+        keys.add("type")
+    item = _object(value, keys, label)
+    if item["revision_ref"] != revision_ref:
+        raise CandidateWireError(f"{label} references a foreign revision")
+    if typed:
+        if type(item["type"]) is not str or item["type"] not in {"SourceSpan", "RawByteRange"}:
+            raise CandidateWireError(f"{label} has an unknown range type")
+    start = _integer(item["start_byte"], f"{label}.start_byte", 0, len(source_bytes))
+    end = _integer(item["end_byte"], f"{label}.end_byte", start, len(source_bytes))
+    if (not typed or item["type"] == "SourceSpan") and (
+        not _utf8_boundary(source_bytes, start) or not _utf8_boundary(source_bytes, end)
+    ):
+        raise CandidateWireError(f"{label} splits a UTF-8 scalar in its authenticated source bytes")
+    return item
+
+
+def _utf8_boundary(source_bytes: bytes, offset: int) -> bool:
+    return offset == 0 or offset == len(source_bytes) or (source_bytes[offset] & 0xC0) != 0x80
+
+
+def _validate_ref(value: Any, *, arena_ref: str, node_count: int, parent_slot: int | None, label: str) -> int:
+    ref = _object(value, {"arena_ref", "slot"}, label)
+    if ref["arena_ref"] != arena_ref:
+        raise CandidateWireError(f"{label} belongs to a foreign arena")
+    slot = _integer(ref["slot"], f"{label}.slot", 0, max(0, node_count - 1))
+    if parent_slot is not None and slot >= parent_slot:
+        raise CandidateWireError(f"{label} does not point to an earlier allocation")
+    return slot
+
+
+def _validate_integer_literal(value: Any, kinds: set[str], label: str) -> None:
+    payload = _object(value, {"kind", "raw_spelling", "value"}, label)
+    if type(payload["kind"]) is not str or payload["kind"] not in kinds:
+        raise CandidateWireError(f"{label}.kind is unknown")
+    _text(payload["raw_spelling"], f"{label}.raw_spelling")
+    numeric = _object(payload["value"], {"type", "decimal"}, f"{label}.value")
+    number_type = _text(numeric["type"], f"{label}.value.type")
+    decimal = _text(numeric["decimal"], f"{label}.value.decimal")
+    if DECIMAL.fullmatch(decimal) is None:
+        raise CandidateWireError(f"{label}.value.decimal is not an exact base-10 integer")
+    integer = int(decimal, 10)
+    if number_type == "Int64":
+        if not -(1 << 63) <= integer <= (1 << 63) - 1:
+            raise CandidateWireError(f"{label}.value exceeds Int64")
+    elif number_type == "UInt64":
+        if not 0 <= integer <= (1 << 64) - 1:
+            raise CandidateWireError(f"{label}.value exceeds UInt64")
+    else:
+        raise CandidateWireError(f"{label}.value has unknown integer type")
+    if payload["kind"] in {"Decimal", "HexUInt8"} and number_type != "Int64":
+        raise CandidateWireError(f"{label} {payload['kind']} payload must retain Int64 type")
+    if payload["kind"] == "DecimalUInt64" and number_type != "UInt64":
+        raise CandidateWireError(f"{label} DecimalUInt64 payload must retain UInt64 type")
+    if payload["kind"] == "HexUInt8" and not 0 <= integer <= 255:
+        raise CandidateWireError(f"{label} HexUInt8 exceeds its value domain")
+
+
+def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any]) -> None:
+    tree = _object(value, {"revision_ref", "arena_ref", "root", "allocated_node_count", "nodes"}, "tree")
+    revision_ref = _text(tree["revision_ref"], "tree revision ref")
+    arena_ref = _text(tree["arena_ref"], "tree arena ref")
+    if revision_ref != "r0" or arena_ref != "a0":
+        raise CandidateWireError("tree transport refs must be row-local r0/a0 labels")
+    nodes = tree["nodes"]
+    if type(nodes) is not list or not 1 <= len(nodes) <= MAX_NODES:
+        raise CandidateWireError("tree node table is outside its bound")
+    if _integer(tree["allocated_node_count"], "tree allocated node count", 1, MAX_NODES) != len(nodes):
+        raise CandidateWireError("tree node table differs from its allocated node count")
+    root_slot = _validate_ref(tree["root"], arena_ref=arena_ref, node_count=len(nodes), parent_slot=None, label="tree root")
+    if root_slot != len(nodes) - 1:
+        raise CandidateWireError("tree root is not the final allocation")
+    kinds = set(schema["enum_domains"]["SyntaxNodeKind"])
+    call_forms = set(schema["enum_domains"]["CallForm"])
+    visibility = set(schema["enum_domains"]["DeclarationVisibility"])
+    literal_kinds = set(schema["enum_domains"]["IntegerLiteralKind"])
+    required = {
+        "ref", "kind", "span", "name", "value", "call_form", "name_span", "path_is_absolute",
+        "is_struct", "is_abstract", "visibility", "end_span", "integer_literal", "header_span",
+        "children", "block_parameters",
+    }
+    parent_count = [0] * len(nodes)
+    child_slots: list[list[int]] = [[] for _ in nodes]
+    spans: list[tuple[int, int]] = []
+    for index, node in enumerate(nodes):
+        node = _object(node, required, f"nodes[{index}]")
+        if _validate_ref(node["ref"], arena_ref=arena_ref, node_count=len(nodes), parent_slot=None, label=f"nodes[{index}].ref") != index:
+            raise CandidateWireError(f"nodes[{index}].ref slot differs from its allocation index")
+        if type(node["kind"]) is not str or node["kind"] not in kinds:
+            raise CandidateWireError(f"nodes[{index}] has an unknown SyntaxNodeKind")
+        node_span = _validate_range(
+            node["span"], source_bytes=source_bytes, revision_ref=revision_ref,
+            typed=False, label=f"nodes[{index}].span",
+        )
+        spans.append((node_span["start_byte"], node_span["end_byte"]))
+        for field in ("name", "value"):
+            if node[field] is not None:
+                _text(node[field], f"nodes[{index}].{field}", empty=True)
+        if node["call_form"] is not None and (type(node["call_form"]) is not str or node["call_form"] not in call_forms):
+            raise CandidateWireError(f"nodes[{index}].call_form is unknown")
+        for field in ("name_span", "end_span", "header_span"):
+            if node[field] is not None:
+                _validate_range(node[field], source_bytes=source_bytes, revision_ref=revision_ref, typed=False, label=f"nodes[{index}].{field}")
+        for field in ("path_is_absolute", "is_struct", "is_abstract"):
+            if type(node[field]) is not bool:
+                raise CandidateWireError(f"nodes[{index}].{field} must be explicitly boolean")
+        if node["visibility"] is not None and (type(node["visibility"]) is not str or node["visibility"] not in visibility):
+            raise CandidateWireError(f"nodes[{index}].visibility is unknown")
+        if node["integer_literal"] is not None:
+            _validate_integer_literal(node["integer_literal"], literal_kinds, f"nodes[{index}].integer_literal")
+        if type(node["children"]) is not list:
+            raise CandidateWireError(f"nodes[{index}].children must be an ordered array")
+        for edge_index, ref in enumerate(node["children"]):
+            child = _validate_ref(ref, arena_ref=arena_ref, node_count=len(nodes), parent_slot=index, label=f"nodes[{index}].children[{edge_index}]")
+            child_slots[index].append(child)
+            parent_count[child] += 1
+            if parent_count[child] > 1:
+                raise CandidateWireError("tree node has more than one incoming child edge")
+        parameters = node["block_parameters"]
+        if type(parameters) is not list:
+            raise CandidateWireError(f"nodes[{index}].block_parameters must be an ordered array")
+        for parameter_index, parameter in enumerate(parameters):
+            parameter = _object(parameter, {"name", "name_span"}, f"nodes[{index}].block_parameters[{parameter_index}]")
+            _text(parameter["name"], f"nodes[{index}].block_parameters[{parameter_index}].name")
+            _validate_range(parameter["name_span"], source_bytes=source_bytes, revision_ref=revision_ref, typed=False, label=f"nodes[{index}].block_parameters[{parameter_index}].name_span")
+
+    if parent_count[root_slot] != 0:
+        raise CandidateWireError("tree root has an incoming edge")
+    if any(parent_count[index] != 1 for index in range(len(nodes)) if index != root_slot):
+        raise CandidateWireError("tree contains a missing parent or orphan node")
+    reachable: set[int] = set()
+    pending = [root_slot]
+    while pending:
+        current = pending.pop()
+        if current in reachable:
+            raise CandidateWireError("tree contains a cycle or repeated path")
+        reachable.add(current)
+        pending.extend(child_slots[current])
+    if len(reachable) != len(nodes):
+        raise CandidateWireError("tree contains an unreachable allocation")
+    # Match SyntaxTreeValidator's parent-containment law. Child order is kept
+    # exactly as authored, but is not constrained here because postfix-control
+    # nodes have a deliberate exception to the generic ordering rule.
+    for parent_slot, children in enumerate(child_slots):
+        parent_start, parent_end = spans[parent_slot]
+        for child_slot in children:
+            child_start, child_end = spans[child_slot]
+            if child_start < parent_start or child_end > parent_end:
+                raise CandidateWireError("tree child span is outside its parent span")
+
+
+def validate_artifact_bytes(raw: bytes, *, expected_sha256: str, expected_member: dict[str, Any],
+                            capture: dict[str, Any], schema: dict[str, Any], source_bytes: bytes,
+                            cap: int = MAX_ARTIFACT_BYTES_EACH) -> dict[str, Any]:
+    if type(cap) is not int or cap <= 0 or type(raw) is not bytes or len(raw) > cap:
+        raise CandidateWireError(f"candidate member artifact exceeds {cap} byte cap")
+    if sha256(raw) != expected_sha256:
+        raise CandidateWireError("candidate member artifact digest mismatch")
+    document = parse_json(raw, cap=cap, label="candidate member artifact")
+    document = _object(document, {"schema", "candidate", "capture", "member", "source_unit", "parse", "projection", "tree"}, "candidate member artifact")
+    if type(document["schema"]) is not str or document["schema"] != WIRE_SCHEMA or type(document["candidate"]) is not str or document["candidate"] != "AdamasV2":
+        raise CandidateWireError("candidate wire identity is unsupported")
+    if type(source_bytes) is not bytes or len(source_bytes) != expected_member["bytes"] or sha256(source_bytes) != expected_member["sha256"]:
+        raise CandidateWireError("authenticated member bytes differ from the verified source roster")
+    _capture_identity(
+        document["capture"],
+        manifest_sha256=capture["manifest_sha256"],
+        closure_sha256=capture["closure_sha256"],
+        head=capture["head"],
+        pin=capture["pin"],
+        schema_sha256=capture["schema_sha256"],
+    )
+    member = _object(document["member"], {"order", "path", "bytes", "sha256"}, "candidate member")
+    normalized_member = {
+        "order": _integer(member["order"], "candidate member order", 0, MAX_MEMBERS - 1),
+        "path": _safe_path(member["path"], "candidate member path"),
+        "bytes": _integer(member["bytes"], "candidate member bytes", 0, MAX_SOURCE_BYTES_EACH),
+        "sha256": _digest(member["sha256"], "candidate member digest"),
+    }
+    if normalized_member != expected_member:
+        raise CandidateWireError("candidate member identity/order differs from verified source roster")
+    expected_unit = {
+        "workspace_id": "adamas-v2-source-closure",
+        "uri": f"source-closure://{capture['manifest_sha256']}/{member['path']}",
+        "resolution_root_id": f"closure:{capture['closure_sha256']}",
+    }
+    if _object(document["source_unit"], set(expected_unit), "source unit key") != expected_unit:
+        raise CandidateWireError("source unit key is not derived from the verified manifest and member")
+
+    parse = _object(document["parse"], {"status", "issue"}, "parse result")
+    statuses = set(schema["parse_result"]["statuses"])
+    if type(parse["status"]) is not str or parse["status"] not in statuses:
+        raise CandidateWireError("parse result has an unknown status")
+    projection = _object(document["projection"], {"status", "issue"}, "projection result")
+    if type(projection["status"]) is not str or projection["status"] not in {"NotAttempted", "Complete", "Unsupported", "Rejected", "BudgetExceeded"}:
+        raise CandidateWireError("projection result has an unknown status")
+    if parse["status"] == "Complete":
+        if parse["issue"] is not None:
+            raise CandidateWireError("Complete parse result must have a null issue")
+        if projection["status"] == "NotAttempted":
+            raise CandidateWireError("Complete parse result must attempt projection")
+        if projection["status"] == "Complete":
+            if projection["issue"] is not None or document["tree"] is None:
+                raise CandidateWireError("Complete projection must publish a tree and no issue")
+            _validate_tree(document["tree"], source_bytes=source_bytes, schema=schema)
+        else:
+            if document["tree"] is not None:
+                raise CandidateWireError("non-Complete projection cannot publish a partial tree")
+            if type(projection["issue"]) is not dict or set(projection["issue"]) != {"code", "message"}:
+                raise CandidateWireError("non-Complete projection requires one typed issue")
+            _text(projection["issue"]["code"], "projection issue code")
+            _text(projection["issue"]["message"], "projection issue message", empty=True)
+    else:
+        if parse["issue"] is None or document["tree"] is not None:
+            raise CandidateWireError("non-Complete parse requires an issue and no tree")
+        if projection != {"status": "NotAttempted", "issue": None}:
+            raise CandidateWireError("non-Complete parse cannot claim a projection result")
+        issue = _object(parse["issue"], {"code", "message", "range"}, "parse issue")
+        if type(issue["code"]) is not str or issue["code"] not in set(schema["enum_domains"]["ParseIssueCode"]):
+            raise CandidateWireError("parse issue code is unknown")
+        status = parse["status"]
+        code = issue["code"]
+        budget_codes = {"NestingLimit", "NodeLimit", "AstDepthLimit"}
+        raw_range_codes = {"InvalidEncoding", "LexicalError", "LeadingZeroInteger", "IntegerOutOfRange"}
+        if status == "Unsupported" and code != "UnsupportedSyntax":
+            raise CandidateWireError("Unsupported parse status must retain UnsupportedSyntax")
+        if status == "BudgetExceeded" and code not in budget_codes:
+            raise CandidateWireError("BudgetExceeded parse status has a non-budget issue code")
+        if status == "Rejected" and (code == "UnsupportedSyntax" or code in budget_codes):
+            raise CandidateWireError("Rejected parse status has an issue code owned by another status")
+        expected_range_type = "RawByteRange" if code in raw_range_codes else "SourceSpan"
+        range_item = _object(issue["range"], {"type", "revision_ref", "start_byte", "end_byte"}, "parse issue range")
+        if type(range_item["type"]) is not str or range_item["type"] != expected_range_type:
+            raise CandidateWireError("parse issue range variant differs from its parser-owned issue code")
+        _text(issue["message"], "parse issue message", empty=True)
+        _validate_range(issue["range"], source_bytes=source_bytes, revision_ref="r0", typed=True, label="parse issue range")
+    return document
+
+
+def _read_artifact(path: Path, cap: int, label: str) -> bytes:
+    if type(cap) is not int or cap <= 0:
+        raise CandidateWireError(f"{label} cap must be a positive integer")
+    if not path.is_absolute() or len(path.parts) < 2:
+        raise CandidateWireError(f"{label} path must be absolute")
+    parent = _open_absolute_directory(path.parent, label)
+    try:
+        return _read_regular_at(parent, path.name, cap, label)
+    finally:
+        os.close(parent)
+
+
+def _open_absolute_directory(path: Path, label: str) -> int:
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    directory = getattr(os, "O_DIRECTORY", 0)
+    if not (nofollow and directory):
+        raise CandidateWireError("platform lacks no-follow directory opens")
+    if not path.is_absolute() or Path(os.path.normpath(str(path))) != path:
+        raise CandidateWireError(f"{label} directory path must be canonical and absolute")
+    fd = -1
+    try:
+        fd = os.open("/", os.O_RDONLY | directory | nofollow | getattr(os, "O_CLOEXEC", 0))
+        for component in path.parts[1:]:
+            if component in ("", ".", ".."):
+                raise CandidateWireError(f"{label} directory path has an unsafe component")
+            next_fd = os.open(
+                component,
+                os.O_RDONLY | directory | nofollow | getattr(os, "O_CLOEXEC", 0),
+                dir_fd=fd,
+            )
+            os.close(fd)
+            fd = next_fd
+        return fd
+    except CandidateWireError:
+        if fd >= 0:
+            os.close(fd)
+        raise
+    except OSError as exc:
+        if fd >= 0:
+            os.close(fd)
+        raise CandidateWireError(f"cannot open nonsymlink {label} directory: {exc}") from exc
+
+
+def _read_regular_at(parent_fd: int, name: str, cap: int, label: str) -> bytes:
+    if type(cap) is not int or cap <= 0:
+        raise CandidateWireError(f"{label} cap must be a positive integer")
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    nonblocking = getattr(os, "O_NONBLOCK", 0)
+    if not (nofollow and nonblocking):
+        raise CandidateWireError("platform lacks no-follow/nonblocking file opens")
+    if type(name) is not str or not name or "/" in name or name in {".", ".."}:
+        raise CandidateWireError(f"{label} is not a safe filename")
+    fd = -1
+    try:
+        fd = os.open(
+            name,
+            os.O_RDONLY | nofollow | nonblocking | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=parent_fd,
+        )
+        before = os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode) or before.st_size < 0 or before.st_size > cap:
+            raise CandidateWireError(f"{label} is not a regular file within its cap")
+        chunks: list[bytes] = []
+        size = 0
+        while True:
+            part = os.read(fd, min(65536, cap + 1 - size))
+            if not part:
+                break
+            size += len(part)
+            if size > cap:
+                raise CandidateWireError(f"{label} exceeded its cap while reading")
+            chunks.append(part)
+        after = os.fstat(fd)
+        identity = lambda row: (row.st_dev, row.st_ino, row.st_size, row.st_mtime_ns, row.st_ctime_ns)
+        if identity(before) != identity(after) or size != before.st_size:
+            raise CandidateWireError(f"{label} changed while being read")
+        return b"".join(chunks)
+    except CandidateWireError:
+        raise
+    except OSError as exc:
+        raise CandidateWireError(f"cannot read {label} as a regular nonsymlink file: {exc}") from exc
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _read_source_beneath(repo_root: Path, relative: str, cap: int) -> bytes:
+    """Open a source member beneath the canonical root without following links."""
+    if type(cap) is not int or cap < 0 or cap > MAX_SOURCE_BYTES_EACH:
+        raise CandidateWireError("source member cap is outside its exact integer bound")
+    relative = _safe_path(relative, "source member path")
+    if not relative.startswith("src/") or not relative.endswith(".cr"):
+        raise CandidateWireError("source member path is outside the literal src closure")
+    try:
+        root = repo_root.resolve(strict=True)
+    except OSError as exc:
+        raise CandidateWireError(f"repository root cannot be resolved: {exc}") from exc
+    if root != repo_root or not root.is_dir():
+        raise CandidateWireError("repository root must be canonical and absolute")
+    parent = _open_absolute_directory(root, "repository root")
+    try:
+        parts = relative.split("/")
+        for part in parts[:-1]:
+            next_fd = os.open(
+                part,
+                os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+                dir_fd=parent,
+            )
+            os.close(parent)
+            parent = next_fd
+        return _read_regular_at(parent, parts[-1], cap, relative)
+    except CandidateWireError:
+        raise
+    except OSError as exc:
+        raise CandidateWireError(f"cannot read source member {relative} without following links: {exc}") from exc
+    finally:
+        os.close(parent)
+
+
+def _directory_names(directory_fd: int) -> set[str]:
+    try:
+        return set(os.listdir(directory_fd))
+    except OSError as exc:
+        raise CandidateWireError(f"cannot enumerate candidate run directory: {exc}") from exc
+
+
+def validate_run_directory(run_dir: Path, *, expected_index_sha256: str,
+                           verified_view: dict[str, Any], schema: dict[str, Any],
+                           repo_root: Path) -> dict[str, Any]:
+    """Replay a no-clobber capture directory against the exact verified roster."""
+    run_fd = _open_absolute_directory(run_dir, "candidate run")
+    try:
+        return _validate_run_directory_fd(
+            run_fd,
+            expected_index_sha256=expected_index_sha256,
+            verified_view=verified_view,
+            schema=schema,
+            repo_root=repo_root,
+        )
+    finally:
+        os.close(run_fd)
+
+
+def _validate_run_directory_fd(run_fd: int, *, expected_index_sha256: str,
+                                verified_view: dict[str, Any], schema: dict[str, Any],
+                                repo_root: Path) -> dict[str, Any]:
+    view = verified_view["view"]
+    capture = {
+        "manifest_sha256": verified_view["manifest_sha256"],
+        "closure_sha256": verified_view["closure_sha256"],
+        "head": verified_view["head"],
+        "pin": verified_view["pin"],
+        "schema_sha256": verified_view["schema_sha256"],
+    }
+    index_raw = _read_regular_at(run_fd, "run-index.json", MAX_RUN_INDEX_BYTES, "candidate run index")
+    if _digest(expected_index_sha256, "expected run-index digest") != sha256(index_raw):
+        raise CandidateWireError("run-index bytes differ from caller-bound digest")
+    index = parse_json(index_raw, cap=MAX_RUN_INDEX_BYTES, label="candidate run index")
+    index = _object(index, {"schema", "capture", "status", "member_count", "members", "stop"}, "candidate run index")
+    if index["schema"] != RUN_SCHEMA:
+        raise CandidateWireError("candidate run index schema is unsupported")
+    _capture_identity(index["capture"], **capture)
+    if type(index["status"]) is not str or index["status"] not in {"Complete", "BudgetExceeded", "WriteRejected"}:
+        raise CandidateWireError("candidate run index has an unknown terminal status")
+    roster = view["members"]
+    if _integer(index["member_count"], "run member count", 0, MAX_MEMBERS) != len(roster):
+        raise CandidateWireError("run index member count differs from verified roster")
+    rows = index["members"]
+    if type(rows) is not list or len(rows) != len(roster):
+        raise CandidateWireError("run index does not classify every verified member")
+    total_bytes = len(index_raw)
+    stop_seen = False
+    expected_files = {"run-index.json"}
+    for position, (row, source) in enumerate(zip(rows, roster, strict=True)):
+        row = _object(row, {
+            "order", "path", "source_sha256", "capture_status", "artifact", "artifact_bytes",
+            "artifact_sha256", "parse_status", "projection_status",
+        }, f"run index member[{position}]")
+        if (
+            _integer(row["order"], f"run index member[{position}].order", 0, MAX_MEMBERS - 1) != position
+            or type(row["path"]) is not str or row["path"] != source["path"]
+            or _digest(row["source_sha256"], f"run index member[{position}].source_sha256") != source["sha256"]
+        ):
+            raise CandidateWireError("run member order/path/source digest differs from verified roster")
+        status = row["capture_status"]
+        if type(status) is not str:
+            raise CandidateWireError("run member capture status is not text")
+        if status == "NotAttempted":
+            if not stop_seen or any(row[field] is not None for field in ("artifact", "artifact_bytes", "artifact_sha256", "parse_status", "projection_status")):
+                raise CandidateWireError("unattempted member is inconsistent with terminal row")
+            continue
+        if stop_seen:
+            raise CandidateWireError("capture continued after its terminal member")
+        if status not in {"Published", "BudgetExceeded", "WriteRejected"}:
+            raise CandidateWireError("run member has an unknown capture status")
+        if status == "WriteRejected":
+            if any(row[field] is not None for field in ("artifact", "artifact_bytes", "artifact_sha256", "parse_status", "projection_status")):
+                raise CandidateWireError("write-rejected row must not claim a published artifact")
+            stop_seen = True
+            continue
+        if status == "BudgetExceeded":
+            if any(row[field] is not None for field in ("artifact", "artifact_bytes", "artifact_sha256", "parse_status", "projection_status")):
+                raise CandidateWireError("budget-exceeded row cannot publish an artifact or unsealed status")
+            stop_seen = True
+            continue
+        expected_filename = f"member-{position:06d}.json"
+        if type(row["artifact"]) is not str or row["artifact"] != expected_filename:
+            raise CandidateWireError("member artifact filename is not its deterministic ordinal")
+        expected_bytes = _integer(row["artifact_bytes"], f"member[{position}].artifact_bytes", 1, MAX_ARTIFACT_BYTES_EACH)
+        if total_bytes + expected_bytes > MAX_ARTIFACT_BYTES_TOTAL:
+            raise CandidateWireError("candidate run artifacts would exceed the 256 MiB total cap")
+        expected_hash = _digest(row["artifact_sha256"], f"member[{position}].artifact_sha256")
+        expected_files.add(expected_filename)
+        raw = _read_regular_at(run_fd, expected_filename, MAX_ARTIFACT_BYTES_EACH, expected_filename)
+        if len(raw) != expected_bytes:
+            raise CandidateWireError("member artifact byte count differs from run index")
+        total_bytes += len(raw)
+        document = validate_artifact_bytes(
+            raw,
+            expected_sha256=expected_hash,
+            expected_member=source,
+            capture=capture,
+            schema=schema,
+            source_bytes=_read_source_beneath(repo_root, source["path"], MAX_SOURCE_BYTES_EACH),
+        )
+        if row["parse_status"] != document["parse"]["status"] or row["projection_status"] != document["projection"]["status"]:
+            raise CandidateWireError("run index status differs from member artifact")
+        if index["status"] == "Complete" and status != "Published":
+            raise CandidateWireError("Complete run contains a non-published member")
+    if index["stop"] is not None and type(index["stop"]) is not dict:
+        raise CandidateWireError("run stop record has an invalid JSON type")
+    if index["status"] == "Complete":
+        if stop_seen or index["stop"] is not None or any(row["capture_status"] != "Published" for row in rows):
+            raise CandidateWireError("Complete run has an incomplete member or stop record")
+    else:
+        terminal = next((row for row in rows if row["capture_status"] in {"BudgetExceeded", "WriteRejected"}), None)
+        if terminal is None or type(index["stop"]) is not dict:
+            raise CandidateWireError("incomplete run lacks one terminal row and stop record")
+        stop = _object(index["stop"], {"order", "path", "reason"}, "run stop record")
+        if (
+            _integer(stop["order"], "run stop order", 0, MAX_MEMBERS - 1) != terminal["order"]
+            or type(stop["path"]) is not str or stop["path"] != terminal["path"]
+            or type(stop["reason"]) is not str or not stop["reason"]
+        ):
+            raise CandidateWireError("run stop record disagrees with terminal member")
+        if (index["status"], terminal["capture_status"]) not in {("BudgetExceeded", "BudgetExceeded"), ("WriteRejected", "WriteRejected")}:
+            raise CandidateWireError("run terminal status differs from its stop member")
+        terminal_order = terminal["order"]
+        if any(row["capture_status"] != "NotAttempted" for row in rows[terminal_order + 1:]):
+            raise CandidateWireError("run continued after its terminal stop member")
+    if _directory_names(run_fd) != expected_files:
+        raise CandidateWireError("run directory contains missing or unexpected artifacts")
+    if total_bytes > MAX_ARTIFACT_BYTES_TOTAL:
+        raise CandidateWireError("candidate run artifacts exceed the 256 MiB total cap")
+    return index

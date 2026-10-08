@@ -1,0 +1,6217 @@
+{
+  "schema": "adamas-pin-full-ast-schema-v1",
+  "version": 1,
+  "status": "closed-static-schema-runtime-unverified",
+  "research_map_sha256": "f5aa022796c6e374b675b1b6498989e575b57a822424920b7b8f36d7858bc8a1",
+  "pin": {
+    "version": "1.21.1",
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+    "source_root": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source"
+  },
+  "counts": {
+    "declared_classes": 99,
+    "abstract_classes": 4,
+    "concrete_classes": 95,
+    "effective_field_bindings": 829,
+    "projected_concrete_field_bindings": 801,
+    "direct_field_declarations": 288
+  },
+  "source_bindings": [
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/error.cr",
+      "bytes": 100,
+      "sha256": "ed6949f170ca6c1a12dfd5f659402f5247c8926df964fd5ff5f29f5034b75ae8",
+      "roles": [
+        "syntax-runtime-dependency"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/exception.cr",
+      "bytes": 7772,
+      "sha256": "3176b4348a4b60be7d659f322738ae73fcbe61d972b193279d27bde24a989e97",
+      "roles": [
+        "syntax-runtime-dependency"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/semantic/ast.cr",
+      "bytes": 22303,
+      "sha256": "88f5a973703371293a3b5b94be5675b9c7c1616e6c6c8dea21d461a311c5d978",
+      "roles": [
+        "semantic-exclusion-source"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/semantic/bindings.cr",
+      "bytes": 28373,
+      "sha256": "9b82951aa0d329d5e5cb21fa98c2d4b72354cdf99c551535ab3302eff07bcd87",
+      "roles": [
+        "semantic-exclusion-source"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/syntax.cr",
+      "bytes": 225,
+      "sha256": "d66d634bdbbe7754369ebdd7790c71f32cd8a6f9504c7599a392e93017fd1b51",
+      "roles": [
+        "syntax-require-source"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/syntax/ast.cr",
+      "bytes": 73618,
+      "sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912",
+      "roles": [
+        "syntax-require-source"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/syntax/exception.cr",
+      "bytes": 1300,
+      "sha256": "98330ef7ea4d416d6503e142e3b02a717bd5a4505cb6b24f07fdf8fdd26d5929",
+      "roles": [
+        "syntax-require-source"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/syntax/lexer.cr",
+      "bytes": 86046,
+      "sha256": "613421a39cd73bb47d251e9b3fff98768d5e3a9be0977a1c3b802385e5cf144d",
+      "roles": [
+        "syntax-require-source"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/syntax/location.cr",
+      "bytes": 3204,
+      "sha256": "44e0c4fb2c600ac79318d9d3c88d56e5530b199a82fc2716865dd648947a40b6",
+      "roles": [
+        "syntax-require-source"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/syntax/parser.cr",
+      "bytes": 195350,
+      "sha256": "547b3bf3e290716bd69938572bf02ad1534b4e2bd28701570fd0e547f5bde0b8",
+      "roles": [
+        "syntax-require-source"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/syntax/to_s.cr",
+      "bytes": 45793,
+      "sha256": "9b623860ac1f70c8652a6e8ebc41630166b6be7896958d20c5d37b779ae2c2a3",
+      "roles": [
+        "syntax-require-source"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/syntax/token.cr",
+      "bytes": 10177,
+      "sha256": "401f46f758f2a72293a2ab96735908a994fd0322b7c920091a3c8e2b1cf642da",
+      "roles": [
+        "syntax-require-source"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/syntax/transformer.cr",
+      "bytes": 12315,
+      "sha256": "f0b7805c5d91879ab0d03185100feb33eda98f1ca1b06b0b658478c6d60bf6c2",
+      "roles": [
+        "syntax-require-source"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/syntax/virtual_file.cr",
+      "bytes": 759,
+      "sha256": "db89923cf7fc04d937aefc69a93492813de1c798c4be42968951d97ce7ab21a9",
+      "roles": [
+        "syntax-require-source"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/syntax/visitor.cr",
+      "bytes": 551,
+      "sha256": "17b62117097ae7ae1151dea4e01d55c784dd0f9f28928da45079adadc4b7d12b",
+      "roles": [
+        "syntax-require-source"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/util.cr",
+      "bytes": 1779,
+      "sha256": "7ab77cb93d6b39ac0ac15124f8e87b50f725509ad7fe6bd4390be4bcac0f10b9",
+      "roles": [
+        "syntax-runtime-dependency"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/compiler/crystal/warnings.cr",
+      "bytes": 2966,
+      "sha256": "94c24f68410edea9333a3bd9ad13e227b032d2a961ffbfb0a569dacfd7813d77",
+      "roles": [
+        "syntax-runtime-dependency"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/regex.cr",
+      "bytes": 30256,
+      "sha256": "eced969d770407e131c8fbf2aa56faef12caead01433f314a84ed64c34413463",
+      "roles": [
+        "syntax-require-source"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/regex/engine.cr",
+      "bytes": 424,
+      "sha256": "051f8612296f4ee42466f32cc6589bd380b69db7854da0371de22587d3f004fa",
+      "roles": [
+        "regex-value-dependency"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/regex/match_data.cr",
+      "bytes": 13536,
+      "sha256": "7d5ef8f47377c07fa2f612583db9501821ea72f53ea251609a3515dc005243b2",
+      "roles": [
+        "regex-value-dependency"
+      ]
+    },
+    {
+      "root": "pin",
+      "path": "src/string_pool.cr",
+      "bytes": 7892,
+      "sha256": "2dca2cd8c63d605ab6bf50ba9ab58e619a4db35f468867d0d638eedb3a40d5ab",
+      "roles": [
+        "syntax-runtime-dependency"
+      ]
+    },
+    {
+      "root": "repository",
+      "path": "src/adamas_v2/semantic/nominal_index.cr",
+      "bytes": 1091,
+      "sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4",
+      "roles": [
+        "first-falsifier-source"
+      ]
+    },
+    {
+      "root": "repository",
+      "path": "tools/candidate/capture_source_span_fixture.py",
+      "bytes": 18338,
+      "sha256": "c458c01c441b7d9470a2e34c9bbd030727e43376a20956e8f9c7f4faaa1072e1",
+      "roles": [
+        "research-infrastructure-only"
+      ]
+    },
+    {
+      "root": "repository",
+      "path": "tools/candidate/compare_native_slice.py",
+      "bytes": 52438,
+      "sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d",
+      "roles": [
+        "research-infrastructure-only"
+      ]
+    },
+    {
+      "root": "repository",
+      "path": "tools/oracle/source_closure_pin.cr",
+      "bytes": 5768,
+      "sha256": "5c9b9c90cb20b0e049c3ee0cbbfff29d7169527158fa2e4691370361c433733d",
+      "roles": [
+        "historical-narrow-observer"
+      ]
+    },
+    {
+      "root": "repository",
+      "path": "tools/oracle/source_span_full_ast.cr",
+      "bytes": 17771,
+      "sha256": "22fb8314183190586287a23e3e76e2095261c411cdf1151f826c40dd891a223f",
+      "roles": [
+        "research-infrastructure-only"
+      ]
+    }
+  ],
+  "syntax_glob": {
+    "entry": {
+      "path": "src/compiler/crystal/syntax.cr",
+      "bytes": 225,
+      "sha256": "d66d634bdbbe7754369ebdd7790c71f32cd8a6f9504c7599a392e93017fd1b51"
+    },
+    "expression": {
+      "path": "src/compiler/crystal/syntax.cr",
+      "line": 10,
+      "text": "require \"./syntax/*\""
+    },
+    "members": [
+      {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "bytes": 73618,
+        "sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912"
+      },
+      {
+        "path": "src/compiler/crystal/syntax/exception.cr",
+        "bytes": 1300,
+        "sha256": "98330ef7ea4d416d6503e142e3b02a717bd5a4505cb6b24f07fdf8fdd26d5929"
+      },
+      {
+        "path": "src/compiler/crystal/syntax/lexer.cr",
+        "bytes": 86046,
+        "sha256": "613421a39cd73bb47d251e9b3fff98768d5e3a9be0977a1c3b802385e5cf144d"
+      },
+      {
+        "path": "src/compiler/crystal/syntax/location.cr",
+        "bytes": 3204,
+        "sha256": "44e0c4fb2c600ac79318d9d3c88d56e5530b199a82fc2716865dd648947a40b6"
+      },
+      {
+        "path": "src/compiler/crystal/syntax/parser.cr",
+        "bytes": 195350,
+        "sha256": "547b3bf3e290716bd69938572bf02ad1534b4e2bd28701570fd0e547f5bde0b8"
+      },
+      {
+        "path": "src/compiler/crystal/syntax/to_s.cr",
+        "bytes": 45793,
+        "sha256": "9b623860ac1f70c8652a6e8ebc41630166b6be7896958d20c5d37b779ae2c2a3"
+      },
+      {
+        "path": "src/compiler/crystal/syntax/token.cr",
+        "bytes": 10177,
+        "sha256": "401f46f758f2a72293a2ab96735908a994fd0322b7c920091a3c8e2b1cf642da"
+      },
+      {
+        "path": "src/compiler/crystal/syntax/transformer.cr",
+        "bytes": 12315,
+        "sha256": "f0b7805c5d91879ab0d03185100feb33eda98f1ca1b06b0b658478c6d60bf6c2"
+      },
+      {
+        "path": "src/compiler/crystal/syntax/virtual_file.cr",
+        "bytes": 759,
+        "sha256": "db89923cf7fc04d937aefc69a93492813de1c798c4be42968951d97ce7ab21a9"
+      },
+      {
+        "path": "src/compiler/crystal/syntax/visitor.cr",
+        "bytes": 551,
+        "sha256": "17b62117097ae7ae1151dea4e01d55c784dd0f9f28928da45079adadc4b7d12b"
+      }
+    ]
+  },
+  "parser_configuration": {
+    "constructor": "Crystal::Parser.new(source, nil, [Set(String).new])",
+    "filename": "manifest member path assigned to parser.filename",
+    "parse": "parser.parse (Normal/default parse_expressions followed by EOF check)",
+    "wants_doc_default": false,
+    "doc_rule": "wants_doc=false may yield nil AST doc getters; raw source bytes still preserve comments and whitespace.",
+    "typechecking_or_macro_expansion": false
+  },
+  "classes": [
+    {
+      "name": "ASTNode",
+      "abstract": true,
+      "parent": null,
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 39
+      },
+      "direct_fields": [
+        {
+          "name": "location",
+          "getter": "location",
+          "declared_type": "Location?",
+          "declared_by": "ASTNode",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 42
+          }
+        },
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "ASTNode",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 46
+          }
+        },
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "Nil",
+          "declared_by": "ASTNode",
+          "binding_kind": "computed_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 90
+          }
+        },
+        {
+          "name": "name_location",
+          "getter": "name_location",
+          "declared_type": "Nil",
+          "declared_by": "ASTNode",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 99
+          }
+        },
+        {
+          "name": "name_size",
+          "getter": "name_size",
+          "declared_type": "Int32",
+          "declared_by": "ASTNode",
+          "binding_kind": "computed_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 103
+          }
+        },
+        {
+          "name": "visibility",
+          "getter": "visibility",
+          "declared_type": "Visibility",
+          "declared_by": "ASTNode",
+          "binding_kind": "computed_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 110
+          }
+        }
+      ]
+    },
+    {
+      "name": "Nop",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 155
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "Expressions",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 168
+      },
+      "direct_fields": [
+        {
+          "name": "location",
+          "getter": "location",
+          "declared_type": "Location?",
+          "declared_by": "Expressions",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 236
+          }
+        },
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "Expressions",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 240
+          }
+        },
+        {
+          "name": "expressions",
+          "getter": "expressions",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "Expressions",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 175
+          }
+        },
+        {
+          "name": "keyword",
+          "getter": "keyword",
+          "declared_type": "Keyword",
+          "declared_by": "Expressions",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 176
+          }
+        }
+      ]
+    },
+    {
+      "name": "NilLiteral",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 277
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "BoolLiteral",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 293
+      },
+      "direct_fields": [
+        {
+          "name": "value",
+          "getter": "value",
+          "declared_type": "Bool",
+          "declared_by": "BoolLiteral",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 294
+          }
+        }
+      ]
+    },
+    {
+      "name": "NumberLiteral",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 397
+      },
+      "direct_fields": [
+        {
+          "name": "value",
+          "getter": "value",
+          "declared_type": "String",
+          "declared_by": "NumberLiteral",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 398
+          }
+        },
+        {
+          "name": "kind",
+          "getter": "kind",
+          "declared_type": "NumberKind",
+          "declared_by": "NumberLiteral",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 399
+          }
+        }
+      ]
+    },
+    {
+      "name": "CharLiteral",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 459
+      },
+      "direct_fields": [
+        {
+          "name": "value",
+          "getter": "value",
+          "declared_type": "Char",
+          "declared_by": "CharLiteral",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 460
+          }
+        }
+      ]
+    },
+    {
+      "name": "StringLiteral",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 478
+      },
+      "direct_fields": [
+        {
+          "name": "value",
+          "getter": "value",
+          "declared_type": "String",
+          "declared_by": "StringLiteral",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 479
+          }
+        }
+      ]
+    },
+    {
+      "name": "StringInterpolation",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 497
+      },
+      "direct_fields": [
+        {
+          "name": "expressions",
+          "getter": "expressions",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "StringInterpolation",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 498
+          }
+        },
+        {
+          "name": "heredoc_indent",
+          "getter": "heredoc_indent",
+          "declared_type": "Int32",
+          "declared_by": "StringInterpolation",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 502
+          }
+        }
+      ]
+    },
+    {
+      "name": "SymbolLiteral",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 526
+      },
+      "direct_fields": [
+        {
+          "name": "value",
+          "getter": "value",
+          "declared_type": "String",
+          "declared_by": "SymbolLiteral",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 527
+          }
+        }
+      ]
+    },
+    {
+      "name": "ArrayLiteral",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 549
+      },
+      "direct_fields": [
+        {
+          "name": "elements",
+          "getter": "elements",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "ArrayLiteral",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 550
+          }
+        },
+        {
+          "name": "of",
+          "getter": "of",
+          "declared_type": "ASTNode?",
+          "declared_by": "ArrayLiteral",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 551
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "ASTNode?",
+          "declared_by": "ArrayLiteral",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 552
+          }
+        }
+      ]
+    },
+    {
+      "name": "HashLiteral",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 589
+      },
+      "direct_fields": [
+        {
+          "name": "entries",
+          "getter": "entries",
+          "declared_type": "Array(Entry)",
+          "declared_by": "HashLiteral",
+          "binding_kind": "property_getter",
+          "category": "ordered_record_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 590
+          }
+        },
+        {
+          "name": "of",
+          "getter": "of",
+          "declared_type": "Entry?",
+          "declared_by": "HashLiteral",
+          "binding_kind": "property_getter",
+          "category": "optional_typed_record",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 591
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "ASTNode?",
+          "declared_by": "HashLiteral",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 592
+          }
+        }
+      ]
+    },
+    {
+      "name": "NamedTupleLiteral",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 636
+      },
+      "direct_fields": [
+        {
+          "name": "entries",
+          "getter": "entries",
+          "declared_type": "Array(Entry)",
+          "declared_by": "NamedTupleLiteral",
+          "binding_kind": "property_getter",
+          "category": "ordered_record_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 637
+          }
+        }
+      ]
+    },
+    {
+      "name": "RangeLiteral",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 668
+      },
+      "direct_fields": [
+        {
+          "name": "from",
+          "getter": "from",
+          "declared_type": "ASTNode",
+          "declared_by": "RangeLiteral",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 669
+          }
+        },
+        {
+          "name": "to",
+          "getter": "to",
+          "declared_type": "ASTNode",
+          "declared_by": "RangeLiteral",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 670
+          }
+        },
+        {
+          "name": "exclusive",
+          "getter": "exclusive?",
+          "declared_type": "Bool",
+          "declared_by": "RangeLiteral",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 671
+          }
+        }
+      ]
+    },
+    {
+      "name": "RegexLiteral",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 697
+      },
+      "direct_fields": [
+        {
+          "name": "value",
+          "getter": "value",
+          "declared_type": "ASTNode",
+          "declared_by": "RegexLiteral",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 698
+          }
+        },
+        {
+          "name": "options",
+          "getter": "options",
+          "declared_type": "Regex::CompileOptions",
+          "declared_by": "RegexLiteral",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 699
+          }
+        }
+      ]
+    },
+    {
+      "name": "TupleLiteral",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 722
+      },
+      "direct_fields": [
+        {
+          "name": "elements",
+          "getter": "elements",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "TupleLiteral",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 723
+          }
+        }
+      ]
+    },
+    {
+      "name": "Var",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 760
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "Var",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 764
+          }
+        },
+        {
+          "name": "name_size",
+          "getter": "name_size",
+          "declared_type": "Int32",
+          "declared_by": "Var",
+          "binding_kind": "computed_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 769
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "Var",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 763
+          }
+        }
+      ]
+    },
+    {
+      "name": "Block",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 794
+      },
+      "direct_fields": [
+        {
+          "name": "args",
+          "getter": "args",
+          "declared_type": "Array(Var)",
+          "declared_by": "Block",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 795
+          }
+        },
+        {
+          "name": "body",
+          "getter": "body",
+          "declared_type": "ASTNode",
+          "declared_by": "Block",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 796
+          }
+        },
+        {
+          "name": "call",
+          "getter": "call",
+          "declared_type": "Call?",
+          "declared_by": "Block",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 797
+          }
+        },
+        {
+          "name": "splat_index",
+          "getter": "splat_index",
+          "declared_type": "Int32?",
+          "declared_by": "Block",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 798
+          }
+        },
+        {
+          "name": "unpacks",
+          "getter": "unpacks",
+          "declared_type": "Hash(Int32, Expressions)?",
+          "declared_by": "Block",
+          "binding_kind": "property_getter",
+          "category": "optional_keyed_reference_map",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 803
+          }
+        }
+      ]
+    },
+    {
+      "name": "Call",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 849
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "Call",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 858
+          }
+        },
+        {
+          "name": "name_location",
+          "getter": "name_location",
+          "declared_type": "Location?",
+          "declared_by": "Call",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 856
+          }
+        },
+        {
+          "name": "name_size",
+          "getter": "name_size",
+          "declared_type": "Int32",
+          "declared_by": "Call",
+          "binding_kind": "computed_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 891
+          }
+        },
+        {
+          "name": "visibility",
+          "getter": "visibility",
+          "declared_type": "Visibility",
+          "declared_by": "Call",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 859
+          }
+        },
+        {
+          "name": "obj",
+          "getter": "obj",
+          "declared_type": "ASTNode?",
+          "declared_by": "Call",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 850
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "Call",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 851
+          }
+        },
+        {
+          "name": "args",
+          "getter": "args",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "Call",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 852
+          }
+        },
+        {
+          "name": "block",
+          "getter": "block",
+          "declared_type": "Block?",
+          "declared_by": "Call",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 853
+          }
+        },
+        {
+          "name": "block_arg",
+          "getter": "block_arg",
+          "declared_type": "ASTNode?",
+          "declared_by": "Call",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 854
+          }
+        },
+        {
+          "name": "named_args",
+          "getter": "named_args",
+          "declared_type": "Array(NamedArgument)?",
+          "declared_by": "Call",
+          "binding_kind": "property_getter",
+          "category": "optional_ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 855
+          }
+        },
+        {
+          "name": "global",
+          "getter": "global?",
+          "declared_type": "Bool",
+          "declared_by": "Call",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 860
+          }
+        },
+        {
+          "name": "expansion",
+          "getter": "expansion?",
+          "declared_type": "Bool",
+          "declared_by": "Call",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 861
+          }
+        },
+        {
+          "name": "args_in_brackets",
+          "getter": "args_in_brackets?",
+          "declared_type": "Bool",
+          "declared_by": "Call",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 862
+          }
+        },
+        {
+          "name": "has_parentheses",
+          "getter": "has_parentheses?",
+          "declared_type": "Bool",
+          "declared_by": "Call",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 863
+          }
+        }
+      ]
+    },
+    {
+      "name": "NamedArgument",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 953
+      },
+      "direct_fields": [
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "NamedArgument",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 968
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "NamedArgument",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 954
+          }
+        },
+        {
+          "name": "value",
+          "getter": "value",
+          "declared_type": "ASTNode",
+          "declared_by": "NamedArgument",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 955
+          }
+        }
+      ]
+    },
+    {
+      "name": "If",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 995
+      },
+      "direct_fields": [
+        {
+          "name": "cond",
+          "getter": "cond",
+          "declared_type": "ASTNode",
+          "declared_by": "If",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 996
+          }
+        },
+        {
+          "name": "then",
+          "getter": "then",
+          "declared_type": "ASTNode",
+          "declared_by": "If",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 997
+          }
+        },
+        {
+          "name": "else",
+          "getter": "else",
+          "declared_type": "ASTNode",
+          "declared_by": "If",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 998
+          }
+        },
+        {
+          "name": "ternary",
+          "getter": "ternary?",
+          "declared_type": "Bool",
+          "declared_by": "If",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 999
+          }
+        },
+        {
+          "name": "else_location",
+          "getter": "else_location",
+          "declared_type": "Location?",
+          "declared_by": "If",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1002
+          }
+        }
+      ]
+    },
+    {
+      "name": "Unless",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1037
+      },
+      "direct_fields": [
+        {
+          "name": "cond",
+          "getter": "cond",
+          "declared_type": "ASTNode",
+          "declared_by": "Unless",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1038
+          }
+        },
+        {
+          "name": "then",
+          "getter": "then",
+          "declared_type": "ASTNode",
+          "declared_by": "Unless",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1039
+          }
+        },
+        {
+          "name": "else",
+          "getter": "else",
+          "declared_type": "ASTNode",
+          "declared_by": "Unless",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1040
+          }
+        },
+        {
+          "name": "else_location",
+          "getter": "else_location",
+          "declared_type": "Location?",
+          "declared_by": "Unless",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1043
+          }
+        }
+      ]
+    },
+    {
+      "name": "Assign",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1081
+      },
+      "direct_fields": [
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "Assign",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1098
+          }
+        },
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "Assign",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1084
+          }
+        },
+        {
+          "name": "target",
+          "getter": "target",
+          "declared_type": "ASTNode",
+          "declared_by": "Assign",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1082
+          }
+        },
+        {
+          "name": "value",
+          "getter": "value",
+          "declared_type": "ASTNode",
+          "declared_by": "Assign",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1083
+          }
+        }
+      ]
+    },
+    {
+      "name": "OpAssign",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1124
+      },
+      "direct_fields": [
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "OpAssign",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1138
+          }
+        },
+        {
+          "name": "name_location",
+          "getter": "name_location",
+          "declared_type": "Location?",
+          "declared_by": "OpAssign",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1128
+          }
+        },
+        {
+          "name": "target",
+          "getter": "target",
+          "declared_type": "ASTNode",
+          "declared_by": "OpAssign",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1125
+          }
+        },
+        {
+          "name": "op",
+          "getter": "op",
+          "declared_type": "String",
+          "declared_by": "OpAssign",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1126
+          }
+        },
+        {
+          "name": "value",
+          "getter": "value",
+          "declared_type": "ASTNode",
+          "declared_by": "OpAssign",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1127
+          }
+        }
+      ]
+    },
+    {
+      "name": "MultiAssign",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1163
+      },
+      "direct_fields": [
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "MultiAssign",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1175
+          }
+        },
+        {
+          "name": "targets",
+          "getter": "targets",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "MultiAssign",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1164
+          }
+        },
+        {
+          "name": "values",
+          "getter": "values",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "MultiAssign",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1165
+          }
+        }
+      ]
+    },
+    {
+      "name": "InstanceVar",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1195
+      },
+      "direct_fields": [
+        {
+          "name": "name_size",
+          "getter": "name_size",
+          "declared_type": "Int32",
+          "declared_by": "InstanceVar",
+          "binding_kind": "computed_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1201
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "InstanceVar",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1196
+          }
+        }
+      ]
+    },
+    {
+      "name": "ReadInstanceVar",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1218
+      },
+      "direct_fields": [
+        {
+          "name": "obj",
+          "getter": "obj",
+          "declared_type": "ASTNode",
+          "declared_by": "ReadInstanceVar",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1219
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "ReadInstanceVar",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1220
+          }
+        }
+      ]
+    },
+    {
+      "name": "ClassVar",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1244
+      },
+      "direct_fields": [
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "ClassVar",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1245
+          }
+        }
+      ]
+    },
+    {
+      "name": "Global",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1264
+      },
+      "direct_fields": [
+        {
+          "name": "name_size",
+          "getter": "name_size",
+          "declared_type": "Int32",
+          "declared_by": "Global",
+          "binding_kind": "computed_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1270
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "Global",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1265
+          }
+        }
+      ]
+    },
+    {
+      "name": "BinaryOp",
+      "abstract": true,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1287
+      },
+      "direct_fields": [
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "BinaryOp",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1299
+          }
+        },
+        {
+          "name": "left",
+          "getter": "left",
+          "declared_type": "ASTNode",
+          "declared_by": "BinaryOp",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1288
+          }
+        },
+        {
+          "name": "right",
+          "getter": "right",
+          "declared_type": "ASTNode",
+          "declared_by": "BinaryOp",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1289
+          }
+        }
+      ]
+    },
+    {
+      "name": "And",
+      "abstract": false,
+      "parent": "BinaryOp",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1319
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "Or",
+      "abstract": false,
+      "parent": "BinaryOp",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1329
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "Arg",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1336
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "Arg",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1344
+          }
+        },
+        {
+          "name": "name_size",
+          "getter": "name_size",
+          "declared_type": "Int32",
+          "declared_by": "Arg",
+          "binding_kind": "computed_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1356
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "Arg",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1340
+          }
+        },
+        {
+          "name": "external_name",
+          "getter": "external_name",
+          "declared_type": "String",
+          "declared_by": "Arg",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1341
+          }
+        },
+        {
+          "name": "default_value",
+          "getter": "default_value",
+          "declared_type": "ASTNode?",
+          "declared_by": "Arg",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1342
+          }
+        },
+        {
+          "name": "restriction",
+          "getter": "restriction",
+          "declared_type": "ASTNode?",
+          "declared_by": "Arg",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1343
+          }
+        },
+        {
+          "name": "parsed_annotations",
+          "getter": "parsed_annotations",
+          "declared_type": "Array(Annotation)?",
+          "declared_by": "Arg",
+          "binding_kind": "property_getter",
+          "category": "optional_ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1345
+          }
+        }
+      ]
+    },
+    {
+      "name": "ProcNotation",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1381
+      },
+      "direct_fields": [
+        {
+          "name": "inputs",
+          "getter": "inputs",
+          "declared_type": "Array(ASTNode)?",
+          "declared_by": "ProcNotation",
+          "binding_kind": "property_getter",
+          "category": "optional_ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1382
+          }
+        },
+        {
+          "name": "output",
+          "getter": "output",
+          "declared_type": "ASTNode?",
+          "declared_by": "ProcNotation",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1383
+          }
+        }
+      ]
+    },
+    {
+      "name": "Def",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1422
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1436
+          }
+        },
+        {
+          "name": "name_location",
+          "getter": "name_location",
+          "declared_type": "Location?",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1434
+          }
+        },
+        {
+          "name": "name_size",
+          "getter": "name_size",
+          "declared_type": "Int32",
+          "declared_by": "Def",
+          "binding_kind": "computed_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1460
+          }
+        },
+        {
+          "name": "visibility",
+          "getter": "visibility",
+          "declared_type": "Visibility",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1437
+          }
+        },
+        {
+          "name": "free_vars",
+          "getter": "free_vars",
+          "declared_type": "Array(String)?",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "optional_ordered_scalar_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1423
+          }
+        },
+        {
+          "name": "receiver",
+          "getter": "receiver",
+          "declared_type": "ASTNode?",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1424
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1425
+          }
+        },
+        {
+          "name": "args",
+          "getter": "args",
+          "declared_type": "Array(Arg)",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1426
+          }
+        },
+        {
+          "name": "double_splat",
+          "getter": "double_splat",
+          "declared_type": "Arg?",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1427
+          }
+        },
+        {
+          "name": "body",
+          "getter": "body",
+          "declared_type": "ASTNode",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1428
+          }
+        },
+        {
+          "name": "block_arg",
+          "getter": "block_arg",
+          "declared_type": "Arg?",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1429
+          }
+        },
+        {
+          "name": "return_type",
+          "getter": "return_type",
+          "declared_type": "ASTNode?",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1430
+          }
+        },
+        {
+          "name": "block_arity",
+          "getter": "block_arity",
+          "declared_type": "Int32?",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1433
+          }
+        },
+        {
+          "name": "splat_index",
+          "getter": "splat_index",
+          "declared_type": "Int32?",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1435
+          }
+        },
+        {
+          "name": "macro_def",
+          "getter": "macro_def?",
+          "declared_type": "Bool",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1439
+          }
+        },
+        {
+          "name": "calls_super",
+          "getter": "calls_super?",
+          "declared_type": "Bool",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1440
+          }
+        },
+        {
+          "name": "calls_initialize",
+          "getter": "calls_initialize?",
+          "declared_type": "Bool",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1441
+          }
+        },
+        {
+          "name": "calls_previous_def",
+          "getter": "calls_previous_def?",
+          "declared_type": "Bool",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1442
+          }
+        },
+        {
+          "name": "uses_block_arg",
+          "getter": "uses_block_arg?",
+          "declared_type": "Bool",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1443
+          }
+        },
+        {
+          "name": "assigns_special_var",
+          "getter": "assigns_special_var?",
+          "declared_type": "Bool",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1444
+          }
+        },
+        {
+          "name": "abstract",
+          "getter": "abstract?",
+          "declared_type": "Bool",
+          "declared_by": "Def",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1445
+          }
+        }
+      ]
+    },
+    {
+      "name": "Macro",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1506
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "Macro",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1514
+          }
+        },
+        {
+          "name": "name_location",
+          "getter": "name_location",
+          "declared_type": "Location?",
+          "declared_by": "Macro",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1512
+          }
+        },
+        {
+          "name": "name_size",
+          "getter": "name_size",
+          "declared_type": "Int32",
+          "declared_by": "Macro",
+          "binding_kind": "computed_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1527
+          }
+        },
+        {
+          "name": "visibility",
+          "getter": "visibility",
+          "declared_type": "Visibility",
+          "declared_by": "Macro",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1515
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "Macro",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1507
+          }
+        },
+        {
+          "name": "args",
+          "getter": "args",
+          "declared_type": "Array(Arg)",
+          "declared_by": "Macro",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1508
+          }
+        },
+        {
+          "name": "body",
+          "getter": "body",
+          "declared_type": "ASTNode",
+          "declared_by": "Macro",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1509
+          }
+        },
+        {
+          "name": "double_splat",
+          "getter": "double_splat",
+          "declared_type": "Arg?",
+          "declared_by": "Macro",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1510
+          }
+        },
+        {
+          "name": "block_arg",
+          "getter": "block_arg",
+          "declared_type": "Arg?",
+          "declared_by": "Macro",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1511
+          }
+        },
+        {
+          "name": "splat_index",
+          "getter": "splat_index",
+          "declared_type": "Int32?",
+          "declared_by": "Macro",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1513
+          }
+        }
+      ]
+    },
+    {
+      "name": "UnaryExpression",
+      "abstract": true,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1557
+      },
+      "direct_fields": [
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "UnaryExpression",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1567
+          }
+        },
+        {
+          "name": "exp",
+          "getter": "exp",
+          "declared_type": "ASTNode",
+          "declared_by": "UnaryExpression",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1558
+          }
+        }
+      ]
+    },
+    {
+      "name": "Not",
+      "abstract": false,
+      "parent": "UnaryExpression",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1582
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "PointerOf",
+      "abstract": false,
+      "parent": "UnaryExpression",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1588
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "SizeOf",
+      "abstract": false,
+      "parent": "UnaryExpression",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1594
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "InstanceSizeOf",
+      "abstract": false,
+      "parent": "UnaryExpression",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1600
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "AlignOf",
+      "abstract": false,
+      "parent": "UnaryExpression",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1606
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "InstanceAlignOf",
+      "abstract": false,
+      "parent": "UnaryExpression",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1612
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "Out",
+      "abstract": false,
+      "parent": "UnaryExpression",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1618
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "OffsetOf",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1624
+      },
+      "direct_fields": [
+        {
+          "name": "offsetof_type",
+          "getter": "offsetof_type",
+          "declared_type": "ASTNode",
+          "declared_by": "OffsetOf",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1625
+          }
+        },
+        {
+          "name": "offset",
+          "getter": "offset",
+          "declared_type": "ASTNode",
+          "declared_by": "OffsetOf",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1626
+          }
+        }
+      ]
+    },
+    {
+      "name": "VisibilityModifier",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1651
+      },
+      "direct_fields": [
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "VisibilityModifier",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1667
+          }
+        },
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "VisibilityModifier",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1654
+          }
+        },
+        {
+          "name": "modifier",
+          "getter": "modifier",
+          "declared_type": "Visibility",
+          "declared_by": "VisibilityModifier",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1652
+          }
+        },
+        {
+          "name": "exp",
+          "getter": "exp",
+          "declared_type": "ASTNode",
+          "declared_by": "VisibilityModifier",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1653
+          }
+        }
+      ]
+    },
+    {
+      "name": "IsA",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1682
+      },
+      "direct_fields": [
+        {
+          "name": "obj",
+          "getter": "obj",
+          "declared_type": "ASTNode",
+          "declared_by": "IsA",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1683
+          }
+        },
+        {
+          "name": "const",
+          "getter": "const",
+          "declared_type": "ASTNode",
+          "declared_by": "IsA",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1684
+          }
+        },
+        {
+          "name": "nil_check",
+          "getter": "nil_check?",
+          "declared_type": "Bool",
+          "declared_by": "IsA",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1685
+          }
+        }
+      ]
+    },
+    {
+      "name": "RespondsTo",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1711
+      },
+      "direct_fields": [
+        {
+          "name": "obj",
+          "getter": "obj",
+          "declared_type": "ASTNode",
+          "declared_by": "RespondsTo",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1712
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "RespondsTo",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1713
+          }
+        }
+      ]
+    },
+    {
+      "name": "Require",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1737
+      },
+      "direct_fields": [
+        {
+          "name": "string",
+          "getter": "string",
+          "declared_type": "String",
+          "declared_by": "Require",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1738
+          }
+        }
+      ]
+    },
+    {
+      "name": "When",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1756
+      },
+      "direct_fields": [
+        {
+          "name": "conds",
+          "getter": "conds",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "When",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1757
+          }
+        },
+        {
+          "name": "body",
+          "getter": "body",
+          "declared_type": "ASTNode",
+          "declared_by": "When",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1758
+          }
+        },
+        {
+          "name": "exhaustive",
+          "getter": "exhaustive?",
+          "declared_type": "Bool",
+          "declared_by": "When",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1759
+          }
+        }
+      ]
+    },
+    {
+      "name": "Case",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1792
+      },
+      "direct_fields": [
+        {
+          "name": "cond",
+          "getter": "cond",
+          "declared_type": "ASTNode?",
+          "declared_by": "Case",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1793
+          }
+        },
+        {
+          "name": "whens",
+          "getter": "whens",
+          "declared_type": "Array(When)",
+          "declared_by": "Case",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1794
+          }
+        },
+        {
+          "name": "else",
+          "getter": "else",
+          "declared_type": "ASTNode?",
+          "declared_by": "Case",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1795
+          }
+        },
+        {
+          "name": "exhaustive",
+          "getter": "exhaustive?",
+          "declared_type": "Bool",
+          "declared_by": "Case",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1796
+          }
+        }
+      ]
+    },
+    {
+      "name": "Select",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1828
+      },
+      "direct_fields": [
+        {
+          "name": "whens",
+          "getter": "whens",
+          "declared_type": "Array(When)",
+          "declared_by": "Select",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1829
+          }
+        },
+        {
+          "name": "else",
+          "getter": "else",
+          "declared_type": "ASTNode?",
+          "declared_by": "Select",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1830
+          }
+        }
+      ]
+    },
+    {
+      "name": "ImplicitObj",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1861
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "Path",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1881
+      },
+      "direct_fields": [
+        {
+          "name": "name_size",
+          "getter": "name_size",
+          "declared_type": "Int32",
+          "declared_by": "Path",
+          "binding_kind": "computed_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1901
+          }
+        },
+        {
+          "name": "visibility",
+          "getter": "visibility",
+          "declared_type": "Visibility",
+          "declared_by": "Path",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1884
+          }
+        },
+        {
+          "name": "names",
+          "getter": "names",
+          "declared_type": "Array(String)",
+          "declared_by": "Path",
+          "binding_kind": "property_getter",
+          "category": "ordered_scalar_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1882
+          }
+        },
+        {
+          "name": "global",
+          "getter": "global?",
+          "declared_type": "Bool",
+          "declared_by": "Path",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1883
+          }
+        }
+      ]
+    },
+    {
+      "name": "ClassDef",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1941
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "ClassDef",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1947
+          }
+        },
+        {
+          "name": "name_location",
+          "getter": "name_location",
+          "declared_type": "Location?",
+          "declared_by": "ClassDef",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1946
+          }
+        },
+        {
+          "name": "visibility",
+          "getter": "visibility",
+          "declared_type": "Visibility",
+          "declared_by": "ClassDef",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1951
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "Path",
+          "declared_by": "ClassDef",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1942
+          }
+        },
+        {
+          "name": "body",
+          "getter": "body",
+          "declared_type": "ASTNode",
+          "declared_by": "ClassDef",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1943
+          }
+        },
+        {
+          "name": "superclass",
+          "getter": "superclass",
+          "declared_type": "ASTNode?",
+          "declared_by": "ClassDef",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1944
+          }
+        },
+        {
+          "name": "type_vars",
+          "getter": "type_vars",
+          "declared_type": "Array(String)?",
+          "declared_by": "ClassDef",
+          "binding_kind": "property_getter",
+          "category": "optional_ordered_scalar_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1945
+          }
+        },
+        {
+          "name": "splat_index",
+          "getter": "splat_index",
+          "declared_type": "Int32?",
+          "declared_by": "ClassDef",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1948
+          }
+        },
+        {
+          "name": "abstract",
+          "getter": "abstract?",
+          "declared_type": "Bool",
+          "declared_by": "ClassDef",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1949
+          }
+        },
+        {
+          "name": "struct",
+          "getter": "struct?",
+          "declared_type": "Bool",
+          "declared_by": "ClassDef",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1950
+          }
+        }
+      ]
+    },
+    {
+      "name": "ModuleDef",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 1988
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "ModuleDef",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1994
+          }
+        },
+        {
+          "name": "name_location",
+          "getter": "name_location",
+          "declared_type": "Location?",
+          "declared_by": "ModuleDef",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1993
+          }
+        },
+        {
+          "name": "visibility",
+          "getter": "visibility",
+          "declared_type": "Visibility",
+          "declared_by": "ModuleDef",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1995
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "Path",
+          "declared_by": "ModuleDef",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1989
+          }
+        },
+        {
+          "name": "body",
+          "getter": "body",
+          "declared_type": "ASTNode",
+          "declared_by": "ModuleDef",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1990
+          }
+        },
+        {
+          "name": "type_vars",
+          "getter": "type_vars",
+          "declared_type": "Array(String)?",
+          "declared_by": "ModuleDef",
+          "binding_kind": "property_getter",
+          "category": "optional_ordered_scalar_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1991
+          }
+        },
+        {
+          "name": "splat_index",
+          "getter": "splat_index",
+          "declared_type": "Int32?",
+          "declared_by": "ModuleDef",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 1992
+          }
+        }
+      ]
+    },
+    {
+      "name": "AnnotationDef",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2027
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "AnnotationDef",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2029
+          }
+        },
+        {
+          "name": "name_location",
+          "getter": "name_location",
+          "declared_type": "Location?",
+          "declared_by": "AnnotationDef",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2030
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "Path",
+          "declared_by": "AnnotationDef",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2028
+          }
+        }
+      ]
+    },
+    {
+      "name": "While",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2059
+      },
+      "direct_fields": [
+        {
+          "name": "cond",
+          "getter": "cond",
+          "declared_type": "ASTNode",
+          "declared_by": "While",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2060
+          }
+        },
+        {
+          "name": "body",
+          "getter": "body",
+          "declared_type": "ASTNode",
+          "declared_by": "While",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2061
+          }
+        }
+      ]
+    },
+    {
+      "name": "Until",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2092
+      },
+      "direct_fields": [
+        {
+          "name": "cond",
+          "getter": "cond",
+          "declared_type": "ASTNode",
+          "declared_by": "Until",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2093
+          }
+        },
+        {
+          "name": "body",
+          "getter": "body",
+          "declared_type": "ASTNode",
+          "declared_by": "Until",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2094
+          }
+        }
+      ]
+    },
+    {
+      "name": "Generic",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2119
+      },
+      "direct_fields": [
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "ASTNode",
+          "declared_by": "Generic",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2122
+          }
+        },
+        {
+          "name": "type_vars",
+          "getter": "type_vars",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "Generic",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2123
+          }
+        },
+        {
+          "name": "named_args",
+          "getter": "named_args",
+          "declared_type": "Array(NamedArgument)?",
+          "declared_by": "Generic",
+          "binding_kind": "property_getter",
+          "category": "optional_ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2124
+          }
+        },
+        {
+          "name": "suffix",
+          "getter": "suffix",
+          "declared_type": "Suffix",
+          "declared_by": "Generic",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2126
+          }
+        }
+      ]
+    },
+    {
+      "name": "TypeDeclaration",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2170
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "TypeDeclaration",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2171
+          }
+        },
+        {
+          "name": "name_size",
+          "getter": "name_size",
+          "declared_type": "Int32",
+          "declared_by": "TypeDeclaration",
+          "binding_kind": "computed_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2185
+          }
+        },
+        {
+          "name": "var",
+          "getter": "var",
+          "declared_type": "ASTNode",
+          "declared_by": "TypeDeclaration",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2172
+          }
+        },
+        {
+          "name": "declared_type",
+          "getter": "declared_type",
+          "declared_type": "ASTNode",
+          "declared_by": "TypeDeclaration",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2173
+          }
+        },
+        {
+          "name": "value",
+          "getter": "value",
+          "declared_type": "ASTNode?",
+          "declared_by": "TypeDeclaration",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2174
+          }
+        }
+      ]
+    },
+    {
+      "name": "UninitializedVar",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2217
+      },
+      "direct_fields": [
+        {
+          "name": "name_size",
+          "getter": "name_size",
+          "declared_type": "Int32",
+          "declared_by": "UninitializedVar",
+          "binding_kind": "computed_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2229
+          }
+        },
+        {
+          "name": "var",
+          "getter": "var",
+          "declared_type": "ASTNode",
+          "declared_by": "UninitializedVar",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2218
+          }
+        },
+        {
+          "name": "declared_type",
+          "getter": "declared_type",
+          "declared_type": "ASTNode",
+          "declared_by": "UninitializedVar",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2219
+          }
+        }
+      ]
+    },
+    {
+      "name": "Rescue",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2258
+      },
+      "direct_fields": [
+        {
+          "name": "body",
+          "getter": "body",
+          "declared_type": "ASTNode",
+          "declared_by": "Rescue",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2259
+          }
+        },
+        {
+          "name": "types",
+          "getter": "types",
+          "declared_type": "Array(ASTNode)?",
+          "declared_by": "Rescue",
+          "binding_kind": "property_getter",
+          "category": "optional_ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2260
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String?",
+          "declared_by": "Rescue",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2261
+          }
+        }
+      ]
+    },
+    {
+      "name": "ExceptionHandler",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2292
+      },
+      "direct_fields": [
+        {
+          "name": "body",
+          "getter": "body",
+          "declared_type": "ASTNode",
+          "declared_by": "ExceptionHandler",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2293
+          }
+        },
+        {
+          "name": "rescues",
+          "getter": "rescues",
+          "declared_type": "Array(Rescue)?",
+          "declared_by": "ExceptionHandler",
+          "binding_kind": "property_getter",
+          "category": "optional_ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2294
+          }
+        },
+        {
+          "name": "else",
+          "getter": "else",
+          "declared_type": "ASTNode?",
+          "declared_by": "ExceptionHandler",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2295
+          }
+        },
+        {
+          "name": "ensure",
+          "getter": "ensure",
+          "declared_type": "ASTNode?",
+          "declared_by": "ExceptionHandler",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2296
+          }
+        },
+        {
+          "name": "implicit",
+          "getter": "implicit",
+          "declared_type": "Bool",
+          "declared_by": "ExceptionHandler",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2297
+          }
+        },
+        {
+          "name": "suffix",
+          "getter": "suffix",
+          "declared_type": "Bool",
+          "declared_by": "ExceptionHandler",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2298
+          }
+        },
+        {
+          "name": "else_location",
+          "getter": "else_location",
+          "declared_type": "Location?",
+          "declared_by": "ExceptionHandler",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2301
+          }
+        },
+        {
+          "name": "ensure_location",
+          "getter": "ensure_location",
+          "declared_type": "Location?",
+          "declared_by": "ExceptionHandler",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2304
+          }
+        }
+      ]
+    },
+    {
+      "name": "ProcLiteral",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2344
+      },
+      "direct_fields": [
+        {
+          "name": "def",
+          "getter": "def",
+          "declared_type": "Def",
+          "declared_by": "ProcLiteral",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2345
+          }
+        }
+      ]
+    },
+    {
+      "name": "ProcPointer",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2367
+      },
+      "direct_fields": [
+        {
+          "name": "obj",
+          "getter": "obj",
+          "declared_type": "ASTNode?",
+          "declared_by": "ProcPointer",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2368
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "ProcPointer",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2369
+          }
+        },
+        {
+          "name": "args",
+          "getter": "args",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "ProcPointer",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2370
+          }
+        },
+        {
+          "name": "global",
+          "getter": "global?",
+          "declared_type": "Bool",
+          "declared_by": "ProcPointer",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2371
+          }
+        }
+      ]
+    },
+    {
+      "name": "Union",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2407
+      },
+      "direct_fields": [
+        {
+          "name": "types",
+          "getter": "types",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "Union",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2408
+          }
+        },
+        {
+          "name": "parens",
+          "getter": "parens?",
+          "declared_type": "Bool",
+          "declared_by": "Union",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2409
+          }
+        }
+      ]
+    },
+    {
+      "name": "Self",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2450
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "ControlExpression",
+      "abstract": true,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2466
+      },
+      "direct_fields": [
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "ControlExpression",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2476
+          }
+        },
+        {
+          "name": "exp",
+          "getter": "exp",
+          "declared_type": "ASTNode?",
+          "declared_by": "ControlExpression",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2467
+          }
+        }
+      ]
+    },
+    {
+      "name": "Return",
+      "abstract": false,
+      "parent": "ControlExpression",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2490
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "Break",
+      "abstract": false,
+      "parent": "ControlExpression",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2496
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "Next",
+      "abstract": false,
+      "parent": "ControlExpression",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2502
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "Yield",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2508
+      },
+      "direct_fields": [
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "Yield",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2525
+          }
+        },
+        {
+          "name": "exps",
+          "getter": "exps",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "Yield",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2509
+          }
+        },
+        {
+          "name": "scope",
+          "getter": "scope",
+          "declared_type": "ASTNode?",
+          "declared_by": "Yield",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2510
+          }
+        },
+        {
+          "name": "has_parentheses",
+          "getter": "has_parentheses?",
+          "declared_type": "Bool",
+          "declared_by": "Yield",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2511
+          }
+        }
+      ]
+    },
+    {
+      "name": "Include",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2542
+      },
+      "direct_fields": [
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "Include",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2556
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "ASTNode",
+          "declared_by": "Include",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2543
+          }
+        }
+      ]
+    },
+    {
+      "name": "Extend",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2569
+      },
+      "direct_fields": [
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "Extend",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2583
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "ASTNode",
+          "declared_by": "Extend",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2570
+          }
+        }
+      ]
+    },
+    {
+      "name": "LibDef",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2596
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "LibDef",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2598
+          }
+        },
+        {
+          "name": "name_location",
+          "getter": "name_location",
+          "declared_type": "Location?",
+          "declared_by": "LibDef",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2600
+          }
+        },
+        {
+          "name": "visibility",
+          "getter": "visibility",
+          "declared_type": "Visibility",
+          "declared_by": "LibDef",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2601
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "Path",
+          "declared_by": "LibDef",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2597
+          }
+        },
+        {
+          "name": "body",
+          "getter": "body",
+          "declared_type": "ASTNode",
+          "declared_by": "LibDef",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2599
+          }
+        }
+      ]
+    },
+    {
+      "name": "FunDef",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2628
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "FunDef",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2634
+          }
+        },
+        {
+          "name": "name_location",
+          "getter": "name_location",
+          "declared_type": "Location?",
+          "declared_by": "FunDef",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2636
+          }
+        },
+        {
+          "name": "name_size",
+          "getter": "name_size",
+          "declared_type": "Int32",
+          "declared_by": "FunDef",
+          "binding_kind": "computed_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2653
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "FunDef",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2629
+          }
+        },
+        {
+          "name": "args",
+          "getter": "args",
+          "declared_type": "Array(Arg)",
+          "declared_by": "FunDef",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2630
+          }
+        },
+        {
+          "name": "return_type",
+          "getter": "return_type",
+          "declared_type": "ASTNode?",
+          "declared_by": "FunDef",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2631
+          }
+        },
+        {
+          "name": "body",
+          "getter": "body",
+          "declared_type": "ASTNode?",
+          "declared_by": "FunDef",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2632
+          }
+        },
+        {
+          "name": "real_name",
+          "getter": "real_name",
+          "declared_type": "String",
+          "declared_by": "FunDef",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2633
+          }
+        },
+        {
+          "name": "varargs",
+          "getter": "varargs?",
+          "declared_type": "Bool",
+          "declared_by": "FunDef",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2635
+          }
+        }
+      ]
+    },
+    {
+      "name": "TypeDef",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2678
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "TypeDef",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2680
+          }
+        },
+        {
+          "name": "name_location",
+          "getter": "name_location",
+          "declared_type": "Location?",
+          "declared_by": "TypeDef",
+          "binding_kind": "property_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2682
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "TypeDef",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2679
+          }
+        },
+        {
+          "name": "type_spec",
+          "getter": "type_spec",
+          "declared_type": "ASTNode",
+          "declared_by": "TypeDef",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2681
+          }
+        }
+      ]
+    },
+    {
+      "name": "CStructOrUnionDef",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2709
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "CStructOrUnionDef",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2711
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "CStructOrUnionDef",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2710
+          }
+        },
+        {
+          "name": "body",
+          "getter": "body",
+          "declared_type": "ASTNode",
+          "declared_by": "CStructOrUnionDef",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2712
+          }
+        },
+        {
+          "name": "union",
+          "getter": "union?",
+          "declared_type": "Bool",
+          "declared_by": "CStructOrUnionDef",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2713
+          }
+        }
+      ]
+    },
+    {
+      "name": "EnumDef",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2739
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "EnumDef",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2743
+          }
+        },
+        {
+          "name": "visibility",
+          "getter": "visibility",
+          "declared_type": "Visibility",
+          "declared_by": "EnumDef",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2744
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "Path",
+          "declared_by": "EnumDef",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2740
+          }
+        },
+        {
+          "name": "members",
+          "getter": "members",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "EnumDef",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2741
+          }
+        },
+        {
+          "name": "base_type",
+          "getter": "base_type",
+          "declared_type": "ASTNode?",
+          "declared_by": "EnumDef",
+          "binding_kind": "property_getter",
+          "category": "optional_ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2742
+          }
+        }
+      ]
+    },
+    {
+      "name": "ExternalVar",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2772
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "ExternalVar",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2774
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "ExternalVar",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2773
+          }
+        },
+        {
+          "name": "type_spec",
+          "getter": "type_spec",
+          "declared_type": "ASTNode",
+          "declared_by": "ExternalVar",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2775
+          }
+        },
+        {
+          "name": "real_name",
+          "getter": "real_name",
+          "declared_type": "String?",
+          "declared_by": "ExternalVar",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2776
+          }
+        }
+      ]
+    },
+    {
+      "name": "Alias",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2801
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "Alias",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2804
+          }
+        },
+        {
+          "name": "visibility",
+          "getter": "visibility",
+          "declared_type": "Visibility",
+          "declared_by": "Alias",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2805
+          }
+        },
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "Path",
+          "declared_by": "Alias",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2802
+          }
+        },
+        {
+          "name": "value",
+          "getter": "value",
+          "declared_type": "ASTNode",
+          "declared_by": "Alias",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2803
+          }
+        }
+      ]
+    },
+    {
+      "name": "Metaclass",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2829
+      },
+      "direct_fields": [
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "ASTNode",
+          "declared_by": "Metaclass",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2830
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cast",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2853
+      },
+      "direct_fields": [
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "Cast",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2869
+          }
+        },
+        {
+          "name": "obj",
+          "getter": "obj",
+          "declared_type": "ASTNode",
+          "declared_by": "Cast",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2854
+          }
+        },
+        {
+          "name": "to",
+          "getter": "to",
+          "declared_type": "ASTNode",
+          "declared_by": "Cast",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2855
+          }
+        }
+      ]
+    },
+    {
+      "name": "NilableCast",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2885
+      },
+      "direct_fields": [
+        {
+          "name": "end_location",
+          "getter": "end_location",
+          "declared_type": "Location?",
+          "declared_by": "NilableCast",
+          "binding_kind": "computed_getter",
+          "category": "location_value",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2901
+          }
+        },
+        {
+          "name": "obj",
+          "getter": "obj",
+          "declared_type": "ASTNode",
+          "declared_by": "NilableCast",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2886
+          }
+        },
+        {
+          "name": "to",
+          "getter": "to",
+          "declared_type": "ASTNode",
+          "declared_by": "NilableCast",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2887
+          }
+        }
+      ]
+    },
+    {
+      "name": "TypeOf",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2917
+      },
+      "direct_fields": [
+        {
+          "name": "expressions",
+          "getter": "expressions",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "TypeOf",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2918
+          }
+        }
+      ]
+    },
+    {
+      "name": "Annotation",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2942
+      },
+      "direct_fields": [
+        {
+          "name": "doc",
+          "getter": "doc",
+          "declared_type": "String?",
+          "declared_by": "Annotation",
+          "binding_kind": "property_getter",
+          "category": "optional_doc_getter",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2946
+          }
+        },
+        {
+          "name": "path",
+          "getter": "path",
+          "declared_type": "Path",
+          "declared_by": "Annotation",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2943
+          }
+        },
+        {
+          "name": "args",
+          "getter": "args",
+          "declared_type": "Array(ASTNode)",
+          "declared_by": "Annotation",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2944
+          }
+        },
+        {
+          "name": "named_args",
+          "getter": "named_args",
+          "declared_type": "Array(NamedArgument)?",
+          "declared_by": "Annotation",
+          "binding_kind": "property_getter",
+          "category": "optional_ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2945
+          }
+        }
+      ]
+    },
+    {
+      "name": "MacroExpression",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 2982
+      },
+      "direct_fields": [
+        {
+          "name": "exp",
+          "getter": "exp",
+          "declared_type": "ASTNode",
+          "declared_by": "MacroExpression",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2983
+          }
+        },
+        {
+          "name": "output",
+          "getter": "output?",
+          "declared_type": "Bool",
+          "declared_by": "MacroExpression",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 2984
+          }
+        }
+      ]
+    },
+    {
+      "name": "MacroLiteral",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 3008
+      },
+      "direct_fields": [
+        {
+          "name": "value",
+          "getter": "value",
+          "declared_type": "String",
+          "declared_by": "MacroLiteral",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3009
+          }
+        }
+      ]
+    },
+    {
+      "name": "MacroVerbatim",
+      "abstract": false,
+      "parent": "UnaryExpression",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 3027
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "MacroIf",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 3040
+      },
+      "direct_fields": [
+        {
+          "name": "cond",
+          "getter": "cond",
+          "declared_type": "ASTNode",
+          "declared_by": "MacroIf",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3041
+          }
+        },
+        {
+          "name": "then",
+          "getter": "then",
+          "declared_type": "ASTNode",
+          "declared_by": "MacroIf",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3042
+          }
+        },
+        {
+          "name": "else",
+          "getter": "else",
+          "declared_type": "ASTNode",
+          "declared_by": "MacroIf",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3043
+          }
+        },
+        {
+          "name": "is_unless",
+          "getter": "is_unless?",
+          "declared_type": "Bool",
+          "declared_by": "MacroIf",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3044
+          }
+        }
+      ]
+    },
+    {
+      "name": "MacroFor",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 3082
+      },
+      "direct_fields": [
+        {
+          "name": "vars",
+          "getter": "vars",
+          "declared_type": "Array(Var)",
+          "declared_by": "MacroFor",
+          "binding_kind": "property_getter",
+          "category": "ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3083
+          }
+        },
+        {
+          "name": "exp",
+          "getter": "exp",
+          "declared_type": "ASTNode",
+          "declared_by": "MacroFor",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3084
+          }
+        },
+        {
+          "name": "body",
+          "getter": "body",
+          "declared_type": "ASTNode",
+          "declared_by": "MacroFor",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3085
+          }
+        }
+      ]
+    },
+    {
+      "name": "MacroVar",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 3114
+      },
+      "direct_fields": [
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "String",
+          "declared_by": "MacroVar",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3115
+          }
+        },
+        {
+          "name": "exps",
+          "getter": "exps",
+          "declared_type": "Array(ASTNode)?",
+          "declared_by": "MacroVar",
+          "binding_kind": "property_getter",
+          "category": "optional_ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3116
+          }
+        }
+      ]
+    },
+    {
+      "name": "Underscore",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 3140
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "Splat",
+      "abstract": false,
+      "parent": "UnaryExpression",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 3156
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "DoubleSplat",
+      "abstract": false,
+      "parent": "UnaryExpression",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 3162
+      },
+      "direct_fields": []
+    },
+    {
+      "name": "MagicConstant",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 3168
+      },
+      "direct_fields": [
+        {
+          "name": "name",
+          "getter": "name",
+          "declared_type": "Token::Kind",
+          "declared_by": "MagicConstant",
+          "binding_kind": "property_getter",
+          "category": "enum_or_flags",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3169
+          }
+        }
+      ]
+    },
+    {
+      "name": "Asm",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 3226
+      },
+      "direct_fields": [
+        {
+          "name": "text",
+          "getter": "text",
+          "declared_type": "String",
+          "declared_by": "Asm",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3227
+          }
+        },
+        {
+          "name": "outputs",
+          "getter": "outputs",
+          "declared_type": "Array(AsmOperand)?",
+          "declared_by": "Asm",
+          "binding_kind": "property_getter",
+          "category": "optional_ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3228
+          }
+        },
+        {
+          "name": "inputs",
+          "getter": "inputs",
+          "declared_type": "Array(AsmOperand)?",
+          "declared_by": "Asm",
+          "binding_kind": "property_getter",
+          "category": "optional_ordered_child_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3229
+          }
+        },
+        {
+          "name": "clobbers",
+          "getter": "clobbers",
+          "declared_type": "Array(String)?",
+          "declared_by": "Asm",
+          "binding_kind": "property_getter",
+          "category": "optional_ordered_scalar_sequence",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3230
+          }
+        },
+        {
+          "name": "volatile",
+          "getter": "volatile?",
+          "declared_type": "Bool",
+          "declared_by": "Asm",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3231
+          }
+        },
+        {
+          "name": "alignstack",
+          "getter": "alignstack?",
+          "declared_type": "Bool",
+          "declared_by": "Asm",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3232
+          }
+        },
+        {
+          "name": "intel",
+          "getter": "intel?",
+          "declared_type": "Bool",
+          "declared_by": "Asm",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3233
+          }
+        },
+        {
+          "name": "can_throw",
+          "getter": "can_throw?",
+          "declared_type": "Bool",
+          "declared_by": "Asm",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3234
+          }
+        }
+      ]
+    },
+    {
+      "name": "AsmOperand",
+      "abstract": false,
+      "parent": "ASTNode",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 3264
+      },
+      "direct_fields": [
+        {
+          "name": "constraint",
+          "getter": "constraint",
+          "declared_type": "String",
+          "declared_by": "AsmOperand",
+          "binding_kind": "property_getter",
+          "category": "scalar_or_nil",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3265
+          }
+        },
+        {
+          "name": "exp",
+          "getter": "exp",
+          "declared_type": "ASTNode",
+          "declared_by": "AsmOperand",
+          "binding_kind": "property_getter",
+          "category": "ast_reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 3266
+          }
+        }
+      ]
+    }
+  ],
+  "nested_record_schemas": [
+    {
+      "name": "Entry",
+      "qualified_name": "Crystal::HashLiteral::Entry",
+      "owner": "HashLiteral",
+      "kind": "ordered_record",
+      "fields": [
+        {
+          "name": "key",
+          "type": "ASTNode",
+          "encoding": "AST identity reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 615
+          }
+        },
+        {
+          "name": "value",
+          "type": "ASTNode",
+          "encoding": "AST identity reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 615
+          }
+        }
+      ],
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 615
+      }
+    },
+    {
+      "name": "Entry",
+      "qualified_name": "Crystal::NamedTupleLiteral::Entry",
+      "owner": "NamedTupleLiteral",
+      "kind": "ordered_record",
+      "fields": [
+        {
+          "name": "key",
+          "type": "String",
+          "encoding": "exact string",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 654
+          }
+        },
+        {
+          "name": "value",
+          "type": "ASTNode",
+          "encoding": "AST identity reference",
+          "source": {
+            "path": "src/compiler/crystal/syntax/ast.cr",
+            "line": 654
+          }
+        }
+      ],
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "line": 654
+      }
+    }
+  ],
+  "enum_domains": [
+    {
+      "name": "Crystal::Expressions::Keyword",
+      "path": "src/compiler/crystal/syntax/ast.cr",
+      "line": 169,
+      "end_line": 173,
+      "underlying_type": null,
+      "flags": false,
+      "alias_of": null,
+      "variant_count": 3,
+      "variants": [
+        {
+          "name": "None",
+          "expression": null,
+          "line": 170,
+          "value": 0
+        },
+        {
+          "name": "Paren",
+          "expression": null,
+          "line": 171,
+          "value": 1
+        },
+        {
+          "name": "Begin",
+          "expression": null,
+          "line": 172,
+          "value": 2
+        }
+      ],
+      "source_binding": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "bytes": 73618,
+        "sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912"
+      }
+    },
+    {
+      "name": "Crystal::NumberKind",
+      "path": "src/compiler/crystal/syntax/ast.cr",
+      "line": 313,
+      "end_line": 394,
+      "underlying_type": null,
+      "flags": false,
+      "alias_of": null,
+      "variant_count": 12,
+      "variants": [
+        {
+          "name": "I8",
+          "expression": null,
+          "line": 314,
+          "value": 0
+        },
+        {
+          "name": "I16",
+          "expression": null,
+          "line": 315,
+          "value": 1
+        },
+        {
+          "name": "I32",
+          "expression": null,
+          "line": 316,
+          "value": 2
+        },
+        {
+          "name": "I64",
+          "expression": null,
+          "line": 317,
+          "value": 3
+        },
+        {
+          "name": "I128",
+          "expression": null,
+          "line": 318,
+          "value": 4
+        },
+        {
+          "name": "U8",
+          "expression": null,
+          "line": 319,
+          "value": 5
+        },
+        {
+          "name": "U16",
+          "expression": null,
+          "line": 320,
+          "value": 6
+        },
+        {
+          "name": "U32",
+          "expression": null,
+          "line": 321,
+          "value": 7
+        },
+        {
+          "name": "U64",
+          "expression": null,
+          "line": 322,
+          "value": 8
+        },
+        {
+          "name": "U128",
+          "expression": null,
+          "line": 323,
+          "value": 9
+        },
+        {
+          "name": "F32",
+          "expression": null,
+          "line": 324,
+          "value": 10
+        },
+        {
+          "name": "F64",
+          "expression": null,
+          "line": 325,
+          "value": 11
+        }
+      ],
+      "source_binding": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "bytes": 73618,
+        "sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912"
+      }
+    },
+    {
+      "name": "Crystal::Generic::Suffix",
+      "path": "src/compiler/crystal/syntax/ast.cr",
+      "line": 2128,
+      "end_line": 2133,
+      "underlying_type": null,
+      "flags": false,
+      "alias_of": null,
+      "variant_count": 4,
+      "variants": [
+        {
+          "name": "None",
+          "expression": null,
+          "line": 2129,
+          "value": 0
+        },
+        {
+          "name": "Question",
+          "expression": null,
+          "line": 2130,
+          "value": 1
+        },
+        {
+          "name": "Asterisk",
+          "expression": null,
+          "line": 2131,
+          "value": 2
+        },
+        {
+          "name": "Bracket",
+          "expression": null,
+          "line": 2132,
+          "value": 3
+        }
+      ],
+      "source_binding": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "bytes": 73618,
+        "sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912"
+      }
+    },
+    {
+      "name": "Crystal::Visibility",
+      "path": "src/compiler/crystal/syntax/ast.cr",
+      "line": 3290,
+      "end_line": 3294,
+      "underlying_type": "Int8",
+      "flags": false,
+      "alias_of": null,
+      "variant_count": 3,
+      "variants": [
+        {
+          "name": "Public",
+          "expression": null,
+          "line": 3291,
+          "value": 0
+        },
+        {
+          "name": "Protected",
+          "expression": null,
+          "line": 3292,
+          "value": 1
+        },
+        {
+          "name": "Private",
+          "expression": null,
+          "line": 3293,
+          "value": 2
+        }
+      ],
+      "source_binding": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "bytes": 73618,
+        "sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912"
+      }
+    },
+    {
+      "name": "Crystal::Token::Kind",
+      "path": "src/compiler/crystal/syntax/token.cr",
+      "line": 86,
+      "end_line": 264,
+      "underlying_type": null,
+      "flags": false,
+      "alias_of": null,
+      "variant_count": 104,
+      "variants": [
+        {
+          "name": "EOF",
+          "expression": null,
+          "line": 87,
+          "value": 0
+        },
+        {
+          "name": "SPACE",
+          "expression": null,
+          "line": 88,
+          "value": 1
+        },
+        {
+          "name": "NEWLINE",
+          "expression": null,
+          "line": 89,
+          "value": 2
+        },
+        {
+          "name": "IDENT",
+          "expression": null,
+          "line": 91,
+          "value": 3
+        },
+        {
+          "name": "CONST",
+          "expression": null,
+          "line": 92,
+          "value": 4
+        },
+        {
+          "name": "INSTANCE_VAR",
+          "expression": null,
+          "line": 93,
+          "value": 5
+        },
+        {
+          "name": "CLASS_VAR",
+          "expression": null,
+          "line": 94,
+          "value": 6
+        },
+        {
+          "name": "CHAR",
+          "expression": null,
+          "line": 96,
+          "value": 7
+        },
+        {
+          "name": "STRING",
+          "expression": null,
+          "line": 97,
+          "value": 8
+        },
+        {
+          "name": "SYMBOL",
+          "expression": null,
+          "line": 98,
+          "value": 9
+        },
+        {
+          "name": "NUMBER",
+          "expression": null,
+          "line": 99,
+          "value": 10
+        },
+        {
+          "name": "UNDERSCORE",
+          "expression": null,
+          "line": 101,
+          "value": 11
+        },
+        {
+          "name": "COMMENT",
+          "expression": null,
+          "line": 102,
+          "value": 12
+        },
+        {
+          "name": "DELIMITER_START",
+          "expression": null,
+          "line": 104,
+          "value": 13
+        },
+        {
+          "name": "DELIMITER_END",
+          "expression": null,
+          "line": 105,
+          "value": 14
+        },
+        {
+          "name": "STRING_ARRAY_START",
+          "expression": null,
+          "line": 107,
+          "value": 15
+        },
+        {
+          "name": "INTERPOLATION_START",
+          "expression": null,
+          "line": 108,
+          "value": 16
+        },
+        {
+          "name": "SYMBOL_ARRAY_START",
+          "expression": null,
+          "line": 109,
+          "value": 17
+        },
+        {
+          "name": "STRING_ARRAY_END",
+          "expression": null,
+          "line": 110,
+          "value": 18
+        },
+        {
+          "name": "GLOBAL",
+          "expression": null,
+          "line": 112,
+          "value": 19
+        },
+        {
+          "name": "GLOBAL_MATCH_DATA_INDEX",
+          "expression": null,
+          "line": 113,
+          "value": 20
+        },
+        {
+          "name": "MAGIC_DIR",
+          "expression": null,
+          "line": 115,
+          "value": 21
+        },
+        {
+          "name": "MAGIC_END_LINE",
+          "expression": null,
+          "line": 116,
+          "value": 22
+        },
+        {
+          "name": "MAGIC_FILE",
+          "expression": null,
+          "line": 117,
+          "value": 23
+        },
+        {
+          "name": "MAGIC_LINE",
+          "expression": null,
+          "line": 118,
+          "value": 24
+        },
+        {
+          "name": "MACRO_LITERAL",
+          "expression": null,
+          "line": 120,
+          "value": 25
+        },
+        {
+          "name": "MACRO_EXPRESSION_START",
+          "expression": null,
+          "line": 121,
+          "value": 26
+        },
+        {
+          "name": "MACRO_CONTROL_START",
+          "expression": null,
+          "line": 122,
+          "value": 27
+        },
+        {
+          "name": "MACRO_VAR",
+          "expression": null,
+          "line": 123,
+          "value": 28
+        },
+        {
+          "name": "MACRO_END",
+          "expression": null,
+          "line": 124,
+          "value": 29
+        },
+        {
+          "name": "OP_BANG",
+          "expression": null,
+          "line": 129,
+          "value": 30
+        },
+        {
+          "name": "OP_BANG_EQ",
+          "expression": null,
+          "line": 130,
+          "value": 31
+        },
+        {
+          "name": "OP_BANG_TILDE",
+          "expression": null,
+          "line": 131,
+          "value": 32
+        },
+        {
+          "name": "OP_DOLLAR_QUESTION",
+          "expression": null,
+          "line": 132,
+          "value": 33
+        },
+        {
+          "name": "OP_DOLLAR_TILDE",
+          "expression": null,
+          "line": 133,
+          "value": 34
+        },
+        {
+          "name": "OP_PERCENT",
+          "expression": null,
+          "line": 134,
+          "value": 35
+        },
+        {
+          "name": "OP_PERCENT_EQ",
+          "expression": null,
+          "line": 135,
+          "value": 36
+        },
+        {
+          "name": "OP_PERCENT_RCURLY",
+          "expression": null,
+          "line": 136,
+          "value": 37
+        },
+        {
+          "name": "OP_AMP",
+          "expression": null,
+          "line": 137,
+          "value": 38
+        },
+        {
+          "name": "OP_AMP_AMP",
+          "expression": null,
+          "line": 138,
+          "value": 39
+        },
+        {
+          "name": "OP_AMP_AMP_EQ",
+          "expression": null,
+          "line": 139,
+          "value": 40
+        },
+        {
+          "name": "OP_AMP_STAR",
+          "expression": null,
+          "line": 140,
+          "value": 41
+        },
+        {
+          "name": "OP_AMP_STAR_STAR",
+          "expression": null,
+          "line": 141,
+          "value": 42
+        },
+        {
+          "name": "OP_AMP_STAR_EQ",
+          "expression": null,
+          "line": 142,
+          "value": 43
+        },
+        {
+          "name": "OP_AMP_PLUS",
+          "expression": null,
+          "line": 143,
+          "value": 44
+        },
+        {
+          "name": "OP_AMP_PLUS_EQ",
+          "expression": null,
+          "line": 144,
+          "value": 45
+        },
+        {
+          "name": "OP_AMP_MINUS",
+          "expression": null,
+          "line": 145,
+          "value": 46
+        },
+        {
+          "name": "OP_AMP_MINUS_EQ",
+          "expression": null,
+          "line": 146,
+          "value": 47
+        },
+        {
+          "name": "OP_AMP_EQ",
+          "expression": null,
+          "line": 147,
+          "value": 48
+        },
+        {
+          "name": "OP_LPAREN",
+          "expression": null,
+          "line": 148,
+          "value": 49
+        },
+        {
+          "name": "OP_RPAREN",
+          "expression": null,
+          "line": 149,
+          "value": 50
+        },
+        {
+          "name": "OP_STAR",
+          "expression": null,
+          "line": 150,
+          "value": 51
+        },
+        {
+          "name": "OP_STAR_STAR",
+          "expression": null,
+          "line": 151,
+          "value": 52
+        },
+        {
+          "name": "OP_STAR_STAR_EQ",
+          "expression": null,
+          "line": 152,
+          "value": 53
+        },
+        {
+          "name": "OP_STAR_EQ",
+          "expression": null,
+          "line": 153,
+          "value": 54
+        },
+        {
+          "name": "OP_PLUS",
+          "expression": null,
+          "line": 154,
+          "value": 55
+        },
+        {
+          "name": "OP_PLUS_EQ",
+          "expression": null,
+          "line": 155,
+          "value": 56
+        },
+        {
+          "name": "OP_COMMA",
+          "expression": null,
+          "line": 156,
+          "value": 57
+        },
+        {
+          "name": "OP_MINUS",
+          "expression": null,
+          "line": 157,
+          "value": 58
+        },
+        {
+          "name": "OP_MINUS_EQ",
+          "expression": null,
+          "line": 158,
+          "value": 59
+        },
+        {
+          "name": "OP_MINUS_GT",
+          "expression": null,
+          "line": 159,
+          "value": 60
+        },
+        {
+          "name": "OP_PERIOD",
+          "expression": null,
+          "line": 160,
+          "value": 61
+        },
+        {
+          "name": "OP_PERIOD_PERIOD",
+          "expression": null,
+          "line": 161,
+          "value": 62
+        },
+        {
+          "name": "OP_PERIOD_PERIOD_PERIOD",
+          "expression": null,
+          "line": 162,
+          "value": 63
+        },
+        {
+          "name": "OP_SLASH",
+          "expression": null,
+          "line": 163,
+          "value": 64
+        },
+        {
+          "name": "OP_SLASH_SLASH",
+          "expression": null,
+          "line": 164,
+          "value": 65
+        },
+        {
+          "name": "OP_SLASH_SLASH_EQ",
+          "expression": null,
+          "line": 165,
+          "value": 66
+        },
+        {
+          "name": "OP_SLASH_EQ",
+          "expression": null,
+          "line": 166,
+          "value": 67
+        },
+        {
+          "name": "OP_COLON",
+          "expression": null,
+          "line": 167,
+          "value": 68
+        },
+        {
+          "name": "OP_COLON_COLON",
+          "expression": null,
+          "line": 168,
+          "value": 69
+        },
+        {
+          "name": "OP_SEMICOLON",
+          "expression": null,
+          "line": 169,
+          "value": 70
+        },
+        {
+          "name": "OP_LT",
+          "expression": null,
+          "line": 170,
+          "value": 71
+        },
+        {
+          "name": "OP_LT_LT",
+          "expression": null,
+          "line": 171,
+          "value": 72
+        },
+        {
+          "name": "OP_LT_LT_EQ",
+          "expression": null,
+          "line": 172,
+          "value": 73
+        },
+        {
+          "name": "OP_LT_EQ",
+          "expression": null,
+          "line": 173,
+          "value": 74
+        },
+        {
+          "name": "OP_LT_EQ_GT",
+          "expression": null,
+          "line": 174,
+          "value": 75
+        },
+        {
+          "name": "OP_EQ",
+          "expression": null,
+          "line": 175,
+          "value": 76
+        },
+        {
+          "name": "OP_EQ_EQ",
+          "expression": null,
+          "line": 176,
+          "value": 77
+        },
+        {
+          "name": "OP_EQ_EQ_EQ",
+          "expression": null,
+          "line": 177,
+          "value": 78
+        },
+        {
+          "name": "OP_EQ_GT",
+          "expression": null,
+          "line": 178,
+          "value": 79
+        },
+        {
+          "name": "OP_EQ_TILDE",
+          "expression": null,
+          "line": 179,
+          "value": 80
+        },
+        {
+          "name": "OP_GT",
+          "expression": null,
+          "line": 180,
+          "value": 81
+        },
+        {
+          "name": "OP_GT_EQ",
+          "expression": null,
+          "line": 181,
+          "value": 82
+        },
+        {
+          "name": "OP_GT_GT",
+          "expression": null,
+          "line": 182,
+          "value": 83
+        },
+        {
+          "name": "OP_GT_GT_EQ",
+          "expression": null,
+          "line": 183,
+          "value": 84
+        },
+        {
+          "name": "OP_QUESTION",
+          "expression": null,
+          "line": 184,
+          "value": 85
+        },
+        {
+          "name": "OP_AT_LSQUARE",
+          "expression": null,
+          "line": 185,
+          "value": 86
+        },
+        {
+          "name": "OP_LSQUARE",
+          "expression": null,
+          "line": 186,
+          "value": 87
+        },
+        {
+          "name": "OP_LSQUARE_RSQUARE",
+          "expression": null,
+          "line": 187,
+          "value": 88
+        },
+        {
+          "name": "OP_LSQUARE_RSQUARE_EQ",
+          "expression": null,
+          "line": 188,
+          "value": 89
+        },
+        {
+          "name": "OP_LSQUARE_RSQUARE_QUESTION",
+          "expression": null,
+          "line": 189,
+          "value": 90
+        },
+        {
+          "name": "OP_RSQUARE",
+          "expression": null,
+          "line": 190,
+          "value": 91
+        },
+        {
+          "name": "OP_CARET",
+          "expression": null,
+          "line": 191,
+          "value": 92
+        },
+        {
+          "name": "OP_CARET_EQ",
+          "expression": null,
+          "line": 192,
+          "value": 93
+        },
+        {
+          "name": "OP_GRAVE",
+          "expression": null,
+          "line": 193,
+          "value": 94
+        },
+        {
+          "name": "OP_LCURLY",
+          "expression": null,
+          "line": 194,
+          "value": 95
+        },
+        {
+          "name": "OP_LCURLY_PERCENT",
+          "expression": null,
+          "line": 195,
+          "value": 96
+        },
+        {
+          "name": "OP_LCURLY_LCURLY",
+          "expression": null,
+          "line": 196,
+          "value": 97
+        },
+        {
+          "name": "OP_BAR",
+          "expression": null,
+          "line": 197,
+          "value": 98
+        },
+        {
+          "name": "OP_BAR_EQ",
+          "expression": null,
+          "line": 198,
+          "value": 99
+        },
+        {
+          "name": "OP_BAR_BAR",
+          "expression": null,
+          "line": 199,
+          "value": 100
+        },
+        {
+          "name": "OP_BAR_BAR_EQ",
+          "expression": null,
+          "line": 200,
+          "value": 101
+        },
+        {
+          "name": "OP_RCURLY",
+          "expression": null,
+          "line": 201,
+          "value": 102
+        },
+        {
+          "name": "OP_TILDE",
+          "expression": null,
+          "line": 202,
+          "value": 103
+        }
+      ],
+      "source_binding": {
+        "path": "src/compiler/crystal/syntax/token.cr",
+        "bytes": 10177,
+        "sha256": "401f46f758f2a72293a2ab96735908a994fd0322b7c920091a3c8e2b1cf642da"
+      }
+    },
+    {
+      "name": "Regex::Options",
+      "path": "src/regex.cr",
+      "line": 231,
+      "end_line": 320,
+      "underlying_type": "UInt64",
+      "flags": true,
+      "alias_of": "Regex::CompileOptions",
+      "variant_count": 15,
+      "variants": [
+        {
+          "name": "IGNORE_CASE",
+          "expression": "0x0000_0001",
+          "line": 233,
+          "value": 1
+        },
+        {
+          "name": "MULTILINE",
+          "expression": "0x0000_0006",
+          "line": 249,
+          "value": 6
+        },
+        {
+          "name": "MULTILINE_ONLY",
+          "expression": "0x0000_0004",
+          "line": 252,
+          "value": 4
+        },
+        {
+          "name": "DOTALL",
+          "expression": "0x0000_0002",
+          "line": 254,
+          "value": 2
+        },
+        {
+          "name": "EXTENDED",
+          "expression": "0x0000_0008",
+          "line": 257,
+          "value": 8
+        },
+        {
+          "name": "ANCHORED",
+          "expression": "0x0000_0010",
+          "line": 260,
+          "value": 16
+        },
+        {
+          "name": "DOLLAR_ENDONLY",
+          "expression": "0x0000_0020",
+          "line": 262,
+          "value": 32
+        },
+        {
+          "name": "FIRSTLINE",
+          "expression": "0x0004_0000",
+          "line": 263,
+          "value": 262144
+        },
+        {
+          "name": "UTF_8",
+          "expression": "0x0000_0800",
+          "line": 266,
+          "value": 2048
+        },
+        {
+          "name": "NO_UTF8_CHECK",
+          "expression": "0x0000_2000",
+          "line": 268,
+          "value": 8192
+        },
+        {
+          "name": "DUPNAMES",
+          "expression": "0x0008_0000",
+          "line": 270,
+          "value": 524288
+        },
+        {
+          "name": "UCP",
+          "expression": "0x2000_0000",
+          "line": 272,
+          "value": 536870912
+        },
+        {
+          "name": "ENDANCHORED",
+          "expression": "0x8000_0000",
+          "line": 277,
+          "value": 2147483648
+        },
+        {
+          "name": "NO_UTF_CHECK",
+          "expression": "NO_UTF8_CHECK",
+          "line": 305,
+          "value": 8192
+        },
+        {
+          "name": "MATCH_INVALID_UTF",
+          "expression": "0x1_0000_0000",
+          "line": 319,
+          "value": 4294967296
+        }
+      ],
+      "source_binding": {
+        "path": "src/regex.cr",
+        "bytes": 30256,
+        "sha256": "eced969d770407e131c8fbf2aa56faef12caead01433f314a84ed64c34413463"
+      }
+    }
+  ],
+  "enum_aliases": [
+    {
+      "qualified_type": "Regex::CompileOptions",
+      "canonical_domain": "Regex::Options",
+      "source": {
+        "path": "src/regex.cr",
+        "bytes": 30256,
+        "sha256": "eced969d770407e131c8fbf2aa56faef12caead01433f314a84ed64c34413463"
+      },
+      "line": 325
+    }
+  ],
+  "auxiliary_value_schemas": [
+    {
+      "name": "Crystal::Location",
+      "kind": "coordinate_record",
+      "source": {
+        "path": "src/compiler/crystal/syntax/location.cr",
+        "bytes": 3204,
+        "sha256": "44e0c4fb2c600ac79318d9d3c88d56e5530b199a82fc2716865dd648947a40b6"
+      },
+      "fields": [
+        {
+          "name": "filename",
+          "getter": "filename",
+          "type": "String | Crystal::VirtualFile | Nil",
+          "line": 7,
+          "encoding": "tagged string / identity reference / null"
+        },
+        {
+          "name": "line_number",
+          "getter": "line_number",
+          "type": "Int32",
+          "line": 5,
+          "encoding": "exact integer"
+        },
+        {
+          "name": "column_number",
+          "getter": "column_number",
+          "type": "Int32",
+          "line": 6,
+          "encoding": "exact integer"
+        }
+      ],
+      "constructor": {
+        "line": 9
+      },
+      "derived_methods_excluded": [
+        "expanded_location",
+        "macro_location",
+        "original_filename",
+        "dirname",
+        "between?",
+        "inspect",
+        "to_s"
+      ]
+    },
+    {
+      "name": "Crystal::VirtualFile",
+      "kind": "identity_record",
+      "source": {
+        "path": "src/compiler/crystal/syntax/virtual_file.cr",
+        "bytes": 759,
+        "sha256": "db89923cf7fc04d937aefc69a93492813de1c798c4be42968951d97ce7ab21a9"
+      },
+      "fields": [
+        {
+          "name": "macro",
+          "getter": "macro",
+          "type": "Crystal::Macro",
+          "line": 7,
+          "encoding": "AST identity reference"
+        },
+        {
+          "name": "source",
+          "getter": "source",
+          "type": "String",
+          "line": 10,
+          "encoding": "exact string plus hash"
+        },
+        {
+          "name": "expanded_location",
+          "getter": "expanded_location",
+          "type": "Crystal::Location?",
+          "line": 13,
+          "encoding": "optional location value"
+        }
+      ],
+      "constructor": {
+        "line": 15
+      }
+    }
+  ],
+  "derived_method_exclusions": [
+    {
+      "method": "Crystal::Call#name_end_location",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "lines": [
+          917,
+          922
+        ]
+      },
+      "reason": "computed from name_location and name_size; no independent authored or stored AST fact. The raw fields and getter name_size remain in the closed field schema."
+    },
+    {
+      "method": "Crystal::Call#has_any_args?",
+      "source": {
+        "path": "src/compiler/crystal/syntax/ast.cr",
+        "lines": [
+          928,
+          930
+        ]
+      },
+      "reason": "derived predicate over args, named_args, and block_arg; those exact getters remain projected."
+    }
+  ],
+  "semantic_exclusions": [
+    {
+      "source": {
+        "path": "src/compiler/crystal/semantic/bindings.cr",
+        "line_start": 72,
+        "line_end": 86
+      },
+      "node": "ASTNode",
+      "excluded_facts": [
+        "dependencies",
+        "observers",
+        "enclosing_call",
+        "dirty",
+        "type"
+      ],
+      "reason": "reactive semantic binding/type-analysis state is defined by the semantic layer, not by Crystal::Parser#parse; this file is not loaded by the syntax-only require closure."
+    },
+    {
+      "source": {
+        "path": "src/compiler/crystal/semantic/ast.cr",
+        "line_start": 47,
+        "line_end": 105
+      },
+      "nodes": [
+        "Primitive",
+        "TupleIndexer",
+        "TypeNode",
+        "AssignWithRestriction"
+      ],
+      "excluded_facts": [
+        "semantic-only node kinds and extra/restriction references"
+      ],
+      "reason": "created/used by semantic analysis; not parser-published classes in the syntax-only observer."
+    },
+    {
+      "source": {
+        "path": "src/compiler/crystal/semantic/ast.cr",
+        "line_start": 108,
+        "line_end": 194
+      },
+      "node": "Arg/Def",
+      "excluded_facts": [
+        "original_name, vars/yield_vars, previous/next, special_vars, freeze_type, block_nest, raises/closure/captured flags, target and inline attrs, self_restriction_type"
+      ],
+      "reason": "semantic owner/type/macro flags are added after syntax AST declaration; the source file is not in the observer require closure."
+    },
+    {
+      "source": {
+        "path": "src/compiler/crystal/semantic/bindings.cr",
+        "line_start": 349,
+        "line_end": 850
+      },
+      "nodes": [
+        "Def",
+        "PointerOf",
+        "TypeOf",
+        "ExceptionHandler",
+        "Union",
+        "Cast",
+        "NilableCast",
+        "ProcLiteral",
+        "ProcPointer",
+        "Generic",
+        "TupleLiteral",
+        "NamedTupleLiteral",
+        "ReadInstanceVar",
+        "Not",
+        "Block",
+        "While",
+        "Break",
+        "Next",
+        "Return",
+        "IsA",
+        "ClassDef",
+        "ModuleDef",
+        "LibDef",
+        "CStructOrUnionDef",
+        "Alias",
+        "AnnotationDef",
+        "External",
+        "EnumDef",
+        "Yield",
+        "Asm",
+        "Assign",
+        "TypeDeclaration"
+      ],
+      "excluded_facts": [
+        "semantic type binding links, scope/meta-var maps, upcast/rewrite flags, generated helper nodes, loop flow facts, external linkage flags, block binders"
+      ],
+      "reason": "semantic/bindings.cr extends/decorates parser AST post-parse; it is outside Pin syntax serializer load closure."
+    },
+    {
+      "source": {
+        "path": "src/compiler/crystal/semantic/ast.cr",
+        "line_start": 261,
+        "line_end": 880
+      },
+      "nodes": [
+        "Macro",
+        "Splat",
+        "FunDef",
+        "If",
+        "MetaVar",
+        "MetaTypeVar",
+        "ClassVar",
+        "Global",
+        "Path",
+        "Call",
+        "Block",
+        "While",
+        "Break",
+        "Next",
+        "Return",
+        "IsA",
+        "ClassDef",
+        "ModuleDef",
+        "LibDef",
+        "CStructOrUnionDef",
+        "Alias",
+        "AnnotationDef",
+        "External",
+        "EnumDef",
+        "Yield",
+        "Asm",
+        "FileNode",
+        "Assign",
+        "TypeDeclaration",
+        "MacroId",
+        "MetaMacroVar",
+        "Unreachable",
+        "ProcLiteral",
+        "ProcPointer"
+      ],
+      "excluded_facts": [
+        "macro expansion, variable binding, AST rewrite, type context, compilation metadata and synthetic node state"
+      ],
+      "reason": "semantic AST extensions and generated nodes are not parser-published syntax fields; not loaded by syntax-only observer."
+    }
+  ],
+  "semantic_exclusion_rule": "These source files are evidence for named post-parse facts only; they are not loaded by Crystal::Parser#parse through syntax.cr. Their hashes are bound separately above so a changed semantic extension cannot silently become part of the syntax-only schema.",
+  "visitor_omissions": {
+    "status": "not a coverage gap",
+    "rule": "Visitor accept_children is an upstream traversal policy, not the serialized field schema. The serializer follows the effective getter schema for every class and separately validates object identity/references; it must retain AST-valued getters even when upstream visitor does not visit them.",
+    "examples": [
+      {
+        "class": "Crystal::Block",
+        "getter": "call",
+        "role": "reciprocal owner back-reference, never a recursive child",
+        "source": {
+          "path": "src/compiler/crystal/syntax/ast.cr",
+          "lines": [
+            797,
+            809,
+            865
+          ]
+        }
+      }
+    ]
+  },
+  "unsupported_policy": {
+    "unknown_runtime_class": "ProjectionUnsupported; preserve Pin parse acceptance/result and candidate result separately",
+    "unknown_or_unclassified_field": "ProjectionUnsupported; never omit/default/coerce",
+    "unsupported_value_shape": "ProjectionUnsupported with class, getter, declared type and source path; raw Pin source+acceptance remains evidence",
+    "no_partial_root_projection": true
+  },
+  "root_law": "Store the exact root returned by Crystal::Parser#parse. Expressions.from may return Nop, a singleton child, or Expressions; preserve that observed root. Comparison normalization may later name and test this law without mutating either projection.",
+  "acceptance_law": "Per-source syntax parse result is recorded before projection. Parser accepted + ProjectionUnsupported is a valid terminal observation with raw source and exact cause; candidate Unsupported remains a separate status and cannot remove the Pin result.",
+  "raw_collection_law": "Preserve every array and nested record sequence in source order, and preserve each Hash getter in its actual Pin iteration order as explicit typed key/value pairs. Preserve optional nil versus present empty. Do not sort or canonicalize any raw collection; a future comparison normalization must be separate and falsifier-backed.",
+  "identity_law": "Use object identity, not structural equality. Allocate an ID at first visit, before visiting references. Serialize all AST references as typed IDs and emit each identity row once. Validate reciprocal Call.block/Block.call identity. Cycles are classified over every reference edge with iterative SCC; only a two-identity Call/Block SCC with exactly the two direct reciprocal field edges is admitted. Extra paths and parallel edge occurrences remain visible and are rejected.",
+  "implementation_files": [
+    "tools/oracle/pin_full_ast_projection/types.cr",
+    "tools/oracle/pin_full_ast_projection/values.cr",
+    "tools/oracle/pin_full_ast_projection/locations.cr",
+    "tools/oracle/pin_full_ast_projection/schema.cr",
+    "tools/oracle/pin_full_ast_projection/graph.cr",
+    "tools/oracle/source_closure_full_ast_pin.cr"
+  ],
+  "falsifier": {
+    "source_path": "src/adamas_v2/semantic/nominal_index.cr",
+    "historical_source_sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4",
+    "selection_rule": "Use only if the fresh current product require-closure manifest includes this exact path and the preflight rehash matches; otherwise choose the first authored member in manifest order without a file-name exception.",
+    "why_discriminating": "This is a real product source with a historical Pin observation whose input source hash is 1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4; that old narrow emitter failed its own node-count check (expected 64, serialized 66), so it is a useful schema stress source but proves neither complete projection nor parity. The fresh all-fields observer must record Pin parse acceptance independently, then either complete the full projection or return an explicit ProjectionUnsupported.",
+    "expected_discriminator": "Every encountered class/getter/value must be emitted under the bound closed schema. Any unbound class, field, enum, nested record, or unsupported value must become ProjectionUnsupported with a precise path; no field may be omitted to obtain a tree."
+  },
+  "field_layout_rule": "For each class, inherit the parent effective field order; replace an inherited field in place when a direct declaration has the same name; append each other direct field in listed order. Every direct field is bound to its getter/type/declaring class/source line. This compact map is the serialization source; effective coverage is derived by this rule.",
+  "graph_cycle_policy": {
+    "status": "source-bound exact cyclic-component exception only",
+    "allowed_cycle": {
+      "identity_types": [
+        "Crystal::Call",
+        "Crystal::Block"
+      ],
+      "edges": [
+        "Crystal::Call.block -> same Crystal::Block",
+        "Crystal::Block.call -> same Crystal::Call"
+      ],
+      "source_bindings": [
+        {
+          "path": "src/compiler/crystal/syntax/ast.cr",
+          "lines": [
+            797,
+            803
+          ],
+          "fact": "Block.call is a nullable Call getter; Block getters include its body/args/unpacks."
+        },
+        {
+          "path": "src/compiler/crystal/syntax/ast.cr",
+          "lines": [
+            849,
+            868
+          ],
+          "fact": "Call.block is a nullable Block getter and Call initialization establishes block.call = self."
+        }
+      ],
+      "validation": "Retain both references in the graph and classify strongly connected components using every edge occurrence. A cyclic component is admitted only if it contains exactly one Call and one Block, exactly two internal edges, and those edges are precisely the direct Call.block -> Block and Block.call -> Call references. A self-loop, larger component, extra internal path, or parallel edge (including Call.args -> Block) is unsupported regardless of traversal order. Ordinary acyclic sharing remains allowed."
+    },
+    "all_other_cycles": "ProjectionUnsupported with the discovered reference path; no generic cycle allowance.",
+    "unclassified_value_or_location_cycle": "ProjectionUnsupported until a separate source-bound rule is reviewed."
+  },
+  "value_encodings": {
+    "Nil": "JSON null; preserved only where the declared field is optional or Nil.",
+    "Bool": "Exact JSON boolean.",
+    "Int32": "Exact signed JSON integer.",
+    "String": "Exact UTF-8 string; NumberLiteral.value remains this exact string.",
+    "Char": "Tagged Unicode scalar codepoint via Char#ord; never rendered through to_s.",
+    "enum": "Tagged full declared/runtime enum type, symbolic name, and exact numeric value; unknown members or flag bits are unsupported.",
+    "ASTNode": "Typed reference to the single identity row for that exact object.",
+    "Array": "Tagged sequence with declared type and source/runtime iteration order.",
+    "Hash": "Tagged ordered list of typed key/value entries in the actual Hash#each order; no sorting.",
+    "nested records": "Tagged ordered named fields under the source-bound record schema.",
+    "Crystal::Location": "Tagged coordinate record: filename (String/VirtualFile/Nil), line_number, column_number in declared field order.",
+    "Crystal::VirtualFile": "Identity row with macro ref, exact source string, and expanded_location."
+  }
+}
