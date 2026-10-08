@@ -1,0 +1,494 @@
+{
+  "adversary": {
+    "residual": "12 typed normalization refusals remain; only three of 105 rows are Equal. Parser/compiler/runtime/bootstrap compatibility remains open.",
+    "scope": "The sealed checkpoint06 matrix, source-key binding, 22 groups/103 controls, versioned-lineage controls, and three complete graph comparisons.",
+    "verdict": "ROBUST"
+  },
+  "bound_repository_files": {
+    "changed_runtime_and_check_files": [
+      {
+        "bytes": 7780,
+        "path": "tools/candidate/source_closure_ast_comparison/leaf_mapping.py",
+        "sha256": "d1c0be38b8ac0bc90068e8f98b6d95427d04604ea8f4dfee5c19f04c88db3081"
+      },
+      {
+        "bytes": 27405,
+        "path": "tools/candidate/source_closure_ast_comparison/constructor_mapping.py",
+        "sha256": "1c5a573bf8fa03190e7e29e2b6c770718f1befd0009c48857751382d3a4c2c33"
+      },
+      {
+        "bytes": 40356,
+        "path": "tools/candidate/source_closure_ast_comparison/batch_inputs.py",
+        "sha256": "b11e7229177f635419abb805a333b033308e859cc828e729b4c1c5897de7ea00"
+      },
+      {
+        "bytes": 24526,
+        "path": "spec/frontend/source_closure_all105_checks/normalizer_boundary_falsifiers.py",
+        "sha256": "7e017c8ad22c55816e8819dd92519a879a6c399144ca06a89c2ccc8cd847065f"
+      },
+      {
+        "bytes": 11311,
+        "path": "spec/frontend/source_closure_all105_checks/batch_input_falsifiers.py",
+        "sha256": "6b295660e4d125668459273f93ff7c61acbc89d692692ee0729bbe16f8453615"
+      },
+      {
+        "bytes": 19450,
+        "path": "spec/frontend/check_source_closure_candidate_ast_all105.py",
+        "sha256": "d7a8a5243ec8b2b3606008acdc8a9396d516528ceeb73908d0856990398d0068"
+      }
+    ],
+    "documentation_and_inventory": [
+      {
+        "bytes": 12033,
+        "path": "docs/CONSTANT_ASSIGNMENT_NORMALIZER_SDD.md",
+        "sha256": "6b435fafeb28074e841cbbe076368f9108130f0aac5c82466f46559ebffc6b5a"
+      },
+      {
+        "bytes": 6913,
+        "path": "docs/CONSTANT_ASSIGNMENT_NORMALIZER_IMPLEMENTATION_PLAN.md",
+        "sha256": "b27689b78be75c2745dd81e8988f865793a1127d17ff7f961903df48159fef07"
+      },
+      {
+        "bytes": 50130,
+        "path": "FEATURES.md",
+        "sha256": "b248f6ae2541ab24c976572646a8093f6374aef803dc02f44daf5d2f1d7fa9a5"
+      },
+      {
+        "bytes": 51461,
+        "path": "LANDMARKS.md",
+        "sha256": "0f2bc9df61f4166972084497517aaa905afb869a8f327bbafa597ba7df55506b"
+      }
+    ],
+    "note": "The six code/check files are included among the 41 plan-bound runtime_repo_file entries; the four documentation files are packet-side bindings, not runtime inputs."
+  },
+  "claim": {
+    "level": "VERIFIED",
+    "not_claimed": [
+      "All-15 normalization or comparison coverage: 12 candidate-complete inputs remain typed Unsupported and 90 rows are NotAttempted.",
+      "Whole-closure AST parity, parser acceptance beyond recorded candidate statuses, typechecking, runtime semantics, native compilation, or S0 to S1 to S2 to S3 bootstrap.",
+      "Historical capture-time candidate/Pin input snapshots were remeasured; they were crosslinked from authenticated records.",
+      "Receipt-mutation component controls alone replay the complete capture envelope, or timeout/raw-output exhaustion injection was exercised.",
+      "The positive witness demonstrates a non-final assignment in a nominal body; VERSION is the sole Module AdamasV2 body member."
+    ],
+    "scope": "One new source-keyed whole-graph Equal witness plus the two preserved Equal witnesses, under the authenticated checkpoint06 offline matrix and v2 public capture-lineage gate.",
+    "statement": "At validation baseline HEAD a0cff088fa5c3f72c7cf1ceccd5a7bce31d45641, the bounded source-closure matrix admitted the source-proved simple constant Path assignment in src/adamas_v2.cr and matched its complete 97-object Pin graph."
+  },
+  "decay": {
+    "failure_policy": "Do not reuse checkpoint06 output or mutate the immutable predecessor packet/receipts. Preserve failed-attempt evidence and narrow claims to last authenticated scope.",
+    "refresh": "Replay a bounded current source/header manifest against immutable manifest04, create a fresh caller-bound v2 lineage and no-clobber preflight/output destination, then rerun with new exact input and runtime hashes.",
+    "stale_when": "Any changed source row, current manifest or lineage receipt, candidate or Pin capture/schema, one of the 41 runtime inputs, interpreter, runner, or contrary source evidence."
+  },
+  "failed_attempt": {
+    "checkpoint": "05",
+    "post_input_verification": "not reached; no input drift inference",
+    "preflight": {
+      "bytes": 252063,
+      "original_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-05/matrix-preflight.json",
+      "retained_path": ".cache/oracle/verification/source-closure-constant-assignment-normalizer/checkpoint06-20261008/objects/654de1d59d3f1ea2e39ee304dbf276d99ce1bda47aac4b6b7f392dae3cf31d7c",
+      "role": "checkpoint05_failed_preflight",
+      "sha256": "654de1d59d3f1ea2e39ee304dbf276d99ce1bda47aac4b6b7f392dae3cf31d7c"
+    },
+    "reason": "Strict v1 lineage rejected a v1 receipt with manifest04 plus manifest07 (missing manifest06 and extra manifest07) before AST controls; post-input checks were not reached.",
+    "run_record": {
+      "bytes": 6400,
+      "original_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-05/matrix-run-05/record.json",
+      "retained_path": ".cache/oracle/verification/source-closure-constant-assignment-normalizer/checkpoint06-20261008/objects/e06a84a4ea750a7a3aaca37b1577cfe276209d71b9f19bb62f69109231e24f7a",
+      "role": "checkpoint05_failed_run_record",
+      "sha256": "e06a84a4ea750a7a3aaca37b1577cfe276209d71b9f19bb62f69109231e24f7a"
+    },
+    "stderr_raw": {
+      "bytes": 126,
+      "original_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-05/matrix-run-05/checker.stderr.raw",
+      "retained_path": ".cache/oracle/verification/source-closure-constant-assignment-normalizer/checkpoint06-20261008/objects/c32c9a0d9776ae7b84a78bfa4327910ab20df83011ed3341ee9adab5c1a6bd20",
+      "role": "checkpoint05_stderr_raw",
+      "sha256": "c32c9a0d9776ae7b84a78bfa4327910ab20df83011ed3341ee9adab5c1a6bd20"
+    }
+  },
+  "lineage": {
+    "candidate_capture": {
+      "candidate_schema_sha256": "b1df53e2c4d4c03dde69a0bb72233c7960c4ef30a509ecf15018a1d313ef30de",
+      "index_sha256": "793060d02e80492a099caa899e14177e2f1a3df91539eee6da38dbf40fd38a62",
+      "producer_head": "30c6020dc4e2ae04b3c4214adda86b69de4ee078",
+      "record_sha256": "5aa5573684e7e1bda3000f8c3172095e7245c0cf9233a48c34050e38ddc65cbb",
+      "verified_view_sha256": "b1e62b12b5643f289b51ae66c39dfb1565b4029adc7c43b1a5e398aa01a5368e"
+    },
+    "lineage_contract": {
+      "legacy_v1": "strict component-only validation of unchanged manifest04 + manifest06; not public end-to-end capture authentication.",
+      "public_v2": "authenticate_batch_inputs consumes exact manifest04 + refreshed manifest08 lineage while preserving source, capture, digest and row-bijection checks."
+    },
+    "pin_capture": {
+      "crystal_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "crystal_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "crystal_version": "1.21.1",
+      "envelope_documents": [
+        {
+          "path": "preflight.json",
+          "sha256": "26ba0cf2ae3cdbb3d6ebbb9ddabe02b0dc745fe93b3a53a4757897be833475c5"
+        },
+        {
+          "path": "release.json",
+          "sha256": "c7cebfd44a29870f63eb6c21b65399413018e2bb9b9c19b3dee277b730882e14"
+        },
+        {
+          "path": "prechild.json",
+          "sha256": "2a9c62ebb14dff5de967d6e1d0d606175cd93944b101a114335779deee9fd3e7"
+        },
+        {
+          "path": "terminal.json",
+          "sha256": "9219c4ad0d80e4d6ceb390881ec32137a0580b2f6854a6471052c17fbc6c0bb9"
+        },
+        {
+          "path": "record.json",
+          "sha256": "2ac853bf5f671d5a64d75172799f3eb99cab563c464c5f854ea17989cbd46b35"
+        },
+        {
+          "path": "index.json",
+          "sha256": "0d6eb4a6e64e22fc798eb4b2f75813cd0f1e3c31d2296b753a473ec52acd8799"
+        }
+      ],
+      "pin_schema_sha256": "feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d",
+      "producer_head": "30c6020dc4e2ae04b3c4214adda86b69de4ee078",
+      "profile": {
+        "macro_expansion": false,
+        "typechecking": false,
+        "wants_doc": false
+      }
+    },
+    "source_identity_refresh": {
+      "closure_sha256": "bff6b9fd04739f577132590f51b7a92e02f26de6aca1de55a08b75d5287546c5",
+      "current_manifest08": {
+        "bytes": 68537,
+        "original_path": "/private/tmp/adamas-v2-source-closure-all105-preparation-20261008-03/static-local-manifest-08.json",
+        "retained_path": ".cache/oracle/verification/source-closure-constant-assignment-normalizer/checkpoint06-20261008/objects/3e71a046a4c088f446e1251d9c321698ef73223d74bc7bba338744483c2eb7a3",
+        "role": "manifest08_document",
+        "sha256": "3e71a046a4c088f446e1251d9c321698ef73223d74bc7bba338744483c2eb7a3"
+      },
+      "manifest04": {
+        "closure_sha256": "bff6b9fd04739f577132590f51b7a92e02f26de6aca1de55a08b75d5287546c5",
+        "head": "30c6020dc4e2ae04b3c4214adda86b69de4ee078",
+        "sha256": "391665a59af278156ec209ec936fac55a7f2e9cdd7e19964d325ebabcf820e42"
+      },
+      "manifest08_head": "a0cff088fa5c3f72c7cf1ceccd5a7bce31d45641",
+      "manifest08_lineage_receipt": {
+        "bytes": 2130,
+        "original_path": "/private/tmp/adamas-v2-source-closure-all105-preparation-20261008-03/manifest08-lineage-check.json",
+        "retained_path": ".cache/oracle/verification/source-closure-constant-assignment-normalizer/checkpoint06-20261008/objects/756f6294185025f017b8b9960abe6a573eed254eaf920686d5ab15b38f40c5f2",
+        "role": "manifest08_document",
+        "sha256": "756f6294185025f017b8b9960abe6a573eed254eaf920686d5ab15b38f40c5f2"
+      },
+      "pairing_rule": "source path + exact byte count + SHA-256; candidate order and Pin ordinal are checked only after source-key bijection.",
+      "producer_plan": {
+        "bytes": 39852,
+        "original_path": "/private/tmp/adamas-v2-source-closure-all105-preparation-20261008-03/preflight-01/plan.json",
+        "retained_path": ".cache/oracle/verification/source-closure-constant-assignment-normalizer/checkpoint06-20261008/objects/920e21aa58ce729e736968407c44e5205d76bbc969fd36daabfc561009f0bc92",
+        "role": "manifest08_lineage_evidence",
+        "sha256": "920e21aa58ce729e736968407c44e5205d76bbc969fd36daabfc561009f0bc92"
+      },
+      "producer_record": {
+        "bytes": 4654,
+        "original_path": "/private/tmp/adamas-v2-source-closure-all105-preparation-20261008-03/run-01/record.json",
+        "retained_path": ".cache/oracle/verification/source-closure-constant-assignment-normalizer/checkpoint06-20261008/objects/609606e62dc257dcae0f1980129e0eae55fc8a89f90d78a221524b181dea9e0e",
+        "role": "manifest08_lineage_evidence",
+        "sha256": "609606e62dc257dcae0f1980129e0eae55fc8a89f90d78a221524b181dea9e0e"
+      },
+      "scope": "Bounded source/header replay and source-row equality to manifest04; not parser/compiler/runtime validation.",
+      "source_bytes": 1104545,
+      "validated_edges": 139,
+      "validated_source_rows": 105
+    }
+  },
+  "next_frontier": "Investigate order 1 src/adamas_v2/frontend/source_revision.cr at ConstructorMappingNotImplemented for tree.nodes[a0:75].kind; preserve remaining 11 Unsupported frontiers and all 90 NotAttempted rows until a fresh bounded source-keyed matrix establishes new evidence.",
+  "packet_id": "source-closure-constant-assignment-normalizer-checkpoint06",
+  "packet_type": "landmark-evidence",
+  "predecessor": {
+    "checkpoint04_matrix": {
+      "bytes": 155814,
+      "original_path": "/private/tmp/adamas-v2-source-closure-all105-preparation-20261008-01/all105-checkpoint-04/matrix-output-01/matrix.json",
+      "retained_path": ".cache/oracle/verification/source-closure-all105-matrix/retry04-20261008/objects/a50d4c57dbb11738748a733eddc550889b4b470763a8cdc8e92cdb9836e5edc0",
+      "role": "predecessor_checkpoint04_matrix",
+      "sha256": "a50d4c57dbb11738748a733eddc550889b4b470763a8cdc8e92cdb9836e5edc0"
+    },
+    "packet": {
+      "bytes": 32946,
+      "path": ".landmark/evidence/source-closure-all105-matrix.json",
+      "sha256": "eb2824b8da778cde8b3fd72e9a5f5b95604417bfd5cf9033dad619e3f128d8c2"
+    }
+  },
+  "retention": {
+    "external_reused_references": 6,
+    "input_bytes_read": 5697548,
+    "new_store_object_bytes": 5697548,
+    "new_store_objects": 399,
+    "path": ".cache/oracle/verification/source-closure-constant-assignment-normalizer/checkpoint06-20261008/retention-index.json",
+    "policy": "Compact content-addressed retention. The three Equal pairs contribute three candidate graph artifacts and three Pin graph artifacts; the remaining rows are bound by capture records, indexes, receipts and the sealed plan. No full Pin corpus copy.",
+    "references": 511,
+    "retained_input_paths": 505,
+    "sha256": "f2f1b150fc7f2cc503a20f31811e65911e66b42dc1e895b163227e56d3541e49"
+  },
+  "schema_version": 1,
+  "title": "Bounded constant-assignment normalization checkpoint",
+  "verification": {
+    "baseline_head": "a0cff088fa5c3f72c7cf1ceccd5a7bce31d45641",
+    "checkpoint": {
+      "matrix": {
+        "bytes": 155676,
+        "original_path": "/private/tmp/adamas-v2-source-closure-all105-preparation-20261008-03/all105-checkpoint-06/matrix-output-01/matrix.json",
+        "retained_path": ".cache/oracle/verification/source-closure-constant-assignment-normalizer/checkpoint06-20261008/objects/4185e738c1f0beb8c4d971741f600dc43c24e1ea59c6ec813217f3756f7b117b",
+        "role": "checkpoint06_matrix_output",
+        "sha256": "4185e738c1f0beb8c4d971741f600dc43c24e1ea59c6ec813217f3756f7b117b"
+      },
+      "preflight": {
+        "bytes": 254491,
+        "original_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-06/matrix-preflight.json",
+        "retained_path": ".cache/oracle/verification/source-closure-constant-assignment-normalizer/checkpoint06-20261008/objects/e157468b1fbac29d8805e6f29562f2c5dfbbecb3bfb758cfd0ffe0ccdc6bea47",
+        "role": "checkpoint06_preflight",
+        "sha256": "e157468b1fbac29d8805e6f29562f2c5dfbbecb3bfb758cfd0ffe0ccdc6bea47"
+      },
+      "run_record": {
+        "bytes": 7943,
+        "original_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-06/matrix-run-06/record.json",
+        "retained_path": ".cache/oracle/verification/source-closure-constant-assignment-normalizer/checkpoint06-20261008/objects/35d898ecb72d1e7f5dcd6ebcc37135d67236a8b24280bfbddb0a64525d8af627",
+        "role": "checkpoint06_run_record",
+        "sha256": "35d898ecb72d1e7f5dcd6ebcc37135d67236a8b24280bfbddb0a64525d8af627"
+      },
+      "stderr_raw": {
+        "bytes": 0,
+        "original_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-06/matrix-run-06/checker.stderr.raw",
+        "retained_path": ".cache/oracle/verification/source-closure-constant-assignment-normalizer/checkpoint06-20261008/objects/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "role": "checkpoint06_stderr_raw",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout_raw": {
+        "bytes": 1521,
+        "original_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-06/matrix-run-06/checker.stdout.raw",
+        "retained_path": ".cache/oracle/verification/source-closure-constant-assignment-normalizer/checkpoint06-20261008/objects/7b5e1485e4e071698acbe4c5bac75b78bb0c57c0ccb832c92fc092723325bed5",
+        "role": "checkpoint06_stdout_raw",
+        "sha256": "7b5e1485e4e071698acbe4c5bac75b78bb0c57c0ccb832c92fc092723325bed5"
+      }
+    },
+    "control_coverage": {
+      "by_group": {
+        "candidate_normalizer_boundary": 4,
+        "candidate_wire": 7,
+        "constant_assignment_normalizer_boundaries": 7,
+        "equal_regression_witnesses": 2,
+        "forged_complete_missing_tree": 1,
+        "output_no_clobber": 3,
+        "pairing": 5,
+        "pin_caller_bound_capture_digests": 6,
+        "pin_duplicate_identity": 1,
+        "pin_exact_int_ordinals": 3,
+        "pin_input_snapshot_duplicate": 1,
+        "pin_profile_policy": 6,
+        "pin_row_receipt_raw_artifact_crosslinks": 3,
+        "pin_schema_drift": 1,
+        "pin_status_count_maps": 7,
+        "pin_symlink_input_snapshot": 5,
+        "pin_terminal_index_crosslinks": 3,
+        "public_batch_caller_bindings": 3,
+        "real_comparator_graph_mutations": 7,
+        "strict_io": 9,
+        "truthful_unsupported_and_phase_independence": 1,
+        "versioned_lineage_schema": 18
+      },
+      "checks": 103,
+      "groups": 22,
+      "verdict": "ROBUST within these bounded controls"
+    },
+    "delta_from_checkpoint04": {
+      "changed_orders": [
+        0,
+        3,
+        78
+      ],
+      "other_rows": "102 rows unchanged; candidate parse and projection frontiers unchanged.",
+      "substantive_frontier_change": "Order 0 src/adamas_v2.cr changed from UnsupportedAssignmentTarget/NotAttempted to Complete/Equal; orders 3 and 78 retain the same typed UnsupportedAssignmentTarget at the same path, with only refusal wording expanded."
+    },
+    "equal_witnesses": [
+      {
+        "candidate": {
+          "artifact": "member-000000.json",
+          "bytes": 42748,
+          "node_count": 100,
+          "order": 0,
+          "sha256": "7f983fd9911b6477bc2580d9a7cc12dea4257813f8be370dcabfbba06675cbfe"
+        },
+        "comparison": {
+          "object_pairs": 97,
+          "status": "Equal"
+        },
+        "normalization": {
+          "consumed_source_roles": 1797,
+          "generated_constructor_nodes": 1,
+          "provenance_sha256": "b685d8620336f640684da8f426a4d91a91a7688475153f0295f9d53453be636a",
+          "status": "Complete",
+          "transport_wrappers": 416,
+          "unconsumed_candidate_roles": 0
+        },
+        "pin": {
+          "artifact": "001-pin-full-ast.json",
+          "bytes": 77087,
+          "object_count": 97,
+          "ordinal": 1,
+          "receipt_sha256": "be6b8f6809f5d70fa88d8801ed55b290514a295fc1c1bd82041db129ab798b43",
+          "sha256": "75e8f092f6c9f93a799be9346969709e04e31bb5bd36ae4791557c2af4b7c82a"
+        },
+        "source": {
+          "bytes": 4943,
+          "path": "src/adamas_v2.cr",
+          "sha256": "d9397924db1dd54ebed6b4503412daf01cf263e55d3ace80f8e2d1e71b807905"
+        }
+      },
+      {
+        "candidate": {
+          "artifact": "member-000004.json",
+          "bytes": 62265,
+          "node_count": 151,
+          "order": 4,
+          "sha256": "d8805de8779c558497e7ef81d09fad648d4888609b7ffa917e8cd6f0e65afec6"
+        },
+        "comparison": {
+          "object_pairs": 130,
+          "status": "Equal"
+        },
+        "normalization": {
+          "consumed_source_roles": 2718,
+          "generated_constructor_nodes": 9,
+          "provenance_sha256": "a4514461e1fbc714472d771e23933daa380b22140c3837c4d9073b8e80a65314",
+          "status": "Complete",
+          "transport_wrappers": 620,
+          "unconsumed_candidate_roles": 0
+        },
+        "pin": {
+          "artifact": "005-pin-full-ast.json",
+          "bytes": 123871,
+          "object_count": 130,
+          "ordinal": 5,
+          "receipt_sha256": "8e04992eb019245167b76d33030222eedb037b7bf7ed1601cf45db7f8fcaefbf",
+          "sha256": "3de2b1f032dcef17f42fbd3045fac022bd0d731f5d7c627f795de3df56804de8"
+        },
+        "source": {
+          "bytes": 1368,
+          "path": "src/adamas_v2/frontend/raw_byte_range.cr",
+          "sha256": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1"
+        }
+      },
+      {
+        "candidate": {
+          "artifact": "member-000068.json",
+          "bytes": 33560,
+          "node_count": 81,
+          "order": 68,
+          "sha256": "65c3cf75e07a1be2d59f050d625595f8c10aa64c8d6292b0908934c43e6a13f8"
+        },
+        "comparison": {
+          "object_pairs": 66,
+          "status": "Equal"
+        },
+        "normalization": {
+          "consumed_source_roles": 1455,
+          "generated_constructor_nodes": 1,
+          "provenance_sha256": "e47738868431cdc94075fb3fbeab1b4d600c98d6e0242b18cdd815f992aabe50",
+          "status": "Complete",
+          "transport_wrappers": 340,
+          "unconsumed_candidate_roles": 0
+        },
+        "pin": {
+          "artifact": "069-pin-full-ast.json",
+          "bytes": 63047,
+          "object_count": 66,
+          "ordinal": 69,
+          "receipt_sha256": "fed516a78ab026d566122cb2be727e16863fa975b202982845602ea8cf82a64d",
+          "sha256": "22aa3ee608a8b946babcccadb12de657c81b3c7935835277710502dae0d956f4"
+        },
+        "source": {
+          "bytes": 1091,
+          "path": "src/adamas_v2/semantic/nominal_index.cr",
+          "sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4"
+        }
+      }
+    ],
+    "execution": {
+      "actual": {
+        "child_elapsed_seconds": 37.8166093332693,
+        "exit_code": 0,
+        "git_status_stable": true,
+        "inputs_stable": true,
+        "output_limit_exceeded": false,
+        "raw_receipt_complete": true,
+        "timed_out": false,
+        "whole_elapsed_seconds": 38.054759
+      },
+      "bounded_api": "tools/candidate/owner_static_method_gate.py::run_raw",
+      "child_argv": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-I",
+        "-B",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/check_source_closure_candidate_ast_all105.py"
+      ],
+      "input_bytes": 108405633,
+      "input_count": 707,
+      "input_group_counts": {
+        "candidate_capture_file": 108,
+        "current_source": 105,
+        "legacy_manifest06_component_fixture": 2,
+        "manifest08_lineage_evidence": 8,
+        "manifest_lineage_document": 3,
+        "pin_capture_file": 426,
+        "pinned_source_dependency": 5,
+        "runtime_repo_file": 41,
+        "schema_or_oracle_resource": 3,
+        "scratch_control_file": 3,
+        "system_tool": 3
+      },
+      "input_snapshot_sha256": "8539dc7bdc5ac4ed5f541e247adc307f3d2fffc0476aaa9550fc0ff5d3fde3a5",
+      "limits": {
+        "child_seconds_max": 115,
+        "combined_raw_output_bytes": 1048576,
+        "planned_input_paths": 707,
+        "post_reserve_seconds": 5,
+        "whole_seconds": 120
+      },
+      "python_sha256": "9465eecde4815c4147a8760199cf4f88ff99f53a6cae3a0230e4310190e79896",
+      "runtime_input_binding_count": 41
+    },
+    "frontiers": {
+      "candidate_complete_attempts": 15,
+      "candidate_parse": {
+        "Complete": 15,
+        "Rejected": 1,
+        "Unsupported": 89
+      },
+      "candidate_projection": {
+        "Complete": 15,
+        "NotAttempted": 90
+      },
+      "comparison": {
+        "Equal": 3,
+        "NotAttempted": 102
+      },
+      "normalization": {
+        "Complete": 3,
+        "NotAttempted": 90,
+        "Unsupported": 12
+      },
+      "retained_equal_regression_witnesses": 2,
+      "total_equal": 3
+    },
+    "next_frontier": {
+      "candidate_issue": {
+        "code": "ConstructorMappingNotImplemented",
+        "details": null,
+        "message": "no constructor-owned Pin mapping is admitted yet for candidate kind 'VisibilityModifier'",
+        "path": "tree.nodes[a0:75].kind"
+      },
+      "note": "Next observed mapping frontier only; resolving it is not assumed to close the remaining Unsupported rows.",
+      "order": 1,
+      "source": {
+        "bytes": 2628,
+        "path": "src/adamas_v2/frontend/source_revision.cr",
+        "sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f"
+      }
+    }
+  }
+}

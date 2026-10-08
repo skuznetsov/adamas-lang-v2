@@ -98,6 +98,38 @@ def _map_require(api: Any, ref: Any) -> Any:
     })
 
 
+def _require_nominal_assignment_owner(api: Any, ref: Any) -> None:
+    """Require a constant assignment in its direct class/module nominal body."""
+    reason = "Path-target assignment must be a direct member of the final NominalBody child of a ClassDef or ModuleDef"
+    body_ref = api.parent(ref)
+    if body_ref is None or api.node(body_ref)["kind"] != "NominalBody":
+        _fail(api, ref, "UnsupportedAssignmentOwner", "children", reason)
+    owner_ref = api.parent(body_ref)
+    if owner_ref is None or api.node(owner_ref)["kind"] not in {"ClassDef", "ModuleDef"}:
+        _fail(api, ref, "UnsupportedAssignmentOwner", "children", reason)
+    if api.last_child(owner_ref) != body_ref:
+        _fail(api, ref, "UnsupportedAssignmentOwner", "children", reason)
+
+
+def _require_simple_constant_path_target(api: Any, ref: Any, target_ref: Any) -> None:
+    target = api.node(target_ref)
+    path_children = api.children(target_ref)
+    if (
+        type(target["path_is_absolute"]) is not bool
+        or target["path_is_absolute"] is not False
+        or len(path_children) != 1
+        or api.node(path_children[0])["kind"] != "PathSegment"
+    ):
+        _fail(
+            api,
+            ref,
+            "UnsupportedAssignmentTarget",
+            "children",
+            "only a local non-absolute one-segment constant Path is admitted as an assignment target",
+        )
+    _require_nominal_assignment_owner(api, ref)
+
+
 def _map_assign(api: Any, ref: Any) -> Any:
     node = api.node(ref)
     api.neutral(ref)
@@ -115,9 +147,15 @@ def _map_assign(api: Any, ref: Any) -> Any:
         or api.source[target_end:value_start] != b" = "
     ):
         _fail(api, ref, "UnsupportedAssignmentSyntax", "span", "only exact `target = value` assignment corridors are admitted")
-    if api.node(target_ref)["kind"] not in {"Var", "InstanceVariable"}:
-        _fail(api, ref, "UnsupportedAssignmentTarget", "children", "only a local-variable or instance-variable assignment target is admitted")
+    target_kind = api.node(target_ref)["kind"]
+    if target_kind in {"Var", "InstanceVariable"}:
+        pass
+    elif target_kind == "Path":
+        _require_simple_constant_path_target(api, ref, target_ref)
+    else:
+        _fail(api, ref, "UnsupportedAssignmentTarget", "children", "only local-variable, instance-variable, or admitted simple constant Path targets are supported")
     mapped_value = api.map_node(value_ref)
+    mapped_target = api.map_node(target_ref)
     return api.object(ref, "Assign", {
         **api.base_values(
             ref,
@@ -125,7 +163,7 @@ def _map_assign(api: Any, ref: Any) -> Any:
             end_location=mapped_value.values.get("end_location"),
         ),
         "doc": None,
-        "target": api.map_node(target_ref),
+        "target": mapped_target,
         "value": mapped_value,
     })
 

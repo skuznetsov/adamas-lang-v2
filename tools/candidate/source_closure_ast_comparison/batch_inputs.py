@@ -29,6 +29,8 @@ MAX_CANDIDATE_RECORD_BYTES = 8 * 1024 * 1024
 MAX_CANDIDATE_ARTIFACT_BYTES = 16 * 1024 * 1024
 MAX_SOURCE_BYTES_EACH = 64 * 1024
 MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
+LINEAGE_V1_SCHEMA = "adamas-v2-source-closure-all105-lineage/v1"
+LINEAGE_V2_SCHEMA = "adamas-v2-source-closure-all105-lineage/v2"
 _HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 _HEX40 = re.compile(r"[0-9a-f]{40}\Z")
 
@@ -313,32 +315,66 @@ def _manifest_keys(rows: ModuleType, verified: Any, label: str) -> tuple[Any, ..
 def _validate_lineage(binding: BatchInputBinding, raw: bytes, wire: ModuleType,
                       current_verified: Any, historical_verified: Any,
                       candidate_index_sha256: str, pin_binding: Any) -> None:
-    document = _parse_json(wire, raw, MAX_LINEAGE_BYTES, "manifest06 lineage receipt")
-    root = _expect_object(document, {
-        "authenticated_indexes", "manifest04", "manifest06", "pin", "repository",
-        "schema", "scope_boundary", "source_identity_bijection", "status",
-    }, "manifest06 lineage receipt")
-    if root["schema"] != "adamas-v2-source-closure-all105-lineage/v1" or root["status"] != "source_rows_replayed_and_bijectively_bound":
-        raise BatchInputError("manifest06 lineage receipt schema/status is unsupported")
-    manifest04 = _expect_object(root["manifest04"], {"closure_sha256", "path", "sha256"}, "lineage manifest04")
-    manifest06 = _expect_object(root["manifest06"], {"bytes", "closure_sha256", "path", "sha256"}, "lineage manifest06")
-    if type(manifest06["bytes"]) is not int or manifest06["bytes"] != len(_read_absolute_regular(binding.current_manifest_path, 1024 * 1024, "current manifest")):
-        raise BatchInputError("lineage manifest06 byte count differs from the authenticated manifest")
-    expected04 = {
+    document = _parse_json(wire, raw, MAX_LINEAGE_BYTES, "lineage receipt")
+    if type(document) is not dict:
+        raise BatchInputError("lineage receipt must be an object")
+    schema = document.get("schema")
+    common_keys = {
+        "authenticated_indexes", "pin", "repository", "schema", "scope_boundary",
+        "source_identity_bijection", "status",
+    }
+    if schema == LINEAGE_V1_SCHEMA:
+        root = _expect_object(
+            document,
+            common_keys | {"manifest04", "manifest06"},
+            "lineage receipt",
+        )
+        historical_key, current_key = "manifest04", "manifest06"
+        historical_label, current_label = "manifest04", "manifest06"
+    elif schema == LINEAGE_V2_SCHEMA:
+        root = _expect_object(
+            document,
+            common_keys | {"historical_manifest", "current_manifest"},
+            "lineage receipt",
+        )
+        historical_key, current_key = "historical_manifest", "current_manifest"
+        historical_label, current_label = "historical manifest", "current manifest"
+    else:
+        raise BatchInputError("lineage receipt schema/status is unsupported")
+    if root["status"] != "source_rows_replayed_and_bijectively_bound":
+        raise BatchInputError("lineage receipt schema/status is unsupported")
+
+    historical_manifest = _expect_object(
+        root[historical_key],
+        {"closure_sha256", "path", "sha256"},
+        f"lineage {historical_label}",
+    )
+    current_manifest = _expect_object(
+        root[current_key],
+        {"bytes", "closure_sha256", "path", "sha256"},
+        f"lineage {current_label}",
+    )
+    if type(current_manifest["bytes"]) is not int or current_manifest["bytes"] <= 0:
+        raise BatchInputError(f"lineage {current_label} byte count must be an exact positive integer")
+    current_manifest_raw = _read_absolute_regular(
+        binding.current_manifest_path, 1024 * 1024, "current manifest"
+    )
+    if current_manifest["bytes"] != len(current_manifest_raw):
+        raise BatchInputError(f"lineage {current_label} byte count differs from the authenticated manifest")
+
+    expected_historical = {
         "closure_sha256": binding.historical_closure_sha256,
         "path": str(binding.historical_manifest_path),
         "sha256": binding.historical_manifest_sha256,
     }
-    expected06 = {
-        "bytes": manifest06["bytes"],
+    expected_current = {
+        "bytes": len(current_manifest_raw),
         "closure_sha256": binding.current_closure_sha256,
         "path": str(binding.current_manifest_path),
         "sha256": binding.current_manifest_sha256,
     }
-    if manifest04 != expected04 or manifest06 != expected06:
+    if historical_manifest != expected_historical or current_manifest != expected_current:
         raise BatchInputError("lineage receipt manifest bindings differ from caller-bound identities")
-    if type(manifest06["bytes"]) is not int or manifest06["bytes"] <= 0:
-        raise BatchInputError("lineage manifest06 byte count must be an exact positive integer")
     pin_doc = _expect_object(root["pin"], {"commit", "tree", "version"}, "lineage Pin identity")
     if pin_doc != {"commit": binding.pin[1], "tree": binding.pin[2], "version": binding.pin[0]}:
         raise BatchInputError("lineage receipt Pin identity differs from caller binding")
@@ -612,9 +648,9 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
     ):
         raise BatchInputError("Pin capture is not bound to the historical source observation")
 
-    lineage_raw = _read_absolute_regular(binding.lineage_receipt_path, MAX_LINEAGE_BYTES, "manifest06 lineage receipt")
+    lineage_raw = _read_absolute_regular(binding.lineage_receipt_path, MAX_LINEAGE_BYTES, "lineage receipt")
     if _sha256(lineage_raw) != binding.lineage_sha256:
-        raise BatchInputError("manifest06 lineage receipt bytes differ from caller-bound digest")
+        raise BatchInputError("lineage receipt bytes differ from caller-bound digest")
     _validate_lineage(binding, lineage_raw, wire, current_verified, historical_verified,
                       binding.candidate_index_sha256, pin_binding)
 

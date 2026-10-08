@@ -12,12 +12,12 @@ from typing import Any
 
 
 ROOT = Path("/Users/sergey/Projects/Adamas/adamas_v2")
-SCRATCH = Path("/private/tmp/adamas-v2-source-closure-all105-preparation-20261008-01")
-CHECKPOINT = SCRATCH / "all105-checkpoint-04"
+SCRATCH = Path("/private/tmp/adamas-v2-source-closure-all105-preparation-20261008-03")
+CHECKPOINT = SCRATCH / "all105-checkpoint-06"
 MATRIX_OUTPUT = CHECKPOINT / "matrix-output-01"
 PYTHON = Path("/opt/homebrew/Caskroom/miniconda/base/bin/python3.12")
-CURRENT_MANIFEST = SCRATCH / "static-local-manifest-06.json"
-LINEAGE_RECEIPT = SCRATCH / "manifest06-lineage-check.json"
+CURRENT_MANIFEST = SCRATCH / "static-local-manifest-08.json"
+LINEAGE_RECEIPT = SCRATCH / "manifest08-lineage-check.json"
 HISTORICAL_MANIFEST = Path(
     "/private/tmp/adamas-v2-current-closure-manifest-refresh-20261008-01/static-local-manifest-04.json"
 )
@@ -30,11 +30,11 @@ PIN_ROOT = Path(
 PIN_SCHEMA = ROOT / "tools/oracle/pin_full_ast_projection/schema-v1.json"
 CANDIDATE_SCHEMA = ROOT / "tools/candidate/source_closure_candidate_schema_v1.json"
 
-CURRENT_HEAD = "4ae2de957551b13882b0beb68295f5a99597580c"
+CURRENT_HEAD = "a0cff088fa5c3f72c7cf1ceccd5a7bce31d45641"
 HISTORICAL_HEAD = "30c6020dc4e2ae04b3c4214adda86b69de4ee078"
-CURRENT_MANIFEST_SHA256 = "96378cf2fa7fa1839cac7f43f86103a7ed67405afa52bb74dfb6d08507d1df48"
+CURRENT_MANIFEST_SHA256 = "3e71a046a4c088f446e1251d9c321698ef73223d74bc7bba338744483c2eb7a3"
 CURRENT_CLOSURE_SHA256 = "bff6b9fd04739f577132590f51b7a92e02f26de6aca1de55a08b75d5287546c5"
-LINEAGE_SHA256 = "6f08096b7b01d567885c2b58d6bde2db85dd35e5e1ab7f7582bd0f901bf5582c"
+LINEAGE_SHA256 = "756f6294185025f017b8b9960abe6a573eed254eaf920686d5ab15b38f40c5f2"
 HISTORICAL_MANIFEST_SHA256 = "391665a59af278156ec209ec936fac55a7f2e9cdd7e19964d325ebabcf820e42"
 HISTORICAL_CLOSURE_SHA256 = CURRENT_CLOSURE_SHA256
 CANDIDATE_VIEW_SHA256 = "b1e62b12b5643f289b51ae66c39dfb1565b4029adc7c43b1a5e398aa01a5368e"
@@ -62,6 +62,7 @@ def _imports() -> tuple[Any, ...]:
     )
     from spec.frontend.source_closure_all105_checks.batch_falsifiers import check_authenticated_pairing
     from spec.frontend.source_closure_all105_checks.batch_input_falsifiers import check_public_batch_caller_bindings
+    from spec.frontend.source_closure_all105_checks.batch_input_falsifiers import check_versioned_lineage_contract
     from spec.frontend.source_closure_all105_checks.batch_transition_falsifiers import (
         check_forged_complete_without_tree,
         check_truthful_unsupported_is_not_equal,
@@ -74,6 +75,8 @@ def _imports() -> tuple[Any, ...]:
     )
     from spec.frontend.source_closure_all105_checks.normalizer_boundary_falsifiers import (
         check_candidate_authentication_refusals,
+        check_constant_assignment_normalizer_boundaries,
+        check_order_zero_constant_assignment_witness,
     )
     from spec.frontend.source_closure_all105_checks.output_falsifiers import (
         check_occupied_output_is_preserved,
@@ -105,11 +108,14 @@ def _imports() -> tuple[Any, ...]:
         _read_absolute_regular,
         check_authenticated_pairing,
         check_public_batch_caller_bindings,
+        check_versioned_lineage_contract,
         check_forged_complete_without_tree,
         check_truthful_unsupported_is_not_equal,
         check_repaired_digest_candidate_wire_mutations,
         check_authenticated_pin_graph_mutations,
         check_candidate_authentication_refusals,
+        check_constant_assignment_normalizer_boundaries,
+        check_order_zero_constant_assignment_witness,
         check_occupied_output_is_preserved,
         claim_absent_output_directory,
         check_pin_caller_bound_capture_digests,
@@ -204,11 +210,14 @@ def main() -> int:
         _read_absolute_regular,
         check_authenticated_pairing,
         check_public_batch_caller_bindings,
+        check_versioned_lineage_contract,
         check_forged_complete_without_tree,
         check_truthful_unsupported_is_not_equal,
         check_repaired_digest_candidate_wire_mutations,
         check_authenticated_pin_graph_mutations,
         check_candidate_authentication_refusals,
+        check_constant_assignment_normalizer_boundaries,
+        check_order_zero_constant_assignment_witness,
         check_occupied_output_is_preserved,
         claim_absent_output_directory,
         check_pin_caller_bound_capture_digests,
@@ -237,6 +246,7 @@ def main() -> int:
     inputs = batch_inputs.authenticate_batch_inputs(binding)
     if len(inputs.pairs) != 105:
         raise RuntimeError("public batch authenticator did not return 105 paired rows")
+    controls["versioned_lineage_schema"] = check_versioned_lineage_contract(binding)
     capture = authenticate_pin_capture(binding.pin_capture_binding, tuple(pair.key for pair in inputs.pairs), pin_values["pin_schema"])
     controls["pin_caller_bound_capture_digests"] = check_pin_caller_bound_capture_digests(capture)
     controls["pin_terminal_index_crosslinks"] = check_pin_terminal_and_index_crosslinks(capture)
@@ -278,6 +288,29 @@ def main() -> int:
     }
     if any(pair is None for pair in witness_pairs.values()):
         raise RuntimeError("one of the two original parity witnesses is absent from the authenticated ready rows")
+    constant_assignment_pair = next(
+        (
+            pair
+            for pair in ready
+            if (pair.key.path, pair.key.source_bytes, pair.key.source_sha256)
+            == (
+                "src/adamas_v2.cr",
+                4_943,
+                "d9397924db1dd54ebed6b4503412daf01cf263e55d3ace80f8e2d1e71b807905",
+            )
+            and pair.candidate.order == 0
+        ),
+        None,
+    )
+    if constant_assignment_pair is None:
+        raise RuntimeError("source-key-bound order-zero constant-assignment candidate row is absent")
+    constant_assignment_materialized = inputs.materialize_pair(constant_assignment_pair)
+    if constant_assignment_materialized.pin_tree is None or len(constant_assignment_materialized.pin_tree["objects"]) != 97:
+        raise RuntimeError("source-key-bound order-zero constant-assignment Pin graph is not the expected 97-object tree")
+    controls["constant_assignment_normalizer_boundaries"] = check_constant_assignment_normalizer_boundaries(
+        constant_assignment_materialized
+    )
+    del constant_assignment_materialized
     selected = next(pair for pair in inputs.pairs if pair.candidate.order == 4)
     materialized = inputs.materialize_pair(selected)
     if materialized.pin_tree is None:
@@ -297,6 +330,7 @@ def main() -> int:
     controls["truthful_unsupported_and_phase_independence"] = check_truthful_unsupported_is_not_equal(inputs)
 
     result = offline_batch.run_batch(inputs)
+    constant_assignment_outcome = check_order_zero_constant_assignment_witness(inputs, result)
     matrix_raw = batch_rows.encode_result(result)
     matrix_doc = json.loads(matrix_raw.decode("ascii"))
     if result.summary["row_count"] != 105 or result.summary["candidate_complete_attempts"] != 15:
@@ -345,6 +379,7 @@ def main() -> int:
         "summary": result.summary,
         "candidate_frontiers": frontier_counts,
         "equal_regression_witnesses": 2,
+        "constant_assignment_order_zero": constant_assignment_outcome,
         "control_groups": controls,
         "control_group_count": len(controls),
     }

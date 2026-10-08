@@ -71,6 +71,18 @@ class _MappingAPI:
     def children(self, ref: Any) -> list[Any]:
         return _children(self.ctx, ref)
 
+    def parent(self, ref: Any) -> Any | None:
+        """Return the already-validated direct parent reference in O(1)."""
+        return self.ctx.graph.parent_of[ref]
+
+    def last_child(self, ref: Any) -> Any | None:
+        """Return the final ordered child reference without materializing siblings."""
+        children = self.node(ref)["children"]
+        if not children:
+            return None
+        raw_ref = children[-1]
+        return type(ref)(raw_ref["arena_ref"], raw_ref["slot"])
+
     def map_node(self, ref: Any) -> _PinObject:
         return _map_node(self.ctx, ref)
 
