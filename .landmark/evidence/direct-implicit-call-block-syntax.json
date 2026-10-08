@@ -1,0 +1,547 @@
+{
+  "adversary": {
+    "residual_test_gap": "There is no dedicated new fixture for the implicit-call postfix form. The shared CallWithBlock and ownership guards are unchanged; this does not expand the claim.",
+    "review": "The highest-risk leak is lookahead promoting a bound Var or granting a block to a nested/argument/receiver-bearing expression. The source-authentic bound-name control preserves Var, while node-shape, one-shot statement-slot, MethodBody, and nominal owner checks keep the grant local. Existing private/protected Case refusal specs and index-write controls remain in the full roster; the receiver-call guard was preserved. No concrete escape was found in this bounded review.",
+    "scope": "Exact direct childless implicit-call do-block parser admission, source-byte regression and existing tree/owner validators exercised by the 81-spec FULL12 suite; exact nine-path FORMAT13 check.",
+    "verdict": "ROBUST"
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "src/adamas_v2/frontend/parser_types.cr",
+      "src/adamas_v2/frontend/parse_session.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/nominal_member_parser.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "spec/frontend/class_variable_call_block_spec.cr",
+      "spec/frontend/class_variable_call_block_ownership_spec.cr",
+      "docs/STATEMENT_GRAMMAR_COMPOSITION_SDD.md",
+      "docs/STATEMENT_GRAMMAR_COMPOSITION_IMPLEMENTATION_PLAN.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/direct-implicit-call-block-syntax.json"
+    ],
+    "changed_paths": [
+      "src/adamas_v2/frontend/parser_types.cr",
+      "src/adamas_v2/frontend/parse_session.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/nominal_member_parser.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "spec/frontend/class_variable_call_block_spec.cr",
+      "spec/frontend/class_variable_call_block_ownership_spec.cr",
+      "docs/STATEMENT_GRAMMAR_COMPOSITION_SDD.md",
+      "docs/STATEMENT_GRAMMAR_COMPOSITION_IMPLEMENTATION_PLAN.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/direct-implicit-call-block-syntax.json"
+    ]
+  },
+  "claim": {
+    "level": "VERIFIED",
+    "not_claimed": [
+      "Whole-file or whole-closure candidate/Pin AST parity after this syntax change; the latest all105 matrix is historical and requires refresh.",
+      "Complete parsing of the selected full source: its source-keyed regression allows a later tree-free Unsupported issue after the prior do span.",
+      "Full Crystal grammar or stdlib compatibility, runtime behavior, native execution, typechecking, or S0-to-S1-to-S2-to-S3 bootstrap."
+    ],
+    "scope": "Pre-commit working-tree bytes at baseline HEAD d0e66c8b3b419945b2077ca1d9cb5f40695d6b88, verified by the final FULL12 and FORMAT13 gates on one stable 2,400-input snapshot. This is a parser syntax/ownership claim only.",
+    "statement": "The parser admits the measured direct-statement form where an already classified unbound childless CallForm::Implicit in a typed receiver-free nominal method body owns a following do block, while preserving the parsed Call identity and source/tree ownership guards."
+  },
+  "contract": {
+    "admitted": "A typed receiver-free nominal MethodDef statement that already contains an unbound, zero-child CallForm::Implicit may attach a following source-owned do block to that same parsed Call. The direct MethodBody statement route includes the exact validated private/protected visibility-wrapper corridor.",
+    "boundary": "Parser syntax and source/tree ownership only. No candidate normalizer change or post-feature candidate/Pin capture is included.",
+    "classification_invariant": "Block lookahead does not turn a bound Var into a Call. The existing parse_name classification remains authoritative; argument-bearing implicit calls and other expression forms are not admitted.",
+    "ownership_and_exclusions": "The CallWithBlock remains a direct admitted MethodBody statement with validated Call/Block ordering, spans, and owner chain. Conditions, nested block bodies, unary/argument contexts, receiver-bearing methods, top-level/function bodies, assignments, and other disabled slots receive no new grant. Case and indexed-write permissions are unchanged."
+  },
+  "evidence_retention": {
+    "excluded": [
+      "Raw byte copies of all 2,400 gate inputs are excluded from CAS; the retained preflight and record metadata preserve their input hashes and sizes.",
+      "Pinned compiler binary, SDKs, linker binaries, and other external toolchain binaries (retain their version/identity/hash only).",
+      "Generated object/bitcode/build caches.",
+      "All105 full candidate/Pin AST graph corpus and complete 2,400-input byte snapshots.",
+      "Unrelated source, all dynamic roster specs not required by the exact gates, and raw console transcripts beyond the bounded raw files listed above."
+    ],
+    "gate_artifacts": [
+      {
+        "bytes": 657835,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/preflights/owner-static-full-20261008-12.json",
+        "retained_object": "objects/5baa54cf61b7ba2ed2f23c804511e3883c13bc43e073f54aeb959cfae550bb5a",
+        "role": "full_preflight",
+        "sha256": "5baa54cf61b7ba2ed2f23c804511e3883c13bc43e073f54aeb959cfae550bb5a"
+      },
+      {
+        "bytes": 1311117,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-12/record.json",
+        "retained_object": "objects/ebc401413b8125d47b33b5da33632183e98d552be42135ad00ee822c1d4418b8",
+        "role": "full_record",
+        "sha256": "ebc401413b8125d47b33b5da33632183e98d552be42135ad00ee822c1d4418b8"
+      },
+      {
+        "bytes": 658233,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-12/prechild.json",
+        "retained_object": "objects/7301a443779b1e1ccf9424957d6896eb7b58dc2f4f6a9edf1f4178bc93ad5b46",
+        "role": "full_prechild",
+        "sha256": "7301a443779b1e1ccf9424957d6896eb7b58dc2f4f6a9edf1f4178bc93ad5b46"
+      },
+      {
+        "bytes": 7385,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-12/stdout.raw",
+        "retained_object": "objects/1a233f98398ad67a0659cca2df777c145585915a1d11913ac1133281711b26a3",
+        "role": "full_stdout",
+        "sha256": "1a233f98398ad67a0659cca2df777c145585915a1d11913ac1133281711b26a3"
+      },
+      {
+        "bytes": 184,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-12/stderr.raw",
+        "retained_object": "objects/7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+        "role": "full_stderr",
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      {
+        "bytes": 650133,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/preflights/owner-static-format-20261008-13.json",
+        "retained_object": "objects/27db0c0706adc606a678089d6a9d766527d9933a447a2ca1d77b41c67a12453f",
+        "role": "format_preflight",
+        "sha256": "27db0c0706adc606a678089d6a9d766527d9933a447a2ca1d77b41c67a12453f"
+      },
+      {
+        "bytes": 1298824,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-13/record.json",
+        "retained_object": "objects/d337f6ef6bce4cc01e7b30ac955507fdc7ffb675fb1661094c45ce8b22ef9cb8",
+        "role": "format_record",
+        "sha256": "d337f6ef6bce4cc01e7b30ac955507fdc7ffb675fb1661094c45ce8b22ef9cb8"
+      },
+      {
+        "bytes": 650537,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-13/prechild.json",
+        "retained_object": "objects/f312121872f6b65435e27f472424fe3c2dbf40079e0bd3847f78984a4965b045",
+        "role": "format_prechild",
+        "sha256": "f312121872f6b65435e27f472424fe3c2dbf40079e0bd3847f78984a4965b045"
+      },
+      {
+        "bytes": 0,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-13/stdout.raw",
+        "retained_object": "objects/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "role": "format_stdout",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-13/stderr.raw",
+        "retained_object": "objects/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "role": "format_stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "ignored_roster_note": "The two preexisting ignored specs source_closure_candidate_tree_io_spec.cr and source_closure_full_ast_pin_spec.cr are included as exact small source bytes because they appear in the authenticated dynamic 81-spec roster. Do not add, stage, or change those live files.",
+    "object_count": 24,
+    "object_layout": "Each unique retained byte sequence is stored once as objects/<sha256>. retention-index.json lists all 25 source/artifact references and their content-addressed object paths; the index does not reference this packet.",
+    "reference_count": 25,
+    "retention_index": {
+      "bytes": 8973,
+      "object_count": 24,
+      "path": ".cache/oracle/verification/direct-implicit-call-block-syntax/precommit-20261008-01/retention-index.json",
+      "reference_count": 25,
+      "sha256": "78ebfee82be765316541897623e5030dfa11d5bb8be5429fef214e89c6553822"
+    },
+    "scoped_inputs": [
+      {
+        "bytes": 60216,
+        "path": "spec/frontend/class_variable_call_block_ownership_spec.cr",
+        "role": "scoped source/tool input",
+        "sha256": "d1da3870680edaea5b27388d3474d42eca67940d62ce3fc7c0484e90fdbbc96d"
+      },
+      {
+        "bytes": 26963,
+        "path": "spec/frontend/class_variable_call_block_spec.cr",
+        "role": "scoped source/tool input",
+        "sha256": "9f5fda53bf7ea3611aaa873ca7f63558e32875d7af3c70207e45607c109b3f54"
+      },
+      {
+        "bytes": 41618,
+        "path": "src/adamas_v2/frontend/expression_parser.cr",
+        "role": "scoped source/tool input",
+        "sha256": "0822a71d43dbbd8ea8e8585343f8185d7cb33a9832f91a19469fb08b9fb2e79b"
+      },
+      {
+        "bytes": 12218,
+        "path": "src/adamas_v2/frontend/nominal_member_parser.cr",
+        "role": "scoped source/tool input",
+        "sha256": "0803817c2d3716799ff4940edd75447180ba24856539b7b6aac87b2fcc8188e5"
+      },
+      {
+        "bytes": 13292,
+        "path": "src/adamas_v2/frontend/parse_session.cr",
+        "role": "scoped source/tool input",
+        "sha256": "562e19a79d90ebbca480c345ff777e7cd3746af938ab2ee36a6fc664b8f384dd"
+      },
+      {
+        "bytes": 53992,
+        "path": "src/adamas_v2/frontend/parser.cr",
+        "role": "scoped source/tool input",
+        "sha256": "78ff001d4edacaae4560b641eb9ac8026fc5176550f3b275333ec9aba34f0801"
+      },
+      {
+        "bytes": 14300,
+        "path": "src/adamas_v2/frontend/parser_types.cr",
+        "role": "scoped source/tool input",
+        "sha256": "1b01af60d1149baca5a33cfdb3178da3123c408b9b78981360815c1f1fb4c002"
+      },
+      {
+        "bytes": 41010,
+        "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+        "role": "scoped source/tool input",
+        "sha256": "3d577f0d964f8c2a392cf1e7b23b389c4659215729b6841df9ebf1fadb5ef01e"
+      },
+      {
+        "bytes": 30073,
+        "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "role": "scoped source/tool input",
+        "sha256": "4751588ff4fff7bb8d8b3f054e8c82569ef53d70b78ba6a54028cec1669e1617"
+      },
+      {
+        "bytes": 6803,
+        "path": "src/adamas_v2/frontend/class_variable_op_assignment_ownership_validator.cr",
+        "role": "scoped source/tool input",
+        "sha256": "a8c6710b11ee82c0afdc26ddcf3992e91ea8ab249a74d623f2b668ec5b142737"
+      },
+      {
+        "bytes": 30768,
+        "path": "tools/candidate/owner_static_method_gate.py",
+        "role": "scoped source/tool input",
+        "sha256": "084271e64f13c7191ba93e2f96e6202ea3ca94c5113c3ddef64323080a937e0a"
+      },
+      {
+        "bytes": 4721,
+        "path": "spec/frontend/source_closure_candidate_tree_io_spec.cr",
+        "role": "scoped source/tool input",
+        "sha256": "90ae660a2767e6754360bb7a324fd3ad422e68e18c4da08a181becdc6ad2ba4d"
+      },
+      {
+        "bytes": 3447,
+        "path": "spec/oracle/source_closure_full_ast_pin_spec.cr",
+        "role": "scoped source/tool input",
+        "sha256": "ee3103ff2556e288d57e0933eeb2525bd8160306d7fb7567d092d73436db0e8b"
+      },
+      {
+        "bytes": 21670,
+        "path": "docs/STATEMENT_GRAMMAR_COMPOSITION_SDD.md",
+        "role": "scoped evidence document (not an executed gate input)",
+        "sha256": "7bc995ee04c489de5cbacbb8f5c559ca07a581bb9e266740c0e448e0beef01fb"
+      },
+      {
+        "bytes": 14613,
+        "path": "docs/STATEMENT_GRAMMAR_COMPOSITION_IMPLEMENTATION_PLAN.md",
+        "role": "scoped evidence document (not an executed gate input)",
+        "sha256": "8438470807f39b5b61a41b48261ac7b10ed20fa5c31f292f405751710f3c7832"
+      }
+    ],
+    "status": "COPIED_AND_HASH_VERIFIED",
+    "target_directory": ".cache/oracle/verification/direct-implicit-call-block-syntax/precommit-20261008-01"
+  },
+  "links": {
+    "features_inventory": "FEATURES.md",
+    "historical_all105_matrix": ".landmark/evidence/source-closure-visibility-modifier-normalizer.json",
+    "historical_block_parameter_packet": ".landmark/evidence/block-parameter-syntax.json",
+    "implementation_plan": "docs/STATEMENT_GRAMMAR_COMPOSITION_IMPLEMENTATION_PLAN.md",
+    "landmarks": "LANDMARKS.md",
+    "sdd": "docs/STATEMENT_GRAMMAR_COMPOSITION_SDD.md"
+  },
+  "packet_id": "direct-implicit-call-block-syntax",
+  "packet_type": "landmark-evidence",
+  "packet_validation": {
+    "limits": "No repository packet validator, compiler, test, project import, capture, or child process was run during finalization; only the authorized JSON, hash, whitespace, and diff checks were used.",
+    "status": "FINALIZATION_CHECKS_PASSED",
+    "structural_check": "Final JSON parsed; all 25 retained references matched their bound byte counts and SHA-256 values; 24 unique no-clobber CAS objects and the retention index were rehashed; edited text passed whitespace and reviewed-diff checks."
+  },
+  "residual_risk_and_refresh": {
+    "failure_policy": "If final gate inputs differ or a gate fails, withhold VERIFIED status and do not commit the status row/packet as current evidence. Preserve immutable receipts; repair or revert the parser slice plus its direct status/evidence updates atomically.",
+    "open": [
+      "Fresh post-change all105 source/candidate/Pin qualification; the latest checkpoint08 matrix predates this syntax change.",
+      "Full source AST parity, full Crystal/stdlib compatibility, typechecking, runtime/native semantics, and bootstrap."
+    ],
+    "refresh": "After the syntax change is committed with the same tested bytes, perform a fresh clean-source manifest, then whole candidate and Pin observations and a new all105 diagnostic matrix. Do not reuse partial rows or weaken the dirty-source guard. After the new captures authenticate, resume the drafted ClassVariable leaf normalizer with guards rebound to those captures. No S1 or non-local authority is added.",
+    "stale_when": "Syntax evidence decays if any bound input content changes, or the pinned Crystal version/source/binary identity or target changes. A local atomic commit with the identical tested source bytes does not itself invalidate the syntax DoD; compare committed bytes with the bound pre-commit snapshot. The whole-source matrix remains stale until fresh manifest, candidate, and Pin captures are authenticated."
+  },
+  "schema_version": 1,
+  "source_state": {
+    "bound_inputs": 2400,
+    "capture_kind": "pre-commit working-tree snapshot",
+    "dynamic_public_specs": 81,
+    "final_verification_state": "The parser slice was uncommitted at final verification; its exact tested bytes and the status/evidence updates are intended for one atomic local commit.",
+    "head": "d0e66c8b3b419945b2077ca1d9cb5f40695d6b88",
+    "input_snapshot_sha256": "09980fdb6c09503941c6e913b1ef2c42a4250936cbd61a4cb656b56d970fdf40",
+    "inputs_stable": true
+  },
+  "title": "Direct childless implicit-call do-block syntax",
+  "verification": {
+    "bound_repository_files": [
+      {
+        "bytes": 60216,
+        "path": "spec/frontend/class_variable_call_block_ownership_spec.cr",
+        "role": "scoped source/tool input",
+        "sha256": "d1da3870680edaea5b27388d3474d42eca67940d62ce3fc7c0484e90fdbbc96d"
+      },
+      {
+        "bytes": 26963,
+        "path": "spec/frontend/class_variable_call_block_spec.cr",
+        "role": "scoped source/tool input",
+        "sha256": "9f5fda53bf7ea3611aaa873ca7f63558e32875d7af3c70207e45607c109b3f54"
+      },
+      {
+        "bytes": 41618,
+        "path": "src/adamas_v2/frontend/expression_parser.cr",
+        "role": "scoped source/tool input",
+        "sha256": "0822a71d43dbbd8ea8e8585343f8185d7cb33a9832f91a19469fb08b9fb2e79b"
+      },
+      {
+        "bytes": 12218,
+        "path": "src/adamas_v2/frontend/nominal_member_parser.cr",
+        "role": "scoped source/tool input",
+        "sha256": "0803817c2d3716799ff4940edd75447180ba24856539b7b6aac87b2fcc8188e5"
+      },
+      {
+        "bytes": 13292,
+        "path": "src/adamas_v2/frontend/parse_session.cr",
+        "role": "scoped source/tool input",
+        "sha256": "562e19a79d90ebbca480c345ff777e7cd3746af938ab2ee36a6fc664b8f384dd"
+      },
+      {
+        "bytes": 53992,
+        "path": "src/adamas_v2/frontend/parser.cr",
+        "role": "scoped source/tool input",
+        "sha256": "78ff001d4edacaae4560b641eb9ac8026fc5176550f3b275333ec9aba34f0801"
+      },
+      {
+        "bytes": 14300,
+        "path": "src/adamas_v2/frontend/parser_types.cr",
+        "role": "scoped source/tool input",
+        "sha256": "1b01af60d1149baca5a33cfdb3178da3123c408b9b78981360815c1f1fb4c002"
+      },
+      {
+        "bytes": 41010,
+        "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+        "role": "scoped source/tool input",
+        "sha256": "3d577f0d964f8c2a392cf1e7b23b389c4659215729b6841df9ebf1fadb5ef01e"
+      },
+      {
+        "bytes": 30073,
+        "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "role": "scoped source/tool input",
+        "sha256": "4751588ff4fff7bb8d8b3f054e8c82569ef53d70b78ba6a54028cec1669e1617"
+      },
+      {
+        "bytes": 6803,
+        "path": "src/adamas_v2/frontend/class_variable_op_assignment_ownership_validator.cr",
+        "role": "scoped source/tool input",
+        "sha256": "a8c6710b11ee82c0afdc26ddcf3992e91ea8ab249a74d623f2b668ec5b142737"
+      },
+      {
+        "bytes": 30768,
+        "path": "tools/candidate/owner_static_method_gate.py",
+        "role": "scoped source/tool input",
+        "sha256": "084271e64f13c7191ba93e2f96e6202ea3ca94c5113c3ddef64323080a937e0a"
+      },
+      {
+        "bytes": 4721,
+        "path": "spec/frontend/source_closure_candidate_tree_io_spec.cr",
+        "role": "scoped source/tool input",
+        "sha256": "90ae660a2767e6754360bb7a324fd3ad422e68e18c4da08a181becdc6ad2ba4d"
+      },
+      {
+        "bytes": 3447,
+        "path": "spec/oracle/source_closure_full_ast_pin_spec.cr",
+        "role": "scoped source/tool input",
+        "sha256": "ee3103ff2556e288d57e0933eeb2525bd8160306d7fb7567d092d73436db0e8b"
+      },
+      {
+        "bytes": 21670,
+        "path": "docs/STATEMENT_GRAMMAR_COMPOSITION_SDD.md",
+        "role": "scoped evidence document (not an executed gate input)",
+        "sha256": "7bc995ee04c489de5cbacbb8f5c559ca07a581bb9e266740c0e448e0beef01fb"
+      },
+      {
+        "bytes": 14613,
+        "path": "docs/STATEMENT_GRAMMAR_COMPOSITION_IMPLEMENTATION_PLAN.md",
+        "role": "scoped evidence document (not an executed gate input)",
+        "sha256": "8438470807f39b5b61a41b48261ac7b10ed20fa5c31f292f405751710f3c7832"
+      }
+    ],
+    "format_gate": {
+      "command": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-I",
+        "-B",
+        "tools/candidate/owner_static_method_gate.py",
+        "--mode",
+        "format",
+        "--label",
+        "owner-static-format-20261008-13",
+        "--path",
+        "src/adamas_v2/frontend/parser_types.cr",
+        "--path",
+        "src/adamas_v2/frontend/parse_session.cr",
+        "--path",
+        "src/adamas_v2/frontend/parser.cr",
+        "--path",
+        "src/adamas_v2/frontend/nominal_member_parser.cr",
+        "--path",
+        "src/adamas_v2/frontend/expression_parser.cr",
+        "--path",
+        "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+        "--path",
+        "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "--path",
+        "spec/frontend/class_variable_call_block_spec.cr",
+        "--path",
+        "spec/frontend/class_variable_call_block_ownership_spec.cr",
+        "--run"
+      ],
+      "label": "owner-static-format-20261008-13",
+      "paths": [
+        "spec/frontend/class_variable_call_block_ownership_spec.cr",
+        "spec/frontend/class_variable_call_block_spec.cr",
+        "src/adamas_v2/frontend/expression_parser.cr",
+        "src/adamas_v2/frontend/nominal_member_parser.cr",
+        "src/adamas_v2/frontend/parse_session.cr",
+        "src/adamas_v2/frontend/parser.cr",
+        "src/adamas_v2/frontend/parser_types.cr",
+        "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+        "src/adamas_v2/frontend/syntax_tree_validator.cr"
+      ],
+      "prechild": {
+        "bytes": 650537,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-13/prechild.json",
+        "sha256": "f312121872f6b65435e27f472424fe3c2dbf40079e0bd3847f78984a4965b045"
+      },
+      "preflight": {
+        "bytes": 650133,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/preflights/owner-static-format-20261008-13.json",
+        "sha256": "27db0c0706adc606a678089d6a9d766527d9933a447a2ca1d77b41c67a12453f"
+      },
+      "record": {
+        "bytes": 1298824,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-13/record.json",
+        "sha256": "d337f6ef6bce4cc01e7b30ac955507fdc7ffb675fb1661094c45ce8b22ef9cb8"
+      },
+      "result": {
+        "exit_code": 0,
+        "input_snapshot_sha256": "09980fdb6c09503941c6e913b1ef2c42a4250936cbd61a4cb656b56d970fdf40",
+        "inputs_stable": true,
+        "output_limit_exceeded": false,
+        "paths_checked": 9,
+        "stderr_bytes": 0,
+        "stdout_bytes": 0,
+        "timed_out": false
+      },
+      "stderr": {
+        "bytes": 0,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-13/stderr.raw",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 0,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-13/stdout.raw",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "full_gate": {
+      "command": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-I",
+        "-B",
+        "tools/candidate/owner_static_method_gate.py",
+        "--mode",
+        "full",
+        "--label",
+        "owner-static-full-20261008-12",
+        "--run"
+      ],
+      "label": "owner-static-full-20261008-12",
+      "nonfatal_stderr": "One linker search-path warning was recorded; the gate exited successfully.",
+      "prechild": {
+        "bytes": 658233,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-12/prechild.json",
+        "sha256": "7301a443779b1e1ccf9424957d6896eb7b58dc2f4f6a9edf1f4178bc93ad5b46"
+      },
+      "preflight": {
+        "bytes": 657835,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/preflights/owner-static-full-20261008-12.json",
+        "sha256": "5baa54cf61b7ba2ed2f23c804511e3883c13bc43e073f54aeb959cfae550bb5a"
+      },
+      "record": {
+        "bytes": 1311117,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-12/record.json",
+        "sha256": "ebc401413b8125d47b33b5da33632183e98d552be42135ad00ee822c1d4418b8"
+      },
+      "result": {
+        "dynamic_specs": 81,
+        "elapsed_seconds": 64.8684,
+        "errors": 0,
+        "examples": 1264,
+        "exit_code": 0,
+        "failures": 0,
+        "input_snapshot_sha256": "09980fdb6c09503941c6e913b1ef2c42a4250936cbd61a4cb656b56d970fdf40",
+        "inputs_stable": true,
+        "output_limit_exceeded": false,
+        "pending": 0,
+        "timed_out": false
+      },
+      "stderr": {
+        "bytes": 184,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-12/stderr.raw",
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "stdout": {
+        "bytes": 7385,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-12/stdout.raw",
+        "sha256": "1a233f98398ad67a0659cca2df777c145585915a1d11913ac1133281711b26a3"
+      }
+    },
+    "historical_failed_attempts": [
+      {
+        "cause": "Missing ParseSession forwarding method for the already-existing implicit-call predicate. Corrected before final gates.",
+        "label": "FULL07"
+      },
+      {
+        "cause": "Four failures: one malformed receiver-method fixture; a stale root/FunctionBody diagnostic; and private/protected fixtures exposing the direct-method-body grant being lost across two callback hops. Corrected before final gates.",
+        "label": "FULL08"
+      },
+      {
+        "cause": "The selected-source test used unavailable File.read_bytes API. Replaced with File.read(...).to_slice.dup.",
+        "label": "FULL09"
+      },
+      {
+        "cause": "The test expected a nested while body to advance to do, but this parser rejects while at its keyword. Replaced with an admitted nested-if positive and exact while refusal.",
+        "label": "FULL10"
+      },
+      {
+        "cause": "Passed 1,264 examples before the later formatting repair; historical pre-formatter pass.",
+        "label": "FULL11"
+      },
+      {
+        "cause": "Reported indentation-only formatting changes in parser.cr and syntax_node_expression_validator.cr; those changes were applied before FULL12/FORMAT13.",
+        "label": "FORMAT12"
+      }
+    ],
+    "pinned_toolchain": {
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source_tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "target": "aarch64-apple-darwin25.6.0"
+    },
+    "selected_source_regression": {
+      "bytes": 6803,
+      "old_do_span": [
+        1427,
+        1429
+      ],
+      "path": "src/adamas_v2/frontend/class_variable_op_assignment_ownership_validator.cr",
+      "sha256": "a8c6710b11ee82c0afdc26ddcf3992e91ea8ab249a74d623f2b668ec5b142737",
+      "signal": "The regression authenticates its source bytes before calling the public Parser. It passes only if the result is Complete with tree/root or tree-free Unsupported whose first issue starts at or after byte 1429. It rejects Rejected, BudgetExceeded, or an earlier first stop. This proves movement beyond the former do token, not whole-file completion."
+    }
+  }
+}

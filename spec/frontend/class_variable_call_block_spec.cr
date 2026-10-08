@@ -1,4 +1,5 @@
 require "../spec_helper"
+require "digest/sha256"
 
 private def class_variable_call_block_parse(source : String, budget : AdamasV2::ParseBudget = AdamasV2::ParseBudget.new) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
@@ -21,6 +22,19 @@ private def class_variable_call_block_unsupported!(source : String, label : Stri
   result.tree.should be_nil
   result.root.should be_nil
   result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+end
+
+private def class_variable_call_block_unsupported_at_do!(source : String, label : String) : Nil
+  result = class_variable_call_block_parse(source)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
+  result.tree.should be_nil
+  result.root.should be_nil
+  issue = result.issue.not_nil!
+  issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+  do_start = source.index("loop do").not_nil! + "loop ".bytesize
+  issue.range.start_byte.should eq(do_start)
+  issue.range.end_byte.should eq(do_start + "do".bytesize)
+  String.new(result.revision.bytes[issue.range.start_byte.to_i...issue.range.end_byte.to_i]).should eq("do")
 end
 
 private def class_variable_call_block_text(revision : AdamasV2::SourceRevision, span : AdamasV2::SourceSpan) : String
@@ -95,6 +109,42 @@ private def class_variable_call_block_assert_write_shape!(
     outer_call_with_block = tree.resolve(outer_assignment.children.last)
     outer_call_with_block.children.size.should eq(2)
     tree.resolve(outer_call_with_block.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+  end
+end
+
+private def class_variable_call_block_assert_implicit_do_shape!(
+  result : AdamasV2::ParseResult,
+  multi_statement_body : Bool,
+) : Nil
+  tree = result.tree.not_nil!
+  tree.nodes.count(&.kind.call_with_block?).should eq(1)
+  call_with_block = tree.nodes.find(&.kind.call_with_block?).not_nil!
+  call = tree.resolve(call_with_block.children.first)
+  block = tree.resolve(call_with_block.children.last)
+
+  call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+  call.call_form.should eq(AdamasV2::CallForm::Implicit)
+  call.name.should eq("loop")
+  call.children.should be_empty
+  call.name_span.should eq(call.span)
+  class_variable_call_block_text(result.revision, call.span).should eq("loop")
+  class_variable_call_block_text(result.revision, block.end_span.not_nil!).should eq("end")
+  call_with_block.span.start_byte.should eq(call.span.start_byte)
+  call_with_block.span.end_byte.should eq(block.span.end_byte)
+
+  method = tree.nodes.find(&.kind.method_def?).not_nil!
+  method.children.size.should eq(2)
+  method_body = tree.resolve(method.children.last)
+  method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+  method_body.children.size.should eq(1)
+  body_statement = tree.resolve(method_body.children.first)
+  if multi_statement_body
+    body_statement.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    body_statement.children.size.should eq(2)
+    body_statement.children.last.should eq(call_with_block.ref)
+  else
+    body_statement.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    body_statement.ref.should eq(call_with_block.ref)
   end
 end
 
@@ -305,5 +355,162 @@ describe "class-variable compound assignment in receiver-call blocks" do
     depth_limited.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
     depth_limited.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::AstDepthLimit)
     depth_limited.tree.should be_nil
+  end
+
+  it "admits a zero-argument implicit call block as a singleton MethodBody statement" do
+    source = "class LoopOwner\n  def run : Int32\n    loop do\n      1\n    end\n  end\nend\n"
+    result = class_variable_call_block_complete!(source, "direct implicit singleton do block")
+    class_variable_call_block_assert_implicit_do_shape!(result, false)
+  end
+
+  it "admits the same implicit call block directly inside the MethodBody Expressions wrapper" do
+    source = "class LoopOwner\n  def run : Int32\n    2\n    loop do\n      1\n    end\n  end\nend\n"
+    result = class_variable_call_block_complete!(source, "direct implicit multi-statement do block")
+    class_variable_call_block_assert_implicit_do_shape!(result, true)
+  end
+
+  it "admits an implicit do block in a source-authentic private method" do
+    source = "class LoopOwner\n  private def run : Int32\n    loop do\n      1\n    end\n  end\nend\n"
+    result = class_variable_call_block_complete!(source, "private direct implicit do block")
+    class_variable_call_block_assert_implicit_do_shape!(result, false)
+    tree = result.tree.not_nil!
+    wrapper = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+    wrapper.children.size.should eq(1)
+    tree.resolve(wrapper.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+  end
+
+  it "admits an implicit do block in a source-authentic protected method" do
+    source = "class LoopOwner\n  protected def run : Int32\n    loop do\n      1\n    end\n  end\nend\n"
+    result = class_variable_call_block_complete!(source, "protected direct implicit do block")
+    class_variable_call_block_assert_implicit_do_shape!(result, false)
+    tree = result.tree.not_nil!
+    wrapper = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Protected)
+    wrapper.children.size.should eq(1)
+    tree.resolve(wrapper.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+  end
+
+  it "keeps receiver methods outside the receiver-free direct do-block grant" do
+    sources = [
+      "class LoopOwner\n  def self.run : Int32\n    loop do\n      1\n    end\n  end\nend\n",
+      "class LoopOwner\n  private def self.run : Int32\n    loop do\n      1\n    end\n  end\nend\n",
+      "class LoopOwner\n  protected def self.run : Int32\n    loop do\n      1\n    end\n  end\nend\n",
+    ]
+    sources.each_with_index do |source, index|
+      class_variable_call_block_unsupported_at_do!(source, "receiver method do position #{index}")
+    end
+  end
+
+  it "does not pass the direct do-block grant through admitted nested if bodies" do
+    method_headers = [
+      "def run : Int32",
+      "private def run : Int32",
+      "protected def run : Int32",
+    ]
+    positive_if = "if true\n      1\n    else\n      2\n    end"
+    nested_if = "if true\n      loop do\n        1\n      end\n    else\n      2\n    end"
+
+    method_headers.each_with_index do |method_header, method_index|
+      positive_source = "class LoopOwner\n  #{method_header}\n    #{positive_if}\n  end\nend\n"
+      class_variable_call_block_complete!(positive_source, "nested if baseline #{method_index}")
+
+      source = "class LoopOwner\n  #{method_header}\n    #{nested_if}\n  end\nend\n"
+      class_variable_call_block_unsupported_at_do!(source, "nested if do position #{method_index}")
+    end
+  end
+
+  it "keeps method while statements outside the admitted control grammar" do
+    method_headers = [
+      "def run : Int32",
+      "private def run : Int32",
+      "protected def run : Int32",
+    ]
+    method_headers.each_with_index do |method_header, method_index|
+      source = "class LoopOwner\n  #{method_header}\n    while true\n      1\n    end\n  end\nend\n"
+      result = class_variable_call_block_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "method while position #{method_index}"
+      result.tree.should be_nil
+      result.root.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      while_start = source.index("while").not_nil!
+      issue.range.start_byte.should eq(while_start)
+      issue.range.end_byte.should eq(while_start + "while".bytesize)
+    end
+  end
+
+  it "preserves Var classification for a local with the same spelling as the implicit call" do
+    source = "class LoopOwner\n  def run : Int32\n    loop = 1\n    loop\n  end\nend\n"
+    result = class_variable_call_block_complete!(source, "bound loop local without do")
+    tree = result.tree.not_nil!
+    tree.nodes.any? { |node| node.kind.var? && node.name == "loop" }.should be_true
+    tree.nodes.any? { |node| node.kind.call? && node.name == "loop" }.should be_false
+  end
+
+  it "does not promote a bound local to an implicit Call when do follows" do
+    source = "class LoopOwner\n  def run : Int32\n    loop = 1\n    loop do\n      1\n    end\n  end\nend\n"
+    class_variable_call_block_unsupported!(source, "bound local cannot receive the direct implicit-call grant")
+  end
+
+  it "does not pass the direct-method grant into a receiver call block body" do
+    source = "class LoopOwner\n  def run : Int32\n    @@mutex.synchronize do\n      loop do\n        1\n      end\n    end\n  end\nend\n"
+    class_variable_call_block_unsupported!(source, "nested CallBlockBody has no direct-method grant")
+  end
+
+  it "does not pass the direct-method grant into a control condition" do
+    source = "class LoopOwner\n  def run : Int32\n    if loop do\n      1\n    end\n      2\n    end\n  end\nend\n"
+    class_variable_call_block_unsupported!(source, "control condition has no direct-method grant")
+  end
+
+  it "does not pass the direct-method grant through assignment, unary, or call arguments" do
+    sources = [
+      "class LoopOwner\n  def run : Int32\n    result = loop do\n      1\n    end\n  end\nend\n",
+      "class LoopOwner\n  def run : Int32\n    !loop do\n      1\n    end\n  end\nend\n",
+      "class LoopOwner\n  def run : Int32\n    consume(1) do\n      1\n    end\n  end\nend\n",
+    ]
+    sources.each_with_index do |source, index|
+      class_variable_call_block_unsupported!(source, "non-statement do position #{index}")
+    end
+  end
+
+  it "keeps a missing enclosing method or nominal terminator tree-free" do
+    source = "class LoopOwner\n  def run : Int32\n    loop do\n      1\n    end\n"
+    result = class_variable_call_block_parse(source)
+    result.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    result.tree.should be_nil
+    result.root.should be_nil
+  end
+
+  it "advances the bound operator-assignment source past its prior loop do stop" do
+    source_path = "src/adamas_v2/frontend/class_variable_op_assignment_ownership_validator.cr"
+    source_bytes = File.read(source_path).to_slice.dup
+    source_bytes.size.should eq(6803)
+    Digest::SHA256.hexdigest(source_bytes).should eq("a8c6710b11ee82c0afdc26ddcf3992e91ea8ab249a74d623f2b668ec5b142737")
+
+    old_do_start = 1427
+    old_do_end = 1429
+    String.new(source_bytes[old_do_start - 5...old_do_end]).should eq("loop do")
+    String.new(source_bytes[old_do_start...old_do_end]).should eq("do")
+
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("class-variable-op-assignment-source-regression", "file://#{source_path}", "root"),
+      source_bytes
+    )
+    result = AdamasV2::Parser.new(revision).parse
+
+    case result.status
+    when AdamasV2::ParseStatus::Complete
+      result.tree.should_not be_nil
+      result.root.should_not be_nil
+    when AdamasV2::ParseStatus::Unsupported
+      result.tree.should be_nil
+      result.root.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.range.start_byte.should be >= old_do_end.to_i64
+    else
+      fail("the order-29 parser regression must complete or stop unsupported after the old do token, got #{result.status}")
+    end
   end
 end

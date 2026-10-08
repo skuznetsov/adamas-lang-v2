@@ -154,6 +154,26 @@ private def class_variable_call_block_call(
   )
 end
 
+private def class_variable_call_block_implicit_do(
+  builder : IndependentClassVariableCallBlockBuilder,
+  block : AdamasV2::NodeRef,
+  occurrence : Int32 = 0,
+) : AdamasV2::NodeRef
+  name_span = builder.span("loop", occurrence)
+  call = builder.append(
+    AdamasV2::SyntaxNodeKind::Call,
+    name_span,
+    name: "loop",
+    call_form: AdamasV2::CallForm::Implicit,
+    name_span: name_span
+  )
+  builder.append(
+    AdamasV2::SyntaxNodeKind::CallWithBlock,
+    builder.between(name_span, builder.node(block).span),
+    [call, block]
+  )
+end
+
 private def class_variable_call_block_block(
   builder : IndependentClassVariableCallBlockBuilder,
   statements : Array(AdamasV2::NodeRef),
@@ -337,6 +357,10 @@ private def class_variable_call_block_attach_method(
   method_body_child : AdamasV2::NodeRef,
   method_end_occurrence : Int32,
   wrap_method_visibility : Bool = false,
+  receiver_bearing : Bool = false,
+  method_visibility : AdamasV2::DeclarationVisibility = AdamasV2::DeclarationVisibility::Private,
+  visibility_source_token : String? = nil,
+  extra_visibility_child : Bool = false,
 ) : AdamasV2::NodeRef
   body = builder.append(
     AdamasV2::SyntaxNodeKind::MethodBody,
@@ -344,22 +368,47 @@ private def class_variable_call_block_attach_method(
     [method_body_child]
   )
   method_name = builder.span("work")
-  signature = builder.append(AdamasV2::SyntaxNodeKind::MethodSignature, builder.point(method_name.end_byte))
+  signature = if receiver_bearing
+                result_span = builder.span("Int32")
+                result_segment = builder.append(AdamasV2::SyntaxNodeKind::PathSegment, result_span, name: "Int32")
+                result_path = builder.append(AdamasV2::SyntaxNodeKind::Path, result_span, [result_segment])
+                colon = builder.span(":")
+                builder.append(
+                  AdamasV2::SyntaxNodeKind::MethodSignature,
+                  AdamasV2::SourceSpan.new(builder.revision, colon.start_byte, result_span.end_byte),
+                  [result_path]
+                )
+              else
+                builder.append(AdamasV2::SyntaxNodeKind::MethodSignature, builder.point(method_name.end_byte))
+              end
   ending = builder.span("end", method_end_occurrence)
+  method_children = [] of AdamasV2::NodeRef
+  if receiver_bearing
+    receiver_span = builder.span("self")
+    method_children << builder.append(AdamasV2::SyntaxNodeKind::MethodSelfReceiver, receiver_span, value: "self")
+  end
+  method_children << signature
+  method_children << body
   method = builder.append(
     AdamasV2::SyntaxNodeKind::MethodDef,
     AdamasV2::SourceSpan.new(builder.revision, builder.span("def").start_byte, ending.end_byte),
-    [signature, body],
+    method_children,
     name: "work",
     name_span: method_name,
     end_span: ending
   )
   member = if wrap_method_visibility
+             visibility_token = visibility_source_token || (method_visibility.private? ? "private" : "protected")
+             visibility_span = builder.span(visibility_token)
+             visibility_children = [method]
+             if extra_visibility_child
+               visibility_children << builder.append(AdamasV2::SyntaxNodeKind::Nop, builder.point(ending.end_byte))
+             end
              builder.append(
                AdamasV2::SyntaxNodeKind::VisibilityModifier,
-               AdamasV2::SourceSpan.new(builder.revision, builder.span("private").start_byte, ending.end_byte),
-               [method],
-               visibility: AdamasV2::DeclarationVisibility::Private
+               AdamasV2::SourceSpan.new(builder.revision, visibility_span.start_byte, ending.end_byte),
+               visibility_children,
+               visibility: method_visibility
              )
            else
              method
@@ -380,6 +429,112 @@ private def class_variable_call_block_attach_method(
     end_span: owner_end
   )
   owner
+end
+
+private def class_variable_call_block_implicit_do_tree(
+  source : String,
+  layout : Symbol,
+  receiver_bearing : Bool = false,
+  method_visibility : AdamasV2::DeclarationVisibility? = nil,
+  visibility_source_token : String? = nil,
+  extra_visibility_child : Bool = false,
+) : {IndependentClassVariableCallBlockBuilder, AdamasV2::NodeRef}
+  builder = IndependentClassVariableCallBlockBuilder.new(source, "implicit-do-owner")
+  one_span = builder.span("1")
+  one = builder.append(
+    AdamasV2::SyntaxNodeKind::NumberLiteral,
+    one_span,
+    value: "1",
+    integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
+  )
+  block = class_variable_call_block_block(builder, [one])
+  call_block = class_variable_call_block_implicit_do(builder, block)
+  method_statement = call_block
+  if layout == :nested
+    two_span = builder.span("2")
+    two = builder.append(
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      two_span,
+      value: "2",
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("2", 2_i64, AdamasV2::IntegerLiteralKind::Decimal)
+    )
+    inner = builder.append(
+      AdamasV2::SyntaxNodeKind::Expressions,
+      builder.between(two_span, builder.node(call_block).span),
+      [two, call_block]
+    )
+    three_span = builder.span("3")
+    three = builder.append(
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      three_span,
+      value: "3",
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("3", 3_i64, AdamasV2::IntegerLiteralKind::Decimal)
+    )
+    method_statement = builder.append(
+      AdamasV2::SyntaxNodeKind::Expressions,
+      builder.between(three_span, builder.node(call_block).span),
+      [three, inner]
+    )
+  elsif layout == :multi
+    number_span = builder.span("2")
+    number = builder.append(
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      number_span,
+      value: "2",
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("2", 2_i64, AdamasV2::IntegerLiteralKind::Decimal)
+    )
+    method_statement = builder.append(
+      AdamasV2::SyntaxNodeKind::Expressions,
+      builder.between(number_span, builder.node(call_block).span),
+      [number, call_block]
+    )
+  elsif layout != :single
+    raise "unknown implicit do body layout #{layout}"
+  end
+  wrap_method_visibility = method_visibility != nil || visibility_source_token != nil || extra_visibility_child
+  root = class_variable_call_block_attach_method(
+    builder,
+    method_statement,
+    1,
+    wrap_method_visibility: wrap_method_visibility,
+    receiver_bearing: receiver_bearing,
+    method_visibility: method_visibility || AdamasV2::DeclarationVisibility::Private,
+    visibility_source_token: visibility_source_token,
+    extra_visibility_child: extra_visibility_child
+  )
+  {builder, root}
+end
+
+private def class_variable_call_block_unowned_implicit_do_tree(role : Symbol) : {IndependentClassVariableCallBlockBuilder, AdamasV2::NodeRef}
+  source = "loop do\n  1\nend\n"
+  builder = IndependentClassVariableCallBlockBuilder.new(source, "implicit-do-unowned-#{role}")
+  number_span = builder.span("1")
+  number = builder.append(
+    AdamasV2::SyntaxNodeKind::NumberLiteral,
+    number_span,
+    value: "1",
+    integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
+  )
+  block = class_variable_call_block_block(builder, [number])
+  call_block = class_variable_call_block_implicit_do(builder, block)
+  root = case role
+         when :root
+           call_block
+         when :function_body
+           builder.append(AdamasV2::SyntaxNodeKind::FunctionBody, builder.node(call_block).span, [call_block])
+         else
+           raise "unknown implicit do ownership case #{role}"
+         end
+  {builder, root}
+end
+
+private def class_variable_call_block_expect_implicit_do_owner_error(
+  builder : IndependentClassVariableCallBlockBuilder,
+  root : AdamasV2::NodeRef,
+  expected : String,
+) : Nil
+  error = expect_raises(ArgumentError) { builder.finish(root) }
+  error.message.should eq(expected)
 end
 
 private def class_variable_call_block_owner_negative_tree(role : Symbol) : {IndependentClassVariableCallBlockBuilder, AdamasV2::NodeRef}
@@ -467,6 +622,124 @@ private def class_variable_call_block_expect_owner_error(
 ) : Nil
   error = expect_raises(ArgumentError) { builder.finish(root) }
   error.message.should eq("ClassVariable OpAssign must be a direct nominal member or occupy an admitted MethodBody statement corridor")
+end
+
+private def class_variable_call_block_expect_implicit_do_visibility_owner!(
+  source : String,
+  visibility : AdamasV2::DeclarationVisibility,
+) : Nil
+  builder, root = class_variable_call_block_implicit_do_tree(source, :single, method_visibility: visibility)
+  tree = builder.finish(root)
+  owner = tree.resolve(root)
+  nominal_body = tree.resolve(owner.children.last)
+  nominal_body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+  nominal_body.children.size.should eq(1)
+  wrapper = tree.resolve(nominal_body.children.first)
+  wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::VisibilityModifier)
+  wrapper.visibility.should eq(visibility)
+  wrapper.children.size.should eq(1)
+  method = tree.resolve(wrapper.children.first)
+  method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+  method.children.size.should eq(2)
+  tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+  tree.resolve(method.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+  owner.children.last.should eq(nominal_body.ref)
+end
+
+describe "independently constructed implicit call-block ownership" do
+  it "admits singleton and multi-statement MethodBody statement layouts" do
+    singleton_source = "class Owner\n  def work\n    loop do\n      1\n    end\n  end\nend\n"
+    singleton_builder, singleton_root = class_variable_call_block_implicit_do_tree(singleton_source, :single)
+    singleton_tree = singleton_builder.finish(singleton_root)
+    singleton_tree.nodes.count(&.kind.call_with_block?).should eq(1)
+
+    multi_source = "class Owner\n  def work\n    2\n    loop do\n      1\n    end\n  end\nend\n"
+    multi_builder, multi_root = class_variable_call_block_implicit_do_tree(multi_source, :multi)
+    multi_tree = multi_builder.finish(multi_root)
+    multi_tree.nodes.count(&.kind.call_with_block?).should eq(1)
+    method = multi_tree.nodes.find(&.kind.method_def?).not_nil!
+    method_body = multi_tree.resolve(method.children.last)
+    method_body.children.size.should eq(1)
+    expressions = multi_tree.resolve(method_body.children.first)
+    expressions.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    expressions.children.size.should eq(2)
+  end
+
+  it "admits a source-authentic private visibility wrapper around the direct method owner" do
+    source = "class Owner\n  private def work\n    loop do\n      1\n    end\n  end\nend\n"
+    class_variable_call_block_expect_implicit_do_visibility_owner!(source, AdamasV2::DeclarationVisibility::Private)
+  end
+
+  it "admits a source-authentic protected visibility wrapper around the direct method owner" do
+    source = "class Owner\n  protected def work\n    loop do\n      1\n    end\n  end\nend\n"
+    class_variable_call_block_expect_implicit_do_visibility_owner!(source, AdamasV2::DeclarationVisibility::Protected)
+  end
+
+  it "rejects visibility metadata that disagrees with the source keyword" do
+    source = "class Owner\n  protected def work\n    loop do\n      1\n    end\n  end\nend\n"
+    builder, root = class_variable_call_block_implicit_do_tree(
+      source,
+      :single,
+      method_visibility: AdamasV2::DeclarationVisibility::Private,
+      visibility_source_token: "protected"
+    )
+    class_variable_call_block_expect_implicit_do_owner_error(
+      builder,
+      root,
+      "VisibilityModifier requires one supported declaration and exact private/protected metadata"
+    )
+  end
+
+  it "rejects a visibility wrapper with an extra child" do
+    source = "class Owner\n  protected def work\n    loop do\n      1\n    end\n  end\nend\n"
+    builder, root = class_variable_call_block_implicit_do_tree(
+      source,
+      :single,
+      method_visibility: AdamasV2::DeclarationVisibility::Protected,
+      extra_visibility_child: true
+    )
+    class_variable_call_block_expect_implicit_do_owner_error(
+      builder,
+      root,
+      "VisibilityModifier requires one supported declaration and exact private/protected metadata"
+    )
+  end
+
+  it "rejects an implicit call block under a receiver-bearing MethodDef" do
+    source = "class Owner\n  def self.work : Int32\n    loop do\n      1\n    end\n  end\nend\n"
+    builder, root = class_variable_call_block_implicit_do_tree(source, :single, receiver_bearing: true)
+    class_variable_call_block_expect_implicit_do_owner_error(
+      builder,
+      root,
+      "implicit CallWithBlock requires a receiver-free nominal MethodDef owner"
+    )
+  end
+
+  it "rejects a nested Expressions path between the method body and implicit call block" do
+    source = "class Owner\n  def work\n    3\n    2\n    loop do\n      1\n    end\n  end\nend\n"
+    builder, root = class_variable_call_block_implicit_do_tree(source, :nested)
+    class_variable_call_block_expect_implicit_do_owner_error(
+      builder,
+      root,
+      "implicit CallWithBlock must be an immediate MethodBody Expressions statement"
+    )
+  end
+
+  it "rejects root and FunctionBody implicit call blocks" do
+    builder, root = class_variable_call_block_unowned_implicit_do_tree(:root)
+    class_variable_call_block_expect_implicit_do_owner_error(
+      builder,
+      root,
+      "implicit CallWithBlock must be owned by a direct MethodBody statement"
+    )
+
+    builder, root = class_variable_call_block_unowned_implicit_do_tree(:function_body)
+    class_variable_call_block_expect_implicit_do_owner_error(
+      builder,
+      root,
+      "implicit CallWithBlock must be a direct MethodBody statement"
+    )
+  end
 end
 
 describe "independently constructed class-variable call-block ownership" do
@@ -640,7 +913,7 @@ describe "independently constructed class-variable call-block ownership" do
     block = class_variable_call_block_block(builder, [write])
     root = builder.append(AdamasV2::SyntaxNodeKind::CallWithBlock, builder.node(block).span, [block])
     error = expect_raises(ArgumentError) { builder.finish(root) }
-    error.message.should eq("CallWithBlock requires a receiver Call followed by one source-owned Block and no metadata")
+    error.message.should eq("CallWithBlock requires a receiver or childless implicit Call followed by one source-owned Block and no metadata")
   end
 
   it "reports missing and swapped receiver-call or Block slots as early shape errors" do
@@ -662,7 +935,7 @@ describe "independently constructed class-variable call-block ownership" do
 
     missing_block = builder.append(AdamasV2::SyntaxNodeKind::CallWithBlock, builder.node(call).span, [call])
     missing_block_error = expect_raises(ArgumentError) { builder.finish(missing_block) }
-    missing_block_error.message.should eq("CallWithBlock requires a receiver Call followed by one source-owned Block and no metadata")
+    missing_block_error.message.should eq("CallWithBlock requires a receiver or childless implicit Call followed by one source-owned Block and no metadata")
 
     swapped_source = "do\n  @@counter += 1_u64\nend @@mutex.synchronize\n"
     swapped_builder = IndependentClassVariableCallBlockBuilder.new(swapped_source, "swapped-call-block")
@@ -685,7 +958,7 @@ describe "independently constructed class-variable call-block ownership" do
       [swapped_block, swapped_call]
     )
     swapped_error = expect_raises(ArgumentError) { swapped_builder.finish(swapped_root) }
-    swapped_error.message.should eq("CallWithBlock requires a receiver Call followed by one source-owned Block and no metadata")
+    swapped_error.message.should eq("CallWithBlock requires a receiver or childless implicit Call followed by one source-owned Block and no metadata")
 
     no_receiver_builder = IndependentClassVariableCallBlockBuilder.new(source, "missing-receiver")
     no_receiver_write = class_variable_call_block_write(no_receiver_builder)

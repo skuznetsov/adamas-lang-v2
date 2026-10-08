@@ -94,7 +94,7 @@ module AdamasV2
                else
                  @methods.parse_definition(
                    declaration,
-                   case_disabled_statements(selected_statements),
+                   visibility_method_body_statements(selected_statements),
                    parameter_type_position: TypeParsePosition::NominalMethodParameter,
                    instance_variable_parameter_type_position: TypeParsePosition::NominalInstanceVariableParameter,
                    allow_multiline_typed_header: true
@@ -110,6 +110,17 @@ module AdamasV2
 
     private def case_disabled_statements(statements : StatementContinuation) : StatementContinuation
       ->(context : StatementContext, _slot : StatementSlot) { statements.call(context, StatementSlot::Disabled) }
+    end
+
+    private def visibility_method_body_statements(statements : StatementContinuation) : StatementContinuation
+      ->(context : StatementContext, slot : StatementSlot) do
+        visibility_slot = if slot.direct_method_body?
+                            StatementSlot::DirectVisibilityMethodBody
+                          else
+                            StatementSlot::Disabled
+                          end
+        statements.call(context, visibility_slot)
+      end
     end
 
     private def visibility_self_receiver_header?(declaration : ParseToken) : Bool

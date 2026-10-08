@@ -481,11 +481,13 @@ module AdamasV2
       unless children.size == 2 && node.name.nil? && node.value.nil? && node.integer_literal.nil? &&
              node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct &&
              !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
-             call && call.kind.call? && call.call_form.try(&.receiver?) == true &&
+             call && call.kind.call? &&
+             (call.call_form.try(&.receiver?) == true ||
+             (call.call_form == CallForm::Implicit && call.children.empty?)) &&
              block && block.kind.block? && node.span.start_byte == call.span.start_byte &&
              node.span.end_byte == block.span.end_byte && call.span.end_byte <= block.span.start_byte &&
              @layout.skip_complete_syntax_trivia(call.span.end_byte, block.span.start_byte) == block.span.start_byte
-        raise ArgumentError.new("CallWithBlock requires a receiver Call followed by one source-owned Block and no metadata")
+        raise ArgumentError.new("CallWithBlock requires a receiver or childless implicit Call followed by one source-owned Block and no metadata")
       end
     end
 

@@ -8,11 +8,12 @@ module AdamasV2
   end
 
   # StatementContext controls existing method/function behavior. StatementSlot
-  # separately records the structural statement position for Case admission.
+  # records scoped statement admission, including Case and implicit-block entry.
   private enum StatementSlot
     Disabled
     TopLevel
     DirectMethodBody
+    DirectVisibilityMethodBody
     ControlBody
     CaseControlThenBody
     CallBlockBody
@@ -41,6 +42,26 @@ module AdamasV2
 
     def consumed? : Bool
       @consumed
+    end
+  end
+
+  # One statement-local permission for an already-classified implicit call to
+  # own a following do block. It is minted only at a direct MethodBody
+  # statement and can be consumed only by the call at that statement's start.
+  private class DirectMethodBodyCallBlockGrant
+    getter origin_start_byte : Int64
+
+    @consumed : Bool
+
+    def initialize(@origin_start_byte : Int64)
+      @consumed = false
+    end
+
+    def claim!(call_start_byte : Int64) : Bool
+      return false if @consumed || call_start_byte != @origin_start_byte
+
+      @consumed = true
+      true
     end
   end
 
@@ -258,6 +279,12 @@ module AdamasV2
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       node = @nodes[ref.index.to_i32]
       node.kind.call? && node.call_form.try(&.receiver?) == true
+    end
+
+    def implicit_call_without_arguments?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      node = @nodes[ref.index.to_i32]
+      node.kind.call? && node.call_form == CallForm::Implicit && node.children.empty?
     end
 
     def index_write_call?(ref : NodeRef) : Bool

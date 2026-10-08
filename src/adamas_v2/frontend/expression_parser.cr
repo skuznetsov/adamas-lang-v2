@@ -74,6 +74,7 @@ module AdamasV2
       allow_instance_variable_assignments : Bool = false,
       allow_class_variable_op_assignments : Bool? = nil,
       index_write_grant : IndexWriteStatementGrant? = nil,
+      direct_method_body_call_block_grant : DirectMethodBodyCallBlockGrant? = nil,
     ) : NodeRef
       class_variable_op_assignments = if allow_class_variable_op_assignments.nil?
                                         allow_specialized_assignments
@@ -117,7 +118,7 @@ module AdamasV2
       end
       return expression unless context.method_body?
 
-      attach_call_block(expression, statements, allow_call_block)
+      attach_call_block(expression, statements, allow_call_block, direct_method_body_call_block_grant)
     end
 
     # Postfix conditions are expression slots, not statement slots. They can
@@ -140,6 +141,7 @@ module AdamasV2
       expression : NodeRef,
       statements : StatementContinuation,
       allow_call_block : Bool,
+      direct_method_body_call_block_grant : DirectMethodBodyCallBlockGrant? = nil,
     ) : NodeRef
       @session.skip_horizontal_and_comments
       opening = @session.current_token
@@ -149,7 +151,10 @@ module AdamasV2
       end
       @session.unsupported(opening.span, "call blocks are outside this expression slot") unless allow_call_block
       unless @session.receiver_call?(expression)
-        @session.unsupported(opening.span, "do block requires a receiver call expression")
+        unless @session.implicit_call_without_arguments?(expression) &&
+               direct_method_body_call_block_grant.try(&.claim!(@session.span_for(expression).start_byte)) == true
+          @session.unsupported(opening.span, "do block requires a receiver call or a direct implicit method-body call")
+        end
       end
 
       parse_call_block(expression, opening, statements)

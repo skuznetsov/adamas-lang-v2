@@ -195,6 +195,10 @@ module AdamasV2
       @arena.receiver_call?(ref)
     end
 
+    def implicit_call_without_arguments?(ref : NodeRef) : Bool
+      @arena.implicit_call_without_arguments?(ref)
+    end
+
     def index_write_call?(ref : NodeRef) : Bool
       @arena.index_write_call?(ref)
     end

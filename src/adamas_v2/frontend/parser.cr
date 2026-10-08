@@ -51,7 +51,14 @@ module AdamasV2
       @case_parser = CaseParser.new(@session)
       @nominal_parser = NominalDeclarationParser.new(
         @session,
-        ->(context : StatementContext, _slot : StatementSlot) { parse_statement(context, StatementSlot::Disabled, false, true) },
+        ->(context : StatementContext, slot : StatementSlot) do
+          visibility_slot = if slot == StatementSlot::DirectVisibilityMethodBody
+                              StatementSlot::DirectVisibilityMethodBody
+                            else
+                              StatementSlot::Disabled
+                            end
+          parse_statement(context, visibility_slot, false, true)
+        end,
         ->(context : StatementContext, _slot : StatementSlot) { parse_statement(context, StatementSlot::Disabled, false, true, true) }
       )
     end
@@ -236,6 +243,12 @@ module AdamasV2
                             else
                               nil
                             end
+        direct_method_body_call_block_grant = if context.method_body? &&
+                                                 (slot.direct_method_body? || slot == StatementSlot::DirectVisibilityMethodBody)
+                                                DirectMethodBodyCallBlockGrant.new(token.span.start_byte)
+                                              else
+                                                nil
+                                              end
         expression = parse_body_expression_slot(context, slot) do
           parse_expression(
             context,
@@ -244,7 +257,8 @@ module AdamasV2
             instance_variable_assignments,
             class_variable_op_assignments,
             allow_top_level_path_receiver_call: context.top_level? && slot.top_level?,
-            index_write_grant: index_write_grant
+            index_write_grant: index_write_grant,
+            direct_method_body_call_block_grant: direct_method_body_call_block_grant
           )
         end
         if context.method_body? && slot.call_block_body? && @session.empty_typed_array_expression?(expression)
@@ -347,6 +361,7 @@ module AdamasV2
       allow_class_variable_op_assignments : Bool? = nil,
       allow_top_level_path_receiver_call : Bool = false,
       index_write_grant : IndexWriteStatementGrant? = nil,
+      direct_method_body_call_block_grant : DirectMethodBodyCallBlockGrant? = nil,
     ) : NodeRef
       if context.method_body?
         instance_variable_assignments = if allow_instance_variable_assignments.nil?
@@ -366,7 +381,8 @@ module AdamasV2
             allow_call_block,
             instance_variable_assignments,
             class_variable_op_assignments,
-            index_write_grant
+            index_write_grant,
+            direct_method_body_call_block_grant
           ),
           expression_continuation,
           method_call_block_condition_continuation(allow_call_block)
@@ -403,6 +419,7 @@ module AdamasV2
       allow_instance_variable_assignments : Bool,
       allow_class_variable_op_assignments : Bool,
       index_write_grant : IndexWriteStatementGrant?,
+      direct_method_body_call_block_grant : DirectMethodBodyCallBlockGrant?,
     ) : ExpressionContinuation
       # Nested callbacks inherit the old specialized/IVar policy separately
       # from the explicit visibility-self ClassVariable permission.
@@ -419,7 +436,8 @@ module AdamasV2
           allow_call_block,
           allow_instance_variable_assignments,
           allow_class_variable_op_assignments,
-          index_write_grant
+          index_write_grant,
+          direct_method_body_call_block_grant
         )
       end
     end

@@ -112,6 +112,48 @@ module AdamasV2
           raise ArgumentError.new("Block must be the second child of one CallWithBlock owner")
         end
       end
+
+      owner_validator = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
+      @nodes.each_with_index do |node, call_block_index|
+        next unless node.kind.call_with_block?
+
+        call_ref = node.children.first
+        call = @nodes[call_ref.index.to_i32]
+        next if call.call_form.try(&.receiver?) == true
+
+        unless call.call_form == CallForm::Implicit && call.children.empty?
+          raise ArgumentError.new("CallWithBlock owner must be a receiver Call or a childless implicit Call")
+        end
+
+        immediate_parent_index = parent_index[call_block_index]
+        unless immediate_parent_index >= 0
+          raise ArgumentError.new("implicit CallWithBlock must be owned by a direct MethodBody statement")
+        end
+        immediate_parent = @nodes[immediate_parent_index]
+        method_body_index = if immediate_parent.kind.method_body?
+                              if immediate_parent.children.size != 1 || immediate_parent.children.first != node.ref
+                                raise ArgumentError.new("implicit CallWithBlock must be the sole direct MethodBody statement")
+                              end
+                              immediate_parent_index
+                            elsif immediate_parent.kind.expressions?
+                              method_body_parent_index = parent_index[immediate_parent_index]
+                              unless method_body_parent_index >= 0 &&
+                                     @nodes[method_body_parent_index].kind.method_body? &&
+                                     @nodes[method_body_parent_index].children.size == 1 &&
+                                     @nodes[method_body_parent_index].children.first == immediate_parent.ref &&
+                                     immediate_parent.children.includes?(node.ref)
+                                raise ArgumentError.new("implicit CallWithBlock must be an immediate MethodBody Expressions statement")
+                              end
+                              method_body_parent_index
+                            else
+                              raise ArgumentError.new("implicit CallWithBlock must be a direct MethodBody statement")
+                            end
+
+        method_index = parent_index[method_body_index]
+        unless owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true)
+          raise ArgumentError.new("implicit CallWithBlock requires a receiver-free nominal MethodDef owner")
+        end
+      end
     end
 
     private def validate_parameter_default_ownership!(parent_index : Array(Int32)) : Nil
