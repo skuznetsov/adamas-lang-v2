@@ -1,0 +1,619 @@
+require "set"
+require "./project_scalar_program"
+
+module AdamasV2
+  enum ProjectScalarProgramUnavailableReason
+    ProjectLoweringUnavailable
+  end
+
+  # A structured refusal keeps the exact source owner of the failing caller.
+  # This is a candidate capability result, not a Crystal language diagnostic.
+  class ProjectScalarProgramUnavailable
+    getter reason : ProjectScalarProgramUnavailableReason
+    getter caller_origin : ProjectSourceOrigin
+    getter diagnostic : NativeDiagnostic
+    getter call_failure_kind : ProjectCallResolutionFailureKind?
+
+    def initialize(
+      @reason : ProjectScalarProgramUnavailableReason,
+      @caller_origin : ProjectSourceOrigin,
+      @diagnostic : NativeDiagnostic,
+      @call_failure_kind : ProjectCallResolutionFailureKind? = nil,
+    )
+      if range = @diagnostic.range.as?(SourceSpan)
+        range.validate_for!(@caller_origin.revision)
+      end
+    end
+  end
+
+  class ProjectScalarProgramLoweringResult
+    getter program : ProjectScalarProgram?
+    getter unavailable : ProjectScalarProgramUnavailable?
+
+    def initialize(@program : ProjectScalarProgram?, @unavailable : ProjectScalarProgramUnavailable?)
+      raise ArgumentError.new("project lowering requires exactly one outcome") if @program.nil? == @unavailable.nil?
+    end
+
+    def success? : Bool
+      !@program.nil?
+    end
+  end
+
+  private class ProjectScalarProgramDraft
+    getter source_origins : ProjectSourceOrigins
+    getter inventory : ProjectFunctionInventory
+    getter root_origin : ProjectSourceOrigin
+    getter main : ScalarTree
+    getter root_statement_refs : Array(ProjectSourceRef)
+    getter reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody)
+
+    def initialize(
+      @source_origins : ProjectSourceOrigins,
+      @inventory : ProjectFunctionInventory,
+      @root_origin : ProjectSourceOrigin,
+      @main : ScalarTree,
+      root_statement_refs : Array(ProjectSourceRef),
+      reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody),
+    )
+      # This private draft receives fresh engine-owned collections. The
+      # public program copies them only after charging publication work.
+      @root_statement_refs = root_statement_refs
+      @reachable_bodies = reachable_bodies
+    end
+  end
+
+  private class ProjectScalarProgramDraftResult
+    getter draft : ProjectScalarProgramDraft?
+    getter unavailable : ProjectScalarProgramUnavailable?
+
+    def initialize(@draft : ProjectScalarProgramDraft?, @unavailable : ProjectScalarProgramUnavailable?)
+      raise ArgumentError.new("project draft requires exactly one outcome") if @draft.nil? == @unavailable.nil?
+    end
+  end
+
+  private class ProjectScalarProgramLoweringAbort < Exception
+    getter unavailable : ProjectScalarProgramUnavailable
+
+    def initialize(@unavailable : ProjectScalarProgramUnavailable)
+      super(@unavailable.diagnostic.message)
+    end
+  end
+
+  private class ProjectScalarCallSite
+    getter span : SourceSpan
+    getter reference : FunctionRef
+
+    def initialize(@span : SourceSpan, @reference : FunctionRef)
+    end
+  end
+
+  # The scalar lowerer intentionally catches ScalarCallResolutionError and
+  # returns only its NativeDiagnostic. This adapter records the exact project
+  # error before rethrowing and keeps call/reach accounting project-local.
+  private class ProjectScalarCallResolverAdapter < ScalarCallResolver
+    getter caller_origin : ProjectSourceOrigin
+
+    @resolver : ProjectCallResolver
+    @budget : ScalarCompileBudget
+    @call_sites : Array(ProjectScalarCallSite)
+    @failure : ProjectCallResolutionError?
+
+    def initialize(
+      source_origins : ProjectSourceOrigins,
+      inventory : ProjectFunctionInventory,
+      @caller_origin : ProjectSourceOrigin,
+      @budget : ScalarCompileBudget,
+    )
+      @resolver = ProjectCallResolver.new(source_origins, inventory, @caller_origin)
+      @call_sites = [] of ProjectScalarCallSite
+      @failure = nil
+    end
+
+    def resolve(name : String, argument_count : Int32, span : SourceSpan) : ScalarResolvedCall
+      span.validate_for!(@caller_origin.revision)
+      @budget.consume!(span) # one edge for every static call, including repeats
+      if lookup = @resolver.inventory.lookup_top_level_free_function(name).as?(ProjectFunctionUnique)
+        # The resolver, ScalarResolvedCall, and ScalarLowerer each retain or
+        # request an owned parameter-type array on a successful call.
+        count = lookup.candidate.parameter_count.to_i64 * 3_i64
+        raise ScalarBudgetExceeded.new(span) if count > ScalarCompileBudget::MAX_ITEMS
+        @budget.consume!(span, count.to_i32) if count > 0
+      end
+      resolved = @resolver.resolve(name, argument_count, span)
+      @call_sites << ProjectScalarCallSite.new(span, resolved.reference)
+      resolved
+    rescue error : ProjectCallResolutionError
+      @failure = error
+      raise error
+    end
+
+    def call_sites : Array(ProjectScalarCallSite)
+      @call_sites.dup
+    end
+
+    def call_site_count : Int32
+      @call_sites.size
+    end
+
+    def failure : ProjectCallResolutionError?
+      @failure
+    end
+  end
+
+  # B2 lowers the root and each statically reached free-function body in its
+  # own source arena. One aggregate budget covers input walks, calls, bodies,
+  # scalar nodes, and publication validation.
+  private class ProjectScalarProgramLoweringEngine
+    @source_origins : ProjectSourceOrigins
+    @inventory : ProjectFunctionInventory
+    @root_origin : ProjectSourceOrigin
+
+    def initialize(
+      @source_origins : ProjectSourceOrigins,
+      @inventory : ProjectFunctionInventory,
+      @root_origin : ProjectSourceOrigin,
+    )
+      unless @inventory.source_origins.same?(@source_origins) &&
+             @root_origin.same?(@source_origins.root_origin) &&
+             @source_origins.owns?(@root_origin)
+        raise ArgumentError.new("project lowerer requires the exact sealed root and its inventory")
+      end
+    end
+
+    def lower_draft(budget : ScalarCompileBudget) : ProjectScalarProgramDraftResult
+      root_span = @root_origin.tree.resolve(@root_origin.tree.root).span
+      charge_inputs!(budget, root_span)
+      validate_project_sources!(budget)
+      admit_inventory!(budget)
+
+      root_refs = top_level_refs(@root_origin)
+      root_statements = root_refs.reject do |ref|
+        node = @root_origin.tree.resolve(ref)
+        node.kind.function_def? || node.kind.require?
+      end
+      root_span = sequence_span(@root_origin, root_statements)
+      root_resolver = ProjectScalarCallResolverAdapter.new(
+        @source_origins,
+        @inventory,
+        @root_origin,
+        budget
+      )
+      root_result = ScalarLowerer.new(@root_origin.revision).lower_roots(
+        @root_origin.tree,
+        root_statements,
+        root_span,
+        call_resolver: root_resolver,
+        budget: budget
+      )
+      main = root_result.tree || raise_lowering_failure(root_result.diagnostic.not_nil!, @root_origin, root_resolver.failure)
+
+      reachable = Set(FunctionRef).new
+      pending = [] of ProjectFunctionCandidate
+      bodies = {} of FunctionRef => ProjectScalarFunctionBody
+      enqueue_reached!(root_resolver, reachable, pending, budget)
+
+      cursor = 0
+      while cursor < pending.size
+        candidate = pending[cursor]
+        cursor += 1
+        reference = candidate.reference
+        next if bodies.has_key?(reference)
+
+        candidate = @inventory.resolve(reference)
+        body, resolver = lower_function_body(candidate, budget)
+        budget.consume!(candidate.definition_span) # publish each reached body once
+        bodies[reference] = body
+        enqueue_reached!(resolver, reachable, pending, budget)
+      end
+
+      charge_count!(budget, @root_origin.tree.resolve(@root_origin.tree.root).span, root_statements.size.to_i64)
+      root_refs_owned = root_statements.map { |ref| @root_origin.ref(ref) }
+      draft = ProjectScalarProgramDraft.new(
+        @source_origins,
+        @inventory,
+        @root_origin,
+        main,
+        root_refs_owned,
+        bodies
+      )
+      ProjectScalarProgramDraftResult.new(draft, nil)
+    rescue abort : ProjectScalarProgramLoweringAbort
+      ProjectScalarProgramDraftResult.new(nil, abort.unavailable)
+    rescue abort : ScalarBudgetExceeded
+      range = abort.range
+      caller = origin_for_span(range) || @root_origin
+      ProjectScalarProgramDraftResult.new(
+        nil,
+        ProjectScalarProgramUnavailable.new(
+          ProjectScalarProgramUnavailableReason::ProjectLoweringUnavailable,
+          caller,
+          NativeDiagnostic.new(NativeDiagnosticCode::BudgetExceeded, abort.message.not_nil!, range)
+        )
+      )
+    rescue error : ArgumentError | IndexError | OverflowError
+      ProjectScalarProgramDraftResult.new(
+        nil,
+        ProjectScalarProgramUnavailable.new(
+          ProjectScalarProgramUnavailableReason::ProjectLoweringUnavailable,
+          @root_origin,
+          NativeDiagnostic.new(
+            NativeDiagnosticCode::InvalidScalarTree,
+            "project scalar program lowering failed: #{error.message}",
+            @root_origin.tree.resolve(@root_origin.tree.root).span
+          )
+        )
+      )
+    end
+
+    private def charge_inputs!(budget : ScalarCompileBudget, span : SourceSpan) : Nil
+      charge_count!(budget, span, @source_origins.origin_count.to_i64)
+      charge_count!(budget, span, @source_origins.require_edge_count.to_i64)
+      charge_count!(budget, span, @inventory.candidate_count.to_i64)
+    end
+
+    private def charge_count!(budget : ScalarCompileBudget, span : SourceSpan, count : Int64) : Nil
+      return if count <= 0
+      raise ScalarBudgetExceeded.new(span) if count > ScalarCompileBudget::MAX_ITEMS
+
+      budget.consume!(span, count.to_i32)
+    end
+
+    private def validate_project_sources!(budget : ScalarCompileBudget) : Nil
+      ProjectScalarProgramValidator.validate_source_graph!(@source_origins, budget)
+      root_span = @root_origin.tree.resolve(@root_origin.tree.root).span
+      charge_count!(budget, root_span, @source_origins.origin_count.to_i64)
+      origins = @source_origins.origins
+      charge_count!(budget, root_span, @source_origins.require_edge_count.to_i64)
+      all_edges = @source_origins.require_edges
+      origins.each do |origin|
+        charge_count!(budget, origin.tree.resolve(origin.tree.root).span, origin.tree.node_count)
+        top_refs = top_level_refs(origin)
+        top_set = top_refs.to_set
+        require_refs = [] of NodeRef
+        charge_count!(budget, origin.tree.resolve(origin.tree.root).span, origin.tree.node_count)
+        origin_nodes = origin.tree.nodes
+        origin_nodes.each do |node|
+          next unless node.kind.require?
+          require_refs << node.ref
+          unless top_set.includes?(node.ref)
+            unsupported!(origin, node.span, "Require is only admitted as a project top-level declaration")
+          end
+        end
+        validate_unit_requires!(origin, require_refs, all_edges, budget)
+
+        next if origin.same?(@root_origin)
+        top_refs.each do |ref|
+          node = origin.tree.resolve(ref)
+          unless node.kind.function_def? || node.kind.require?
+            unsupported!(origin, node.span, "dependency units may contain only free functions and validated Require declarations")
+          end
+        end
+      end
+    end
+
+    private def validate_unit_requires!(
+      origin : ProjectSourceOrigin,
+      require_refs : Array(NodeRef),
+      all_edges : Array(LocalRequireEdge),
+      budget : ScalarCompileBudget,
+    ) : Nil
+      refs = require_refs.sort_by do |ref|
+        node = origin.tree.resolve(ref)
+        {node.span.start_byte, node.span.end_byte}
+      end
+      charge_count!(budget, origin.tree.resolve(origin.tree.root).span, @source_origins.require_edge_count_for(origin).to_i64)
+      edges = @source_origins.require_edges_for(origin)
+      unless refs.size == edges.size
+        span = refs.first?.try { |ref| origin.tree.resolve(ref).span } || origin.tree.resolve(origin.tree.root).span
+        unsupported!(origin, span, "authored Require nodes differ from the sealed consumer edge list")
+      end
+      refs.each_with_index do |ref, index|
+        node = origin.tree.resolve(ref)
+        edge = edges[index]
+        global_edge = edge.ordinal < all_edges.size.to_u64 ? all_edges[edge.ordinal.to_i]? : nil
+        unless global_edge.try(&.same?(edge)) == true && edge.class == LocalRequireEdge &&
+               edge.consumer == origin.unit_key && edge.consumer_revision.same?(origin.revision) &&
+               edge.resolution.resolved? && edge.target && node.kind.require? &&
+               node.value == edge.literal && same_span?(node.span, edge.source_range, origin.revision)
+          unsupported!(origin, node.span, "authored Require does not match its exact sealed edge, target, and source owner")
+        end
+      end
+    end
+
+    private def admit_inventory!(budget : ScalarCompileBudget) : Nil
+      names = Set(String).new
+      charge_count!(
+        budget,
+        @root_origin.tree.resolve(@root_origin.tree.root).span,
+        @inventory.candidate_count.to_i64
+      )
+      @inventory.candidates.each do |candidate|
+        budget.consume!(candidate.definition_span)
+        charge_count!(budget, candidate.definition_span, candidate.parameter_count.to_i64)
+        parameter_types = candidate.parameter_types
+        unless names.add?(candidate.name)
+          unsupported!(candidate.origin, candidate.definition_span, "duplicate top-level free-function names are outside the B2 profile")
+        end
+        unless candidate.supported? && candidate.signature_fact.try(&.supported_shape) == true &&
+               !candidate.result_type.nil? && parameter_types.size == candidate.parameter_count
+          unsupported!(candidate.origin, candidate.definition_span, "every captured free function requires an explicit supported scalar signature")
+        end
+      end
+    end
+
+    private def lower_function_body(
+      candidate : ProjectFunctionCandidate,
+      budget : ScalarCompileBudget,
+    ) : Tuple(ProjectScalarFunctionBody, ProjectScalarCallResolverAdapter)
+      origin = candidate.origin
+      definition = @source_origins.resolve(candidate.definition_ref).node
+      unless definition.kind.function_def? && definition.children.size == 2 && definition.name == candidate.name
+        unsupported!(origin, candidate.definition_span, "function candidate no longer matches its source definition")
+      end
+      signature = origin.tree.resolve(definition.children.first)
+      body_source = origin.tree.resolve(definition.children.last)
+      signature_fact = candidate.signature_fact || raise ArgumentError.new("supported candidate lost its signature facts")
+      charge_count!(budget, signature.span, signature_fact.parameter_count.to_i64)
+      parameter_facts = signature_fact.parameters
+      parameters = [] of ScalarParameter
+      parameter_facts.each do |fact|
+        parameter_node = @source_origins.resolve(fact.syntax_ref).node
+        name = fact.name || unsupported!(origin, fact.span, "supported parameter has no source name")
+        name_span = fact.name_span || unsupported!(origin, fact.span, "supported parameter has no source name span")
+        scalar_type = fact.scalar_type || unsupported!(origin, fact.span, "supported parameter has no scalar type")
+        type_ref = fact.type_ref || unsupported!(origin, fact.span, "supported parameter has no exact type child")
+        type_node = @source_origins.resolve(type_ref).node
+        unless parameter_node.kind.parameter? && parameter_node.children.size == 1 &&
+               parameter_node.name == name && parameter_node.name_span.try { |span| same_span?(span, name_span, origin.revision) } == true &&
+               type_node.ref == parameter_node.children.first && fact.supported_shape
+          unsupported!(origin, fact.span, "parameter facts do not match the exact supported source shape")
+        end
+        parameters << ScalarParameter.new(name, scalar_type, name_span, fact.syntax_ref.node_ref)
+      end
+
+      result_type = candidate.result_type || unsupported!(origin, candidate.definition_span, "supported candidate has no result type")
+      body_roots = body_source.children.flat_map do |ref|
+        child = origin.tree.resolve(ref)
+        child.kind.expressions? ? child.children : [ref]
+      end
+      body_span = sequence_span(origin, body_roots)
+      resolver = ProjectScalarCallResolverAdapter.new(@source_origins, @inventory, origin, budget)
+      body_result = ScalarLowerer.new(origin.revision).lower_roots(
+        origin.tree,
+        body_roots,
+        body_span,
+        parameters,
+        resolver,
+        budget
+      )
+      tree = body_result.tree || raise_lowering_failure(body_result.diagnostic.not_nil!, origin, resolver.failure)
+      unless tree.result_type == result_type
+        unavailable = ProjectScalarProgramUnavailable.new(
+          ProjectScalarProgramUnavailableReason::ProjectLoweringUnavailable,
+          origin,
+          NativeDiagnostic.new(NativeDiagnosticCode::InvalidType, "function body result differs from its declared scalar type", body_source.span)
+        )
+        raise ProjectScalarProgramLoweringAbort.new(unavailable)
+      end
+
+      charge_count!(budget, definition.span, parameters.size.to_i64)
+      body = ProjectScalarFunctionBody.issue(
+        candidate,
+        origin,
+        origin.ref(body_source.ref),
+        tree,
+        parameters
+      )
+      {body, resolver}
+    end
+
+    private def enqueue_reached!(
+      resolver : ProjectScalarCallResolverAdapter,
+      reachable : Set(FunctionRef),
+      pending : Array(ProjectFunctionCandidate),
+      budget : ScalarCompileBudget,
+    ) : Nil
+      span = resolver.caller_origin.tree.resolve(resolver.caller_origin.tree.root).span
+      charge_count!(budget, span, resolver.call_site_count.to_i64)
+      enqueue_reached!(resolver.call_sites, reachable, pending, budget)
+    end
+
+    private def enqueue_reached!(
+      call_sites : Array(ProjectScalarCallSite),
+      reachable : Set(FunctionRef),
+      pending : Array(ProjectFunctionCandidate),
+      budget : ScalarCompileBudget,
+    ) : Nil
+      call_sites.sort_by! { |site| {site.span.start_byte, site.span.end_byte} }
+      call_sites.each do |site|
+        candidate = @inventory.resolve(site.reference)
+        next unless reachable.add?(candidate.reference)
+        budget.consume!(site.span) # first reach and queue publication
+        pending << candidate
+      end
+    end
+
+    private def raise_lowering_failure(
+      diagnostic : NativeDiagnostic,
+      fallback_origin : ProjectSourceOrigin,
+      call_error : ProjectCallResolutionError?,
+    ) : NoReturn
+      caller = call_error.try(&.caller_origin) || fallback_origin
+      failure_kind = call_error.try(&.failure_kind)
+      unavailable = ProjectScalarProgramUnavailable.new(
+        ProjectScalarProgramUnavailableReason::ProjectLoweringUnavailable,
+        caller,
+        diagnostic,
+        failure_kind
+      )
+      raise ProjectScalarProgramLoweringAbort.new(unavailable)
+    end
+
+    private def unsupported!(origin : ProjectSourceOrigin, span : SourceSpan, message : String) : NoReturn
+      raise ProjectScalarProgramLoweringAbort.new(
+        ProjectScalarProgramUnavailable.new(
+          ProjectScalarProgramUnavailableReason::ProjectLoweringUnavailable,
+          origin,
+          NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax, message, span)
+        )
+      )
+    end
+
+    private def origin_for_span(span : SourceSpan) : ProjectSourceOrigin?
+      @source_origins.origin_for_span(span)
+    end
+
+    private def top_level_refs(origin : ProjectSourceOrigin) : Array(NodeRef)
+      root = origin.tree.resolve(origin.tree.root)
+      if root.kind.nop?
+        [] of NodeRef
+      elsif root.kind.expressions?
+        root.children
+      else
+        [origin.tree.root]
+      end
+    end
+
+    private def sequence_span(origin : ProjectSourceOrigin, refs : Array(NodeRef)) : SourceSpan
+      if refs.empty?
+        SourceSpan.new(origin.revision, 0_i64, 0_i64)
+      else
+        first = origin.tree.resolve(refs.first).span
+        last = origin.tree.resolve(refs.last).span
+        SourceSpan.new(origin.revision, first.start_byte, last.end_byte)
+      end
+    end
+
+    private def same_span?(left : SourceSpan, right : SourceSpan, revision : SourceRevision) : Bool
+      left.validate_for!(revision)
+      right.validate_for!(revision)
+      left.start_byte == right.start_byte && left.end_byte == right.end_byte
+    rescue ArgumentError
+      false
+    end
+  end
+
+  # The only program issuer accepts sealed source inputs and runs the exact
+  # lowering engine itself. No caller-supplied ScalarTree can cross this
+  # publication boundary.
+  class ProjectScalarProgram
+    def self.lower(
+      source_origins : ProjectSourceOrigins,
+      inventory : ProjectFunctionInventory,
+      root_origin : ProjectSourceOrigin,
+      budget : ScalarCompileBudget = ScalarCompileBudget.new,
+    ) : ProjectScalarProgramLoweringResult
+      unless source_origins.class == ProjectSourceOrigins &&
+             inventory.class == ProjectFunctionInventory &&
+             root_origin.class == ProjectSourceOrigin
+        raise ArgumentError.new("project program issuer requires exact sealed input classes")
+      end
+      unless budget.class == ScalarCompileBudget
+        raise ArgumentError.new("project program issuer requires the exact aggregate budget class")
+      end
+
+      engine = ProjectScalarProgramLoweringEngine.new(source_origins, inventory, root_origin)
+      result = engine.lower_draft(budget)
+      if unavailable = result.unavailable
+        return ProjectScalarProgramLoweringResult.new(nil, unavailable)
+      end
+
+      draft = result.draft.not_nil!
+      root_span = draft.root_origin.tree.resolve(draft.root_origin.tree.root).span
+      charge_count!(budget, root_span, draft.root_statement_refs.size.to_i64)
+      charge_count!(budget, root_span, draft.reachable_bodies.size.to_i64)
+      ProjectScalarProgramValidator.validate!(
+        draft.source_origins,
+        draft.inventory,
+        draft.root_origin,
+        draft.main,
+        draft.root_statement_refs,
+        draft.reachable_bodies,
+        budget
+      )
+      program = new(
+        draft.source_origins,
+        draft.inventory,
+        draft.root_origin,
+        draft.main,
+        draft.root_statement_refs,
+        draft.reachable_bodies
+      )
+      ProjectScalarProgramLoweringResult.new(program, nil)
+    rescue abort : ScalarBudgetExceeded
+      unavailable_for_error(
+        source_origins,
+        source_origins.root_origin,
+        NativeDiagnostic.new(NativeDiagnosticCode::BudgetExceeded, abort.message.not_nil!, abort.range)
+      )
+    rescue error : ArgumentError | IndexError | OverflowError
+      # Never consult virtual getters on an input subclass during refusal.
+      raise error unless source_origins.class == ProjectSourceOrigins
+
+      unavailable_for_error(
+        source_origins,
+        source_origins.root_origin,
+        NativeDiagnostic.new(
+          NativeDiagnosticCode::InvalidScalarTree,
+          "project scalar program validation failed: #{error.message}",
+          source_origins.root_origin.tree.resolve(source_origins.root_origin.tree.root).span
+        )
+      )
+    end
+
+    private def self.unavailable_for_error(
+      source_origins : ProjectSourceOrigins,
+      root_origin : ProjectSourceOrigin,
+      diagnostic : NativeDiagnostic,
+    ) : ProjectScalarProgramLoweringResult
+      caller = root_origin
+      if range = diagnostic.range.as?(SourceSpan)
+        caller = source_origins.origin_for_span(range) || root_origin
+      end
+      ProjectScalarProgramLoweringResult.new(
+        nil,
+        ProjectScalarProgramUnavailable.new(
+          ProjectScalarProgramUnavailableReason::ProjectLoweringUnavailable,
+          caller,
+          diagnostic
+        )
+      )
+    end
+
+    private def self.charge_count!(budget : ScalarCompileBudget, span : SourceSpan, count : Int64) : Nil
+      return if count <= 0
+      raise ScalarBudgetExceeded.new(span) if count > ScalarCompileBudget::MAX_ITEMS
+      budget.consume!(span, count.to_i32)
+    end
+  end
+
+  # Preserve the original small B2 call surface while routing all issuance
+  # through ProjectScalarProgram's source-only entry.
+  class ProjectScalarProgramLowerer
+    @source_origins : ProjectSourceOrigins
+    @inventory : ProjectFunctionInventory
+    @root_origin : ProjectSourceOrigin
+
+    def initialize(
+      @source_origins : ProjectSourceOrigins,
+      @inventory : ProjectFunctionInventory,
+      @root_origin : ProjectSourceOrigin,
+    )
+      unless @source_origins.class == ProjectSourceOrigins &&
+             @inventory.class == ProjectFunctionInventory &&
+             @root_origin.class == ProjectSourceOrigin
+        raise ArgumentError.new("project lowerer requires exact sealed input classes")
+      end
+
+      unless @inventory.source_origins.same?(@source_origins) &&
+             @root_origin.same?(@source_origins.root_origin) &&
+             @source_origins.owns?(@root_origin)
+        raise ArgumentError.new("project lowerer requires the exact sealed root and its inventory")
+      end
+    end
+
+    def lower(budget : ScalarCompileBudget = ScalarCompileBudget.new) : ProjectScalarProgramLoweringResult
+      ProjectScalarProgram.lower(@source_origins, @inventory, @root_origin, budget)
+    end
+  end
+end

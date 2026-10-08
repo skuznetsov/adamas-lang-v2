@@ -94,6 +94,18 @@ name/type semantics ([SDD](docs/PROJECT_NATIVE_COMPILATION_SDD.md),
 [plan](docs/PROJECT_NATIVE_COMPILATION_IMPLEMENTATION_PLAN.md),
 [evidence](.landmark/evidence/project-function-inventory.json)).
 
+B2 project scalar lowering is **VERIFIED only within the source-only
+lower-only issuer profile**. Focused09 passed 18 examples, including rejection
+of a no-op `ScalarCompileBudget` subclass at both issuer and facade; the
+post-format dynamic full gate passed 79 specs / 1,225 examples, and the exact
+five-path format gate passed with zero output on the same stable 2,395-input
+snapshot. Root adversary review was ROBUST within this scope. The raw-tree
+publication route was refuted; this is not an arbitrary-IR semantic-equivalence
+proof, native emission, runtime value `42`, runtime require order, full
+compatibility, or `S1` ([SDD](docs/PROJECT_NATIVE_COMPILATION_SDD.md),
+[plan](docs/PROJECT_NATIVE_COMPILATION_IMPLEMENTATION_PLAN.md),
+[evidence](.landmark/evidence/project-scalar-lowering.json)).
+
 [One-unit nominal-index evidence](.landmark/evidence/nominal-index.json) ·
 [Project nominal-index evidence](.landmark/evidence/project-nominal-index.json)
 

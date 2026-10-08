@@ -1,0 +1,598 @@
+require "set"
+require "./project_call_resolver"
+require "./scalar_lowering"
+
+module AdamasV2
+  # One reached declaration and its separately lowered body arena.
+  class ProjectScalarFunctionBody
+    getter candidate : ProjectFunctionCandidate
+    getter origin : ProjectSourceOrigin
+    getter source_body_ref : ProjectSourceRef
+    getter tree : ScalarTree
+
+    @parameters : Array(ScalarParameter)
+
+    private def initialize(
+      @candidate : ProjectFunctionCandidate,
+      @origin : ProjectSourceOrigin,
+      @source_body_ref : ProjectSourceRef,
+      @tree : ScalarTree,
+      parameters : Array(ScalarParameter),
+    )
+      @parameters = parameters.dup
+    end
+
+    def self.issue(
+      candidate : ProjectFunctionCandidate,
+      origin : ProjectSourceOrigin,
+      source_body_ref : ProjectSourceRef,
+      tree : ScalarTree,
+      parameters : Array(ScalarParameter),
+    ) : ProjectScalarFunctionBody
+      new(candidate, origin, source_body_ref, tree, parameters)
+    end
+
+    def parameters : Array(ScalarParameter)
+      @parameters.dup
+    end
+
+    def parameter_count : Int32
+      @parameters.size
+    end
+  end
+
+  # Immutable lower-only project result. The source-only class entry in
+  # project_scalar_lowering.cr is the sole issuance path; callers cannot
+  # publish caller-built ScalarTrees.
+  class ProjectScalarProgram
+    getter source_origins : ProjectSourceOrigins
+    getter inventory : ProjectFunctionInventory
+    getter root_origin : ProjectSourceOrigin
+    getter main : ScalarTree
+
+    @root_statement_refs : Array(ProjectSourceRef)
+    @reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody)
+
+    private def initialize(
+      @source_origins : ProjectSourceOrigins,
+      @inventory : ProjectFunctionInventory,
+      @root_origin : ProjectSourceOrigin,
+      @main : ScalarTree,
+      root_statement_refs : Array(ProjectSourceRef),
+      reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody),
+    )
+      @root_statement_refs = root_statement_refs.dup
+      @reachable_bodies = reachable_bodies.dup
+    end
+
+    def root_statement_refs : Array(ProjectSourceRef)
+      @root_statement_refs.dup
+    end
+
+    def reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody)
+      @reachable_bodies.dup
+    end
+
+    # References retain their complete inventory slots; unreachable entries
+    # have no body record and are never renumbered into this sparse map.
+    def resolve(reference : FunctionRef) : ProjectScalarFunctionBody
+      candidate = @inventory.resolve(reference)
+      body = @reachable_bodies[reference]?
+      raise ArgumentError.new("function has no lowered body in this project program") unless body
+      unless body.not_nil!.candidate.reference == candidate.reference && body.not_nil!.candidate.same?(candidate)
+        raise ArgumentError.new("project body does not match its inventory reference")
+      end
+      body.not_nil!
+    end
+  end
+
+  # Kept separate from the data container so cross-unit validation does not
+  # turn ProjectScalarProgram into an inventory/lowering god class.
+  class ProjectScalarProgramValidator
+    def self.validate_source_graph!(
+      origins : ProjectSourceOrigins,
+      budget : ScalarCompileBudget,
+    ) : Nil
+      root = origins.root_origin
+      root_span = root.tree.resolve(root.tree.root).span
+      charge_count!(budget, root_span, origins.origin_count.to_i64)
+      charge_count!(budget, root_span, origins.require_edge_count.to_i64)
+
+      parsed = origins.parsed_snapshot
+      raise ArgumentError.new("project source seal lost its parsed snapshot") unless parsed.class == ParsedSourceSnapshot
+      sources = parsed.sources
+      raise ArgumentError.new("project source seal root differs from its captured snapshot") unless origins.root_unit_key == sources.root
+      charge_count!(budget, root_span, sources.unit_count.to_i64)
+      units = sources.units
+      charge_count!(budget, root_span, parsed.parse_count.to_i64)
+      parses = parsed.parses
+      charge_count!(budget, root_span, origins.origin_count.to_i64)
+      sealed_origins = origins.origins
+      raise ArgumentError.new("project origins differ from the captured unit set") unless sealed_origins.size == units.size && parses.size == units.size
+
+      charge_count!(budget, root_span, sources.unit_count.to_i64)
+      expected_origins = units.values
+      expected_origins.sort_by!(&.discovery_ordinal)
+      expected_origins.each_with_index do |captured, index|
+        origin = sealed_origins[index]
+        parse = parses[captured.key]?
+        unless parse && origin.unit_key == captured.key && origin.captured.same?(captured) &&
+               origin.parsed.same?(parse) && parse.class == ParseResult && parse.status.complete? &&
+               parse.revision.same?(captured.revision) && parse.tree.try(&.same?(origin.tree)) == true &&
+               origin.tree.revision.same?(captured.revision)
+          raise ArgumentError.new("project origin differs from its exact captured parse and tree")
+        end
+      end
+
+      charge_count!(budget, root_span, sources.require_edge_count.to_i64)
+      captured_edges = sources.local_requires
+      charge_count!(budget, root_span, origins.require_edge_count.to_i64)
+      edges = origins.require_edges
+      raise ArgumentError.new("project source seal edge list differs from the captured graph") unless edges.size == captured_edges.size
+      edges.each_with_index do |edge, index|
+        unless edge.class == LocalRequireEdge && captured_edges[index]?.try(&.same?(edge)) == true && edge.ordinal == index.to_u64
+          raise ArgumentError.new("project source seal changed the validated global edge order")
+        end
+      end
+
+      sealed_origins.each do |origin|
+        charge_count!(budget, origin.tree.resolve(origin.tree.root).span, origin.tree.node_count)
+        top_refs = top_level_refs(origin)
+        top_level = top_refs.to_set
+        charge_count!(budget, origin.tree.resolve(origin.tree.root).span, origin.tree.node_count)
+        requires = origin.tree.nodes.select(&.kind.require?).sort_by do |node|
+          {node.span.start_byte, node.span.end_byte}
+        end
+        charge_count!(budget, origin.tree.resolve(origin.tree.root).span, origins.require_edge_count_for(origin).to_i64)
+        consumer_edges = origins.require_edges_for(origin)
+        unless requires.size == consumer_edges.size
+          raise ArgumentError.new("authored Require count differs from its sealed consumer edge subsequence")
+        end
+        requires.each_with_index do |node, index|
+          edge = consumer_edges[index]
+          global = edges[edge.ordinal.to_i]?
+          node.span.validate_for!(origin.revision)
+          edge.source_range.validate_for!(origin.revision)
+          unless top_level.includes?(node.ref) && edge.class == LocalRequireEdge && global.try(&.same?(edge)) == true &&
+                 edge.consumer == origin.unit_key && edge.consumer_revision.same?(origin.revision) &&
+                 edge.resolution.resolved? && edge.target && units.has_key?(edge.target.not_nil!) &&
+                 node.value == edge.literal && node.span.start_byte == edge.source_range.start_byte &&
+                 node.span.end_byte == edge.source_range.end_byte
+            raise ArgumentError.new("authored Require does not match its exact sealed edge and source owner")
+          end
+        end
+      end
+    end
+
+    def self.validate!(
+      source_origins : ProjectSourceOrigins,
+      inventory : ProjectFunctionInventory,
+      root_origin : ProjectSourceOrigin,
+      main : ScalarTree,
+      root_statement_refs : Array(ProjectSourceRef),
+      reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody),
+      budget : ScalarCompileBudget,
+    ) : Nil
+      raise ArgumentError.new("project program inventory belongs to another source seal") unless inventory.source_origins.same?(source_origins)
+      raise ArgumentError.new("project program root must be the exact sealed snapshot root") unless root_origin.same?(source_origins.root_origin)
+      raise ArgumentError.new("project program root is not owned by its seal") unless source_origins.owns?(root_origin)
+      raise ArgumentError.new("project main tree has the wrong revision") unless main.revision.same?(root_origin.revision)
+
+      validate_source_graph!(source_origins, budget)
+      validate_inventory!(source_origins, inventory, budget)
+      validate_unit_admission!(source_origins, root_origin, budget)
+
+      root_nodes = top_level_refs(root_origin)
+      expected_roots = root_nodes.reject do |ref|
+        node = root_origin.tree.resolve(ref)
+        node.kind.function_def? || node.kind.require?
+      end
+      unless same_source_ref_sequence?(source_origins, root_statement_refs, root_origin, expected_roots)
+        raise ArgumentError.new("project main statement refs differ from the authenticated root source")
+      end
+      validate_sequence_tree!(source_origins, main, root_origin, expected_roots, budget)
+
+      scalar_arenas = Set(ArenaId).new
+      unless scalar_arenas.add?(main.arena_id)
+        raise ArgumentError.new("project scalar trees must use distinct arenas")
+      end
+      pending = [] of FunctionRef
+      enqueue_calls(source_origins, inventory, root_origin, main, pending, budget)
+
+      checked_bodies = Set(FunctionRef).new
+      index = 0
+      while index < pending.size
+        reference = pending[index]
+        index += 1
+        next unless checked_bodies.add?(reference)
+        candidate = inventory.resolve(reference)
+        body = reachable_bodies[reference]? || raise ArgumentError.new("reachable function has no published body record")
+        validate_body!(source_origins, inventory, candidate, body, budget)
+        unless scalar_arenas.add?(body.tree.arena_id)
+          raise ArgumentError.new("project scalar trees must use distinct arenas")
+        end
+        enqueue_calls(source_origins, inventory, body.origin, body.tree, pending, budget)
+      end
+
+      charge_count!(budget, root_origin.tree.resolve(root_origin.tree.root).span, reachable_bodies.size.to_i64)
+      unless reachable_bodies.size == checked_bodies.size && reachable_bodies.keys.all?(&.in?(checked_bodies))
+        raise ArgumentError.new("published body map differs from the root-reachable function closure")
+      end
+      reachable_bodies.each do |reference, body|
+        reference.validate_for!(inventory.owner, inventory.candidate_count.to_i64)
+        unless body.candidate.reference == reference && body.origin.same?(body.candidate.origin) &&
+               source_origins.owns?(body.origin)
+          raise ArgumentError.new("published function body source does not match its inventory declaration")
+        end
+      end
+    end
+
+    private def self.validate_inventory!(
+      origins : ProjectSourceOrigins,
+      inventory : ProjectFunctionInventory,
+      budget : ScalarCompileBudget,
+    ) : Nil
+      names = Set(String).new
+      charge_count!(budget, origins.root_origin.tree.resolve(origins.root_origin.tree.root).span, inventory.candidate_count.to_i64)
+      inventory.candidates.each do |candidate|
+        budget.consume!(candidate.definition_span)
+        unless names.add?(candidate.name)
+          raise ArgumentError.new("project function names must be unique before program publication")
+        end
+        raise ArgumentError.new("project program cannot publish an unsupported signature") unless candidate.supported?
+        resolved = origins.resolve(candidate.definition_ref)
+        unless resolved.origin.same?(candidate.origin) && resolved.node.kind.function_def? &&
+               resolved.node.name == candidate.name && same_span?(resolved.node.span, candidate.definition_span, candidate.origin.revision)
+          raise ArgumentError.new("project function candidate differs from its exact source definition")
+        end
+      end
+    end
+
+    # Publication independently enforces the B2 source-unit policy. A caller
+    # cannot bypass lowerer checks by pairing a forged scalar result with a
+    # sealed graph that contains initializer effects or nominal declarations.
+    private def self.validate_unit_admission!(
+      origins : ProjectSourceOrigins,
+      root_origin : ProjectSourceOrigin,
+      budget : ScalarCompileBudget,
+    ) : Nil
+      root_span = root_origin.tree.resolve(root_origin.tree.root).span
+      charge_count!(budget, root_span, origins.origin_count.to_i64)
+      origins.origins.each do |origin|
+        charge_count!(budget, origin.tree.resolve(origin.tree.root).span, origin.tree.node_count)
+        top_refs = top_level_refs(origin)
+        if origin.same?(root_origin)
+          top_refs.each do |ref|
+            node = origin.tree.resolve(ref)
+            if node.kind.function_def? || node.kind.require?
+              next
+            end
+            validate_scalar_source_node!(origin, ref, budget)
+          end
+        else
+          top_refs.each do |ref|
+            node = origin.tree.resolve(ref)
+            unless node.kind.function_def? || node.kind.require?
+              raise ArgumentError.new("dependency source units may contain only free functions and validated Require declarations")
+            end
+          end
+        end
+      end
+    end
+
+    private def self.validate_scalar_source_node!(
+      origin : ProjectSourceOrigin,
+      ref : NodeRef,
+      budget : ScalarCompileBudget,
+    ) : Nil
+      node = origin.tree.resolve(ref)
+      budget.consume!(node.span)
+      children = node.children
+      case node.kind
+      when .expressions?
+        children.each { |child| validate_scalar_source_node!(origin, child, budget) }
+      when .expressions_paren?
+        raise ArgumentError.new("parenthesized scalar source requires exactly one expression") unless children.size == 1
+        validate_scalar_source_node!(origin, children.first, budget)
+      when .number_literal?, .bool_literal?, .var?
+        raise ArgumentError.new("scalar source literal/local cannot have children") unless children.empty?
+      when .assign?
+        unless children.size == 2 && origin.tree.resolve(children.first).kind.var?
+          raise ArgumentError.new("scalar assignment requires a local target and one value")
+        end
+        validate_scalar_source_node!(origin, children.first, budget)
+        validate_scalar_source_node!(origin, children.last, budget)
+      when .call?
+        name = node.name
+        form = node.call_form
+        unless name && form
+          raise ArgumentError.new("scalar call source requires its parsed name and form")
+        end
+        if form.not_nil!.operator?
+          arithmetic = name.in?("+", "-", "*")
+          comparison = name.in?("<", "<=", ">", ">=", "==", "!=")
+          valid_arity = if arithmetic
+                          name == "*" ? children.size == 2 : children.size.in?(1, 2)
+                        else
+                          comparison && children.size == 2
+                        end
+          unless valid_arity
+            raise ArgumentError.new("scalar operator source form is outside its admitted arity")
+          end
+        elsif !form.not_nil!.parenthesized_direct?
+          raise ArgumentError.new("scalar calls require an operator or direct parenthesized form")
+        end
+        children.each { |child| validate_scalar_source_node!(origin, child, budget) }
+      when .if?
+        raise ArgumentError.new("scalar If source requires condition and two value arms") unless children.size == 3
+        children.each { |child| validate_scalar_source_node!(origin, child, budget) }
+      when .while?
+        raise ArgumentError.new("scalar While source requires condition and body") unless children.size == 2
+        children.each { |child| validate_scalar_source_node!(origin, child, budget) }
+      else
+        raise ArgumentError.new("source node is outside the admitted project scalar statement profile")
+      end
+    end
+
+    private def self.validate_body!(
+      origins : ProjectSourceOrigins,
+      inventory : ProjectFunctionInventory,
+      candidate : ProjectFunctionCandidate,
+      body : ProjectScalarFunctionBody,
+      budget : ScalarCompileBudget,
+    ) : Nil
+      origin = candidate.origin
+      raise ArgumentError.new("function body candidate is not the exact inventory record") unless body.candidate.same?(candidate)
+      raise ArgumentError.new("function body origin differs from its candidate") unless body.origin.same?(origin) && origins.owns?(origin)
+      raise ArgumentError.new("function body tree has another source revision") unless body.tree.revision.same?(origin.revision)
+      raise ArgumentError.new("function candidate owner or slot is invalid") unless inventory.resolve(candidate.reference).same?(candidate)
+
+      definition_result = origins.resolve(candidate.definition_ref)
+      definition = definition_result.node
+      unless definition_result.origin.same?(origin) && definition.kind.function_def? && definition.children.size == 2 &&
+             definition.name == candidate.name && same_span?(definition.span, candidate.definition_span, origin.revision) &&
+             same_span?(definition.name_span.not_nil!, candidate.name_span, origin.revision)
+        raise ArgumentError.new("function candidate source definition is not exact")
+      end
+
+      signature_fact = candidate.signature_fact || raise ArgumentError.new("supported function candidate has no signature facts")
+      signature_result = origins.resolve(signature_fact.syntax_ref)
+      signature = signature_result.node
+      signature_ref = definition.children.first
+      body_ref = definition.children.last
+      unless signature_result.origin.same?(origin) && signature.kind.function_signature? &&
+             signature.ref == signature_ref && body_ref == body.source_body_ref.node_ref &&
+             body.source_body_ref.owner.same?(origins.owner) && body.source_body_ref.unit_key == origin.unit_key &&
+             body.source_body_ref.source_revision.same?(origin.revision) && body.source_body_ref.arena_id.same?(origin.tree.arena_id)
+        raise ArgumentError.new("function body and signature refs differ from their exact definition")
+      end
+      body_source = origins.resolve(body.source_body_ref).node
+      unless body_source.kind.function_body? && body_source.ref == body_ref
+        raise ArgumentError.new("function body source ref is not the definition's FunctionBody child")
+      end
+
+      charge_count!(budget, signature.span, signature_fact.ordered_child_count.to_i64)
+      signature_children = signature.children
+      charge_count!(budget, signature.span, signature_fact.parameter_count.to_i64)
+      parameter_facts = signature_fact.parameters
+      raise ArgumentError.new("function signature facts differ from source child count") unless signature_children.size == parameter_facts.size + 1
+      raise ArgumentError.new("function body parameters differ from its signature") unless body.parameter_count == parameter_facts.size
+      charge_count!(budget, signature.span, body.parameter_count.to_i64)
+      body_parameters = body.parameters
+      raise ArgumentError.new("candidate parameter count differs from its signature facts") unless candidate.parameter_count == parameter_facts.size
+      charge_count!(budget, signature.span, candidate.parameter_count.to_i64)
+      candidate_parameter_types = candidate.parameter_types
+      raise ArgumentError.new("candidate parameter types differ from its signature facts") unless candidate_parameter_types.size == parameter_facts.size
+      raise ArgumentError.new("function result type differs from its signature fact") unless signature_fact.result_scalar_type == candidate.result_type
+      charge_count!(budget, signature.span, signature_fact.ordered_child_count.to_i64 * 2)
+      ordered_refs = signature_fact.ordered_child_refs
+      ordered_spans = signature_fact.ordered_child_spans
+      unless same_ref_sequence?(signature_children, ordered_refs.map(&.node_ref)) && ordered_spans.size == signature_children.size
+        raise ArgumentError.new("function signature child refs differ from retained facts")
+      end
+      signature_children.each_with_index do |child_ref, index|
+        child = origin.tree.resolve(child_ref)
+        unless ordered_refs[index].owner.same?(origins.owner) && ordered_refs[index].unit_key == origin.unit_key &&
+               ordered_refs[index].node_ref == child_ref && same_span?(child.span, ordered_spans[index], origin.revision)
+          raise ArgumentError.new("function signature child source facts differ from the exact syntax")
+        end
+      end
+
+      body_parameters.each_with_index do |parameter, index|
+        fact = parameter_facts[index]
+        budget.consume!(fact.span)
+        parameter_result = origins.resolve(fact.syntax_ref)
+        syntax_parameter = parameter_result.node
+        unless parameter_result.origin.same?(origin) && syntax_parameter.kind.parameter? &&
+               parameter.syntax_ref == fact.syntax_ref.node_ref && syntax_parameter.ref == parameter.syntax_ref &&
+               parameter.name == fact.name && parameter.name == syntax_parameter.name &&
+               fact.name_span && same_span?(parameter.name_span, fact.name_span.not_nil!, origin.revision) &&
+               parameter.value_type == fact.scalar_type && fact.scalar_type == candidate_parameter_types[index] &&
+               fact.supported_shape && fact.child_count == 1 &&
+               fact.type_ref.try(&.node_ref) == syntax_parameter.children.first &&
+               fact.type_ref.try { |type_ref| origins.resolve(type_ref).origin.same?(origin) } == true &&
+               same_span?(origins.resolve(fact.type_ref.not_nil!).node.span, fact.type_span.not_nil!, origin.revision)
+          raise ArgumentError.new("scalar parameter differs from its exact source signature")
+        end
+        parameter.syntax_ref.validate_for!(origin.tree.arena_id, origin.tree.node_count)
+      end
+
+      result_ref = signature_fact.result_type_ref || raise ArgumentError.new("supported function has no explicit result type ref")
+      result_result = origins.resolve(result_ref)
+      result_span = signature_fact.result_type_span || raise ArgumentError.new("supported function has no result type span")
+      unless result_result.origin.same?(origin) && result_result.node.ref == signature_children.last &&
+             signature_fact.result_scalar_type == candidate.result_type && same_span?(result_result.node.span, result_span, origin.revision) &&
+             scalar_type(result_result.node, origin.tree) == candidate.result_type
+        raise ArgumentError.new("function result type fact differs from its exact source syntax")
+      end
+
+      body_roots = function_body_roots(origin, body_source)
+      body_roots.each { |ref| validate_scalar_source_node!(origin, ref, budget) }
+      validate_sequence_tree!(origins, body.tree, origin, body_roots, budget)
+      charge_count!(budget, body.tree.resolve(body.tree.root).span, body.tree.local_count.to_i64 * 2)
+      local_names = body.tree.local_names
+      local_types = body.tree.local_types
+      parameters = body_parameters
+      unless local_names.size == body.tree.local_count && local_types.size == body.tree.local_count &&
+             local_names.size >= parameters.size && local_types.size >= parameters.size
+        raise ArgumentError.new("function body scalar locals do not retain their seeded parameters")
+      end
+      parameters.each_with_index do |parameter, index|
+        unless local_names[index] == parameter.name && local_types[index] == parameter.value_type
+          raise ArgumentError.new("function body scalar parameter prefix differs from its signature")
+        end
+      end
+      unless body.tree.result_type == candidate.result_type
+        raise ArgumentError.new("function body result type differs from its declared result")
+      end
+    end
+
+    private def self.enqueue_calls(
+      origins : ProjectSourceOrigins,
+      inventory : ProjectFunctionInventory,
+      caller : ProjectSourceOrigin,
+      tree : ScalarTree,
+      pending : Array(FunctionRef),
+      budget : ScalarCompileBudget,
+    ) : Nil
+      calls = [] of Tuple(Int64, Int64, FunctionRef)
+      charge_count!(budget, tree.resolve(tree.root).span, tree.root.index + 1_i64)
+      tree.nodes.each do |node|
+        next unless node.kind.function_call?
+
+        name = node.name || raise ArgumentError.new("FunctionCall has no name")
+        name_span = node.function_name_span || raise ArgumentError.new("FunctionCall has no name span")
+        syntax_ref = node.function_syntax_ref || raise ArgumentError.new("FunctionCall has no caller syntax ref")
+        syntax_ref.validate_for!(caller.tree.arena_id, caller.tree.node_count)
+        syntax_call = caller.tree.resolve(syntax_ref)
+        unless syntax_call.kind.call? && syntax_call.call_form.try(&.parenthesized_direct?) == true &&
+               syntax_call.name == name && syntax_call.name_span.try { |span| same_span?(span, name_span, caller.revision) } == true &&
+               same_span?(syntax_call.span, node.span, caller.revision)
+          raise ArgumentError.new("FunctionCall does not match its exact caller syntax node")
+        end
+
+        reference = node.function_ref || raise ArgumentError.new("project FunctionCall has no FunctionRef target")
+        candidate = inventory.resolve(reference)
+        charge_count!(budget, name_span, candidate.parameter_count.to_i64)
+        parameter_types = candidate.parameter_types
+        # Re-resolving through the caller-bound resolver creates a parameter
+        # array and ScalarResolvedCall retains a second copy.
+        charge_count!(budget, name_span, candidate.parameter_count.to_i64 * 2_i64)
+        resolved_call = ProjectCallResolver.new(origins, inventory, caller).resolve(name, syntax_call.children.size.to_i32, syntax_call.span)
+        unless resolved_call.reference == reference && candidate.name == name && candidate.supported? &&
+               candidate.result_type == node.call_result_type && resolved_call.result_type == node.call_result_type
+          raise ArgumentError.new("FunctionCall target differs from its caller-bound inventory resolution")
+        end
+        arguments = node.children
+        syntax_arguments = syntax_call.children
+        unless arguments.size == syntax_arguments.size && arguments.size == parameter_types.size
+          raise ArgumentError.new("FunctionCall arguments differ from its exact target signature")
+        end
+        arguments.each_with_index do |argument, index|
+          scalar_argument = tree.resolve(argument)
+          syntax_argument = caller.tree.resolve(syntax_arguments[index])
+          unless same_span?(scalar_argument.span, syntax_argument.span, caller.revision) && tree.value_type(argument) == parameter_types[index]
+            raise ArgumentError.new("FunctionCall argument does not match its caller source and parameter type")
+          end
+        end
+        calls << {syntax_call.span.start_byte, syntax_call.span.end_byte, reference}
+      end
+      calls.sort_by! { |call| {call[0], call[1]} }
+      calls.each { |call| pending << call[2] }
+    end
+
+    private def self.validate_sequence_tree!(
+      origins : ProjectSourceOrigins,
+      scalar_tree : ScalarTree,
+      origin : ProjectSourceOrigin,
+      source_refs : Array(NodeRef),
+      budget : ScalarCompileBudget,
+    ) : Nil
+      raise ArgumentError.new("scalar sequence has another source revision") unless scalar_tree.revision.same?(origin.revision)
+      charge_count!(budget, origin.tree.resolve(origin.tree.root).span, scalar_tree.root.index + 1_i64)
+      root = scalar_tree.resolve(scalar_tree.root)
+      raise ArgumentError.new("project scalar body root is not a Sequence") unless root.kind.sequence?
+      scalar_children = root.children
+      raise ArgumentError.new("scalar sequence children differ from its source statement count") unless scalar_children.size == source_refs.size
+      expected_span = if source_refs.empty?
+                        SourceSpan.new(origin.revision, 0_i64, 0_i64)
+                      else
+                        SourceSpan.new(
+                          origin.revision,
+                          origin.tree.resolve(source_refs.first).span.start_byte,
+                          origin.tree.resolve(source_refs.last).span.end_byte
+                        )
+                      end
+      raise ArgumentError.new("scalar sequence root span differs from its exact source sequence") unless same_span?(root.span, expected_span, origin.revision)
+      source_refs.each_with_index do |source_ref, index|
+        budget.consume!(root.span)
+        source = origin.tree.resolve(source_ref)
+        scalar = scalar_tree.resolve(scalar_children[index])
+        unless same_span?(source.span, scalar.span, origin.revision)
+          raise ArgumentError.new("scalar sequence statement span differs from its exact source statement")
+        end
+      end
+    end
+
+    private def self.same_source_ref_sequence?(
+      origins : ProjectSourceOrigins,
+      refs : Array(ProjectSourceRef),
+      origin : ProjectSourceOrigin,
+      expected_nodes : Array(NodeRef),
+    ) : Bool
+      return false unless refs.size == expected_nodes.size
+      refs.each_with_index do |ref, index|
+        resolved = origins.resolve(ref)
+        return false unless resolved.origin.same?(origin) && resolved.node.ref == expected_nodes[index]
+      end
+      true
+    end
+
+    private def self.same_ref_sequence?(left : Array(NodeRef), right : Array(NodeRef)) : Bool
+      left.size == right.size && left.each_with_index.all? { |ref, index| ref == right[index] }
+    end
+
+    private def self.top_level_refs(origin : ProjectSourceOrigin) : Array(NodeRef)
+      root = origin.tree.resolve(origin.tree.root)
+      root.kind.nop? ? [] of NodeRef : root.kind.expressions? ? root.children : [origin.tree.root]
+    end
+
+    private def self.function_body_roots(origin : ProjectSourceOrigin, body : SyntaxNode) : Array(NodeRef)
+      body.children.flat_map do |ref|
+        node = origin.tree.resolve(ref)
+        node.kind.expressions? ? node.children : [ref]
+      end
+    end
+
+    private def self.scalar_type(node : SyntaxNode, tree : SyntaxTree) : ScalarValueType?
+      spelling = case node.kind
+                 when .type_name?
+                   node.value
+                 when .path?
+                   return nil if node.path_is_absolute || node.children.size != 1
+                   tree.resolve(node.children.first).name
+                 else
+                   return nil
+                 end
+      case spelling
+      when "Int32" then ScalarValueType::Int32
+      when "Bool"  then ScalarValueType::Bool
+      else              nil
+      end
+    end
+
+    private def self.same_span?(left : SourceSpan, right : SourceSpan, revision : SourceRevision) : Bool
+      left.validate_for!(revision)
+      right.validate_for!(revision)
+      left.start_byte == right.start_byte && left.end_byte == right.end_byte
+    rescue ArgumentError
+      false
+    end
+
+    private def self.charge_count!(budget : ScalarCompileBudget, span : SourceSpan, count : Int64) : Nil
+      return if count <= 0
+      raise ScalarBudgetExceeded.new(span) if count > ScalarCompileBudget::MAX_ITEMS
+      budget.consume!(span, count.to_i32)
+    end
+  end
+end

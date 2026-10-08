@@ -1,11 +1,15 @@
 # Project-Native Compilation Frontier SDD
 
 **Status: B1 VERIFIED only within its measured source-ownership, ordered
-top-level inventory, and caller-bound scalar-resolution profile; B2/B3 remain
-PROPOSED.** The remaining proposal covers project lowering and native entry
-from an already captured and parsed source closure. B1 admits no lowering,
-emission, runtime behavior, CLI change, or bootstrap result. Its exact code,
-fixture, gate, and receipt bindings are indexed in the
+top-level inventory, and caller-bound scalar-resolution profile; B2 is
+VERIFIED only within the source-only lower-only issuer profile and recorded
+focused/full/format gates. Focused09 passed after the budget-subclass fix;
+post-format full and exact five-path format gates pass on the same stable
+2,395-input snapshot. B3 remains PROPOSED.** The next proposal covers native
+emission and execution from an already captured and parsed source closure.
+B1 admits no lowering, emission, runtime behavior, CLI change, or bootstrap
+result. Its exact code, fixture, gate, and
+receipt bindings are indexed in the
 [project-function inventory packet](../.landmark/evidence/project-function-inventory.json).
 The repository goal remains full Crystal 1.21.1 and standard-library
 compatibility followed by `S0 → S1 → S2 → S3`, as defined in
@@ -43,15 +47,19 @@ resolver binds local name, arity, and scalar types
 ([scalar_function_lowering.cr:10-18, 80-190](../src/adamas_v2/native/scalar_function_lowering.cr)).
 B1 now seals source ownership, inventories captured top-level free-function
 candidates, and binds a caller to a unique explicitly supported scalar
-signature. Project body lowering and emission from that multi-unit binding
-remain unimplemented.
+signature. B2 now lowers and publishes a bounded lower-only program from that
+multi-unit binding; native emission and execution remain open under B3.
 
-## Proposed vertical
+## Verified B2 boundary and proposed B3 vertical
 
-The eventual end-to-end B2/B3 falsifier is a two-unit local-require program.
-B1 first establishes source ownership and a bounded free-function inventory;
-it does not lower, emit, or execute this program. The helper contains a single
-typed scalar declaration; the root requires that helper and calls it:
+B2 is VERIFIED only as a lower-only step over a ready
+`ParsedSourceSnapshot`: it publishes an immutable project scalar program
+with source-qualified root and reachable function trees, but no executable.
+The first B3 execution witness remains the
+two-unit local-require program below. B1 establishes source ownership and the
+full captured free-function inventory; it does not lower or execute either
+step. The helper contains a single typed scalar declaration; the root requires
+that helper and calls it:
 
 ```crystal
 # lib/increment.cr
@@ -64,18 +72,26 @@ require "./lib/increment"
 increment(41)
 ```
 
-The candidate must capture and parse both exact revisions, bind the root call
-to the helper definition, lower the body and root expression, emit a fresh
-native artifact, and execute to integer value `42`. The helper has no
-executable top-level statements, so this candidate slice does not implement
-general required-unit initialization. The observed S0 increment fixture did
-add `puts "VALUE #{increment(41)}"` to its root file to expose the value; it is
-not byte-identical to the user program above and does not establish same-source
-candidate parity. Keep that S0 observation and any value-reporting wrapper
-separately bound; never flatten the closure or rewrite the user's source to
-match a harness. The existing native test harness prints tagged output
-such as `VALUE 42\n` ([llvm_scalar_backend.cr:671-707](../src/adamas_v2/native/llvm_scalar_backend.cr));
-the oracle comparison must normalize this test harness result to the integer
+B2 must authenticate the root and ordered require graph, validate the complete
+closure inventory, and bind each static call to an exact owned declaration
+before it publishes the immutable lower-only program. The first B3 witness
+must preserve both captured source revisions and emit a fresh native artifact.
+The initial B3 execution claim is limited to this witness and integer value
+`42` until broader behavior is measured; the compiler remains generic within
+the admitted scalar profile. Its helper has no executable top-level
+statements, so it does not implement general required-unit initialization or
+runtime order for arbitrary graphs. Lowering a bounded graph with no dependency
+effects, including a declaration-only require cycle, proves neither runtime
+initialization order nor cycle execution semantics.
+
+The observed S0 increment fixture added `puts "VALUE #{increment(41)}"` to
+its root file to expose the value; it is not byte-identical to the user program
+above and does not establish same-source candidate parity. Keep that S0
+observation and any value-reporting wrapper separately bound; never flatten the
+closure or rewrite the user's source to match a harness. The existing native
+test harness prints tagged output such as `VALUE 42\n`
+([llvm_scalar_backend.cr:671-707](../src/adamas_v2/native/llvm_scalar_backend.cr));
+the B3 oracle comparison must normalize this test-harness result to the integer
 value. It must compare compile acceptance, process status, value, stderr, and
 diagnostic range where applicable against pinned Crystal 1.21.1 (`S0`). It must
 not claim byte-identical stdout between different test wrappers.
@@ -86,11 +102,13 @@ Add a project semantic layer over `ParsedSourceSnapshot`; do not concatenate
 unit bytes, synthesize a combined syntax tree, or reuse a `NodeRef` in another
 unit's arena.
 
-- Seal a fresh project identity from the ready snapshot. Preserve each
-  `CapturedUnit` key, discovery ordinal, revision, content digest, and its
+- Extend the existing project source seal with the exact validated
+  `ParsedSourceSnapshot`, root key, and ordered resolved require edges. Preserve
+  each `CapturedUnit` key, discovery ordinal, revision, content digest, and its
   exact `ParseResult`/`SyntaxTree`. Validate that the parse map, unit key,
   revision identity, tree revision, and captured digest still agree before
-  semantic work and before publishing IR.
+  semantic work and before publishing IR. This narrow B2 extension belongs in
+  `project_source_origin.cr`; it does not create another graph validator.
 - Represent every syntax origin with a qualified reference containing the
   project identity, `SourceUnitKey`, `SourceRevision` identity, `ArenaId`, and
   `NodeRef`. Resolve it only through that unit's owning parse tree, using the
@@ -165,6 +183,91 @@ language error. B1 stops at source-qualified inventory and call-binding facts:
 no body lowering, native artifact, runtime value `42`, or `S1` result belongs
 to its claim.
 
+### B2 lower-only project program contract
+
+B2 is **VERIFIED only within the source-only lower-only issuer and current
+focused/full/format evidence below**. It consumes the prebuilt immutable B1
+source seal and function inventory. The implementation retains the exact
+validated `ParsedSourceSnapshot`,
+root, and complete ordered resolved-require edge array in that sealed input;
+keep B1's public seal/inventory APIs unchanged. The global edge ordinals
+represent DFS encounter order; unit `discovery_ordinal` is a separate
+ordering axis and must not be substituted for edge order. Match each authored
+`Require` node by literal and source span to its exact consumer unit
+key/revision and resolution/target in that unit's original ordered edge
+subsequence. Any derived unit filter must preserve authored per-consumer
+order and refuse unmatched, missing, duplicated, or mismatched entries while
+retaining the full original edge array. Publication checks these exact
+retained associations; it does not reread source paths. Consume the already
+validated B1 result; do not reparse sources or create another graph validator.
+
+The temporary B2 profile admits only bounded validated local graphs whose
+top-level declarations are free functions and validated `Require`s.
+Function names across **all** captured top-level free-function candidates
+must be unique, and every signature must explicitly use supported `Int32` or
+`Bool` parameter and result types. Distinct overload signatures are refused
+too. The inventory retains duplicate and unsupported facts, but B2 refuses
+the project rather than choosing a candidate or silently dropping a fact.
+Perform this closure-wide admission eagerly, before lowering the root or
+following reachability, so an unused duplicate or unsupported signature also
+refuses.
+The root may also contain already-admitted scalar statements. Dependency units
+may contain only free-function declarations and validated `Require`s;
+non-function declarations and executable helper statements are refused.
+
+Lowering is not execution. The lower-only representation may consume any
+bounded validated local graph in this profile, including declaration-only
+require cycles. Keep the complete inventory's `FunctionRef` owner and slots
+stable when only reachable bodies are lowered; sparse body records remain
+keyed by those original refs. Any later emitter assigns separate contiguous
+transport slots and must not renumber the inventory. A deterministic work
+queue follows static calls in source order, marks each function ref reached
+before enqueueing it, validates every call site against its exact caller
+origin, target ref, arity, and supported argument/result types, and
+lowers/publishes each reached body at most once. Repeated and recursive calls
+still validate and consume per-call budget.
+
+`ScalarLowerer` erases the `ProjectCallResolutionError` subtype at its current
+seam. B2 must retain the owning call-site `Origin` and optional exact
+`ProjectCallResolutionFailureKind` through a project resolver adapter or
+equivalent state. The surfaced `NativeDiagnostic` remains the underlying
+scalar diagnostic; this does not claim complete Crystal diagnostic semantics
+and must not require changing shared scalar-lowering code.
+
+Raw-tree public construction is outside the publication boundary. A public
+`ProjectScalarProgram.lower(origins, inventory, exact_root, budget)` creates
+the exact private lowering engine internally, obtains a private unpublishable
+draft, validates it, and only then privately constructs the program;
+`ProjectScalarProgramLowerer.lower` is a thin facade. Do not expose a factory
+that accepts arbitrary `ScalarTree`s, root refs, or body maps. Source-span
+matching alone is not semantic provenance: root source inspection found that
+a raw-tree publish path could publish a forged association for `1 + 2 * 3`
+corresponding to `9` rather than `7`. This refutes that public issuer route,
+not issuer-controlled normal lowering. The validator checks structure,
+ownership, and admission invariants of the issuer-created draft; it is not an
+independent semantic-equivalence proof for arbitrary raw IR. A separate
+precedence regression parses `1 + 2 * 3` through the source-only issuer and
+checks the normal lowering shape (`AddChecked` with a `MultiplyChecked` right
+child). That selected source witness does not establish semantic preservation
+for arbitrary caller-supplied IR.
+
+One existing `ScalarCompileBudget` instance covers B2 work over the already
+sealed B1 inputs: B2 admission, visits and copies, publication validation,
+every emitted scalar node, every static call, each first-reached function
+record, and each published body. The injected budget must be exactly
+`ScalarCompileBudget`; reject subclasses before constructing the lowering
+engine or invoking any budget method, so overridden no-op charging cannot
+bypass accounting. Keep the existing budget API unchanged. Charge work before
+large derived allocations where feasible; no per-unit or per-function reset is
+allowed. It does not retroactively charge completed capture, parse, seal
+validation, or B1 inventory construction. Any exhausted budget, owner/ref/signature mismatch,
+bad graph filter,
+unsupported declaration, duplicate name, or lowering failure returns a
+structured refusal and publishes no partial program. Publish the immutable
+`ProjectScalarProgram` only after the selected root, reached bodies, and
+cross-unit call bindings validate. This proves a bounded representation, not
+the runtime initialization order of a cyclic or multi-unit program.
+
 ## Evaluation, errors, and immutable inputs
 
 The project compiler accepts only a snapshot whose readiness is
@@ -217,7 +320,10 @@ strictness, scalar conversions, arbitrary initialization effects, ABI/linkage,
 or all diagnostic phases. No observation here admits `S1` or claims the
 full-language contract.
 
-Pin the following failures to `S0` acceptance, diagnostics, ranges, and phase:
+These cases remain open oracle questions before any broader B3 parity claim.
+B2 preserves exact inventory facts and refuses unsupported/duplicate entries;
+that candidate refusal does not establish Crystal's acceptance, precedence,
+diagnostics, ranges, or phase:
 
 - duplicate declarations and overload sets: preserve encounter order and
   implement Crystal-compatible selection, or reject the narrow vertical as
@@ -243,18 +349,25 @@ source range, and publish no executable.
 
 ## Admission boundary
 
-The eventual executable B2/B3 vertical is limited to one stable local-require closure with a root
-unit, one declaration-only helper unit, unique top-level free-function names,
-explicit positional scalar parameters/results already supported by the native
-slice, and an exact positional call whose body and arguments use admitted
-scalar expressions. It does not claim overload resolution, generics, macros,
-nominal method lookup, arbitrary top-level initialization, external/stdlib
-linking, FFI, closures, dynamic dispatch, or broad language compatibility.
-Those are future capability increments, not permanent language exclusions.
-The bounded S0 cycle behavior is a compatibility obligation even though it is
-outside the initial declaration-only native slice. Slice A covers measured
-include-once capture and nominal replay only; runtime output order and
-multi-unit native execution remain open.
+B2's lower-only profile accepts a bounded validated local graph with unique
+top-level free-function names and explicit supported `Int32`/`Bool` signatures
+across the full captured closure. This closure-wide check is eager: an unused
+duplicate or unsupported signature refuses the project before reachability
+lowering. The root may contain admitted scalar statements; each dependency
+unit is limited to free-function declarations and validated `Require`s.
+Duplicate or unsupported inventory entries remain preserved as facts. B2 may
+lower declaration-only require cycles, but it makes no runtime
+initialization-order claim. B3's initial executable claim is narrower: the
+exact two-unit `increment(Int32) : Int32` witness shown above, with a
+declaration-only helper and one admitted root call, until broader execution is
+measured separately.
+
+Neither slice claims overload resolution, generics, macros, nominal method
+lookup, arbitrary top-level initialization, external/stdlib linking, FFI,
+closures, dynamic dispatch, or broad language compatibility. These are future
+capability increments, not permanent language exclusions. Slice A covers
+measured include-once capture and nominal replay only; runtime output order
+and general multi-unit native execution remain open.
 
 ## Verification and rollback
 
@@ -264,30 +377,93 @@ the same 2,384-input snapshot at precommit HEAD
 `880285a294532f7da9be3e908292adb2dc9f2ca9`; the evidence packet records the
 five source/spec/tool files and 13 fixtures. There was no B1 RED attempt and no
 formatter mutation. These checks establish only source ownership, ordered
-inventory, and bounded call-binding behavior; the requirements below apply to
-the future executable B2/B3 vertical.
+inventory, and bounded call-binding behavior; the requirements below describe
+the verified lower-only B2 boundary and the separate proposed executable B3
+slice.
 
 The bounded S0 probes have fixed the fixture-specific require order and
 once-only behavior, helper visibility, tested duplicate/overload behavior, and
-missing/arity/type diagnostic locations. Before implementation, the remaining
-comparison is a fresh candidate observation of the expression-only user
-program above against the pinned oracle using the same captured source bytes.
-Any wrapper used only to expose the S0 value must be separately identified,
-hashed, and kept outside the user's source ownership; compare the normalized
-integer result `42`, exit status, stderr, and diagnostics without claiming
-identical raw stdout or changing/flattening the source closure.
+missing/arity/type diagnostic locations. B2's success DoD is focused
+publication of a ready immutable lower-only program from the exact captured
+source graph, plus the closure-wide admission, ownership, order, budget, and
+no-partial-publication falsifiers. It does not emit or execute code.
 
-The implementation DoD requires focused tests for the success path and each
-admitted failure above, repeated/cyclic require replay, plus existing
-CompileSession, scalar-function, and native-slice specs. Add hostile checks for
-same-slot references from another arena/project, mutated or stale source
-snapshots, declaration-order perturbation, and call bindings whose
-target/signature does not match the owned declaration. Run the exact scoped
-Crystal format check, focused specs, and current full suite; run the pinned `S0`
-differential on the same captured source bytes. For the executable claim,
-place a process monitor around compiler and generated program, with a positive
-control for upstream-Crystal invocation. Source grep alone cannot establish
-runtime absence of hidden delegation.
+The initial B2 semantic RED has run as
+`owner-static-project-native-b2-20261008-01`: 8 examples, with all 7 existing
+B1 examples passing and the B2 ready-program success assertion failing at
+`spec/native/project_native_compiler_spec.cr:546`. Its record is
+`89e2dea2b98117f6f574d7ad7347448019d845fa4c06af271e7ce57a6be625d5`; the
+2,386-input snapshot is
+`7b333fb4e97538160fb480ac8f7b9b4d26b3515fd649b497f3649c685e74edb2` at
+`62db494`. This is the intended lower-only capability RED, not a B2 GREEN or
+evidence of native output, runtime order, or bootstrap progress.
+
+The focused implementation run
+`owner-static-project-native-b2-20261008-07` passed 17 examples with no
+failures, errors, or pending examples at the same precommit HEAD
+`62db49485853ae6fc322356ed477aa69c0971ef5`. Its 2,395 bound inputs were stable
+at snapshot `fb9600c09951462b04fdfb9d1659cee90414ef24b71903f8aacdf931fd9ebde2`;
+record SHA is
+`ec4f1c7185c84f3c16e464f8e0324a9260958a9f91c860db5ecfa4458726438b`. A later
+adversarial test found that a subclass of `ScalarCompileBudget` could override
+charging and bypass the aggregate bound: budget RED08 passed 18 examples with
+one expected-false assertion failing because the no-op subclass was accepted.
+RED08 is record
+`4da897ff48395697739ee49d2c094672c554d787405ddfb85bd425eefe9d87ec` on stable
+snapshot `88ecc6cde7497451b56bae6dc6a028c55bed554d2412cb6f02f4bea173db353e`
+at HEAD `62db494`. Focused09 then passed 18 examples with no failures, errors,
+or pending examples at HEAD `62db49485853ae6fc322356ed477aa69c0971ef5`, stable
+2,395-input snapshot `9bddce484b18507dcfcde0366d33b55c7f8db3a42d52a60ed1b501668625d558`;
+record SHA `2dfef0fe05ff4187875fe1436628f3c273919b4aeb7b05679a4361e740fb1617`.
+Its regression checks both direct issuer and facade rejection before invoking
+accounting. The focused runs alone do not establish semantic equivalence for
+arbitrary IR, native emission, or execution; B2's scoped VERIFIED status also
+depends on the final full and exact-path format gates below. An earlier format attempt failed only on formatting in
+`project_scalar_program.cr`. The final exact five-path format gate passed with
+zero output on the stable 2,395-input snapshot
+`52e380a6e07451b66eccb356e376c62b7a92ba4b4d9bc2fc34bc280500a5d72b` at HEAD
+`62db49485853ae6fc322356ed477aa69c0971ef5`; record SHA
+`c17330cabed188812b87a6f8a0c50e7360bd6b3dfb8601571fe079a29fd7e7d4` and
+preflight SHA `5feeea5971957f7b9af1e176b665030bd34eada2b327f785b91667f0d9219d14`.
+The final dynamic full gate passed 79 specs and 1,225 examples with no
+failures, errors, pending examples, timeout, or output cap at the same stable
+2,395-input snapshot and HEAD. Record SHA is
+`25b5f1fb0c0a70267c2aa08e0ac97c73d9d901c22b94da5af21e7f27986e9270`,
+preflight SHA `4665cc73515449975c4fbab75ced2ab3f9c36b042f302ff976b57e2ea0874eb6`,
+and elapsed time was 62.43 seconds. Focused09 predates the whitespace-only
+format adjustment; the final full gate includes the same 18 project-lowering
+examples on the post-format source bytes. Root adversary review was ROBUST
+within the source-only issuer and lower-only scope: raw-tree publication was
+refuted, the no-op budget subclass was rejected before charging, and no
+partial program is published on tested failures. These gates establish neither
+arbitrary-IR semantic equivalence nor native execution, runtime require order,
+value `42`, full Crystal compatibility, or `S1`.
+The compact lineage and measured source/fixture bindings are indexed in the
+[B2 scalar-lowering packet](../.landmark/evidence/project-scalar-lowering.json).
+Intermediate stale preflights, compile failures, and the corrected executed
+failure are preserved there as history, not promoted to passing evidence.
+
+B3 is a separate executable DoD for the exact two-unit witness above. Capture
+the same expression-only user sources with pinned Crystal and compile those
+same bytes with the candidate; any value-reporting wrapper must be separately
+identified, hashed, and kept outside user source ownership. Compare acceptance,
+normalized integer result `42`, exit status, stderr, and diagnostics without
+claiming identical raw stdout or changing/flattening the source closure. Run
+focused, format, and full gates for each implementation state using fresh
+preflighted input closures and labels. Include repeated/cyclic require
+replay, foreign-owner/source tests, mutated snapshots, declaration-order
+perturbation, and mismatched call targets/signatures in B2's falsifiers. For
+the B3 executable claim, place a process monitor around compiler and generated
+program, with a positive control for upstream-Crystal invocation. Source grep
+alone cannot establish runtime absence of hidden delegation.
+
+Read-only sandbox feasibility research identified unprivileged
+`sandbox-exec` with an exact process allowlist as a candidate B3 boundary,
+with same-policy Pin, copy, and interpreter positive controls. No
+independently receipt-bound candidate binary is available, so the actual probe
+awaits a fresh hash-bound build; no probe/profile run or system change has
+occurred. This is not a B2 blocker. Without an attributable complete violation
+capture, there is no basis for a no-launch-attempt claim.
 
 Static inspection currently finds `Process.run` in the native toolchain/backend
 for manifest-selected LLVM/assembler/linker operations

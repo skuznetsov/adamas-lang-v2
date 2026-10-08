@@ -108,17 +108,31 @@ module AdamasV2
   # A bounded, immutable ownership view over the exact validated source graph.
   class ProjectSourceOrigins
     getter owner : ProjectSourceOwner
+    getter parsed_snapshot : ParsedSourceSnapshot
+    getter root_unit_key : SourceUnitKey
 
     @ordered_origins : Array(ProjectSourceOrigin)
     @origins_by_unit : Hash(SourceUnitKey, ProjectSourceOrigin)
+    @ordered_require_edges : Array(LocalRequireEdge)
+    @require_edges_by_consumer : Hash(SourceUnitKey, Array(LocalRequireEdge))
 
-    private def initialize(@owner : ProjectSourceOwner, origins : Array(ProjectSourceOrigin))
+    private def initialize(
+      @owner : ProjectSourceOwner,
+      @parsed_snapshot : ParsedSourceSnapshot,
+      origins : Array(ProjectSourceOrigin),
+      require_edges : Array(LocalRequireEdge),
+      require_edges_by_consumer : Hash(SourceUnitKey, Array(LocalRequireEdge)),
+    )
+      @root_unit_key = @parsed_snapshot.sources.root
       @ordered_origins = origins.dup
       @origins_by_unit = {} of SourceUnitKey => ProjectSourceOrigin
       @ordered_origins.each do |origin|
         raise ArgumentError.new("duplicate source origin unit") if @origins_by_unit.has_key?(origin.unit_key)
         @origins_by_unit[origin.unit_key] = origin
       end
+      @ordered_require_edges = require_edges.dup
+      @require_edges_by_consumer = require_edges_by_consumer.transform_values(&.dup)
+      raise ArgumentError.new("sealed project root has no source origin") unless @origins_by_unit.has_key?(@root_unit_key)
     end
 
     def self.seal(
@@ -143,12 +157,53 @@ module AdamasV2
       @ordered_origins.dup
     end
 
+    def origin_count : Int32
+      @ordered_origins.size
+    end
+
+    def require_edge_count : Int32
+      @ordered_require_edges.size
+    end
+
+    def require_edge_count_for(origin : ProjectSourceOrigin) : Int32
+      raise ArgumentError.new("require edges require an exact sealed source origin") unless owns?(origin)
+      (@require_edges_by_consumer[origin.unit_key]? || [] of LocalRequireEdge).size
+    end
+
+    def require_edges : Array(LocalRequireEdge)
+      @ordered_require_edges.dup
+    end
+
+    def require_edges_by_consumer : Hash(SourceUnitKey, Array(LocalRequireEdge))
+      @require_edges_by_consumer.transform_values(&.dup)
+    end
+
+    def require_edges_for(origin : ProjectSourceOrigin) : Array(LocalRequireEdge)
+      raise ArgumentError.new("require edges require an exact sealed source origin") unless owns?(origin)
+      (@require_edges_by_consumer[origin.unit_key]? || [] of LocalRequireEdge).dup
+    end
+
+    def root_origin : ProjectSourceOrigin
+      @origins_by_unit[@root_unit_key]
+    end
+
     def origins_by_unit : Hash(SourceUnitKey, ProjectSourceOrigin)
       @origins_by_unit.dup
     end
 
     def origin_for(unit_key : SourceUnitKey) : ProjectSourceOrigin?
       @origins_by_unit[unit_key]?
+    end
+
+    def origin_for_span(span : SourceSpan) : ProjectSourceOrigin?
+      @ordered_origins.find do |origin|
+        begin
+          span.validate_for!(origin.revision)
+          true
+        rescue ArgumentError
+          false
+        end
+      end
     end
 
     def owns?(origin : ProjectSourceOrigin) : Bool
@@ -202,7 +257,13 @@ module AdamasV2
         end
         origins << ProjectSourceOrigin.new(owner, captured, parse_result, tree)
       end
-      ProjectSourceOriginsSealed.new(new(owner, origins))
+      ProjectSourceOriginsSealed.new(new(
+        owner,
+        parsed,
+        origins,
+        parsed.sources.local_requires,
+        input.edges_by_consumer
+      ))
     end
 
     private def self.rejected(

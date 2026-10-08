@@ -44,6 +44,10 @@ module AdamasV2
       @child_spans.dup
     end
 
+    def child_count : Int32
+      @child_refs.size
+    end
+
     def type_ref : ProjectSourceRef?
       @child_refs.size == 1 ? @child_refs.first : nil
     end
@@ -93,6 +97,14 @@ module AdamasV2
 
     def parameters : Array(ProjectFunctionParameterFact)
       @parameters.dup
+    end
+
+    def parameter_count : Int32
+      @parameters.size
+    end
+
+    def ordered_child_count : Int32
+      @ordered_child_refs.size
     end
   end
 
@@ -223,6 +235,12 @@ module AdamasV2
 
     def candidates : Array(ProjectFunctionCandidate)
       @candidates.dup
+    end
+
+    # Count accessor lets bounded coordinators charge before requesting the
+    # defensive candidate-array copy.
+    def candidate_count : Int32
+      @candidates.size
     end
 
     def candidates_named(name : String) : Array(ProjectFunctionCandidate)

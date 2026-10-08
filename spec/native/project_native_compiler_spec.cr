@@ -2,6 +2,7 @@ require "spec"
 require "file_utils"
 require "../../src/adamas_v2"
 require "../../src/adamas_v2/native/project_call_resolver"
+require "../../src/adamas_v2/native/project_scalar_lowering"
 
 private class ProjectNativeCompilerWorkspace
   @@next_id = 0
@@ -38,6 +39,41 @@ private class ProjectNativeCompilerWorkspace
       FileUtils.mkdir_p(File.dirname(destination))
       File.copy(source_path, destination)
     end
+  end
+end
+
+private class ProjectNativeSourceOriginSubclass < AdamasV2::ProjectSourceOrigin
+  @tree_getter_called : Bool
+
+  def initialize(origin : AdamasV2::ProjectSourceOrigin)
+    super(origin.owner, origin.captured, origin.parsed, origin.tree)
+    @tree_getter_called = false
+  end
+
+  def tree : AdamasV2::SyntaxTree
+    @tree_getter_called = true
+    super
+  end
+
+  def tree_getter_called? : Bool
+    @tree_getter_called
+  end
+end
+
+private class ProjectNativeBudgetSubclass < AdamasV2::ScalarCompileBudget
+  @consume_calls : Int32
+
+  def initialize
+    super
+    @consume_calls = 0
+  end
+
+  def consume!(span : AdamasV2::SourceSpan, count : Int32 = 1) : Nil
+    @consume_calls += 1
+  end
+
+  def consume_calls : Int32
+    @consume_calls
   end
 end
 
@@ -121,8 +157,100 @@ private def project_native_reverse_hashes(parsed : AdamasV2::ParsedSourceSnapsho
   project_native_rebuild(parsed, units, parses)
 end
 
+private def project_native_reparse(parsed : AdamasV2::ParsedSourceSnapshot) : AdamasV2::ParsedSourceSnapshot
+  parses = {} of AdamasV2::SourceUnitKey => AdamasV2::ParseResult
+  parsed.sources.units.each do |key, captured|
+    parses[key] = AdamasV2::Parser.new(captured.revision).parse
+  end
+
+  # Rebuild captured edge spans from the replacement parse trees. The original
+  # edges are tied to the prior parse's SourceSpan objects, even though the
+  # SourceRevision and byte geometry are unchanged.
+  discovered_by_consumer = {} of AdamasV2::SourceUnitKey => Array(AdamasV2::DiscoveredLocalRequire)
+  parsed.sources.units.each_key do |key|
+    discovered_by_consumer[key] = AdamasV2::LocalRequireDiscovery.discover(parses[key])
+  end
+  next_index_by_consumer = {} of AdamasV2::SourceUnitKey => Int32
+  edges = parsed.sources.local_requires.map do |edge|
+    index = next_index_by_consumer[edge.consumer]? || 0
+    item = discovered_by_consumer[edge.consumer][index]
+    next_index_by_consumer[edge.consumer] = index + 1
+    AdamasV2::LocalRequireEdge.new(
+      edge.consumer,
+      edge.consumer_revision,
+      edge.literal,
+      item.source_range,
+      edge.ordinal,
+      edge.target,
+      edge.resolution
+    )
+  end
+  project_native_rebuild(parsed, parsed.sources.units, parses, edges)
+end
+
 private def project_native_call_node(origin : AdamasV2::ProjectSourceOrigin, name : String) : AdamasV2::SyntaxNode
   origin.tree.nodes.find { |node| node.kind.call? && node.name == name }.not_nil!
+end
+
+private def project_native_tree_with_foreign_function_call_ref(
+  tree : AdamasV2::ScalarTree,
+  foreign_ref : AdamasV2::NodeRef,
+) : AdamasV2::ScalarTree
+  nodes = tree.nodes.map do |node|
+    if node.kind.function_call?
+      AdamasV2::ScalarNode.new(
+        node.ref,
+        node.kind,
+        node.span,
+        node.value,
+        node.local_slot,
+        node.name,
+        node.children,
+        bool_value: node.bool_value,
+        comparison_operators: node.comparison_operators,
+        comparison_middle_policies: node.comparison_middle_policies,
+        call_result_type: node.call_result_type,
+        function_name_span: node.function_name_span,
+        function_syntax_ref: foreign_ref,
+        call_target: node.call_target
+      )
+    else
+      node
+    end
+  end
+  AdamasV2::ScalarTree.new(
+    tree.revision,
+    tree.arena_id,
+    tree.root,
+    tree.local_count,
+    nodes,
+    tree.local_types,
+    tree.local_names
+  )
+end
+
+private def project_native_top_level_refs(origin : AdamasV2::ProjectSourceOrigin) : Array(AdamasV2::NodeRef)
+  root = origin.tree.resolve(origin.tree.root)
+  if root.kind.nop?
+    [] of AdamasV2::NodeRef
+  elsif root.kind.expressions?
+    root.children
+  else
+    [origin.tree.root]
+  end
+end
+
+private def project_native_ready_program(
+  workspace : ProjectNativeCompilerWorkspace,
+  root_file : String = "main.cr",
+)
+  parsed = project_native_parse(workspace, root_file)
+  origins = project_native_seal(parsed)
+  root = origins.root_origin
+  inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+  result = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, root).lower
+  raise "project scalar lowering failed: #{result.unavailable.try(&.diagnostic.message)}" unless program = result.program
+  {parsed: parsed, origins: origins, root: root, inventory: inventory, program: program}
 end
 
 private def project_native_span(error : AdamasV2::ProjectCallResolutionError) : AdamasV2::SourceSpan
@@ -509,6 +637,490 @@ describe AdamasV2::ProjectFunctionInventory do
       helper = origins.origin_for(parsed.sources.units.keys.find { |key| key.uri.ends_with?("helper.cr") }.not_nil!).not_nil!
       helper_span = helper.tree.resolve(helper.tree.root).span
       expect_raises(ArgumentError) { resolver.resolve("increment", 1, helper_span) }
+    ensure
+      workspace.remove
+    end
+  end
+end
+
+describe AdamasV2::ProjectScalarProgramLowerer do
+  it "rejects a source-origin subclass before calling its virtual getters" do
+    workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+    begin
+      ready = project_native_ready_program(workspace)
+      subclassed_root = ProjectNativeSourceOriginSubclass.new(ready[:root])
+
+      direct_result = AdamasV2::ProjectScalarProgram.lower(
+        ready[:origins],
+        ready[:inventory],
+        subclassed_root
+      )
+      direct_result.success?.should be_false
+      direct_result.unavailable.not_nil!.caller_origin.same?(ready[:root]).should be_true
+      subclassed_root.tree_getter_called?.should be_false
+
+      expect_raises(ArgumentError) do
+        AdamasV2::ProjectScalarProgramLowerer.new(
+          ready[:origins],
+          ready[:inventory],
+          subclassed_root
+        )
+      end
+      subclassed_root.tree_getter_called?.should be_false
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "rejects a budget subclass before invoking its virtual accounting method" do
+    workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+    begin
+      parsed = project_native_parse(workspace, "main.cr")
+      origins = project_native_seal(parsed)
+      inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+      root = origins.root_origin
+
+      direct_budget = ProjectNativeBudgetSubclass.new
+      direct = AdamasV2::ProjectScalarProgram.lower(
+        origins,
+        inventory,
+        root,
+        direct_budget
+      )
+      direct.success?.should be_false
+      direct.unavailable.not_nil!.reason.should eq(AdamasV2::ProjectScalarProgramUnavailableReason::ProjectLoweringUnavailable)
+      direct.unavailable.not_nil!.diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidScalarTree)
+      direct_budget.consume_calls.should eq(0)
+
+      facade_budget = ProjectNativeBudgetSubclass.new
+      facade = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, root).lower(facade_budget)
+      facade.success?.should be_false
+      facade.unavailable.not_nil!.reason.should eq(AdamasV2::ProjectScalarProgramUnavailableReason::ProjectLoweringUnavailable)
+      facade.unavailable.not_nil!.diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidScalarTree)
+      facade_budget.consume_calls.should eq(0)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "publishes a lower-only program for the exact two-unit increment source pair" do
+    workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+    begin
+      parsed = project_native_parse(workspace, "main.cr")
+      parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+      parsed.sources.units.size.should eq(2)
+      origins = project_native_seal(parsed)
+      root = origins.origin_for(parsed.sources.root).not_nil!
+      helper_key = parsed.sources.units.keys.find { |key| key.uri.ends_with?("lib/increment.cr") }.not_nil!
+      helper = origins.origin_for(helper_key).not_nil!
+      root.revision.bytes.size.should eq(40)
+      helper.revision.bytes.size.should eq(53)
+      String.new(root.revision.bytes).should eq("require \"./lib/increment\"\nincrement(41)\n")
+      String.new(helper.revision.bytes).should eq("def increment(value : Int32) : Int32\n  value + 1\nend\n")
+
+      inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+      candidate = inventory.lookup_top_level_free_function("increment").as(AdamasV2::ProjectFunctionUnique).candidate
+      resolved = AdamasV2::ProjectCallResolver.new(origins, inventory, root).resolve(
+        "increment",
+        1,
+        project_native_call_node(root, "increment").span
+      )
+      resolved.reference.should eq(candidate.reference)
+      inventory.resolve(resolved.reference).origin.same?(helper).should be_true
+
+      result = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, root).lower
+      result.success?.should be_true
+      program = result.program.not_nil!
+      program.source_origins.same?(origins).should be_true
+      program.root_origin.same?(root).should be_true
+      program.main.result_type.should eq(AdamasV2::ScalarValueType::Int32)
+      program.reachable_bodies.size.should eq(1)
+      program.resolve(candidate.reference).origin.same?(helper).should be_true
+    ensure
+      workspace.remove
+    end
+  end
+end
+
+describe AdamasV2::ProjectScalarProgramLowerer do
+  it "preserves root and helper caller origins and exact missing or wrong-arity call failures" do
+    root_cases = {
+      {"missing(41)", AdamasV2::ProjectCallResolutionFailureKind::MissingCapturedFunction, "missing(41)"},
+      {"increment()", AdamasV2::ProjectCallResolutionFailureKind::WrongArity, "increment()"},
+    }
+    root_cases.each_with_index do |entry, index|
+      workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+      begin
+        File.write(workspace.absolute("main.cr"), "require \"./lib/increment\"\n#{entry[0]}\n")
+        parsed = project_native_parse(workspace, "main.cr")
+        origins = project_native_seal(parsed)
+        root = origins.root_origin
+        inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+        result = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, root).lower
+        result.success?.should be_false
+        unavailable = result.unavailable.not_nil!
+        unavailable.reason.should eq(AdamasV2::ProjectScalarProgramUnavailableReason::ProjectLoweringUnavailable)
+        unavailable.caller_origin.same?(root).should be_true
+        unavailable.call_failure_kind.should eq(entry[1])
+        range = unavailable.diagnostic.range.as(AdamasV2::SourceSpan)
+        range.validate_for!(root.revision)
+        project_native_text(root.revision, range).should eq(entry[2])
+      ensure
+        workspace.remove
+      end
+    end
+
+    helper_cases = {
+      {"missing(value)", AdamasV2::ProjectCallResolutionFailureKind::MissingCapturedFunction, "missing(value)"},
+      {"increment()", AdamasV2::ProjectCallResolutionFailureKind::WrongArity, "increment()"},
+    }
+    helper_cases.each do |entry|
+      workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+      begin
+        File.write(
+          workspace.absolute("lib/increment.cr"),
+          "def increment(value : Int32) : Int32\n  #{entry[0]}\nend\n"
+        )
+        parsed = project_native_parse(workspace, "main.cr")
+        origins = project_native_seal(parsed)
+        helper_key = parsed.sources.units.keys.find { |key| key.uri.ends_with?("lib/increment.cr") }.not_nil!
+        helper = origins.origin_for(helper_key).not_nil!
+        inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+        result = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, origins.root_origin).lower
+        result.success?.should be_false
+        unavailable = result.unavailable.not_nil!
+        unavailable.caller_origin.same?(helper).should be_true
+        unavailable.call_failure_kind.should eq(entry[1])
+        range = unavailable.diagnostic.range.as(AdamasV2::SourceSpan)
+        range.validate_for!(helper.revision)
+        project_native_text(helper.revision, range).should eq(entry[2])
+      ensure
+        workspace.remove
+      end
+    end
+  end
+
+  it "eagerly refuses unreachable duplicate and unsupported declarations" do
+    duplicate_workspace = ProjectNativeCompilerWorkspace.new("duplicates")
+    begin
+      File.write(
+        duplicate_workspace.absolute("root.cr"),
+        "require \"./first\"\nrequire \"./second\"\nrequire \"./third\"\n41\n"
+      )
+      parsed = project_native_parse(duplicate_workspace)
+      origins = project_native_seal(parsed)
+      inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+      inventory.lookup_top_level_free_function("step").should be_a(AdamasV2::ProjectFunctionMultiple)
+      result = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, origins.root_origin).lower
+      result.success?.should be_false
+      result.unavailable.not_nil!.diagnostic.message.should contain("duplicate")
+    ensure
+      duplicate_workspace.remove
+    end
+
+    unsupported_workspace = ProjectNativeCompilerWorkspace.new("unsupported")
+    begin
+      File.write(unsupported_workspace.absolute("root.cr"), "require \"./helper\"\n41\n")
+      parsed = project_native_parse(unsupported_workspace)
+      origins = project_native_seal(parsed)
+      inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+      result = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, origins.root_origin).lower
+      result.success?.should be_false
+      unavailable = result.unavailable.not_nil!
+      unavailable.call_failure_kind.should be_nil
+      unavailable.caller_origin.unit_key.uri.should end_with("helper.cr")
+      unavailable.diagnostic.message.should contain("explicit supported scalar signature")
+    ensure
+      unsupported_workspace.remove
+    end
+  end
+
+  it "keeps sparse inventory slots and deduplicates repeated, self, and mutual reaches" do
+    sparse_workspace = ProjectNativeCompilerWorkspace.new("increment")
+    begin
+      ready = project_native_ready_program(sparse_workspace, "root.cr")
+      program = ready[:program]
+      inventory = ready[:inventory]
+      program.reachable_bodies.size.should eq(1)
+      scale = inventory.lookup_top_level_free_function("scale").as(AdamasV2::ProjectFunctionUnique).candidate
+      scale.reference.slot.should eq(1)
+      expect_raises(ArgumentError) { program.resolve(scale.reference) }
+      copy = program.reachable_bodies
+      copy.clear
+      program.reachable_bodies.size.should eq(1)
+    ensure
+      sparse_workspace.remove
+    end
+
+    later_sparse_workspace = ProjectNativeCompilerWorkspace.new("sparse-later")
+    begin
+      ready = project_native_ready_program(later_sparse_workspace, "main.cr")
+      inventory = ready[:inventory]
+      program = ready[:program]
+      unused = inventory.lookup_top_level_free_function("unused").as(AdamasV2::ProjectFunctionUnique).candidate
+      selected = inventory.lookup_top_level_free_function("selected").as(AdamasV2::ProjectFunctionUnique).candidate
+      unused.reference.slot.should eq(0_i64)
+      selected.reference.slot.should eq(1_i64)
+      program.reachable_bodies.size.should eq(1)
+      program.resolve(selected.reference).candidate.same?(selected).should be_true
+      expect_raises(ArgumentError) { program.resolve(unused.reference) }
+    ensure
+      later_sparse_workspace.remove
+    end
+
+    recursive_workspace = ProjectNativeCompilerWorkspace.new("recursive")
+    begin
+      ready = project_native_ready_program(recursive_workspace, "root.cr")
+      program = ready[:program]
+      program.reachable_bodies.size.should eq(3)
+      {"repeat", "left", "right"}.each do |name|
+        candidate = ready[:inventory].lookup_top_level_free_function(name).as(AdamasV2::ProjectFunctionUnique).candidate
+        program.resolve(candidate.reference).candidate.same?(candidate).should be_true
+      end
+      body_copy = program.reachable_bodies
+      body_copy.clear
+      program.reachable_bodies.size.should eq(3)
+    ensure
+      recursive_workspace.remove
+    end
+  end
+
+  it "issues only from the exact sealed root and matching inventory" do
+    workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+    begin
+      ready = project_native_ready_program(workspace)
+      foreign_origins = project_native_seal(ready[:parsed])
+      foreign_root = foreign_origins.root_origin
+      foreign_root.revision.same?(ready[:root].revision).should be_true
+      # Sealing the same parsed snapshot preserves the captured SyntaxTree;
+      # the seal owner, not the ArenaId, distinguishes these origins.
+      foreign_root.tree.arena_id.same?(ready[:root].tree.arena_id).should be_true
+
+      foreign_root_result = AdamasV2::ProjectScalarProgram.lower(
+        ready[:origins],
+        ready[:inventory],
+        foreign_root
+      )
+      foreign_root_result.success?.should be_false
+      foreign_root_error = foreign_root_result.unavailable.not_nil!
+      foreign_root_error.caller_origin.same?(ready[:root]).should be_true
+      foreign_root_error.diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidScalarTree)
+
+      foreign_inventory = AdamasV2::ProjectFunctionInventory.build(foreign_origins)
+      foreign_inventory_result = AdamasV2::ProjectScalarProgram.lower(
+        ready[:origins],
+        foreign_inventory,
+        ready[:root]
+      )
+      foreign_inventory_result.success?.should be_false
+      foreign_inventory_result.unavailable.not_nil!.caller_origin.same?(ready[:root]).should be_true
+
+      reparsed = project_native_reparse(ready[:parsed])
+      reparsed_origins = project_native_seal(reparsed)
+      reparsed_root = reparsed_origins.root_origin
+      reparsed_root.revision.same?(ready[:root].revision).should be_true
+      reparsed_root.tree.arena_id.same?(ready[:root].tree.arena_id).should be_false
+      reparsed_inventory = AdamasV2::ProjectFunctionInventory.build(reparsed_origins)
+
+      foreign_arena_root_result = AdamasV2::ProjectScalarProgram.lower(
+        ready[:origins],
+        ready[:inventory],
+        reparsed_root
+      )
+      foreign_arena_root_result.success?.should be_false
+      foreign_arena_root_result.unavailable.not_nil!.caller_origin.same?(ready[:root]).should be_true
+
+      foreign_arena_inventory_result = AdamasV2::ProjectScalarProgram.lower(
+        ready[:origins],
+        reparsed_inventory,
+        ready[:root]
+      )
+      foreign_arena_inventory_result.success?.should be_false
+      foreign_arena_inventory_result.unavailable.not_nil!.caller_origin.same?(ready[:root]).should be_true
+
+      foreign_call_node = project_native_call_node(reparsed_root, "increment")
+      foreign_main = project_native_tree_with_foreign_function_call_ref(ready[:program].main, foreign_call_node.ref)
+      expect_raises(ArgumentError) do
+        AdamasV2::ProjectScalarProgramValidator.validate!(
+          ready[:origins],
+          ready[:inventory],
+          ready[:root],
+          foreign_main,
+          ready[:program].root_statement_refs,
+          ready[:program].reachable_bodies,
+          AdamasV2::ScalarCompileBudget.new
+        )
+      end
+
+      increment = ready[:inventory].lookup_top_level_free_function("increment").as(AdamasV2::ProjectFunctionUnique).candidate
+      body = ready[:program].resolve(increment.reference)
+      helper = body.origin
+      reparsed_helper = reparsed_origins.origin_for(helper.unit_key).not_nil!
+      reparsed_helper.revision.same?(helper.revision).should be_true
+      reparsed_helper.tree.arena_id.same?(helper.tree.arena_id).should be_false
+      foreign_parameter_node = reparsed_helper.tree.nodes.find(&.kind.parameter?).not_nil!
+      original_parameter = body.parameters.first
+      foreign_parameter = AdamasV2::ScalarParameter.new(
+        original_parameter.name,
+        original_parameter.value_type,
+        original_parameter.name_span,
+        foreign_parameter_node.ref
+      )
+      forged_body = AdamasV2::ProjectScalarFunctionBody.issue(
+        increment,
+        helper,
+        body.source_body_ref,
+        body.tree,
+        [foreign_parameter]
+      )
+      forged_bodies = ready[:program].reachable_bodies
+      forged_bodies[increment.reference] = forged_body
+      expect_raises(ArgumentError) do
+        AdamasV2::ProjectScalarProgramValidator.validate!(
+          ready[:origins],
+          ready[:inventory],
+          ready[:root],
+          ready[:program].main,
+          ready[:program].root_statement_refs,
+          forged_bodies,
+          AdamasV2::ScalarCompileBudget.new
+        )
+      end
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "preserves parser precedence through the source-only issuance path" do
+    workspace = ProjectNativeCompilerWorkspace.new("increment")
+    begin
+      File.write(workspace.absolute("root.cr"), "1 + 2 * 3\n")
+      parsed = project_native_parse(workspace, "root.cr")
+      origins = project_native_seal(parsed)
+      inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+      program = AdamasV2::ProjectScalarProgram.lower(origins, inventory, origins.root_origin).program.not_nil!
+
+      sequence = program.main.resolve(program.main.root)
+      sequence.kind.should eq(AdamasV2::ScalarNodeKind::Sequence)
+      expression = program.main.resolve(sequence.children.first)
+      expression.kind.should eq(AdamasV2::ScalarNodeKind::AddChecked)
+      right = program.main.resolve(expression.children.last)
+      right.kind.should eq(AdamasV2::ScalarNodeKind::MultiplyChecked)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "rejects nominal declarations and dependency effects before issuing a program" do
+    nominal_workspace = ProjectNativeCompilerWorkspace.new("nominal-conflict")
+    begin
+      parsed = project_native_parse(nominal_workspace)
+      origins = project_native_seal(parsed)
+      inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+      inventory.candidate_count.should eq(2)
+      result = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, origins.root_origin).lower
+      result.success?.should be_false
+      unavailable = result.unavailable.not_nil!
+      unavailable.diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      unavailable.caller_origin.unit_key.uri.should end_with("child.cr")
+      project_native_text(
+        unavailable.caller_origin.revision,
+        unavailable.diagnostic.range.as(AdamasV2::SourceSpan)
+      ).should contain("struct SharedName")
+    ensure
+      nominal_workspace.remove
+    end
+
+    initializer_workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+    begin
+      File.write(initializer_workspace.absolute("main.cr"), "require \"./lib/increment\"\n41\n")
+      File.write(
+        initializer_workspace.absolute("lib/increment.cr"),
+        "initialized = 1\ndef increment(value : Int32) : Int32\n  value + 1\nend\n"
+      )
+      parsed = project_native_parse(initializer_workspace, "main.cr")
+      origins = project_native_seal(parsed)
+      inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+      root = origins.root_origin
+      result = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, root).lower
+      result.success?.should be_false
+      unavailable = result.unavailable.not_nil!
+      unavailable.diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      unavailable.caller_origin.unit_key.uri.should end_with("increment.cr")
+      project_native_text(
+        unavailable.caller_origin.revision,
+        unavailable.diagnostic.range.as(AdamasV2::SourceSpan)
+      ).should contain("initialized = 1")
+    ensure
+      initializer_workspace.remove
+    end
+  end
+
+  it "lowers a declaration-only local require cycle without claiming runtime cycle semantics" do
+    workspace = ProjectNativeCompilerWorkspace.new("declaration-cycle")
+    begin
+      parsed = project_native_parse(workspace, "main.cr")
+      parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+      parsed.sources.local_requires.size.should eq(3)
+      parsed.sources.local_requires.each do |edge|
+        edge.resolution.should eq(AdamasV2::LocalRequireResolution::Resolved)
+      end
+
+      origins = project_native_seal(parsed)
+      inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+      inventory.candidates.map(&.name).should eq(["from_a", "from_b"])
+      result = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, origins.root_origin).lower
+      result.success?.should be_true
+      program = result.program.not_nil!
+      program.main.result_type.should eq(AdamasV2::ScalarValueType::Int32)
+      program.reachable_bodies.size.should eq(0)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "keeps one aggregate budget across project graph and scalar publication work" do
+    workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+    begin
+      parsed = project_native_parse(workspace, "main.cr")
+      origins = project_native_seal(parsed)
+      inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+      root = origins.root_origin
+      budget = AdamasV2::ScalarCompileBudget.new
+      budget.consume!(root.tree.resolve(root.tree.root).span, AdamasV2::ScalarCompileBudget::MAX_ITEMS - 1)
+      result = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, root).lower(budget)
+      result.success?.should be_false
+      unavailable = result.unavailable.not_nil!
+      unavailable.diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::BudgetExceeded)
+      unavailable.caller_origin.same?(root).should be_true
+      unavailable.diagnostic.range.as(AdamasV2::SourceSpan).validate_for!(root.revision)
+
+      calibrated = AdamasV2::ScalarCompileBudget.new
+      calibration = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, root).lower(calibrated)
+      calibration.success?.should be_true
+      measured_work = calibrated.used
+      measured_work.should be > 0
+      measured_work.should be < AdamasV2::ScalarCompileBudget::MAX_ITEMS
+
+      exact_budget = AdamasV2::ScalarCompileBudget.new
+      exact_budget.consume!(
+        root.tree.resolve(root.tree.root).span,
+        AdamasV2::ScalarCompileBudget::MAX_ITEMS - measured_work
+      )
+      exact = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, root).lower(exact_budget)
+      exact.success?.should be_true
+      exact_budget.used.should eq(AdamasV2::ScalarCompileBudget::MAX_ITEMS)
+
+      one_short_budget = AdamasV2::ScalarCompileBudget.new
+      one_short_budget.consume!(
+        root.tree.resolve(root.tree.root).span,
+        AdamasV2::ScalarCompileBudget::MAX_ITEMS - measured_work + 1
+      )
+      one_short = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, root).lower(one_short_budget)
+      one_short.success?.should be_false
+      one_short.unavailable.not_nil!.diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::BudgetExceeded)
+      one_short.unavailable.not_nil!.caller_origin.same?(root).should be_true
+      one_short.unavailable.not_nil!.diagnostic.range.as(AdamasV2::SourceSpan).validate_for!(root.revision)
     ensure
       workspace.remove
     end
