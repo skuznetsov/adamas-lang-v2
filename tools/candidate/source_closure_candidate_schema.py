@@ -24,13 +24,13 @@ MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
 EXPECTED_SOURCE_BINDINGS = {
     "src/adamas_v2/frontend/syntax_node.cr": "cf9f6dcbf3b95b3d3a4ecda620316872cb30350e18b317e9a0b7db0e383b8eed",
     "src/adamas_v2/frontend/syntax_tree.cr": "59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576",
-    "src/adamas_v2/frontend/syntax_tree_validator.cr": "7fed2e1a33a035f22994fe8a6b77c19f1b23c68a4de68548e162c9a36e95660b",
+    "src/adamas_v2/frontend/syntax_tree_validator.cr": "4751588ff4fff7bb8d8b3f054e8c82569ef53d70b78ba6a54028cec1669e1617",
     "src/adamas_v2/frontend/node_ref.cr": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
     "src/adamas_v2/frontend/source_span.cr": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
     "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
     "src/adamas_v2/frontend/source_revision.cr": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
-    "src/adamas_v2/frontend/parser_types.cr": "08b92bc5882e7a9559d26a3240f8ff62fef7dba5dd5520365109701634329016",
-    "src/adamas_v2/frontend/parser.cr": "7e47d0b8c1f6d82889e29d69200fdf19c5805789a05573d436a784462d2eaa84",
+    "src/adamas_v2/frontend/parser_types.cr": "1b01af60d1149baca5a33cfdb3178da3123c408b9b78981360815c1f1fb4c002",
+    "src/adamas_v2/frontend/parser.cr": "78ff001d4edacaae4560b641eb9ac8026fc5176550f3b275333ec9aba34f0801",
     "src/adamas_v2/frontend/source_span_syntax_payloads.cr": "87866307d6151203e13feeb6d991d6928d3d14f0b44bff92955cbee5c14b531b",
     "src/adamas_v2/frontend/block_parameter_metadata.cr": "579f1d3b31f14e6926cb161b329ebe26a2485562dfa92e0c9be4a6e5167806ba",
 }

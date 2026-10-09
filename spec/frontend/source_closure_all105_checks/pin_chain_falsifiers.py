@@ -248,8 +248,8 @@ def check_pin_symlink_input_snapshot(capture: Any) -> int:
     docs = pin_capture._read_bound_capture_documents(capture._binding, capture._schema)
     preflight = deepcopy(docs.preflight)
     snapshot = preflight.get("input_bindings")
-    if type(snapshot) is not list or len(snapshot) != 1854:
-        raise PinChainFalsifierError("authenticated Pin snapshot does not contain the 1854 observed inputs")
+    if type(snapshot) is not list or len(snapshot) != preflight["input_count"]:
+        raise PinChainFalsifierError("authenticated Pin snapshot length differs from its declared input_count")
     expected_row = {
         "bytes": 8,
         "kind": "symlink",

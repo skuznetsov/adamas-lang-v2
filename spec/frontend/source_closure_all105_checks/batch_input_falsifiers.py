@@ -26,6 +26,17 @@ _LEGACY_MANIFEST_PATH = Path(
 _LEGACY_LINEAGE_SHA256 = "6f08096b7b01d567885c2b58d6bde2db85dd35e5e1ab7f7582bd0f901bf5582c"
 _LEGACY_MANIFEST_SHA256 = "96378cf2fa7fa1839cac7f43f86103a7ed67405afa52bb74dfb6d08507d1df48"
 _LEGACY_CURRENT_HEAD = "4ae2de957551b13882b0beb68295f5a99597580c"
+# These cross-links are frozen from the historical manifest06 input roster.
+_LEGACY_HISTORICAL_MANIFEST_PATH = Path(
+    "/private/tmp/adamas-v2-current-closure-manifest-refresh-20261008-01/static-local-manifest-04.json"
+)
+_LEGACY_HISTORICAL_MANIFEST_SHA256 = "391665a59af278156ec209ec936fac55a7f2e9cdd7e19964d325ebabcf820e42"
+_LEGACY_CLOSURE_SHA256 = "bff6b9fd04739f577132590f51b7a92e02f26de6aca1de55a08b75d5287546c5"
+_LEGACY_PRODUCER_HEAD = "30c6020dc4e2ae04b3c4214adda86b69de4ee078"
+_LEGACY_CANDIDATE_INDEX_SHA256 = "793060d02e80492a099caa899e14177e2f1a3df91539eee6da38dbf40fd38a62"
+_LEGACY_CANDIDATE_RECORD_SHA256 = "5aa5573684e7e1bda3000f8c3172095e7245c0cf9233a48c34050e38ddc65cbb"
+_LEGACY_PIN_INDEX_SHA256 = "0d6eb4a6e64e22fc798eb4b2f75813cd0f1e3c31d2296b753a473ec52acd8799"
+_LEGACY_PIN_RECORD_SHA256 = "2ac853bf5f671d5a64d75172799f3eb99cab563c464c5f854ea17989cbd46b35"
 
 
 def _expect_rejection(
@@ -153,13 +164,26 @@ def check_versioned_lineage_contract(binding: Any) -> int:
     if hashlib.sha256(legacy_manifest_raw).hexdigest() != _LEGACY_MANIFEST_SHA256:
         raise BatchInputFalsifierError("legacy manifest06 bytes differ from their fixed digest")
 
+    legacy_pin_binding = replace(
+        binding.pin_capture_binding,
+        index_sha256=_LEGACY_PIN_INDEX_SHA256,
+        record_sha256=_LEGACY_PIN_RECORD_SHA256,
+    )
     legacy_binding = replace(
         binding,
         current_manifest_path=_LEGACY_MANIFEST_PATH,
         current_manifest_sha256=_LEGACY_MANIFEST_SHA256,
+        current_closure_sha256=_LEGACY_CLOSURE_SHA256,
         current_head=_LEGACY_CURRENT_HEAD,
         lineage_receipt_path=_LEGACY_LINEAGE_PATH,
         lineage_sha256=_LEGACY_LINEAGE_SHA256,
+        historical_manifest_path=_LEGACY_HISTORICAL_MANIFEST_PATH,
+        historical_manifest_sha256=_LEGACY_HISTORICAL_MANIFEST_SHA256,
+        historical_closure_sha256=_LEGACY_CLOSURE_SHA256,
+        historical_head=_LEGACY_PRODUCER_HEAD,
+        candidate_index_sha256=_LEGACY_CANDIDATE_INDEX_SHA256,
+        candidate_record_sha256=_LEGACY_CANDIDATE_RECORD_SHA256,
+        pin_capture_binding=legacy_pin_binding,
     )
     _lineage_component(legacy_binding, legacy_lineage_raw, wire)
 

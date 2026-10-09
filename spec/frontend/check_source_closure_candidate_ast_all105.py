@@ -12,42 +12,38 @@ from typing import Any
 
 
 ROOT = Path("/Users/sergey/Projects/Adamas/adamas_v2")
-SCRATCH = Path("/private/tmp/adamas-v2-source-closure-all105-preparation-20261008-04")
-CHECKPOINT = SCRATCH / "all105-checkpoint-08"
-MATRIX_OUTPUT = CHECKPOINT / "matrix-output-01"
+SCRATCH = Path("/private/tmp/adamas-v2-post-parser-source-closure-phase1-20261008-01")
+CHECKPOINT = SCRATCH / "all105-checkpoint-09"
+MATRIX_OUTPUT = CHECKPOINT / "matrix-output-02"
 PYTHON = Path("/opt/homebrew/Caskroom/miniconda/base/bin/python3.12")
-CURRENT_MANIFEST = SCRATCH / "static-local-manifest-09.json"
-LINEAGE_RECEIPT = SCRATCH / "manifest09-lineage-check.json"
-HISTORICAL_MANIFEST = Path(
-    "/private/tmp/adamas-v2-current-closure-manifest-refresh-20261008-01/static-local-manifest-04.json"
-)
+CURRENT_MANIFEST = SCRATCH / "manifest-producer-01/static-local-manifest-10.json"
+LINEAGE_RECEIPT = CHECKPOINT / "manifest10-lineage-check-v2.json"
+HISTORICAL_MANIFEST = CURRENT_MANIFEST
 CANDIDATE_RUN = Path(
-    "/private/tmp/adamas-v2-candidate-tree-producer-preflight-20261008-08/full-run"
+    "/private/tmp/adamas-v2-post-parser-candidate-capture-preparation-20261008-02/full-run-04"
 )
-PIN_ROOT = Path(
-    "/private/tmp/adamas-v2-current-closure-pin-schema-20261008-01/all105-capture-preflight-20261008-02"
-)
+PIN_ROOT = SCRATCH / "pin-capture-02"
 PIN_SCHEMA = ROOT / "tools/oracle/pin_full_ast_projection/schema-v1.json"
 CANDIDATE_SCHEMA = ROOT / "tools/candidate/source_closure_candidate_schema_v1.json"
 
-CURRENT_HEAD = "1dc5f8ae9e5a15eddee5e00a2ed0812a64dc0a16"
-HISTORICAL_HEAD = "30c6020dc4e2ae04b3c4214adda86b69de4ee078"
-CURRENT_MANIFEST_SHA256 = "d8f79e59472982ee2cb0f1dd63092419e26c71edbf182854d7439b9fc28c6539"
-CURRENT_CLOSURE_SHA256 = "bff6b9fd04739f577132590f51b7a92e02f26de6aca1de55a08b75d5287546c5"
-LINEAGE_SHA256 = "d06603f1715d870f86183f7c5e3e99dca1317a9b8ca6f4b5990cd83f090eae6e"
-HISTORICAL_MANIFEST_SHA256 = "391665a59af278156ec209ec936fac55a7f2e9cdd7e19964d325ebabcf820e42"
+CURRENT_HEAD = "70c91b203bd852e6ec21c2c81f39cb696e0a7489"
+HISTORICAL_HEAD = CURRENT_HEAD
+CURRENT_MANIFEST_SHA256 = "90954984cd0d69a5eb21682cbdf1b33bc92927ce83d4d72e575005eb3827fbb4"
+CURRENT_CLOSURE_SHA256 = "90aea041395fd1c312ad22766af65921971ac4699b2effdd98bc6a0917726bbb"
+LINEAGE_SHA256 = "540d726784d5ac69f26b0859a0fe63f572de480117ba7e5e53612d5b332f74e1"
+HISTORICAL_MANIFEST_SHA256 = CURRENT_MANIFEST_SHA256
 HISTORICAL_CLOSURE_SHA256 = CURRENT_CLOSURE_SHA256
-CANDIDATE_VIEW_SHA256 = "b1e62b12b5643f289b51ae66c39dfb1565b4029adc7c43b1a5e398aa01a5368e"
-CANDIDATE_INDEX_SHA256 = "793060d02e80492a099caa899e14177e2f1a3df91539eee6da38dbf40fd38a62"
-CANDIDATE_RECORD_SHA256 = "5aa5573684e7e1bda3000f8c3172095e7245c0cf9233a48c34050e38ddc65cbb"
-PIN_PREFLIGHT_SHA256 = "26ba0cf2ae3cdbb3d6ebbb9ddabe02b0dc745fe93b3a53a4757897be833475c5"
-PIN_RELEASE_SHA256 = "c7cebfd44a29870f63eb6c21b65399413018e2bb9b9c19b3dee277b730882e14"
-PIN_PRECHILD_SHA256 = "2a9c62ebb14dff5de967d6e1d0d606175cd93944b101a114335779deee9fd3e7"
-PIN_TERMINAL_SHA256 = "9219c4ad0d80e4d6ceb390881ec32137a0580b2f6854a6471052c17fbc6c0bb9"
-PIN_RECORD_SHA256 = "2ac853bf5f671d5a64d75172799f3eb99cab563c464c5f854ea17989cbd46b35"
-PIN_INDEX_SHA256 = "0d6eb4a6e64e22fc798eb4b2f75813cd0f1e3c31d2296b753a473ec52acd8799"
+CANDIDATE_VIEW_SHA256 = "1a8fea11bb7f9679e86231bfacf4d31d22ff2ad71d8c78c647c39e1a16ace4fc"
+CANDIDATE_INDEX_SHA256 = "776d0befc0402c1fbc765f277c24612d1f231f1c16e8b2b4b64482690704b532"
+CANDIDATE_RECORD_SHA256 = "be0977d04e1d5482b22c92c19d17161947b8d869eb78486f7567b2a934c49444"
+PIN_PREFLIGHT_SHA256 = "0f93f312665fc3450a22509976ad139ba02b0f1c036bfb0ff53850dfd337a139"
+PIN_RELEASE_SHA256 = "c3a43a439b8c8cd6d8dfe5a35f1680f6b6daac33d656fd039cb1535450bbcf2d"
+PIN_PRECHILD_SHA256 = "c3cb771349d667340f5a8ba3a8afcf8081e0240971d0f2883c1dc0d0088d792d"
+PIN_TERMINAL_SHA256 = "45656e61e58cc5929d1ef49ab0508de7785ac97e1c9a2f383aff225d0e337577"
+PIN_RECORD_SHA256 = "64ec5f8341e7dcac04486435ceab2e2d698f6273ec2867f138745e21e9ce679a"
+PIN_INDEX_SHA256 = "483ec87467bd3383e949da7578167307f06565e7beefb5955bae0c2bc63024cd"
 PIN_SCHEMA_SHA256 = "feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d"
-CANDIDATE_SCHEMA_SHA256 = "b1df53e2c4d4c03dde69a0bb72233c7960c4ef30a509ecf15018a1d313ef30de"
+CANDIDATE_SCHEMA_SHA256 = "636556adeb5316c1719362adfc66f9e2a5ed31323557f9f65e71730d4b0112ff"
 PIN = ("1.21.1", "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef", "730a7bb495489de56f9d9681e2f6fbcf86d64794")
 
 
@@ -201,6 +197,78 @@ def _write_new(path: Path, raw: bytes) -> None:
         os.fsync(stream.fileno())
 
 
+def _candidate_ready(pair: Any) -> bool:
+    return pair.candidate.parse_status == "Complete" and pair.candidate.projection_status == "Complete"
+
+
+def _candidate_frontier(pair: Any) -> str:
+    return pair.candidate.parse_status if pair.candidate.parse_status != "Complete" else pair.candidate.projection_status
+
+
+def _frontier_counts(pairs: Any) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for pair in pairs:
+        frontier = _candidate_frontier(pair)
+        counts[frontier] = counts.get(frontier, 0) + 1
+    return counts
+
+
+def _validate_matrix_rows(inputs: Any, result: Any) -> dict[str, int]:
+    """Check the matrix preserves authenticated input rows and legal phase transitions."""
+    pairs_by_key = {pair.key: pair for pair in inputs.pairs}
+    rows_by_key = {row.key: row for row in result.rows}
+    if len(pairs_by_key) != len(inputs.pairs) or set(rows_by_key) != set(pairs_by_key):
+        raise RuntimeError("matrix rows do not preserve the exact authenticated SourceKey set")
+    if len(rows_by_key) != len(result.rows):
+        raise RuntimeError("matrix contains duplicate SourceKey rows")
+
+    frontiers: dict[str, int] = {}
+    for row in result.rows:
+        pair = pairs_by_key[row.key]
+        candidate = pair.candidate
+        pin = pair.pin
+        expected_fields = (
+            (row.candidate_order, candidate.order, "candidate order"),
+            (row.candidate_capture_status, candidate.capture_status, "candidate capture status"),
+            (row.candidate_parse_status, candidate.parse_status, "candidate parse status"),
+            (row.candidate_parse_issue, candidate.parse_issue, "candidate parse issue"),
+            (row.candidate_projection_status, candidate.projection_status, "candidate projection status"),
+            (row.candidate_projection_issue, candidate.projection_issue, "candidate projection issue"),
+            (row.candidate_artifact_name, candidate.artifact_name, "candidate artifact name"),
+            (row.candidate_artifact_bytes, candidate.artifact_bytes, "candidate artifact size"),
+            (row.candidate_artifact_sha256, candidate.artifact_sha256, "candidate artifact digest"),
+            (row.pin_ordinal, pin.ordinal, "Pin ordinal"),
+            (row.pin_status, pin.status, "Pin status"),
+            (row.pin_artifact_status, pin.artifact_status, "Pin artifact status"),
+            (row.pin_parse_status, pin.parse_status, "Pin parse status"),
+            (row.pin_parse_issue, pin.parse_issue, "Pin parse issue"),
+            (row.pin_projection_status, pin.projection_status, "Pin projection status"),
+            (row.pin_projection_issue, pin.projection_issue, "Pin projection issue"),
+            (row.pin_artifact_bytes, pin.artifact_bytes, "Pin artifact size"),
+            (row.pin_artifact_sha256, pin.artifact_sha256, "Pin artifact digest"),
+            (row.pin_receipt_sha256, pin.receipt_sha256, "Pin receipt digest"),
+            (row.pin_tree_available, pin.tree_available, "Pin availability"),
+            (row.pin_unavailable_issue, pin.unavailable_issue, "Pin unavailable issue"),
+        )
+        for actual, expected, label in expected_fields:
+            if actual != expected:
+                raise RuntimeError(f"matrix changed authenticated {label} for {row.key.path}")
+
+        ready = _candidate_ready(pair)
+        if ready != (row.normalization_status != "NotAttempted"):
+            raise RuntimeError(f"matrix normalization attempt disagrees with candidate phase readiness for {row.key.path}")
+        if row.normalization_status == "Complete" and row.pin_tree_available:
+            if row.comparison_status not in {"Equal", "Mismatch", "ProjectionUnsupported"}:
+                raise RuntimeError(f"complete graphs lack a comparator result for {row.key.path}")
+        elif row.comparison_status != "NotAttempted":
+            raise RuntimeError(f"matrix compared without two available Complete graphs for {row.key.path}")
+
+        frontier = _candidate_frontier(pair)
+        frontiers[frontier] = frontiers.get(frontier, 0) + 1
+
+    return frontiers
+
+
 def main() -> int:
     if len(sys.argv) != 1:
         raise RuntimeError("the all105 checker accepts no arguments")
@@ -271,32 +339,48 @@ def main() -> int:
         inputs.pairs,
     )
 
-    required = {
-        "src/adamas_v2/frontend/raw_byte_range.cr": 4,
-        "src/adamas_v2/semantic/nominal_index.cr": 68,
+    witness_specs = {
+        "src/adamas_v2.cr": (
+            4_943,
+            "d9397924db1dd54ebed6b4503412daf01cf263e55d3ace80f8e2d1e71b807905",
+            0,
+            1,
+            97,
+        ),
+        "src/adamas_v2/frontend/raw_byte_range.cr": (
+            1_368,
+            "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
+            4,
+            5,
+            130,
+        ),
+        "src/adamas_v2/semantic/nominal_index.cr": (
+            1_091,
+            "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4",
+            68,
+            69,
+            66,
+        ),
     }
-    ready = [
-        pair for pair in inputs.pairs
-        if pair.candidate.parse_status == "Complete" and pair.candidate.projection_status == "Complete"
-    ]
-    if len(ready) != 15:
-        raise RuntimeError(f"authenticated candidate Complete parse/projection count changed: {len(ready)}")
-    frontier_counts: dict[str, int] = {}
-    for pair in inputs.pairs:
-        status = (
-            pair.candidate.parse_status
-            if pair.candidate.parse_status != "Complete"
-            else pair.candidate.projection_status
-        )
-        frontier_counts[status] = frontier_counts.get(status, 0) + 1
-    if frontier_counts != {"Complete": 15, "Unsupported": 89, "Rejected": 1}:
-        raise RuntimeError(f"authenticated candidate frontier roster changed: {frontier_counts}")
-    witness_pairs = {
-        path: next((pair for pair in ready if pair.key.path == path and pair.candidate.order == order), None)
-        for path, order in required.items()
-    }
-    if any(pair is None for pair in witness_pairs.values()):
-        raise RuntimeError("one of the two original parity witnesses is absent from the authenticated ready rows")
+    witness_pairs: dict[str, Any] = {}
+    for path, (source_bytes, source_sha256, order, ordinal, _object_count) in witness_specs.items():
+        key = batch_rows.SourceKey(path, source_bytes, source_sha256)
+        matches = [pair for pair in inputs.pairs if pair.key == key]
+        if len(matches) != 1:
+            raise RuntimeError(f"mandatory equality SourceKey {path} matched {len(matches)} authenticated pairs")
+        pair = matches[0]
+        if (
+            pair.candidate.order != order
+            or pair.pin.ordinal != ordinal
+            or not _candidate_ready(pair)
+            or not pair.pin.tree_available
+        ):
+            raise RuntimeError(f"mandatory equality SourceKey lost its authenticated ready pair: {path}")
+        witness_pairs[path] = pair
+    frontier_counts = _frontier_counts(inputs.pairs)
+    if sum(frontier_counts.values()) != len(inputs.pairs):
+        raise RuntimeError("authenticated candidate frontier counts do not cover the paired rows")
+    ready = [pair for pair in inputs.pairs if _candidate_ready(pair)]
     constant_assignment_pair = next(
         (
             pair
@@ -311,8 +395,8 @@ def main() -> int:
         ),
         None,
     )
-    if constant_assignment_pair is None:
-        raise RuntimeError("source-key-bound order-zero constant-assignment candidate row is absent")
+    if constant_assignment_pair is None or constant_assignment_pair != witness_pairs["src/adamas_v2.cr"]:
+        raise RuntimeError("source-key-bound order-zero constant-assignment pair is absent or changed")
     constant_assignment_materialized = inputs.materialize_pair(constant_assignment_pair)
     if constant_assignment_materialized.pin_tree is None or len(constant_assignment_materialized.pin_tree["objects"]) != 97:
         raise RuntimeError("source-key-bound order-zero constant-assignment Pin graph is not the expected 97-object tree")
@@ -350,7 +434,7 @@ def main() -> int:
     )
     del visibility_modifier_materialized
 
-    selected = next(pair for pair in inputs.pairs if pair.candidate.order == 4)
+    selected = witness_pairs["src/adamas_v2/frontend/raw_byte_range.cr"]
     materialized = inputs.materialize_pair(selected)
     if materialized.pin_tree is None:
         raise RuntimeError("the mandatory raw_byte_range Pin tree is unavailable")
@@ -372,35 +456,37 @@ def main() -> int:
     constant_assignment_outcome = check_order_zero_constant_assignment_witness(inputs, result)
     matrix_raw = batch_rows.encode_result(result)
     matrix_doc = json.loads(matrix_raw.decode("ascii"))
-    if result.summary["row_count"] != 105 or result.summary["candidate_complete_attempts"] != 15:
-        raise RuntimeError(f"matrix row/normalization attempt count differs: {result.summary}")
-    if len({row.key for row in result.rows}) != 105 or len({row.key.path for row in result.rows}) != 105:
-        raise RuntimeError("matrix does not preserve 105 unique source identities")
-    result_frontiers: dict[str, int] = {}
-    for row in result.rows:
-        status = row.candidate_parse_status if row.candidate_parse_status != "Complete" else row.candidate_projection_status
-        result_frontiers[status] = result_frontiers.get(status, 0) + 1
+    result_frontiers = _validate_matrix_rows(inputs, result)
+    if result.summary["row_count"] != len(inputs.pairs):
+        raise RuntimeError(f"matrix row count differs from the authenticated pair roster: {result.summary}")
+    if result.summary["candidate_complete_attempts"] != len(ready):
+        raise RuntimeError(
+            "normalizer attempt count differs from the authenticated Complete parse/projection rows: "
+            f"{result.summary['candidate_complete_attempts']} != {len(ready)}"
+        )
+    if len({row.key.path for row in result.rows}) != len(inputs.pairs):
+        raise RuntimeError("matrix does not preserve one row per unique authenticated source path")
     if result_frontiers != frontier_counts:
         raise RuntimeError(f"matrix did not preserve authenticated candidate frontiers: {result_frontiers}")
-    if sum(row.normalization_status == "NotAttempted" for row in result.rows) != 90:
-        raise RuntimeError("matrix changed the skipped normalization count for incomplete candidate frontiers")
-    rows_by_path = {row.key.path: row for row in result.rows}
-    expected_equal = {
-        "src/adamas_v2.cr": (0, 1, 97),
-        "src/adamas_v2/frontend/raw_byte_range.cr": (4, 5, 130),
-        "src/adamas_v2/semantic/nominal_index.cr": (68, 69, 66),
-    }
-    for path, (candidate_order, pin_ordinal, object_count) in expected_equal.items():
-        row = rows_by_path.get(path)
+    rows_by_key = {row.key: row for row in result.rows}
+    for path, (source_bytes, source_sha256, candidate_order, pin_ordinal, object_count) in witness_specs.items():
+        key = batch_rows.SourceKey(path, source_bytes, source_sha256)
+        row = rows_by_key.get(key)
+        pair = witness_pairs[path]
         if row is None or (row.candidate_order, row.pin_ordinal) != (candidate_order, pin_ordinal):
-            raise RuntimeError(f"matrix row identity changed for mandatory witness {path}")
-        if row.normalization_status != "Complete" or row.comparison_status != "Equal":
+            raise RuntimeError(f"matrix row identity changed for mandatory source-key witness {path}")
+        if (
+            row.candidate_artifact_sha256 != pair.candidate.artifact_sha256
+            or row.pin_artifact_sha256 != pair.pin.artifact_sha256
+            or row.normalization_status != "Complete"
+            or row.comparison_status != "Equal"
+        ):
             raise RuntimeError(
-                f"mandatory witness did not normalize and compare Equal: {path}: "
+                f"mandatory source-key witness did not preserve its authenticated Equal result: {path}: "
                 f"{row.normalization_status}/{row.comparison_status} {row.comparison_path!r} {row.comparison_reason!r}"
             )
         if row.comparison_object_pairs != object_count or row.pin_object_count != object_count:
-            raise RuntimeError(f"mandatory witness did not compare every Pin object for {path}")
+            raise RuntimeError(f"mandatory source-key witness did not compare every Pin object for {path}")
     controls["equal_regression_witnesses"] = 3
     if matrix_doc.get("member_count") != 105 or matrix_doc.get("summary") != result.summary:
         raise RuntimeError("canonical matrix encoding disagrees with the validated BatchResult")

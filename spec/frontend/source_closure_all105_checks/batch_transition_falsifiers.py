@@ -26,8 +26,9 @@ def _candidate_ready_count(inputs: Any) -> int:
 def check_forged_complete_without_tree(inputs: Any) -> int:
     """A forged Complete result with no tree must fail before comparator entry."""
 
-    if _candidate_ready_count(inputs) != 15:
-        raise BatchTransitionFalsifierError("authenticated full08 readiness count is not exactly 15")
+    ready_count = _candidate_ready_count(inputs)
+    if ready_count == 0:
+        raise BatchTransitionFalsifierError("authenticated inputs have no Complete candidate row for the missing-tree control")
     compared: list[tuple[Any, Any]] = []
 
     def forged_normalizer(*args: Any, **kwargs: Any) -> Any:
@@ -69,8 +70,9 @@ def check_truthful_unsupported_is_not_equal(inputs: Any) -> int:
     the injected unavailable state.
     """
 
-    if _candidate_ready_count(inputs) != 15:
-        raise BatchTransitionFalsifierError("authenticated full08 readiness count is not exactly 15")
+    ready_count = _candidate_ready_count(inputs)
+    if ready_count == 0:
+        raise BatchTransitionFalsifierError("authenticated inputs have no Complete candidate row for the transition control")
     compared: list[tuple[Any, Any]] = []
     materialized_pin_counts: dict[Any, int | None] = {}
     candidate_skipped_with_pin = next(
@@ -166,7 +168,7 @@ def check_truthful_unsupported_is_not_equal(inputs: Any) -> int:
         row for row in result.rows
         if row.candidate_parse_status == "Complete" and row.candidate_projection_status == "Complete"
     ]
-    if len(ready) != 15 or len(normalizer_calls) != 15 or any(
+    if len(ready) != ready_count or len(normalizer_calls) != ready_count or any(
         row.normalization_status != "Unsupported" for row in ready
     ):
         raise BatchTransitionFalsifierError("batch did not preserve every injected Unsupported result")

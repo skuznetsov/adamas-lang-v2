@@ -1,0 +1,1061 @@
+{
+  "adversary": {
+    "authority": "root independently authenticated the successful 09d matrix, source/runtime bindings, and scoped claim.",
+    "residual_limits": [
+      "all-15/all-105 AST parity",
+      "typechecking",
+      "full Crystal/stdlib compatibility",
+      "runtime/native behavior",
+      "bootstrap"
+    ],
+    "result": "The exact SourceKey bijection, independently authenticated candidate and Pin input chains, truthful phase statuses, actual comparator outputs, and three exact full graph pair identities bound the observed claim.",
+    "strongest_failure_mode": "A false Equal from a stale or mispaired source row, a forged complete phase, or a comparator status not produced from two validated complete graphs.",
+    "verdict": "ROBUST"
+  },
+  "candidate_capture": {
+    "index_sha256": "776d0befc0402c1fbc765f277c24612d1f231f1c16e8b2b4b64482690704b532",
+    "parse_frontier": {
+      "complete": 15,
+      "rejected": 1,
+      "unsupported": 89
+    },
+    "projection_frontier": {
+      "complete": 15,
+      "not_attempted": 90
+    },
+    "record_sha256": "be0977d04e1d5482b22c92c19d17161947b8d869eb78486f7567b2a934c49444",
+    "run_dir": "/private/tmp/adamas-v2-post-parser-candidate-capture-preparation-20261008-02/full-run-04",
+    "verified_view_sha256": "1a8fea11bb7f9679e86231bfacf4d31d22ff2ad71d8c78c647c39e1a16ace4fc"
+  },
+  "claim": {
+    "excluded_claims": [
+      "all-15 or all-105 AST parity",
+      "typechecking",
+      "full Crystal or standard-library compatibility",
+      "runtime semantics",
+      "native execution",
+      "bootstrap"
+    ],
+    "level": "VERIFIED",
+    "scope": "One authenticated diagnostic matrix with 105 exact SourceKey-paired rows, 25 control groups / 132 assertions, and three complete full-graph Equal pairs.",
+    "verdict": "ROBUST within the declared matrix and three graph-pair scope, independently authenticated by root."
+  },
+  "controls": {
+    "assertion_count": 132,
+    "group_count": 25,
+    "groups": {
+      "candidate_normalizer_boundary": 4,
+      "candidate_wire": 7,
+      "constant_assignment_normalizer_boundaries": 7,
+      "equal_regression_witnesses": 3,
+      "forged_complete_missing_tree": 1,
+      "output_no_clobber": 3,
+      "pairing": 5,
+      "pin_caller_bound_capture_digests": 6,
+      "pin_duplicate_identity": 1,
+      "pin_exact_int_ordinals": 3,
+      "pin_input_snapshot_duplicate": 1,
+      "pin_profile_policy": 6,
+      "pin_row_receipt_raw_artifact_crosslinks": 3,
+      "pin_schema_drift": 1,
+      "pin_status_count_maps": 7,
+      "pin_symlink_input_snapshot": 5,
+      "pin_terminal_index_crosslinks": 3,
+      "public_batch_caller_bindings": 3,
+      "real_comparator_graph_mutations": 7,
+      "strict_io": 9,
+      "truthful_unsupported_and_phase_independence": 1,
+      "versioned_lineage_schema": 18,
+      "visibility_modifier_helper_construction": 18,
+      "visibility_modifier_helper_guard_controls": 2,
+      "visibility_modifier_normalizer_boundaries": 8
+    },
+    "source": "the 09d checker stdout summary (raw hash bound above)"
+  },
+  "decay_and_refresh": {
+    "decays_on": [
+      "source bytes or current manifest/closure",
+      "candidate or Pin capture, row receipts, schemas or terminal cross-links",
+      "validator, normalizer, comparator, mapper or runner/toolchain bytes",
+      "bound preflight/input snapshot or any retained digest mismatch"
+    ],
+    "refresh": "Create a fresh current-source manifest and authenticated candidate/Pin observations, then run a new bounded no-clobber matrix; structural metadata validation does not renew 09d."
+  },
+  "documentation": {
+    "landmarks_path": "LANDMARKS.md",
+    "sdd_path": "docs/SOURCE_CLOSURE_ALL105_SDD.md",
+    "sdd_sha256": "7a9986d648469a9c5650121153e240df3947c680619b30fd51a8c3e8cfa38c6c"
+  },
+  "execution_baseline": {
+    "baseline_description": "The 09d run binds the runtime/schema guard bytes recorded in its preflight at HEAD 70c91b2. All .cr source bytes matched that HEAD. Later docs edits and subsequent parser/schema work are not the execution baseline.",
+    "pre_run_sdd": {
+      "bytes": 17269,
+      "path": "docs/SOURCE_CLOSURE_ALL105_SDD.md",
+      "retained_object_path": ".cache/oracle/verification/source-closure-all105/checkpoint09d-20261008/objects/fdb37250eea5fbd5f99bd64f6c99994e8e8cafda1cd05989056b143d766e07af",
+      "sha256": "fdb37250eea5fbd5f99bd64f6c99994e8e8cafda1cd05989056b143d766e07af"
+    },
+    "preflight_bytes": 256517,
+    "preflight_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-09d/matrix-preflight.json",
+    "preflight_sha256": "642ca0ab0681dd82ceebef250969869e51e788dd6d36b2b43fff5e67f76af244",
+    "recorded_runtime_files": [
+      {
+        "bytes": 11833,
+        "path": "spec/frontend/check_source_closure_ast_comparison.py",
+        "sha256": "b4ac201dd59ebed341b8248436e33fb1e874298651c9d719448727e142c664bb"
+      },
+      {
+        "bytes": 25550,
+        "path": "spec/frontend/check_source_closure_candidate_ast_all105.py",
+        "sha256": "7a58f6a0f48da01bfeeffe839e0e43527c309ea2c23be9d703d1b5b0d2a61411"
+      },
+      {
+        "bytes": 76,
+        "path": "spec/frontend/source_closure_all105_checks/__init__.py",
+        "sha256": "412dc749afda17e6ea60d838653e85d7f41a7619c573a610539ea8a4c2905e80"
+      },
+      {
+        "bytes": 3043,
+        "path": "spec/frontend/source_closure_all105_checks/batch_falsifiers.py",
+        "sha256": "f1181068c72393a46575cc51f5cae3e5189ca5f9e5d82b9b58b368a724af36db"
+      },
+      {
+        "bytes": 12834,
+        "path": "spec/frontend/source_closure_all105_checks/batch_input_falsifiers.py",
+        "sha256": "f94b3af075c0ea7531426e182c0d56f1dc93cd0ece7546cbba1bbdf27197a4ea"
+      },
+      {
+        "bytes": 9291,
+        "path": "spec/frontend/source_closure_all105_checks/batch_transition_falsifiers.py",
+        "sha256": "704c13a795e7f1931e8328f98dfcedae1b9e85cc2fcc18fdc8789c5da9fc33b8"
+      },
+      {
+        "bytes": 3497,
+        "path": "spec/frontend/source_closure_all105_checks/candidate_wire_falsifiers.py",
+        "sha256": "05ded154fed088c61c4e83e8a611e35fb83150d6caea56d6d48b2cb57b7f1aa6"
+      },
+      {
+        "bytes": 6157,
+        "path": "spec/frontend/source_closure_all105_checks/comparison_falsifiers.py",
+        "sha256": "cc81d7c3411952a89fa2076db9d0bbd868ed8e68f38a628e573c9578987ab87e"
+      },
+      {
+        "bytes": 48102,
+        "path": "spec/frontend/source_closure_all105_checks/normalizer_boundary_falsifiers.py",
+        "sha256": "6e3a002cdd34805c8cff4bf221086b2e24bf0dbdea8e0ecfd5c3e82b008055a9"
+      },
+      {
+        "bytes": 3033,
+        "path": "spec/frontend/source_closure_all105_checks/output_falsifiers.py",
+        "sha256": "85a017d648b32c667d2554e1d55c0eec7336b451e45629fc51b1084b775bf7b5"
+      },
+      {
+        "bytes": 22883,
+        "path": "spec/frontend/source_closure_all105_checks/pin_chain_falsifiers.py",
+        "sha256": "5bb167ef23ab04a150647f5e84ae33324a929357db2c418e0295f5cfb067e210"
+      },
+      {
+        "bytes": 5840,
+        "path": "spec/frontend/source_closure_all105_checks/pin_profile_falsifiers.py",
+        "sha256": "7e333f5babf77b69662399279b1e176fe79078e4f06429d7f4a2407c11cb85f9"
+      },
+      {
+        "bytes": 3066,
+        "path": "spec/frontend/source_closure_all105_checks/strict_io_falsifiers.py",
+        "sha256": "f5440cb237630b3bc5683fcd26e8d26a54a8bfc6848c495d27842f332aeecfdb"
+      },
+      {
+        "bytes": 7936,
+        "path": "tools/candidate/_source_closure_manifest_graph.py",
+        "sha256": "77a109224228c2f13cb3686f02f1bb1d7a0ead3dd1874be0e648b3bfd1d42dea"
+      },
+      {
+        "bytes": 9906,
+        "path": "tools/candidate/_source_closure_manifest_io.py",
+        "sha256": "48add4abaca8ff1853ceaf83ed5cc79bac7878e598add0e37125c8de2ab2e718"
+      },
+      {
+        "bytes": 16838,
+        "path": "tools/candidate/_source_closure_manifest_metadata.py",
+        "sha256": "85230f48b58be722e0dac59776464cb64089729810941f7c078c763ddffd3609"
+      },
+      {
+        "bytes": 5748,
+        "path": "tools/candidate/_source_closure_manifest_types.py",
+        "sha256": "5ceb67e3cac0c54223ba1fd43ae9f3d32e4d5ca342cc8fba41fbd206218038a0"
+      },
+      {
+        "bytes": 52438,
+        "path": "tools/candidate/compare_native_slice.py",
+        "sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"
+      },
+      {
+        "bytes": 75332,
+        "path": "tools/candidate/compare_source_closure.py",
+        "sha256": "07f7f697bec94e9a07910ab92bfee84a8e4ad872c1cda01d2c0ca75e647a860b"
+      },
+      {
+        "bytes": 30768,
+        "path": "tools/candidate/owner_static_method_gate.py",
+        "sha256": "084271e64f13c7191ba93e2f96e6202ea3ca94c5113c3ddef64323080a937e0a"
+      },
+      {
+        "bytes": 294,
+        "path": "tools/candidate/source_closure_ast_comparison/__init__.py",
+        "sha256": "cacd7c8ac68eca4bb104cf1001b076a80cf3dd12eb734091426edb3dc7f6749e"
+      },
+      {
+        "bytes": 40356,
+        "path": "tools/candidate/source_closure_ast_comparison/batch_inputs.py",
+        "sha256": "b11e7229177f635419abb805a333b033308e859cc828e729b4c1c5897de7ea00"
+      },
+      {
+        "bytes": 40065,
+        "path": "tools/candidate/source_closure_ast_comparison/batch_rows.py",
+        "sha256": "46948440372771279052ccf5aa893bb911106ce6a5f902e91de17fb539ba1ffb"
+      },
+      {
+        "bytes": 20034,
+        "path": "tools/candidate/source_closure_ast_comparison/call_mapping.py",
+        "sha256": "3291a37df9a4c01e2bc047313b4c9b4caed05580e3f33cefc8da43f623b7fa2d"
+      },
+      {
+        "bytes": 10779,
+        "path": "tools/candidate/source_closure_ast_comparison/candidate_graph.py",
+        "sha256": "ca59b1375f4cf67b5fafc8a60aaa06176ca88c191eccf36c3646021e6e32b194"
+      },
+      {
+        "bytes": 9841,
+        "path": "tools/candidate/source_closure_ast_comparison/compare.py",
+        "sha256": "8557d0b66c6c73a2dcb9bd44651aeec98888ade6cad7aa0e82e4253560e15fd6"
+      },
+      {
+        "bytes": 27427,
+        "path": "tools/candidate/source_closure_ast_comparison/constructor_mapping.py",
+        "sha256": "adbe08236a4d9fa902bbdc17ef4981b8d86056ba121b3a020a45c16a298526c9"
+      },
+      {
+        "bytes": 11548,
+        "path": "tools/candidate/source_closure_ast_comparison/control_mapping.py",
+        "sha256": "e37cc2d872622e4fa1342947827d08f51a1810a11913bdd1b137a3226ab1aac6"
+      },
+      {
+        "bytes": 26031,
+        "path": "tools/candidate/source_closure_ast_comparison/definition_mapping.py",
+        "sha256": "2ef0a58ad84c09aa52b157f8077c6af428dd6406206cf0d2bd5726340983c592"
+      },
+      {
+        "bytes": 5993,
+        "path": "tools/candidate/source_closure_ast_comparison/expression_mapping.py",
+        "sha256": "ccac412d945c7974309fb8bc7ebc0defef95f773521112a31b04a54ea7dcebcd"
+      },
+      {
+        "bytes": 7780,
+        "path": "tools/candidate/source_closure_ast_comparison/leaf_mapping.py",
+        "sha256": "d1c0be38b8ac0bc90068e8f98b6d95427d04604ea8f4dfee5c19f04c88db3081"
+      },
+      {
+        "bytes": 3056,
+        "path": "tools/candidate/source_closure_ast_comparison/locations.py",
+        "sha256": "cd4b7ea8c6ea54d00b067346c348b841cf873010a31f25cbd8f36c4f27df4019"
+      },
+      {
+        "bytes": 10105,
+        "path": "tools/candidate/source_closure_ast_comparison/normalize.py",
+        "sha256": "edfadb78b17576828928c8b567de23b07b8a3c763b1f20f6a0872132e55a4286"
+      },
+      {
+        "bytes": 12649,
+        "path": "tools/candidate/source_closure_ast_comparison/offline_batch.py",
+        "sha256": "739246b9082ab57c159dfd8e4e71a93126842fc018b8e1f5b3d56bb45b69f712"
+      },
+      {
+        "bytes": 75338,
+        "path": "tools/candidate/source_closure_ast_comparison/pin_capture.py",
+        "sha256": "e9a90384dccf81e77d3d9ca534dfba8890c5a4e3b686d56fd7d2fbc3d4347b69"
+      },
+      {
+        "bytes": 3147,
+        "path": "tools/candidate/source_closure_ast_comparison/type_mapping.py",
+        "sha256": "ebd5a8beb6030c443e86f0e78d6d2759f0614bfcefff6c00c4bda3c21e506cc7"
+      },
+      {
+        "bytes": 17013,
+        "path": "tools/candidate/source_closure_candidate_schema.py",
+        "sha256": "42c83e8619e95e26dcc7e3c90cead09e59162e16d04b2771a6d7f56ff2d76839"
+      },
+      {
+        "bytes": 45292,
+        "path": "tools/candidate/source_closure_candidate_tree/wire.py",
+        "sha256": "415ee21818d8994de8ce15498c8f4a3e58f2ed6f7806982455cc0c85e7d3df60"
+      },
+      {
+        "bytes": 15302,
+        "path": "tools/candidate/source_closure_manifest.py",
+        "sha256": "672869c2103adbe06b874b839f3b6adebbd95d135ba125705cdde7c0cc5f1af0"
+      },
+      {
+        "bytes": 8827,
+        "path": "tools/candidate/source_span_nominal_if_projection.py",
+        "sha256": "a20be156b2f1cc4f26d86d2ed605166b83c99e1287e3e0422b24009b083c4b69"
+      },
+      {
+        "bytes": 58660,
+        "path": "tools/oracle/check_source_closure_full_ast_pin.py",
+        "sha256": "3890bd62c482e7da91d385ff145d8f4fabf85a52a01a31f0eba70ce4a61c700e"
+      }
+    ],
+    "recorded_schema_or_oracle_files": [
+      {
+        "bytes": 14675,
+        "path": "tools/candidate/source_closure_candidate_schema_v1.json",
+        "sha256": "636556adeb5316c1719362adfc66f9e2a5ed31323557f9f65e71730d4b0112ff"
+      },
+      {
+        "bytes": 1600,
+        "path": "tools/oracle/oracle-manifest.json",
+        "sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701"
+      },
+      {
+        "bytes": 173201,
+        "path": "tools/oracle/pin_full_ast_projection/schema-v1.json",
+        "sha256": "feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d"
+      }
+    ],
+    "repository_head": "70c91b203bd852e6ec21c2c81f39cb696e0a7489",
+    "stable_input_count": 700,
+    "stable_input_snapshot_sha256": "782204ab85b1136de3d37f4c6ec0280ad7868f93c1ce5a17fb26a0d93996caae"
+  },
+  "failed_predecessors": [
+    {
+      "cause": "Legacy-v1 component test fixture mixed manifest10 caller bindings with other frozen manifest06 identities. Test fixture was corrected to bind historical v1 identities; production strict v1 validation was unchanged. False post-check flags mean checks were not reached, not observed mutation.",
+      "child_exit_code": 1,
+      "label": "09b",
+      "matrix_generated": false,
+      "preflight_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-09b/matrix-preflight.json",
+      "preflight_sha256": "a55c955bc75eed696cd5a31855f5b02f69cb2253fca19a797d8a9b767853b6aa",
+      "record_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-09b/matrix-run-09b/record.json",
+      "record_sha256": "b5c8f64aa73f416793c6ab1ecef95a33053e59f015a8153f8fbaa6b4d63e6bb6",
+      "stderr_bytes": 108,
+      "stderr_sha256": "24b93e33bc81bd10b2bef4cf9473d98744b2a4340f78be8ff9a3e6d0d39ebb7e"
+    },
+    {
+      "cause": "A downstream test falsifier expected stale Pin input count 1,854 while authenticated preflight count was 1,870. The fixture was corrected to use authenticated declared count and count mutations remain rejected; production Pin capture authentication passed before this test-only failure. False post-check flags mean checks were not reached.",
+      "child_exit_code": 1,
+      "label": "09c",
+      "matrix_generated": false,
+      "preflight_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-09c/matrix-preflight.json",
+      "preflight_sha256": "f19bbf92ed322841c32f69e21d244c69d5606c1b5b15942b933deece9a2fbc78",
+      "record_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-09c/matrix-run-09c/record.json",
+      "record_sha256": "027e0cb8593e6800c44f0103d3ffb8f806fbe6fd96b0b08c9dbd5f85d26a923f",
+      "stderr_bytes": 114,
+      "stderr_sha256": "47a0d4884da5d3520c4796894914db987e03ee5d0d51c98471c79b40f0d398a0",
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "matrix": {
+    "bytes": 155804,
+    "candidate_parse": {
+      "complete": 15,
+      "rejected": 1,
+      "unsupported": 89
+    },
+    "candidate_projection": {
+      "complete": 15,
+      "not_attempted": 90
+    },
+    "comparison": {
+      "equal": 3,
+      "mismatch": 0,
+      "not_attempted": 102,
+      "projection_unsupported": 0
+    },
+    "equal_witnesses": [
+      {
+        "candidate": {
+          "artifact_path": "/private/tmp/adamas-v2-post-parser-candidate-capture-preparation-20261008-02/full-run-04/artifacts/member-000000.json",
+          "bytes": 42748,
+          "order": 0,
+          "sha256": "d7c14ea76c4bc58b7d0a5d2e441b303104f5258933bf6a2029342119449157a8"
+        },
+        "comparison": "Equal",
+        "pin": {
+          "artifact_path": "/private/tmp/adamas-v2-post-parser-source-closure-phase1-20261008-01/pin-capture-02/artifacts/001-pin-full-ast.json",
+          "bytes": 77087,
+          "ordinal": 1,
+          "sha256": "75e8f092f6c9f93a799be9346969709e04e31bb5bd36ae4791557c2af4b7c82a"
+        },
+        "pin_object_pairs": 97,
+        "pin_receipt_sha256": "472516d442b8049e7a06542a3c14463c87774dfa4c47b80c8934cfdae179b42d",
+        "source_key": {
+          "bytes": 4943,
+          "path": "src/adamas_v2.cr",
+          "sha256": "d9397924db1dd54ebed6b4503412daf01cf263e55d3ace80f8e2d1e71b807905"
+        }
+      },
+      {
+        "candidate": {
+          "artifact_path": "/private/tmp/adamas-v2-post-parser-candidate-capture-preparation-20261008-02/full-run-04/artifacts/member-000004.json",
+          "bytes": 62265,
+          "order": 4,
+          "sha256": "5cb75179a2a9ac4adefd447af60e9ddbf7efd9d87c6cfa7435893b0cd9651694"
+        },
+        "comparison": "Equal",
+        "pin": {
+          "artifact_path": "/private/tmp/adamas-v2-post-parser-source-closure-phase1-20261008-01/pin-capture-02/artifacts/005-pin-full-ast.json",
+          "bytes": 123871,
+          "ordinal": 5,
+          "sha256": "3de2b1f032dcef17f42fbd3045fac022bd0d731f5d7c627f795de3df56804de8"
+        },
+        "pin_object_pairs": 130,
+        "pin_receipt_sha256": "a4152cd277d1575be09c710db0e23bb35c066e65e9c135607c69527570429007",
+        "source_key": {
+          "bytes": 1368,
+          "path": "src/adamas_v2/frontend/raw_byte_range.cr",
+          "sha256": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1"
+        }
+      },
+      {
+        "candidate": {
+          "artifact_path": "/private/tmp/adamas-v2-post-parser-candidate-capture-preparation-20261008-02/full-run-04/artifacts/member-000068.json",
+          "bytes": 33560,
+          "order": 68,
+          "sha256": "cc1a039debd307017923366e81cbde227cd3f2afab17008581c43072210bdecb"
+        },
+        "comparison": "Equal",
+        "pin": {
+          "artifact_path": "/private/tmp/adamas-v2-post-parser-source-closure-phase1-20261008-01/pin-capture-02/artifacts/069-pin-full-ast.json",
+          "bytes": 63047,
+          "ordinal": 69,
+          "sha256": "22aa3ee608a8b946babcccadb12de657c81b3c7935835277710502dae0d956f4"
+        },
+        "pin_object_pairs": 66,
+        "pin_receipt_sha256": "ecb40d7e68f0e62efe47fcc9cacba4c39f51cc4444d280a80b85e8e67bbb1271",
+        "source_key": {
+          "bytes": 1091,
+          "path": "src/adamas_v2/semantic/nominal_index.cr",
+          "sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4"
+        }
+      }
+    ],
+    "normalization": {
+      "complete": 3,
+      "not_attempted": 90,
+      "unsupported": 12
+    },
+    "path": "/private/tmp/adamas-v2-post-parser-source-closure-phase1-20261008-01/all105-checkpoint-09/matrix-output-02/matrix.json",
+    "pin": {
+      "accepted_and_projected": 105
+    },
+    "rejected_row": {
+      "byte_span": [
+        1662,
+        1663
+      ],
+      "candidate_diagnostic": "ExpectedExpression: expected an expression after -",
+      "candidate_status": "Rejected",
+      "interpretation": "Typed-proc arrow syntax gap in the candidate; not evidence that Crystal source is invalid.",
+      "pin_status": "accepted_and_projected",
+      "source_key": {
+        "bytes": 41618,
+        "path": "src/adamas_v2/frontend/expression_parser.cr",
+        "sha256": "0822a71d43dbbd8ea8e8585343f8185d7cb33a9832f91a19469fb08b9fb2e79b"
+      }
+    },
+    "row_count": 105,
+    "sha256": "a466475aebad467d71ea03030c83cca997e47fcb1ab741d83b2c05531f57a875"
+  },
+  "matrix_run": {
+    "child_elapsed_seconds": 40.6715402090922,
+    "child_exit_code": 0,
+    "outer_elapsed_seconds": 41.082478,
+    "output_limit_exceeded": false,
+    "record_bytes": 16510,
+    "record_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-09d/matrix-run-09d/record.json",
+    "record_sha256": "aa30e8e4727daecc4cec0732c7c4db69a90c99bc9d4896537732136bd7cac633",
+    "run_dir": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-09d/matrix-run-09d",
+    "stable_inputs": true,
+    "stable_status": true,
+    "status": "diagnostic_matrix_generated",
+    "stderr_bytes": 0,
+    "stderr_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-09d/matrix-run-09d/checker.stderr.raw",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stdout_bytes": 1658,
+    "stdout_path": "/private/tmp/adamas-v2-source-closure-all105-matrix-preflight-20261008-09d/matrix-run-09d/checker.stdout.raw",
+    "stdout_sha256": "705fda6cf198718271da6ba9d8ce8b8b072503a054d1663fcae29a9141071a16",
+    "timed_out": false
+  },
+  "pin_capture": {
+    "accepted_and_projected_rows": 105,
+    "capture_dir": "/private/tmp/adamas-v2-post-parser-source-closure-phase1-20261008-01/pin-capture-02",
+    "captured_rows": 105,
+    "crystal_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "crystal_version": "1.21.1",
+    "index_sha256": "483ec87467bd3383e949da7578167307f06565e7beefb5955bae0c2bc63024cd",
+    "preflight_sha256": "0f93f312665fc3450a22509976ad139ba02b0f1c036bfb0ff53850dfd337a139",
+    "record_sha256": "64ec5f8341e7dcac04486435ceab2e2d698f6273ec2867f138745e21e9ce679a",
+    "release_sha256": "c3a43a439b8c8cd6d8dfe5a35f1680f6b6daac33d656fd039cb1535450bbcf2d",
+    "terminal_sha256": "45656e61e58cc5929d1ef49ab0508de7785ac97e1c9a2f383aff225d0e337577",
+    "wants_doc": false
+  },
+  "retention": {
+    "caveat": "Index is a curated retrieval aid, not proof by itself; bytes and source references remain bound by their SHA-256 values.",
+    "coverage": "Run/preflight receipts and raw streams for 09d and failed 09b/09c; pre-run SDD; recorded runtime/schema and 105 current source inputs; manifest10/lineage; candidate and Pin capture indexes, rows, receipts and raw references; exact three candidate/Pin graph pairs.",
+    "exclusions": [
+      "Other 102 candidate/Pin AST graph artifacts.",
+      "Approximately 95 MB corpus and unrelated capture payloads."
+    ],
+    "index_path": ".cache/oracle/verification/source-closure-all105/checkpoint09d-20261008/retention-index.json",
+    "index_sha256": "9ce3b6a7185722c9d435f517d0fc6c1c55f4dd56ec3d6e55ae471ad55e285378",
+    "references": 506,
+    "retained_object_bytes": 6011754,
+    "unique_objects": 399
+  },
+  "schema": "adamas.source-closure-checkpoint09.packet.v1",
+  "separate_work_boundary": "The receiver-parenthesized-call-block parser work is a separate next feature and provides no evidence in this checkpoint.",
+  "source_binding": {
+    "authenticated_source_key_bijection": 105,
+    "closure_sha256": "90aea041395fd1c312ad22766af65921971ac4699b2effdd98bc6a0917726bbb",
+    "external_edge_count": 17,
+    "external_names": 5,
+    "lineage_receipt_bytes": 2310,
+    "lineage_receipt_path": "/private/tmp/adamas-v2-post-parser-source-closure-phase1-20261008-01/all105-checkpoint-09/manifest10-lineage-check-v2.json",
+    "lineage_receipt_sha256": "540d726784d5ac69f26b0859a0fe63f572de480117ba7e5e53612d5b332f74e1",
+    "lineage_validation_record_sha256": "024fe212055a8979944afe1107f75fc27767ba5e5b5d85f400285e0911ccb8b6",
+    "local_edge_count": 122,
+    "local_member_count": 105,
+    "manifest_bytes": 68540,
+    "manifest_path": "/private/tmp/adamas-v2-post-parser-source-closure-phase1-20261008-01/manifest-producer-01/static-local-manifest-10.json",
+    "manifest_sha256": "90954984cd0d69a5eb21682cbdf1b33bc92927ce83d4d72e575005eb3827fbb4",
+    "source_bytes": 1110174,
+    "source_keys": [
+      {
+        "bytes": 4943,
+        "path": "src/adamas_v2.cr",
+        "sha256": "d9397924db1dd54ebed6b4503412daf01cf263e55d3ace80f8e2d1e71b807905"
+      },
+      {
+        "bytes": 20722,
+        "path": "src/adamas_v2/compiler/compile_session.cr",
+        "sha256": "4fd84afdffc9e0440f9307bb0d379cf542d54f86099de1eb36b00f5fe63ace64"
+      },
+      {
+        "bytes": 7373,
+        "path": "src/adamas_v2/compiler/compile_session_types.cr",
+        "sha256": "5d09aca719088d982fd3c9aeca3e642ba59100c50d587dfef19cb8b3eadf9679"
+      },
+      {
+        "bytes": 212,
+        "path": "src/adamas_v2/compiler/frontend_single_unit_parser_port.cr",
+        "sha256": "431eb5c79d391db99ce130558dee5892a502f8ba1df95daabd98383b9100a7d9"
+      },
+      {
+        "bytes": 1540,
+        "path": "src/adamas_v2/compiler/local_require_discovery.cr",
+        "sha256": "2d2eb079444422f323464c55705c7d693fee9ea6973329e209e3bd1e7f2b0aee"
+      },
+      {
+        "bytes": 5460,
+        "path": "src/adamas_v2/compiler/local_require_resolver.cr",
+        "sha256": "9af4b2b15444fe1416e7ca427be70aacac2b8e109f09c1d848904d90a6e391c0"
+      },
+      {
+        "bytes": 10172,
+        "path": "src/adamas_v2/compiler/source_provider.cr",
+        "sha256": "8034b1e517f5357fc60441bbad55662e8502d21c575df8cb76f5c2b2c7d0d144"
+      },
+      {
+        "bytes": 2936,
+        "path": "src/adamas_v2/frontend/block_parameter_metadata.cr",
+        "sha256": "579f1d3b31f14e6926cb161b329ebe26a2485562dfa92e0c9be4a6e5167806ba"
+      },
+      {
+        "bytes": 2720,
+        "path": "src/adamas_v2/frontend/block_parameter_parser.cr",
+        "sha256": "3b0af59b6a3e3ecaa3bfd7df61007b4b78d956408e20dee505fd3b0a33ca8cf2"
+      },
+      {
+        "bytes": 10627,
+        "path": "src/adamas_v2/frontend/case_parser.cr",
+        "sha256": "61d9fa68d674ea73348daff2dc8fbf9706e5220966a33e42362f0e1961d0cb09"
+      },
+      {
+        "bytes": 18475,
+        "path": "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+        "sha256": "aec5a21124124da606be2ea931fdc8a341d05fd6b5df43d56feb41acfdbb745d"
+      },
+      {
+        "bytes": 6803,
+        "path": "src/adamas_v2/frontend/class_variable_op_assignment_ownership_validator.cr",
+        "sha256": "a8c6710b11ee82c0afdc26ddcf3992e91ea8ab249a74d623f2b668ec5b142737"
+      },
+      {
+        "bytes": 3717,
+        "path": "src/adamas_v2/frontend/constant_assignment_ownership_validator.cr",
+        "sha256": "f4308676e754943174cd12439c9cca35b061477888f4f8ed714dab7017978c35"
+      },
+      {
+        "bytes": 5452,
+        "path": "src/adamas_v2/frontend/constant_member_parser.cr",
+        "sha256": "b6f35d38cd5c143a1020822d913eb543a7737735f0d43c8d0201ba89ddae4d4c"
+      },
+      {
+        "bytes": 12094,
+        "path": "src/adamas_v2/frontend/control_flow_parser.cr",
+        "sha256": "b5dcac29c9d2913b1df78e2f876da8ddf908d1cef67ca48ee7025c992d870f7b"
+      },
+      {
+        "bytes": 2746,
+        "path": "src/adamas_v2/frontend/decimal_uint64_literal.cr",
+        "sha256": "db080963a95038f0cb4980574431bdb118c29b16264437c667c2e72a6feb906c"
+      },
+      {
+        "bytes": 4606,
+        "path": "src/adamas_v2/frontend/direct_self_nominal_method_owner_validator.cr",
+        "sha256": "a862eb010cce67a4779a823c5b23b1aa02c9864f27ac4e544666c0bff78bb2f1"
+      },
+      {
+        "bytes": 3268,
+        "path": "src/adamas_v2/frontend/empty_typed_array_parser.cr",
+        "sha256": "747efd3df762f5f730ea92b84b9f25e59ed4b6b1f45cfb7e179804ca773a1f7d"
+      },
+      {
+        "bytes": 7373,
+        "path": "src/adamas_v2/frontend/empty_typed_array_validator.cr",
+        "sha256": "f5df467fa0c82620658ba6c8520d30f17b302e8ee9c680efd4581d160fd85a47"
+      },
+      {
+        "bytes": 3485,
+        "path": "src/adamas_v2/frontend/empty_typed_hash_parser.cr",
+        "sha256": "f478693e5d1c64de3ce9239bc1dfdb64c4c4492c593e9ca282d2abf78639d45a"
+      },
+      {
+        "bytes": 9140,
+        "path": "src/adamas_v2/frontend/empty_typed_hash_validator.cr",
+        "sha256": "9956b72839383c21777b38dd7cd288cb1d4fc6d8ecd46e4b4e343ba24e3f6a38"
+      },
+      {
+        "bytes": 41618,
+        "path": "src/adamas_v2/frontend/expression_parser.cr",
+        "sha256": "0822a71d43dbbd8ea8e8585343f8185d7cb33a9832f91a19469fb08b9fb2e79b"
+      },
+      {
+        "bytes": 4473,
+        "path": "src/adamas_v2/frontend/index_access_parser.cr",
+        "sha256": "985670054d5cecbb16bd4d0f81306b1a9b381e1575c2c9583be31f32b60adb46"
+      },
+      {
+        "bytes": 1182,
+        "path": "src/adamas_v2/frontend/index_read_parser.cr",
+        "sha256": "43bee0606d3a858bc416f2e3808e69667a6dfbce330d8c24f038613057808e50"
+      },
+      {
+        "bytes": 4227,
+        "path": "src/adamas_v2/frontend/index_write_ownership_validator.cr",
+        "sha256": "8fe165a2f8a78c8e3212fc29caa1ade8d86c76e60cbb3ed5fe8d126bd3a313e0"
+      },
+      {
+        "bytes": 1998,
+        "path": "src/adamas_v2/frontend/index_write_parser.cr",
+        "sha256": "f4e0d9c562a4fabeab8e82845c8a814d8e0d8667729b8c0888007473bdd013cc"
+      },
+      {
+        "bytes": 9247,
+        "path": "src/adamas_v2/frontend/is_a_predicate_ownership_validator.cr",
+        "sha256": "ed8b5722f18e0b6246ee8cf3a099e20c2fd8604dbb7ddd218a864df14cbf6ea9"
+      },
+      {
+        "bytes": 2618,
+        "path": "src/adamas_v2/frontend/is_a_predicate_parser.cr",
+        "sha256": "7ae4cac4edecbbafa4685f32278589a837bb7693d05f8eb8aae4c642f2fd6909"
+      },
+      {
+        "bytes": 12967,
+        "path": "src/adamas_v2/frontend/is_a_predicate_validator.cr",
+        "sha256": "464a7d92fd3773844c28c6682e4415a4b9f4576543455a8e6e0f1015ead78196"
+      },
+      {
+        "bytes": 19666,
+        "path": "src/adamas_v2/frontend/lex_item.cr",
+        "sha256": "7295b815fcff807fff4b12d47e08e28601734aa6e394c5c4626cf63152c5b502"
+      },
+      {
+        "bytes": 6511,
+        "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+        "sha256": "25498cb3ea9104f667dae0c0a5c39ad030d08b50db059d91260be6f51e5b132f"
+      },
+      {
+        "bytes": 2785,
+        "path": "src/adamas_v2/frontend/lex_scan_cursor.cr",
+        "sha256": "3b93dd04cea3f443685d206fe9ae29c40d467b9c850c83e68cf8029041a39114"
+      },
+      {
+        "bytes": 27493,
+        "path": "src/adamas_v2/frontend/lex_scan_engine.cr",
+        "sha256": "c68fbb7c33624d4f331cd8c37c8052f8c615add51fdbf7f90cd016b911d6ce94"
+      },
+      {
+        "bytes": 3092,
+        "path": "src/adamas_v2/frontend/lexer.cr",
+        "sha256": "c823a4d10185f3e6c9d68bad4eb08eb1efda9feead7bd657057c812e51c14fa3"
+      },
+      {
+        "bytes": 11887,
+        "path": "src/adamas_v2/frontend/lexer_legacy_policy.cr",
+        "sha256": "6273394ca5a3831cb256dcfca02f6c0c3096fd19f4f45dcfdd0ceb885f87a87a"
+      },
+      {
+        "bytes": 23149,
+        "path": "src/adamas_v2/frontend/method_parser.cr",
+        "sha256": "2f253b50ad1b9c3037e01b0cbbbdae839674c5b2b74222d73bab15bcedb4423d"
+      },
+      {
+        "bytes": 5434,
+        "path": "src/adamas_v2/frontend/nil_predicate_parser.cr",
+        "sha256": "e11ae731a523072cf70037d64243048893a09335aec5e6d62ebc181c58cd33b5"
+      },
+      {
+        "bytes": 7671,
+        "path": "src/adamas_v2/frontend/nilable_cast_parser.cr",
+        "sha256": "6245ba695ca20ca099e4533297870f31261ccbe1973112c1cc8b0b3c427b01b3"
+      },
+      {
+        "bytes": 2435,
+        "path": "src/adamas_v2/frontend/node_ref.cr",
+        "sha256": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8"
+      },
+      {
+        "bytes": 10723,
+        "path": "src/adamas_v2/frontend/nominal_arithmetic_parser.cr",
+        "sha256": "4ddf75b3a7de85a11dad0f6e518e3480f0a949960106140b87a8a2fb37616257"
+      },
+      {
+        "bytes": 23203,
+        "path": "src/adamas_v2/frontend/nominal_declaration_parser.cr",
+        "sha256": "4ab870168d651bcb9f1ddb0237d736ab4b0da196c5f858ffb24ffb5e8fce13de"
+      },
+      {
+        "bytes": 12218,
+        "path": "src/adamas_v2/frontend/nominal_member_parser.cr",
+        "sha256": "0803817c2d3716799ff4940edd75447180ba24856539b7b6aac87b2fcc8188e5"
+      },
+      {
+        "bytes": 1888,
+        "path": "src/adamas_v2/frontend/not_node_shape_validator.cr",
+        "sha256": "2d0951406ed6940599adfadb81b73c05c45b8c6dbcd7d32fa0d0df42648e655a"
+      },
+      {
+        "bytes": 13292,
+        "path": "src/adamas_v2/frontend/parse_session.cr",
+        "sha256": "562e19a79d90ebbca480c345ff777e7cd3746af938ab2ee36a6fc664b8f384dd"
+      },
+      {
+        "bytes": 53992,
+        "path": "src/adamas_v2/frontend/parser.cr",
+        "sha256": "78ff001d4edacaae4560b641eb9ac8026fc5176550f3b275333ec9aba34f0801"
+      },
+      {
+        "bytes": 14300,
+        "path": "src/adamas_v2/frontend/parser_types.cr",
+        "sha256": "1b01af60d1149baca5a33cfdb3178da3123c408b9b78981360815c1f1fb4c002"
+      },
+      {
+        "bytes": 2376,
+        "path": "src/adamas_v2/frontend/path_parser.cr",
+        "sha256": "3f81c09768b3bfb28eaa331578b54ac66c79f1cb50b74ada273f235a3dddf308"
+      },
+      {
+        "bytes": 10213,
+        "path": "src/adamas_v2/frontend/prefix_not_support.cr",
+        "sha256": "0d602dad2ccba3d73387ec82cc90c65b71a1c00a03d7e7a63fa6109b034bd09a"
+      },
+      {
+        "bytes": 7514,
+        "path": "src/adamas_v2/frontend/property_member_ownership_validator.cr",
+        "sha256": "66662a8077fa5c7000df6d18b3ca064435432f63bea271dec8a14812aa8c8efb"
+      },
+      {
+        "bytes": 6139,
+        "path": "src/adamas_v2/frontend/property_member_parser.cr",
+        "sha256": "b0d09af92e574b3b25fe1c16cb0a9f2ab1675a03ba6d4eee4aedd67fe5b3d08a"
+      },
+      {
+        "bytes": 1368,
+        "path": "src/adamas_v2/frontend/raw_byte_range.cr",
+        "sha256": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1"
+      },
+      {
+        "bytes": 2599,
+        "path": "src/adamas_v2/frontend/receiver_free_nominal_method_owner_validator.cr",
+        "sha256": "d8f5596001698716a273305dcf4dd9955722aaa07a459620e031f54ddf55b37a"
+      },
+      {
+        "bytes": 7928,
+        "path": "src/adamas_v2/frontend/shorthand_block_ownership_validator.cr",
+        "sha256": "4d85683e3bbd006358a8a6b2cc0532c2debbc08667448d7b611e8457f33ba3f8"
+      },
+      {
+        "bytes": 5770,
+        "path": "src/adamas_v2/frontend/shorthand_block_parser.cr",
+        "sha256": "a04895197a88fd8390aa406624d78d34cfaf69f5fc7297dad62d51b6b3169ef5"
+      },
+      {
+        "bytes": 2628,
+        "path": "src/adamas_v2/frontend/source_revision.cr",
+        "sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f"
+      },
+      {
+        "bytes": 1299,
+        "path": "src/adamas_v2/frontend/source_span.cr",
+        "sha256": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad"
+      },
+      {
+        "bytes": 596,
+        "path": "src/adamas_v2/frontend/source_span_syntax_payloads.cr",
+        "sha256": "87866307d6151203e13feeb6d991d6928d3d14f0b44bff92955cbee5c14b531b"
+      },
+      {
+        "bytes": 2327,
+        "path": "src/adamas_v2/frontend/statement_body_parser.cr",
+        "sha256": "70eb463b4620deff4b9bf917fc22f70c3939c5cd32b5cca01de75bf1994c9d66"
+      },
+      {
+        "bytes": 3114,
+        "path": "src/adamas_v2/frontend/syntax_node.cr",
+        "sha256": "cf9f6dcbf3b95b3d3a4ecda620316872cb30350e18b317e9a0b7db0e383b8eed"
+      },
+      {
+        "bytes": 21313,
+        "path": "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+        "sha256": "a2a9829c1f02e3908bde93175d66b003230572246c8fffe69f001164dde0f5e2"
+      },
+      {
+        "bytes": 19254,
+        "path": "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+        "sha256": "9e377d16836c58d302379805daeeb592b01e354f74929b466cd4b7861eef7807"
+      },
+      {
+        "bytes": 41010,
+        "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+        "sha256": "3d577f0d964f8c2a392cf1e7b23b389c4659215729b6841df9ebf1fadb5ef01e"
+      },
+      {
+        "bytes": 2425,
+        "path": "src/adamas_v2/frontend/syntax_node_shape_input.cr",
+        "sha256": "7b30436eb8a5e48f487fa8926da9eb7bfe9b756d82dfe3488fba2c38378a3f21"
+      },
+      {
+        "bytes": 3725,
+        "path": "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+        "sha256": "21178e7922cfda22358675aed84f876f32ca93c935fb7455e85f061bbe7f4fb1"
+      },
+      {
+        "bytes": 22339,
+        "path": "src/adamas_v2/frontend/syntax_source_layout.cr",
+        "sha256": "34fdf4c67c2ce300fca2eb2c95f95ed3fef9ed513bdc6a831dd6039ed6d68e10"
+      },
+      {
+        "bytes": 852,
+        "path": "src/adamas_v2/frontend/syntax_tree.cr",
+        "sha256": "59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576"
+      },
+      {
+        "bytes": 30073,
+        "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "sha256": "4751588ff4fff7bb8d8b3f054e8c82569ef53d70b78ba6a54028cec1669e1617"
+      },
+      {
+        "bytes": 1789,
+        "path": "src/adamas_v2/frontend/ternary_parser.cr",
+        "sha256": "aa7b31fc897facac01a25d45e3f77fdb2f9d2155ff6aca1811ff90c2ce7f7c10"
+      },
+      {
+        "bytes": 3112,
+        "path": "src/adamas_v2/frontend/ternary_shape_validator.cr",
+        "sha256": "2c840623145fe3e166d21d07889912c05a7b50f6c1b3286e34b9cc62987ea3e3"
+      },
+      {
+        "bytes": 6653,
+        "path": "src/adamas_v2/frontend/token_cursor.cr",
+        "sha256": "17c7682bf96cd6754818be9a675ce9ada1fe2ade9f172d06ec39d8e503d55fad"
+      },
+      {
+        "bytes": 5409,
+        "path": "src/adamas_v2/frontend/top_level_path_receiver_call_parser.cr",
+        "sha256": "c901f014975b677e353fac47d33591936defb74f9cf6314175f3096537e0e3bf"
+      },
+      {
+        "bytes": 16133,
+        "path": "src/adamas_v2/frontend/type_composition_ownership_validator.cr",
+        "sha256": "dec3736bab916e3ee529d577eb9af43f2d2c6017d0c33877765ec2dec441361a"
+      },
+      {
+        "bytes": 21587,
+        "path": "src/adamas_v2/frontend/type_parser.cr",
+        "sha256": "c8847ca0d3f97297eb271e63b9be26e2afb8e39de27443e5edfa6505626e9f22"
+      },
+      {
+        "bytes": 3658,
+        "path": "src/adamas_v2/frontend/visibility_receiver_method_ownership_validator.cr",
+        "sha256": "e35861a85a5d31abd320d2eaffb512cb33bbd9672973d92c0bd97270f7c0f4c6"
+      },
+      {
+        "bytes": 38950,
+        "path": "src/adamas_v2/native/llvm_scalar_backend.cr",
+        "sha256": "829496776bf90e24a823070c54862f2717dbe6faefa8861fd54ab8f96ff042c9"
+      },
+      {
+        "bytes": 8595,
+        "path": "src/adamas_v2/native/native_slice.cr",
+        "sha256": "20f492c9647399e2c658c3992f7987f2a023c4315914a117de893018c6713f1d"
+      },
+      {
+        "bytes": 24544,
+        "path": "src/adamas_v2/native/nominal_static_method_index.cr",
+        "sha256": "b7c6f6e7e1bb2e304959a51b507032d25258e7e29cd5e0c0015d8f2580b7a610"
+      },
+      {
+        "bytes": 2571,
+        "path": "src/adamas_v2/native/nominal_static_method_ref.cr",
+        "sha256": "d64d0320a3a96fa015c56d94dbf57685fde52424ac399d4baf1d0882dad6b39e"
+      },
+      {
+        "bytes": 4480,
+        "path": "src/adamas_v2/native/project_call_resolver.cr",
+        "sha256": "6fa1f0e8644efdeffabb0c3c486b7878b00a42dabcae54acc41a6ee65fdf70d2"
+      },
+      {
+        "bytes": 15150,
+        "path": "src/adamas_v2/native/project_function_inventory.cr",
+        "sha256": "dcc43a97376945d51b04f96449c89a548287348ce37c9e4169a136b0cf6e02d4"
+      },
+      {
+        "bytes": 6133,
+        "path": "src/adamas_v2/native/project_scalar_emission_plan.cr",
+        "sha256": "8c985b9fb949b1013e67337ca2fb2a49e2e00b5fda1409d5298bd524fa19310c"
+      },
+      {
+        "bytes": 25443,
+        "path": "src/adamas_v2/native/project_scalar_lowering.cr",
+        "sha256": "015311d1ab745dc293c2e4834735e33adafa9e46c26c3d6d7168e3dd8e7de649"
+      },
+      {
+        "bytes": 31243,
+        "path": "src/adamas_v2/native/project_scalar_program.cr",
+        "sha256": "a33e42a03548d3b2003d3b6cb58e11821cd6e923342281ecaf2fe34f6d5c94ff"
+      },
+      {
+        "bytes": 10263,
+        "path": "src/adamas_v2/native/project_source_origin.cr",
+        "sha256": "ab6b06122324e5c9c1575ee5086d27e9a1c30b0b5eee83009cc53635fb7f0412"
+      },
+      {
+        "bytes": 2513,
+        "path": "src/adamas_v2/native/scalar_call_target.cr",
+        "sha256": "89b34e1a50871b7c9d867138e01e86f03ba987015efd37327f967b532bee7673"
+      },
+      {
+        "bytes": 9830,
+        "path": "src/adamas_v2/native/scalar_emission_plan.cr",
+        "sha256": "14bce696c29de8dc1077c4f86f536339371a85b24492922b4bba9867b1b0825f"
+      },
+      {
+        "bytes": 15801,
+        "path": "src/adamas_v2/native/scalar_function_lowering.cr",
+        "sha256": "811c18f9dae3802d97045396270e28d3c63856be41b32b0c80cd374bc9311636"
+      },
+      {
+        "bytes": 25856,
+        "path": "src/adamas_v2/native/scalar_ir.cr",
+        "sha256": "557135a45429f54746adbcd237f90ad07ada3d2b13aef00eeb5bf6bbb2e3d102"
+      },
+      {
+        "bytes": 23273,
+        "path": "src/adamas_v2/native/scalar_lowering.cr",
+        "sha256": "899f3567e6366785885e0d7dbcc26b28e0f3e490e823948962d6c5136b1cea2c"
+      },
+      {
+        "bytes": 24877,
+        "path": "src/adamas_v2/native/scalar_program.cr",
+        "sha256": "029285869174173f4c2ebc5459d2d37e84cc18c6aa4c011cd59bd8e26b202c40"
+      },
+      {
+        "bytes": 1091,
+        "path": "src/adamas_v2/semantic/nominal_index.cr",
+        "sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4"
+      },
+      {
+        "bytes": 8884,
+        "path": "src/adamas_v2/semantic/nominal_index_types.cr",
+        "sha256": "0ae9da7220cd88bcd47ba6c24321930f487e53c1cda87c669195b0c8f957e83b"
+      },
+      {
+        "bytes": 11450,
+        "path": "src/adamas_v2/semantic/nominal_inventory.cr",
+        "sha256": "cdca5eb4dda43f28dc710cdd30958bfe7a22c1e2e904f0348a4a16e22fd6b498"
+      },
+      {
+        "bytes": 4724,
+        "path": "src/adamas_v2/semantic/nominal_prefix_resolver.cr",
+        "sha256": "79a18a5bf104ac6c115dfe6c58207188ce1948dbb2945e8928554f71861c9de2"
+      },
+      {
+        "bytes": 6605,
+        "path": "src/adamas_v2/semantic/nominal_query.cr",
+        "sha256": "1c3e79615382a85acfaf0f96842bc7a4a327f73c16ef5aec5bee97503223c0a7"
+      },
+      {
+        "bytes": 12171,
+        "path": "src/adamas_v2/semantic/nominal_registration.cr",
+        "sha256": "42730fa538d10ba2fe691acb9cd84ebf3ca459180f03d9b93143c6fd1f7300a5"
+      },
+      {
+        "bytes": 2913,
+        "path": "src/adamas_v2/semantic/nominal_snapshot.cr",
+        "sha256": "bbdd5c8222c518af43fc389304f5d3a94a8ae9177d9f7e0562ac74cbeebbdcc4"
+      },
+      {
+        "bytes": 14241,
+        "path": "src/adamas_v2/semantic/owner_context_certificate.cr",
+        "sha256": "335406d8a481c59e4e72d015b833495298dcbcb5f26ea6dacfa1413579a48092"
+      },
+      {
+        "bytes": 9228,
+        "path": "src/adamas_v2/semantic/owner_context_profile.cr",
+        "sha256": "5521f1e9d7c40b2760fb9db40149477ef6470c8a28968fd066aafde515493f48"
+      },
+      {
+        "bytes": 8283,
+        "path": "src/adamas_v2/semantic/project_nominal_event_replay.cr",
+        "sha256": "9c55df956f8c0445500f337ea8bc567b9f351afdf9964abf4e6731ce8152bdb3"
+      },
+      {
+        "bytes": 2547,
+        "path": "src/adamas_v2/semantic/project_nominal_index.cr",
+        "sha256": "f17b0bd3c17d3820884cfa39fbdd6a37028c5d494c852982a9a36624d2483aa3"
+      },
+      {
+        "bytes": 10112,
+        "path": "src/adamas_v2/semantic/project_nominal_index_types.cr",
+        "sha256": "d2e0ee6b74b232268ced07793226758f2d5c78a1064efd3f7d19801fc329e3f7"
+      },
+      {
+        "bytes": 17739,
+        "path": "src/adamas_v2/semantic/project_nominal_input_validator.cr",
+        "sha256": "f72ace28c57ff27ead4708be738c8bb53c7bbb573c37b930c743a16cbca3df61"
+      },
+      {
+        "bytes": 5777,
+        "path": "src/adamas_v2/semantic/project_nominal_query.cr",
+        "sha256": "bb9293028d81948c8c0d864d0db1b378ead5e8004f57ea8e380ffc23cbb13bbc"
+      },
+      {
+        "bytes": 9751,
+        "path": "src/adamas_v2/semantic/project_nominal_snapshot.cr",
+        "sha256": "c0263c810a6e23db5a43f1b7dbdd770b79241c96e6a2161604730f7e8fa3c397"
+      }
+    ],
+    "total_edge_count": 139
+  },
+  "status": "VERIFIED_WITHIN_DECLARED_SCOPE"
+}

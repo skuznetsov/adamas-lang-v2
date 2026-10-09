@@ -272,7 +272,7 @@
     {
       "lines": "10-84",
       "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
-      "sha256": "7fed2e1a33a035f22994fe8a6b77c19f1b23c68a4de68548e162c9a36e95660b"
+      "sha256": "4751588ff4fff7bb8d8b3f054e8c82569ef53d70b78ba6a54028cec1669e1617"
     },
     {
       "lines": "1-88",
@@ -295,14 +295,14 @@
       "sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f"
     },
     {
-      "lines": "51-119",
+      "lines": "72-140",
       "path": "src/adamas_v2/frontend/parser_types.cr",
-      "sha256": "08b92bc5882e7a9559d26a3240f8ff62fef7dba5dd5520365109701634329016"
+      "sha256": "1b01af60d1149baca5a33cfdb3178da3123c408b9b78981360815c1f1fb4c002"
     },
     {
       "lines": "11-35",
       "path": "src/adamas_v2/frontend/parser.cr",
-      "sha256": "7e47d0b8c1f6d82889e29d69200fdf19c5805789a05573d436a784462d2eaa84"
+      "sha256": "78ff001d4edacaae4560b641eb9ac8026fc5176550f3b275333ec9aba34f0801"
     },
     {
       "lines": "2-18",
@@ -431,7 +431,7 @@
   "parse_result": {
     "citations": [
       "parser.cr:11-35",
-      "parser_types.cr:51-80,93-118",
+      "parser_types.cr:72-101,114-140",
       "raw_byte_range.cr:1-31"
     ],
     "invariant": "Complete iff tree exists and issue is null; every non-Complete result has no tree and exactly one issue. Issue range is SourceSpan or RawByteRange tagged explicitly.",
