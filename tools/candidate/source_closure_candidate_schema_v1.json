@@ -250,7 +250,7 @@
     "source_range_contract": "All SourceSpan and RawByteRange values carry row-local revision_ref r0 and exact half-open byte offsets. Validate each against the exact SourceRevision before reading offsets. No line/column conversion occurs in this raw candidate wire.",
     "syntax_node_semantic_facts": 15,
     "transport_identity": {
-      "citation": "syntax_node.cr:93; node_ref.cr:55-87; syntax_tree.cr:5-27; syntax_tree_validator.cr:24-37",
+      "citation": "syntax_node.cr:93; node_ref.cr:55-87; syntax_tree.cr:5-27; syntax_tree_validator.cr:20-39",
       "crystal_type": "NodeRef",
       "encoding": "{arena_ref:'a0',slot:int64}",
       "identity_contract": "Artifact-local label a0 is a name for the already-authenticated exact SyntaxTree.arena_id. Before serialization require the node ref owner and every edge owner to equal that arena and every index to validate. Labels are not global/stable arena IDs.",
@@ -270,9 +270,9 @@
       "sha256": "59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576"
     },
     {
-      "lines": "10-84,105-157",
+      "lines": "7-17,222-409,490-579",
       "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
-      "sha256": "baf4c3882784630b96928e2865fc5b083703fc9bbb051cf0f96eb2980d4f26b0"
+      "sha256": "de56826901102331a78e6856eaa6fff6dbfc819478a8d6c21b585fd55fb7cdb5"
     },
     {
       "lines": "1-88",
@@ -467,7 +467,7 @@
   "tree_contract": {
     "citations": [
       "syntax_tree.cr:5-27",
-      "syntax_tree_validator.cr:10-84,105-157",
+      "syntax_tree_validator.cr:7-17,222-409,490-579",
       "source_span.cr:1-35",
       "node_ref.cr:79-86"
     ],

@@ -16,6 +16,8 @@ module AdamasV2
       parameter_type_position : TypeParsePosition = TypeParsePosition::Default,
       instance_variable_parameter_type_position : TypeParsePosition = TypeParsePosition::Default,
       result_type_position : TypeParsePosition = TypeParsePosition::Default,
+      receiver_parameter_type_position : TypeParsePosition = TypeParsePosition::Default,
+      receiver_result_type_position : TypeParsePosition = TypeParsePosition::Default,
       allow_multiline_typed_header : Bool = false,
     ) : NodeRef
       @session.consume_item
@@ -78,7 +80,7 @@ module AdamasV2
         if opening.kind.left_paren?
           has_parentheses = true
           signature_start = opening.span.start_byte
-          parameter_position = receiver_ref ? TypeParsePosition::Default : parameter_type_position
+          parameter_position = receiver_ref ? receiver_parameter_type_position : parameter_type_position
           instance_variable_parameter_position = receiver_ref ? TypeParsePosition::Default : instance_variable_parameter_type_position
           closing, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter = @session.with_bindings(Set(String).new) do
             parse_parameters(
@@ -118,11 +120,11 @@ module AdamasV2
                           @session.consume_item
                           @session.append(SyntaxNodeKind::SelfType, self_type.span, value: "self")
                         else
-                          result_position = receiver_ref ? TypeParsePosition::Default : result_type_position
+                          result_position = receiver_ref ? receiver_result_type_position : result_type_position
                           @expressions.parse_type_with_details("method result", result_position).ref
                         end
                       else
-                        result_position = receiver_ref ? TypeParsePosition::Default : result_type_position
+                        result_position = receiver_ref ? receiver_result_type_position : result_type_position
                         @expressions.parse_type_with_details("method result", result_position).ref
                       end
         signature_children << return_type

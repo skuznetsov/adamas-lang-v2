@@ -11,11 +11,14 @@ module AdamasV2
     NominalMethodParameter
     NominalInstanceVariableParameter
     NominalMethodResult
+    ReceiverMethodParameter
+    ReceiverMethodResult
     GenericArgument
 
     def generic_application_allowed? : Bool
       self.nominal_stored_field? || self.nominal_getter? || self.nominal_property? || self.nominal_method_parameter? ||
-        self.nominal_instance_variable_parameter? || self.nominal_method_result? || self.generic_argument?
+        self.nominal_instance_variable_parameter? || self.nominal_method_result? || self.receiver_method_parameter? ||
+        self.receiver_method_result? || self.generic_argument?
     end
   end
 
@@ -162,6 +165,8 @@ module AdamasV2
         TypeCompositionPermission::Measured
       when .nominal_getter?
         TypeCompositionPermission::GetterPathUnion
+      when .receiver_method_parameter?, .receiver_method_result?
+        TypeCompositionPermission::None
       else
         TypeCompositionPermission::None
       end
@@ -174,6 +179,8 @@ module AdamasV2
       case position
       when .nominal_getter?
         TypeCompositionPermission::GetterPathUnion
+      when .receiver_method_parameter?, .receiver_method_result?
+        TypeCompositionPermission::None
       when .nominal_method_parameter?
         TypeCompositionPermission::Measured
       when .generic_argument?

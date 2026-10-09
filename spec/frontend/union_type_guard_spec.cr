@@ -381,10 +381,10 @@ private def union_type_guard_nominal_ivar_method_tree(
   end
 
   root = if nominal_owner
-          union_type_guard_nominal_class_root(builder, member, member_start, method_end + 3)
-        else
-          member
-        end
+           union_type_guard_nominal_class_root(builder, member, member_start, method_end + 3)
+         else
+           member
+         end
   {builder, root}
 end
 
@@ -892,7 +892,11 @@ describe "UnionType/GroupedType ownership guards" do
   it "preserves the receiver-owner restriction on Generic parameters after an explicit result" do
     source = "class C\n  def self.f(values : Array(Int32 | String)) : Int32\n  end\nend\n"
     builder, root = union_type_guard_nominal_method_tree(source, "nominal-union-receiver-route", "receiver")
-    union_type_guard_tree_error(builder, root, "receiver-bearing MethodDef parameters require one Path or NilableType restriction")
+    union_type_guard_tree_error(
+      builder,
+      root,
+      "GenericType requires the exact ordinary parameter slot of a direct self-method owner"
+    )
   end
 
   it "admits source-valid Generic-union parameters under a visibility wrapper" do

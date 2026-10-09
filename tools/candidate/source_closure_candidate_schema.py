@@ -24,7 +24,7 @@ MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
 EXPECTED_SOURCE_BINDINGS = {
     "src/adamas_v2/frontend/syntax_node.cr": "5893b3fba865bc9f65a46e1c240983f5c2565f64225b8633f69dd7a3cb062f60",
     "src/adamas_v2/frontend/syntax_tree.cr": "59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576",
-    "src/adamas_v2/frontend/syntax_tree_validator.cr": "baf4c3882784630b96928e2865fc5b083703fc9bbb051cf0f96eb2980d4f26b0",
+    "src/adamas_v2/frontend/syntax_tree_validator.cr": "de56826901102331a78e6856eaa6fff6dbfc819478a8d6c21b585fd55fb7cdb5",
     "src/adamas_v2/frontend/node_ref.cr": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
     "src/adamas_v2/frontend/source_span.cr": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
     "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",

@@ -25,6 +25,8 @@ module AdamasV2
           parameter_type_position: TypeParsePosition::NominalMethodParameter,
           instance_variable_parameter_type_position: TypeParsePosition::NominalInstanceVariableParameter,
           result_type_position: TypeParsePosition::NominalMethodResult,
+          receiver_parameter_type_position: TypeParsePosition::ReceiverMethodParameter,
+          receiver_result_type_position: TypeParsePosition::ReceiverMethodResult,
           allow_multiline_typed_header: true
         )
       end

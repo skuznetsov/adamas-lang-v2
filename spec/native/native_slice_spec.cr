@@ -78,6 +78,42 @@ ensure
   FileUtils.rm_rf(output) if output
 end
 
+private def assert_receiver_generic_native_refusal(
+  source : String,
+  label : String,
+  expected_code : AdamasV2::NativeDiagnosticCode,
+  method_span : Bool,
+) : Nil
+  output = native_output(label)
+  FileUtils.rm_rf(output)
+  revision = native_revision(source, label)
+  parsed = AdamasV2::Parser.new(revision).parse
+  parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+  tree = parsed.tree.not_nil!
+  method = tree.nodes.find! { |node| node.kind.method_def? && node.name == "answer" }
+  signature = tree.resolve(method.children[1])
+  expected_range = if method_span
+                     method.span
+                   else
+                     tree.resolve(signature.children.last).span
+                   end
+
+  result = AdamasV2::NativeSliceCompiler.new(NATIVE_MANIFEST).compile(revision, output, NATIVE_TARGET, "debug", true)
+  result.success?.should be_false
+  result.executable_path.should be_nil
+  diagnostic = result.diagnostic.not_nil!
+  diagnostic.code.should eq(expected_code)
+  diagnostic.range.should be_a(AdamasV2::SourceSpan)
+  diagnostic_span = diagnostic.range.as(AdamasV2::SourceSpan)
+  diagnostic_span.validate_for!(revision)
+  diagnostic_span.start_byte.should eq(expected_range.start_byte)
+  diagnostic_span.end_byte.should eq(expected_range.end_byte)
+  File.exists?(output).should be_false
+  Dir.glob("/private/tmp/.#{File.basename(output)}.adamas-native-#{Process.pid}-*").should be_empty
+ensure
+  FileUtils.rm_rf(output) if output
+end
+
 private def scalar_chain_components(
   revision : AdamasV2::SourceRevision,
   operators : Array(String),
@@ -132,6 +168,36 @@ private def scalar_chain_components(
 end
 
 describe AdamasV2::NativeSliceCompiler do
+  it "keeps direct-self Generic parameter methods outside native lowering after a complete syntax parse" do
+    source = "class GenericParameterNativeGuard\n  def self.answer(value : Array(Int32)) : Int32\n    42\n  end\nend\nGenericParameterNativeGuard.answer(1)\n"
+    assert_receiver_generic_native_refusal(
+      source,
+      "receiver-generic-parameter",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
+      true
+    )
+  end
+
+  it "keeps direct-self Generic result methods outside native lowering after a complete syntax parse" do
+    source = "class GenericResultNativeGuard\n  def self.answer : Array(Int32)\n    42\n  end\nend\nGenericResultNativeGuard.answer()\n"
+    assert_receiver_generic_native_refusal(
+      source,
+      "receiver-generic-result",
+      AdamasV2::NativeDiagnosticCode::InvalidType,
+      false
+    )
+  end
+
+  it "keeps direct-self Nilable Generic results outside native lowering after a complete syntax parse" do
+    source = "class NilableGenericResultNativeGuard\n  def self.answer : Array(Int32)?\n    42\n  end\nend\nNilableGenericResultNativeGuard.answer()\n"
+    assert_receiver_generic_native_refusal(
+      source,
+      "receiver-nilable-generic-result",
+      AdamasV2::NativeDiagnosticCode::InvalidType,
+      false
+    )
+  end
+
   it "compiles a count-up factorial with a loop and returns 120" do
     source = "n = 5; acc = 1; i = 1\nwhile i <= n\n  acc = acc * i\n  i = i + 1\nend\nacc"
     {"debug", "release"}.each do |mode|

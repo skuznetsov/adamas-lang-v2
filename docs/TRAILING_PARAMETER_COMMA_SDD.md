@@ -2,13 +2,15 @@
 
 Status: **VERIFIED only** for one optional final comma after at least one parsed parameter in the already admitted nonempty, parenthesized nominal method parameter lists and combinations explicitly measured below. The pin, public RED, candidate status/AST comparisons, preservation controls, focused and full Adamas v2 spec suites, formatter, and fresh source-closure census support this bounded syntax claim. This does not admit general Crystal syntax or execution semantics.
 
+Current boundary note: the later [receiver-qualified Generic annotation slice](RECEIVER_GENERIC_ANNOTATION_SDD.md) admits an ordinary typed direct-self Generic parameter when that existing parameter-list form has its final comma. That is the already supported comma after the last parameter, as in `values : Array(Int32),`; it is not a trailing comma inside the Generic application, such as `Array(Int32,)`, whose grammar remains owned by TypeParser. This later syntax admission has no refreshed Pin/AST parity evidence, so the measurements and historical exclusions below remain tied to the earlier comma slice.
+
 ## Admitted boundary
 
 Admit exactly one optional final comma after a nonempty parameter list and before its owned closing `)`. The comma adds no AST node and does not reorder, synthesize, or remove parameters. The `MethodSignature` continues to own the complete parenthesized list; each parameter retains its original source span, binding, type/default flags, and order.
 
 The 11 pin-accepted target compositions cover ordinary typed one- and two-parameter lists, generic, same-line default, untyped and `@ivar` parameters, `Module` and `private` method members, a typed receiver method, and ordinary typed direct methods with one or repeated LF after the comma. These compose only with their existing parser routes. The eligible ordinary typed form already permits LF before `)` without a comma; that predecessor behavior is preserved, not newly admitted.
 
-Two additional pin-accepted rows are preservation controls: a top-level scalar-shaped declaration exercises an existing parser route, and an empty receiver-parentheses form has no final comma. Six other pin-accepted rows remain outside this slice: receiver generic, receiver private, receiver defaulted, receiver untyped, receiver `@ivar`, and a comment after the comma. The pin rejected an empty receiver list with a comma, LF before the comma, and a doubled comma. CRLF and default/untyped/`@ivar` header LFs are not widened. Typed receiver plus LF after its final comma has no separate pin/AST row, so no standalone composition claim is made.
+Two additional pin-accepted rows are preservation controls: a top-level scalar-shaped declaration exercises an existing parser route, and an empty receiver-parentheses form has no final comma. At the time of this historical comma slice, six other pin-accepted rows remained outside it: receiver generic, receiver private, receiver defaulted, receiver untyped, receiver `@ivar`, and a comment after the comma. The later receiver-Generic syntax slice supersedes only the generic-parameter candidate guard at its exact typed direct-self slot; it does not expand receiver-private/default/untyped/`@ivar` forms. The pin rejected an empty receiver list with a comma, LF before the comma, and a doubled comma. CRLF and default/untyped/`@ivar` header LFs are not widened. Typed receiver plus LF after its final comma has no separate pin/AST row, so no standalone composition claim is made.
 
 ## Pin measurement
 
@@ -32,7 +34,7 @@ The fresh canonical source-closure capture covers 50 sources / 521,405 bytes, wi
 
 ## Rejected and guard-only surface
 
-The candidate does not admit a comma in an empty list, a comma-only list, multiple final commas, or doubled separators. It does not expand top-level scalar-function syntax, casts, superclass/declaration annotations, non-parenthesized methods, method ownership, receiver forms, type restrictions, default expressions, or runtime behavior. The parser, validator, and normalizer must continue to agree on the exact separator boundary; a structurally valid tree is not evidence of arbitrary wire authenticity.
+This comma slice does not admit a comma in an empty list, a comma-only list, multiple final commas, or doubled separators. It did not expand top-level scalar-function syntax, casts, superclass/declaration annotations, non-parenthesized methods, method ownership, receiver forms, type restrictions, default expressions, or runtime behavior. The later receiver-Generic syntax slice is a separate parser/owner change and adds no projection/parity claim. The parser, validator, and normalizer must continue to agree on the exact separator boundary; a structurally valid tree is not evidence of arbitrary wire authenticity.
 
 A same-lineage adversary review returned **ROBUST** within the measured optional-final-comma syntax, AST, and guard boundary. Root independently authenticated the pin, RED, spec, formatter, status/AST, control, and closure records. This review does not establish the unmeasured typed-receiver-plus-LF composition or arbitrary-wire authenticity.
 

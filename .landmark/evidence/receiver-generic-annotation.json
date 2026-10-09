@@ -1,0 +1,320 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "receiver-generic-annotation",
+  "schema": 1,
+  "title": "Direct-self receiver Generic annotation syntax",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Applied Generic types are admitted in ordinary typed parameter restrictions and final explicit result annotations of direct self methods.",
+    "scope": "Syntax-tree admission and fail-closed native refusal for exact direct def self.name slots owned by the final ClassDef/ModuleDef NominalBody, under the tested parser/owner/composition guards.",
+    "not_claimed": [
+      "Pin AST parity or projection",
+      "name or type resolution",
+      "generic specialization or method type parameters",
+      "Generic value-position constructors",
+      "Generic native lowering or execution",
+      "whole-source AST parity or six-file completion",
+      "full Crystal 1.21.1/stdlib compatibility",
+      "LSP readiness or performance",
+      "S0 to S1 to S2 to S3 bootstrap"
+    ]
+  },
+  "source_state": {
+    "base_head": "5f30e9e52c963c6c75a512feae608c662c33fa49",
+    "tested_source_state": "Working-tree feature bytes listed below; the gate base HEAD is unchanged, but these bytes were dirty and uncommitted during verification.",
+    "feature_commit": "The atomic commit containing this packet records these tested bytes; receipts retain their original base HEAD.",
+    "bound_implementation_files": [
+      {
+        "path": "src/adamas_v2.cr",
+        "bytes": 5094,
+        "sha256": "baf1679352ae4c2d64642d1c02027e9f5f8ff20b6a41463a9cfca38617c50e1a"
+      },
+      {
+        "path": "src/adamas_v2/frontend/type_parser.cr",
+        "bytes": 21925,
+        "sha256": "598a9463e4e0d60558cfc0924a5d4ca81ec30d32e0c307baef2bdc76bff2f7f2"
+      },
+      {
+        "path": "src/adamas_v2/frontend/method_parser.cr",
+        "bytes": 23336,
+        "sha256": "87d6476cfe854a4b52a01559506a28efd44e0f797ffe0b1ab7cf80844e642553"
+      },
+      {
+        "path": "src/adamas_v2/frontend/nominal_member_parser.cr",
+        "bytes": 12388,
+        "sha256": "d7b5f7e20fd781eb94146356711e2da5e4bdc1a360b973b87a165a5a7fc6aa8e"
+      },
+      {
+        "path": "src/adamas_v2/frontend/direct_self_nominal_method_owner_fact.cr",
+        "bytes": 4938,
+        "sha256": "5110c2d7f7fa35826975007ecbad91b6b97042c689273edbc964dee493df43f5"
+      },
+      {
+        "path": "src/adamas_v2/frontend/direct_self_nominal_method_owner_validator.cr",
+        "bytes": 1648,
+        "sha256": "98cd924a1c1218b3e53516668fc86bdc70552d2538d6859561f199db75c5eb84"
+      },
+      {
+        "path": "src/adamas_v2/frontend/receiver_method_generic_annotation_owner_validator.cr",
+        "bytes": 3890,
+        "sha256": "38e552cc10477a281544e1851993c3528ba3cf660bc849b1569a2c523393aea7"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "bytes": 32325,
+        "sha256": "de56826901102331a78e6856eaa6fff6dbfc819478a8d6c21b585fd55fb7cdb5"
+      },
+      {
+        "path": "spec/frontend/generic_type_syntax_spec.cr",
+        "bytes": 9093,
+        "sha256": "e9342eccb9a5323e90b8ff568ae3771947595b92cece23999b709642c538027b"
+      },
+      {
+        "path": "spec/frontend/generic_type_guard_spec.cr",
+        "bytes": 15572,
+        "sha256": "b53d6bbba553a6e3b2ab4f81f4bafa2a431cff2d6dd1ab36f1abf143391a49ec"
+      },
+      {
+        "path": "spec/frontend/union_type_guard_spec.cr",
+        "bytes": 54877,
+        "sha256": "0659851596f86b2e339cb0c70d3ba2f1ce080e1772d7154be70e61e708558a04"
+      },
+      {
+        "path": "spec/frontend/generic_receiver_method_type_owner_guard_spec.cr",
+        "bytes": 14947,
+        "sha256": "5fa3cd05a197b67daadfebe60c5e81375cf41eb94c248ff22c465afa4683924f"
+      },
+      {
+        "path": "spec/frontend/method_header_spec.cr",
+        "bytes": 33711,
+        "sha256": "20ce4b1f5218b82bfa7627a3b36d49a00f55948a912e88dad37242fea665a655"
+      },
+      {
+        "path": "spec/native/native_slice_spec.cr",
+        "bytes": 34720,
+        "sha256": "1c9c51a864b014a4722fb5bbe3da77113d557e52e9e6e504b90267f11cefcfbf"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_schema.py",
+        "bytes": 17013,
+        "sha256": "b6787c2947dddee94d30073a7e5f6de622e06e147a5fb4f06ca472e3e0135e94"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_schema_v1.json",
+        "bytes": 14713,
+        "sha256": "4cb27419bc9cba637f2a9f016945659ba85a6b297d516cb355f9e5ab493948e8"
+      }
+    ],
+    "schema_binding": {
+      "path": "tools/candidate/source_closure_candidate_schema_v1.json",
+      "bytes": 14713,
+      "sha256": "4cb27419bc9cba637f2a9f016945659ba85a6b297d516cb355f9e5ab493948e8",
+      "coverage_source": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "note": "Only the syntax-tree validator source binding/citations were refreshed; schema identity, wire domains, field map, budgets, selectors, and corpus were preserved."
+    },
+    "source_closure": {
+      "checkpoint10_baseline": "a9785fef8013a812cbd5f13c63b93e28d49601e5",
+      "checkpoint10_status": "historical after these reachable source changes",
+      "next_roster_members": 107,
+      "fresh_postcommit_census": "not run"
+    }
+  },
+  "contract": {
+    "admitted": [
+      "A nonempty positional Generic application at an ordinary typed named parameter restriction on a direct def self.name method.",
+      "A positional Generic application at the final explicit result restriction on a direct def self.name method.",
+      "The existing Nilable suffix around a root Generic and recursively nested positional Generic/Nilable arguments, with exact source ordering and spans.",
+      "Existing single-line parenthesized headers and the already-admitted final parameter-list comma, without changing header-layout grammar."
+    ],
+    "guard_only": [
+      "Both new type positions keep TypeCompositionPermission::None, including nested Generic arguments; union/grouping are refused.",
+      "The source-authentic direct-self and final-nominal owner checks, exact parameter/result child slots, source-span checks, and reachability checks remain mandatory.",
+      "Native sees independently syntax-Complete methods and refuses them with existing diagnostics and no output artifacts.",
+      "Receiver-free Generic and IsA Path-only policies remain separate and preserved."
+    ],
+    "excluded": [
+      "Generic value-position constructors, declaration/superclass/cast slots, visibility-wrapped receiver methods, defaults, untyped parameters, @ivar parameters, SelfType inside Generic arguments, method type parameters, resolution, specialization, lowering, and execution.",
+      "Pin projection/parity and source-span normalizer changes."
+    ]
+  },
+  "verification": {
+    "baseline_public_reds": [
+      {
+        "case": "parameter-only",
+        "record_path": "/private/tmp/adamas-v2-generic-application-frontier-20261008-02/red/runs/parameter/record.json",
+        "record_sha256": "dc7e6c7c85ca2b935692fea81f02c62cac156dffe62f6a206529c84ceb5adc0a",
+        "stdout_sha256": "b11d6ffcd87b0b5cb71d081535bc28b604ca79171b83906a263b0bc6d52be1e4",
+        "baseline_head": "a9785fef8013a812cbd5f13c63b93e28d49601e5",
+        "result": "1 example, 1 expected assertion failure, 0 errors/pending; UnsupportedSyntax at the Generic opening parenthesis span [40,41)."
+      },
+      {
+        "case": "result-only",
+        "record_path": "/private/tmp/adamas-v2-generic-application-frontier-20261008-02/red/runs/result/record.json",
+        "record_sha256": "6e207952fe2b5458d4302650783fdbae1c4a080fdfdb59c12f61692ed8c4e5ad",
+        "stdout_sha256": "f6b5a6a14cb38f5f57dea35512108982cfb802c35bf43c68709f6ad04f6f3c68",
+        "baseline_head": "a9785fef8013a812cbd5f13c63b93e28d49601e5",
+        "result": "1 example, 1 expected assertion failure, 0 errors/pending; UnsupportedSyntax at the Generic opening parenthesis span [33,34)."
+      }
+    ],
+    "public_format": {
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-20/record.json",
+      "record_sha256": "0b05a5e5eab730659385174a56b48003096cbd07d278e0c72ceac790857deb67",
+      "result": {
+        "child_timeout_seconds": 114,
+        "elapsed_seconds": 0.09494316577911377,
+        "exit_code": 0,
+        "output_limit_exceeded": false,
+        "timed_out": false,
+        "total_output_bytes_observed": 0,
+        "whole_timeout": false
+      },
+      "input_count": 2404,
+      "input_snapshot_sha256": "db8df6cf7667a2c983248b96441b32724014754d4115896e4e8ce9cea2a09203",
+      "stdout": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-20/stdout.raw",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-20/stderr.raw",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "selected_path_count": 14,
+      "selected_paths_sha256": "9bc7b15c55bdc0e22e7ba51e4476db504839b270ba49c0616b729672af25e149"
+    },
+    "focused_parser_and_ownership": {
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261008-21/record.json",
+      "record_sha256": "bb5aaac013356b6e400562ea9bf119f2ddffc51a23547d755eb4b679685894df",
+      "result": {
+        "child_timeout_seconds": 114,
+        "elapsed_seconds": 5.582016833126545,
+        "exit_code": 0,
+        "output_limit_exceeded": false,
+        "timed_out": false,
+        "total_output_bytes_observed": 412,
+        "whole_timeout": false
+      },
+      "input_count": 2405,
+      "input_snapshot_sha256": "5648786a2b4e088f2bf14c8e011f2105027b52b568f69cddc5d8f02aca6f9e43",
+      "stdout": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261008-21/stdout.raw",
+        "bytes": 228,
+        "sha256": "e83ab9be2f8015a32c6a6f08648c6a533c53ef553e591f9bce3d860633fbbaa4"
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261008-21/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "selected_path_count": 9,
+      "selected_paths_sha256": "f14c0aca6fb54ca10dbf426ba76ced70e3ca7c3136c4f476302e82d6abf23cff"
+    },
+    "native_unsupported_refusal": {
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261008-19/record.json",
+      "record_sha256": "e55a76095750bded5699ccf148b6924e3f1cce35ea8d44117e00e9f86b74a2ce",
+      "result": {
+        "child_timeout_seconds": 114,
+        "elapsed_seconds": 49.019870874937624,
+        "exit_code": 0,
+        "output_limit_exceeded": false,
+        "timed_out": false,
+        "total_output_bytes_observed": 295,
+        "whole_timeout": false
+      },
+      "input_count": 2405,
+      "input_snapshot_sha256": "5648786a2b4e088f2bf14c8e011f2105027b52b568f69cddc5d8f02aca6f9e43",
+      "stdout": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261008-19/stdout.raw",
+        "bytes": 111,
+        "sha256": "a2aaf81ca29bbb86159a118cd40db417c2ca17c469bb6ac414abfc6972c00149"
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261008-19/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "selected_path_count": 1,
+      "selected_paths_sha256": "6574e99c68aed7a1798233784914cc32a67f95f103da1f85b372bd3e5337296b"
+    },
+    "dynamic_public_suite": {
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-14/record.json",
+      "record_sha256": "c9384f27ee528ddef0a990c85ea699c42856f7569d706ab87026dccddcb63543",
+      "result": {
+        "child_timeout_seconds": 114,
+        "elapsed_seconds": 64.53468116698787,
+        "exit_code": 0,
+        "output_limit_exceeded": false,
+        "timed_out": false,
+        "total_output_bytes_observed": 7592,
+        "whole_timeout": false
+      },
+      "input_count": 2404,
+      "input_snapshot_sha256": "db8df6cf7667a2c983248b96441b32724014754d4115896e4e8ce9cea2a09203",
+      "stdout": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-14/stdout.raw",
+        "bytes": 7408,
+        "sha256": "770d7cb1a51260b7f117e9d5a166eb72b3672aca146d0ce172f1cb2eaafd11a3"
+      },
+      "stderr": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-14/stderr.raw",
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "selected_path_count": 83,
+      "selected_paths_sha256": "3cff76593a3196ecb73892bbd266a7b20d7072659a9cd7c4ed45873a5702a41f"
+    },
+    "prior_red_and_failed_attempts": [
+      {
+        "label": "owner-static-owner-20261008-20",
+        "result": "149 examples, 2 failures, 0 errors/pending; both failures were old method-header denials for layouts already admitted by the independent method-header grammar. Root reviewed them as superseded controls; parser21 replaces both with exact-span Complete controls.",
+        "record_sha256": "8a2bb731af100d004179484bb3010c0adba5b60c2a5c177c06282a45711fa5ed"
+      },
+      {
+        "note": "The earlier scratch require/setup failure and missing-output-parent stop did not launch valid RED children and are not parser evidence; both valid independent package02 REDs are retained above."
+      },
+      {
+        "note": "Earlier formatter attempts 16/17 and parser18 were superseded by the reviewed canonical formatter output and corrected Path/Self controls. They are retained in ignored gate evidence and are not current failures."
+      }
+    ],
+    "common_bounds": {
+      "pinned_crystal": "Crystal 1.21.1",
+      "whole_run_seconds": 120,
+      "child_seconds_max": 115,
+      "post_reserve_seconds": 5,
+      "combined_raw_output_cap_bytes": 1048576,
+      "timeout_or_cap_events": 0,
+      "known_stderr": "Focused, native, and full children emitted the known 184-byte nonfatal pinned-linker warning; format emitted no output."
+    }
+  },
+  "root_adversary_review": {
+    "verdict": "ROBUST",
+    "scope": "Exact syntax slots, direct-self/final nominal owner, source/slot/reachability/composition guards, native refusal with no emitted program, receiver-free/IsA preservation, and the listed bounded gates.",
+    "residual": "No Pin projection/parity, type/name resolution, specialization, Generic native lowering, whole-file completion, LSP performance, full Crystal/stdlib compatibility, or bootstrap is established."
+  },
+  "historical_context": {
+    "checkpoint10": "The 105-row all-source diagnostic census was measured at baseline a9785fef8013a812cbd5f13c63b93e28d49601e5 and is historical after this source change.",
+    "fresh_measurement": "The two new reachable source modules require a new 107-member roster and postcommit census; it has not run.",
+    "sdd_path": "docs/RECEIVER_GENERIC_ANNOTATION_SDD.md",
+    "implementation_plan": "docs/RECEIVER_GENERIC_ANNOTATION_IMPLEMENTATION_PLAN.md",
+    "all105_sdd": "docs/SOURCE_CLOSURE_ALL105_SDD.md"
+  },
+  "retention": {
+    "status": "local ignored gate artifacts plus tracked packet",
+    "note": "The packet indexes gate records and raw streams under .cache/oracle, which is ignored by Git; the packet binds their digests but does not replace or authenticate missing raw artifacts."
+  },
+  "links": {
+    "inventory": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "sdd": "docs/RECEIVER_GENERIC_ANNOTATION_SDD.md",
+    "implementation_plan": "docs/RECEIVER_GENERIC_ANNOTATION_IMPLEMENTATION_PLAN.md",
+    "historical_all105_sdd": "docs/SOURCE_CLOSURE_ALL105_SDD.md",
+    "historical_all105_plan": "docs/SOURCE_CLOSURE_QUALIFICATION_PLAN.md"
+  },
+  "decay": {
+    "stale_when": "Any listed source/spec/schema byte, pinned toolchain identity, selected roster, helper, gate adapter, or bound input snapshot changes; or if the tested working-tree bytes are not the bytes included in the eventual feature commit.",
+    "refresh": "Rebind the changed bytes and rerun the affected bounded format/focused/native/full gates. Run a fresh 107-member source census only after the atomic commit.",
+    "failure_policy": "Keep prior records as historical evidence, do not edit captures in place, and narrow or withdraw any claim whose bound inputs no longer match."
+  }
+}

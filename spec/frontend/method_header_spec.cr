@@ -505,9 +505,11 @@ describe "parenthesized nominal method headers" do
     method_header_text(result, tree.resolve(parameter.children.first).span).should eq("Int32")
   end
 
-  it "keeps the receiver generic type position outside this multiline slice" do
-    source = "class Box\n  def self.f(values : Array(Int32)) : Int32\n    1\n  end\nend\n"
-    method_header_assert_unsupported(source)
+  it "admits a receiver Generic parameter in the existing single-line layout" do
+    method_header_assert_complete(
+      "class Box\n  def self.f(values : Array(Int32)) : Int32\n    1\n  end\nend\n",
+      "(values : Array(Int32)) : Int32", ["values"], ["Array(Int32)"], "Int32", true
+    )
   end
 
   it "does not publish a receiver parameter with a self result or lose the zero-parameter self control" do
@@ -683,8 +685,11 @@ describe "parenthesized nominal method headers" do
     method_header_assert_unsupported("class Box\n  def self.f(@value : Int32,) : Int32\n    @value\n  end\nend\n")
   end
 
-  it "keeps receiver generic parameters outside the final-comma route" do
-    method_header_assert_unsupported("class Box\n  def self.f(values : Array(Int32),) : Int32\n    1\n  end\nend\n")
+  it "admits a receiver Generic parameter with the existing final parameter comma" do
+    method_header_assert_complete(
+      "class Box\n  def self.f(values : Array(Int32),) : Int32\n    1\n  end\nend\n",
+      "(values : Array(Int32),) : Int32", ["values"], ["Array(Int32)"], "Int32", true
+    )
   end
 
   it "rejects forged newline-before-comma and doubled-comma spans with unchanged children" do
@@ -773,7 +778,7 @@ describe "parenthesized nominal method headers" do
     error = expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(revision, arena, method_ref, nodes)
     end
-    error.message.not_nil!.should eq("receiver-bearing MethodDef requires a Path, NilableType, or SelfType result")
+    error.message.not_nil!.should eq("receiver-bearing MethodDef requires a Path, NilableType, SelfType, or GenericType result")
   end
 
   it "rejects a forged defaulted receiver parameter before checking nominal ownership" do

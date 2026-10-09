@@ -1,3 +1,5 @@
+require "set"
+
 module AdamasV2
   # Validates the completed immutable arena before SyntaxTree publishes it.
   # It owns cross-node topology and orders shape checks after ref/slot checks.
@@ -5,9 +7,14 @@ module AdamasV2
     def initialize(@revision : SourceRevision, @arena_id : ArenaId, @root : NodeRef, @nodes : Array(SyntaxNode))
       @shape_validator = SyntaxNodeShapeValidator.new(@revision)
       @layout = SyntaxSourceLayout.new(@revision)
+      @receiver_generic_owner_validator = ReceiverMethodGenericAnnotationOwnerValidator.new(@nodes, @layout)
+      @validated_receiver_generic_roots = Set(Int32).new
     end
 
     def validate! : Nil
+      # The dedup set is scoped to this validation pass. Clear it before any
+      # checks so a reused validator cannot carry owner success across passes.
+      @validated_receiver_generic_roots.clear
       raise ArgumentError.new("syntax tree arena belongs to another revision") unless @revision.valid_utf8?
       @arena_id.validate_for!(@revision)
       @root.validate_for!(@arena_id, @nodes.size.to_i64)
@@ -250,7 +257,7 @@ module AdamasV2
             unless child_slot == 0
               raise ArgumentError.new("GenericType must occupy the restriction slot of MethodParameter")
             end
-            validate_generic_method_owner!(owner_index, parent_index, allow_visibility_wrapper: true)
+            validate_generic_method_parameter_owner!(current_index, owner_index, parent_index)
             break
           when .instance_variable_parameter?
             unless child_slot == 0 && owner.children.size == 1
@@ -262,7 +269,7 @@ module AdamasV2
             unless child_slot == owner.children.size - 1
               raise ArgumentError.new("GenericType must occupy the result slot of MethodSignature")
             end
-            validate_generic_method_owner!(owner_index, parent_index, allow_visibility_wrapper: false)
+            validate_generic_method_result_owner!(current_index, owner_index, parent_index)
             break
           when .type_declaration?
             unless child_slot == 1
@@ -360,6 +367,45 @@ module AdamasV2
       unless owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper)
         raise ArgumentError.new("GenericType requires an admitted receiver-free nominal MethodDef owner")
       end
+    end
+
+    private def validate_generic_method_parameter_owner!(
+      root_index : Int32,
+      parameter_index : Int32,
+      parent_index : Array(Int32),
+    ) : Nil
+      signature_index = parent_index[parameter_index]
+      method_index = signature_index >= 0 ? parent_index[signature_index] : -1
+      if method_index >= 0 && method_index < @nodes.size && receiver_bearing_method?(@nodes[method_index])
+        unless @validated_receiver_generic_roots.includes?(root_index)
+          unless @receiver_generic_owner_validator.valid_parameter_root?(root_index, parameter_index, signature_index, method_index, parent_index)
+            raise ArgumentError.new("GenericType requires the exact ordinary parameter slot of a direct self-method owner")
+          end
+          @validated_receiver_generic_roots << root_index
+        end
+        return
+      end
+
+      validate_generic_method_owner!(parameter_index, parent_index, allow_visibility_wrapper: true)
+    end
+
+    private def validate_generic_method_result_owner!(
+      root_index : Int32,
+      signature_index : Int32,
+      parent_index : Array(Int32),
+    ) : Nil
+      method_index = parent_index[signature_index]
+      if method_index >= 0 && method_index < @nodes.size && receiver_bearing_method?(@nodes[method_index])
+        unless @validated_receiver_generic_roots.includes?(root_index)
+          unless @receiver_generic_owner_validator.valid_result_root?(root_index, signature_index, method_index, parent_index)
+            raise ArgumentError.new("GenericType requires the final result slot of a direct self-method owner")
+          end
+          @validated_receiver_generic_roots << root_index
+        end
+        return
+      end
+
+      validate_generic_method_owner!(signature_index, parent_index, allow_visibility_wrapper: false)
     end
 
     private def typed_parameter_default_slot?(children : Array(NodeRef), default_ref : NodeRef, allow_self_type : Bool) : Bool
@@ -512,8 +558,8 @@ module AdamasV2
       end
 
       result = @nodes[signature.children.last.index.to_i32]
-      unless result.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType)
-        raise ArgumentError.new("receiver-bearing MethodDef requires a Path, NilableType, or SelfType result")
+      unless result.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType, SyntaxNodeKind::GenericType)
+        raise ArgumentError.new("receiver-bearing MethodDef requires a Path, NilableType, SelfType, or GenericType result")
       end
 
       parameter_refs = signature.children[0...-1]
@@ -523,8 +569,8 @@ module AdamasV2
           raise ArgumentError.new("receiver-bearing MethodDef parameters must be typed ordinary identifiers without defaults")
         end
         restriction = @nodes[parameter.children.first.index.to_i32]
-        unless restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType)
-          raise ArgumentError.new("receiver-bearing MethodDef parameters require one Path or NilableType restriction")
+        unless restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType)
+          raise ArgumentError.new("receiver-bearing MethodDef parameters require one Path, NilableType, or GenericType restriction")
         end
       end
 
