@@ -1,9 +1,10 @@
 """Strict, bounded validation for candidate per-member wire artifacts.
 
 This module checks the closed transport schema, source/revision/arena labels,
-range bounds, allocation refs, reachability, one-parent topology, and parent
-span containment. It does not re-run parser semantics or certify kind-specific
-AST shapes; those remain the authenticated Crystal producer's responsibility.
+range bounds, allocation refs, reachability, one-parent topology, containment,
+and the source-authenticated MethodKeywordSeparator leaf shape. It does not
+re-run parser semantics or certify other kind-specific AST shapes; those remain
+the authenticated Crystal producer's responsibility.
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ import stat
 from typing import Any
 
 
-WIRE_SCHEMA = "adamas-v2-candidate-syntax-graph/v2"
+WIRE_SCHEMA = "adamas-v2-candidate-syntax-graph/v3"
 RUN_SCHEMA = "adamas-v2-candidate-syntax-run/v1"
 VIEW_SCHEMA = "adamas-v2-verified-source-closure-view/v1"
 MAX_JSON_DEPTH = 64
@@ -397,6 +398,8 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any]) -
             typed=False, label=f"nodes[{index}].span",
         )
         spans.append((node_span["start_byte"], node_span["end_byte"]))
+        if node["kind"] == "MethodKeywordSeparator":
+            _validate_method_keyword_separator(node, node_span, source_bytes, f"nodes[{index}]")
         for field in ("name", "value"):
             if node[field] is not None:
                 _text(node[field], f"nodes[{index}].{field}", empty=True)
@@ -453,6 +456,30 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any]) -
                 raise CandidateWireError("tree child span is outside its parent span")
 
 
+def _validate_method_keyword_separator(node: dict[str, Any], span: dict[str, Any],
+                                       source_bytes: bytes, label: str) -> None:
+    start = span["start_byte"]
+    end = span["end_byte"]
+    if end != start + 1 or source_bytes[start:end] != b"*":
+        raise CandidateWireError(f"{label} MethodKeywordSeparator is not the exact source `*` byte")
+    if (
+        node["name"] is not None
+        or node["value"] is not None
+        or node["call_form"] is not None
+        or node["name_span"] is not None
+        or node["path_is_absolute"] is not False
+        or node["is_struct"] is not False
+        or node["is_abstract"] is not False
+        or node["visibility"] is not None
+        or node["end_span"] is not None
+        or node["integer_literal"] is not None
+        or node["header_span"] is not None
+        or node["children"] != []
+        or node["block_parameters"] != []
+    ):
+        raise CandidateWireError(f"{label} MethodKeywordSeparator must be a metadata-free leaf")
+
+
 def validate_artifact_bytes(raw: bytes, *, expected_sha256: str, expected_member: dict[str, Any],
                             capture: dict[str, Any], schema: dict[str, Any], source_bytes: bytes,
                             cap: int = MAX_ARTIFACT_BYTES_EACH) -> dict[str, Any]:
@@ -460,6 +487,13 @@ def validate_artifact_bytes(raw: bytes, *, expected_sha256: str, expected_member
         raise CandidateWireError(f"candidate member artifact exceeds {cap} byte cap")
     if sha256(raw) != expected_sha256:
         raise CandidateWireError("candidate member artifact digest mismatch")
+    if (
+        type(schema) is not dict
+        or schema.get("schema_id") != WIRE_SCHEMA
+        or type(schema.get("version")) is not int
+        or schema.get("version") != 3
+    ):
+        raise CandidateWireError("candidate schema map is not the current v3 identity")
     document = parse_json(raw, cap=cap, label="candidate member artifact")
     document = _object(document, {"schema", "candidate", "capture", "member", "source_unit", "parse", "projection", "tree"}, "candidate member artifact")
     if type(document["schema"]) is not str or document["schema"] != WIRE_SCHEMA or type(document["candidate"]) is not str or document["candidate"] != "AdamasV2":

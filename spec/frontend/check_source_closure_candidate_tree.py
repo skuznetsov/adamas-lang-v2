@@ -71,7 +71,7 @@ def setup_artifact(schema: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
         "closure_sha256": "2" * 64,
         "head": "3" * 40,
         "pin": {"version": "1.21.1", "commit": "4" * 40, "tree": "5" * 40},
-        "schema_sha256": digest((ROOT / "tools/candidate/source_closure_candidate_schema_v2.json").read_bytes()),
+        "schema_sha256": digest((ROOT / "tools/candidate/source_closure_candidate_schema_v3.json").read_bytes()),
     }
     member = {"order": 0, "path": "src/one.cr", "bytes": len(source), "sha256": digest(source)}
     document = {
@@ -104,6 +104,23 @@ def setup_artifact(schema: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
     return document, capture, member, source
 
 
+def setup_method_keyword_separator(
+    schema: dict[str, Any], source: bytes = b"*",
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], bytes]:
+    document, capture, _member, _ = setup_artifact(schema)
+    member = {"order": 0, "path": "src/one.cr", "bytes": len(source), "sha256": digest(source)}
+    document["member"] = member
+    document["source_unit"]["uri"] = f"source-closure://{capture['manifest_sha256']}/{member['path']}"
+    document["tree"] = {
+        "revision_ref": "r0",
+        "arena_ref": "a0",
+        "root": {"arena_ref": "a0", "slot": 0},
+        "allocated_node_count": 1,
+        "nodes": [node("MethodKeywordSeparator", 0, 0, 1)],
+    }
+    return document, capture, member, source
+
+
 def validate_document(document: dict[str, Any], capture: dict[str, Any], member: dict[str, Any], source: bytes,
                       schema: dict[str, Any], *, expected_sha256: str | None = None) -> dict[str, Any]:
     raw = wire.canonical_json(document)
@@ -129,12 +146,15 @@ def test_graph_guards(schema: dict[str, Any]) -> None:
     original, capture, member, source = setup_artifact(schema)
     validate_document(original, capture, member, source, schema)
 
-    v1_document = copy.deepcopy(original)
-    v1_document["schema"] = "adamas-v2-candidate-syntax-graph/v1"
-    expect_wire_error(
-        "historical v1 graph label under the current v2 reader",
-        lambda: validate_document(v1_document, capture, member, source, schema),
-    )
+    for version in ("v1", "v2"):
+        historical_document = copy.deepcopy(original)
+        historical_document["schema"] = f"adamas-v2-candidate-syntax-graph/{version}"
+        expect_wire_error(
+            f"historical {version} graph label under the current v3 reader",
+            lambda historical_document=historical_document: validate_document(
+                historical_document, capture, member, source, schema
+            ),
+        )
 
     # Same node count and kind, but a changed scalar must not match the sealed
     # artifact digest. This is integrity evidence, not semantic AST validation.
@@ -222,6 +242,52 @@ def test_graph_guards(schema: dict[str, Any]) -> None:
     # its own original one-byte fixture before validating it.
     _, capture, member, source = setup_artifact(schema)
     validate_document(issue, capture, member, source, schema)
+
+
+def test_method_keyword_separator_leaf(schema: dict[str, Any]) -> None:
+    document, capture, member, source = setup_method_keyword_separator(schema)
+    validate_document(document, capture, member, source, schema)
+
+    wrong_source, capture, member, source = setup_method_keyword_separator(schema, b"x")
+    expect_wire_error(
+        "marker kind does not authenticate against its source byte",
+        lambda: validate_document(wrong_source, capture, member, source, schema),
+    )
+
+    mutations = (
+        ("marker payload", lambda d: d["tree"]["nodes"][0].update({"value": "*"})),
+        ("marker name", lambda d: d["tree"]["nodes"][0].update({"name": "*"})),
+        ("marker call metadata", lambda d: d["tree"]["nodes"][0].update({"call_form": "Implicit"})),
+        ("marker name span", lambda d: d["tree"]["nodes"][0].update({
+            "name_span": {"revision_ref": "r0", "start_byte": 0, "end_byte": 1},
+        })),
+        ("marker absolute path metadata", lambda d: d["tree"]["nodes"][0].update({"path_is_absolute": True})),
+        ("marker struct metadata", lambda d: d["tree"]["nodes"][0].update({"is_struct": True})),
+        ("marker abstract metadata", lambda d: d["tree"]["nodes"][0].update({"is_abstract": True})),
+        ("marker visibility", lambda d: d["tree"]["nodes"][0].update({"visibility": "Private"})),
+        ("marker end span", lambda d: d["tree"]["nodes"][0].update({
+            "end_span": {"revision_ref": "r0", "start_byte": 0, "end_byte": 1},
+        })),
+        ("marker integer payload", lambda d: d["tree"]["nodes"][0].update({
+            "integer_literal": {"kind": "Decimal", "raw_spelling": "1", "value": {"type": "Int64", "decimal": "1"}},
+        })),
+        ("marker header span", lambda d: d["tree"]["nodes"][0].update({
+            "header_span": {"revision_ref": "r0", "start_byte": 0, "end_byte": 1},
+        })),
+        ("marker children", lambda d: d["tree"]["nodes"][0].update({"children": [{"arena_ref": "a0", "slot": 0}]})),
+        ("marker block parameters", lambda d: d["tree"]["nodes"][0].update({"block_parameters": [{
+            "name": "x", "name_span": {"revision_ref": "r0", "start_byte": 0, "end_byte": 1},
+        }]})),
+        ("marker wider span", lambda d: d["tree"]["nodes"][0]["span"].update({"end_byte": 2})),
+    )
+    for label, mutate in mutations:
+        candidate, capture, member, source = setup_method_keyword_separator(schema)
+        mutate(candidate)
+        expect_wire_error(
+            label,
+            lambda candidate=candidate, capture=capture, member=member, source=source:
+            validate_document(candidate, capture, member, source, schema),
+        )
 
 
 def test_integer_literal_storage_types(schema: dict[str, Any]) -> None:
@@ -366,7 +432,7 @@ def test_run_directory_guards(schema: dict[str, Any]) -> None:
             (ROOT / "tools/candidate/source_closure_candidate_schema_v1.json").read_bytes()
         )
         expect_wire_error(
-            "v1 schema-bound verified view under the current v2 reader",
+            "v1 schema-bound verified view under the current v3 reader",
             lambda: wire.validate_run_directory(
                 run_dir,
                 expected_index_sha256=index_sha,
@@ -570,7 +636,7 @@ def test_preparer_rejects_symlink_ancestors() -> None:
 
 
 def test_schema_integer_caps() -> None:
-    original = (ROOT / "tools/candidate/source_closure_candidate_schema_v2.json").read_text(encoding="utf-8")
+    original = (ROOT / "tools/candidate/source_closure_candidate_schema_v3.json").read_text(encoding="utf-8")
     document = json.loads(original)
     document["capture_limits"]["members"] = float(document["capture_limits"]["members"])
     with tempfile.TemporaryDirectory(prefix="candidate-tree-schema-") as temporary:
@@ -583,48 +649,85 @@ def test_schema_integer_caps() -> None:
     raise AssertionError("floating point capture limit was accepted as an integer cap")
 
 
-def test_schema_v2_transition() -> None:
-    try:
-        schema_module.load_verified_schema(ROOT, ROOT / "tools/candidate/source_closure_candidate_schema_v1.json")
-    except schema_module.CandidateSchemaError:
-        pass
-    else:
-        raise AssertionError("historical v1 schema map was accepted by the current v2 loader")
+def test_schema_v3_transition(schema: dict[str, Any]) -> None:
+    for version in ("v1", "v2"):
+        try:
+            schema_module.load_verified_schema(ROOT, ROOT / f"tools/candidate/source_closure_candidate_schema_{version}.json")
+        except schema_module.CandidateSchemaError:
+            pass
+        else:
+            raise AssertionError(f"historical {version} schema map was accepted by the current v3 loader")
 
-    original = json.loads((ROOT / "tools/candidate/source_closure_candidate_schema_v2.json").read_text(encoding="utf-8"))
-    if not original["enum_domains"]["SyntaxNodeKind"] or original["enum_domains"]["SyntaxNodeKind"][-1] != "CharLiteral":
-        raise AssertionError("v2 SyntaxNodeKind must append CharLiteral after all v1 values")
+    previous = json.loads((ROOT / "tools/candidate/source_closure_candidate_schema_v2.json").read_text(encoding="utf-8"))
+    current = json.loads((ROOT / "tools/candidate/source_closure_candidate_schema_v3.json").read_text(encoding="utf-8"))
+    previous_kinds = previous["enum_domains"]["SyntaxNodeKind"]
+    current_kinds = current["enum_domains"]["SyntaxNodeKind"]
+    if not previous_kinds or previous_kinds[-1] != "CharLiteral":
+        raise AssertionError("historical v2 SyntaxNodeKind must preserve CharLiteral as its final value")
+    if current_kinds[:-1] != previous_kinds or current_kinds[-1] != "MethodKeywordSeparator":
+        raise AssertionError("v3 SyntaxNodeKind must append MethodKeywordSeparator without changing v2 ordinals")
+    if current["coverage"]["enum_domains"] != current["enum_domains"]:
+        raise AssertionError("v3 duplicated enum-domain copies disagree")
+
+    # The wire reader must reject a caller-supplied historical map even when
+    # the artifact itself carries the current v3 wire identity.
+    document, capture, member, source = setup_method_keyword_separator(schema)
+    expect_wire_error(
+        "historical v2 schema map supplied to current v3 wire reader",
+        lambda: validate_document(document, capture, member, source, previous),
+    )
+
+    def kinds(document: dict[str, Any]) -> list[str]:
+        return document["enum_domains"]["SyntaxNodeKind"]
+
+    def both_kinds(document: dict[str, Any]) -> list[str]:
+        return document["coverage"]["enum_domains"]["SyntaxNodeKind"]
 
     mutations = (
-        ("duplicate enum copy mismatch", lambda d: d["coverage"]["enum_domains"]["SyntaxNodeKind"].pop()),
+        ("duplicate enum copy mismatch", lambda d: both_kinds(d).pop()),
         (
             "reordered duplicate enum copies",
+            lambda d: (kinds(d).reverse(), both_kinds(d).reverse()),
+        ),
+        (
+            "missing method separator from both enum copies",
+            lambda d: (kinds(d).pop(), both_kinds(d).pop()),
+        ),
+        (
+            "duplicated method separator in both enum copies",
+            lambda d: (kinds(d).append("MethodKeywordSeparator"), both_kinds(d).append("MethodKeywordSeparator")),
+        ),
+        (
+            "method separator moved before CharLiteral",
             lambda d: (
-                d["enum_domains"]["SyntaxNodeKind"].reverse(),
-                d["coverage"]["enum_domains"]["SyntaxNodeKind"].reverse(),
+                kinds(d).__setitem__(-2, kinds(d)[-1]),
+                kinds(d).__setitem__(-1, "CharLiteral"),
+                both_kinds(d).__setitem__(-2, both_kinds(d)[-1]),
+                both_kinds(d).__setitem__(-1, "CharLiteral"),
             ),
         ),
     )
     for label, mutate in mutations:
-        document = copy.deepcopy(original)
-        mutate(document)
-        with tempfile.TemporaryDirectory(prefix="candidate-tree-v2-schema-") as temporary:
+        candidate = copy.deepcopy(current)
+        mutate(candidate)
+        with tempfile.TemporaryDirectory(prefix="candidate-tree-v3-schema-") as temporary:
             path = Path(temporary).resolve(strict=True) / "schema.json"
-            path.write_text(json.dumps(document), encoding="utf-8")
+            path.write_text(json.dumps(candidate), encoding="utf-8")
             try:
                 schema_module.load_verified_schema(ROOT, path)
             except schema_module.CandidateSchemaError:
                 continue
-        raise AssertionError(f"{label}: invalid v2 enum domains were accepted")
+        raise AssertionError(f"{label}: invalid v3 enum domains were accepted")
 
 
 def main() -> None:
     schema = schema_module.load_verified_schema(ROOT)
     test_graph_guards(schema)
+    test_method_keyword_separator_leaf(schema)
     test_integer_literal_storage_types(schema)
     test_run_directory_guards(schema)
     test_schema_integer_caps()
-    test_schema_v2_transition()
+    test_schema_v3_transition(schema)
     test_fifo_readers()
     test_preparer_rejects_symlink_ancestors()
     print("candidate source-closure wire checks: PASS")

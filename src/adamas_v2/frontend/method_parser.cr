@@ -190,6 +190,8 @@ module AdamasV2
         has_default = false
         has_untyped_parameter = false
         has_instance_variable_parameter = false
+        has_keyword_separator = false
+        positional_default_seen = false
         skip_admitted_header_gap!(opening.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
         if closing = @session.current_token
           if closing.kind.right_paren?
@@ -208,7 +210,19 @@ module AdamasV2
             @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method parameter")
           end
           if token.kind.star?
-            @session.unsupported(token.span, "splat method parameters are outside the SourceSpan slice")
+            @session.unsupported(token.span, "receiver-qualified methods do not admit a keyword-only separator") if receiver_parameters
+            @session.unsupported(token.span, "keyword-only separator requires typed parameters") if has_untyped_parameter
+            @session.unsupported(token.span, "method signature has more than one keyword-only separator") if has_keyword_separator
+            separator, comma = BareMethodKeywordSeparatorParser.new(@session).parse!(token)
+            parameters << separator
+            has_keyword_separator = true
+            positional_default_seen = false
+            following = skip_admitted_header_gap!(comma.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
+            unless following && (following.kind.identifier? || following.kind.instance_variable?)
+              item = @session.current_item
+              @session.unsupported(item ? item.span : @session.eof_span, "keyword-only separator must be followed by a named parameter")
+            end
+            next
           end
           if token.kind.comma?
             @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected a method parameter after ','")
@@ -263,6 +277,7 @@ module AdamasV2
                    end
             restriction = type
           else
+            @session.unsupported(token.span, "keyword-only method parameters require a type restriction") if has_keyword_separator
             @session.unsupported(token.span, "receiver-qualified methods require typed parameters") if receiver_parameters
             if is_instance_variable
               item = @session.current_item
@@ -279,7 +294,7 @@ module AdamasV2
             has_untyped_parameter = true
           end
 
-          previous_default = has_default
+          previous_default = positional_default_seen
           default_ref : NodeRef? = nil
           if equals = @session.current_token
             if equals.kind.assign?
@@ -309,10 +324,9 @@ module AdamasV2
               end
               default_ref = @session.append(SyntaxNodeKind::ParameterDefault, default_span, children: [expression])
               has_default = true
+              positional_default_seen = true unless has_keyword_separator
               @session.skip_horizontal_and_comments
             end
-          elsif previous_default
-            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method parameter following a default must also have a default")
           end
           if previous_default && default_ref.nil?
             @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method parameter following a default must also have a default")

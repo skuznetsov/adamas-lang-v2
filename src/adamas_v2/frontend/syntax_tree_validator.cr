@@ -90,6 +90,8 @@ module AdamasV2
       end
       raise ArgumentError.new("syntax tree contains unreachable nodes") unless reachable.all?
 
+      MethodKeywordSeparatorOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
+
       # IsAPredicate owns only its exact type child and the measured
       # receiver-free expression corridor. Run this after the complete parent
       # and reachability facts exist, before generic/composition routes inspect

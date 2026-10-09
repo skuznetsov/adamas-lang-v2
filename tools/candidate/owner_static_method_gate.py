@@ -84,6 +84,16 @@ SPEC_MODES: dict[str, tuple[str, ...]] = {
         "spec/frontend/call_block_body_brace_owner_spec.cr",
     ),
     "character-literal-parser-red": ("spec/frontend/character_literal_spec.cr",),
+    "method-keyword-separator-red": ("spec/frontend/method_keyword_separator_spec.cr",),
+    "method-keyword-separator": (
+        "spec/frontend/method_keyword_separator_spec.cr",
+        "spec/frontend/method_keyword_separator_guard_spec.cr",
+        "spec/native/method_keyword_separator_refusal_spec.cr",
+        "spec/frontend/method_header_spec.cr",
+        "spec/frontend/typed_parameter_defaults_spec.cr",
+        "spec/frontend/multiline_typed_parameter_spec.cr",
+        "spec/frontend/visibility_receiver_method_spec.cr",
+    ),
     "character-literal": (
         "spec/frontend/character_literal_spec.cr",
         "spec/frontend/character_literal_core_spec.cr",
@@ -748,7 +758,7 @@ def write_prelaunch_failure(args: argparse.Namespace, exc: BaseException) -> Non
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", required=True, choices=("project-hir", "typed-local", "character-literal-parser-red", "character-literal", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "project-native-cross-unit-static-red", "project-native-cross-unit-static", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "character-pin-capture", "character-current-v2-guard", "character-capture-contract-guard", "character-raw-char-guard", "character-full-ast-compare", "full", "format"))
+    parser.add_argument("--mode", required=True, choices=("project-hir", "typed-local", "character-literal-parser-red", "method-keyword-separator-red", "method-keyword-separator", "character-literal", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "project-native-cross-unit-static-red", "project-native-cross-unit-static", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "character-pin-capture", "method-keyword-separator-pin-capture-ordinary", "method-keyword-separator-pin-capture-typed-ivar", "method-keyword-separator-compare-ordinary", "method-keyword-separator-compare-typed-ivar", "character-current-v3-guard", "character-capture-contract-guard", "character-raw-char-guard", "character-method-keyword-separator-guard", "character-full-ast-compare", "full", "format"))
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--preflight", action="store_true")
     action.add_argument("--run", action="store_true")

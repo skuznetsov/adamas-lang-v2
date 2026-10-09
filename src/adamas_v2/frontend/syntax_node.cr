@@ -68,6 +68,7 @@ module AdamasV2
     ArrayLiteral
     IsAPredicate
     CharLiteral
+    MethodKeywordSeparator
   end
 
   enum CallForm

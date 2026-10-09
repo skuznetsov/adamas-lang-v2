@@ -191,11 +191,24 @@ module AdamasV2
       parameter_facts : Array(MethodParameterFact),
     ) : Bool
       has_result = children.last?.try(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType, SyntaxNodeKind::GenericType)) || false
-      parameters = has_result ? children[0...-1] : children
-      return false unless parameters.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter))
+      elements = has_result ? children[0...-1] : children
+      return false unless elements.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter, SyntaxNodeKind::MethodKeywordSeparator))
+      parameters = elements.reject(&.kind.method_keyword_separator?)
       return false unless parameter_facts.size == parameters.size &&
                           parameter_facts.map(&.node.ref) == parameters.map(&.ref)
-      return false unless valid_required_default_order?(parameter_facts)
+
+      separators = elements.each_index.select { |index| elements[index].kind.method_keyword_separator? }.to_a
+      return false if separators.size > 1
+      if separator_index = separators.first?
+        return false if separator_index >= elements.size - 1
+        return false if parameters.empty? || parameter_facts.any?(&.untyped?)
+        positional_parameter_count = elements[0...separator_index].count do |element|
+          !element.kind.method_keyword_separator?
+        end
+        return false unless valid_required_default_order?(parameter_facts[0...positional_parameter_count])
+      else
+        return false unless valid_required_default_order?(parameter_facts)
+      end
       has_untyped = parameter_facts.any?(&.untyped?)
       return false if has_untyped && !@layout.line_terminator_free?(span.start_byte, span.end_byte)
       result = has_result ? children.last : nil
@@ -206,7 +219,7 @@ module AdamasV2
       end
 
       if @revision.byte_at(span.start_byte) == '('.ord.to_u8
-        closing = method_parameter_list_end(span, parameters)
+        closing = method_parameter_list_end(span, elements)
         return false unless closing
         if result
           colon = skip_method_header_horizontal(closing.end_byte, result.span.start_byte)
@@ -255,18 +268,18 @@ module AdamasV2
         SyntaxNodeKind::Not, SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral)
     end
 
-    private def method_parameter_list_end(span : SourceSpan, parameters : Array(SyntaxNode)) : SourceSpan?
+    private def method_parameter_list_end(span : SourceSpan, elements : Array(SyntaxNode)) : SourceSpan?
       return nil unless @revision.byte_at(span.start_byte) == '('.ord.to_u8
       cursor = span.start_byte + 1
-      if parameters.empty?
+      if elements.empty?
         close = skip_method_header_horizontal(cursor, span.end_byte)
         return nil unless close && close < span.end_byte && @revision.byte_at(close) == ')'.ord.to_u8
         return SourceSpan.new(@revision, close, close + 1)
       end
-      parameters.each_with_index do |parameter, index|
-        return nil unless method_header_gap_only?(cursor, parameter.span.start_byte, true)
-        cursor = parameter.span.end_byte
-        if index < parameters.size - 1
+      elements.each_with_index do |element, index|
+        return nil unless method_header_gap_only?(cursor, element.span.start_byte, true)
+        cursor = element.span.end_byte
+        if index < elements.size - 1
           comma = skip_method_header_horizontal(cursor, span.end_byte)
           return nil unless comma && comma < span.end_byte && @revision.byte_at(comma) == ','.ord.to_u8
           cursor = comma + 1

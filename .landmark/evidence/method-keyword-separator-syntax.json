@@ -1,0 +1,187 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "method-keyword-separator-syntax",
+  "title": "Bare method keyword separator syntax and selected Pin projection",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The frontend admits one source-authentic bare keyword separator in the bounded receiver-free nominal method-signature corridor and projects two selected method ASTs exactly to pinned Crystal 1.21.1.",
+    "scope": "Verification ran on dirty working-tree bytes based at HEAD e408a6c6d8a76a1e62a84bbc026f1796e6ed8d38. The candidate graph-v3 source-binding guard ran separately from the two selected source-span full-AST comparisons using the explicit method-keyword-separator-v1 profile. Syntax/owner guards, adapter guard, focused/public suites, and format check each bind their own input closure and receipt.",
+    "not_claimed": [
+      "Variadic *args or **kwargs, keyword-call binding, overload resolution, or evaluation of defaults.",
+      "Type checking, inference, native lowering or execution, complete compiler-source parsing, or corpus-wide AST parity.",
+      "General Crystal 1.21.1 or standard-library compatibility, LSP readiness, or S0-to-S1-to-S2-to-S3 bootstrap; no S1 stage or receipt exists."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "precommit dirty working-tree source and test bytes",
+    "base_head": "e408a6c6d8a76a1e62a84bbc026f1796e6ed8d38",
+    "working_tree_clean": false,
+    "execution_is_postcommit": false,
+    "pin": {
+      "release": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+    },
+    "lineage_note": "Records describe the tested working-tree bytes, not a later commit. Format31 intentionally excluded spec/frontend/fixtures/parser_source_span_full_file/method_keyword_separator_typed_ivar.cr because formatter normalization would change its byte-exact captured source; the fixture was checked by the selected Pin comparison and adapter guard."
+  },
+  "contract": {
+    "admitted": "One childless MethodKeywordSeparator at the source-authored '*' span within an existing source-authentic receiver-free nominal method signature. Existing typed ordinary and typed @ivar parameter routes, admitted multiline layout, and supported visibility wrappers compose with it. The marker may not be duplicated or misplaced.",
+    "ordering": "The marker disables the required-after-default rule across its entire typed suffix; the aggregate default flag still controls existing layout and projection behavior. Existing horizontal gap policy applies; guarded newline/comment forms remain refused.",
+    "selected_pairs": [
+      {
+        "fixture": "method_keyword_separator_ordinary",
+        "pin_nodes": 10,
+        "candidate_references": 17,
+        "marker_index": 1
+      },
+      {
+        "fixture": "method_keyword_separator_typed_ivar",
+        "pin_nodes": 9,
+        "candidate_references": 11,
+        "marker_index": 0,
+        "shorthand_derived_assignments": 1
+      }
+    ],
+    "graph_v3_guard": "The current candidate graph uses schema v3, with the new kind appended and existing kind values preserved. Its source-binding guard passed independently; it did not produce the two selected Pin AST comparison results. The archived graph-v2 checker remains unchanged and refuses marker-bearing trees.",
+    "pin_projection": "The two selected Pin AST comparisons used the source-span projector with the explicit method-keyword-separator-v1 profile. That profile authenticates the marker against its source-owned signature, emits Crystal's empty named Arg at the marker position, and sets Def.splat_index. Typed @ivar parameters continue to synthesize their existing body assignment.",
+    "legacy_refusals": "The archived graph-v2 checker refuses marker-bearing trees, and the pre-opt-in source-span tuple independently refuses them. Unknown fields, altered marker shape, and wrong owner/position are refused by the bounded adapter guard."
+  },
+  "verification": {
+    "verdict": "ROBUST within the bounded syntax, source-owner validation, two selected source-span Pin AST projections, separate graph-v3 source-binding guard, both legacy-profile refusals, native fail-closed behavior, and recorded test gates.",
+    "iterator_root_cause": "A failing focused/owner probe exposed that separator positions were selected from a lazy each_index iterator. Calling size consumed it before first? inspected it, so one-marker signatures followed the no-marker validator path. Materializing the positions once fixed suffix-default validation and restored rejection of a forged untyped suffix; the later public suite passed after the fix.",
+    "gates": [
+      {
+        "label": "owner-static-method-keyword-separator-red-20261009-01",
+        "result": "4 examples; 0 failures, 0 errors, 0 pending; pre-implementation assertions measured both target forms as Unsupported",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-method-keyword-separator-red-20261009-01/record.json",
+        "record_sha256": "a4c28637475f9a84099c586a9d6388f50cad2bb9a6b7ab55d4457da520802019"
+      },
+      {
+        "label": "owner-static-method-keyword-separator-20261009-02",
+        "result": "109 examples; 0 failures, errors, or pending",
+        "input_count": 2437,
+        "snapshot_sha256": "93c335ba7a106636387c71a2086d45e0d970958db9f1a9d56a99896a293aceda",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-method-keyword-separator-20261009-02/record.json",
+        "record_sha256": "693fdd823f4e8ee8b9ed67d07cb4712109db9a5172b259a8826fdee33df9fc99"
+      },
+      {
+        "label": "owner-static-full-20261009-07",
+        "result": "98 specs; 1,405 examples; 0 failures, errors, or pending",
+        "input_count": 2437,
+        "snapshot_sha256": "93c335ba7a106636387c71a2086d45e0d970958db9f1a9d56a99896a293aceda",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-07/record.json",
+        "record_sha256": "300d5545fde0fb2830303134ca51e613998e1efbb38a0b17c6623ce52349b2f5",
+        "stdout_sha256": "02c4b617909016d37661e468fdba4c46077291e9a59dc5704a67aed208ded2c3"
+      },
+      {
+        "label": "owner-static-format-20261009-31",
+        "result": "14 selected .cr paths checked; pass, zero output",
+        "input_count": 2442,
+        "snapshot_sha256": "78c4032640bfaaa0ec93e07f2cdd5ecccb8a355c72428b3a426b59e87d586e21",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-31/record.json",
+        "record_sha256": "05eaab997cd9ca01efd188fe8f3cb826e13f496db230cfb10adb0e37af12e090",
+        "prechild_sha256": "7baec97c8be3e9ad3cf1dc185c10fe9b03cb554dde64760f8c46b56f8e310618"
+      },
+      {
+        "label": "owner-static-character-current-v3-guard-20261009-02",
+        "result": "current candidate-v3 source binding guard passed",
+        "input_count": 4270,
+        "snapshot_sha256": "611b38ab7eae32523f5a92de9cd18999ed8874d4fc7ac224e1202ccc3bdfa680",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-current-v3-guard-20261009-02/record.json",
+        "record_sha256": "2143b23af6622da07260930f4b4e8980499e8691984ea0cdb7be7848f3d62fad"
+      },
+      {
+        "label": "owner-static-character-method-keyword-separator-guard-20261009-02",
+        "result": "two captured marker ASTs passed exact shape, selector, legacy-profile, and mutation checks",
+        "input_count": 4075,
+        "snapshot_sha256": "2bda5f69a94088c868c6bc5b22720606c5b902ae1c06099a51e447912a92560b",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-method-keyword-separator-guard-20261009-02/record.json",
+        "record_sha256": "96fb3af2bd9d1d57826e11dd652b14462c57e77832c41205664f3fcfdcd6b04e"
+      }
+    ],
+    "pin_comparisons": [
+      {
+        "label": "owner-static-method-keyword-separator-compare-ordinary-20261009-02",
+        "result": "10 Pin nodes / 17 candidate references; exact match",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-method-keyword-separator-compare-ordinary-20261009-02/record.json",
+        "record_sha256": "7e712a7579acd26c8a39703a20b315ca90e2eaf073d55b9c0899c3df4b8904c7",
+        "candidate_wire_sha256": "8bde69c62b2fc7f2b677075501b2e03da4ef6a67515814d4be89c220135a67ee",
+        "route": "source-span full-AST comparison; method-keyword-separator-v1",
+        "graph_v3_comparison": false
+      },
+      {
+        "label": "owner-static-method-keyword-separator-compare-typed-ivar-20261009-04",
+        "result": "9 Pin nodes / 11 candidate references / 1 shorthand assignment; exact match",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-method-keyword-separator-compare-typed-ivar-20261009-04/record.json",
+        "record_sha256": "750a96c8ddbc51436bbba979dd71ab19c612cd3d07da0d6014a16c4f617cbe58",
+        "route": "source-span full-AST comparison; method-keyword-separator-v1",
+        "graph_v3_comparison": false
+      }
+    ],
+    "pin_captures": [
+      {
+        "result": "captured the pinned ordinary method AST",
+        "operation_label": "owner-static-method-keyword-separator-pin-capture-ordinary-20261009-03",
+        "operation_record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-method-keyword-separator-pin-capture-ordinary-20261009-03/record.json",
+        "operation_record_sha256": "a515fe31012bc618484ffc91da592e53cb00481e13bfd1e5da3b6105f8bf49b4",
+        "inner_label": "source-span-full-file-pin-20261009-03",
+        "inner_record": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261009-03/record.json",
+        "inner_record_sha256": "1f2adf45b7fafc08faad1c033f49ab6c1667b9e028dd416d2bf33b9e7780a1d2"
+      },
+      {
+        "result": "captured the pinned typed-ivar method AST and shorthand assignment",
+        "operation_label": "owner-static-method-keyword-separator-pin-capture-typed-ivar-20261009-04",
+        "operation_record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-method-keyword-separator-pin-capture-typed-ivar-20261009-04/record.json",
+        "operation_record_sha256": "13c05bc422d76e3560be05d83019f7d4ae1dd887d7e527ed2196648f2ebad28a",
+        "inner_label": "source-span-full-file-pin-20261009-04",
+        "inner_record": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261009-04/record.json",
+        "inner_record_sha256": "fe5cad29c92e3810b6596d33fb1932eb988bcef90c5aca9980fd0780a4cc8157"
+      }
+    ],
+    "adversary": "Root-authenticated independent source-span normalization matched both captured Pin trees. A changed ordinary Def name is rejected at the first difference; a changed typed-ivar name is rejected at the synthesized assignment target. Marker-bearing wire is refused separately by the archived graph-v2 checker and the pre-opt-in source-span tuple; malformed/extra marker metadata is refused by the bounded adapter guard. Native lowering remains fail-closed for this syntax."
+  },
+  "bindings": {
+    "production_sources": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "src/adamas_v2/frontend/bare_method_keyword_separator_parser.cr",
+      "src/adamas_v2/frontend/method_keyword_separator_ownership_validator.cr",
+      "src/adamas_v2/frontend/method_keyword_separator_shape_validator.cr",
+      "tools/candidate/source_closure_ast_comparison/definition_mapping.py",
+      "tools/candidate/source_span_pin_normalizer.py",
+      "tools/candidate/source_span_method_keyword_separator_projection.py",
+      "tools/candidate/source_closure_candidate_schema.py",
+      "tools/candidate/source_closure_candidate_schema_v3.json",
+      "tools/candidate/source_closure_candidate_tree/model.cr",
+      "tools/candidate/source_closure_candidate_tree/wire.py",
+      "tools/candidate/character_literal_gate_operations.py",
+      "tools/candidate/owner_static_method_gate.py",
+      "tools/candidate/compare_parser_slice.py"
+    ],
+    "specs_and_fixtures": [
+      "spec/frontend/method_keyword_separator_spec.cr",
+      "spec/frontend/method_keyword_separator_guard_spec.cr",
+      "spec/native/method_keyword_separator_refusal_spec.cr",
+      "spec/frontend/check_source_span_method_keyword_separator_projection.py",
+      "spec/frontend/fixtures/parser_source_span_full_file/method_keyword_separator_ordinary.cr",
+      "spec/frontend/fixtures/parser_source_span_full_file/method_keyword_separator_ordinary.json",
+      "spec/frontend/fixtures/parser_source_span_full_file/method_keyword_separator_typed_ivar.cr",
+      "spec/frontend/fixtures/parser_source_span_full_file/method_keyword_separator_typed_ivar.json"
+    ]
+  },
+  "decay_and_refresh": {
+    "decays_on": "Any change to bound parser, validator, mapper, schema, normalizer, comparator, gate, fixture, Pin binary/source, selected roster, or execution profile bytes. A later commit changes revision identity, but does not by itself change identical tested bytes.",
+    "refresh": "If bound bytes, selected roster, or execution profile change, rerun the marker-focused parser/owner/native gates and the current-v3 plus adapter guards on the intended bytes; recapture and compare both Pin fixtures if parser/mapper/normalizer/profile or fixtures change; rerun the dynamic full suite after any compiled-source or spec byte change. For postcommit attribution, preserve the precommit execution labels and first verify byte equality and recompose the relevant input bindings; do not automatically rerun gates solely because an unchanged byte closure now has a commit identity.",
+    "failure_policy": "Keep historical v2 bytes immutable. If any source or fixture binding changes, downgrade dependent claims until the matching guard, projection, and required public gates are refreshed.",
+    "postcommit_attribution": "These are precommit execution records. Attribute them to a commit only after the bound source/test/tool/fixture bytes are verified equal and the relevant input snapshots are recomposed against that revision; a commit identity change alone does not require rerunning gates."
+  },
+  "documentation_bindings": [
+    "docs/METHOD_KEYWORD_SEPARATOR_SDD.md",
+    "FEATURES.md",
+    "LANDMARKS.md"
+  ]
+}

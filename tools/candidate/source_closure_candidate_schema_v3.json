@@ -1,0 +1,542 @@
+{
+  "capture_limits": {
+    "artifact_bytes_per_member": 16777216,
+    "artifact_bytes_per_run": 268435456,
+    "run_index_bytes": 131072,
+    "members": 128,
+    "source_bytes_per_member": 65536,
+    "source_bytes_per_run": 2097152,
+    "verified_view_bytes": 131072
+  },
+  "coverage": {
+    "completeness_rule": "Every node record has transport ref plus all 15 semantic/edge facts. Emit every nullable field, false boolean, empty array, and ordered edge explicitly. No kind-specific field elision. MethodKeywordSeparator is a source-authenticated one-byte `*` leaf with no payload or metadata.",
+    "enum_domains": {
+      "CallForm": [
+        "Operator",
+        "Implicit",
+        "ParenthesizedDirect",
+        "ImplicitArguments",
+        "NominalProperty",
+        "Receiver",
+        "ReceiverParenthesized",
+        "ReceiverParenthesizedShorthand",
+        "IndexRead",
+        "IndexReadSafe",
+        "IndexWrite"
+      ],
+      "DeclarationVisibility": [
+        "Private",
+        "Protected"
+      ],
+      "IntegerLiteralKind": [
+        "Decimal",
+        "HexUInt8",
+        "DecimalUInt64"
+      ],
+      "ParseIssueCode": [
+        "InvalidEncoding",
+        "LexicalError",
+        "LeadingZeroInteger",
+        "UnexpectedToken",
+        "ExpectedExpression",
+        "ExpectedRightParen",
+        "SelfInitialization",
+        "InvalidAssignmentTarget",
+        "UnsupportedSyntax",
+        "IntegerOutOfRange",
+        "NestingLimit",
+        "NodeLimit",
+        "AstDepthLimit"
+      ],
+      "ParseStatus": [
+        "Complete",
+        "Rejected",
+        "Unsupported",
+        "BudgetExceeded"
+      ],
+      "SyntaxNodeKind": [
+        "Nop",
+        "Expressions",
+        "ExpressionsParen",
+        "NumberLiteral",
+        "Var",
+        "Call",
+        "CallWithBlock",
+        "Block",
+        "Assign",
+        "OpAssign",
+        "ClassVariable",
+        "BoolLiteral",
+        "If",
+        "While",
+        "FunctionDef",
+        "FunctionSignature",
+        "Parameter",
+        "TypeName",
+        "FunctionBody",
+        "StringLiteral",
+        "Require",
+        "Path",
+        "PathSegment",
+        "TypeParameterList",
+        "TypeParameter",
+        "NominalBody",
+        "EnumBody",
+        "EnumMember",
+        "ModuleDef",
+        "ClassDef",
+        "EnumDef",
+        "VisibilityModifier",
+        "InstanceVariable",
+        "ReadInstanceVar",
+        "TypeDeclaration",
+        "TypedLocalDeclaration",
+        "MethodDef",
+        "MethodSignature",
+        "MethodParameter",
+        "InstanceVariableParameter",
+        "MethodBody",
+        "Unless",
+        "Or",
+        "Return",
+        "MethodSelfReceiver",
+        "SelfType",
+        "And",
+        "Ternary",
+        "NilableType",
+        "NilLiteral",
+        "ParameterDefault",
+        "NilPredicate",
+        "NilableCast",
+        "ShorthandBlock",
+        "ImplicitBlockReceiver",
+        "GenericType",
+        "Case",
+        "WhenArm",
+        "WhenHeader",
+        "WhenBody",
+        "ElseArm",
+        "UnionType",
+        "GroupedType",
+        "Not",
+        "HashLiteral",
+        "ArrayLiteral",
+        "IsAPredicate",
+        "CharLiteral",
+        "MethodKeywordSeparator"
+      ]
+    },
+    "getter_inventory": [
+      {
+        "citation": "syntax_node.cr:97",
+        "crystal_type": "SyntaxNodeKind",
+        "encoding": "closed enum spelling string",
+        "nullability": "required",
+        "wire_name": "kind"
+      },
+      {
+        "citation": "syntax_node.cr:98; source_span.cr:1-35",
+        "crystal_type": "SourceSpan",
+        "encoding": "{revision_ref,start_byte,end_byte}; half-open Int64 byte offsets",
+        "nullability": "required",
+        "wire_name": "span"
+      },
+      {
+        "citation": "syntax_node.cr:99",
+        "crystal_type": "String?",
+        "encoding": "UTF-8 JSON string or explicit null",
+        "nullability": "nullable",
+        "wire_name": "name"
+      },
+      {
+        "citation": "syntax_node.cr:100",
+        "crystal_type": "String?",
+        "encoding": "UTF-8 JSON string or explicit null",
+        "nullability": "nullable",
+        "wire_name": "value"
+      },
+      {
+        "citation": "syntax_node.cr:101",
+        "crystal_type": "CallForm?",
+        "encoding": "closed enum spelling string or explicit null",
+        "nullability": "nullable",
+        "wire_name": "call_form"
+      },
+      {
+        "citation": "syntax_node.cr:102",
+        "crystal_type": "SourceSpan?",
+        "encoding": "span object or explicit null",
+        "nullability": "nullable",
+        "wire_name": "name_span"
+      },
+      {
+        "citation": "syntax_node.cr:103",
+        "crystal_type": "Bool",
+        "encoding": "JSON boolean, including false",
+        "nullability": "required",
+        "wire_name": "path_is_absolute"
+      },
+      {
+        "citation": "syntax_node.cr:104",
+        "crystal_type": "Bool",
+        "encoding": "JSON boolean, including false",
+        "nullability": "required",
+        "wire_name": "is_struct"
+      },
+      {
+        "citation": "syntax_node.cr:105",
+        "crystal_type": "Bool",
+        "encoding": "JSON boolean, including false",
+        "nullability": "required",
+        "wire_name": "is_abstract"
+      },
+      {
+        "citation": "syntax_node.cr:106",
+        "crystal_type": "DeclarationVisibility?",
+        "encoding": "closed enum spelling string or explicit null",
+        "nullability": "nullable",
+        "wire_name": "visibility"
+      },
+      {
+        "citation": "syntax_node.cr:107",
+        "crystal_type": "SourceSpan?",
+        "encoding": "span object or explicit null",
+        "nullability": "nullable",
+        "wire_name": "end_span"
+      },
+      {
+        "citation": "syntax_node.cr:108; source_span_syntax_payloads.cr:2-18",
+        "crystal_type": "IntegerLiteralPayload?",
+        "encoding": "object {kind,raw_spelling,value:{type,decimal}} or explicit null",
+        "nullability": "nullable",
+        "wire_name": "integer_literal"
+      },
+      {
+        "citation": "syntax_node.cr:109",
+        "crystal_type": "SourceSpan?",
+        "encoding": "span object or explicit null",
+        "nullability": "nullable",
+        "wire_name": "header_span"
+      },
+      {
+        "citation": "syntax_node.cr:111,138-140",
+        "crystal_type": "Array(NodeRef)",
+        "encoding": "ordered array of arena-qualified refs; empty remains []",
+        "nullability": "required",
+        "wire_name": "children"
+      },
+      {
+        "citation": "syntax_node.cr:112,142-143; block_parameter_metadata.cr:4-16",
+        "crystal_type": "Array(BlockParameterMetadata)",
+        "encoding": "ordered array of {name,name_span}; empty remains []",
+        "nullability": "required",
+        "wire_name": "block_parameters"
+      }
+    ],
+    "nested_payloads": {
+      "block_parameter": {
+        "fields": [
+          "name",
+          "name_span"
+        ],
+        "order": "source order; preserve empty collection and every element"
+      },
+      "integer_literal": {
+        "fields": [
+          "kind",
+          "raw_spelling",
+          "value"
+        ],
+        "value_encoding": "tag Int64 or UInt64 and store the exact signed decimal spelling as a JSON string; never pass UInt64 through IEEE-754 JSON number"
+      }
+    },
+    "source_range_contract": "All SourceSpan and RawByteRange values carry row-local revision_ref r0 and exact half-open byte offsets. Validate each against the exact SourceRevision before reading offsets. No line/column conversion occurs in this raw candidate wire.",
+    "syntax_node_semantic_facts": 15,
+    "transport_identity": {
+      "citation": "syntax_node.cr:96; node_ref.cr:55-87; syntax_tree.cr:5-27; syntax_tree_validator.cr:18-21,31-45",
+      "crystal_type": "NodeRef",
+      "encoding": "{arena_ref:'a0',slot:int64}",
+      "identity_contract": "Artifact-local label a0 is a name for the already-authenticated exact SyntaxTree.arena_id. Before serialization require the node ref owner and every edge owner to equal that arena and every index to validate. Labels are not global/stable arena IDs.",
+      "wire_name": "ref"
+    },
+    "transport_identity_fact": 1
+  },
+  "coverage_sources": [
+    {
+      "lines": "2-150",
+      "path": "src/adamas_v2/frontend/syntax_node.cr",
+      "sha256": "748e6b21744cc9f024c8f0da9209cc742fa5c3e1ac197b9f0ade09103348e322"
+    },
+    {
+      "lines": "5-27",
+      "path": "src/adamas_v2/frontend/syntax_tree.cr",
+      "sha256": "59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576"
+    },
+    {
+      "lines": "1-641",
+      "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "sha256": "a4e22ffa3ef8c793e94e497943328fbd6be21a615eedd9fff94e63b8663a297b"
+    },
+    {
+      "lines": "1-88",
+      "path": "src/adamas_v2/frontend/node_ref.cr",
+      "sha256": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8"
+    },
+    {
+      "lines": "1-37",
+      "path": "src/adamas_v2/frontend/source_span.cr",
+      "sha256": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad"
+    },
+    {
+      "lines": "1-44",
+      "path": "src/adamas_v2/frontend/raw_byte_range.cr",
+      "sha256": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1"
+    },
+    {
+      "lines": "34-109",
+      "path": "src/adamas_v2/frontend/source_revision.cr",
+      "sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f"
+    },
+    {
+      "lines": "1-475",
+      "path": "src/adamas_v2/frontend/parser_types.cr",
+      "sha256": "34b22ec435790cd5f89f029fc63e0f53824ab3167b4dc11aaf71af5470d62f34"
+    },
+    {
+      "lines": "1-1393",
+      "path": "src/adamas_v2/frontend/parser.cr",
+      "sha256": "ebb86a7d3738e298138b48249f0960962cd3bceee3febe6146f499f2bb9bf3a0"
+    },
+    {
+      "lines": "2-18",
+      "path": "src/adamas_v2/frontend/source_span_syntax_payloads.cr",
+      "sha256": "87866307d6151203e13feeb6d991d6928d3d14f0b44bff92955cbee5c14b531b"
+    },
+    {
+      "lines": "1-74",
+      "path": "src/adamas_v2/frontend/block_parameter_metadata.cr",
+      "sha256": "6c29e417cfd79db1efa03325766eead9baddf1f14b07e5ad1476eb05cfffd1ff"
+    },
+    {
+      "lines": "1-128",
+      "path": "src/adamas_v2/frontend/parenthesized_brace_call_block_owner_validator.cr",
+      "sha256": "3699beec8598b89893b5444ce691c81b8ac1258188a41d7e64036db9f0753e4d"
+    },
+    {
+      "lines": "1-937",
+      "path": "src/adamas_v2/frontend/expression_parser.cr",
+      "sha256": "bbc6dd0ac39b612a195eb48bb62200c0c36f5f54c814b5715f3287f3aaeee6a3"
+    },
+    {
+      "lines": "1-112",
+      "path": "src/adamas_v2.cr",
+      "sha256": "e03749e6f32c62e483400021f66af2c96bec7e3d2d794c27cc54a85bdab06b56"
+    },
+    {
+      "lines": "1-94",
+      "path": "src/adamas_v2/frontend/assignment_brace_call_block_parser.cr",
+      "sha256": "c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb"
+    },
+    {
+      "lines": "1-437",
+      "path": "src/adamas_v2/frontend/parse_session.cr",
+      "sha256": "89405860bbf35c2ac65ca36755a10cd55733fffa5438aa6d78bd59ba9fb11908"
+    },
+    {
+      "lines": "1-723",
+      "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "sha256": "fa62a5504b971e7b0640a70a240398adab885ab0c97d8a2b8b62eeeb6a559b45"
+    },
+    {
+      "lines": "1-78",
+      "path": "src/adamas_v2/frontend/block_parameter_parser.cr",
+      "sha256": "9084f14681a9d10d3d644b385e49f90b58ea20453cb9bca64a7a4e94f3772fce"
+    },
+    {
+      "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+      "sha256": "f37afd720549a4ed1eb005edb469a0bcec20c8565ac584c5537ed470128ef228",
+      "lines": "1-305"
+    },
+    {
+      "path": "src/adamas_v2/frontend/token_cursor.cr",
+      "sha256": "44dc52754e4edbd4b0b88c8fa07abe3ed099999c824ab5f218f0754ab1f69a9e",
+      "lines": "1-250"
+    },
+    {
+      "path": "src/adamas_v2/frontend/lex_scan_engine.cr",
+      "sha256": "9a450c069210e10ab88196466aac62524042d7cb5635b57a95a30647dc615182",
+      "lines": "1-759"
+    }
+  ],
+  "enum_domains": {
+    "CallForm": [
+      "Operator",
+      "Implicit",
+      "ParenthesizedDirect",
+      "ImplicitArguments",
+      "NominalProperty",
+      "Receiver",
+      "ReceiverParenthesized",
+      "ReceiverParenthesizedShorthand",
+      "IndexRead",
+      "IndexReadSafe",
+      "IndexWrite"
+    ],
+    "DeclarationVisibility": [
+      "Private",
+      "Protected"
+    ],
+    "IntegerLiteralKind": [
+      "Decimal",
+      "HexUInt8",
+      "DecimalUInt64"
+    ],
+    "ParseIssueCode": [
+      "InvalidEncoding",
+      "LexicalError",
+      "LeadingZeroInteger",
+      "UnexpectedToken",
+      "ExpectedExpression",
+      "ExpectedRightParen",
+      "SelfInitialization",
+      "InvalidAssignmentTarget",
+      "UnsupportedSyntax",
+      "IntegerOutOfRange",
+      "NestingLimit",
+      "NodeLimit",
+      "AstDepthLimit"
+    ],
+    "ParseStatus": [
+      "Complete",
+      "Rejected",
+      "Unsupported",
+      "BudgetExceeded"
+    ],
+    "SyntaxNodeKind": [
+      "Nop",
+      "Expressions",
+      "ExpressionsParen",
+      "NumberLiteral",
+      "Var",
+      "Call",
+      "CallWithBlock",
+      "Block",
+      "Assign",
+      "OpAssign",
+      "ClassVariable",
+      "BoolLiteral",
+      "If",
+      "While",
+      "FunctionDef",
+      "FunctionSignature",
+      "Parameter",
+      "TypeName",
+      "FunctionBody",
+      "StringLiteral",
+      "Require",
+      "Path",
+      "PathSegment",
+      "TypeParameterList",
+      "TypeParameter",
+      "NominalBody",
+      "EnumBody",
+      "EnumMember",
+      "ModuleDef",
+      "ClassDef",
+      "EnumDef",
+      "VisibilityModifier",
+      "InstanceVariable",
+      "ReadInstanceVar",
+      "TypeDeclaration",
+      "TypedLocalDeclaration",
+      "MethodDef",
+      "MethodSignature",
+      "MethodParameter",
+      "InstanceVariableParameter",
+      "MethodBody",
+      "Unless",
+      "Or",
+      "Return",
+      "MethodSelfReceiver",
+      "SelfType",
+      "And",
+      "Ternary",
+      "NilableType",
+      "NilLiteral",
+      "ParameterDefault",
+      "NilPredicate",
+      "NilableCast",
+      "ShorthandBlock",
+      "ImplicitBlockReceiver",
+      "GenericType",
+      "Case",
+      "WhenArm",
+      "WhenHeader",
+      "WhenBody",
+      "ElseArm",
+      "UnionType",
+      "GroupedType",
+      "Not",
+      "HashLiteral",
+      "ArrayLiteral",
+      "IsAPredicate",
+      "CharLiteral",
+      "MethodKeywordSeparator"
+    ]
+  },
+  "parse_result": {
+    "citations": [
+      "parser.cr:11-35",
+      "parser_types.cr:72-101,114-140",
+      "raw_byte_range.cr:1-31"
+    ],
+    "invariant": "Complete iff tree exists and issue is null; every non-Complete result has no tree and exactly one issue. Issue range is SourceSpan or RawByteRange tagged explicitly.",
+    "issue_fields": [
+      "code",
+      "message",
+      "range"
+    ],
+    "properties": [
+      "revision",
+      "status",
+      "issue",
+      "tree"
+    ],
+    "range_variants": [
+      "SourceSpan",
+      "RawByteRange"
+    ],
+    "statuses": [
+      "Complete",
+      "Rejected",
+      "Unsupported",
+      "BudgetExceeded"
+    ]
+  },
+  "schema_id": "adamas-v2-candidate-syntax-graph/v3",
+  "source_unit_key_policy": {
+    "workspace_id": "adamas-v2-source-closure",
+    "uri_template": "source-closure://{manifest_sha256}/{member_path}",
+    "resolution_root_template": "closure:{closure_sha256}",
+    "envelope_fields": [
+      "workspace_id",
+      "uri",
+      "resolution_root_id"
+    ]
+  },
+  "tree_contract": {
+    "citations": [
+      "syntax_tree.cr:5-27",
+      "syntax_tree_validator.cr:18-21,31-63,65-91,93-112",
+      "source_span.cr:1-35",
+      "node_ref.cr:79-86"
+    ],
+    "edge_rule": "Children are ordered refs; serialize the precise list without sorting/deduplication. Every ref is range/owner validated before table access.",
+    "exact_object_check": "tree.revision.same?(parse_result.revision), matching revision identity/unit/source hash, tree.arena_id bound to that revision, tree.root and all tree.nodes refs owned by that exact arena",
+    "raw_graph_policy": "No AST normalization in candidate capture. Keep the exact Expressions/root wrappers and authored nested Nop nodes; comparison normalization is a later independent step.",
+    "source_ownership": "Validate node span, optional name/end/header spans, block-parameter spans, and parse issue range against exact row revision; fail closed on any ownership mismatch.",
+    "table_order": "nodes array is exact arena allocation order; slot equals NodeRef.index",
+    "topology": "Require every allocated slot to be reachable exactly through the emitted root graph; reject missing, dangling, foreign, cyclic, duplicated-parent, or unreferenced allocations. SyntaxTreeValidator already enforces one-parent reachability; assert again at the wire boundary."
+  },
+  "version": 3
+}

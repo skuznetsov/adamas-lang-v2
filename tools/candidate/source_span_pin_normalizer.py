@@ -65,6 +65,25 @@ def _raw_char_literal_module() -> Any:
     return module
 
 
+def _method_keyword_separator_module() -> Any:
+    module_name = "_adamas_source_span_method_keyword_separator_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("source_span_method_keyword_separator_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("could not load the method keyword separator projection helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
 def _is_a_predicate_module() -> Any:
     module_name = "_adamas_is_a_predicate_projection"
     module = sys.modules.get(module_name)
@@ -1643,6 +1662,7 @@ class SourceSpanProjector:
         empty_typed_hash_schema: str | None = None,
         empty_typed_array_schema: str | None = None,
         raw_char_literal_schema: str | None = None,
+        method_keyword_separator_schema: str | None = None,
         profile: str = "source-span",
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
@@ -1682,6 +1702,43 @@ class SourceSpanProjector:
                     },
                 )
             except raw_char_module.RawCharLiteralProjectionError as error:
+                raise ProjectionError(str(error)) from error
+        if method_keyword_separator_schema is not None:
+            marker_module = _method_keyword_separator_module()
+            try:
+                marker_module.validate_profile_tuple(
+                    profile=profile,
+                    method_keyword_separator_schema=method_keyword_separator_schema,
+                    def_field_schema=def_field_schema,
+                    ast_field_schema=ast_field_schema,
+                    method_ivar_assignment_schema=method_ivar_assignment_schema,
+                    other_selectors={
+                        "case_schema": case_schema,
+                        "case_control_schema": case_control_schema,
+                        "property_schema": property_schema,
+                        "nominal_constant_schema": nominal_constant_schema,
+                        "union_type_schema": union_type_schema,
+                        "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                        "index_read_schema": index_read_schema,
+                        "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                        "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                        "shorthand_block_schema": shorthand_block_schema,
+                        "block_parameter_schema": block_parameter_schema,
+                        "block_ast_schema": block_ast_schema,
+                        "index_write_schema": index_write_schema,
+                        "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                        "nominal_if_else_schema": nominal_if_else_schema,
+                        "nominal_unless_else_schema": nominal_unless_else_schema,
+                        "unary_not_schema": unary_not_schema,
+                        "is_a_predicate_schema": is_a_predicate_schema,
+                        "ternary_expression_schema": ternary_expression_schema,
+                        "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                        "empty_typed_hash_schema": empty_typed_hash_schema,
+                        "empty_typed_array_schema": empty_typed_array_schema,
+                        "raw_char_literal_schema": raw_char_literal_schema,
+                    },
+                )
+            except marker_module.MethodKeywordSeparatorProjectionError as error:
                 raise ProjectionError(str(error)) from error
         empty_hash_selectors = {
             "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
@@ -2124,6 +2181,7 @@ class SourceSpanProjector:
         self._empty_typed_array_route = empty_array_route
         self._empty_typed_array_projection_plan: Any | None = None
         self.raw_char_literal_schema = raw_char_literal_schema
+        self.method_keyword_separator_schema = method_keyword_separator_schema
         self.profile = profile
         self._visibility_multiline_signature_plan: Any | None = None
         self.visibility_receiver_method_schema = visibility_receiver_method_schema
@@ -2136,6 +2194,7 @@ class SourceSpanProjector:
         self._active_projection_root: dict[str, Any] | None = None
         self._active_visibility_receiver_class_variable_owner: object | None = None
         self._case_control_body_refs: set[int] = set()
+        self._method_keyword_separator_markers_projected = 0
         self.positions = PositionMap(source)
         self.next_id = 0
         self.derived: list[dict[str, Any]] = []
@@ -2229,7 +2288,9 @@ class SourceSpanProjector:
         is_a_predicate_schema: str | None = None,
         ternary_expression_schema: str | None = None,
         raw_char_literal_schema: str | None = None,
+        method_keyword_separator_schema: str | None = None,
         source_length: int | None = None,
+        source_bytes: bytes | None = None,
     ) -> None:
         """Validate the selected explicit field contracts in a pin AST."""
         if schema not in cls._AST_FIELD_SCHEMAS:
@@ -2239,6 +2300,11 @@ class SourceSpanProjector:
         if raw_char_literal_schema is not None and schema != "generic-types-v2":
             raise ProjectionError("raw-char-literal-v1 requires the generic-types-v2 AST field schema")
         cls.validate_pin_char_literal_schema(ast, raw_char_literal_schema)
+        marker_module = _method_keyword_separator_module()
+        try:
+            marker_module.validate_pin_ast(ast, source_bytes, method_keyword_separator_schema)
+        except marker_module.MethodKeywordSeparatorProjectionError as error:
+            raise ProjectionError(str(error)) from error
         if block_ast_schema not in {None, _BLOCK_AST_SCHEMA}:
             raise ProjectionError(f"unknown Block AST field schema: {block_ast_schema}")
         if block_ast_schema is not None and (
@@ -3519,6 +3585,9 @@ class SourceSpanProjector:
             if signature_start >= signature_end or signature_token not in {b":", b"("}:
                 raise ProjectionError("receiver MethodDef requires its existing result form or a parenthesized parameter list")
         params: list[dict[str, Any]] = []
+        signature_entries: list[dict[str, Any]] = []
+        marker_entry: dict[str, Any] | None = None
+        marker_index: int | None = None
         return_type: dict[str, Any] | None = None
         for item in signature_children:
             kind = self._child_kind(item)
@@ -3532,6 +3601,25 @@ class SourceSpanProjector:
                         raise ProjectionError("receiver parameters require one typed ordinary Path/Nilable restriction")
                 self._claim_ref(item)
                 params.append(item)
+                signature_entries.append(item)
+            elif kind == "MethodKeywordSeparator":
+                if (
+                    self.method_keyword_separator_schema != "method-keyword-separator-v1"
+                    or has_receiver
+                    or return_type is not None
+                    or marker_entry is not None
+                ):
+                    raise ProjectionError("MethodKeywordSeparator requires one selected receiver-free parameter corridor")
+                marker_module = _method_keyword_separator_module()
+                try:
+                    marker_module.validate_candidate_marker(self.source, item)
+                except marker_module.MethodKeywordSeparatorProjectionError as error:
+                    raise ProjectionError(str(error)) from error
+                self._claim_ref(item)
+                marker_entry = item
+                marker_index = len(signature_entries)
+                signature_entries.append(item)
+                self._method_keyword_separator_markers_projected += 1
             elif (kind in {"Path", "NilableType", "SelfType"} or
                   (generic_result_types_in_method and kind == "GenericType")) and return_type is None:
                 if kind == "SelfType" and not has_receiver:
@@ -3548,6 +3636,10 @@ class SourceSpanProjector:
                 raise ProjectionError("receiver SelfType result cannot accompany parameters")
             if not receiver_parenthesized and params:
                 raise ProjectionError("receiver colon-only result form cannot contain parameters")
+        if marker_entry is not None and (
+            marker_index is None or marker_index >= len(signature_entries) - 1 or not params
+        ):
+            raise ProjectionError("MethodKeywordSeparator must precede at least one named parameter")
 
         def parameter_default_wrapper(parameter: dict[str, Any]) -> dict[str, Any] | None:
             parameter_children = self._children(parameter)
@@ -3573,6 +3665,8 @@ class SourceSpanProjector:
             )
             for parameter in params
         )
+        if marker_entry is not None and has_untyped_method_parameter:
+            raise ProjectionError("MethodKeywordSeparator requires typed parameters on both sides")
         if has_untyped_method_parameter and signature_has_line_terminator:
             raise ProjectionError("an untyped method signature cannot contain CR or LF")
 
@@ -3591,7 +3685,7 @@ class SourceSpanProjector:
             _closing_start, closing_end = self._method_parameter_list_end(
                 signature_start,
                 signature_end,
-                params,
+                signature_entries,
                 allow_lf=allow_multiline_typed_header,
             )
             if return_type is None:
@@ -3614,32 +3708,55 @@ class SourceSpanProjector:
             raise ProjectionError("method signature without parameters or a result must be empty")
 
         saw_default = False
-        for parameter in params:
-            has_default = parameter_default_wrapper(parameter) is not None
-            if saw_default and not has_default:
+        after_keyword_separator = False
+        for entry in signature_entries:
+            if entry is marker_entry:
+                after_keyword_separator = True
+                continue
+            has_default = parameter_default_wrapper(entry) is not None
+            if not after_keyword_separator and saw_default and not has_default:
                 raise ProjectionError("a required method parameter cannot follow a parameter default")
             saw_default = saw_default or has_default
 
-        param_emitters = [
-            lambda parameter=parameter: self._method_arg(
-                parameter,
-                allow_generic_types=(
-                    generic_parameter_types_in_method
-                    and self._child_kind(parameter) == "MethodParameter"
-                ),
-                allow_union_ivar_type=allow_union_composition and not has_receiver,
-                allow_generic_ivar_types=allow_generic_ivar_types and not has_receiver,
-                allow_multiline_typed_header=allow_multiline_typed_header,
-            )
-            for parameter in params
-        ]
+        parameter_emitters: list[Callable[[], Projected]] = []
+        for entry in signature_entries:
+            if entry is marker_entry:
+                assert marker_entry is not None
+                marker_start, marker_end = self._span(marker_entry)
+                parameter_emitters.append(
+                    lambda marker_start=marker_start, marker_end=marker_end: self._make(
+                        "Crystal::Arg",
+                        (marker_start, marker_end),
+                        {
+                            "name": "",
+                            "external_name": "",
+                            "has_default_value": False,
+                            "has_restriction": False,
+                            "has_annotations": False,
+                        },
+                        point=True,
+                    )
+                )
+            else:
+                parameter_emitters.append(
+                    lambda parameter=entry: self._method_arg(
+                        parameter,
+                        allow_generic_types=(
+                            generic_parameter_types_in_method
+                            and self._child_kind(parameter) == "MethodParameter"
+                        ),
+                        allow_union_ivar_type=allow_union_composition and not has_receiver,
+                        allow_generic_ivar_types=allow_generic_ivar_types and not has_receiver,
+                        allow_multiline_typed_header=allow_multiline_typed_header,
+                    )
+                )
         for parameter in params:
             if any(self._child_kind(child) == "SelfType" for child in self._children(parameter)) and not allow_self_parameters:
                 raise ProjectionError("Self parameter requires a direct nominal MethodDef owner")
         edges: list[tuple[str, Callable[[], Projected]]] = []
         if receiver is not None:
             edges.append(("receiver", lambda: self.emit(receiver, context="method-receiver")))
-        edges.extend((f"args[{index}]", emitter) for index, emitter in enumerate(param_emitters))
+        edges.extend((f"args[{index}]", emitter) for index, emitter in enumerate(parameter_emitters))
         if return_type is not None:
             if has_receiver and self._child_kind(return_type) == "SelfType":
                 result_context = "receiver-result"
@@ -3801,7 +3918,7 @@ class SourceSpanProjector:
                 "uses_block_arg": False,
                 "assigns_special_var": False,
                 "block_arity": None,
-                "splat_index": None,
+                "splat_index": marker_index,
             }),
             name_span=name_span,
             children=edges,
@@ -5703,6 +5820,7 @@ class SourceSpanProjector:
         self._empty_typed_hash_projection_plan = None
         self._empty_typed_array_projection_plan = None
         self._direct_self_is_a_owner_plan = None
+        self._method_keyword_separator_markers_projected = 0
         self._active_projection_root = root
         try:
             if self._is_a_predicate_route == "ternary-expression":
@@ -5736,13 +5854,22 @@ class SourceSpanProjector:
                 and self.visibility_multiline_signature_schema == _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA
             ):
                 self._visibility_multiline_signature_plan = _build_visibility_multiline_signature_plan(self, root)
-            return self._project_complete_root(root)
+            result = self._project_complete_root(root)
+            if (
+                self.method_keyword_separator_schema == "method-keyword-separator-v1"
+                and self._method_keyword_separator_markers_projected != 1
+            ):
+                raise ProjectionError(
+                    "method-keyword-separator-v1 requires exactly one projected marker in the complete root"
+                )
+            return result
         finally:
             self._not_call_block_ownership_plan = None
             self._visibility_multiline_signature_plan = None
             self._empty_typed_hash_projection_plan = None
             self._empty_typed_array_projection_plan = None
             self._direct_self_is_a_owner_plan = None
+            self._method_keyword_separator_markers_projected = 0
             self._active_projection_root = None
 
     def _project_complete_root(self, root: dict[str, Any]) -> dict[str, Any]:
@@ -5888,6 +6015,7 @@ def compare_files(
     empty_typed_hash_schema: str | None = None,
     empty_typed_array_schema: str | None = None,
     raw_char_literal_schema: str | None = None,
+    method_keyword_separator_schema: str | None = None,
     block_parameter_schema: str | None = None,
     block_ast_schema: str | None = None,
     source_root_require_prefix_schema: str | None = None,
@@ -6473,7 +6601,9 @@ def compare_files(
         is_a_predicate_schema=is_a_predicate_schema,
         ternary_expression_schema=ternary_expression_schema,
         raw_char_literal_schema=raw_char_literal_schema,
+        method_keyword_separator_schema=method_keyword_separator_schema,
         source_length=len(source),
+        source_bytes=source,
     )
     if candidate.get("schema") != 1 or candidate.get("candidate") != "AdamasV2":
         raise ProjectionError("candidate wire document has an unsupported schema")
@@ -6521,6 +6651,7 @@ def compare_files(
         ),
         empty_typed_array_schema=empty_typed_array_schema if array_route is not None else None,
         raw_char_literal_schema=raw_char_literal_schema,
+        method_keyword_separator_schema=method_keyword_separator_schema,
         profile=(
             hash_profile if hash_route is not None else
             profile if array_route is not None or is_a_route is not None or ternary_route is not None else fixture.get("profile", "source-span")

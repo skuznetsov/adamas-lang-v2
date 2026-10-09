@@ -251,7 +251,40 @@ def _parameter(ctx: Any, ref: Any, api: Any) -> Any:
     })
 
 
-def _signature(ctx: Any, ref: Any, api: Any) -> tuple[list[Any], Any]:
+def _keyword_separator_arg(ref: Any, api: Any) -> Any:
+    node = api.node(ref)
+    api.neutral(ref)
+    start, end = api.span(ref)
+    if (
+        node["kind"] != "MethodKeywordSeparator"
+        or api.children(ref)
+        or end != start + 1
+        or api.source[start:end] != b"*"
+    ):
+        _fail(api, ref, "MalformedMethodKeywordSeparator", "span", "keyword-only separator must be one exact source '*' with no payload or children")
+    return api.object(ref, "Arg", {
+        **api.base_values(ref, location_start=start, end_location=None, name_size=0),
+        "name": "",
+        "external_name": "",
+        "default_value": None,
+        "restriction": None,
+        "parsed_annotations": None,
+    })
+
+
+def _horizontal_only(value: bytes) -> bool:
+    return all(byte in (0x20, 0x09) for byte in value)
+
+
+def _keyword_separator_gap(value: bytes) -> bool:
+    """Validate the marker's comma corridor without widening other separators."""
+    comma = value.find(b",")
+    if comma < 0:
+        return False
+    return _horizontal_only(value[:comma]) and _space_or_empty(value[comma + 1:])
+
+
+def _signature(ctx: Any, ref: Any, api: Any) -> tuple[list[Any], Any, int | None]:
     node = api.node(ref)
     api.neutral(ref)
     start, end = api.span(ref)
@@ -296,18 +329,38 @@ def _signature(ctx: Any, ref: Any, api: Any) -> tuple[list[Any], Any]:
         _fail(api, ref, "MalformedMethodSignature", "children", "parameter children must lie inside the parenthesized list")
     previous_end = start + 1
     args: list[Any] = []
-    for param_ref in child_refs:
+    splat_index: int | None = None
+    previous_was_separator = False
+    for index, param_ref in enumerate(child_refs):
         param_start, param_end = api.span(param_ref)
-        if args and source[previous_end:param_start] != b", ":
+        kind = api.node(param_ref)["kind"]
+        if kind == "MethodKeywordSeparator":
+            if splat_index is not None or index == len(child_refs) - 1:
+                _fail(api, param_ref, "MalformedMethodKeywordSeparator", "children", "keyword-only separator must occur once before a named parameter")
+            if args and source[previous_end:param_start] != b", ":
+                _fail(api, ref, "UnsupportedParameterSeparator", "children", "only a single comma-space parameter separator is admitted before the keyword-only marker")
+            if not args and not _space_or_empty(source[previous_end:param_start]):
+                _fail(api, ref, "UnsupportedParameterSeparator", "children", "parameter list prefix is not source trivia")
+            args.append(_keyword_separator_arg(param_ref, api))
+            splat_index = len(args) - 1
+            api.consume(param_ref)
+            previous_end = param_end
+            previous_was_separator = True
+            continue
+        if previous_was_separator:
+            if not _keyword_separator_gap(source[previous_end:param_start]):
+                _fail(api, ref, "UnsupportedParameterSeparator", "children", "keyword-only marker must be followed by horizontal trivia, one comma, and admitted parameter whitespace")
+        elif args and source[previous_end:param_start] != b", ":
             _fail(api, ref, "UnsupportedParameterSeparator", "children", "only a single comma-space parameter separator is admitted")
-        if not args and not _space_or_empty(source[previous_end:param_start]):
+        elif not args and not _space_or_empty(source[previous_end:param_start]):
             _fail(api, ref, "UnsupportedParameterSeparator", "children", "parameter list prefix is not source trivia")
         args.append(_parameter(ctx, param_ref, api))
         api.consume(param_ref)
         previous_end = param_end
+        previous_was_separator = False
     if not _space_or_empty(source[previous_end:close]):
         _fail(api, ref, "UnsupportedParameterSeparator", "span", "parameter list suffix is not source trivia")
-    return args, api.map_node(return_type_ref) if return_type_ref is not None else None
+    return args, api.map_node(return_type_ref) if return_type_ref is not None else None, splat_index
 
 
 def _space_or_empty(value: bytes) -> bool:
@@ -407,7 +460,7 @@ def _method(ctx: Any, ref: Any, api: Any) -> Any:
     if not _space_lf(api.source[body_end:end_start], require_line_break=True):
         _fail(api, ref, "UnsupportedMethodBodyTail", "children", "only whitespace and line breaks may separate body from the closing `end`")
 
-    args, return_type = _signature(ctx, signature_ref, api)
+    args, return_type, splat_index = _signature(ctx, signature_ref, api)
     api.consume(signature_ref)
     api.neutral(body_ref)
     body_children = api.children(body_ref)
@@ -469,7 +522,7 @@ def _method(ctx: Any, ref: Any, api: Any) -> Any:
         "block_arg": None,
         "return_type": return_type,
         "block_arity": None,
-        "splat_index": None,
+        "splat_index": splat_index,
         "macro_def": False,
         **flags,
         "abstract": node["is_abstract"],

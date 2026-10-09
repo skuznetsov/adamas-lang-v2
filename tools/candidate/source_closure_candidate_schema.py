@@ -15,16 +15,16 @@ import stat
 from typing import Any
 
 
-SCHEMA_ID = "adamas-v2-candidate-syntax-graph/v2"
-SCHEMA_MAP = "tools/candidate/source_closure_candidate_schema_v2.json"
+SCHEMA_ID = "adamas-v2-candidate-syntax-graph/v3"
+SCHEMA_MAP = "tools/candidate/source_closure_candidate_schema_v3.json"
 MAX_SCHEMA_BYTES = 256 * 1024
 MAX_SOURCE_BYTES_EACH = 64 * 1024
 MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
 
 EXPECTED_SOURCE_BINDINGS = {
-    "src/adamas_v2/frontend/syntax_node.cr": "7d2af22368d759f5f8087da610ff4dda0d24b4626ad332de9c6845c934f07034",
+    "src/adamas_v2/frontend/syntax_node.cr": "748e6b21744cc9f024c8f0da9209cc742fa5c3e1ac197b9f0ade09103348e322",
     "src/adamas_v2/frontend/syntax_tree.cr": "59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576",
-    "src/adamas_v2/frontend/syntax_tree_validator.cr": "4edb8e6c4cdc526d157c0a3d0a3c2de81a30b6c67a93289381bc7290be09e84f",
+    "src/adamas_v2/frontend/syntax_tree_validator.cr": "a4e22ffa3ef8c793e94e497943328fbd6be21a615eedd9fff94e63b8663a297b",
     "src/adamas_v2/frontend/node_ref.cr": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
     "src/adamas_v2/frontend/source_span.cr": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
     "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
@@ -39,7 +39,7 @@ EXPECTED_SOURCE_BINDINGS = {
     "src/adamas_v2/frontend/parenthesized_brace_call_block_owner_validator.cr": "3699beec8598b89893b5444ce691c81b8ac1258188a41d7e64036db9f0753e4d",
     "src/adamas_v2/frontend/parse_session.cr": "89405860bbf35c2ac65ca36755a10cd55733fffa5438aa6d78bd59ba9fb11908",
     "src/adamas_v2/frontend/syntax_node_expression_validator.cr": "fa62a5504b971e7b0640a70a240398adab885ab0c97d8a2b8b62eeeb6a559b45",
-    "src/adamas_v2.cr": "6182107c7dbf420fe53b1659caf369f9b79471f0a2bb1e86d017ac30473c46f2",
+    "src/adamas_v2.cr": "e03749e6f32c62e483400021f66af2c96bec7e3d2d794c27cc54a85bdab06b56",
     "src/adamas_v2/frontend/lex_scan_candidate.cr": "f37afd720549a4ed1eb005edb469a0bcec20c8565ac584c5537ed470128ef228",
     "src/adamas_v2/frontend/token_cursor.cr": "44dc52754e4edbd4b0b88c8fa07abe3ed099999c824ab5f218f0754ab1f69a9e",
     "src/adamas_v2/frontend/lex_scan_engine.cr": "9a450c069210e10ab88196466aac62524042d7cb5635b57a95a30647dc615182",
@@ -213,7 +213,7 @@ def load_verified_schema_binding(repo_root: Path, schema_path: Path | None = Non
     if type(document) is not dict or set(document) != {
         "capture_limits", "coverage", "coverage_sources", "enum_domains", "parse_result",
         "schema_id", "source_unit_key_policy", "tree_contract", "version",
-    } or document.get("schema_id") != SCHEMA_ID or type(document.get("version")) is not int or document.get("version") != 2:
+    } or document.get("schema_id") != SCHEMA_ID or type(document.get("version")) is not int or document.get("version") != 3:
         raise CandidateSchemaError("candidate schema map identity is unsupported")
 
     limits = document["capture_limits"]

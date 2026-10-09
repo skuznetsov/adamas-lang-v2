@@ -15,6 +15,21 @@ row while adding explicitly owner-qualified execution. The [evidence
 packet](.landmark/evidence/owner-static-method-native.json) records the exact
 gate scope and refresh boundary.
 
+The bare method keyword separator is **VERIFIED only** for the existing
+receiver-free nominal method-header corridor, with typed ordinary or typed
+`@ivar` parameters on both sides of one source-authentic `*,` marker. The
+source tree validates marker placement and suffix default ordering. The
+candidate graph-v3 source-binding guard passed separately from the two selected
+Pin AST comparisons, which used the source-span projector with the explicit
+`method-keyword-separator-v1` profile. The archived graph-v2 checker and the
+pre-opt-in source-span tuple each refuse marker-bearing trees. Focused109 and
+full98-spec/1,405-example gates, two bounded Pin comparisons, the v3 guard, and
+the adapter guard passed. The 14-path format check excluded the immutable
+multiline typed-ivar oracle fixture to preserve its byte-exact captured source.
+This slice adds no keyword-call binding, type checking, native lowering,
+full-source parity, or bootstrap support ([SDD](docs/METHOD_KEYWORD_SEPARATOR_SDD.md),
+[evidence](.landmark/evidence/method-keyword-separator-syntax.json)).
+
 The compiler-internal Project HIR call-binding slice is **VERIFIED only** for
 cold, source-owned facts from exactly two captured units with one root
 `require "./lib"` and one root-level parenthesized receiver call. It preserves

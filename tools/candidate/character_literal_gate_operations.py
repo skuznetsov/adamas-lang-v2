@@ -19,6 +19,23 @@ ORACLE_BUILD = ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/o
 ORACLE_ARCHIVE = ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source-archive.tar.gz"
 PIN_SOURCE_ROOT = ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source"
 RAW_CHAR_CHECK = "spec/frontend/check_source_span_raw_char_literal_projection.py"
+METHOD_KEYWORD_SEPARATOR_CHECK = "spec/frontend/check_source_span_method_keyword_separator_projection.py"
+METHOD_KEYWORD_SEPARATOR_SOURCES = {
+    "method-keyword-separator-pin-capture-ordinary": "spec/frontend/fixtures/parser_source_span_full_file/method_keyword_separator_ordinary.cr",
+    "method-keyword-separator-pin-capture-typed-ivar": "spec/frontend/fixtures/parser_source_span_full_file/method_keyword_separator_typed_ivar.cr",
+}
+METHOD_KEYWORD_SEPARATOR_FIXTURES = {
+    "method-keyword-separator-pin-capture-ordinary": "spec/frontend/fixtures/parser_source_span_full_file/method_keyword_separator_ordinary.json",
+    "method-keyword-separator-pin-capture-typed-ivar": "spec/frontend/fixtures/parser_source_span_full_file/method_keyword_separator_typed_ivar.json",
+}
+METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES = {
+    "method-keyword-separator-compare-ordinary": METHOD_KEYWORD_SEPARATOR_FIXTURES[
+        "method-keyword-separator-pin-capture-ordinary"
+    ],
+    "method-keyword-separator-compare-typed-ivar": METHOD_KEYWORD_SEPARATOR_FIXTURES[
+        "method-keyword-separator-pin-capture-typed-ivar"
+    ],
+}
 GIT_LINK = Path("/opt/homebrew/bin/git")
 GIT_TARGET = Path("/opt/homebrew/Cellar/git/2.55.0/bin/git")
 
@@ -34,10 +51,28 @@ OPERATIONS: dict[str, tuple[str, ...]] = {
         ORACLE_BUILD,
         "tools/native/toolchain-manifest.json",
     ),
-    "character-current-v2-guard": (
+    "method-keyword-separator-pin-capture-ordinary": (
+        METHOD_KEYWORD_SEPARATOR_SOURCES["method-keyword-separator-pin-capture-ordinary"],
+        "tools/candidate/capture_source_span_fixture.py",
+        "tools/oracle/source_span_full_ast.cr",
+        "tools/candidate/compare_native_slice.py",
+        "tools/oracle/oracle-manifest.json",
+        ORACLE_BUILD,
+        "tools/native/toolchain-manifest.json",
+    ),
+    "method-keyword-separator-pin-capture-typed-ivar": (
+        METHOD_KEYWORD_SEPARATOR_SOURCES["method-keyword-separator-pin-capture-typed-ivar"],
+        "tools/candidate/capture_source_span_fixture.py",
+        "tools/oracle/source_span_full_ast.cr",
+        "tools/candidate/compare_native_slice.py",
+        "tools/oracle/oracle-manifest.json",
+        ORACLE_BUILD,
+        "tools/native/toolchain-manifest.json",
+    ),
+    "character-current-v3-guard": (
         "spec/frontend/check_source_closure_candidate_tree.py",
         "tools/candidate/source_closure_candidate_schema.py",
-        "tools/candidate/source_closure_candidate_schema_v2.json",
+        "tools/candidate/source_closure_candidate_schema_v3.json",
         "tools/candidate/source_closure_candidate_tree/wire.py",
         "tools/candidate/source_closure_candidate_tree/prepare_verified_view.py",
         "tools/candidate/source_closure_manifest.py",
@@ -52,9 +87,17 @@ OPERATIONS: dict[str, tuple[str, ...]] = {
     "character-raw-char-guard": (
         RAW_CHAR_CHECK,
         "tools/candidate/source_span_raw_char_literal_projection.py",
+        "tools/candidate/source_span_method_keyword_separator_projection.py",
         "tools/candidate/source_span_pin_normalizer.py",
         SOURCE,
         FIXTURE,
+    ),
+    "character-method-keyword-separator-guard": (
+        METHOD_KEYWORD_SEPARATOR_CHECK,
+        "tools/candidate/source_span_method_keyword_separator_projection.py",
+        "tools/candidate/source_span_pin_normalizer.py",
+        METHOD_KEYWORD_SEPARATOR_FIXTURES["method-keyword-separator-pin-capture-ordinary"],
+        METHOD_KEYWORD_SEPARATOR_FIXTURES["method-keyword-separator-pin-capture-typed-ivar"],
     ),
     "character-full-ast-compare": (
         FIXTURE,
@@ -62,6 +105,33 @@ OPERATIONS: dict[str, tuple[str, ...]] = {
         "tools/candidate/compare_native_slice.py",
         "tools/candidate/source_span_pin_normalizer.py",
         "tools/candidate/source_span_raw_char_literal_projection.py",
+        "tools/candidate/source_span_method_keyword_separator_projection.py",
+        CANDIDATE,
+        "tools/oracle/source_span_full_ast.cr",
+        "scripts/prepare_oracle.py",
+        "tools/oracle/oracle-manifest.json",
+        ORACLE_BUILD,
+        "tools/native/toolchain-manifest.json",
+    ),
+    "method-keyword-separator-compare-ordinary": (
+        METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES["method-keyword-separator-compare-ordinary"],
+        "tools/candidate/compare_parser_slice.py",
+        "tools/candidate/compare_native_slice.py",
+        "tools/candidate/source_span_pin_normalizer.py",
+        "tools/candidate/source_span_method_keyword_separator_projection.py",
+        CANDIDATE,
+        "tools/oracle/source_span_full_ast.cr",
+        "scripts/prepare_oracle.py",
+        "tools/oracle/oracle-manifest.json",
+        ORACLE_BUILD,
+        "tools/native/toolchain-manifest.json",
+    ),
+    "method-keyword-separator-compare-typed-ivar": (
+        METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES["method-keyword-separator-compare-typed-ivar"],
+        "tools/candidate/compare_parser_slice.py",
+        "tools/candidate/compare_native_slice.py",
+        "tools/candidate/source_span_pin_normalizer.py",
+        "tools/candidate/source_span_method_keyword_separator_projection.py",
         CANDIDATE,
         "tools/oracle/source_span_full_ast.cr",
         "scripts/prepare_oracle.py",
@@ -102,12 +172,23 @@ def command(operation: str, gate_label: str, gate_run_dir: Path, repo: Path) -> 
             "--root-kind", "Crystal::ClassDef",
             "--pin-child-timeout-seconds", "90",
         ]
-    if operation == "character-current-v2-guard":
+    if operation in METHOD_KEYWORD_SEPARATOR_SOURCES:
+        return py + [
+            "tools/candidate/capture_source_span_fixture.py",
+            "--label", f"{PIN_PREFIX}-{date}-{sequence}",
+            "--source", METHOD_KEYWORD_SEPARATOR_SOURCES[operation],
+            "--fixture", METHOD_KEYWORD_SEPARATOR_FIXTURES[operation],
+            "--root-kind", "Crystal::ClassDef",
+            "--pin-child-timeout-seconds", "90",
+        ]
+    if operation == "character-current-v3-guard":
         return py + ["spec/frontend/check_source_closure_candidate_tree.py"]
     if operation == "character-capture-contract-guard":
         return py + ["spec/frontend/check_source_span_full_ast_capture_contract.py"]
     if operation == "character-raw-char-guard":
         return py + [RAW_CHAR_CHECK]
+    if operation == "character-method-keyword-separator-guard":
+        return py + [METHOD_KEYWORD_SEPARATOR_CHECK]
     if operation == "character-full-ast-compare":
         wire = gate_run_dir / "candidate-wire.json"
         wire_relative = wire.relative_to(repo).as_posix()
@@ -122,6 +203,21 @@ def command(operation: str, gate_label: str, gate_run_dir: Path, repo: Path) -> 
             "--source-span-char-literal-schema", "raw-char-literal-v1",
             "--source-span-candidate-wire-output", wire_relative,
         ]
+    if operation in METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES:
+        fixture = METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES[operation]
+        wire_relative = (gate_run_dir / "candidate-wire.json").relative_to(repo).as_posix()
+        argv = py + [
+            "tools/candidate/compare_parser_slice.py",
+            "--fixture", fixture,
+            "--candidate", CANDIDATE,
+            "--crystal", CRYSTAL_RELATIVE,
+            "--profile", "source-span",
+            "--source-span-def-schema", "call-block-full-ast-v1",
+            "--source-span-ast-schema", "generic-types-v2",
+            "--source-span-method-keyword-separator-schema", "method-keyword-separator-v1",
+        ]
+        argv.extend(("--source-span-candidate-wire-output", wire_relative))
+        return argv
     raise ValueError(f"unknown fixed character operation: {operation}")
 
 
@@ -138,10 +234,13 @@ def extra_inputs(operation: str, repo: Path) -> tuple[Path, ...]:
     for relative in OPERATIONS[operation]:
         paths.add(_regular_file(repo / relative))
     tree_root = repo / "tools/candidate/source_closure_candidate_tree"
-    if operation == "character-current-v2-guard":
+    if operation == "character-current-v3-guard":
         paths.update(_python_files(tree_root))
 
-    if operation == "character-full-ast-compare":
+    if operation in {
+        "character-full-ast-compare",
+        *METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES,
+    }:
         # compare_parser_slice.py invokes prepare_oracle.py --verify. The gate
         # already binds the manifests, compiler, source/src .cr/.json files,
         # and toolchain; bind this helper's archive, ignore rule, and resolved
@@ -157,7 +256,12 @@ def extra_inputs(operation: str, repo: Path) -> tuple[Path, ...]:
         paths.update(_pinned_source_regular_files(repo / PIN_SOURCE_ROOT))
 
     pin_root = repo / PIN_SOURCE_ROOT
-    if operation in {"character-pin-capture", "character-full-ast-compare"}:
+    if operation in {
+        "character-pin-capture",
+        "character-full-ast-compare",
+        *METHOD_KEYWORD_SEPARATOR_SOURCES,
+        *METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES,
+    }:
         lib = pin_root / "lib"
         if not lib.is_dir():
             raise FileNotFoundError(f"pinned stdlib tree is missing or symlinked: {lib}")
@@ -287,7 +391,12 @@ def expected_outputs(operation: str, gate_label: str, gate_run_dir: Path, repo: 
             repo / CAPTURE_RUN_ROOT / f"{PIN_PREFIX}-{date}-{sequence}",
             repo / FIXTURE,
         )
-    if operation == "character-full-ast-compare":
+    if operation in METHOD_KEYWORD_SEPARATOR_SOURCES:
+        return (
+            repo / CAPTURE_RUN_ROOT / f"{PIN_PREFIX}-{date}-{sequence}",
+            repo / METHOD_KEYWORD_SEPARATOR_FIXTURES[operation],
+        )
+    if operation in {"character-full-ast-compare", *METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES}:
         return (gate_run_dir / "candidate-wire.json",)
     return ()
 
