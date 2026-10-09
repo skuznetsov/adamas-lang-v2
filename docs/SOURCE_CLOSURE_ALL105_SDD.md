@@ -1,6 +1,27 @@
 # All-105 source-closure diagnostic matrix
 
-## Current-source refresh (checkpoint09d)
+## Current-source refresh (checkpoint10)
+
+**Status: VERIFIED only within the authenticated 105-row diagnostic matrix and its three complete full-graph `Equal` pairs.** The run used clean source baseline HEAD `a9785fef8013a812cbd5f13c63b93e28d49601e5`; the source manifest contains 105 local members (1,110,284 bytes), 122 local edges, and 17 external edges across five names (139 edges total). Those 17 are external edges, not external source members, and are not recursively traversed. Manifest11 SHA-256 is `10b1ba4b76c7cde92ba2217dc9a01ef188f7f63c49bb4311eaa3d538463502d7`; closure SHA-256 is `7ae618dfc8585dc735660286802c91559159125c04ee90c6759d9d511cda3fa1`. The caller-bound lineage receipt is SHA-256 `12bbe4990504663ff96d6e078c0eeedab8c8e957d5b3aa6ddf176b0dd634ed6a`.
+
+The all105 matrix has 105 exact `SourceKey`-paired rows. Candidate parse status is 15 `Complete`, 89 `Unsupported`, and 1 `Rejected`; projection is 15 `Complete` and 90 `NotAttempted`; normalization is 3 `Complete`, 12 `Unsupported`, and 90 `NotAttempted`; comparison is 3 `Equal`, 102 `NotAttempted`, and 0 `Mismatch`. All 105 Pin rows were accepted and projected. Three complete graph comparisons returned `Equal` with no unconsumed candidate roles: order 0 / Pin ordinal 1 `src/adamas_v2.cr` (4,943 bytes, source SHA-256 `d9397924db1dd54ebed6b4503412daf01cf263e55d3ace80f8e2d1e71b807905`, 97 Pin objects); order 4 / ordinal 5 `src/adamas_v2/frontend/raw_byte_range.cr` (1,368 bytes, `416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1`, 130); and order 68 / ordinal 69 `src/adamas_v2/semantic/nominal_index.cr` (1,091 bytes, `1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4`, 66).
+
+Four same-SourceKey rows moved past their prior `do` first-frontier spans and remain `Unsupported` / `NotAttempted`; these are diagnostic advances, not a prediction of whole-file completion.
+
+| Order | Source member | Prior `do` span | Checkpoint10 first issue |
+| ---: | --- | --- | --- |
+| 44 | `frontend/block_parameter_parser.cr` | `[422,424)` | generic type syntax `[501,502)` |
+| 56 | `frontend/empty_typed_hash_parser.cr` | `[745,747)` | same-line call-block body `[816,817)` |
+| 57 | `frontend/empty_typed_array_parser.cr` | `[803,805)` | same-line call-block body `[946,947)` |
+| 62 | `frontend/case_parser.cr` | `[555,557)` | same-line call-block body `[1227,1228)` |
+
+The sole rejected row is order 59, `frontend/expression_parser.cr:[1662,1663)`, with `ExpectedExpression` after `-`; the source form is a typed-proc arrow (`->(context...)`) accepted by Pin. This is a candidate syntax gap, not invalid Crystal source. The checker passed 25 control groups and 132 assertions. It consumed the exact sealed 700-input preflight (108,554,369 bytes; snapshot SHA-256 `1aa292d62869ac1b66189c669bb81f06edbed04d41232c4da4e60de43a808b6b`) and produced the 155,761-byte matrix at `all105-checkpoint-10/matrix-output-02/matrix.json` (SHA-256 `df05823896521b701599bfc3a4d2315f7fb077ebc9d6e115b71ba068ef77d312`). The preflight SHA-256 is `c24560bd2454480321248a841245b173d113fd682ac0660712d2294d785b62f1`; run record SHA-256 is `629b858b47be72c0fecff28188d112db053165e496b44b36eb748f9504830b75`; raw stdout is 1,673 bytes (SHA-256 `96523d21b412c1a773a29f94d32ebcd124c9b28b04aeb0a812ef814dbef87d8b`) and stderr is empty. The child exited 0 after 37.347 seconds (37.603 seconds total); no timeout or output cap fired, and inputs and Git status remained stable.
+
+Root independently authenticated the manifest, candidate and Pin capture chains, all 700 input bindings, all 105 source keys, matrix rows, three graph comparisons, and control totals. The verdict is **ROBUST only within this capture/normalization/three-graph-comparison scope**. The [checkpoint10 evidence packet](../.landmark/evidence/source-closure-all105-checkpoint10.json) records the bound receipts and four frontier transitions. The historical 09d packet remains unchanged and applies only to its pre-feature source baseline.
+
+This result does not establish all-15 or all-105 AST parity, typechecking, semantic correctness, runtime/native behavior, performance, full Crystal or standard-library compatibility, or bootstrap. The 105 local source members and direct external-edge inventory do not establish recursive stdlib or generated-source closure. No S1 stage or receipt exists. The result decays if any bound source, manifest, capture, receipt, validator, normalizer, comparator, mapper, runner, or input snapshot changes; refresh from new authenticated source/capture identities and a new bounded matrix.
+
+## Historical pre-feature current-source refresh (checkpoint09d)
 
 **Status: VERIFIED within the authenticated 105-row diagnostic matrix and its three complete full-graph `Equal` pairs.** Root authenticated one successful run at source baseline HEAD `70c91b203bd852e6ec21c2c81f39cb696e0a7489`, bound to the then-current dirty runtime/schema guard bytes. All `.cr` source bytes matched that HEAD. This later documentation edit does not move or relabel the execution baseline. The run generated `diagnostic_matrix_generated` from the sealed 09d preflight: 700 bound inputs, input snapshot SHA-256 `782204ab85b1136de3d37f4c6ec0280ad7868f93c1ce5a17fb26a0d93996caae`, preflight SHA-256 `642ca0ab0681dd82ceebef250969869e51e788dd6d36b2b43fff5e67f76af244`, and terminal record SHA-256 `aa30e8e4727daecc4cec0732c7c4db69a90c99bc9d4896537732136bd7cac633`. Inputs/status remained stable; the child exited 0 in 40.672 seconds (41.082 seconds total), with no timeout or output cap. Raw stdout was 1,658 bytes (SHA-256 `705fda6cf198718271da6ba9d8ce8b8b072503a054d1663fcae29a9141071a16`); stderr was empty.
 

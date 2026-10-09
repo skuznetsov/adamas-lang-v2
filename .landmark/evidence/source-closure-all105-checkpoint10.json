@@ -1,0 +1,285 @@
+{
+  "adversary": {
+    "authority": "Root independently authenticated the fresh plan, run/matrix cross-links, all 700 live inputs, 105 manifest SourceKeys, truthful statuses, control totals, and three Equal graph pairs.",
+    "residual_limits": [
+      "102 comparisons are NotAttempted",
+      "12 normalizations are Unsupported",
+      "90 projections are NotAttempted",
+      "all-15/all-105 parity is open",
+      "semantics/typechecking/runtime/performance/full stdlib/bootstrap are open"
+    ],
+    "strongest_failure_mode": "A stale or mispaired SourceKey, forged Complete phase, altered input artifact, or comparator output not produced from two independently validated complete graphs.",
+    "verdict": "ROBUST within the declared capture/normalization/three-comparison scope."
+  },
+  "candidate_capture": {
+    "index_sha256": "8629eaa466c57eebc09fb974a6ae75acafe750e66aa14c97db77fbf3a4d268a0",
+    "parse_frontier": {
+      "Complete": 15,
+      "Rejected": 1,
+      "Unsupported": 89
+    },
+    "projection_frontier": {
+      "Complete": 15,
+      "NotAttempted": 90
+    },
+    "record_sha256": "21a6e909601e1e4f54c58adaf9c969308237479c75f45a698029c3adc195c0ec",
+    "run_dir": "/private/tmp/adamas-v2-post-do-candidate-capture-preparation-20261008-01/full-run-11",
+    "verified_view_sha256": "814d26fec4da05db32e653fe2c2079c1001278e331349acc1c3616b19852c89f"
+  },
+  "checkpoint": "10",
+  "claim": {
+    "excluded_claims": [
+      "all-15 or all-105 AST parity",
+      "typechecking",
+      "semantic correctness",
+      "runtime or native behavior",
+      "performance",
+      "full Crystal or standard-library compatibility",
+      "recursive external/stdlib closure",
+      "bootstrap"
+    ],
+    "level": "VERIFIED",
+    "scope": "One authenticated 105-row diagnostic matrix, 25 checker control groups / 132 assertions, and three exact full-graph Equal pairs.",
+    "verdict": "ROBUST only within the declared capture, normalization, and three graph-comparison scope."
+  },
+  "decay_and_refresh": {
+    "decays_on": [
+      "any bound source or SourceKey roster change",
+      "manifest or capture index/record/receipt/artifact changes",
+      "schema, validator, normalizer, comparator, mapper, or runner changes",
+      "input snapshot or retained digest mismatch"
+    ],
+    "refresh": "Bind a fresh current manifest and matching authenticated captures, then execute a fresh bounded no-clobber matrix. Preserve checkpoint09d and checkpoint10 artifacts as historical evidence.",
+    "temporary_artifact_decay": "If any referenced checkpoint10 /private/tmp plan, capture, receipt, raw stream, or matrix file is removed or fails its bound digest, its independent-authentication claim cannot be rechecked from this packet alone; refresh with new authenticated inputs/captures and a new bounded matrix."
+  },
+  "documentation": {
+    "features_path": "FEATURES.md",
+    "landmarks_path": "LANDMARKS.md",
+    "qualification_plan_path": "docs/SOURCE_CLOSURE_QUALIFICATION_PLAN.md",
+    "sdd_path": "docs/SOURCE_CLOSURE_ALL105_SDD.md"
+  },
+  "execution_baseline": {
+    "child_elapsed_seconds": 37.34745916631073,
+    "child_timeout": false,
+    "elapsed_seconds": 37.603237,
+    "exit_code": 0,
+    "git_status_stable": true,
+    "input_bytes": 108554369,
+    "input_count": 700,
+    "input_snapshot_sha256": "1aa292d62869ac1b66189c669bb81f06edbed04d41232c4da4e60de43a808b6b",
+    "inputs_stable": true,
+    "output_limit_exceeded": false,
+    "preflight_bytes": 236396,
+    "preflight_path": "/private/tmp/adamas-v2-post-do-source-closure-all105-matrix-preparation-20261008-01/matrix-preflight.json",
+    "preflight_sha256": "c24560bd2454480321248a841245b173d113fd682ac0660712d2294d785b62f1",
+    "raw_stderr": {
+      "bytes": 0,
+      "path": "/private/tmp/adamas-v2-post-do-source-closure-all105-matrix-preparation-20261008-01/matrix-run-10/checker.stderr.raw",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "raw_stdout": {
+      "bytes": 1673,
+      "path": "/private/tmp/adamas-v2-post-do-source-closure-all105-matrix-preparation-20261008-01/matrix-run-10/checker.stdout.raw",
+      "sha256": "96523d21b412c1a773a29f94d32ebcd124c9b28b04aeb0a812ef814dbef87d8b"
+    },
+    "record_bytes": 4952,
+    "record_path": "/private/tmp/adamas-v2-post-do-source-closure-all105-matrix-preparation-20261008-01/matrix-run-10/record.json",
+    "record_sha256": "629b858b47be72c0fecff28188d112db053165e496b44b36eb748f9504830b75",
+    "repository_head": "a9785fef8013a812cbd5f13c63b93e28d49601e5",
+    "whole_timeout": false
+  },
+  "first_frontier_transitions": [
+    {
+      "after": "generic type syntax outside parser slice",
+      "after_span": [
+        501,
+        502
+      ],
+      "before": "do",
+      "before_span": [
+        422,
+        424
+      ],
+      "order": 44,
+      "source_key": {
+        "bytes": 2720,
+        "path": "src/adamas_v2/frontend/block_parameter_parser.cr",
+        "sha256": "3b0af59b6a3e3ecaa3bfd7df61007b4b78d956408e20dee505fd3b0a33ca8cf2"
+      },
+      "status": "Unsupported / NotAttempted"
+    },
+    {
+      "after": "same-line call-block body syntax outside the SourceSpan slice",
+      "after_span": [
+        816,
+        817
+      ],
+      "before": "do",
+      "before_span": [
+        745,
+        747
+      ],
+      "order": 56,
+      "source_key": {
+        "bytes": 3485,
+        "path": "src/adamas_v2/frontend/empty_typed_hash_parser.cr",
+        "sha256": "f478693e5d1c64de3ce9239bc1dfdb64c4c4492c593e9ca282d2abf78639d45a"
+      },
+      "status": "Unsupported / NotAttempted"
+    },
+    {
+      "after": "same-line call-block body syntax outside the SourceSpan slice",
+      "after_span": [
+        946,
+        947
+      ],
+      "before": "do",
+      "before_span": [
+        803,
+        805
+      ],
+      "order": 57,
+      "source_key": {
+        "bytes": 3268,
+        "path": "src/adamas_v2/frontend/empty_typed_array_parser.cr",
+        "sha256": "747efd3df762f5f730ea92b84b9f25e59ed4b6b1f45cfb7e179804ca773a1f7d"
+      },
+      "status": "Unsupported / NotAttempted"
+    },
+    {
+      "after": "same-line call-block body syntax outside the SourceSpan slice",
+      "after_span": [
+        1227,
+        1228
+      ],
+      "before": "do",
+      "before_span": [
+        555,
+        557
+      ],
+      "order": 62,
+      "source_key": {
+        "bytes": 10627,
+        "path": "src/adamas_v2/frontend/case_parser.cr",
+        "sha256": "61d9fa68d674ea73348daff2dc8fbf9706e5220966a33e42362f0e1961d0cb09"
+      },
+      "status": "Unsupported / NotAttempted"
+    }
+  ],
+  "manifest": {
+    "bytes": 68540,
+    "closure_sha256": "7ae618dfc8585dc735660286802c91559159125c04ee90c6759d9d511cda3fa1",
+    "external_edges": 17,
+    "external_names": 5,
+    "lineage_receipt_sha256": "12bbe4990504663ff96d6e078c0eeedab8c8e957d5b3aa6ddf176b0dd634ed6a",
+    "local_edges": 122,
+    "members": 105,
+    "path": "/private/tmp/adamas-v2-post-do-manifest-preparation-20261008-02/static-local-manifest-11.json",
+    "sha256": "10b1ba4b76c7cde92ba2217dc9a01ef188f7f63c49bb4311eaa3d538463502d7",
+    "source_bytes": 1110284
+  },
+  "matrix": {
+    "bytes": 155761,
+    "candidate_parse": {
+      "Complete": 15,
+      "Rejected": 1,
+      "Unsupported": 89
+    },
+    "candidate_projection": {
+      "Complete": 15,
+      "NotAttempted": 90
+    },
+    "comparison": {
+      "Equal": 3,
+      "Mismatch": 0,
+      "NotAttempted": 102
+    },
+    "control_assertions": 132,
+    "control_groups": 25,
+    "equal_witnesses": [
+      {
+        "candidate_artifact_sha256": "a416e02015955a73e9ce778d099dfcf4f8d2f403bbb89a14e6907ed3ac751321",
+        "candidate_order": 0,
+        "object_pairs": 97,
+        "pin_artifact_sha256": "75e8f092f6c9f93a799be9346969709e04e31bb5bd36ae4791557c2af4b7c82a",
+        "pin_ordinal": 1,
+        "pin_receipt_sha256": "bb22db816ca44245279524260dc75b0837d3649f3c049bf2c9df6909a502e701",
+        "source_key": {
+          "bytes": 4943,
+          "path": "src/adamas_v2.cr",
+          "sha256": "d9397924db1dd54ebed6b4503412daf01cf263e55d3ace80f8e2d1e71b807905"
+        },
+        "unconsumed_candidate_roles": 0
+      },
+      {
+        "candidate_artifact_sha256": "2adbc5eb890b87df89d505a588a5ecd5a8ae78440c5426e756839d39be4f408b",
+        "candidate_order": 4,
+        "object_pairs": 130,
+        "pin_artifact_sha256": "3de2b1f032dcef17f42fbd3045fac022bd0d731f5d7c627f795de3df56804de8",
+        "pin_ordinal": 5,
+        "pin_receipt_sha256": "001e30c2e71bafcd4772da469b232daf12ee0303613b7b350c124d92c5296db6",
+        "source_key": {
+          "bytes": 1368,
+          "path": "src/adamas_v2/frontend/raw_byte_range.cr",
+          "sha256": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1"
+        },
+        "unconsumed_candidate_roles": 0
+      },
+      {
+        "candidate_artifact_sha256": "0d02feea576e990ed8b22807079d5eca41f8b0599181b914e22608e9d4e5584f",
+        "candidate_order": 68,
+        "object_pairs": 66,
+        "pin_artifact_sha256": "22aa3ee608a8b946babcccadb12de657c81b3c7935835277710502dae0d956f4",
+        "pin_ordinal": 69,
+        "pin_receipt_sha256": "8834c8b292318d307c3bc0369ccbe8f79d9985686fae187f9f1ae8270c601771",
+        "source_key": {
+          "bytes": 1091,
+          "path": "src/adamas_v2/semantic/nominal_index.cr",
+          "sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4"
+        },
+        "unconsumed_candidate_roles": 0
+      }
+    ],
+    "normalization": {
+      "Complete": 3,
+      "NotAttempted": 90,
+      "Unsupported": 12
+    },
+    "path": "/private/tmp/adamas-v2-post-do-source-closure-all105-matrix-preparation-20261008-01/all105-checkpoint-10/matrix-output-02/matrix.json",
+    "rejected_row": {
+      "diagnostic": "ExpectedExpression: expected an expression after -",
+      "interpretation": "typed-proc arrow accepted by Pin; candidate syntax gap, not invalid Crystal source",
+      "order": 59,
+      "source_bytes": 41618,
+      "source_path": "src/adamas_v2/frontend/expression_parser.cr",
+      "source_sha256": "0822a71d43dbbd8ea8e8585343f8185d7cb33a9832f91a19469fb08b9fb2e79b",
+      "span": [
+        1662,
+        1663
+      ]
+    },
+    "row_count": 105,
+    "sha256": "df05823896521b701599bfc3a4d2315f7fb077ebc9d6e115b71ba068ef77d312"
+  },
+  "pin_capture": {
+    "accepted_and_projected_rows": 105,
+    "artifact_bytes": 95596738,
+    "capture_dir": "/private/tmp/adamas-v2-post-do-pin-capture-preparation-20261008-02",
+    "captured_rows": 105,
+    "index_sha256": "5017c4d6ab58f57e32af57038150d63c53c0c41493bd574385f819e7f0337091",
+    "prechild_sha256": "ba352594be77d2c03ce9099b19669c9eee99c0416396ca3a5ec0015b50c6a145",
+    "preflight_sha256": "98de356ac43aea91ffa2a88f0f9b8d80a4aff49b88ec5b08cbfc2d70f3633ec6",
+    "raw_bytes": 55095,
+    "record_sha256": "17b3bb7e6c753e3a635bf0c8c93aa35b6f0b7a757937eff96cfc55365a3512f2",
+    "release_sha256": "cd42112bf961e9933a23e8d09124b2af00eb3923bd3604488050f99f20e0146e",
+    "terminal_sha256": "960c0131296ee8f60212fc233da58397404663d50f6e2acb431c29b5699e055c"
+  },
+  "retention": {
+    "checkpoint10_storage": "The bound checkpoint10 plan, run receipts, raw streams, manifest, captures, and matrix remain at their exact /private/tmp paths above. This packet records their digests but does not copy the corpus or create a new retention mechanism.",
+    "prior_checkpoint09d_index_path": ".cache/oracle/verification/source-closure-all105/checkpoint09d-20261008/retention-index.json",
+    "prior_checkpoint09d_index_sha256": "9ce3b6a7185722c9d435f517d0fc6c1c55f4dd56ec3d6e55ae471ad55e285378",
+    "scope": "The existing ignored index retains checkpoint09d only and is left unchanged; it does not claim to retain checkpoint10 bytes."
+  },
+  "schema": "adamas.source-closure-checkpoint09.packet.v1",
+  "status": "VERIFIED_WITHIN_DECLARED_SCOPE"
+}
