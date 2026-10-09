@@ -4,11 +4,13 @@ module AdamasV2
     @ternary_validator : TernaryShapeValidator
     @character_literal_validator : CharacterLiteralShapeValidator
     @method_keyword_separator_validator : MethodKeywordSeparatorShapeValidator
+    @proc_literal_validator : ProcLiteralShapeValidator
 
     def initialize(revision : SourceRevision)
       layout = SyntaxSourceLayout.new(revision)
       @character_literal_validator = CharacterLiteralShapeValidator.new(revision)
       @method_keyword_separator_validator = MethodKeywordSeparatorShapeValidator.new(revision)
+      @proc_literal_validator = ProcLiteralShapeValidator.new(revision)
       @is_a_predicate_validator = IsAPredicateShapeValidator.new(revision, layout)
       @ternary_validator = TernaryShapeValidator.new(revision, layout)
       @case_validator = CaseWhenOwnershipValidator.new(revision)
@@ -31,6 +33,8 @@ module AdamasV2
         @character_literal_validator.validate!(input)
       when SyntaxNodeKind::MethodKeywordSeparator
         @method_keyword_separator_validator.validate!(input)
+      when SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::ProcLiteralArrow, SyntaxNodeKind::ProcLiteralParameter, SyntaxNodeKind::ProcLiteralBody
+        @proc_literal_validator.validate!(input)
       when SyntaxNodeKind::IsAPredicate
         @is_a_predicate_validator.validate!(input)
       when SyntaxNodeKind::Ternary

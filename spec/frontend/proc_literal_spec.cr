@@ -1,0 +1,513 @@
+require "../spec_helper"
+
+private def proc_literal_public_parse(
+  source : String,
+  budget : AdamasV2::ParseBudget = AdamasV2::ParseBudget.new,
+) : AdamasV2::ParseResult
+  unit = AdamasV2::SourceUnitKey.new("proc-literal-public-spec", "mem://proc-literal/public-spec", "root")
+  revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+  AdamasV2::Parser.new(revision, budget).parse
+end
+
+private def proc_literal_public_span_text(
+  result : AdamasV2::ParseResult,
+  span : AdamasV2::SourceSpan,
+) : String
+  String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def proc_literal_public_node_at(
+  tree : AdamasV2::SyntaxTree,
+  start_byte : Int64,
+  end_byte : Int64,
+  kind_name : String? = nil,
+) : AdamasV2::SyntaxNode
+  tree.nodes.find do |node|
+    node.span.start_byte == start_byte && node.span.end_byte == end_byte &&
+      (kind_name.nil? || node.kind.to_s == kind_name)
+  end.not_nil!
+end
+
+private def proc_literal_public_at(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  text : String,
+  kind_name : String = "ProcLiteral",
+  search_from : Int32 = 0,
+) : AdamasV2::SyntaxNode
+  start_byte = source.index(text, search_from).not_nil!.to_i64
+  proc_literal_public_node_at(tree, start_byte, start_byte + text.bytesize.to_i64, kind_name)
+end
+
+private def proc_literal_public_type_name(
+  tree : AdamasV2::SyntaxTree,
+  type_node : AdamasV2::SyntaxNode,
+) : String
+  path = if type_node.kind.nilable_type?
+           type_node.children.size.should eq(1)
+           tree.resolve(type_node.children.first)
+         else
+           type_node
+         end
+  path.kind.path?.should be_true
+  path_children = path.children
+  path_children.size.should eq(1)
+  tree.resolve(path_children.first).name.not_nil!
+end
+
+private def proc_literal_public_expect_failure(
+  source : String,
+  status : AdamasV2::ParseStatus,
+  code : AdamasV2::ParseIssueCode,
+  expected_range_text : String,
+  search_from : Int32 = 0,
+) : AdamasV2::ParseResult
+  result = proc_literal_public_parse(source)
+  result.status.should eq(status), result.issue.try(&.message)
+  result.tree.should be_nil
+  result.root.should be_nil
+  issue = result.issue.not_nil!
+  issue.code.should eq(code)
+  span = issue.range.as(AdamasV2::SourceSpan)
+  span.validate_for!(result.revision)
+  proc_literal_public_span_text(result, span).should eq(expected_range_text)
+  expected_start = source.index(expected_range_text, search_from).not_nil!.to_i64
+  span.start_byte.should eq(expected_start)
+  span.end_byte.should eq(expected_start + expected_range_text.bytesize.to_i64)
+  result
+end
+
+private def proc_literal_public_expect_unsupported(source : String) : AdamasV2::ParseResult
+  result = proc_literal_public_parse(source)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+  result.tree.should be_nil
+  result.root.should be_nil
+  issue = result.issue.not_nil!
+  issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+  span = issue.range.as(AdamasV2::SourceSpan)
+  span.validate_for!(result.revision)
+  span.start_byte.should be >= 0
+  span.end_byte.should be <= result.revision.byte_size
+  span.end_byte.should be > span.start_byte
+  result
+end
+
+describe "public Proc-literal parser slice" do
+  it "publishes a simple typed Path Proc as an expression with exact owned spans" do
+    source = "->(value:Int32){ value }"
+    result = proc_literal_public_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    literal = proc_literal_public_at(tree, source, source)
+    proc_literal_public_span_text(result, literal.span).should eq(source)
+
+    children = literal.children.map { |ref| tree.resolve(ref) }
+    children.map(&.kind.to_s).should eq(["ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralBody"])
+    proc_literal_public_span_text(result, children.first.span).should eq("->")
+
+    parameter = children[1]
+    parameter.name.should eq("value")
+    parameter.children.size.should eq(1)
+    type = tree.resolve(parameter.children.first)
+    type.kind.path?.should be_true
+    proc_literal_public_type_name(tree, type).should eq("Int32")
+    proc_literal_public_span_text(result, type.span).should eq("Int32")
+
+    body = children.last
+    proc_literal_public_span_text(result, body.span).should eq("{ value }")
+    body.children.size.should eq(1)
+    value = tree.resolve(body.children.first)
+    value.kind.var?.should be_true
+    value.name.should eq("value")
+    proc_literal_public_span_text(result, value.span).should eq("value")
+  end
+
+  it "parses two typed parameters and a left-to-right arithmetic body" do
+    source = "->(x : Int32, y : Int32) { x + y }"
+    result = proc_literal_public_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    literal = proc_literal_public_at(tree, source, source)
+    children = literal.children.map { |ref| tree.resolve(ref) }
+    children.map(&.kind.to_s).should eq([
+      "ProcLiteralArrow",
+      "ProcLiteralParameter",
+      "ProcLiteralParameter",
+      "ProcLiteralBody",
+    ])
+    parameters = children.select { |node| node.kind.to_s == "ProcLiteralParameter" }
+    parameters.map { |parameter| parameter.name.not_nil! }.should eq(["x", "y"])
+
+    body = children.last
+    expression = tree.resolve(body.children.first)
+    expression.kind.call?.should be_true
+    expression.call_form.should eq(AdamasV2::CallForm::Operator)
+    expression.name.should eq("+")
+    expression.children.map { |ref| tree.resolve(ref).name.not_nil! }.should eq(["x", "y"])
+    proc_literal_public_span_text(result, expression.span).should eq("x + y")
+  end
+
+  it "admits a Proc as the sole direct MethodBody expression" do
+    source = <<-CRYSTAL
+      class ProcDirectMethodBody
+        def run
+          ->(item : Int32) { item }
+        end
+      end
+    CRYSTAL
+    result = proc_literal_public_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    method_body = tree.nodes.find(&.kind.method_body?).not_nil!
+    method_body.children.size.should eq(1)
+    direct = tree.resolve(method_body.children.first)
+    direct.kind.to_s.should eq("ProcLiteral")
+    proc_literal_public_span_text(result, direct.span).should eq("->(item : Int32) { item }")
+  end
+
+  it "admits the two actual typed callback arguments used by ExpressionParser" do
+    source = <<-CRYSTAL
+      class ProcProbe
+        def callbacks
+          NominalArithmeticParser.new(
+            @session,
+            ->(context : StatementContext, grant : IndexWriteStatementGrant?) { parse_atom_with_postfix(context, grant) },
+            ->(receiver : NodeRef, context : StatementContext, grant : IndexWriteStatementGrant?) { parse_receiver_postfix(receiver, context, grant) }
+          )
+        end
+      end
+    CRYSTAL
+    first_text = "->(context : StatementContext, grant : IndexWriteStatementGrant?) { parse_atom_with_postfix(context, grant) }"
+    second_text = "->(receiver : NodeRef, context : StatementContext, grant : IndexWriteStatementGrant?) { parse_receiver_postfix(receiver, context, grant) }"
+
+    result = proc_literal_public_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    constructor = tree.nodes.find { |node| node.kind.call? && node.name == "new" }.not_nil!
+    constructor.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    constructor.children.size.should eq(4)
+
+    receiver = tree.resolve(constructor.children[0])
+    receiver.kind.path?.should be_true
+    proc_literal_public_span_text(result, receiver.span).should eq("NominalArithmeticParser")
+    session = tree.resolve(constructor.children[1])
+    session.kind.instance_variable?.should be_true
+    session.name.should eq("@session")
+
+    first = tree.resolve(constructor.children[2])
+    second = tree.resolve(constructor.children[3])
+    first.kind.to_s.should eq("ProcLiteral")
+    second.kind.to_s.should eq("ProcLiteral")
+    proc_literal_public_span_text(result, first.span).should eq(first_text)
+    proc_literal_public_span_text(result, second.span).should eq(second_text)
+
+    first_children = first.children.map { |ref| tree.resolve(ref) }
+    first_children.map(&.kind.to_s).should eq(["ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralParameter", "ProcLiteralBody"])
+    first_children.first.span.end_byte.should eq(first_children.first.span.start_byte + 2)
+    first_parameters = first_children.select { |node| node.kind.to_s == "ProcLiteralParameter" }
+    first_parameters.map { |parameter| parameter.name.not_nil! }.should eq(["context", "grant"])
+    proc_literal_public_type_name(tree, tree.resolve(first_parameters[0].children.first)).should eq("StatementContext")
+    grant_type = tree.resolve(first_parameters[1].children.first)
+    grant_type.kind.nilable_type?.should be_true
+    proc_literal_public_type_name(tree, grant_type).should eq("IndexWriteStatementGrant")
+    proc_literal_public_span_text(result, grant_type.span).should eq("IndexWriteStatementGrant?")
+
+    second_children = second.children.map { |ref| tree.resolve(ref) }
+    second_children.map(&.kind.to_s).should eq(["ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralParameter", "ProcLiteralParameter", "ProcLiteralBody"])
+    second_parameters = second_children.select { |node| node.kind.to_s == "ProcLiteralParameter" }
+    second_parameters.map { |parameter| parameter.name.not_nil! }.should eq(["receiver", "context", "grant"])
+    proc_literal_public_type_name(tree, tree.resolve(second_parameters[0].children.first)).should eq("NodeRef")
+    proc_literal_public_type_name(tree, tree.resolve(second_parameters[1].children.first)).should eq("StatementContext")
+    second_grant_type = tree.resolve(second_parameters[2].children.first)
+    second_grant_type.kind.nilable_type?.should be_true
+    proc_literal_public_type_name(tree, second_grant_type).should eq("IndexWriteStatementGrant")
+
+    first_body = tree.resolve(first_children.last.children.first)
+    first_body.kind.call?.should be_true
+    first_body.name.should eq("parse_atom_with_postfix")
+    first_body.children.map { |ref| tree.resolve(ref).name.not_nil! }.should eq(["context", "grant"])
+    first_body.children.each do |ref|
+      tree.resolve(ref).kind.var?.should be_true
+    end
+
+    second_body = tree.resolve(second_children.last.children.first)
+    second_body.kind.call?.should be_true
+    second_body.name.should eq("parse_receiver_postfix")
+    second_body.children.map { |ref| tree.resolve(ref).name.not_nil! }.should eq(["receiver", "context", "grant"])
+    second_body.children.each do |ref|
+      tree.resolve(ref).kind.var?.should be_true
+    end
+  end
+
+  it "admits a Proc as one ordinary receiver-free call argument and preserves operators" do
+    source = <<-CRYSTAL
+      class ProcArgumentProbe
+        def run(value : Int32)
+          -value
+          value - 1
+          value > 1
+          consume(->(item : Int32) { item })
+        end
+      end
+    CRYSTAL
+    result = proc_literal_public_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    unary = tree.nodes.find { |node| node.kind.call? && node.name == "-" && node.children.size == 1 }.not_nil!
+    proc_literal_public_span_text(result, unary.span).should eq("-value")
+    subtraction = tree.nodes.find do |node|
+      node.kind.call? && node.name == "-" && proc_literal_public_span_text(result, node.span) == "value - 1"
+    end.not_nil!
+    comparison = tree.nodes.find do |node|
+      node.kind.call? && node.name == ">" && proc_literal_public_span_text(result, node.span) == "value > 1"
+    end.not_nil!
+
+    consume = tree.nodes.find { |node| node.kind.call? && node.name == "consume" }.not_nil!
+    consume.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    consume.children.size.should eq(1)
+    argument = tree.resolve(consume.children.first)
+    argument.kind.to_s.should eq("ProcLiteral")
+    proc_literal_public_span_text(result, argument.span).should eq("->(item : Int32) { item }")
+    subtraction.name.should eq("-")
+    comparison.name.should eq(">")
+  end
+
+  it "refuses nested or reordered callback calls and call-block bodies before publication" do
+    rejected_bodies = [
+      "combine(y, x)",
+      "combine(x)",
+      "combine(identity(x), y)",
+      "receiver.combine(x, y)",
+      "combine(x, y) { 1 }",
+      "combine(x, y) { consume(->(nested : Int32) { nested }) }",
+      "consume(->(nested : Int32) { nested })",
+    ]
+
+    rejected_bodies.each do |body|
+      source = <<-CRYSTAL
+        class ProcBodyCallGuard
+          def run
+            consume(->(x : Int32, y : Int32) { #{body} })
+          end
+        end
+      CRYSTAL
+      proc_literal_public_expect_unsupported(source)
+    end
+  end
+
+  it "refuses a duplicate declared variable in a forwarding call" do
+    source = <<-CRYSTAL
+      class ProcDuplicateForwarding
+        def run
+          consume(->(x : Int32, y : Int32) { combine(x, x) })
+        end
+      end
+    CRYSTAL
+    proc_literal_public_expect_unsupported(source)
+  end
+
+  it "refuses an extra declared variable in a forwarding call" do
+    source = <<-CRYSTAL
+      class ProcExtraForwarding
+        def run
+          consume(->(x : Int32, y : Int32) { combine(x, y, x) })
+        end
+      end
+    CRYSTAL
+    proc_literal_public_expect_unsupported(source)
+  end
+
+  it "refuses a forwarding call nested inside callback arithmetic" do
+    source = <<-CRYSTAL
+      class ProcNestedForwarding
+        def run
+          consume(->(x : Int32) { forward(x) + x })
+        end
+      end
+    CRYSTAL
+    proc_literal_public_expect_unsupported(source)
+  end
+
+  it "refuses capturing a distinct bound outer local from a Proc body" do
+    source = <<-CRYSTAL
+      class ProcOuterCaptureGuard
+        def run
+          outer = 1
+          consume(->(x : Int32) { outer })
+        end
+      end
+    CRYSTAL
+    proc_literal_public_expect_unsupported(source)
+  end
+
+  it "refuses a Proc argument wrapped by a call block before publication" do
+    source = <<-CRYSTAL
+      consume(->(x:Int32){x}) { 1 }
+    CRYSTAL
+    proc_literal_public_expect_unsupported(source)
+  end
+
+  it "charges Proc entry to the existing nesting budget after an ordinary call control" do
+    budget = AdamasV2::ParseBudget.new(max_nesting: 1)
+    ordinary = proc_literal_public_parse("consume(1)", budget)
+    ordinary.status.should eq(AdamasV2::ParseStatus::Complete), ordinary.issue.try(&.message)
+
+    source = "consume(->(x:Int32){x})"
+    limited = proc_literal_public_parse(source, budget)
+    limited.status.should eq(AdamasV2::ParseStatus::BudgetExceeded), limited.issue.try(&.message)
+    limited.tree.should be_nil
+    limited.root.should be_nil
+    issue = limited.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
+    issue.message.should eq("Proc literal nesting budget exceeded")
+    span = issue.range.as(AdamasV2::SourceSpan)
+    proc_literal_public_span_text(limited, span).should eq("->")
+  end
+
+  it "does not join a spaced minus and greater-than into a Proc arrow" do
+    source = <<-CRYSTAL
+      class ProcArrowSpacing
+        def run
+          - > (item : Int32) { item }
+        end
+      end
+    CRYSTAL
+    greater_than = source.index(">").not_nil!
+    proc_literal_public_expect_failure(
+      source,
+      AdamasV2::ParseStatus::Rejected,
+      AdamasV2::ParseIssueCode::ExpectedExpression,
+      ">",
+      greater_than
+    )
+  end
+
+  it "shadows outer bindings inside the Proc, restores them afterward, and does not leak new names" do
+    source = <<-CRYSTAL
+      class ProcScope
+        def run
+          outer = 1
+          ->(outer : Int32) { outer }
+          ->(fresh : Int32) { fresh }
+          outer
+          fresh
+        end
+      end
+    CRYSTAL
+    result = proc_literal_public_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    inner_outer_start = source.index("{ outer }").not_nil!.to_i64 + 2
+    inner_outer = proc_literal_public_node_at(tree, inner_outer_start, inner_outer_start + 5)
+    inner_outer.kind.var?.should be_true
+    inner_outer.name.should eq("outer")
+
+    inner_fresh_start = source.index("{ fresh }").not_nil!.to_i64 + 2
+    inner_fresh = proc_literal_public_node_at(tree, inner_fresh_start, inner_fresh_start + 5)
+    inner_fresh.kind.var?.should be_true
+    inner_fresh.name.should eq("fresh")
+
+    after_first_proc = source.index("  outer\n", source.index("->(fresh").not_nil!).not_nil!.to_i64 + 2
+    restored_outer = proc_literal_public_node_at(tree, after_first_proc, after_first_proc + 5)
+    restored_outer.kind.var?.should be_true
+    restored_outer.name.should eq("outer")
+
+    after_second_proc = source.index("  fresh\n", source.index("->(fresh").not_nil!).not_nil!.to_i64 + 2
+    non_leaked_fresh = proc_literal_public_node_at(tree, after_second_proc, after_second_proc + 5)
+    non_leaked_fresh.kind.call?.should be_true
+    non_leaked_fresh.call_form.should eq(AdamasV2::CallForm::Implicit)
+    non_leaked_fresh.name.should eq("fresh")
+  end
+
+  it "rejects duplicate parameters and a missing body with exact source-bound diagnostics" do
+    duplicate = "->(item : Int32, item : Int32) { item }"
+    second_item = duplicate.index("item", duplicate.index(",").not_nil! + 1).not_nil!
+    proc_literal_public_expect_failure(
+      duplicate,
+      AdamasV2::ParseStatus::Rejected,
+      AdamasV2::ParseIssueCode::UnexpectedToken,
+      "item",
+      second_item
+    )
+
+    missing_body = "->(item : Int32) { }"
+    proc_literal_public_expect_failure(
+      missing_body,
+      AdamasV2::ParseStatus::Rejected,
+      AdamasV2::ParseIssueCode::ExpectedExpression,
+      "}"
+    )
+
+    missing_closer = "->(item : Int32) { item"
+    result = proc_literal_public_parse(missing_closer)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+    result.tree.should be_nil
+    result.root.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::ExpectedRightParen)
+    span = issue.range.as(AdamasV2::SourceSpan)
+    span.validate_for!(result.revision)
+    span.start_byte.should eq(missing_closer.bytesize.to_i64)
+    span.end_byte.should eq(missing_closer.bytesize.to_i64)
+  end
+
+  it "keeps valid but deferred Proc forms Unsupported without publishing a partial tree" do
+    untyped = "->(item) { item }"
+    proc_literal_public_expect_unsupported(untyped)
+
+    function_pointer = "->byte_code"
+    proc_literal_public_expect_unsupported(function_pointer)
+
+    multiline = "->(item : Int32) {\n  item\n}"
+    proc_literal_public_expect_unsupported(multiline)
+
+    nested_generic = "->(item : Array(Int32)) { item }"
+    proc_literal_public_expect_unsupported(nested_generic)
+
+    nested_function_pointer = "->(item : Int32) { ->byte_code }"
+    proc_literal_public_expect_unsupported(nested_function_pointer)
+  end
+end
+
+module AdamasV2
+  describe "Proc literal parser binding scope" do
+    it "restores Bound, Initializing, absent names, and call-block depth after an exception" do
+      source = "proc body"
+      revision = SourceRevision.capture(
+        SourceUnitKey.new("proc-literal-binding-scope", "mem://proc-literal-binding-scope", "root"),
+        source.to_slice
+      )
+      session = ParseSession.new(revision, ParseBudget.new)
+      session.bind("already_bound")
+      session.begin_binding("initializing")
+      session.binding_state("new_name").should be_nil
+      session.in_call_block_scope?.should be_false
+
+      session.with_call_block_binding_scope do
+        session.in_call_block_scope?.should be_true
+        failure = expect_raises(ParserAbort) do
+          session.with_proc_literal_binding_scope(["already_bound", "initializing", "new_name"]) do
+            session.binding_state("already_bound").should eq(ParseBindingState::Bound)
+            session.binding_state("initializing").should eq(ParseBindingState::Bound)
+            session.binding_state("new_name").should eq(ParseBindingState::Bound)
+            session.in_call_block_scope?.should be_true
+            session.unsupported(SourceSpan.new(revision, 0_i64, 4_i64), "forced Proc callback failure")
+          end
+        end
+        failure.status.should eq(ParseStatus::Unsupported)
+        session.binding_state("already_bound").should eq(ParseBindingState::Bound)
+        session.binding_state("initializing").should eq(ParseBindingState::Initializing)
+        session.binding_state("new_name").should be_nil
+        session.in_call_block_scope?.should be_true
+      end
+
+      session.binding_state("already_bound").should eq(ParseBindingState::Bound)
+      session.binding_state("initializing").should eq(ParseBindingState::Initializing)
+      session.binding_state("new_name").should be_nil
+      session.in_call_block_scope?.should be_false
+    end
+  end
+end

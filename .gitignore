@@ -87,6 +87,9 @@ __pycache__/
 !/docs/TRAILING_PARAMETER_COMMA_IMPLEMENTATION_PLAN.md
 !/docs/CASE_WHEN_SDD.md
 !/docs/CASE_WHEN_IMPLEMENTATION_PLAN.md
+!/docs/PROC_LITERAL_SDD.md
+!/docs/PROC_LITERAL_IMPLEMENTATION_PLAN.md
+!/.landmark/evidence/proc-literal-syntax.json
 !/.landmark/evidence/nil-predicate-syntax.json
 !/.landmark/evidence/nilable-cast-syntax.json
 !/.landmark/evidence/generic-type-syntax.json

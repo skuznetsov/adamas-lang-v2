@@ -69,6 +69,10 @@ module AdamasV2
     IsAPredicate
     CharLiteral
     MethodKeywordSeparator
+    ProcLiteral
+    ProcLiteralArrow
+    ProcLiteralParameter
+    ProcLiteralBody
   end
 
   enum CallForm

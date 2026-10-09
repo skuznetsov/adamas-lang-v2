@@ -48,6 +48,7 @@ module AdamasV2
     LeftBrace
     RightBrace
     FatArrow
+    ProcArrow
   end
 
   enum TriviaKind

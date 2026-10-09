@@ -43,6 +43,24 @@ DIRECT_SELF_CASE_FULL_AST_COMPARE = "direct-self-case-full-ast-compare"
 DIRECT_SELF_CASE_SOURCES = {DIRECT_SELF_CASE_PIN_CAPTURE: DIRECT_SELF_CASE_SOURCE}
 DIRECT_SELF_CASE_FIXTURES = {DIRECT_SELF_CASE_PIN_CAPTURE: DIRECT_SELF_CASE_FIXTURE}
 DIRECT_SELF_CASE_COMPARE_FIXTURES = {DIRECT_SELF_CASE_FULL_AST_COMPARE: DIRECT_SELF_CASE_FIXTURE}
+PROC_LITERAL_SOURCE = "spec/frontend/fixtures/parser_source_span_full_file/proc_literal_probe.cr"
+PROC_LITERAL_FIXTURE = "spec/frontend/fixtures/parser_source_span_full_file/proc_literal_probe.json"
+PROC_LITERAL_PIN_CAPTURE = "proc-literal-pin-capture"
+PROC_LITERAL_SOURCES = {PROC_LITERAL_PIN_CAPTURE: PROC_LITERAL_SOURCE}
+PROC_LITERAL_FIXTURES = {PROC_LITERAL_PIN_CAPTURE: PROC_LITERAL_FIXTURE}
+PROC_LITERAL_V4_SERIALIZER = "proc-literal-v4-serializer"
+PROC_LITERAL_V4_WIRE_READER = "proc-literal-v4-wire-reader"
+PROC_LITERAL_V4_SERIALIZER_SPEC = "spec/frontend/proc_literal_candidate_wire_spec.cr"
+PROC_LITERAL_V4_WIRE_CHECKER = "spec/frontend/check_source_closure_candidate_tree_v4.py"
+PROC_LITERAL_V4_SCHEMA = "tools/candidate/source_closure_candidate_schema_v4.json"
+PROC_LITERAL_V3_SCHEMA = "tools/candidate/source_closure_candidate_schema_v3.json"
+PROC_LITERAL_V4_SCHEMA_LOADER = "tools/candidate/source_closure_candidate_schema.py"
+PROC_LITERAL_V4_WIRE_MODULE = "tools/candidate/source_closure_candidate_tree/wire.py"
+PROC_LITERAL_V4_WIRE_HELPER = "tools/candidate/source_closure_candidate_tree/proc_literal_wire.py"
+PROC_LITERAL_V4_SERIALIZER_LABEL = "owner-static-proc-literal-v4-serializer-20261009-01"
+PROC_LITERAL_V4_ARTIFACT = Path(
+    ".cache/oracle/verification/owner-static-method/test-gate/runs"
+) / PROC_LITERAL_V4_SERIALIZER_LABEL / "tmp/proc-literal-wire.json"
 GIT_LINK = Path("/opt/homebrew/bin/git")
 GIT_TARGET = Path("/opt/homebrew/Cellar/git/2.55.0/bin/git")
 
@@ -84,6 +102,32 @@ OPERATIONS: dict[str, tuple[str, ...]] = {
         "tools/oracle/oracle-manifest.json",
         ORACLE_BUILD,
         "tools/native/toolchain-manifest.json",
+    ),
+    PROC_LITERAL_PIN_CAPTURE: (
+        PROC_LITERAL_SOURCE,
+        "tools/candidate/capture_source_span_fixture.py",
+        "tools/oracle/source_span_full_ast.cr",
+        "tools/candidate/compare_native_slice.py",
+        "tools/oracle/oracle-manifest.json",
+        ORACLE_BUILD,
+        "tools/native/toolchain-manifest.json",
+    ),
+    PROC_LITERAL_V4_SERIALIZER: (
+        PROC_LITERAL_V4_SERIALIZER_SPEC,
+        PROC_LITERAL_SOURCE,
+        "tools/candidate/source_closure_candidate_tree/model.cr",
+        "tools/candidate/source_closure_candidate_tree/member_serializer.cr",
+        "tools/candidate/source_closure_candidate_tree/secure_io.cr",
+        PROC_LITERAL_V4_SCHEMA,
+    ),
+    PROC_LITERAL_V4_WIRE_READER: (
+        PROC_LITERAL_V4_WIRE_CHECKER,
+        PROC_LITERAL_SOURCE,
+        PROC_LITERAL_V4_SCHEMA,
+        PROC_LITERAL_V3_SCHEMA,
+        PROC_LITERAL_V4_SCHEMA_LOADER,
+        PROC_LITERAL_V4_WIRE_MODULE,
+        PROC_LITERAL_V4_WIRE_HELPER,
     ),
     DIRECT_SELF_CASE_FULL_AST_COMPARE: (
         DIRECT_SELF_CASE_SOURCE,
@@ -220,6 +264,24 @@ def command(operation: str, gate_label: str, gate_run_dir: Path, repo: Path) -> 
             "--root-kind", "Crystal::ClassDef",
             "--pin-child-timeout-seconds", "90",
         ]
+    if operation in PROC_LITERAL_SOURCES:
+        return py + [
+            "tools/candidate/capture_source_span_fixture.py",
+            "--label", f"{PIN_PREFIX}-{date}-{sequence}",
+            "--source", PROC_LITERAL_SOURCES[operation],
+            "--fixture", PROC_LITERAL_FIXTURES[operation],
+            "--root-kind", "Crystal::ModuleDef",
+            "--pin-child-timeout-seconds", "90",
+        ]
+    if operation == PROC_LITERAL_V4_SERIALIZER:
+        return [str(repo / CRYSTAL_RELATIVE), "spec", PROC_LITERAL_V4_SERIALIZER_SPEC]
+    if operation == PROC_LITERAL_V4_WIRE_READER:
+        artifact = (repo / PROC_LITERAL_V4_ARTIFACT).relative_to(repo).as_posix()
+        return py + [
+            PROC_LITERAL_V4_WIRE_CHECKER,
+            "--artifact", artifact,
+            "--source", PROC_LITERAL_SOURCE,
+        ]
     if operation == "character-current-v3-guard":
         return py + ["spec/frontend/check_source_closure_candidate_tree.py"]
     if operation == "character-capture-contract-guard":
@@ -286,6 +348,12 @@ def extra_inputs(operation: str, repo: Path) -> tuple[Path, ...]:
     # preflight fails closed on the absent selected path.
     for relative in OPERATIONS[operation]:
         paths.add(_regular_file(repo / relative))
+    if operation == PROC_LITERAL_V4_WIRE_READER:
+        # This reader is a separate fixed operation. Bind the exact artifact
+        # emitted by the preceding serializer operation as an input; synthetic
+        # capture identity fields remain structural test data, not a verified
+        # source-closure view or membership claim.
+        paths.add(_regular_file(repo / PROC_LITERAL_V4_ARTIFACT))
     tree_root = repo / "tools/candidate/source_closure_candidate_tree"
     if operation == "character-current-v3-guard":
         paths.update(_python_files(tree_root))
@@ -317,6 +385,7 @@ def extra_inputs(operation: str, repo: Path) -> tuple[Path, ...]:
         *METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES,
         *DIRECT_SELF_CASE_SOURCES,
         *DIRECT_SELF_CASE_COMPARE_FIXTURES,
+        *PROC_LITERAL_SOURCES,
     }:
         lib = pin_root / "lib"
         if not lib.is_dir():
@@ -457,6 +526,13 @@ def expected_outputs(operation: str, gate_label: str, gate_run_dir: Path, repo: 
             repo / CAPTURE_RUN_ROOT / f"{PIN_PREFIX}-{date}-{sequence}",
             repo / DIRECT_SELF_CASE_FIXTURES[operation],
         )
+    if operation in PROC_LITERAL_SOURCES:
+        return (
+            repo / CAPTURE_RUN_ROOT / f"{PIN_PREFIX}-{date}-{sequence}",
+            repo / PROC_LITERAL_FIXTURES[operation],
+        )
+    if operation == PROC_LITERAL_V4_SERIALIZER:
+        return (gate_run_dir / "tmp" / "proc-literal-wire.json",)
     if operation in {
         "character-full-ast-compare",
         *METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES,

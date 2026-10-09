@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Closed source/schema binding for the current candidate syntax wire.
+"""Closed source/schema binding for the current v4 candidate syntax wire.
 
 This module deliberately audits a small, versioned field map.  It does not
 normalize syntax or compare the candidate tree with Pin.
@@ -15,34 +15,41 @@ import stat
 from typing import Any
 
 
-SCHEMA_ID = "adamas-v2-candidate-syntax-graph/v3"
-SCHEMA_MAP = "tools/candidate/source_closure_candidate_schema_v3.json"
+SCHEMA_ID = "adamas-v2-candidate-syntax-graph/v4"
+SCHEMA_MAP = "tools/candidate/source_closure_candidate_schema_v4.json"
+HISTORICAL_SCHEMA_V3 = "tools/candidate/source_closure_candidate_schema_v3.json"
+HISTORICAL_SCHEMA_V3_SHA256 = "d2575051746552d84c3936f2e8a48b47b0a945dde0a3498da6da5fe64b09c89b"
+PROC_LITERAL_KINDS = ("ProcLiteral", "ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralBody")
 MAX_SCHEMA_BYTES = 256 * 1024
 MAX_SOURCE_BYTES_EACH = 64 * 1024
 MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
 
 EXPECTED_SOURCE_BINDINGS = {
-    "src/adamas_v2/frontend/syntax_node.cr": "748e6b21744cc9f024c8f0da9209cc742fa5c3e1ac197b9f0ade09103348e322",
-    "src/adamas_v2/frontend/syntax_tree.cr": "59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576",
-    "src/adamas_v2/frontend/syntax_tree_validator.cr": "a4e22ffa3ef8c793e94e497943328fbd6be21a615eedd9fff94e63b8663a297b",
-    "src/adamas_v2/frontend/node_ref.cr": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
-    "src/adamas_v2/frontend/source_span.cr": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
-    "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
-    "src/adamas_v2/frontend/source_revision.cr": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
-    "src/adamas_v2/frontend/parser_types.cr": "34b22ec435790cd5f89f029fc63e0f53824ab3167b4dc11aaf71af5470d62f34",
-    "src/adamas_v2/frontend/parser.cr": "ebb86a7d3738e298138b48249f0960962cd3bceee3febe6146f499f2bb9bf3a0",
-    "src/adamas_v2/frontend/source_span_syntax_payloads.cr": "87866307d6151203e13feeb6d991d6928d3d14f0b44bff92955cbee5c14b531b",
-    "src/adamas_v2/frontend/block_parameter_metadata.cr": "6c29e417cfd79db1efa03325766eead9baddf1f14b07e5ad1476eb05cfffd1ff",
-    "src/adamas_v2/frontend/assignment_brace_call_block_parser.cr": "c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb",
-    "src/adamas_v2/frontend/block_parameter_parser.cr": "9084f14681a9d10d3d644b385e49f90b58ea20453cb9bca64a7a4e94f3772fce",
-    "src/adamas_v2/frontend/expression_parser.cr": "bbc6dd0ac39b612a195eb48bb62200c0c36f5f54c814b5715f3287f3aaeee6a3",
-    "src/adamas_v2/frontend/parenthesized_brace_call_block_owner_validator.cr": "3699beec8598b89893b5444ce691c81b8ac1258188a41d7e64036db9f0753e4d",
-    "src/adamas_v2/frontend/parse_session.cr": "89405860bbf35c2ac65ca36755a10cd55733fffa5438aa6d78bd59ba9fb11908",
-    "src/adamas_v2/frontend/syntax_node_expression_validator.cr": "fa62a5504b971e7b0640a70a240398adab885ab0c97d8a2b8b62eeeb6a559b45",
-    "src/adamas_v2.cr": "e03749e6f32c62e483400021f66af2c96bec7e3d2d794c27cc54a85bdab06b56",
-    "src/adamas_v2/frontend/lex_scan_candidate.cr": "f37afd720549a4ed1eb005edb469a0bcec20c8565ac584c5537ed470128ef228",
-    "src/adamas_v2/frontend/token_cursor.cr": "44dc52754e4edbd4b0b88c8fa07abe3ed099999c824ab5f218f0754ab1f69a9e",
-    "src/adamas_v2/frontend/lex_scan_engine.cr": "9a450c069210e10ab88196466aac62524042d7cb5635b57a95a30647dc615182",
+    'src/adamas_v2/frontend/syntax_node.cr': '51f20f4b2dd623282b52c891fa7a7c77be82de705bddbb71903d793bf7aee1ff',
+    'src/adamas_v2/frontend/syntax_tree.cr': '59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576',
+    'src/adamas_v2/frontend/syntax_tree_validator.cr': 'b43dcbb8627da3ae62368ce042d5c84efc08e78f0667c541eebc215fc3bf4ae9',
+    'src/adamas_v2/frontend/node_ref.cr': '82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8',
+    'src/adamas_v2/frontend/source_span.cr': 'b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad',
+    'src/adamas_v2/frontend/raw_byte_range.cr': '416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1',
+    'src/adamas_v2/frontend/source_revision.cr': '76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f',
+    'src/adamas_v2/frontend/parser_types.cr': 'ead7dbec2ae95ef2d7b79572fad2a678d2611d1fa843bc2cfb4ef3ff3fddc7ff',
+    'src/adamas_v2/frontend/parser.cr': '327aa70bb6c7bea800c9b46a8cc5292c011fc6236963bdcc3f613b7b8de73215',
+    'src/adamas_v2/frontend/source_span_syntax_payloads.cr': '87866307d6151203e13feeb6d991d6928d3d14f0b44bff92955cbee5c14b531b',
+    'src/adamas_v2/frontend/block_parameter_metadata.cr': '6c29e417cfd79db1efa03325766eead9baddf1f14b07e5ad1476eb05cfffd1ff',
+    'src/adamas_v2/frontend/parenthesized_brace_call_block_owner_validator.cr': '3699beec8598b89893b5444ce691c81b8ac1258188a41d7e64036db9f0753e4d',
+    'src/adamas_v2/frontend/expression_parser.cr': '6ca59fd2e01a301ea5041db90bbda1995da659159a4b2cf4d8e7c515ac7e87f5',
+    'src/adamas_v2.cr': 'af7ff771e313ef1ac3566dbbd3f18372ce337ffad2457b607e9bb575521dfdbf',
+    'src/adamas_v2/frontend/assignment_brace_call_block_parser.cr': 'c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb',
+    'src/adamas_v2/frontend/parse_session.cr': '9668de58b19b850e484ba12d14d8b472bd9d2e599a6791540176456247eebdbe',
+    'src/adamas_v2/frontend/syntax_node_expression_validator.cr': 'fa62a5504b971e7b0640a70a240398adab885ab0c97d8a2b8b62eeeb6a559b45',
+    'src/adamas_v2/frontend/block_parameter_parser.cr': '9084f14681a9d10d3d644b385e49f90b58ea20453cb9bca64a7a4e94f3772fce',
+    'src/adamas_v2/frontend/lex_scan_candidate.cr': '9e4698128f12f786b2df38ed50eb3ba8e7bb291d4cf183f4d556d201a5a11aaf',
+    'src/adamas_v2/frontend/token_cursor.cr': '44dc52754e4edbd4b0b88c8fa07abe3ed099999c824ab5f218f0754ab1f69a9e',
+    'src/adamas_v2/frontend/lex_scan_engine.cr': 'eb9ae549e0fca8d97147bc8044d857c8329ec3c9f0375c16cd31595d07368c66',
+    'src/adamas_v2/frontend/syntax_node_shape_validator.cr': '350351726ff616267e142f22ad389a67753e121d9c57871320d5414047ae7c76',
+    'src/adamas_v2/frontend/proc_literal_parser.cr': '87992dca09f3f40230ea3fe426adc8dca66d5516bf1448c4cec367274ac7111e',
+    'src/adamas_v2/frontend/proc_literal_shape_validator.cr': '5fb04b99e2f4c77239b947cf40b976f77cb6575acbc218b5128e0089f6846955',
+    'src/adamas_v2/frontend/proc_literal_ownership_validator.cr': 'c362f88dd4307b6690bd4eabe7c38df2f36a812c451ff9a9bed16f12516b0e50',
 }
 
 
@@ -213,7 +220,7 @@ def load_verified_schema_binding(repo_root: Path, schema_path: Path | None = Non
     if type(document) is not dict or set(document) != {
         "capture_limits", "coverage", "coverage_sources", "enum_domains", "parse_result",
         "schema_id", "source_unit_key_policy", "tree_contract", "version",
-    } or document.get("schema_id") != SCHEMA_ID or type(document.get("version")) is not int or document.get("version") != 3:
+    } or document.get("schema_id") != SCHEMA_ID or type(document.get("version")) is not int or document.get("version") != 4:
         raise CandidateSchemaError("candidate schema map identity is unsupported")
 
     limits = document["capture_limits"]
@@ -288,6 +295,28 @@ def load_verified_schema_binding(repo_root: Path, schema_path: Path | None = Non
         or coverage_enum_domains != enum_domains
     ):
         raise CandidateSchemaError("closed enum domain roster changed")
+    historical_path = root / HISTORICAL_SCHEMA_V3
+    historical_raw = _read_regular(historical_path, MAX_SCHEMA_BYTES, "historical v3 schema map")
+    if _sha256(historical_raw) != HISTORICAL_SCHEMA_V3_SHA256:
+        raise CandidateSchemaError("historical v3 schema map bytes changed")
+    historical = _strict_json(historical_raw, "historical v3 schema map")
+    if (
+        type(historical) is not dict
+        or historical.get("schema_id") != "adamas-v2-candidate-syntax-graph/v3"
+        or type(historical.get("version")) is not int
+        or historical["version"] != 3
+        or type(historical.get("enum_domains")) is not dict
+        or type(historical.get("coverage")) is not dict
+        or historical["coverage"].get("enum_domains") != historical["enum_domains"]
+    ):
+        raise CandidateSchemaError("historical v3 schema map identity or duplicate enum copy changed")
+    expected_v4_domains = dict(historical["enum_domains"])
+    historical_kinds = expected_v4_domains.get("SyntaxNodeKind")
+    if type(historical_kinds) is not list:
+        raise CandidateSchemaError("historical v3 SyntaxNodeKind domain is malformed")
+    expected_v4_domains["SyntaxNodeKind"] = historical_kinds + list(PROC_LITERAL_KINDS)
+    if enum_domains != expected_v4_domains:
+        raise CandidateSchemaError("v4 enum domains must preserve v3 and append exactly the four ProcLiteral kinds")
     for enum_name, (source_path, label) in enum_sources.items():
         expected = enum_domains[enum_name]
         observed = _read_enum(sources[source_path], enum_name, label)

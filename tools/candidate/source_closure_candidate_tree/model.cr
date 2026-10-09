@@ -3,7 +3,7 @@ require "digest/sha256"
 require "set"
 
 module CandidateSourceClosureTree
-  WIRE_SCHEMA = "adamas-v2-candidate-syntax-graph/v3"
+  WIRE_SCHEMA = "adamas-v2-candidate-syntax-graph/v4"
   RUN_SCHEMA  = "adamas-v2-candidate-syntax-run/v1"
   VIEW_SCHEMA = "adamas-v2-verified-source-closure-view/v1"
 

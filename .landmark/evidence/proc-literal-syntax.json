@@ -1,0 +1,495 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "proc-literal-syntax",
+  "title": "Bounded Proc-literal syntax and transport",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded typed Proc-literal parser corridor, declared-parameter binding/ownership checks, native refusal, and selected graph-v4 serializer transport are verified within the recorded scope.",
+    "scope": "Typed same-line Proc literals and the named ParenthesizedDirect callback-body route, which forwards exactly the declared Proc parameter Vars in source order; source/owner refusal controls; native compilation refuses before emitting; one selected Pin AST observation; one compiled MemberSerializer artifact accepted by the strict v4 reader. The Pin observation is not a candidate AST comparison."
+  },
+  "source_state": {
+    "recorded_head": "0113bf4c349ad919824adbec0938030d1280873a",
+    "meaning": "This is the HEAD recorded by the operations. Each operation has its own authenticated input snapshot; this does not assert a clean worktree or one shared snapshot."
+  },
+  "verification": {
+    "verdict": "ROBUST_WITHIN_SCOPED_CLAIM",
+    "gates": [
+      {
+        "id": "format48",
+        "status": "PASS",
+        "mode": "format",
+        "argv_suffix": [
+          "tool",
+          "format",
+          "--check"
+        ],
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-48/record.json",
+          "bytes": 1328717,
+          "sha256": "4545b456c7abd1584690e2df8c3a7c63dfe16af26741765d55edd27ad82b6a5e"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-48/prechild.json",
+          "bytes": 666062,
+          "sha256": "79c85cb0585cc88417f1b63191ef172d4681cddd4cf2c22dc0e63c1e51121077"
+        },
+        "raw": {
+          "stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "summary": {
+          "head": "0113bf4c349ad919824adbec0938030d1280873a",
+          "selected_path_count": 20,
+          "input_count": 2461,
+          "input_snapshot_sha256": "890f4904ae895f464c8026e4402e2b3d63b8adabff81f0815ba3b808c77d499e",
+          "stable": true,
+          "child_exit_code": 0,
+          "elapsed_seconds": 0.13623424991965294,
+          "caps_or_timeouts": false
+        },
+        "interpretation": "The exact recorded 20-path format check passed. This operation has its own input snapshot."
+      },
+      {
+        "id": "proc-literal-focused06",
+        "status": "PASS_SCOPED_FOCUSED",
+        "mode": "proc-literal",
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-20261009-06/record.json",
+          "bytes": 1326606,
+          "sha256": "786f62b3cdde43d729583ea98d729876d8246cdf0d24ff801b3934407b2e3f47"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-20261009-06/prechild.json",
+          "bytes": 664159,
+          "sha256": "f0650e7ad5b12eced60307e4c0f6d9ace65192c528661e83a35d087876807384"
+        },
+        "raw": {
+          "stdout": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-20261009-06/stdout.raw",
+            "bytes": 107,
+            "sha256": "0cf18e7ccaf0910f1dc67d35b45624af565311555efa77460b7366edee9729f2"
+          },
+          "stderr": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-20261009-06/stderr.raw",
+            "bytes": 184,
+            "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+            "note": "Known linker-directory warning."
+          }
+        },
+        "summary": {
+          "head": "0113bf4c349ad919824adbec0938030d1280873a",
+          "selected_paths": [
+            "spec/frontend/proc_literal_spec.cr",
+            "spec/frontend/proc_literal_owner_guard_spec.cr",
+            "spec/frontend/proc_literal_candidate_wire_spec.cr",
+            "spec/native/proc_literal_native_refusal_spec.cr"
+          ],
+          "examples": 28,
+          "failures": 0,
+          "errors": 0,
+          "pending": 0,
+          "input_count": 2460,
+          "input_snapshot_sha256": "531aca34d6d24fd2f181ad75693e329033db41dc0ff8552a982b91bd838041b3",
+          "stable_inputs": true,
+          "child_exit_code": 0,
+          "elapsed_seconds": 8.447848208248615,
+          "caps_or_timeouts": false
+        },
+        "interpretation": "All four selected Proc parser/owner/native-refusal/serializer specs passed. This is a separate operation snapshot."
+      },
+      {
+        "id": "proc-literal-pin-capture07",
+        "status": "PASS_SELECTED_PIN_OBSERVATION",
+        "outer": {
+          "label": "owner-static-proc-literal-pin-capture-20261009-07",
+          "record": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-pin-capture-20261009-07/record.json",
+            "bytes": 2084796,
+            "sha256": "ee41f5276c3ff2167f722abd356f43dc7b67d6115c7b7d6159d16f9a9086571f"
+          },
+          "prechild": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-pin-capture-20261009-07/prechild.json",
+            "bytes": 1042703,
+            "sha256": "5d560c1076179b092ed57238c398743e3badbffd32665df7e84da75e3012277c"
+          },
+          "raw": {
+            "stdout": {
+              "bytes": 452,
+              "sha256": "c6e103f49ed49dc00cbf08407f68dbf23d81ecb9189321353bf1815ca4ac19a5"
+            },
+            "stderr": {
+              "bytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          "summary": {
+            "head": "0113bf4c349ad919824adbec0938030d1280873a",
+            "input_count": 4150,
+            "input_snapshot_sha256": "782e3aa1b29e9f45dcde5a0270a308911deaaecece6eeb8bbba7535345d0aba8",
+            "stable": true,
+            "child_exit_code": 0,
+            "whole_run_seconds": 120,
+            "child_timeout_max_seconds": 115,
+            "reserve_seconds": 5,
+            "combined_raw_cap_bytes": 1048576,
+            "caps_or_timeouts": false
+          }
+        },
+        "inner": {
+          "label": "source-span-full-file-pin-20261009-07",
+          "record": {
+            "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261009-07/record.json",
+            "bytes": 7934,
+            "sha256": "e6e09a51ac94d981e73a98307f2e2c5c813293646455a49e1a04132486cafce1"
+          },
+          "prechild": {
+            "bytes": 10159,
+            "sha256": "a5c1b41fd3a547348e9878e015cf11e1ed6ec7896613ea3785655900966692a8"
+          },
+          "raw": {
+            "stdout": {
+              "bytes": 17263,
+              "sha256": "35bfd2c67756baec6af083043d9820fe121dc0330fa65704605ec3fb39dae059"
+            },
+            "stderr": {
+              "bytes": 184,
+              "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+              "note": "Known linker-directory warning."
+            }
+          },
+          "summary": {
+            "pin_version": "1.21.1",
+            "pin_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+            "root_kind": "Crystal::ModuleDef",
+            "parse_mode": "Normal",
+            "node_count": 48,
+            "proc_literal_count": 3,
+            "proc_literal_start_byte_offsets": [
+              77,
+              233,
+              352
+            ],
+            "elapsed_seconds": 4.839839,
+            "source_byte_limit": 65536,
+            "child_timeout_seconds": 90,
+            "combined_raw_cap_bytes": 1048576,
+            "stable": true,
+            "child_exit_code": 0,
+            "caps_or_timeouts": false
+          }
+        },
+        "fixture": {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/proc_literal_probe.json",
+          "bytes": 86759,
+          "sha256": "e0beb90e33fe103eb5dcae81ccff6f32233898371b7e974892a358b8f5db37fe"
+        },
+        "source": {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/proc_literal_probe.cr",
+          "bytes": 517,
+          "sha256": "5d7de9949196b65be0be5ee02c944453d6067ee4dc875a9150d3c0cd43447df3"
+        },
+        "observer": {
+          "path": "tools/oracle/source_span_full_ast.cr",
+          "bytes": 19639,
+          "sha256": "2f26c34f1aebcfde88dead7bf63d1199fb19e74c119bbd6d524250367fdf567f"
+        },
+        "interpretation": "Pin 1.21.1 captured the selected fixture as a 48-node Crystal::ModuleDef AST with three ProcLiteral nodes. This is an upstream observation only; no candidate AST comparison or all-member Pin matrix was run."
+      },
+      {
+        "id": "proc-literal-v4-serializer01",
+        "status": "PASS_COMPILED_SERIALIZER_PROBE",
+        "mode": "proc-literal-v4-serializer",
+        "preflight": {
+          "path": "/private/tmp/adamas-v2-proc-literal-serializer01-20261009-01/preflight.json",
+          "bytes": 1025426,
+          "sha256": "e5a4697540bd0492eaf4c04e71979f5826b312b8cdafc0853f3cf3d1badbc696"
+        },
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-v4-serializer-20261009-01/record.json",
+          "bytes": 2050319,
+          "sha256": "85665f8240198fe3884bfa68507d404ab17266fa96bdea8b0cc22ad15a1f2823"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-v4-serializer-20261009-01/prechild.json",
+          "bytes": 1025890,
+          "sha256": "f1ced07c1e12efe5686da610fdb22d49133d7dc30b0417075e6ffca406fc388f"
+        },
+        "raw": {
+          "stdout": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-v4-serializer-20261009-01/stdout.raw",
+            "bytes": 77,
+            "sha256": "8b64d8e7d70bda7a81d46fc640c4c59e3ae57e81d479be79c13e06dac011bf6b"
+          },
+          "stderr": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-v4-serializer-20261009-01/stderr.raw",
+            "bytes": 184,
+            "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+            "note": "Known linker-directory warning."
+          }
+        },
+        "artifact": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-v4-serializer-20261009-01/tmp/proc-literal-wire.json",
+          "bytes": 25053,
+          "sha256": "821b291151f8bcfd8d24484eef287ecbd477b1d78d77a68ba2edf279acbdf3a5"
+        },
+        "summary": {
+          "head": "0113bf4c349ad919824adbec0938030d1280873a",
+          "input_count": 4091,
+          "input_snapshot_sha256": "eae560cf4272ef1b97a96fa3c23ad7f9da93c0721580b842012506bc3f5e44e6",
+          "selected_paths": [
+            "spec/frontend/proc_literal_candidate_wire_spec.cr",
+            "spec/frontend/fixtures/parser_source_span_full_file/proc_literal_probe.cr",
+            "tools/candidate/source_closure_candidate_tree/model.cr",
+            "tools/candidate/source_closure_candidate_tree/member_serializer.cr",
+            "tools/candidate/source_closure_candidate_tree/secure_io.cr",
+            "tools/candidate/source_closure_candidate_schema_v4.json"
+          ],
+          "child_exit_code": 0,
+          "examples": 1,
+          "failures": 0,
+          "errors": 0,
+          "pending": 0,
+          "elapsed_seconds": 5.324271709192544,
+          "caps_or_timeouts": false,
+          "stable_inputs": true
+        },
+        "interpretation": "The compiled MemberSerializer emitted the exact bounded artifact using a synthetic transport identity. This is not verified-view membership or source-closure parity."
+      },
+      {
+        "id": "proc-literal-v4-reader03",
+        "status": "PASS_SCOPED_STRICT_READER",
+        "mode": "proc-literal-v4-wire-reader",
+        "preflight": {
+          "path": "/private/tmp/adamas-v2-proc-literal-wire-reader03-20261009-01/preflight.json",
+          "bytes": 1026323,
+          "sha256": "379b709f8b873bc6db2fb090bcec1f85a790907875458284702187ce585114ba"
+        },
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-v4-wire-reader-20261009-03/record.json",
+          "bytes": 2051476,
+          "sha256": "300f023ace121b44318ab396dc0701a571fe6dfd6bbfedddec70458afc99227d"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-v4-wire-reader-20261009-03/prechild.json",
+          "bytes": 1026790,
+          "sha256": "f41ce336fd7effe884f8da3d3fca0b761ae92ef98bb3e90835a020341c64c24f"
+        },
+        "raw": {
+          "stdout": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-v4-wire-reader-20261009-03/stdout.raw",
+            "bytes": 1364,
+            "sha256": "3022828ccea813da68516e6182376964bddb1be969dbee857f37135100d2d22c"
+          },
+          "stderr": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-v4-wire-reader-20261009-03/stderr.raw",
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        "summary": {
+          "head": "0113bf4c349ad919824adbec0938030d1280873a",
+          "input_count": 4094,
+          "input_snapshot_sha256": "2c56f94181aff2377390fd260b736460ab39e18027938fa31690f318e7e72a1e",
+          "stable_inputs": true,
+          "child_exit_code": 0,
+          "elapsed_seconds": 0.08803254226222634,
+          "caps_or_timeouts": false,
+          "schema_sha256": "72a78c75ac276a0253ff88ebab63f21e20371d8759b4039b7f5d66a9b136d5b4",
+          "source_sha256": "5d7de9949196b65be0be5ee02c944453d6067ee4dc875a9150d3c0cd43447df3",
+          "artifact_sha256": "821b291151f8bcfd8d24484eef287ecbd477b1d78d77a68ba2edf279acbdf3a5",
+          "artifact_bytes": 25053,
+          "synthetic_member_path": "src/adamas_v2/frontend/proc_literal_wire_fixture.cr",
+          "proc_family_counts": {
+            "proc_literal": 3,
+            "arrow": 3,
+            "parameter": 6,
+            "body": 3
+          },
+          "strict_refusal_controls": 23,
+          "archival_v3_reader_refusal_controls": 1,
+          "helper_arrow_gap_controls": 4,
+          "all_controls": 29
+        },
+        "selected_paths": [
+          "spec/frontend/check_source_closure_candidate_tree_v4.py",
+          "spec/frontend/fixtures/parser_source_span_full_file/proc_literal_probe.cr",
+          "tools/candidate/source_closure_candidate_schema_v4.json",
+          "tools/candidate/source_closure_candidate_schema_v3.json",
+          "tools/candidate/source_closure_candidate_schema.py",
+          "tools/candidate/source_closure_candidate_tree/wire.py",
+          "tools/candidate/source_closure_candidate_tree/proc_literal_wire.py"
+        ],
+        "argv": [
+          "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+          "-I",
+          "-B",
+          "-S",
+          "spec/frontend/check_source_closure_candidate_tree_v4.py",
+          "--artifact",
+          ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-v4-serializer-20261009-01/tmp/proc-literal-wire.json",
+          "--source",
+          "spec/frontend/fixtures/parser_source_span_full_file/proc_literal_probe.cr"
+        ],
+        "limits": {
+          "whole_seconds": 120,
+          "child_max_seconds": 115,
+          "post_reserve_seconds": 5,
+          "combined_raw_output_bytes": 1048576
+        },
+        "interpretation": "The strict v4 reader accepted that compiled artifact and passed 23 strict refusal controls, one archival-v3 refusal, and four separate helper controls. The synthetic member identity is transport-only; this is not source-closure capture, Pin AST equality, type checking, or runtime behavior."
+      },
+      {
+        "id": "proc-literal-full11",
+        "status": "PASS_FULL_PUBLIC_SUITE",
+        "mode": "full",
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-11/record.json",
+          "bytes": 1343587,
+          "sha256": "ca9b74d0e35d7b06b34b53915027d37b037225ca7e9fb00ebf7e8c69759d8379"
+        },
+        "preflight": {
+          "path": "/private/tmp/adamas-v2-proc-full-preflight-20261009-11.json",
+          "sha256": "90525f7226aee52ed4d5edd31ee528b49d0ea3399a420bcb19acbec7fa87f592"
+        },
+        "raw": {
+          "stdout": {
+            "bytes": 7570,
+            "sha256": "893a02edc687eeb69292491004cba0156d7d19d8930e23488c7c051d7df3b710",
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-11/stdout.raw"
+          },
+          "stderr": {
+            "bytes": 184,
+            "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+            "note": "Known linker-directory warning.",
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-11/stderr.raw"
+          }
+        },
+        "summary": {
+          "recorded_head": "0113bf4c349ad919824adbec0938030d1280873a",
+          "public_spec_roster": 105,
+          "examples": 1449,
+          "failures": 0,
+          "errors": 0,
+          "pending": 0,
+          "elapsed_seconds": 69.8516,
+          "input_count": 2460,
+          "input_snapshot_sha256": "531aca34d6d24fd2f181ad75693e329033db41dc0ff8552a982b91bd838041b3",
+          "stable_inputs": true,
+          "child_exit_code": 0,
+          "caps_or_timeouts": false
+        },
+        "interpretation": "Root independently authenticated the bounded full public-suite receipt and stable input snapshot. This is regression evidence, not full Crystal compatibility or bootstrap evidence.",
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-11/prechild.json",
+          "bytes": 675164,
+          "sha256": "4cdbb334a6b5366c688e704b9bfabccf8df2a579c96261774bcf79b7a407af84"
+        }
+      }
+    ],
+    "limits": {
+      "outer_whole_seconds": 120,
+      "outer_child_max_seconds": 115,
+      "post_child_reserve_seconds": 5,
+      "outer_combined_raw_cap_bytes": 1048576,
+      "selected_pin_inner_child_seconds": 90
+    },
+    "adversary": "The focused owner/native controls, strict reader refusals, archival-v3 denial, source-bound span/layout checks, and full regression suite support only the bounded syntax/transport claim above."
+  },
+  "historical_failures": {
+    "behavioral_reds": [
+      {
+        "id": "typed-proc-parser-red-historical",
+        "status": "BEHAVIORAL_RED",
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-parser-red-20261009-01/record.json",
+          "sha256": "6662fb1e8afb74cfd86e9e53c44162020ce8de4bbfbeaeb836f8f769224c91b3"
+        },
+        "prechild_sha256": "864e723b5bd297d4d07f5fcb9b2d1c26139c888e98900e365a2c0ae189633799",
+        "result": "2 examples, 2 failures; parser reported \"expected an expression after -\" for typed Proc syntax.",
+        "meaning": "Genuine parser-capability discriminator; not a Crystal syntax or type error."
+      },
+      {
+        "id": "proc-literal-focused05-behavioral-red",
+        "status": "BEHAVIORAL_RED",
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-20261009-05/record.json",
+          "sha256": "80cc9ffb7788e9bbd3d21b3b98f500f8f1d6f608d693db45db46819a2a1234af"
+        },
+        "prechild_sha256": "056649f81c71dc2d8ad6a4069da1e0516ab9e958f975aaf011881e2d4aee39b9",
+        "input_count": 2460,
+        "input_snapshot_sha256": "fc81173c71f0e2f200427f1a877c8cd3a15fe3e7d9b381152ad5b0d1a2224112",
+        "result": "28 examples, 11 failures, 0 errors; exposed missing standalone and callback Proc routes. Later review corrected two companion-test expectations: a parenthesized receiver call includes receiver plus arguments, and bare @session is an InstanceVariable node.",
+        "meaning": "Behavioral RED, retained as the implementation discriminator; the later scalar-expression bridge and corrected expectations are not retroactive RED evidence."
+      }
+    ],
+    "pre_example_setup_failures": [
+      {
+        "id": "focused-proc-literal-attempt01-setup-failure",
+        "record_sha256": "7aa94623045ca79660edf380d1da2a742c69c8066d0edd4d08f346e9d79b1c5a",
+        "result": "failed before examples; no behavior credit",
+        "diagnostic": "undefined constant LexTokenKind::Ampersand at proc_literal_parser.cr:83"
+      },
+      {
+        "id": "focused-proc-literal-attempt02-setup-failure",
+        "record_sha256": "88aaa479deb63fceb364350956536d353f444b0f10bf7aeffccd36cd8f134df2",
+        "result": "failed before examples; no behavior credit",
+        "diagnostic": "ProcLiteralOwnershipValidator#ref_resolves_to_kind? declared Bool but inferred Bool | Nil (proc_literal_ownership_validator.cr:317)"
+      },
+      {
+        "id": "focused-proc-literal-attempt03-setup-failure",
+        "record_sha256": "ded3489dfed511e75fb59a4b2ef16b82f14cb993e0518fe3e60d92c9eb73bdbd",
+        "result": "failed before examples; no behavior credit",
+        "diagnostic": "ProcLiteralOwnershipValidator's short CallForm predicate called parenthesized_direct? while its value had type CallForm | Nil (proc_literal_ownership_validator.cr:162)"
+      },
+      {
+        "id": "focused-proc-literal-attempt04-setup-failure",
+        "record_sha256": "037d3eb071798fb088a28da116fee1781b5e726767ee4318a0d4add838d0f6cd",
+        "result": "failed before examples; no behavior credit",
+        "diagnostic": "undefined method 'as_nil?' for JSON::Any; the pinned API exposes as_nil : Nil (json/any.cr:159)"
+      }
+    ],
+    "reader_control_failures_and_repairs": [
+      {
+        "id": "proc-literal-v4-reader01-historical-checker-mismatch",
+        "record_sha256": "35cf5ca718a0ea575c3d46651acd1b52e65d365f4f203b4bef67ac5169207c2b",
+        "result": "Reader rejected the actual artifact because the checker expected Path.name; AST stores names in PathSegment children.",
+        "repair": "Checker now reconstructs the fixture path from source-bound PathSegment children; reader03 passed."
+      },
+      {
+        "id": "proc-literal-v4-reader02-historical-mutator-order",
+        "record_sha256": "1c4b697c538ba66db07219385e7083dd2900158617e5e2669348acac3cac4724",
+        "result": "The name-span mutation changed start_byte and triggered an earlier layout guard, not the intended source-name-byte guard.",
+        "repair": "Mutation now preserves start_byte and shortens end_byte; reader03 exercises the intended mismatch."
+      }
+    ]
+  },
+  "implementation_notes": {
+    "bounded_route": "Typed, same-line Proc bodies plus the named ParenthesizedDirect callback-body route; callback forwarding preserves declared parameter Vars in source order.",
+    "restoration": "Binding restoration has an API-level state-restoration test and the parser callback path uses ensure. No injected callback exception through the parser is claimed.",
+    "native_boundary": "Native Proc compilation remains an intentional typed refusal before program/emission/executable/output/staging; the scalar 42 path is the positive native control.",
+    "transport_boundary": "The serializer/reader test uses a synthetic safe member identity and does not establish verified-view membership or current source-closure graph capture."
+  },
+  "next_frontier": "Next: commit this Proc slice; implement, test, and commit the fixed current-v4 tooling; take a fresh source census against that clean tooling HEAD; then run a bound candidate view/full capture and strict replay. Any tooling edit invalidates the census. This is a separate corpus-closure sequence, not pending Proc-slice verification.",
+  "claim_limits": [
+    "No Proc type checking or result-type inference",
+    "No Proc runtime or native execution",
+    "No candidate AST equality, all-member Pin parity, or full-source parity",
+    "No full Crystal or standard-library compatibility claim",
+    "No LSP or performance claim",
+    "No S1 or bootstrap completion"
+  ],
+  "decay_and_refresh": {
+    "decays_on": [
+      "Proc parser/owner source, observer, serializer, schema/map, selected fixture, toolchain, gate/helper, roster, or execution-bound changes"
+    ],
+    "refresh": "Preserve each operation record and its own prechild/input snapshot. Re-run affected focused evidence after input changes; perform a fresh committed-byte source census and graph-v4 capture for the separate current-corpus frontier.",
+    "failure_policy": "Keep behavioral REDs and failed checker controls as history. Setup failures and packet fields are not passing behavior evidence."
+  }
+}

@@ -18,6 +18,7 @@ module AdamasV2
     @arithmetic : NominalArithmeticParser
     @block_parameter_parser : BlockParameterParser
     @assignment_brace_call_blocks : AssignmentBraceCallBlockParser
+    @proc_literals : ProcLiteralParser
 
     def initialize(@session : ParseSession)
       @paths = PathParser.new(@session)
@@ -34,6 +35,7 @@ module AdamasV2
       @shorthand_blocks = ShorthandBlockParser.new(@session)
       @block_parameter_parser = BlockParameterParser.new(@session)
       @assignment_brace_call_blocks = AssignmentBraceCallBlockParser.new(@session, @block_parameter_parser)
+      @proc_literals = ProcLiteralParser.new(@session, @types, ->(body_context : StatementContext) { parse(body_context) })
       @arithmetic = NominalArithmeticParser.new(
         @session,
         ->(context : StatementContext, grant : IndexWriteStatementGrant?) { parse_atom_with_postfix(context, grant) },
@@ -66,6 +68,10 @@ module AdamasV2
         end
         expression
       end
+    end
+
+    def parse_proc_literal_atom(token : ParseToken, context : StatementContext) : NodeRef
+      @proc_literals.parse(token, context)
     end
 
     def parse_statement(
@@ -352,6 +358,8 @@ module AdamasV2
       end
 
       case token.kind
+      when .proc_arrow?
+        parse_proc_literal_atom(token, context)
       when .char_literal?
         @session.consume_item
         @session.append(SyntaxNodeKind::CharLiteral, token.span, value: token.value)

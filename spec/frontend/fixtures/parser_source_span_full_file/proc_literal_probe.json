@@ -1,0 +1,1389 @@
+{
+  "pin": {
+    "ast": {
+      "children": [
+        {
+          "edge": "name",
+          "node": {
+            "children": [],
+            "end_location": {
+              "byte_offset": 14,
+              "column": 15,
+              "filename": "<source>",
+              "line": 1
+            },
+            "fields": {
+              "global": false,
+              "names": [
+                "AdamasV2"
+              ],
+              "visibility": "Public"
+            },
+            "id": 1,
+            "kind": "Crystal::Path",
+            "location": {
+              "byte_offset": 7,
+              "column": 8,
+              "filename": "<source>",
+              "line": 1
+            },
+            "name_location": null
+          }
+        },
+        {
+          "edge": "body",
+          "node": {
+            "children": [
+              {
+                "edge": "name",
+                "node": {
+                  "children": [],
+                  "end_location": {
+                    "byte_offset": 39,
+                    "column": 24,
+                    "filename": "<source>",
+                    "line": 2
+                  },
+                  "fields": {
+                    "global": false,
+                    "names": [
+                      "ExpressionParser"
+                    ],
+                    "visibility": "Public"
+                  },
+                  "id": 3,
+                  "kind": "Crystal::Path",
+                  "location": {
+                    "byte_offset": 24,
+                    "column": 9,
+                    "filename": "<source>",
+                    "line": 2
+                  },
+                  "name_location": null
+                }
+              },
+              {
+                "edge": "body",
+                "node": {
+                  "children": [
+                    {
+                      "edge": "expressions[0]",
+                      "node": {
+                        "children": [
+                          {
+                            "edge": "body",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "def",
+                                  "node": {
+                                    "children": [
+                                      {
+                                        "edge": "args[0]",
+                                        "node": {
+                                          "children": [
+                                            {
+                                              "edge": "restriction",
+                                              "node": {
+                                                "children": [],
+                                                "end_location": {
+                                                  "byte_offset": 92,
+                                                  "column": 22,
+                                                  "filename": "<source>",
+                                                  "line": 4
+                                                },
+                                                "fields": {
+                                                  "global": false,
+                                                  "names": [
+                                                    "Int32"
+                                                  ],
+                                                  "visibility": "Public"
+                                                },
+                                                "id": 9,
+                                                "kind": "Crystal::Path",
+                                                "location": {
+                                                  "byte_offset": 88,
+                                                  "column": 18,
+                                                  "filename": "<source>",
+                                                  "line": 4
+                                                },
+                                                "name_location": null
+                                              }
+                                            }
+                                          ],
+                                          "end_location": {
+                                            "byte_offset": 92,
+                                            "column": 22,
+                                            "filename": "<source>",
+                                            "line": 4
+                                          },
+                                          "fields": {
+                                            "external_name": "value",
+                                            "has_annotations": false,
+                                            "has_default_value": false,
+                                            "has_restriction": true,
+                                            "name": "value"
+                                          },
+                                          "id": 8,
+                                          "kind": "Crystal::Arg",
+                                          "location": {
+                                            "byte_offset": 80,
+                                            "column": 10,
+                                            "filename": "<source>",
+                                            "line": 4
+                                          },
+                                          "name_location": null
+                                        }
+                                      },
+                                      {
+                                        "edge": "body",
+                                        "node": {
+                                          "children": [],
+                                          "end_location": {
+                                            "byte_offset": 101,
+                                            "column": 31,
+                                            "filename": "<source>",
+                                            "line": 4
+                                          },
+                                          "fields": {
+                                            "has_doc": false,
+                                            "name": "value"
+                                          },
+                                          "id": 10,
+                                          "kind": "Crystal::Var",
+                                          "location": {
+                                            "byte_offset": 97,
+                                            "column": 27,
+                                            "filename": "<source>",
+                                            "line": 4
+                                          },
+                                          "name_location": null
+                                        }
+                                      }
+                                    ],
+                                    "end_location": {
+                                      "byte_offset": 103,
+                                      "column": 33,
+                                      "filename": "<source>",
+                                      "line": 4
+                                    },
+                                    "fields": {
+                                      "abstract": false,
+                                      "assigns_special_var": false,
+                                      "block_arity": null,
+                                      "calls_initialize": false,
+                                      "calls_previous_def": false,
+                                      "calls_super": false,
+                                      "has_doc": false,
+                                      "has_free_vars": false,
+                                      "has_receiver": false,
+                                      "macro_def": false,
+                                      "name": "->",
+                                      "splat_index": null,
+                                      "uses_block_arg": false,
+                                      "visibility": "Public"
+                                    },
+                                    "id": 7,
+                                    "kind": "Crystal::Def",
+                                    "location": {
+                                      "byte_offset": 77,
+                                      "column": 7,
+                                      "filename": "<source>",
+                                      "line": 4
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 103,
+                                "column": 33,
+                                "filename": "<source>",
+                                "line": 4
+                              },
+                              "fields": {},
+                              "id": 6,
+                              "kind": "Crystal::ProcLiteral",
+                              "location": {
+                                "byte_offset": 77,
+                                "column": 7,
+                                "filename": "<source>",
+                                "line": 4
+                              },
+                              "name_location": null
+                            }
+                          }
+                        ],
+                        "end_location": {
+                          "byte_offset": 111,
+                          "column": 7,
+                          "filename": "<source>",
+                          "line": 5
+                        },
+                        "fields": {
+                          "abstract": false,
+                          "assigns_special_var": false,
+                          "block_arity": null,
+                          "calls_initialize": false,
+                          "calls_previous_def": false,
+                          "calls_super": false,
+                          "has_doc": false,
+                          "has_free_vars": false,
+                          "has_receiver": false,
+                          "macro_def": false,
+                          "name": "standalone_proc_probe",
+                          "splat_index": null,
+                          "uses_block_arg": false,
+                          "visibility": "Public"
+                        },
+                        "id": 5,
+                        "kind": "Crystal::Def",
+                        "location": {
+                          "byte_offset": 45,
+                          "column": 5,
+                          "filename": "<source>",
+                          "line": 3
+                        },
+                        "name_location": {
+                          "byte_offset": 49,
+                          "column": 9,
+                          "filename": "<source>",
+                          "line": 3
+                        }
+                      }
+                    },
+                    {
+                      "edge": "expressions[1]",
+                      "node": {
+                        "children": [
+                          {
+                            "edge": "args[0]",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "restriction",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 155,
+                                      "column": 42,
+                                      "filename": "<source>",
+                                      "line": 7
+                                    },
+                                    "fields": {
+                                      "global": false,
+                                      "names": [
+                                        "ParseSession"
+                                      ],
+                                      "visibility": "Public"
+                                    },
+                                    "id": 13,
+                                    "kind": "Crystal::Path",
+                                    "location": {
+                                      "byte_offset": 144,
+                                      "column": 31,
+                                      "filename": "<source>",
+                                      "line": 7
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": null,
+                              "fields": {
+                                "external_name": "session",
+                                "has_annotations": false,
+                                "has_default_value": false,
+                                "has_restriction": true,
+                                "name": "session"
+                              },
+                              "id": 12,
+                              "kind": "Crystal::Arg",
+                              "location": {
+                                "byte_offset": 133,
+                                "column": 20,
+                                "filename": "<source>",
+                                "line": 7
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "body",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "expressions[0]",
+                                  "node": {
+                                    "children": [
+                                      {
+                                        "edge": "target",
+                                        "node": {
+                                          "children": [],
+                                          "end_location": null,
+                                          "fields": {
+                                            "name": "@session"
+                                          },
+                                          "id": 16,
+                                          "kind": "Crystal::InstanceVar",
+                                          "location": {
+                                            "byte_offset": 133,
+                                            "column": 20,
+                                            "filename": "<source>",
+                                            "line": 7
+                                          },
+                                          "name_location": null
+                                        }
+                                      },
+                                      {
+                                        "edge": "value",
+                                        "node": {
+                                          "children": [],
+                                          "end_location": null,
+                                          "fields": {
+                                            "has_doc": false,
+                                            "name": "session"
+                                          },
+                                          "id": 17,
+                                          "kind": "Crystal::Var",
+                                          "location": {
+                                            "byte_offset": 133,
+                                            "column": 20,
+                                            "filename": "<source>",
+                                            "line": 7
+                                          },
+                                          "name_location": null
+                                        }
+                                      }
+                                    ],
+                                    "end_location": null,
+                                    "fields": {
+                                      "has_doc": false
+                                    },
+                                    "id": 15,
+                                    "kind": "Crystal::Assign",
+                                    "location": {
+                                      "byte_offset": 133,
+                                      "column": 20,
+                                      "filename": "<source>",
+                                      "line": 7
+                                    },
+                                    "name_location": null
+                                  }
+                                },
+                                {
+                                  "edge": "expressions[1]",
+                                  "node": {
+                                    "children": [
+                                      {
+                                        "edge": "target",
+                                        "node": {
+                                          "children": [],
+                                          "end_location": {
+                                            "byte_offset": 174,
+                                            "column": 17,
+                                            "filename": "<source>",
+                                            "line": 8
+                                          },
+                                          "fields": {
+                                            "name": "@arithmetic"
+                                          },
+                                          "id": 19,
+                                          "kind": "Crystal::InstanceVar",
+                                          "location": {
+                                            "byte_offset": 164,
+                                            "column": 7,
+                                            "filename": "<source>",
+                                            "line": 8
+                                          },
+                                          "name_location": null
+                                        }
+                                      },
+                                      {
+                                        "edge": "value",
+                                        "node": {
+                                          "children": [
+                                            {
+                                              "edge": "obj",
+                                              "node": {
+                                                "children": [],
+                                                "end_location": {
+                                                  "byte_offset": 200,
+                                                  "column": 43,
+                                                  "filename": "<source>",
+                                                  "line": 8
+                                                },
+                                                "fields": {
+                                                  "global": false,
+                                                  "names": [
+                                                    "NominalArithmeticParser"
+                                                  ],
+                                                  "visibility": "Public"
+                                                },
+                                                "id": 21,
+                                                "kind": "Crystal::Path",
+                                                "location": {
+                                                  "byte_offset": 178,
+                                                  "column": 21,
+                                                  "filename": "<source>",
+                                                  "line": 8
+                                                },
+                                                "name_location": null
+                                              }
+                                            },
+                                            {
+                                              "edge": "args[0]",
+                                              "node": {
+                                                "children": [],
+                                                "end_location": {
+                                                  "byte_offset": 222,
+                                                  "column": 16,
+                                                  "filename": "<source>",
+                                                  "line": 9
+                                                },
+                                                "fields": {
+                                                  "name": "@session"
+                                                },
+                                                "id": 22,
+                                                "kind": "Crystal::InstanceVar",
+                                                "location": {
+                                                  "byte_offset": 215,
+                                                  "column": 9,
+                                                  "filename": "<source>",
+                                                  "line": 9
+                                                },
+                                                "name_location": null
+                                              }
+                                            },
+                                            {
+                                              "edge": "args[1]",
+                                              "node": {
+                                                "children": [
+                                                  {
+                                                    "edge": "def",
+                                                    "node": {
+                                                      "children": [
+                                                        {
+                                                          "edge": "args[0]",
+                                                          "node": {
+                                                            "children": [
+                                                              {
+                                                                "edge": "restriction",
+                                                                "node": {
+                                                                  "children": [],
+                                                                  "end_location": {
+                                                                    "byte_offset": 261,
+                                                                    "column": 37,
+                                                                    "filename": "<source>",
+                                                                    "line": 10
+                                                                  },
+                                                                  "fields": {
+                                                                    "global": false,
+                                                                    "names": [
+                                                                      "StatementContext"
+                                                                    ],
+                                                                    "visibility": "Public"
+                                                                  },
+                                                                  "id": 26,
+                                                                  "kind": "Crystal::Path",
+                                                                  "location": {
+                                                                    "byte_offset": 246,
+                                                                    "column": 22,
+                                                                    "filename": "<source>",
+                                                                    "line": 10
+                                                                  },
+                                                                  "name_location": null
+                                                                }
+                                                              }
+                                                            ],
+                                                            "end_location": {
+                                                              "byte_offset": 261,
+                                                              "column": 37,
+                                                              "filename": "<source>",
+                                                              "line": 10
+                                                            },
+                                                            "fields": {
+                                                              "external_name": "context",
+                                                              "has_annotations": false,
+                                                              "has_default_value": false,
+                                                              "has_restriction": true,
+                                                              "name": "context"
+                                                            },
+                                                            "id": 25,
+                                                            "kind": "Crystal::Arg",
+                                                            "location": {
+                                                              "byte_offset": 236,
+                                                              "column": 12,
+                                                              "filename": "<source>",
+                                                              "line": 10
+                                                            },
+                                                            "name_location": null
+                                                          }
+                                                        },
+                                                        {
+                                                          "edge": "args[1]",
+                                                          "node": {
+                                                            "children": [
+                                                              {
+                                                                "edge": "restriction",
+                                                                "node": {
+                                                                  "children": [
+                                                                    {
+                                                                      "edge": "types[0]",
+                                                                      "node": {
+                                                                        "children": [],
+                                                                        "end_location": {
+                                                                          "byte_offset": 295,
+                                                                          "column": 71,
+                                                                          "filename": "<source>",
+                                                                          "line": 10
+                                                                        },
+                                                                        "fields": {
+                                                                          "global": false,
+                                                                          "names": [
+                                                                            "IndexWriteStatementGrant"
+                                                                          ],
+                                                                          "visibility": "Public"
+                                                                        },
+                                                                        "id": 29,
+                                                                        "kind": "Crystal::Path",
+                                                                        "location": {
+                                                                          "byte_offset": 272,
+                                                                          "column": 48,
+                                                                          "filename": "<source>",
+                                                                          "line": 10
+                                                                        },
+                                                                        "name_location": null
+                                                                      }
+                                                                    },
+                                                                    {
+                                                                      "edge": "types[1]",
+                                                                      "node": {
+                                                                        "children": [],
+                                                                        "end_location": {
+                                                                          "byte_offset": 295,
+                                                                          "column": 71,
+                                                                          "filename": "<source>",
+                                                                          "line": 10
+                                                                        },
+                                                                        "fields": {
+                                                                          "global": true,
+                                                                          "names": [
+                                                                            "Nil"
+                                                                          ],
+                                                                          "visibility": "Public"
+                                                                        },
+                                                                        "id": 30,
+                                                                        "kind": "Crystal::Path",
+                                                                        "location": {
+                                                                          "byte_offset": 272,
+                                                                          "column": 48,
+                                                                          "filename": "<source>",
+                                                                          "line": 10
+                                                                        },
+                                                                        "name_location": null
+                                                                      }
+                                                                    }
+                                                                  ],
+                                                                  "end_location": {
+                                                                    "byte_offset": 296,
+                                                                    "column": 72,
+                                                                    "filename": "<source>",
+                                                                    "line": 10
+                                                                  },
+                                                                  "fields": {
+                                                                    "parens": false,
+                                                                    "singleton": false
+                                                                  },
+                                                                  "id": 28,
+                                                                  "kind": "Crystal::Union",
+                                                                  "location": {
+                                                                    "byte_offset": 272,
+                                                                    "column": 48,
+                                                                    "filename": "<source>",
+                                                                    "line": 10
+                                                                  },
+                                                                  "name_location": null
+                                                                }
+                                                              }
+                                                            ],
+                                                            "end_location": {
+                                                              "byte_offset": 296,
+                                                              "column": 72,
+                                                              "filename": "<source>",
+                                                              "line": 10
+                                                            },
+                                                            "fields": {
+                                                              "external_name": "grant",
+                                                              "has_annotations": false,
+                                                              "has_default_value": false,
+                                                              "has_restriction": true,
+                                                              "name": "grant"
+                                                            },
+                                                            "id": 27,
+                                                            "kind": "Crystal::Arg",
+                                                            "location": {
+                                                              "byte_offset": 264,
+                                                              "column": 40,
+                                                              "filename": "<source>",
+                                                              "line": 10
+                                                            },
+                                                            "name_location": null
+                                                          }
+                                                        },
+                                                        {
+                                                          "edge": "body",
+                                                          "node": {
+                                                            "children": [
+                                                              {
+                                                                "edge": "args[0]",
+                                                                "node": {
+                                                                  "children": [],
+                                                                  "end_location": {
+                                                                    "byte_offset": 331,
+                                                                    "column": 107,
+                                                                    "filename": "<source>",
+                                                                    "line": 10
+                                                                  },
+                                                                  "fields": {
+                                                                    "has_doc": false,
+                                                                    "name": "context"
+                                                                  },
+                                                                  "id": 32,
+                                                                  "kind": "Crystal::Var",
+                                                                  "location": {
+                                                                    "byte_offset": 325,
+                                                                    "column": 101,
+                                                                    "filename": "<source>",
+                                                                    "line": 10
+                                                                  },
+                                                                  "name_location": null
+                                                                }
+                                                              },
+                                                              {
+                                                                "edge": "args[1]",
+                                                                "node": {
+                                                                  "children": [],
+                                                                  "end_location": {
+                                                                    "byte_offset": 338,
+                                                                    "column": 114,
+                                                                    "filename": "<source>",
+                                                                    "line": 10
+                                                                  },
+                                                                  "fields": {
+                                                                    "has_doc": false,
+                                                                    "name": "grant"
+                                                                  },
+                                                                  "id": 33,
+                                                                  "kind": "Crystal::Var",
+                                                                  "location": {
+                                                                    "byte_offset": 334,
+                                                                    "column": 110,
+                                                                    "filename": "<source>",
+                                                                    "line": 10
+                                                                  },
+                                                                  "name_location": null
+                                                                }
+                                                              }
+                                                            ],
+                                                            "end_location": {
+                                                              "byte_offset": 339,
+                                                              "column": 115,
+                                                              "filename": "<source>",
+                                                              "line": 10
+                                                            },
+                                                            "fields": {
+                                                              "args_in_brackets": false,
+                                                              "expansion": false,
+                                                              "global": false,
+                                                              "has_block": false,
+                                                              "has_block_arg": false,
+                                                              "has_doc": false,
+                                                              "has_named_args": false,
+                                                              "has_obj": false,
+                                                              "has_parentheses": true,
+                                                              "name": "parse_atom_with_postfix",
+                                                              "name_size": 23,
+                                                              "visibility": "Public"
+                                                            },
+                                                            "id": 31,
+                                                            "kind": "Crystal::Call",
+                                                            "location": {
+                                                              "byte_offset": 301,
+                                                              "column": 77,
+                                                              "filename": "<source>",
+                                                              "line": 10
+                                                            },
+                                                            "name_location": {
+                                                              "byte_offset": 301,
+                                                              "column": 77,
+                                                              "filename": "<source>",
+                                                              "line": 10
+                                                            }
+                                                          }
+                                                        }
+                                                      ],
+                                                      "end_location": {
+                                                        "byte_offset": 341,
+                                                        "column": 117,
+                                                        "filename": "<source>",
+                                                        "line": 10
+                                                      },
+                                                      "fields": {
+                                                        "abstract": false,
+                                                        "assigns_special_var": false,
+                                                        "block_arity": null,
+                                                        "calls_initialize": false,
+                                                        "calls_previous_def": false,
+                                                        "calls_super": false,
+                                                        "has_doc": false,
+                                                        "has_free_vars": false,
+                                                        "has_receiver": false,
+                                                        "macro_def": false,
+                                                        "name": "->",
+                                                        "splat_index": null,
+                                                        "uses_block_arg": false,
+                                                        "visibility": "Public"
+                                                      },
+                                                      "id": 24,
+                                                      "kind": "Crystal::Def",
+                                                      "location": {
+                                                        "byte_offset": 233,
+                                                        "column": 9,
+                                                        "filename": "<source>",
+                                                        "line": 10
+                                                      },
+                                                      "name_location": null
+                                                    }
+                                                  }
+                                                ],
+                                                "end_location": {
+                                                  "byte_offset": 341,
+                                                  "column": 117,
+                                                  "filename": "<source>",
+                                                  "line": 10
+                                                },
+                                                "fields": {},
+                                                "id": 23,
+                                                "kind": "Crystal::ProcLiteral",
+                                                "location": {
+                                                  "byte_offset": 233,
+                                                  "column": 9,
+                                                  "filename": "<source>",
+                                                  "line": 10
+                                                },
+                                                "name_location": null
+                                              }
+                                            },
+                                            {
+                                              "edge": "args[2]",
+                                              "node": {
+                                                "children": [
+                                                  {
+                                                    "edge": "def",
+                                                    "node": {
+                                                      "children": [
+                                                        {
+                                                          "edge": "args[0]",
+                                                          "node": {
+                                                            "children": [
+                                                              {
+                                                                "edge": "restriction",
+                                                                "node": {
+                                                                  "children": [],
+                                                                  "end_location": {
+                                                                    "byte_offset": 372,
+                                                                    "column": 29,
+                                                                    "filename": "<source>",
+                                                                    "line": 11
+                                                                  },
+                                                                  "fields": {
+                                                                    "global": false,
+                                                                    "names": [
+                                                                      "NodeRef"
+                                                                    ],
+                                                                    "visibility": "Public"
+                                                                  },
+                                                                  "id": 37,
+                                                                  "kind": "Crystal::Path",
+                                                                  "location": {
+                                                                    "byte_offset": 366,
+                                                                    "column": 23,
+                                                                    "filename": "<source>",
+                                                                    "line": 11
+                                                                  },
+                                                                  "name_location": null
+                                                                }
+                                                              }
+                                                            ],
+                                                            "end_location": {
+                                                              "byte_offset": 372,
+                                                              "column": 29,
+                                                              "filename": "<source>",
+                                                              "line": 11
+                                                            },
+                                                            "fields": {
+                                                              "external_name": "receiver",
+                                                              "has_annotations": false,
+                                                              "has_default_value": false,
+                                                              "has_restriction": true,
+                                                              "name": "receiver"
+                                                            },
+                                                            "id": 36,
+                                                            "kind": "Crystal::Arg",
+                                                            "location": {
+                                                              "byte_offset": 355,
+                                                              "column": 12,
+                                                              "filename": "<source>",
+                                                              "line": 11
+                                                            },
+                                                            "name_location": null
+                                                          }
+                                                        },
+                                                        {
+                                                          "edge": "args[1]",
+                                                          "node": {
+                                                            "children": [
+                                                              {
+                                                                "edge": "restriction",
+                                                                "node": {
+                                                                  "children": [],
+                                                                  "end_location": {
+                                                                    "byte_offset": 400,
+                                                                    "column": 57,
+                                                                    "filename": "<source>",
+                                                                    "line": 11
+                                                                  },
+                                                                  "fields": {
+                                                                    "global": false,
+                                                                    "names": [
+                                                                      "StatementContext"
+                                                                    ],
+                                                                    "visibility": "Public"
+                                                                  },
+                                                                  "id": 39,
+                                                                  "kind": "Crystal::Path",
+                                                                  "location": {
+                                                                    "byte_offset": 385,
+                                                                    "column": 42,
+                                                                    "filename": "<source>",
+                                                                    "line": 11
+                                                                  },
+                                                                  "name_location": null
+                                                                }
+                                                              }
+                                                            ],
+                                                            "end_location": {
+                                                              "byte_offset": 400,
+                                                              "column": 57,
+                                                              "filename": "<source>",
+                                                              "line": 11
+                                                            },
+                                                            "fields": {
+                                                              "external_name": "context",
+                                                              "has_annotations": false,
+                                                              "has_default_value": false,
+                                                              "has_restriction": true,
+                                                              "name": "context"
+                                                            },
+                                                            "id": 38,
+                                                            "kind": "Crystal::Arg",
+                                                            "location": {
+                                                              "byte_offset": 375,
+                                                              "column": 32,
+                                                              "filename": "<source>",
+                                                              "line": 11
+                                                            },
+                                                            "name_location": null
+                                                          }
+                                                        },
+                                                        {
+                                                          "edge": "args[2]",
+                                                          "node": {
+                                                            "children": [
+                                                              {
+                                                                "edge": "restriction",
+                                                                "node": {
+                                                                  "children": [
+                                                                    {
+                                                                      "edge": "types[0]",
+                                                                      "node": {
+                                                                        "children": [],
+                                                                        "end_location": {
+                                                                          "byte_offset": 434,
+                                                                          "column": 91,
+                                                                          "filename": "<source>",
+                                                                          "line": 11
+                                                                        },
+                                                                        "fields": {
+                                                                          "global": false,
+                                                                          "names": [
+                                                                            "IndexWriteStatementGrant"
+                                                                          ],
+                                                                          "visibility": "Public"
+                                                                        },
+                                                                        "id": 42,
+                                                                        "kind": "Crystal::Path",
+                                                                        "location": {
+                                                                          "byte_offset": 411,
+                                                                          "column": 68,
+                                                                          "filename": "<source>",
+                                                                          "line": 11
+                                                                        },
+                                                                        "name_location": null
+                                                                      }
+                                                                    },
+                                                                    {
+                                                                      "edge": "types[1]",
+                                                                      "node": {
+                                                                        "children": [],
+                                                                        "end_location": {
+                                                                          "byte_offset": 434,
+                                                                          "column": 91,
+                                                                          "filename": "<source>",
+                                                                          "line": 11
+                                                                        },
+                                                                        "fields": {
+                                                                          "global": true,
+                                                                          "names": [
+                                                                            "Nil"
+                                                                          ],
+                                                                          "visibility": "Public"
+                                                                        },
+                                                                        "id": 43,
+                                                                        "kind": "Crystal::Path",
+                                                                        "location": {
+                                                                          "byte_offset": 411,
+                                                                          "column": 68,
+                                                                          "filename": "<source>",
+                                                                          "line": 11
+                                                                        },
+                                                                        "name_location": null
+                                                                      }
+                                                                    }
+                                                                  ],
+                                                                  "end_location": {
+                                                                    "byte_offset": 435,
+                                                                    "column": 92,
+                                                                    "filename": "<source>",
+                                                                    "line": 11
+                                                                  },
+                                                                  "fields": {
+                                                                    "parens": false,
+                                                                    "singleton": false
+                                                                  },
+                                                                  "id": 41,
+                                                                  "kind": "Crystal::Union",
+                                                                  "location": {
+                                                                    "byte_offset": 411,
+                                                                    "column": 68,
+                                                                    "filename": "<source>",
+                                                                    "line": 11
+                                                                  },
+                                                                  "name_location": null
+                                                                }
+                                                              }
+                                                            ],
+                                                            "end_location": {
+                                                              "byte_offset": 435,
+                                                              "column": 92,
+                                                              "filename": "<source>",
+                                                              "line": 11
+                                                            },
+                                                            "fields": {
+                                                              "external_name": "grant",
+                                                              "has_annotations": false,
+                                                              "has_default_value": false,
+                                                              "has_restriction": true,
+                                                              "name": "grant"
+                                                            },
+                                                            "id": 40,
+                                                            "kind": "Crystal::Arg",
+                                                            "location": {
+                                                              "byte_offset": 403,
+                                                              "column": 60,
+                                                              "filename": "<source>",
+                                                              "line": 11
+                                                            },
+                                                            "name_location": null
+                                                          }
+                                                        },
+                                                        {
+                                                          "edge": "body",
+                                                          "node": {
+                                                            "children": [
+                                                              {
+                                                                "edge": "args[0]",
+                                                                "node": {
+                                                                  "children": [],
+                                                                  "end_location": {
+                                                                    "byte_offset": 470,
+                                                                    "column": 127,
+                                                                    "filename": "<source>",
+                                                                    "line": 11
+                                                                  },
+                                                                  "fields": {
+                                                                    "has_doc": false,
+                                                                    "name": "receiver"
+                                                                  },
+                                                                  "id": 45,
+                                                                  "kind": "Crystal::Var",
+                                                                  "location": {
+                                                                    "byte_offset": 463,
+                                                                    "column": 120,
+                                                                    "filename": "<source>",
+                                                                    "line": 11
+                                                                  },
+                                                                  "name_location": null
+                                                                }
+                                                              },
+                                                              {
+                                                                "edge": "args[1]",
+                                                                "node": {
+                                                                  "children": [],
+                                                                  "end_location": {
+                                                                    "byte_offset": 479,
+                                                                    "column": 136,
+                                                                    "filename": "<source>",
+                                                                    "line": 11
+                                                                  },
+                                                                  "fields": {
+                                                                    "has_doc": false,
+                                                                    "name": "context"
+                                                                  },
+                                                                  "id": 46,
+                                                                  "kind": "Crystal::Var",
+                                                                  "location": {
+                                                                    "byte_offset": 473,
+                                                                    "column": 130,
+                                                                    "filename": "<source>",
+                                                                    "line": 11
+                                                                  },
+                                                                  "name_location": null
+                                                                }
+                                                              },
+                                                              {
+                                                                "edge": "args[2]",
+                                                                "node": {
+                                                                  "children": [],
+                                                                  "end_location": {
+                                                                    "byte_offset": 486,
+                                                                    "column": 143,
+                                                                    "filename": "<source>",
+                                                                    "line": 11
+                                                                  },
+                                                                  "fields": {
+                                                                    "has_doc": false,
+                                                                    "name": "grant"
+                                                                  },
+                                                                  "id": 47,
+                                                                  "kind": "Crystal::Var",
+                                                                  "location": {
+                                                                    "byte_offset": 482,
+                                                                    "column": 139,
+                                                                    "filename": "<source>",
+                                                                    "line": 11
+                                                                  },
+                                                                  "name_location": null
+                                                                }
+                                                              }
+                                                            ],
+                                                            "end_location": {
+                                                              "byte_offset": 487,
+                                                              "column": 144,
+                                                              "filename": "<source>",
+                                                              "line": 11
+                                                            },
+                                                            "fields": {
+                                                              "args_in_brackets": false,
+                                                              "expansion": false,
+                                                              "global": false,
+                                                              "has_block": false,
+                                                              "has_block_arg": false,
+                                                              "has_doc": false,
+                                                              "has_named_args": false,
+                                                              "has_obj": false,
+                                                              "has_parentheses": true,
+                                                              "name": "parse_receiver_postfix",
+                                                              "name_size": 22,
+                                                              "visibility": "Public"
+                                                            },
+                                                            "id": 44,
+                                                            "kind": "Crystal::Call",
+                                                            "location": {
+                                                              "byte_offset": 440,
+                                                              "column": 97,
+                                                              "filename": "<source>",
+                                                              "line": 11
+                                                            },
+                                                            "name_location": {
+                                                              "byte_offset": 440,
+                                                              "column": 97,
+                                                              "filename": "<source>",
+                                                              "line": 11
+                                                            }
+                                                          }
+                                                        }
+                                                      ],
+                                                      "end_location": {
+                                                        "byte_offset": 489,
+                                                        "column": 146,
+                                                        "filename": "<source>",
+                                                        "line": 11
+                                                      },
+                                                      "fields": {
+                                                        "abstract": false,
+                                                        "assigns_special_var": false,
+                                                        "block_arity": null,
+                                                        "calls_initialize": false,
+                                                        "calls_previous_def": false,
+                                                        "calls_super": false,
+                                                        "has_doc": false,
+                                                        "has_free_vars": false,
+                                                        "has_receiver": false,
+                                                        "macro_def": false,
+                                                        "name": "->",
+                                                        "splat_index": null,
+                                                        "uses_block_arg": false,
+                                                        "visibility": "Public"
+                                                      },
+                                                      "id": 35,
+                                                      "kind": "Crystal::Def",
+                                                      "location": {
+                                                        "byte_offset": 352,
+                                                        "column": 9,
+                                                        "filename": "<source>",
+                                                        "line": 11
+                                                      },
+                                                      "name_location": null
+                                                    }
+                                                  }
+                                                ],
+                                                "end_location": {
+                                                  "byte_offset": 489,
+                                                  "column": 146,
+                                                  "filename": "<source>",
+                                                  "line": 11
+                                                },
+                                                "fields": {},
+                                                "id": 34,
+                                                "kind": "Crystal::ProcLiteral",
+                                                "location": {
+                                                  "byte_offset": 352,
+                                                  "column": 9,
+                                                  "filename": "<source>",
+                                                  "line": 11
+                                                },
+                                                "name_location": null
+                                              }
+                                            }
+                                          ],
+                                          "end_location": {
+                                            "byte_offset": 497,
+                                            "column": 7,
+                                            "filename": "<source>",
+                                            "line": 12
+                                          },
+                                          "fields": {
+                                            "args_in_brackets": false,
+                                            "expansion": false,
+                                            "global": false,
+                                            "has_block": false,
+                                            "has_block_arg": false,
+                                            "has_doc": false,
+                                            "has_named_args": false,
+                                            "has_obj": true,
+                                            "has_parentheses": true,
+                                            "name": "new",
+                                            "name_size": 3,
+                                            "visibility": "Public"
+                                          },
+                                          "id": 20,
+                                          "kind": "Crystal::Call",
+                                          "location": {
+                                            "byte_offset": 178,
+                                            "column": 21,
+                                            "filename": "<source>",
+                                            "line": 8
+                                          },
+                                          "name_location": {
+                                            "byte_offset": 202,
+                                            "column": 45,
+                                            "filename": "<source>",
+                                            "line": 8
+                                          }
+                                        }
+                                      }
+                                    ],
+                                    "end_location": {
+                                      "byte_offset": 497,
+                                      "column": 7,
+                                      "filename": "<source>",
+                                      "line": 12
+                                    },
+                                    "fields": {
+                                      "has_doc": false
+                                    },
+                                    "id": 18,
+                                    "kind": "Crystal::Assign",
+                                    "location": {
+                                      "byte_offset": 164,
+                                      "column": 7,
+                                      "filename": "<source>",
+                                      "line": 8
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 497,
+                                "column": 7,
+                                "filename": "<source>",
+                                "line": 12
+                              },
+                              "fields": {
+                                "keyword": "None"
+                              },
+                              "id": 14,
+                              "kind": "Crystal::Expressions",
+                              "location": {
+                                "byte_offset": 164,
+                                "column": 7,
+                                "filename": "<source>",
+                                "line": 8
+                              },
+                              "name_location": null
+                            }
+                          }
+                        ],
+                        "end_location": {
+                          "byte_offset": 505,
+                          "column": 7,
+                          "filename": "<source>",
+                          "line": 13
+                        },
+                        "fields": {
+                          "abstract": false,
+                          "assigns_special_var": false,
+                          "block_arity": null,
+                          "calls_initialize": false,
+                          "calls_previous_def": false,
+                          "calls_super": false,
+                          "has_doc": false,
+                          "has_free_vars": false,
+                          "has_receiver": false,
+                          "macro_def": false,
+                          "name": "initialize",
+                          "splat_index": null,
+                          "uses_block_arg": false,
+                          "visibility": "Public"
+                        },
+                        "id": 11,
+                        "kind": "Crystal::Def",
+                        "location": {
+                          "byte_offset": 118,
+                          "column": 5,
+                          "filename": "<source>",
+                          "line": 7
+                        },
+                        "name_location": {
+                          "byte_offset": 122,
+                          "column": 9,
+                          "filename": "<source>",
+                          "line": 7
+                        }
+                      }
+                    }
+                  ],
+                  "end_location": {
+                    "byte_offset": 505,
+                    "column": 7,
+                    "filename": "<source>",
+                    "line": 13
+                  },
+                  "fields": {
+                    "keyword": "None"
+                  },
+                  "id": 4,
+                  "kind": "Crystal::Expressions",
+                  "location": {
+                    "byte_offset": 45,
+                    "column": 5,
+                    "filename": "<source>",
+                    "line": 3
+                  },
+                  "name_location": null
+                }
+              }
+            ],
+            "end_location": {
+              "byte_offset": 511,
+              "column": 5,
+              "filename": "<source>",
+              "line": 14
+            },
+            "fields": {
+              "abstract": false,
+              "has_doc": false,
+              "splat_index": null,
+              "struct": false,
+              "type_vars": null,
+              "visibility": "Public"
+            },
+            "id": 2,
+            "kind": "Crystal::ClassDef",
+            "location": {
+              "byte_offset": 18,
+              "column": 3,
+              "filename": "<source>",
+              "line": 2
+            },
+            "name_location": {
+              "byte_offset": 24,
+              "column": 9,
+              "filename": "<source>",
+              "line": 2
+            }
+          }
+        }
+      ],
+      "end_location": {
+        "byte_offset": 515,
+        "column": 3,
+        "filename": "<source>",
+        "line": 15
+      },
+      "fields": {
+        "has_doc": false,
+        "splat_index": null,
+        "type_vars": null,
+        "visibility": "Public"
+      },
+      "id": 0,
+      "kind": "Crystal::ModuleDef",
+      "location": {
+        "byte_offset": 0,
+        "column": 1,
+        "filename": "<source>",
+        "line": 1
+      },
+      "name_location": {
+        "byte_offset": 7,
+        "column": 8,
+        "filename": "<source>",
+        "line": 1
+      }
+    },
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "compiler_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+    "node_count": 48,
+    "parse_mode": "Normal",
+    "projection_sha256": "2f26c34f1aebcfde88dead7bf63d1199fb19e74c119bbd6d524250367fdf567f",
+    "root_kind": "Crystal::ModuleDef"
+  },
+  "profile": "source-span",
+  "schema": 1,
+  "source": "module AdamasV2\n  class ExpressionParser\n    def standalone_proc_probe\n      ->(value : Int32) { value }\n    end\n\n    def initialize(@session : ParseSession)\n      @arithmetic = NominalArithmeticParser.new(\n        @session,\n        ->(context : StatementContext, grant : IndexWriteStatementGrant?) { parse_atom_with_postfix(context, grant) },\n        ->(receiver : NodeRef, context : StatementContext, grant : IndexWriteStatementGrant?) { parse_receiver_postfix(receiver, context, grant) }\n      )\n    end\n  end\nend\n",
+  "source_sha256": "5d7de9949196b65be0be5ee02c944453d6067ee4dc875a9150d3c0cd43447df3"
+}

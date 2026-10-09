@@ -84,6 +84,13 @@ SPEC_MODES: dict[str, tuple[str, ...]] = {
         "spec/frontend/call_block_body_brace_owner_spec.cr",
     ),
     "character-literal-parser-red": ("spec/frontend/character_literal_spec.cr",),
+    "proc-literal-parser-red": ("spec/frontend/proc_literal_runtime_red_spec.cr",),
+    "proc-literal": (
+        "spec/frontend/proc_literal_spec.cr",
+        "spec/frontend/proc_literal_owner_guard_spec.cr",
+        "spec/frontend/proc_literal_candidate_wire_spec.cr",
+        "spec/native/proc_literal_native_refusal_spec.cr",
+    ),
     "direct-self-case-red": ("spec/frontend/direct_self_case_spec.cr",),
     "direct-self-case": (
         "spec/frontend/direct_self_case_spec.cr",
@@ -445,6 +452,22 @@ def input_closure(mode: str, selected_files: tuple[Path, ...], toolchain_paths: 
     }
     paths.update(selected_files)
     paths.update(toolchain_paths)
+    selected_repo_paths = {path.relative_to(REPO).as_posix() for path in selected_files if path.is_relative_to(REPO)}
+    candidate_wire_dependencies = {
+        "spec/frontend/typed_local_candidate_wire_spec.cr": (
+            "tools/candidate/source_closure_candidate_tree/model.cr",
+            "tools/candidate/source_closure_candidate_tree/member_serializer.cr",
+        ),
+        "spec/frontend/proc_literal_candidate_wire_spec.cr": (
+            "tools/candidate/source_closure_candidate_tree/model.cr",
+            "tools/candidate/source_closure_candidate_tree/member_serializer.cr",
+            "tools/candidate/source_closure_candidate_tree/secure_io.cr",
+            "tools/candidate/source_closure_candidate_schema_v4.json",
+        ),
+    }
+    for spec_path, dependencies in candidate_wire_dependencies.items():
+        if spec_path in selected_repo_paths:
+            paths.update((REPO / dependency).resolve() for dependency in dependencies)
     if mode in character_operations.OPERATIONS:
         try:
             paths.update(character_operations.extra_inputs(mode, REPO))
@@ -772,7 +795,7 @@ def write_prelaunch_failure(args: argparse.Namespace, exc: BaseException) -> Non
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", required=True, choices=("project-hir", "typed-local", "character-literal-parser-red", "direct-self-case-red", "direct-self-case", "method-keyword-separator-red", "method-keyword-separator", "character-literal", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "project-native-cross-unit-static-red", "project-native-cross-unit-static", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "character-pin-capture", "method-keyword-separator-pin-capture-ordinary", "method-keyword-separator-pin-capture-typed-ivar", "method-keyword-separator-compare-ordinary", "method-keyword-separator-compare-typed-ivar", "direct-self-case-pin-capture", "direct-self-case-full-ast-compare", "character-current-v3-guard", "character-capture-contract-guard", "character-raw-char-guard", "character-method-keyword-separator-guard", "character-full-ast-compare", "full", "format"))
+    parser.add_argument("--mode", required=True, choices=("project-hir", "typed-local", "character-literal-parser-red", "proc-literal-parser-red", "proc-literal", "proc-literal-v4-serializer", "proc-literal-v4-wire-reader", "direct-self-case-red", "direct-self-case", "method-keyword-separator-red", "method-keyword-separator", "character-literal", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "project-native-cross-unit-static-red", "project-native-cross-unit-static", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "character-pin-capture", "proc-literal-pin-capture", "method-keyword-separator-pin-capture-ordinary", "method-keyword-separator-pin-capture-typed-ivar", "method-keyword-separator-compare-ordinary", "method-keyword-separator-compare-typed-ivar", "direct-self-case-pin-capture", "direct-self-case-full-ast-compare", "character-current-v3-guard", "character-capture-contract-guard", "character-raw-char-guard", "character-method-keyword-separator-guard", "character-full-ast-compare", "full", "format"))
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--preflight", action="store_true")
     action.add_argument("--run", action="store_true")

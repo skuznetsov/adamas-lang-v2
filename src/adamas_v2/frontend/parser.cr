@@ -702,6 +702,8 @@ module AdamasV2
       end
 
       case token.kind
+      when .proc_arrow?
+        @expressions.parse_proc_literal_atom(token, context)
       when .char_literal?
         consume_item
         @session.append(SyntaxNodeKind::CharLiteral, token.span, value: token.value)

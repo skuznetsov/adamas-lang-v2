@@ -16,6 +16,7 @@ module AdamasV2
     @receiver_shorthand_body_depth : Int32
     @empty_typed_hash_preflight_depth : Int32
     @has_is_a_predicate : Bool
+    @has_proc_literal_node : Bool
     @is_a_predicate_shape_validator : IsAPredicateShapeValidator?
 
     def initialize(@revision : SourceRevision, @budget : ParseBudget)
@@ -30,6 +31,7 @@ module AdamasV2
       @receiver_shorthand_body_depth = 0
       @empty_typed_hash_preflight_depth = 0
       @has_is_a_predicate = false
+      @has_proc_literal_node = false
       @is_a_predicate_shape_validator = nil
     end
 
@@ -147,6 +149,8 @@ module AdamasV2
     ) : NodeRef
       ref = @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span)
       @has_is_a_predicate = true if kind.is_a_predicate?
+      @has_proc_literal_node = true if kind.in?(SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::ProcLiteralArrow,
+                                         SyntaxNodeKind::ProcLiteralParameter, SyntaxNodeKind::ProcLiteralBody)
       ref
     end
 
@@ -318,6 +322,11 @@ module AdamasV2
           unsupported(offender.span, "IsAPredicate is outside an admitted expression/type owner")
         end
       end
+      if @has_proc_literal_node
+        if offender = ProcLiteralOwnershipValidator.new(@revision, nodes_snapshot, root).first_unadmitted
+          unsupported(offender.span, "ProcLiteral is outside an admitted expression owner")
+        end
+      end
       @arena.finish(root)
     end
 
@@ -399,6 +408,17 @@ module AdamasV2
       outer_bindings = @bindings
       @bindings = {} of String => ParseBindingState
       names.each { |name| @bindings[name] = ParseBindingState::Bound }
+      begin
+        yield
+      ensure
+        @bindings = outer_bindings
+      end
+    end
+
+    def with_proc_literal_binding_scope(parameter_names : Array(String), &block : -> T) : T forall T
+      outer_bindings = @bindings
+      @bindings = @bindings.dup
+      parameter_names.each { |name| @bindings[name] = ParseBindingState::Bound }
       begin
         yield
       ensure

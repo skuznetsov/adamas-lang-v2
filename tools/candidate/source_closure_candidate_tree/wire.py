@@ -2,13 +2,14 @@
 
 This module checks the closed transport schema, source/revision/arena labels,
 range bounds, allocation refs, reachability, one-parent topology, containment,
-and the source-authenticated MethodKeywordSeparator leaf shape. It does not
-re-run parser semantics or certify other kind-specific AST shapes; those remain
-the authenticated Crystal producer's responsibility.
+and bounded source-authenticated MethodKeywordSeparator and ProcLiteral-family
+wire shapes. Proc checks cover topology and delimiter/layout bytes; they do not
+re-run parser ownership semantics, type checking, normalization, or AST parity.
 """
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -17,7 +18,7 @@ import stat
 from typing import Any
 
 
-WIRE_SCHEMA = "adamas-v2-candidate-syntax-graph/v3"
+WIRE_SCHEMA = "adamas-v2-candidate-syntax-graph/v4"
 RUN_SCHEMA = "adamas-v2-candidate-syntax-run/v1"
 VIEW_SCHEMA = "adamas-v2-verified-source-closure-view/v1"
 MAX_JSON_DEPTH = 64
@@ -454,6 +455,32 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any]) -
             child_start, child_end = spans[child_slot]
             if child_start < parent_start or child_end > parent_end:
                 raise CandidateWireError("tree child span is outside its parent span")
+    _validate_proc_literal_family(nodes, child_slots, spans, source_bytes)
+
+
+def _validate_proc_literal_family(nodes, child_slots, spans, source_bytes):
+    proc_kinds = {
+        "ProcLiteral",
+        "ProcLiteralArrow",
+        "ProcLiteralParameter",
+        "ProcLiteralBody",
+    }
+    if not any(node.get("kind") in proc_kinds for node in nodes):
+        return
+
+    helper_path = Path(__file__).with_name("proc_literal_wire.py")
+    spec = importlib.util.spec_from_file_location("_adamas_candidate_proc_literal_wire", helper_path)
+    if spec is None or spec.loader is None:
+        raise CandidateWireError("The fixed ProcLiteral wire validator cannot be loaded")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    validate = getattr(module, "validate_proc_literal_wire", None)
+    if not callable(validate):
+        raise CandidateWireError("The fixed ProcLiteral wire validator has no entry point")
+    try:
+        validate(nodes, child_slots, spans, source_bytes)
+    except ValueError as exc:
+        raise CandidateWireError(f"ProcLiteral transport is invalid: {exc}") from exc
 
 
 def _validate_method_keyword_separator(node: dict[str, Any], span: dict[str, Any],
@@ -491,9 +518,9 @@ def validate_artifact_bytes(raw: bytes, *, expected_sha256: str, expected_member
         type(schema) is not dict
         or schema.get("schema_id") != WIRE_SCHEMA
         or type(schema.get("version")) is not int
-        or schema.get("version") != 3
+        or schema.get("version") != 4
     ):
-        raise CandidateWireError("candidate schema map is not the current v3 identity")
+        raise CandidateWireError("candidate schema map is not the current v4 identity")
     document = parse_json(raw, cap=cap, label="candidate member artifact")
     document = _object(document, {"schema", "candidate", "capture", "member", "source_unit", "parse", "projection", "tree"}, "candidate member artifact")
     if type(document["schema"]) is not str or document["schema"] != WIRE_SCHEMA or type(document["candidate"]) is not str or document["candidate"] != "AdamasV2":
