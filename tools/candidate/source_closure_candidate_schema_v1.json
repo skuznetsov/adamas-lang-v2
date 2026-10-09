@@ -326,9 +326,9 @@
       "sha256": "1f464afd807453da1e13759695e1a3a3716f58fa44f33d41a60646239816a5be"
     },
     {
-      "lines": "1-105",
+      "lines": "1-108",
       "path": "src/adamas_v2.cr",
-      "sha256": "012ab48f98fcad3faa43dd70e02313bfd7b7c688bb636f35c14aebe17acf6e00"
+      "sha256": "e5f01e12b6ee655149df2930d68d140e28c0b16d3a8486a32747f53c545e7175"
     },
     {
       "lines": "1-94",

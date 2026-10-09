@@ -80,6 +80,15 @@ SPEC_MODES: dict[str, tuple[str, ...]] = {
     "project-native-b1": ("spec/native/project_native_compiler_spec.cr",),
     "project-native-b2": ("spec/native/project_native_compiler_spec.cr",),
     "project-native-b3": ("spec/native/project_native_compiler_spec.cr",),
+    "project-native-cross-unit-static-red": (
+        "spec/native/project_nominal_static_method_cross_unit_spec.cr",
+    ),
+    "project-native-cross-unit-static": (
+        "spec/native/project_nominal_static_method_cross_unit_spec.cr",
+        "spec/native/project_nominal_static_method_inventory_spec.cr",
+        "spec/native/project_native_compiler_spec.cr",
+        "spec/native/nominal_static_method_index_spec.cr",
+    ),
     "foundation": (
         "spec/native/scalar_call_target_spec.cr",
         "spec/semantic/owner_context_certificate_spec.cr",
@@ -639,7 +648,7 @@ def write_prelaunch_failure(args: argparse.Namespace, exc: BaseException) -> Non
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", required=True, choices=("project-hir", "typed-local", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "full", "format"))
+    parser.add_argument("--mode", required=True, choices=("project-hir", "typed-local", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "project-native-cross-unit-static-red", "project-native-cross-unit-static", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "full", "format"))
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--preflight", action="store_true")
     action.add_argument("--run", action="store_true")

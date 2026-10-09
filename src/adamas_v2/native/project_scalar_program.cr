@@ -1,5 +1,6 @@
 require "set"
 require "./project_call_resolver"
+require "./project_nominal_static_method_inventory"
 require "./scalar_lowering"
 
 module AdamasV2
@@ -52,6 +53,8 @@ module AdamasV2
 
     @root_statement_refs : Array(ProjectSourceRef)
     @reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody)
+    @nominal_method_inventory : ProjectNominalStaticMethodInventory?
+    @reachable_nominal_methods : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
 
     private def initialize(
       @source_origins : ProjectSourceOrigins,
@@ -60,9 +63,17 @@ module AdamasV2
       @main : ScalarTree,
       root_statement_refs : Array(ProjectSourceRef),
       reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody),
+      nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
+      reachable_nominal_methods : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry) = {} of NominalStaticMethodRef => ProjectNominalStaticMethodEntry,
     )
       @root_statement_refs = root_statement_refs.dup
       @reachable_bodies = reachable_bodies.dup
+      @nominal_method_inventory = nominal_method_inventory
+      @reachable_nominal_methods = ProjectScalarProgram.copy_reachable_nominal_methods(
+        @source_origins,
+        @nominal_method_inventory,
+        reachable_nominal_methods,
+      )
     end
 
     def root_statement_refs : Array(ProjectSourceRef)
@@ -71,6 +82,56 @@ module AdamasV2
 
     def reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody)
       @reachable_bodies.dup
+    end
+
+    def nominal_method_inventory? : ProjectNominalStaticMethodInventory?
+      @nominal_method_inventory
+    end
+
+    def nominal_method_inventory : ProjectNominalStaticMethodInventory
+      @nominal_method_inventory || raise ArgumentError.new("project program has no nominal static-method inventory")
+    end
+
+    # A checked defensive copy keeps the method lane distinct from FunctionRef
+    # and rejects hostile map/ref subclasses before dispatch or rehashing.
+    def reachable_nominal_methods : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
+      ProjectScalarProgram.copy_reachable_nominal_methods(
+        @source_origins,
+        @nominal_method_inventory,
+        @reachable_nominal_methods,
+      )
+    end
+
+    def self.copy_reachable_nominal_methods(
+      source_origins : ProjectSourceOrigins,
+      methods : ProjectNominalStaticMethodInventory?,
+      supplied : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry),
+    ) : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
+      # Do not invoke size, each, dup, or a key method until exact concrete map
+      # identity has been established.
+      unless source_origins.class == ProjectSourceOrigins &&
+             supplied.class == Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
+        raise ArgumentError.new("reachable nominal methods require an exact source seal and Hash")
+      end
+      if methods
+        unless methods.class == ProjectNominalStaticMethodInventory && methods.source_origins.same?(source_origins)
+          raise ArgumentError.new("nominal method inventory belongs to another project source seal")
+        end
+      end
+
+      copy = {} of NominalStaticMethodRef => ProjectNominalStaticMethodEntry
+      supplied.each do |reference, entry|
+        unless reference.class == NominalStaticMethodRef && entry.class == ProjectNominalStaticMethodEntry
+          raise ArgumentError.new("reachable nominal-method map contains a foreign reference or entry")
+        end
+        inventory = methods || raise ArgumentError.new("reachable nominal methods require their inventory")
+        inventory.authenticate_entry!(entry)
+        unless entry.method_record.reference == reference
+          raise ArgumentError.new("reachable nominal-method key differs from its issued entry")
+        end
+        copy[reference] = entry
+      end
+      copy
     end
 
     # References retain their complete inventory slots; unreachable entries
@@ -172,15 +233,21 @@ module AdamasV2
       root_statement_refs : Array(ProjectSourceRef),
       reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody),
       budget : ScalarCompileBudget,
+      nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
     ) : Nil
       raise ArgumentError.new("project program inventory belongs to another source seal") unless inventory.source_origins.same?(source_origins)
       raise ArgumentError.new("project program root must be the exact sealed snapshot root") unless root_origin.same?(source_origins.root_origin)
       raise ArgumentError.new("project program root is not owned by its seal") unless source_origins.owns?(root_origin)
       raise ArgumentError.new("project main tree has the wrong revision") unless main.revision.same?(root_origin.revision)
+      if methods = nominal_method_inventory
+        unless methods.class == ProjectNominalStaticMethodInventory && methods.source_origins.same?(source_origins)
+          raise ArgumentError.new("project nominal method inventory belongs to another source seal")
+        end
+      end
 
       validate_source_graph!(source_origins, budget)
       validate_inventory!(source_origins, inventory, budget)
-      validate_unit_admission!(source_origins, root_origin, budget)
+      validate_unit_admission!(source_origins, root_origin, budget, nominal_method_inventory)
 
       root_nodes = top_level_refs(root_origin)
       expected_roots = root_nodes.reject do |ref|
@@ -197,7 +264,7 @@ module AdamasV2
         raise ArgumentError.new("project scalar trees must use distinct arenas")
       end
       pending = [] of FunctionRef
-      enqueue_calls(source_origins, inventory, root_origin, main, pending, budget)
+      enqueue_calls(source_origins, inventory, root_origin, main, pending, budget, nominal_method_inventory)
 
       checked_bodies = Set(FunctionRef).new
       index = 0
@@ -211,7 +278,7 @@ module AdamasV2
         unless scalar_arenas.add?(body.tree.arena_id)
           raise ArgumentError.new("project scalar trees must use distinct arenas")
         end
-        enqueue_calls(source_origins, inventory, body.origin, body.tree, pending, budget)
+        enqueue_calls(source_origins, inventory, body.origin, body.tree, pending, budget, nominal_method_inventory)
       end
 
       charge_count!(budget, root_origin.tree.resolve(root_origin.tree.root).span, reachable_bodies.size.to_i64)
@@ -255,6 +322,7 @@ module AdamasV2
       origins : ProjectSourceOrigins,
       root_origin : ProjectSourceOrigin,
       budget : ScalarCompileBudget,
+      nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
     ) : Nil
       root_span = root_origin.tree.resolve(root_origin.tree.root).span
       charge_count!(budget, root_span, origins.origin_count.to_i64)
@@ -267,12 +335,13 @@ module AdamasV2
             if node.kind.function_def? || node.kind.require?
               next
             end
-            validate_scalar_source_node!(origin, ref, budget)
+            validate_scalar_source_node!(origin, ref, budget, nominal_method_inventory)
           end
         else
           top_refs.each do |ref|
             node = origin.tree.resolve(ref)
-            unless node.kind.function_def? || node.kind.require?
+            unless node.kind.function_def? || node.kind.require? ||
+                   (nominal_method_inventory && nominal_method_inventory.owns_dependency_class?(origin, ref))
               raise ArgumentError.new("dependency source units may contain only free functions and validated Require declarations")
             end
           end
@@ -284,24 +353,25 @@ module AdamasV2
       origin : ProjectSourceOrigin,
       ref : NodeRef,
       budget : ScalarCompileBudget,
+      nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
     ) : Nil
       node = origin.tree.resolve(ref)
       budget.consume!(node.span)
       children = node.children
       case node.kind
       when .expressions?
-        children.each { |child| validate_scalar_source_node!(origin, child, budget) }
+        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
       when .expressions_paren?
         raise ArgumentError.new("parenthesized scalar source requires exactly one expression") unless children.size == 1
-        validate_scalar_source_node!(origin, children.first, budget)
+        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory)
       when .number_literal?, .bool_literal?, .var?
         raise ArgumentError.new("scalar source literal/local cannot have children") unless children.empty?
       when .assign?
         unless children.size == 2 && origin.tree.resolve(children.first).kind.var?
           raise ArgumentError.new("scalar assignment requires a local target and one value")
         end
-        validate_scalar_source_node!(origin, children.first, budget)
-        validate_scalar_source_node!(origin, children.last, budget)
+        validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory)
+        validate_scalar_source_node!(origin, children.last, budget, nominal_method_inventory)
       when .call?
         name = node.name
         form = node.call_form
@@ -319,16 +389,22 @@ module AdamasV2
           unless valid_arity
             raise ArgumentError.new("scalar operator source form is outside its admitted arity")
           end
-        elsif !form.not_nil!.parenthesized_direct?
+          children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
+        elsif form.not_nil!.parenthesized_direct?
+          children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
+        elsif form.not_nil!.receiver_parenthesized? && nominal_method_inventory &&
+              origin.same?(nominal_method_inventory.source_origins.root_origin)
+          # The dedicated nominal validator authenticates this exact source
+          # owner/call against the sealed project method inventory.
+        else
           raise ArgumentError.new("scalar calls require an operator or direct parenthesized form")
         end
-        children.each { |child| validate_scalar_source_node!(origin, child, budget) }
       when .if?
         raise ArgumentError.new("scalar If source requires condition and two value arms") unless children.size == 3
-        children.each { |child| validate_scalar_source_node!(origin, child, budget) }
+        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
       when .while?
         raise ArgumentError.new("scalar While source requires condition and body") unless children.size == 2
-        children.each { |child| validate_scalar_source_node!(origin, child, budget) }
+        children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
       else
         raise ArgumentError.new("source node is outside the admitted project scalar statement profile")
       end
@@ -454,6 +530,7 @@ module AdamasV2
       tree : ScalarTree,
       pending : Array(FunctionRef),
       budget : ScalarCompileBudget,
+      nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
     ) : Nil
       calls = [] of Tuple(Int64, Int64, FunctionRef)
       charge_count!(budget, tree.resolve(tree.root).span, tree.root.index + 1_i64)
@@ -465,10 +542,24 @@ module AdamasV2
         syntax_ref = node.function_syntax_ref || raise ArgumentError.new("FunctionCall has no caller syntax ref")
         syntax_ref.validate_for!(caller.tree.arena_id, caller.tree.node_count)
         syntax_call = caller.tree.resolve(syntax_ref)
-        unless syntax_call.kind.call? && syntax_call.call_form.try(&.parenthesized_direct?) == true &&
+        method_reference = node.nominal_static_method_ref
+        call_form_matches = syntax_call.call_form.try do |form|
+          method_reference ? form.receiver_parenthesized? : form.parenthesized_direct?
+        end == true
+        unless syntax_call.kind.call? && call_form_matches &&
                syntax_call.name == name && syntax_call.name_span.try { |span| same_span?(span, name_span, caller.revision) } == true &&
                same_span?(syntax_call.span, node.span, caller.revision)
           raise ArgumentError.new("FunctionCall does not match its exact caller syntax node")
+        end
+
+        if method_reference
+          method_reference = method_reference.not_nil!
+          methods = nominal_method_inventory || raise ArgumentError.new("project FunctionCall has no nominal method inventory")
+          unless caller.same?(origins.root_origin) && method_reference.class == NominalStaticMethodRef
+            raise ArgumentError.new("project nominal method calls are admitted only from the sealed root")
+          end
+          methods.resolve_method!(method_reference)
+          next
         end
 
         reference = node.function_ref || raise ArgumentError.new("project FunctionCall has no FunctionRef target")

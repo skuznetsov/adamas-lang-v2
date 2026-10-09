@@ -1,0 +1,492 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "project-nominal-static-method-execution",
+  "schema": 1,
+  "title": "Bounded cross-unit nominal static-method execution",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The compiler executes a source-owned zero-argument nominal static method across the measured two-unit local project profile, with independent validation of the method call, entry map, publication, and emission boundaries.",
+    "scope": "Precommit worktree source bytes based on HEAD 26a908172eb2544a7c55181f0dfbbddce64fe687. Exactly two captured local units, one root require literal ./lib/candidate, one root parenthesized receiver call, a fresh non-generic dependency class, and one direct public zero-argument self method with explicit Int32 result. Final format25, focused08, foundation01, owner13, and dynamic full05 passed on the same stable 2,423-input snapshot.",
+    "not_claimed": [
+      "Arbitrary filenames, require paths/topologies, general Crystal lookup, reopened, nested, inherited, generic, overloaded, or dynamic methods.",
+      "General type checking or inference; typed-local declarations in this method-body route; full-source AST parity or all-source completion.",
+      "General hostile post-construction reference validation for every function-body tree; arbitrary sparse FunctionRef-slot coverage.",
+      "Full Crystal or standard-library compatibility, performance improvement, LSP readiness, or S0 to S1 to S2 to S3 bootstrap; no S1 exists.",
+      "Postcommit execution: the receipts bind precommit worktree bytes at the stated base HEAD."
+    ]
+  },
+  "source_state": {
+    "base_head": "26a908172eb2544a7c55181f0dfbbddce64fe687",
+    "state": "authenticated_precommit_worktree",
+    "gate_input_count": 2423,
+    "gate_input_snapshot_sha256": "ec036b6acefc6923bbdfa0e4dec2dca1ca7627340f517473f305a9d779bb1a97",
+    "head_stable_for_all_five_gates": true,
+    "inputs_stable_for_all_five_gates": true,
+    "source_bindings": [
+      {
+        "path": "src/adamas_v2.cr",
+        "bytes": 5798,
+        "sha256": "e5f01e12b6ee655149df2930d68d140e28c0b16d3a8486a32747f53c545e7175",
+        "binding_kind": "authenticated_gate_input"
+      },
+      {
+        "path": "src/adamas_v2/native/native_slice.cr",
+        "bytes": 9662,
+        "sha256": "bfaf2b25979666664d209aedf7b56fb0d94444ba8e9e9b9b3d24c5bb35a5a531",
+        "binding_kind": "authenticated_gate_input"
+      },
+      {
+        "path": "src/adamas_v2/native/project_scalar_emission_plan.cr",
+        "bytes": 10721,
+        "sha256": "824c8f8724db5183f140e830b3df152a9c80f36a51009760e72fa52e0ef3df7e",
+        "binding_kind": "authenticated_gate_input"
+      },
+      {
+        "path": "src/adamas_v2/native/project_scalar_lowering.cr",
+        "bytes": 29372,
+        "sha256": "7775a8ba19cda9073c445d795fa6572d506d55a3e8ff87c1570ffcc10b03aa1f",
+        "binding_kind": "authenticated_gate_input"
+      },
+      {
+        "path": "src/adamas_v2/native/project_scalar_program.cr",
+        "bytes": 36468,
+        "sha256": "605e8d6bd15112793138aff59f5dfc2d35b3e457e705091145d6b6669670bb7e",
+        "binding_kind": "authenticated_gate_input"
+      },
+      {
+        "path": "src/adamas_v2/native/scalar_lowering.cr",
+        "bytes": 24251,
+        "sha256": "02db89791676f96284962a0e12fef953b23c866a8e0debc641a14ff9e468a836",
+        "binding_kind": "authenticated_gate_input"
+      },
+      {
+        "path": "src/adamas_v2/native/project_nominal_static_method_call_resolver.cr",
+        "bytes": 4714,
+        "sha256": "0c45cd6e59b161b89011fa68d629a60e789cdb00cfa2e0b5c189322ca505869a",
+        "binding_kind": "authenticated_gate_input"
+      },
+      {
+        "path": "src/adamas_v2/native/project_nominal_static_method_emission_validator.cr",
+        "bytes": 12148,
+        "sha256": "08028dd6d3590bbe860f177309e8ee0335089bb58490a5e7df36b311228e40d5",
+        "binding_kind": "authenticated_gate_input"
+      },
+      {
+        "path": "src/adamas_v2/native/project_nominal_static_method_inventory.cr",
+        "bytes": 22449,
+        "sha256": "9209a8b86e0870ca416cf4d5308c7ead4a7b5ab08e98c74368ca599170ca80fa",
+        "binding_kind": "authenticated_gate_input"
+      },
+      {
+        "path": "src/adamas_v2/native/project_nominal_static_method_program_validator.cr",
+        "bytes": 17999,
+        "sha256": "8ccea406f5ae5d8ef607d71f87142df046af8cd73e485d4da09ca83459bec1ea",
+        "binding_kind": "authenticated_gate_input"
+      },
+      {
+        "path": "spec/native/project_nominal_static_method_cross_unit_spec.cr",
+        "bytes": 12428,
+        "sha256": "a8a2aa46f9bebd3bca8232e17571af2592a07bf31b0eab00c60a85838fb6915a",
+        "binding_kind": "authenticated_gate_input"
+      },
+      {
+        "path": "spec/native/project_nominal_static_method_inventory_spec.cr",
+        "bytes": 41862,
+        "sha256": "51c62b84dd741b40d586f931c59f3ac87a39787ce05478b105791daa605df428",
+        "binding_kind": "authenticated_gate_input"
+      },
+      {
+        "path": "tools/candidate/owner_static_method_gate.py",
+        "bytes": 32213,
+        "sha256": "f77ae3206dc59791b45d729e2794881e8afdf0e82da1fcd880dffaf722133acc",
+        "binding_kind": "authenticated_gate_input"
+      }
+    ]
+  },
+  "contract": {
+    "captured_units": 2,
+    "root_require_count": 1,
+    "root_require_literal": "./lib/candidate",
+    "root_receiver_call_count": 1,
+    "method_profile": "Fresh non-generic dependency class; one direct public zero-argument self method with explicit Int32 result; no explicit superclass or class-body effects; body independently lowers to Int32 through the existing bounded scalar method route.",
+    "positive_outputs": [
+      "VALUE 42",
+      "VALUE 43",
+      "VALUE 44",
+      "VALUE 84 mixed free-function/method"
+    ],
+    "preservation": "The independent free-function increment(41) control remains VALUE 42.",
+    "sparse_slot_guard": "One unused function precedes reachable increment; the mixed expression remains VALUE 84. This is a narrow emission-ordinal guard.",
+    "typed_local_boundary": "VALUE 44 uses an untyped local. Typed-local declarations remain outside this nominal static-method body path.",
+    "source_and_map_guards": "Source, owner, method record, result annotation/body, exact concrete Hash, entry authentication, and reachable-call closure are checked at issuance and emission.",
+    "main_reference_preflight": {
+      "scope": "After genuine program construction, main scalar tree only: root, nodes, references, child refs, and optional function_syntax_ref are preflighted before virtual reference operations at direct-validation and emission-plan ingress.",
+      "preserved_errors": "Existing NodeRef owner/range validation preserves exact foreign-owner and out-of-range errors.",
+      "budget_cost": "Root/node traversal, child refs, and syntax refs are charged to the shared ScalarCompileBudget on each pass; emission-plan ingress repeats the scan and charges twice.",
+      "exclusion": "No general post-construction audit of every function-body tree."
+    }
+  },
+  "falsifiers": [
+    {
+      "kind": "feature-red",
+      "label": "owner-static-project-native-cross-unit-static-red-20261009-02",
+      "observed_before_fix": "3 examples; the free-function control passed; the two intended dependency-class calls were refused; 0 errors.",
+      "artifacts": {
+        "prechild.json": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-cross-unit-static-red-20261009-02/prechild.json",
+          "bytes": 654064,
+          "sha256": "b2bb150240298717722f16126c642a12820f41dd98c00f9f726a25bdcd6d9583"
+        },
+        "record.json": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-cross-unit-static-red-20261009-02/record.json",
+          "bytes": 1306585,
+          "sha256": "67989c69114ec2e60b381f1bc69bf715be367cc2a4b76652cfe3d4781561f412"
+        },
+        "stdout.raw": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-cross-unit-static-red-20261009-02/stdout.raw",
+          "bytes": 999,
+          "sha256": "cafd056196595a3a8c2fba76aaac69f1b5c87c0839804136299be15c6697f63c"
+        },
+        "stderr.raw": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-cross-unit-static-red-20261009-02/stderr.raw",
+          "bytes": 184,
+          "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        }
+      }
+    },
+    {
+      "kind": "reference-guard-red",
+      "label": "owner-static-project-native-cross-unit-static-20261009-07",
+      "observed_before_fix": "57 examples; 5 failures; 0 errors. Five hostile nested NodeRefs were accepted/dispatched at direct-validation and emission-plan ingress.",
+      "artifacts": {
+        "prechild.json": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-cross-unit-static-20261009-07/prechild.json",
+          "bytes": 655603,
+          "sha256": "42def1d9eaeb7c03d64e6c2f435f4253f51977bde75fa98391c95b818635015e"
+        },
+        "record.json": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-cross-unit-static-20261009-07/record.json",
+          "bytes": 1309339,
+          "sha256": "295cfe9cc6f010f2d1768a51ecce92867c01b7361bfbae50b5a9195395ff159c"
+        },
+        "stdout.raw": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-cross-unit-static-20261009-07/stdout.raw",
+          "bytes": 3162,
+          "sha256": "406c4deb37d83a4cb88d4d74a14ef1c7fcff1191fa30ed28119ff12edabefb3c"
+        },
+        "stderr.raw": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-cross-unit-static-20261009-07/stderr.raw",
+          "bytes": 184,
+          "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        }
+      }
+    }
+  ],
+  "verification": {
+    "state": "ROOT_AUTHENTICATED",
+    "common_input_snapshot_sha256": "ec036b6acefc6923bbdfa0e4dec2dca1ca7627340f517473f305a9d779bb1a97",
+    "gates": [
+      {
+        "label": "owner-static-format-20261009-25",
+        "mode": "format",
+        "result": {
+          "exit_code": 0,
+          "examples": 0,
+          "specs": 0,
+          "selected_path_count": 12,
+          "elapsed_seconds": 0.07070637494325638,
+          "timed_out": false,
+          "output_limit_exceeded": false,
+          "whole_timeout": false
+        },
+        "input_snapshot_sha256": "ec036b6acefc6923bbdfa0e4dec2dca1ca7627340f517473f305a9d779bb1a97",
+        "input_count": 2423,
+        "head_before": "26a908172eb2544a7c55181f0dfbbddce64fe687",
+        "head_after": "26a908172eb2544a7c55181f0dfbbddce64fe687",
+        "limits": {
+          "whole_run_seconds": 120,
+          "max_child_seconds": 115,
+          "child_seconds_actual": 114,
+          "post_reserve_seconds": 5,
+          "combined_raw_output_cap_bytes": 1048576
+        },
+        "artifacts": {
+          "prechild.json": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-25/prechild.json",
+            "bytes": 656468,
+            "sha256": "53fe66eb11077bbdd5616490f38bb800dff1ad0f039f65bb3a51b5cd04a31dec"
+          },
+          "record.json": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-25/record.json",
+            "bytes": 1310198,
+            "sha256": "2eeb2002a7249d5782374941fba37092084edb189a15f14427105d78ac37fbe2"
+          },
+          "stdout.raw": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-25/stdout.raw",
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stderr.raw": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-25/stderr.raw",
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      },
+      {
+        "label": "owner-static-project-native-cross-unit-static-20261009-08",
+        "mode": "project-native-cross-unit-static",
+        "result": {
+          "exit_code": 0,
+          "examples": 59,
+          "specs": null,
+          "selected_path_count": 4,
+          "elapsed_seconds": 10.270042291842401,
+          "timed_out": false,
+          "output_limit_exceeded": false,
+          "whole_timeout": false
+        },
+        "input_snapshot_sha256": "ec036b6acefc6923bbdfa0e4dec2dca1ca7627340f517473f305a9d779bb1a97",
+        "input_count": 2423,
+        "head_before": "26a908172eb2544a7c55181f0dfbbddce64fe687",
+        "head_after": "26a908172eb2544a7c55181f0dfbbddce64fe687",
+        "limits": {
+          "whole_run_seconds": 120,
+          "max_child_seconds": 115,
+          "child_seconds_actual": 114,
+          "post_reserve_seconds": 5,
+          "combined_raw_output_cap_bytes": 1048576
+        },
+        "artifacts": {
+          "prechild.json": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-cross-unit-static-20261009-08/prechild.json",
+            "bytes": 655603,
+            "sha256": "1e4c5bf7eda225f3a9a066db93f039a782560e1635798ccb8913db6adc8db453"
+          },
+          "record.json": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-cross-unit-static-20261009-08/record.json",
+            "bytes": 1309338,
+            "sha256": "556ba7c88441c080ceb8303025f94d5e9068c92af7c2b451ae691b9922928a22"
+          },
+          "stdout.raw": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-cross-unit-static-20261009-08/stdout.raw",
+            "bytes": 130,
+            "sha256": "042381097557ece86a11e3b32e28ebad26a36219d22ce43f51b7f8885efde540"
+          },
+          "stderr.raw": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-native-cross-unit-static-20261009-08/stderr.raw",
+            "bytes": 184,
+            "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+          }
+        }
+      },
+      {
+        "label": "owner-static-foundation-20261009-01",
+        "mode": "foundation",
+        "result": {
+          "exit_code": 0,
+          "examples": 20,
+          "specs": null,
+          "selected_path_count": 3,
+          "elapsed_seconds": 5.080246083904058,
+          "timed_out": false,
+          "output_limit_exceeded": false,
+          "whole_timeout": false
+        },
+        "input_snapshot_sha256": "ec036b6acefc6923bbdfa0e4dec2dca1ca7627340f517473f305a9d779bb1a97",
+        "input_count": 2423,
+        "head_before": "26a908172eb2544a7c55181f0dfbbddce64fe687",
+        "head_after": "26a908172eb2544a7c55181f0dfbbddce64fe687",
+        "limits": {
+          "whole_run_seconds": 120,
+          "max_child_seconds": 115,
+          "child_seconds_actual": 114,
+          "post_reserve_seconds": 5,
+          "combined_raw_output_cap_bytes": 1048576
+        },
+        "artifacts": {
+          "prechild.json": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-foundation-20261009-01/prechild.json",
+            "bytes": 655323,
+            "sha256": "60921313bda009c305ee77ca4115f2969d2b67ea5cdec88d715df522d613bd3d"
+          },
+          "record.json": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-foundation-20261009-01/record.json",
+            "bytes": 1309056,
+            "sha256": "cc1aaa96bc24901b05e3bb5d6165e9f8793ef298b29ede90537c0d680f258dd8"
+          },
+          "stdout.raw": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-foundation-20261009-01/stdout.raw",
+            "bytes": 97,
+            "sha256": "a17c78e59fce290839100c5a99f3e03e38d846af61ed3f5f380762d08cc07918"
+          },
+          "stderr.raw": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-foundation-20261009-01/stderr.raw",
+            "bytes": 184,
+            "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+          }
+        }
+      },
+      {
+        "label": "owner-static-owner-20261009-13",
+        "mode": "owner",
+        "result": {
+          "exit_code": 0,
+          "examples": 26,
+          "specs": null,
+          "selected_path_count": 1,
+          "elapsed_seconds": 10.573328834027052,
+          "timed_out": false,
+          "output_limit_exceeded": false,
+          "whole_timeout": false
+        },
+        "input_snapshot_sha256": "ec036b6acefc6923bbdfa0e4dec2dca1ca7627340f517473f305a9d779bb1a97",
+        "input_count": 2423,
+        "head_before": "26a908172eb2544a7c55181f0dfbbddce64fe687",
+        "head_after": "26a908172eb2544a7c55181f0dfbbddce64fe687",
+        "limits": {
+          "whole_run_seconds": 120,
+          "max_child_seconds": 115,
+          "child_seconds_actual": 114,
+          "post_reserve_seconds": 5,
+          "combined_raw_output_cap_bytes": 1048576
+        },
+        "artifacts": {
+          "prechild.json": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261009-13/prechild.json",
+            "bytes": 655080,
+            "sha256": "13303b0e89c879f8adf61814e1eb6dd0877ae4700bd4632404a92041f4c218ec"
+          },
+          "record.json": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261009-13/record.json",
+            "bytes": 1308814,
+            "sha256": "6eb2c6e35dcfced1315c1d9e80734de3291298143ce18f47f226328c3fb7efc9"
+          },
+          "stdout.raw": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261009-13/stdout.raw",
+            "bytes": 98,
+            "sha256": "82f9866540bb066a9062907cf4bfca1440f648f166e4e76d4f16e1dc46a12e90"
+          },
+          "stderr.raw": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261009-13/stderr.raw",
+            "bytes": 184,
+            "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+          }
+        }
+      },
+      {
+        "label": "owner-static-full-20261009-05",
+        "mode": "full",
+        "result": {
+          "exit_code": 0,
+          "examples": 1364,
+          "specs": 91,
+          "selected_path_count": null,
+          "elapsed_seconds": 66.60995399998501,
+          "timed_out": false,
+          "output_limit_exceeded": false,
+          "whole_timeout": false
+        },
+        "input_snapshot_sha256": "ec036b6acefc6923bbdfa0e4dec2dca1ca7627340f517473f305a9d779bb1a97",
+        "input_count": 2423,
+        "head_before": "26a908172eb2544a7c55181f0dfbbddce64fe687",
+        "head_after": "26a908172eb2544a7c55181f0dfbbddce64fe687",
+        "limits": {
+          "whole_run_seconds": 120,
+          "max_child_seconds": 115,
+          "child_seconds_actual": 114,
+          "post_reserve_seconds": 5,
+          "combined_raw_output_cap_bytes": 1048576
+        },
+        "artifacts": {
+          "prechild.json": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-05/prechild.json",
+            "bytes": 664938,
+            "sha256": "a1187c7614c3098836f297d456184b5e87f095c1be81bf93de6f910343437b43"
+          },
+          "record.json": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-05/record.json",
+            "bytes": 1323896,
+            "sha256": "89fb722acab41aaedbc3f91c2ebb554e44591014211fba5b6aad5a02cf7a2b7e"
+          },
+          "stdout.raw": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-05/stdout.raw",
+            "bytes": 7484,
+            "sha256": "8a0b8ce755bdaf86ecd79c53470a90f233bbffd2a0cb6d2cca743ac2f7fb939a"
+          },
+          "stderr.raw": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-05/stderr.raw",
+            "bytes": 184,
+            "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+          }
+        }
+      }
+    ],
+    "root_adversary_verdict": "ROBUST only for the declared two-unit zero-argument Int32 slice and its measured source/reference/map/transport/budget guards.",
+    "warning": "The full05 stderr contains only the known 184-byte linker-directory warning. All five recorded children exited 0; final supervisor receipts were authenticated with stable inputs and no caps or timeouts."
+  },
+  "schema_review": {
+    "source_binding_paths": [
+      {
+        "path": "tools/candidate/source_closure_candidate_schema.py",
+        "bytes": 18232,
+        "sha256": "d0de6d03c674ccfb87702f02c3da26730eeec78e7f884904bbaff2679fc5211a",
+        "binding_kind": "separate_source_binding_only"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_schema_v1.json",
+        "bytes": 16626,
+        "sha256": "6ac1c4c12e10b1c90527620ee111ccbd8c71f98f722fdb26e71e21bf761b4793",
+        "binding_kind": "separate_source_binding_only"
+      }
+    ],
+    "entrypoint_binding": {
+      "path": "src/adamas_v2.cr",
+      "bytes": 5798,
+      "sha256": "e5f01e12b6ee655149df2930d68d140e28c0b16d3a8486a32747f53c545e7175",
+      "citation_lines": "1-108"
+    },
+    "scope": "Separately reviewed source-binding refresh only. The schema checker and JSON are not treated as gate-tested guarantees; no wire, enum, domain, cap, or count semantics were widened."
+  },
+  "historical_source_census": {
+    "status": "HISTORICAL_PRE_FEATURE_ONLY",
+    "base_head": "26a908172eb2544a7c55181f0dfbbddce64fe687",
+    "source_members": 114,
+    "statement": "This census predates the native source changes and is not the current member/edge count or current source-closure claim."
+  },
+  "manual_metadata_bindings": [
+    {
+      "path": "docs/PROJECT_NOMINAL_STATIC_METHOD_EXECUTION_SDD.md",
+      "bytes": 8159,
+      "sha256": "7b7d5452cdc06acf8ea2da12dc6e685427154f1d26493cf462321defcb586fa5",
+      "binding_kind": "manual_metadata_binding_not_in_gate_closure"
+    },
+    {
+      "path": "FEATURES.md",
+      "bytes": 59267,
+      "sha256": "74b20f1dae8948935e946d731f826bcd4ae1a1052a82a1219aa9d321a372c96b",
+      "binding_kind": "manual_metadata_binding_not_in_gate_closure"
+    },
+    {
+      "path": "LANDMARKS.md",
+      "bytes": 63501,
+      "sha256": "35e375d6caa42e123b89714c8091940c5136aef5b1955da1529623caa34e45d4",
+      "binding_kind": "manual_metadata_binding_not_in_gate_closure"
+    }
+  ],
+  "gate_input_closure_excludes": [
+    "tools/candidate/source_closure_candidate_schema.py",
+    "tools/candidate/source_closure_candidate_schema_v1.json",
+    "docs/PROJECT_NOMINAL_STATIC_METHOD_EXECUTION_SDD.md",
+    "FEATURES.md",
+    "LANDMARKS.md",
+    ".landmark/evidence/project-nominal-static-method-execution.json"
+  ],
+  "decay_and_rollback": {
+    "decay_trigger": "Changes to any bound native source, spec, gate helper/profile, pinned toolchain, or gate input snapshot decay the gate claim. Schema binding changes require their separate schema audit.",
+    "refresh_operation": "Freeze a new source/input snapshot, rerun the bounded gate sequence, and have root authenticate records, raw streams, and stability; refresh current source census separately after commit.",
+    "rollback": "Revert only cross-unit nominal static-method integration, its two focused specs, and the matching src/adamas_v2.cr source-binding update in both schema files; preserve the prior free-function and same-unit static-method lanes."
+  },
+  "packet_self_hash_note": "This packet intentionally does not embed its own final hash."
+}

@@ -185,6 +185,8 @@ This does not extend the historical syntax-only Path row into general method
 lookup, inheritance, generics, implicit calls, object layout, or full Crystal
 compatibility ([SDD](docs/OWNER_STATIC_METHOD_SDD.md), [plan](docs/OWNER_STATIC_METHOD_IMPLEMENTATION_PLAN.md), [evidence](.landmark/evidence/owner-static-method-native.json)).
 
+Cross-unit nominal static-method execution is **VERIFIED only** for one root require of one helper, one root receiver call, and a fresh dependency class with a direct public zero-argument `self.<name> : Int32` method. The measured outputs are `42`, `43`, `44`, and mixed `84`; `44` uses an untyped local, and this does not add general type checking. Arbitrary method resolution, full compatibility, performance, LSP, and bootstrap remain open ([SDD](docs/PROJECT_NOMINAL_STATIC_METHOD_EXECUTION_SDD.md), [evidence packet](.landmark/evidence/project-nominal-static-method-execution.json)).
+
 [Native slice](.landmark/evidence/native-slice.json), [scalar control](.landmark/evidence/scalar-control.json), [signed arithmetic](.landmark/evidence/signed-arithmetic.json), [comparison chains](.landmark/evidence/comparison-normalization.json), [typed functions](.landmark/evidence/scalar-functions.json), [toolchain manifest](tools/native/toolchain-manifest.json)
 
 ## Planned or open

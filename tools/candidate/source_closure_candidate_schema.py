@@ -39,7 +39,7 @@ EXPECTED_SOURCE_BINDINGS = {
     "src/adamas_v2/frontend/parenthesized_brace_call_block_owner_validator.cr": "3699beec8598b89893b5444ce691c81b8ac1258188a41d7e64036db9f0753e4d",
     "src/adamas_v2/frontend/parse_session.cr": "89405860bbf35c2ac65ca36755a10cd55733fffa5438aa6d78bd59ba9fb11908",
     "src/adamas_v2/frontend/syntax_node_expression_validator.cr": "badbc34baf560fad8148de7f54719f6eaa6e0c8c1fa20b280be57064e529853f",
-    "src/adamas_v2.cr": "012ab48f98fcad3faa43dd70e02313bfd7b7c688bb636f35c14aebe17acf6e00",
+    "src/adamas_v2.cr": "e5f01e12b6ee655149df2930d68d140e28c0b16d3a8486a32747f53c545e7175",
     "src/adamas_v2/frontend/lex_scan_candidate.cr": "95066af87e5825c46a40010c47604e7b3cb81779cb1d255212d14a4dd0fe36a1",
     "src/adamas_v2/frontend/token_cursor.cr": "44dc52754e4edbd4b0b88c8fa07abe3ed099999c824ab5f218f0754ab1f69a9e",
     "src/adamas_v2/frontend/lex_scan_engine.cr": "8e8e01afb7a3454d4470f6a56da76fecebc69458c1f7da81c546474894754fdb",

@@ -67,7 +67,30 @@ module AdamasV2
       end
 
       inventory = ProjectFunctionInventory.build(origins)
-      lowering = ProjectScalarProgramLowerer.new(origins, inventory, origins.root_origin).lower
+      scalar_budget = ScalarCompileBudget.new
+      nominal_methods = nil.as(ProjectNominalStaticMethodInventory?)
+      if dependency_has_class?(origins)
+        begin
+          nominal_methods = ProjectNominalStaticMethodInventory.build(
+            origins,
+            project_source_budget,
+            scalar_budget,
+          )
+        rescue error : ProjectNominalStaticMethodInventoryError
+          return NativeCompileResult.new(nil, error.diagnostic)
+        rescue error : ScalarBudgetExceeded
+          return NativeCompileResult.new(
+            nil,
+            NativeDiagnostic.new(NativeDiagnosticCode::BudgetExceeded, error.message.not_nil!, error.range),
+          )
+        end
+      end
+      lowering = ProjectScalarProgramLowerer.new(
+        origins,
+        inventory,
+        origins.root_origin,
+        nominal_method_inventory: nominal_methods,
+      ).lower(scalar_budget)
       unless program = lowering.program
         unavailable = lowering.unavailable || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project lowering returned no outcome")
         return NativeCompileResult.new(nil, unavailable.diagnostic)
@@ -177,6 +200,14 @@ module AdamasV2
         max_ast_depth: 256,
         max_total_source_bytes: 65_536_i64,
       )
+    end
+
+    private def dependency_has_class?(origins : ProjectSourceOrigins) : Bool
+      root = origins.root_origin
+      origins.origins.any? do |origin|
+        next false if origin.same?(root)
+        origin.tree.nodes.any?(&.kind.class_def?)
+      end
     end
 
     private def project_source_diagnostic_code(code : String) : NativeDiagnosticCode

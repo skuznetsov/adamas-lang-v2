@@ -33,6 +33,7 @@ module AdamasV2
     @call_resolver : ScalarCallResolver?
     @budget : ScalarCompileBudget?
     @nominal_method_index : NominalStaticMethodIndex?
+    @project_nominal_method_resolver : ProjectNominalStaticMethodCallResolver?
 
     def initialize(@revision : SourceRevision)
       @nodes = [] of ScalarNode
@@ -45,6 +46,7 @@ module AdamasV2
       @call_resolver = nil
       @budget = nil
       @nominal_method_index = nil
+      @project_nominal_method_resolver = nil
     end
 
     def lower(syntax_tree : SyntaxTree) : ScalarLoweringResult
@@ -72,6 +74,7 @@ module AdamasV2
       call_resolver : ScalarCallResolver? = nil,
       budget : ScalarCompileBudget? = nil,
       nominal_method_index : NominalStaticMethodIndex? = nil,
+      project_nominal_method_resolver : ProjectNominalStaticMethodCallResolver? = nil,
     ) : ScalarLoweringResult
       unless syntax_tree.revision.id == @revision.id
         return failure(NativeDiagnosticCode::InvalidScalarTree, "syntax tree belongs to another source revision")
@@ -86,6 +89,7 @@ module AdamasV2
       @call_resolver = call_resolver
       @budget = budget
       @nominal_method_index = nominal_method_index
+      @project_nominal_method_resolver = project_nominal_method_resolver
       @arena_id = ArenaId.create(@revision, "scalar")
 
       if index = nominal_method_index
@@ -322,11 +326,6 @@ module AdamasV2
       end
 
       if form.receiver_parenthesized?
-        index = @nominal_method_index || fail_lowering(
-          NativeDiagnosticCode::UnsupportedSyntax,
-          "explicit receiver calls are outside the scalar slice",
-          syntax_node.span
-        )
         children = syntax_node.children
         owner_ref = children.first? || fail_lowering(
           NativeDiagnosticCode::InvalidScalarTree,
@@ -339,15 +338,33 @@ module AdamasV2
           syntax_node.span
         )
         argument_count = (children.size - 1).to_i32
-        resolution = index.resolve_source_call(
-          index.parse_result,
-          owner_ref,
-          syntax_node.ref,
-          name,
-          argument_count,
-          syntax_node.span,
-          syntax_name_span
-        )
+        resolution = if resolver = @project_nominal_method_resolver
+                       resolver.resolve_source_call(
+                         syntax_tree,
+                         owner_ref,
+                         syntax_node.ref,
+                         name,
+                         argument_count,
+                         syntax_node.span,
+                         syntax_name_span,
+                       )
+                     elsif index = @nominal_method_index
+                       index.resolve_source_call(
+                         index.parse_result,
+                         owner_ref,
+                         syntax_node.ref,
+                         name,
+                         argument_count,
+                         syntax_node.span,
+                         syntax_name_span,
+                       )
+                     else
+                       fail_lowering(
+                         NativeDiagnosticCode::UnsupportedSyntax,
+                         "explicit receiver calls are outside the scalar slice",
+                         syntax_node.span,
+                       )
+                     end
         unless resolution.success?
           raise ScalarCallResolutionError.new(resolution.diagnostic || NativeDiagnostic.new(
             NativeDiagnosticCode::UnsupportedSyntax,

@@ -1,5 +1,7 @@
 require "set"
 require "./project_scalar_program"
+require "./project_nominal_static_method_call_resolver"
+require "./project_nominal_static_method_program_validator"
 
 module AdamasV2
   enum ProjectScalarProgramUnavailableReason
@@ -46,6 +48,8 @@ module AdamasV2
     getter main : ScalarTree
     getter root_statement_refs : Array(ProjectSourceRef)
     getter reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody)
+    getter nominal_method_inventory : ProjectNominalStaticMethodInventory?
+    getter reachable_nominal_methods : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
 
     def initialize(
       @source_origins : ProjectSourceOrigins,
@@ -54,11 +58,14 @@ module AdamasV2
       @main : ScalarTree,
       root_statement_refs : Array(ProjectSourceRef),
       reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody),
+      @nominal_method_inventory : ProjectNominalStaticMethodInventory?,
+      reachable_nominal_methods : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry),
     )
       # This private draft receives fresh engine-owned collections. The
       # public program copies them only after charging publication work.
       @root_statement_refs = root_statement_refs
       @reachable_bodies = reachable_bodies
+      @reachable_nominal_methods = reachable_nominal_methods
     end
   end
 
@@ -147,16 +154,23 @@ module AdamasV2
     @source_origins : ProjectSourceOrigins
     @inventory : ProjectFunctionInventory
     @root_origin : ProjectSourceOrigin
+    @nominal_method_inventory : ProjectNominalStaticMethodInventory?
 
     def initialize(
       @source_origins : ProjectSourceOrigins,
       @inventory : ProjectFunctionInventory,
       @root_origin : ProjectSourceOrigin,
+      @nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
     )
       unless @inventory.source_origins.same?(@source_origins) &&
              @root_origin.same?(@source_origins.root_origin) &&
              @source_origins.owns?(@root_origin)
         raise ArgumentError.new("project lowerer requires the exact sealed root and its inventory")
+      end
+      if methods = @nominal_method_inventory
+        unless methods.class == ProjectNominalStaticMethodInventory && methods.source_origins.same?(@source_origins)
+          raise ArgumentError.new("project nominal method inventory belongs to another source seal")
+        end
       end
     end
 
@@ -183,7 +197,8 @@ module AdamasV2
         root_statements,
         root_span,
         call_resolver: root_resolver,
-        budget: budget
+        budget: budget,
+        project_nominal_method_resolver: project_method_resolver
       )
       main = root_result.tree || raise_lowering_failure(root_result.diagnostic.not_nil!, @root_origin, root_resolver.failure)
 
@@ -208,13 +223,16 @@ module AdamasV2
 
       charge_count!(budget, @root_origin.tree.resolve(@root_origin.tree.root).span, root_statements.size.to_i64)
       root_refs_owned = root_statements.map { |ref| @root_origin.ref(ref) }
+      nominal_methods = reachable_nominal_methods(main, budget)
       draft = ProjectScalarProgramDraft.new(
         @source_origins,
         @inventory,
         @root_origin,
         main,
         root_refs_owned,
-        bodies
+        bodies,
+        @nominal_method_inventory,
+        nominal_methods,
       )
       ProjectScalarProgramDraftResult.new(draft, nil)
     rescue abort : ProjectScalarProgramLoweringAbort
@@ -249,6 +267,35 @@ module AdamasV2
       charge_count!(budget, span, @source_origins.origin_count.to_i64)
       charge_count!(budget, span, @source_origins.require_edge_count.to_i64)
       charge_count!(budget, span, @inventory.candidate_count.to_i64)
+      if methods = @nominal_method_inventory
+        charge_count!(budget, span, methods.entry_count.to_i64)
+      end
+    end
+
+    private def project_method_resolver : ProjectNominalStaticMethodCallResolver?
+      if methods = @nominal_method_inventory
+        ProjectNominalStaticMethodCallResolver.new(@source_origins, methods, @root_origin)
+      end
+    end
+
+    private def reachable_nominal_methods(
+      main : ScalarTree,
+      budget : ScalarCompileBudget,
+    ) : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
+      methods = @nominal_method_inventory
+      return {} of NominalStaticMethodRef => ProjectNominalStaticMethodEntry unless methods
+
+      result = {} of NominalStaticMethodRef => ProjectNominalStaticMethodEntry
+      charge_count!(budget, main.resolve(main.root).span, main.root.index + 1_i64)
+      main.nodes.each do |node|
+        reference = node.nominal_static_method_ref
+        next unless reference
+
+        budget.consume!(node.span)
+        entry = methods.not_nil!.resolve_method!(reference)
+        result[reference] = entry
+      end
+      result
     end
 
     private def charge_count!(budget : ScalarCompileBudget, span : SourceSpan, count : Int64) : Nil
@@ -284,8 +331,9 @@ module AdamasV2
         next if origin.same?(@root_origin)
         top_refs.each do |ref|
           node = origin.tree.resolve(ref)
-          unless node.kind.function_def? || node.kind.require?
-            unsupported!(origin, node.span, "dependency units may contain only free functions and validated Require declarations")
+          unless node.kind.function_def? || node.kind.require? ||
+                 (@nominal_method_inventory && @nominal_method_inventory.not_nil!.owns_dependency_class?(origin, ref))
+            unsupported!(origin, node.span, "dependency units may contain only free functions, validated Require declarations, and the admitted method class")
           end
         end
       end
@@ -502,6 +550,7 @@ module AdamasV2
       inventory : ProjectFunctionInventory,
       root_origin : ProjectSourceOrigin,
       budget : ScalarCompileBudget = ScalarCompileBudget.new,
+      nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
     ) : ProjectScalarProgramLoweringResult
       unless source_origins.class == ProjectSourceOrigins &&
              inventory.class == ProjectFunctionInventory &&
@@ -511,8 +560,13 @@ module AdamasV2
       unless budget.class == ScalarCompileBudget
         raise ArgumentError.new("project program issuer requires the exact aggregate budget class")
       end
+      if methods = nominal_method_inventory
+        unless methods.class == ProjectNominalStaticMethodInventory && methods.source_origins.same?(source_origins)
+          raise ArgumentError.new("project program issuer requires a method inventory for this exact source seal")
+        end
+      end
 
-      engine = ProjectScalarProgramLoweringEngine.new(source_origins, inventory, root_origin)
+      engine = ProjectScalarProgramLoweringEngine.new(source_origins, inventory, root_origin, nominal_method_inventory)
       result = engine.lower_draft(budget)
       if unavailable = result.unavailable
         return ProjectScalarProgramLoweringResult.new(nil, unavailable)
@@ -529,15 +583,34 @@ module AdamasV2
         draft.main,
         draft.root_statement_refs,
         draft.reachable_bodies,
-        budget
+        budget,
+        draft.nominal_method_inventory,
       )
+      nominal_methods = ProjectScalarProgram.copy_reachable_nominal_methods(
+        draft.source_origins,
+        draft.nominal_method_inventory,
+        draft.reachable_nominal_methods,
+      )
+      if methods = draft.nominal_method_inventory
+        ProjectNominalStaticMethodProgramValidator.validate!(
+          draft.source_origins,
+          draft.inventory,
+          methods,
+          draft.root_origin,
+          draft.main,
+          nominal_methods,
+          budget,
+        )
+      end
       program = new(
         draft.source_origins,
         draft.inventory,
         draft.root_origin,
         draft.main,
         draft.root_statement_refs,
-        draft.reachable_bodies
+        draft.reachable_bodies,
+        draft.nominal_method_inventory,
+        nominal_methods,
       )
       ProjectScalarProgramLoweringResult.new(program, nil)
     rescue abort : ScalarBudgetExceeded
@@ -593,11 +666,13 @@ module AdamasV2
     @source_origins : ProjectSourceOrigins
     @inventory : ProjectFunctionInventory
     @root_origin : ProjectSourceOrigin
+    @nominal_method_inventory : ProjectNominalStaticMethodInventory?
 
     def initialize(
       @source_origins : ProjectSourceOrigins,
       @inventory : ProjectFunctionInventory,
       @root_origin : ProjectSourceOrigin,
+      nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
     )
       unless @source_origins.class == ProjectSourceOrigins &&
              @inventory.class == ProjectFunctionInventory &&
@@ -610,10 +685,16 @@ module AdamasV2
              @source_origins.owns?(@root_origin)
         raise ArgumentError.new("project lowerer requires the exact sealed root and its inventory")
       end
+      if methods = nominal_method_inventory
+        unless methods.class == ProjectNominalStaticMethodInventory && methods.source_origins.same?(@source_origins)
+          raise ArgumentError.new("project lowerer requires a method inventory for this exact source seal")
+        end
+      end
+      @nominal_method_inventory = nominal_method_inventory
     end
 
     def lower(budget : ScalarCompileBudget = ScalarCompileBudget.new) : ProjectScalarProgramLoweringResult
-      ProjectScalarProgram.lower(@source_origins, @inventory, @root_origin, budget)
+      ProjectScalarProgram.lower(@source_origins, @inventory, @root_origin, budget, @nominal_method_inventory)
     end
   end
 end

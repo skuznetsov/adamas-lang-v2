@@ -1,0 +1,342 @@
+require "spec"
+require "file_utils"
+require "random/secure"
+require "../../src/adamas_v2"
+require "../../src/adamas_v2/native/project_call_resolver"
+require "../../src/adamas_v2/native/project_scalar_lowering"
+
+private PROJECT_NOMINAL_CROSS_UNIT_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private PROJECT_NOMINAL_CROSS_UNIT_TARGET   = "aarch64-apple-darwin25.6.0"
+
+private class ProjectNominalCrossUnitWorkspace
+  getter root : String
+
+  @owned : Bool
+  @identity : File::Info?
+
+  def initialize(@root_source : String, @helper_source : String)
+    @root = ""
+    @owned = false
+    @identity = nil
+    8.times do
+      candidate = File.join(Dir.tempdir, "adamas-v2-nominal-cross-unit-#{Random::Secure.rand(UInt64).to_s(16)}")
+      begin
+        Dir.mkdir(candidate, 0o700)
+      rescue File::AlreadyExistsError
+        next
+      end
+      @root = candidate
+      @owned = true
+      @identity = File.info(candidate, false)
+      break
+    end
+    raise "could not reserve a private cross-unit native workspace" unless @owned
+    begin
+      verify_identity!
+      FileUtils.mkdir_p(File.join(@root, "lib"), 0o700)
+      File.write(File.join(@root, "main.cr"), @root_source)
+      File.write(File.join(@root, "lib/candidate.cr"), @helper_source)
+    rescue error : Exception
+      remove
+      raise error
+    end
+  end
+
+  def absolute(path : String) : String
+    File.expand_path(path, @root)
+  end
+
+  def remove : Nil
+    return unless @owned
+    current = File.info?(@root, false)
+    return unless current && current.directory? && !current.symlink?
+    return unless identity = @identity
+    return unless identity.same_file?(current)
+    FileUtils.rm_rf(@root)
+    @owned = false
+    @identity = nil
+  end
+
+  private def verify_identity! : Nil
+    info = File.info(@root, false)
+    raise "cross-unit workspace is not a real directory" unless info.directory? && !info.symlink?
+    raise "cross-unit workspace is not mode 0700" unless info.permissions.value == 0o700
+    raise "cross-unit workspace identity changed" unless identity = @identity
+    raise "cross-unit workspace identity changed" unless identity.same_file?(info)
+  end
+end
+
+private class ProjectNominalCrossUnitParserPort < AdamasV2::SingleUnitParserPort
+  def parse(revision : AdamasV2::SourceRevision, budget : AdamasV2::ParseBudget) : AdamasV2::ParseResult
+    AdamasV2::Parser.new(revision, budget).parse
+  end
+end
+
+private def project_nominal_cross_unit_parse(
+  workspace : ProjectNominalCrossUnitWorkspace,
+) : AdamasV2::ParsedSourceSnapshot
+  provider = AdamasV2::FileSourceProvider.new(
+    project_root: workspace.root,
+    workspace_id: "project-nominal-static-cross-unit-spec",
+    resolution_root_id: "project-nominal-static-cross-unit-root"
+  )
+  session_budget = AdamasV2::CompileSessionBudget.new(
+    max_units: 2,
+    max_require_edges: 1,
+    max_dependency_depth: 1,
+    max_file_bytes: 16_384_i64,
+    max_aggregate_bytes: 65_536_i64,
+    parse_budget: AdamasV2::ParseBudget.new
+  )
+  AdamasV2::CompileSession.new(
+    source_provider: provider,
+    unit_parser: ProjectNominalCrossUnitParserPort.new,
+    budget: session_budget
+  ).run(root_path: workspace.absolute("main.cr"))
+end
+
+private def project_nominal_cross_unit_text(
+  revision : AdamasV2::SourceRevision,
+  span : AdamasV2::SourceSpan,
+) : String
+  String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def project_nominal_cross_unit_no_artifacts(
+  workspace : ProjectNominalCrossUnitWorkspace,
+  output : String,
+) : Nil
+  File.exists?(output).should be_false
+  File.symlink?(output).should be_false
+  Dir.glob(File.join(workspace.root, ".#{File.basename(output)}.adamas-native-*")).should be_empty
+end
+
+private def project_nominal_cross_unit_compile(
+  workspace : ProjectNominalCrossUnitWorkspace,
+  output : String,
+) : AdamasV2::NativeCompileResult
+  parsed = project_nominal_cross_unit_parse(workspace)
+  parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+  parsed.sources.units.size.should eq(2)
+  AdamasV2::NativeSliceCompiler.new(PROJECT_NOMINAL_CROSS_UNIT_MANIFEST).compile(
+    parsed,
+    output,
+    PROJECT_NOMINAL_CROSS_UNIT_TARGET,
+    "debug",
+    true
+  )
+end
+
+private def project_nominal_cross_unit_execute(
+  root_source : String,
+  helper_source : String,
+  expected_value : Int32,
+) : Nil
+  workspace = ProjectNominalCrossUnitWorkspace.new(root_source, helper_source)
+  output = workspace.absolute("native-output")
+  begin
+    result = project_nominal_cross_unit_compile(workspace, output)
+    result.success?.should be_true, result.diagnostic.try(&.message)
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+    Process.run(result.executable_path.not_nil!, output: stdout, error: stderr).success?.should be_true
+    stdout.to_s.should eq("VALUE #{expected_value}\n")
+    stderr.to_s.should eq("")
+  ensure
+    workspace.remove
+  end
+end
+
+private def project_nominal_cross_unit_refuse(
+  root_source : String,
+  helper_source : String,
+  expected_code : AdamasV2::NativeDiagnosticCode? = nil,
+  source_fragment : String? = nil,
+) : Nil
+  workspace = ProjectNominalCrossUnitWorkspace.new(root_source, helper_source)
+  output = workspace.absolute("native-output")
+  begin
+    parsed = project_nominal_cross_unit_parse(workspace)
+    parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+    parsed.sources.units.size.should eq(2)
+    result = AdamasV2::NativeSliceCompiler.new(PROJECT_NOMINAL_CROSS_UNIT_MANIFEST).compile(
+      parsed,
+      output,
+      PROJECT_NOMINAL_CROSS_UNIT_TARGET,
+      "debug",
+      true
+    )
+    result.success?.should be_false
+    diagnostic = result.diagnostic.not_nil!
+    if code = expected_code
+      diagnostic.code.should eq(code)
+    end
+    diagnostic.range.should be_a(AdamasV2::SourceSpan)
+    span = diagnostic.range.as(AdamasV2::SourceSpan)
+    owners = parsed.sources.units.values
+    source_owner = owners.find do |unit|
+      begin
+        span.validate_for!(unit.revision)
+        true
+      rescue ArgumentError
+        false
+      end
+    end.not_nil!
+    span.validate_for!(source_owner.revision)
+    if fragment = source_fragment
+      project_nominal_cross_unit_text(source_owner.revision, span).should contain(fragment)
+    else
+      span.end_byte.should be > span.start_byte
+    end
+    project_nominal_cross_unit_no_artifacts(workspace, output)
+  ensure
+    workspace.remove
+  end
+end
+
+describe AdamasV2::NativeSliceCompiler do
+  it "executes Counter.answer from its exact helper body as VALUE 42" do
+    project_nominal_cross_unit_execute(
+      "require \"./lib/candidate\"\nCounter.answer()\n",
+      "class Counter\n  def self.answer : Int32\n    40 + 2\n  end\nend\n",
+      42
+    )
+  end
+
+  it "executes a distinct renamed owner and arithmetic body as VALUE 43" do
+    project_nominal_cross_unit_execute(
+      "require \"./lib/candidate\"\nAccumulator.total()\n",
+      "class Accumulator\n  def self.total : Int32\n    50 - 7\n  end\nend\n",
+      43
+    )
+  end
+
+  it "executes the existing scalar statement sequence from its source body as VALUE 44" do
+    project_nominal_cross_unit_execute(
+      "require \"./lib/candidate\"\nSequenceProbe.answer()\n",
+      "class SequenceProbe\n  def self.answer : Int32\n    value = 41\n    value + 3\n  end\nend\n",
+      44
+    )
+  end
+
+  it "preserves the existing two-unit free-function VALUE 42 control" do
+    project_nominal_cross_unit_execute(
+      "require \"./lib/candidate\"\nincrement(41)\n",
+      "def increment(value : Int32) : Int32\n  value + 1\nend\n",
+      42
+    )
+  end
+
+  it "combines the free-function and project-method lanes in one root expression as VALUE 84" do
+    project_nominal_cross_unit_execute(
+      "require \"./lib/candidate\"\nincrement(41) + Counter.answer()\n",
+      "def increment(value : Int32) : Int32\n  value + 1\nend\nclass Counter\n  def self.answer : Int32\n    40 + 2\n  end\nend\n",
+      84
+    )
+  end
+
+  it "uses emitted function count after an unused sparse function slot in mixed VALUE 84 transport" do
+    project_nominal_cross_unit_execute(
+      "require \"./lib/candidate\"\nincrement(41) + Counter.answer()\n",
+      "def unused(value : Int32) : Int32\n  value + 2\nend\ndef increment(value : Int32) : Int32\n  value + 1\nend\nclass Counter\n  def self.answer : Int32\n    40 + 2\n  end\nend\n",
+      84
+    )
+  end
+
+  it "refuses a source method with parameters before native publication" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCounter.answer()\n",
+      "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\n",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
+      "answer"
+    )
+  end
+
+  it "refuses transitive helper-body calls instead of adding a project call form" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCounter.answer()\n",
+      "def increment(value : Int32) : Int32\n  value + 1\nend\nclass Counter\n  def self.answer : Int32\n    increment(41)\n  end\nend\n",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
+      "increment"
+    )
+  end
+
+  it "refuses a same-name reopened contribution before selecting a helper method" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nclass Counter\nend\nCounter.answer()\n",
+      "class Counter\n  def self.answer : Int32\n    40 + 2\n  end\nend\n",
+      source_fragment: "Counter"
+    )
+  end
+
+  it "refuses nested classes and generic class owners" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCounter.answer()\n",
+      "module Outer\n  class Counter\n    def self.answer : Int32\n      40 + 2\n    end\n  end\nend\n",
+      source_fragment: "Counter"
+    )
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCounter.answer()\n",
+      "class Counter(T)\n  def self.answer : Int32\n    40 + 2\n  end\nend\n",
+      source_fragment: "Counter"
+    )
+  end
+
+  it "refuses duplicate same-name methods instead of silently choosing one body" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCounter.answer()\n",
+      "class Counter\n  def self.answer : Int32\n    40 + 2\n  end\n  def self.answer : Int32\n    70 + 1\n  end\nend\n",
+      source_fragment: "answer"
+    )
+  end
+
+  it "does not accept an Int32 annotation when the independently lowered body is Bool" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCounter.answer()\n",
+      "class Counter\n  def self.answer : Int32\n    true\n  end\nend\n",
+      AdamasV2::NativeDiagnosticCode::InvalidType,
+      "true"
+    )
+  end
+
+  it "keeps receiver-qualified typed locals outside parser readiness" do
+    helper_source = "class Counter\n  def self.answer : Int32\n    value : Int32 = 41\n    value + 3\n  end\nend\n"
+    workspace = ProjectNominalCrossUnitWorkspace.new(
+      "require \"./lib/candidate\"\nCounter.answer()\n",
+      helper_source
+    )
+    output = workspace.absolute("native-output")
+    begin
+      parsed = project_nominal_cross_unit_parse(workspace)
+      parsed.sources.units.size.should eq(2)
+      parsed.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+
+      root_parse = parsed.parses[parsed.sources.root]
+      root_parse.status.should eq(AdamasV2::ParseStatus::Complete)
+      helper_unit = parsed.sources.units.values.find do |unit|
+        String.new(unit.revision.bytes) == helper_source
+      end.not_nil!
+      helper_parse = parsed.parses[helper_unit.key]
+      helper_parse.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      helper_parse.tree.should be_nil
+      issue = helper_parse.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.range.should be_a(AdamasV2::SourceSpan)
+      span = issue.range.as(AdamasV2::SourceSpan)
+      span.validate_for!(helper_unit.revision)
+      project_nominal_cross_unit_text(helper_unit.revision, span).should contain(":")
+
+      project_nominal_cross_unit_no_artifacts(workspace, output)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "does not resolve a root receiver from a different source-owned class" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nOther.answer()\n",
+      "class Counter\n  def self.answer : Int32\n    40 + 2\n  end\nend\n",
+      source_fragment: "Other.answer()"
+    )
+  end
+end

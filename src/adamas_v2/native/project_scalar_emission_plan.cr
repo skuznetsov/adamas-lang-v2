@@ -1,5 +1,6 @@
 require "./project_scalar_lowering"
 require "./scalar_emission_plan"
+require "./project_nominal_static_method_emission_validator"
 
 module AdamasV2
   # Backend-only dense transport for the sparse, project-owned FunctionRefs.
@@ -10,14 +11,51 @@ module AdamasV2
     @program : ProjectScalarProgram
     @entries : Array(ScalarEmissionEntry)
     @entries_by_reference : Hash(FunctionRef, ScalarEmissionEntry)
+    @entries_by_nominal_reference : Hash(NominalStaticMethodRef, ScalarEmissionEntry)
+    @nominal_methods : ProjectNominalStaticMethodInventory?
+    @function_count : Int32
 
     private def initialize(@program : ProjectScalarProgram, entries : Array(ScalarEmissionEntry))
       @entries = entries.dup
       @entries_by_reference = {} of FunctionRef => ScalarEmissionEntry
+      @entries_by_nominal_reference = {} of NominalStaticMethodRef => ScalarEmissionEntry
+      @nominal_methods = @program.nominal_method_inventory?
+      @function_count = 0
+      nominal_lane_started = false
       @entries.each do |entry|
-        reference = entry.reference.as?(FunctionRef) || raise ArgumentError.new("project emission entries require function references")
-        raise ArgumentError.new("duplicate project emission reference") if @entries_by_reference.has_key?(reference)
-        @entries_by_reference[reference] = entry
+        unless entry.class == ScalarEmissionEntry
+          raise ArgumentError.new("project emission entries require exact immutable callables")
+        end
+        expected_slot = @entries_by_reference.size + @entries_by_nominal_reference.size
+        unless entry.transport_slot == expected_slot
+          raise ArgumentError.new("project callable transport slots must be dense and ordered")
+        end
+
+        case reference = entry.reference
+        when FunctionRef
+          unless !nominal_lane_started && reference.class == FunctionRef && reference.owner.class == FunctionProgramOwner
+            raise ArgumentError.new("project function entries require exact function references before method entries")
+          end
+          raise ArgumentError.new("duplicate project emission reference") if @entries_by_reference.has_key?(reference)
+          @entries_by_reference[reference] = entry
+          @function_count += 1
+        when NominalStaticMethodRef
+          nominal_lane_started = true
+          unless reference.class == NominalStaticMethodRef
+            raise ArgumentError.new("project method entries require exact nominal method references")
+          end
+          methods = @nominal_methods || raise ArgumentError.new("project method entry has no bound nominal inventory")
+          canonical = methods.resolve_method!(reference)
+          methods.authenticate_entry!(canonical)
+          unless entry.body.same?(canonical.method_record.body) &&
+                 entry.result_type == canonical.method_record.result_type && entry.parameter_types.empty?
+            raise ArgumentError.new("project method emission entry differs from its source-authenticated record")
+          end
+          raise ArgumentError.new("duplicate project nominal emission reference") if @entries_by_nominal_reference.has_key?(reference)
+          @entries_by_nominal_reference[reference] = entry
+        else
+          raise ArgumentError.new("project emission entries contain an unsupported reference lane")
+        end
       end
     end
 
@@ -44,6 +82,12 @@ module AdamasV2
 
       root_refs = program.root_statement_refs
       bodies = program.reachable_bodies
+      if program.nominal_method_inventory?
+        # Authenticate nested main-tree refs before the generic validator
+        # walks the IR. The direct nominal validator repeats this pass; both
+        # charges intentionally use the same aggregate budget.
+        ProjectNominalStaticMethodProgramValidator.preflight_main_references!(root, program.main, budget)
+      end
       ProjectScalarProgramValidator.validate!(
         origins,
         inventory,
@@ -51,7 +95,8 @@ module AdamasV2
         program.main,
         root_refs,
         bodies,
-        budget
+        budget,
+        program.nominal_method_inventory?
       )
 
       candidates = inventory.candidates
@@ -95,6 +140,33 @@ module AdamasV2
       unless entries.size == bodies.size
         raise ArgumentError.new("project emission entries differ from the reachable body closure")
       end
+
+      if methods = program.nominal_method_inventory?
+        nominal_entries = ProjectNominalStaticMethodEmissionValidator.build_entries(
+          program,
+          methods,
+          entries.size.to_i32,
+          budget,
+        )
+        ordered_nominal_entries = [] of ScalarEmissionEntry
+        nominal_entries.each do |reference, entry|
+          unless reference.class == NominalStaticMethodRef && entry.class == ScalarEmissionEntry
+            raise ArgumentError.new("project nominal emission builder returned an inexact entry")
+          end
+          # Authenticate before the reference enters any plan-owned Hash.
+          methods.resolve_method!(reference)
+          ordered_nominal_entries << entry
+        end
+        ordered_nominal_entries.sort_by!(&.transport_slot)
+        nominal_transport_base = entries.size
+        ordered_nominal_entries.each_with_index do |entry, index|
+          expected_slot = nominal_transport_base + index
+          unless entry.transport_slot == expected_slot
+            raise ArgumentError.new("project nominal method entries do not follow the emitted function lane densely")
+          end
+          entries << entry
+        end
+      end
       new(program, entries)
     end
 
@@ -111,22 +183,42 @@ module AdamasV2
         raise ArgumentError.new("project emission target must be an exact immutable call target")
       end
 
-      reference = target.reference.as?(FunctionRef) || raise ArgumentError.new("project emission target must use a function reference")
-      unless reference.class == FunctionRef && reference.owner.class == FunctionProgramOwner
-        raise ArgumentError.new("project emission target must use an exact function reference and owner")
-      end
+      reference = target.reference
+      case reference
+      when FunctionRef
+        unless reference.class == FunctionRef && reference.owner.class == FunctionProgramOwner
+          raise ArgumentError.new("project emission target must use an exact function reference and owner")
+        end
 
-      # This checks the sparse inventory slot and owner before consulting the
-      # dense transport map. The FunctionRef slot is never used as an entry index.
-      candidate = @program.inventory.resolve(reference)
-      body = @program.resolve(reference)
-      entry = @entries_by_reference[reference]?
-      unless entry && entry.reference.as?(FunctionRef) == reference &&
-             entry.body.same?(body.tree) && entry.result_type == candidate.result_type &&
-             entry.parameter_types == candidate.parameter_types
-        raise ArgumentError.new("project call target differs from its validated emission entry")
+        # This checks the sparse inventory slot and owner before consulting the
+        # dense transport map. The FunctionRef slot is never used as an entry index.
+        candidate = @program.inventory.resolve(reference)
+        body = @program.resolve(reference)
+        entry = @entries_by_reference[reference]?
+        unless entry && entry.reference.as?(FunctionRef) == reference &&
+               entry.body.same?(body.tree) && entry.result_type == candidate.result_type &&
+               entry.parameter_types == candidate.parameter_types
+          raise ArgumentError.new("project call target differs from its validated emission entry")
+        end
+        entry.not_nil!
+      when NominalStaticMethodRef
+        unless reference.class == NominalStaticMethodRef
+          raise ArgumentError.new("project emission target must use an exact nominal method reference")
+        end
+        methods = @nominal_methods || raise ArgumentError.new("project emission plan has no nominal method inventory")
+        # resolve_method! authenticates owner and slot before the emission map
+        # is consulted. The validator then rechecks the current source binding.
+        methods.resolve_method!(reference)
+        ProjectNominalStaticMethodEmissionValidator.resolve(
+          @program,
+          methods,
+          @entries_by_nominal_reference,
+          @function_count,
+          target,
+        )
+      else
+        raise ArgumentError.new("project emission target has an unsupported reference lane")
       end
-      entry.not_nil!
     end
 
     private def self.charge_count!(budget : ScalarCompileBudget, span : SourceSpan, count : Int64) : Nil
