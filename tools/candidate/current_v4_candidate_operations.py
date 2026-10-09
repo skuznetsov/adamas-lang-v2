@@ -784,6 +784,40 @@ def expected_outputs(mode: str, gate_label: str, gate_run_dir: Path, repo: Path)
     return ()
 
 
+def prepare_capture_output_directory(
+    mode: str,
+    gate_label: str,
+    gate_run_dir: Path,
+    repo: Path,
+) -> Path:
+    """Exclusively create the one fixed CAPTURE output directory.
+
+    The gate owns this transition immediately before child launch. The caller
+    cannot select a destination, and an existing leaf is never inspected,
+    reused, or removed.
+    """
+    root = _canonical_repo(repo)
+    stage, _, _ = _label_parts(mode, gate_label)
+    if stage is not Stage.CAPTURE:
+        raise PolicyError("capture output directory preparation is CAPTURE-only")
+    expected_run = _run_dir(root, gate_label)
+    if gate_run_dir != expected_run:
+        raise PolicyError("gate run directory is not derived from its fixed CAPTURE label")
+    target = expected_outputs(mode, gate_label, gate_run_dir, root)[0]
+    parent_fd = _open_directory(gate_run_dir, "capture gate run directory")
+    try:
+        try:
+            os.mkdir(target.name, mode=0o700, dir_fd=parent_fd)
+        except FileExistsError as exc:
+            raise PolicyError("fixed candidate capture output already exists") from exc
+        os.fsync(parent_fd)
+    except OSError as exc:
+        raise PolicyError(f"cannot exclusively prepare candidate capture output: {exc}") from exc
+    finally:
+        os.close(parent_fd)
+    return target
+
+
 def _collect_output_rows(mode: str, label: str, run_dir: Path, repo: Path) -> list[dict[str, Any]]:
     stage = _stage_for_mode(mode)
     expected = expected_outputs(mode, label, run_dir, repo)

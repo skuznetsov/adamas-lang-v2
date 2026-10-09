@@ -412,6 +412,360 @@ def _test_gate_clean_child(gate: ModuleType) -> None:
         fixture.close()
 
 
+def _capture_fixture(gate: ModuleType) -> GateFixture:
+    fixture = GateFixture(gate, mode="candidate-v4-full-capture")
+    fixture.run_root = fixture.root / ".cache/oracle/verification/owner-static-method/test-gate/runs"
+    return fixture
+
+
+def _capture_output_check_command(
+    fixture: GateFixture,
+    *,
+    exit_code: int = 0,
+) -> Callable[..., list[str]]:
+    def command_for(
+        _mode: str,
+        _selected: tuple[str, ...],
+        *,
+        label: str | None = None,
+        gate_run_dir: Path | None = None,
+    ) -> list[str]:
+        require(label is not None and gate_run_dir is not None,
+                "CAPTURE gate omitted its fixed label or run directory")
+        output_dir = gate_run_dir / "candidate-run"
+        script = (
+            "from pathlib import Path\n"
+            "import sys\n"
+            "out = Path(sys.argv[1])\n"
+            "marker = Path(sys.argv[2])\n"
+            "if not out.is_dir() or out.is_symlink():\n"
+            "    sys.stderr.write('CAPTURE_OUTPUT_DIRECTORY_NOT_PREPARED\\n')\n"
+            "    raise SystemExit(17)\n"
+            "marker.write_bytes(b'prepared\\n')\n"
+        )
+        if exit_code:
+            script += f"raise SystemExit({exit_code})\n"
+        return [sys.executable, "-I", "-B", "-S", "-c", script,
+                str(output_dir), str(fixture.marker)]
+
+    return command_for
+
+
+def _run_capture_gate(
+    gate: ModuleType,
+    fixture: GateFixture,
+    command_for: Callable[..., list[str]],
+    *,
+    prepare_output: Callable[..., Path] | None = None,
+    require_state: Callable[..., dict[str, Any]] | None = None,
+    monotonic_values: list[float] | None = None,
+    popen_error: OSError | None = None,
+) -> tuple[int, str, Path]:
+    real_expected_outputs = gate.operation_expected_outputs
+    real_assert_outputs_absent = gate.assert_operation_outputs_absent
+    label = fixture.next_label()
+    with __import__("contextlib").ExitStack() as stack:
+        if monotonic_values is not None:
+            pending_times = list(monotonic_values)
+            real_monotonic = time.monotonic
+
+            def controlled_monotonic() -> float:
+                if pending_times:
+                    return pending_times.pop(0)
+                return real_monotonic()
+
+            stack.enter_context(patch.object(
+                gate.time, "monotonic", side_effect=controlled_monotonic,
+            ))
+        if popen_error is not None:
+            stack.enter_context(patch.object(
+                gate.subprocess, "Popen", side_effect=popen_error,
+            ))
+        for item in fixture.fixed_patches():
+            stack.enter_context(item)
+        # These two gate checks retain their actual fixed-path implementation.
+        stack.enter_context(patch.object(
+            gate, "operation_expected_outputs", side_effect=real_expected_outputs,
+        ))
+        stack.enter_context(patch.object(
+            gate, "assert_operation_outputs_absent", side_effect=real_assert_outputs_absent,
+        ))
+        stack.enter_context(patch.object(gate, "command_for", side_effect=command_for))
+        if prepare_output is not None:
+            stack.enter_context(patch.object(
+                gate.current_v4_operations,
+                "prepare_capture_output_directory",
+                side_effect=prepare_output,
+            ))
+        if require_state is not None:
+            stack.enter_context(patch.object(
+                gate.current_v4_operations, "require_current_state", side_effect=require_state,
+            ))
+        stack.enter_context(patch.object(gate.sys, "argv", [
+            str(GATE_PATH), "--mode", fixture.mode, "--run", "--label", label,
+        ]))
+        gate.ACTIVE.clear()
+        code = gate.main()
+    return code, label, fixture.run_root / label
+
+
+def _test_capture_child_receives_prepared_output_directory(gate: ModuleType) -> None:
+    """Run the real gate lifecycle and require its fixed CAPTURE path at launch.
+
+    The bounded child checks the exact `candidate-run` path derived from the
+    gate run directory. It does not mock or create that output directory. This
+    is a regression control for the owner-static gate's pre-child claim step;
+    post-child candidate receipt validation remains outside this synthetic
+    lifecycle test.
+    """
+    fixture = _capture_fixture(gate)
+    try:
+        code, label, run_dir = _run_capture_gate(
+            gate, fixture, _capture_output_check_command(fixture),
+        )
+        record = strict_json(run_dir / "record.json")
+        expected_output = str((run_dir / "candidate-run").relative_to(fixture.root))
+        output_dir = run_dir / "candidate-run"
+        require(record["expected_outputs"] == [expected_output],
+                "CAPTURE receipt did not preserve the fixed candidate-run output path")
+        require(code == 0 and fixture.marker.read_bytes() == b"prepared\n",
+                "CAPTURE child did not observe the gate-prepared candidate-run directory; "
+                f"exit={record['result'].get('exit_code')}, "
+                f"stderr={(run_dir / 'stderr.raw').read_bytes()!r}")
+        require(output_dir.stat().st_mode & 0o777 == 0o700,
+                "gate-prepared candidate-run directory does not have fixed mode 0700")
+    finally:
+        fixture.close()
+
+
+def _test_capture_leaf_collisions_refuse_without_child(gate: ModuleType) -> None:
+    helper = gate.current_v4_operations
+    for kind in ("file", "empty-directory", "populated-directory", "live-symlink", "dangling-symlink"):
+        fixture = _capture_fixture(gate)
+        try:
+            real_prepare = helper.prepare_capture_output_directory
+            symlink_target = fixture.root / "preserved-symlink-target"
+            if kind == "live-symlink":
+                (symlink_target / "sentinel").parent.mkdir()
+                (symlink_target / "sentinel").write_bytes(b"preserve live symlink target\n")
+
+            def prepare_with_collision(
+                mode: str,
+                label: str,
+                gate_run_dir: Path,
+                repo: Path,
+                *,
+                collision_kind: str = kind,
+            ) -> Path:
+                target = gate_run_dir / "candidate-run"
+                if collision_kind == "file":
+                    target.write_bytes(b"preserve existing file\n")
+                elif collision_kind == "empty-directory":
+                    target.mkdir()
+                elif collision_kind == "populated-directory":
+                    target.mkdir()
+                    (target / "sentinel").write_bytes(b"preserve existing directory\n")
+                else:
+                    target.symlink_to(symlink_target)
+                return real_prepare(mode, label, gate_run_dir, repo)
+
+            code, _label, run_dir = _run_capture_gate(
+                gate, fixture, _capture_output_check_command(fixture),
+                prepare_output=prepare_with_collision,
+            )
+            target = run_dir / "candidate-run"
+            record = strict_json(run_dir / "record.json")
+            require(code == 2 and record["profile"] == "owner-static-native-prelaunch-failure-v1"
+                    and record["child_launched"] is False,
+                    f"CAPTURE {kind} collision was not a no-child refusal")
+            require(record["phase"] == "capture-output-preparation"
+                    and "capture-output-preparation refused" in record["error"],
+                    f"CAPTURE {kind} collision lacks a truthful preparation-phase error")
+            require(record.get("current_state_prelaunch_error") is None,
+                    f"CAPTURE {kind} collision was mislabeled as a current-state error")
+            require(not fixture.marker.exists(), f"CAPTURE {kind} collision launched its child")
+            require((run_dir / "stdout.raw").read_bytes() == b""
+                    and (run_dir / "stderr.raw").read_bytes() == b"",
+                    f"CAPTURE {kind} collision did not retain zero-byte child streams")
+            if kind == "file":
+                require(target.read_bytes() == b"preserve existing file\n",
+                        "CAPTURE file collision was changed")
+            elif kind == "empty-directory":
+                require(target.is_dir() and list(target.iterdir()) == [],
+                        "CAPTURE empty-directory collision was changed")
+            elif kind == "populated-directory":
+                require((target / "sentinel").read_bytes() == b"preserve existing directory\n",
+                        "CAPTURE directory collision was changed")
+            elif kind == "live-symlink":
+                require(target.is_symlink() and target.readlink() == symlink_target
+                        and (symlink_target / "sentinel").read_bytes() == b"preserve live symlink target\n",
+                        "CAPTURE live-symlink collision was changed or followed")
+            else:
+                require(target.is_symlink() and target.readlink() == symlink_target
+                        and not symlink_target.exists(),
+                        "CAPTURE dangling-symlink collision was changed or followed")
+        finally:
+            fixture.close()
+
+
+def _test_capture_output_helper_refuses_open_surface(gate: ModuleType) -> None:
+    helper = gate.current_v4_operations
+    fixture = _capture_fixture(gate)
+    try:
+        view_label = "owner-static-candidate-v4-view-20261009-01"
+        view_run_dir = helper._run_dir(fixture.root, view_label)
+        try:
+            helper.prepare_capture_output_directory(
+                "candidate-v4-view", view_label, view_run_dir, fixture.root,
+            )
+        except helper.PolicyError as exc:
+            require("CAPTURE-only" in str(exc),
+                    f"non-CAPTURE helper refusal used the wrong guard: {exc}")
+        else:
+            raise ProbeFailure("capture output helper accepted a VIEW operation")
+
+        capture_label = fixture.next_label()
+        derived_run_dir = helper._run_dir(fixture.root, capture_label)
+        wrong_run_dir = derived_run_dir.parent / f"{derived_run_dir.name}-wrong"
+        try:
+            helper.prepare_capture_output_directory(
+                fixture.mode, capture_label, wrong_run_dir, fixture.root,
+            )
+        except helper.PolicyError as exc:
+            require("not derived" in str(exc),
+                    f"wrong gate run directory refusal used the wrong guard: {exc}")
+        else:
+            raise ProbeFailure("capture output helper accepted a caller-selected gate run directory")
+        require(not (derived_run_dir / "candidate-run").exists()
+                and not (wrong_run_dir / "candidate-run").exists(),
+                "direct helper refusals created an output path")
+    finally:
+        fixture.close()
+
+
+def _test_capture_budget_guard_and_later_child_failure(gate: ModuleType) -> None:
+    helper = gate.current_v4_operations
+
+    budget = _capture_fixture(gate)
+    try:
+        calls = {"count": 0}
+
+        def budget_exhausted_after_prelaunch(
+            _mode: str,
+            _label: str,
+            _repo: Path,
+        ) -> dict[str, Any]:
+            calls["count"] += 1
+            if calls["count"] == 2:
+                gate.ACTIVE["deadline"] = time.monotonic() + gate.POST_RESERVE_SECONDS - 1
+            return dict(budget.base_state)
+
+        code, _label, run_dir = _run_capture_gate(
+            gate, budget, _capture_output_check_command(budget),
+            require_state=budget_exhausted_after_prelaunch,
+        )
+        record = strict_json(run_dir / "record.json")
+        require(code == 2 and record["profile"] == "owner-static-native-prelaunch-failure-v1"
+                and record["child_launched"] is False,
+                "known-insufficient CAPTURE budget did not refuse before launch")
+        require(record["phase"] == "capture-output-preparation"
+                and "budget exhausted" in record["error"],
+                "CAPTURE budget refusal lacks a truthful phase/error")
+        require(not (run_dir / "candidate-run").exists() and not budget.marker.exists(),
+                "CAPTURE budget refusal created output or launched the child")
+    finally:
+        budget.close()
+
+    launch_race = _capture_fixture(gate)
+    try:
+        code, _label, run_dir = _run_capture_gate(
+            gate, launch_race, _capture_output_check_command(launch_race),
+            monotonic_values=[100.0, 100.2, 100.5, 215.1],
+        )
+        record = strict_json(run_dir / "record.json")
+        output_dir = run_dir / "candidate-run"
+        require(code == 2 and record["profile"] == "owner-static-native-prelaunch-failure-v1"
+                and record["child_launched"] is False,
+                "post-preparation launch budget expiry was not sealed as a no-child failure")
+        require(record["phase"] == "capture-child-launch"
+                and "whole-run postprocessing reserve exhausted before child launch" in record["error"],
+                "post-preparation launch skip lost its exact no-child reason")
+        require(output_dir.is_dir() and list(output_dir.iterdir()) == []
+                and not launch_race.marker.exists(),
+                "post-preparation budget expiry removed the claimed directory or launched a child")
+    finally:
+        launch_race.close()
+
+    launch_error = _capture_fixture(gate)
+    try:
+        code, _label, run_dir = _run_capture_gate(
+            gate, launch_error, _capture_output_check_command(launch_error),
+            popen_error=OSError("synthetic Popen refusal"),
+        )
+        record = strict_json(run_dir / "record.json")
+        output_dir = run_dir / "candidate-run"
+        require(code == 2 and record["profile"] == "owner-static-native-prelaunch-failure-v1"
+                and record["child_launched"] is False,
+                "Popen failure after output preparation was not sealed as a no-child failure")
+        require(record["phase"] == "capture-child-launch"
+                and "OSError: synthetic Popen refusal" in record["error"],
+                "Popen no-child failure lost its exact launch reason")
+        require(output_dir.is_dir() and list(output_dir.iterdir()) == []
+                and not launch_error.marker.exists(),
+                "Popen failure removed the claimed directory or launched a child")
+    finally:
+        launch_error.close()
+
+    fsync_failure = _capture_fixture(gate)
+    try:
+        helper = gate.current_v4_operations
+        real_prepare = helper.prepare_capture_output_directory
+
+        def fail_directory_fsync(
+            mode: str,
+            label: str,
+            gate_run_dir: Path,
+            repo: Path,
+        ) -> Path:
+            with patch.object(helper.os, "fsync", side_effect=OSError("synthetic parent fsync failure")):
+                return real_prepare(mode, label, gate_run_dir, repo)
+
+        code, _label, run_dir = _run_capture_gate(
+            gate, fsync_failure, _capture_output_check_command(fsync_failure),
+            prepare_output=fail_directory_fsync,
+        )
+        record = strict_json(run_dir / "record.json")
+        output_dir = run_dir / "candidate-run"
+        require(code == 2 and record["profile"] == "owner-static-native-prelaunch-failure-v1"
+                and record["child_launched"] is False,
+                "directory fsync failure was not sealed as a no-child preparation refusal")
+        require(record["phase"] == "capture-output-preparation"
+                and "synthetic parent fsync failure" in record["error"],
+                "directory fsync failure lost its preparation-phase cause")
+        require(output_dir.is_dir() and list(output_dir.iterdir()) == []
+                and not fsync_failure.marker.exists(),
+                "directory fsync failure removed the claimed directory or launched a child")
+    finally:
+        fsync_failure.close()
+
+    child_failure = _capture_fixture(gate)
+    try:
+        code, _label, run_dir = _run_capture_gate(
+            gate, child_failure,
+            _capture_output_check_command(child_failure, exit_code=23),
+        )
+        record = strict_json(run_dir / "record.json")
+        output_dir = run_dir / "candidate-run"
+        require(code == 23 and record["result"]["exit_code"] == 23
+                and child_failure.marker.read_bytes() == b"prepared\n",
+                "post-preparation child failure did not retain its executed result")
+        require(output_dir.is_dir() and not output_dir.is_symlink()
+                and list(output_dir.iterdir()) == [],
+                "gate-owned output directory was removed or changed after child failure")
+    finally:
+        child_failure.close()
+
+
 def _test_preflight_refusal_and_prelaunch_zero_child(gate: ModuleType) -> None:
     # A helper refusal at preflight is retained without launching a child.
     # This is a gate persistence control, not a claim about context/H policy.
@@ -833,6 +1187,10 @@ def main() -> int:
     _test_preflight_refusal_and_prelaunch_zero_child(gate)
     _test_post_child_failures_keep_raw_receipts(gate)
     _test_output_collection_failure_and_no_clobber(gate)
+    _test_capture_child_receives_prepared_output_directory(gate)
+    _test_capture_leaf_collisions_refuse_without_child(gate)
+    _test_capture_output_helper_refuses_open_surface(gate)
+    _test_capture_budget_guard_and_later_child_failure(gate)
     print(json.dumps({
         "status": "PASS",
         "scope": "fixed current-v4 helper surface and owner-static gate failure persistence with bounded Python stub children",

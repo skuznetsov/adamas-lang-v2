@@ -1,0 +1,166 @@
+{
+  "schema": "adamas-v2-current-v4-capture-directory-lifecycle-evidence/v1",
+  "status": "COMPLETED",
+  "scope": "Local synthetic verification of the fixed current-v4 CAPTURE output-directory lifecycle only. The real current-corpus capture has not completed.",
+  "specification": {
+    "sdd": "docs/CURRENT_V4_OPERATIONS_SDD.md",
+    "implementation_plan": "docs/CURRENT_V4_OPERATIONS_IMPLEMENTATION_PLAN.md",
+    "current_corpus_integration": "UNSTARTED"
+  },
+  "historical_capture_failure": {
+    "head": "10d7fb1f7080009ef26e951cc6a817703145e872",
+    "label": "owner-static-candidate-v4-full-capture-20261009-01",
+    "record": {
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261009-01/record.json",
+      "bytes": 2068678,
+      "sha256": "2088e6e959787427dced4d3ccb106383df91904c6222c2a4b6f66e9e364f59db"
+    },
+    "prechild": {
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261009-01/prechild.json",
+      "bytes": 1035668,
+      "sha256": "06c2a92a5afe11737645ec07833419ddb0b3e1b9c3a44c345ff640415d791ab3"
+    },
+    "snapshot": {
+      "input_count": 4126,
+      "sha256": "9086f789fdc0c2e39e8325bdd809c6f211fe0f7a0c14d5b06c43bf698db8ee8e"
+    },
+    "child": {
+      "exit_code": 2,
+      "elapsed_seconds": 5.08,
+      "stdout_bytes": 0,
+      "stderr_bytes": 277,
+      "stderr_sha256": "015cf8654d190a3f1020014e4028874f2c7393f471fb3c0361d19c1b5897fee9",
+      "diagnostic": "candidate tree capture refused: cannot open candidate capture output without following links"
+    },
+    "interpretation": "The derived candidate-run directory was absent. The child failed before parsing; no member status, run index, or member artifact was produced. This is not parser evidence."
+  },
+  "local_dod": {
+    "result": "PASS",
+    "record": {
+      "path": "/private/tmp/adamas-v2-current-v4-capture-directory-local-dod-20261009-01/execution-01/record.json",
+      "bytes": 21010,
+      "sha256": "c63830a5130c377bea989dd309b0a2e173fab2f9acfc9ebb6968d2d2586a5024"
+    },
+    "base_head": "10d7fb1f7080009ef26e951cc6a817703145e872",
+    "git_state": {
+      "before_after_stable": true,
+      "worktree_clean": false,
+      "status_bytes": 254,
+      "status_sha256": "68ab22c48f3ab0dcbead1be006d49082796d4d675c8f761e2d9050dc0d4a456c"
+    },
+    "input_bindings": {
+      "count": 27,
+      "before_after_identical": true,
+      "roster_path": "/private/tmp/adamas-v2-current-v4-capture-directory-local-dod-20261009-01/input-roster.json",
+      "roster_sha256": "3aae29e9c1f7a2c4f163e5c13460f65ceb7b0dee5d7c55dc21d2ea0020ee1f59"
+    },
+    "commands": [
+      {
+        "name": "strict run-replay controls",
+        "path": "spec/frontend/check_source_closure_candidate_run_v4.py",
+        "result": "PASS",
+        "exit_code": 0,
+        "controls": 25
+      },
+      {
+        "name": "fixed gate and CAPTURE lifecycle controls",
+        "path": "spec/frontend/check_owner_static_candidate_v4_operations.py",
+        "result": "PASS",
+        "exit_code": 0
+      },
+      {
+        "name": "census validation controls",
+        "path": "spec/frontend/check_current_v4_census_validation.py",
+        "result": "PASS",
+        "exit_code": 0,
+        "checks": "11/11"
+      },
+      {
+        "name": "selected compiled Proc transport controls",
+        "path": "spec/frontend/check_source_closure_candidate_tree_v4.py",
+        "result": "PASS",
+        "exit_code": 0,
+        "controls": 29
+      },
+      {
+        "name": "diff check",
+        "argv": [
+          "/opt/homebrew/bin/git",
+          "diff",
+          "--check"
+        ],
+        "result": "PASS",
+        "exit_code": 0
+      }
+    ],
+    "limits": {
+      "per_command_seconds": 60,
+      "whole_seconds": 300,
+      "combined_raw_bytes_per_command": 1048576
+    },
+    "raw_streams": "Retained beside the record under /private/tmp/adamas-v2-current-v4-capture-directory-local-dod-20261009-01/execution-01/; the record binds their paths and hashes.",
+    "source_state_note": "This is a precommit local DoD at the stated base HEAD with a dirty but stable worktree. It is not a clean-tree or immutable execution snapshot."
+  },
+  "source_bindings": {
+    "scope": "Principal operation-policy, gate, and synthetic lifecycle guard inputs rehashed from the authenticated local DoD record; the complete 27-row input set remains bound by that record and its input roster.",
+    "items": [
+      {
+        "path": "tools/candidate/current_v4_candidate_operations.py",
+        "bytes": 71445,
+        "sha256": "e67aff8a401e075e3bf38aca05fc36fd559a37dcd25cc61d4c8433093962b2df"
+      },
+      {
+        "path": "tools/candidate/owner_static_method_gate.py",
+        "bytes": 47800,
+        "sha256": "d7b99d59b88d93c291aabd540268a2e32a6d611e88075caf7a4b5289a6570ae5"
+      },
+      {
+        "path": "spec/frontend/check_owner_static_candidate_v4_operations.py",
+        "bytes": 57374,
+        "sha256": "d254d4846e1d5dba2b791b43979a196ca6672e1a1ea5e64d5f1b6fb6db9033c9"
+      }
+    ]
+  },
+  "post_record_documentation": {
+    "scope": "These SDD and plan bytes were updated after the local DoD run to record the observed lifecycle failure, correction, and evidence boundaries. Their current hashes are listed for lineage; they are not represented as DoD input bytes.",
+    "files": [
+      {
+        "path": "docs/CURRENT_V4_OPERATIONS_SDD.md",
+        "bytes": 26835,
+        "sha256": "d1509f8c8366414f74be0e3a8b8615565f1b446142fb126fa4fca37bff9f8501"
+      },
+      {
+        "path": "docs/CURRENT_V4_OPERATIONS_IMPLEMENTATION_PLAN.md",
+        "bytes": 18022,
+        "sha256": "20f9e9737940d6334e889f7670f29ca51524dfca2fb9308416f50d51ba8f44d8"
+      }
+    ]
+  },
+  "implemented_lifecycle": {
+    "operation": "CAPTURE only",
+    "directory": "The fixed gate-derived candidate-run/ directory, created after no-clobber, clean-state/prelaunch checks, and the known-budget guard, before the unchanged Crystal CLI launches.",
+    "creation": "The gate validates the fixed derived root, opens the run directory through the existing no-follow parent-FD helper, creates the child directory once with mkdirat requesting mode 0700, then fsyncs the parent.",
+    "collisions": "An existing directory, file, or symlink is preserved and refused before child launch with a capture-output-preparation receipt.",
+    "late_failures": "After creation, setup or child failures preserve the directory. If the supervisor declines launch after preparation, a capture-child-launch no-child failure receipt is required; the operation cannot be reported successful.",
+    "scope_boundary": "Directory preparation does not publish a capture. Only validated child index/member files count as output. The historical CLI/CaptureRunner contract, wire schema, and caps are unchanged."
+  },
+  "adversary_review": {
+    "verdict": "ROBUST",
+    "scope": "Root's verdict applies only to the executed local synthetic controls, including clean/wrong/dirty state boundaries, fixed argv, collision preservation, pre-creation budget refusal, preservation after later failure, late no-launch handling, and the corrected manifest.scope.root binding.",
+    "not_established": "No real current-corpus capture, member parse/projection result, candidate run index, or strict replay was produced by this lifecycle DoD."
+  },
+  "residuals": [
+    "The historical CLI does not receive the open parent directory FD, leaving a same-UID path-replacement window between gate preparation and child open.",
+    "Creation requests mode 0700 and the tested host observed effective 0700; a restrictive process umask may remove permission bits, so no all-umasks guarantee is made.",
+    "Failures after directory creation can leave an owned empty directory. It is preserved, not cleaned up or reused; a new attempt uses a fresh label."
+  ],
+  "current_corpus": {
+    "status": "UNSTARTED",
+    "successor_head_census": null,
+    "verified_view": null,
+    "candidate_capture": null,
+    "strict_run_replay": null
+  },
+  "next_frontier": "Commit the tested tooling, run a fresh clean-HEAD census, then create a bound view, capture, and strict replay in order. Do not reuse the earlier census/view after any tooling edit.",
+  "decay": "The local-control claim applies to the exact source/tool bytes recorded by the DoD. Source, schema, helper, gate, runtime, toolchain, symlink-target, or bound-output changes require the corresponding controls to be refreshed; any tooling edit requires a new clean-HEAD census before current-corpus integration."
+}

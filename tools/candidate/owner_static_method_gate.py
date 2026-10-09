@@ -755,7 +755,29 @@ def run_mode(args: argparse.Namespace, selected: tuple[str, ...], selected_files
             raise GateError(f"current-v4 state changed before child launch: {exc}") from exc
     ACTIVE.update({"run_dir": run_dir, "raw_stdout": b"", "raw_stderr": b""})
     whole_deadline = ACTIVE.get("deadline", time.monotonic() + MAX_WHOLE_SECONDS)
+    if args.mode == current_v4_operations.Stage.CAPTURE.value:
+        ACTIVE["phase"] = "capture-output-preparation"
+        child_seconds = min(
+            MAX_CHILD_SECONDS,
+            int(whole_deadline - time.monotonic() - POST_RESERVE_SECONDS),
+        )
+        if ACTIVE.get("whole_timeout") or child_seconds <= 0:
+            raise GateError("whole-run budget exhausted before capture output preparation; child was not launched")
+        try:
+            current_v4_operations.prepare_capture_output_directory(
+                args.mode, args.label, run_dir, REPO,
+            )
+        except (OSError, current_v4_operations.PolicyError) as exc:
+            raise GateError(f"capture-output-preparation refused: {exc}") from exc
+        ACTIVE["phase"] = "capture-child-launch"
     result = run_raw(argv, env, deadline=whole_deadline, budget=MAX_RAW_BYTES, run_dir=run_dir)
+    if (
+        args.mode == current_v4_operations.Stage.CAPTURE.value
+        and not ACTIVE.get("child_launched")
+        and (result.get("launch_skipped") or result.get("launch_error"))
+    ):
+        reason = result.get("launch_skipped") or result.get("launch_error")
+        raise GateError(f"CAPTURE child launch refused: {reason}")
     stdout = result.pop("stdout", b"")
     stderr = result.pop("stderr", b"")
     (run_dir / "stdout.raw").write_bytes(stdout)
