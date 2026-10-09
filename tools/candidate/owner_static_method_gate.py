@@ -43,6 +43,7 @@ if _CHARACTER_OPERATIONS_SPEC is None or _CHARACTER_OPERATIONS_SPEC.loader is No
 character_operations = importlib.util.module_from_spec(_CHARACTER_OPERATIONS_SPEC)
 sys.modules[_CHARACTER_OPERATIONS_SPEC.name] = character_operations
 _CHARACTER_OPERATIONS_SPEC.loader.exec_module(character_operations)
+current_v4_operations = character_operations.current_v4_operations
 
 
 PIN = "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
@@ -61,6 +62,7 @@ MAX_CHILD_SECONDS = 115
 MAX_WHOLE_SECONDS = 120
 POST_RESERVE_SECONDS = 5
 MAX_RAW_BYTES = 1024 * 1024
+CURRENT_V4_MODES = tuple(current_v4_operations.MODES)
 PRIVATE_ENV_KEYS = {
     "PATH", "HOME", "TMPDIR", "TMP", "TEMP", "CRYSTAL_CACHE_DIR",
     "CRYSTAL_PATH", "LC_ALL", "SDKROOT", "DEVELOPER_DIR", "LLVM_CONFIG",
@@ -434,11 +436,18 @@ def verify_fixed_toolchain() -> dict[str, Any]:
     }
 
 
-def input_closure(mode: str, selected_files: tuple[Path, ...], toolchain_paths: tuple[Path, ...]) -> tuple[Path, ...]:
+def input_closure(
+    mode: str,
+    selected_files: tuple[Path, ...],
+    toolchain_paths: tuple[Path, ...],
+    *,
+    label: str | None = None,
+) -> tuple[Path, ...]:
     paths: set[Path] = {
         Path(__file__).resolve(),
         Path(native.__file__).resolve(),
         Path(character_operations.__file__).resolve(),
+        Path(current_v4_operations.__file__).resolve(),
         NATIVE_MANIFEST.resolve(),
         ORACLE_MANIFEST.resolve(),
         (REPO / "shard.yml").resolve(),
@@ -470,7 +479,7 @@ def input_closure(mode: str, selected_files: tuple[Path, ...], toolchain_paths: 
             paths.update((REPO / dependency).resolve() for dependency in dependencies)
     if mode in character_operations.OPERATIONS:
         try:
-            paths.update(character_operations.extra_inputs(mode, REPO))
+            paths.update(character_operations.extra_inputs(mode, REPO, gate_label=label))
         except (FileNotFoundError, OSError, ValueError) as exc:
             raise GateError(f"fixed operation input closure failed: {exc}") from exc
     # The specs can load local helper sources and source fixtures at runtime;
@@ -522,6 +531,21 @@ def snapshot(paths: tuple[Path, ...]) -> list[dict[str, Any]]:
 def snapshot_digest(rows: list[dict[str, Any]]) -> str:
     encoded = json.dumps(rows, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return sha256_bytes(encoded)
+
+
+def observe_current_v4_state() -> dict[str, Any]:
+    try:
+        observed = current_v4_operations.observe_current_state(REPO)
+    except Exception as exc:
+        return {"observation_error": f"{type(exc).__name__}: {exc}"}
+    if not isinstance(observed, dict):
+        return {"observation_error": "current-v4 state observer returned a non-object"}
+    return observed
+
+
+def current_v4_failure_observation(exc: BaseException) -> dict[str, Any]:
+    observed = getattr(exc, "observed", None)
+    return observed if isinstance(observed, dict) else observe_current_v4_state()
 
 
 def command_for(
@@ -708,7 +732,27 @@ def run_mode(args: argparse.Namespace, selected: tuple[str, ...], selected_files
         "child_timeout_max_seconds": MAX_CHILD_SECONDS, "whole_run_timeout_seconds": MAX_WHOLE_SECONDS,
         "post_reserve_seconds": POST_RESERVE_SECONDS, "combined_raw_output_cap_bytes": MAX_RAW_BYTES,
     }
+    if args.mode in CURRENT_V4_MODES:
+        prechild["current_state_preflight"] = ACTIVE.get("current_state_preflight")
     write_json(run_dir / "prechild.json", prechild)
+    if args.mode in CURRENT_V4_MODES:
+        try:
+            state_before = current_v4_operations.require_current_state(args.mode, args.label, REPO)
+            if state_before != ACTIVE.get("current_state_preflight"):
+                raise GateError("current-v4 repository state changed after preflight")
+            ACTIVE["current_state_prelaunch"] = state_before
+            prechild["current_state_prelaunch"] = state_before
+            write_json(run_dir / "prechild.json", prechild)
+        except Exception as exc:
+            observed = getattr(exc, "observed", None)
+            if not isinstance(observed, dict):
+                try:
+                    observed = current_v4_operations.observe_current_state(REPO)
+                except Exception as observe_exc:
+                    observed = {"observation_error": f"{type(observe_exc).__name__}: {observe_exc}"}
+            ACTIVE["current_state_prelaunch"] = observed
+            ACTIVE["current_state_prelaunch_error"] = f"{type(exc).__name__}: {exc}"
+            raise GateError(f"current-v4 state changed before child launch: {exc}") from exc
     ACTIVE.update({"run_dir": run_dir, "raw_stdout": b"", "raw_stderr": b""})
     whole_deadline = ACTIVE.get("deadline", time.monotonic() + MAX_WHOLE_SECONDS)
     result = run_raw(argv, env, deadline=whole_deadline, budget=MAX_RAW_BYTES, run_dir=run_dir)
@@ -716,17 +760,55 @@ def run_mode(args: argparse.Namespace, selected: tuple[str, ...], selected_files
     stderr = result.pop("stderr", b"")
     (run_dir / "stdout.raw").write_bytes(stdout)
     (run_dir / "stderr.raw").write_bytes(stderr)
-    after = snapshot(closure)
-    head_after = git_head()
+    post_snapshot_error: str | None = None
+    try:
+        after = snapshot(closure)
+    except Exception as exc:
+        if args.mode not in CURRENT_V4_MODES:
+            raise
+        after = []
+        post_snapshot_error = f"{type(exc).__name__}: {exc}"
+        result["post_input_snapshot_error"] = post_snapshot_error
+    post_head_error: str | None = None
+    try:
+        head_after = git_head()
+    except Exception as exc:
+        if args.mode not in CURRENT_V4_MODES:
+            raise
+        head_after = None
+        post_head_error = f"{type(exc).__name__}: {exc}"
+        result["post_head_error"] = post_head_error
+    if args.mode in CURRENT_V4_MODES:
+        try:
+            state_after = current_v4_operations.require_current_state(args.mode, args.label, REPO)
+            ACTIVE["current_state_after_child"] = state_after
+        except Exception as exc:
+            ACTIVE["current_state_after_child"] = current_v4_failure_observation(exc)
+            ACTIVE["current_state_after_child_error"] = f"{type(exc).__name__}: {exc}"
     roster_after = public_spec_roster() if args.mode == "full" else selected
     result["whole_timeout"] = bool(result.get("whole_timeout") or ACTIVE.get("whole_timeout"))
     output_rows: list[dict[str, object]] | None = None
     if args.mode in character_operations.OPERATIONS:
         try:
             output_rows = character_operations.output_rows(args.mode, args.label, run_dir, REPO)
-        except (OSError, ValueError) as exc:
+        except Exception as exc:
+            # Keep the historical exception boundary for existing operations,
+            # but seal any current-v4 post-child collection failure. At this
+            # point raw streams are already durable; the final record must say
+            # publication could not be verified instead of losing the receipt.
+            if args.mode not in CURRENT_V4_MODES and not isinstance(exc, (OSError, ValueError)):
+                raise
             result["output_collection_error"] = f"{type(exc).__name__}: {exc}"
     stable = before == after and head_before == head_after and tuple(roster_after) == tuple(selected)
+    if args.mode in CURRENT_V4_MODES:
+        stable = bool(
+            stable
+            and "current_state_after_child_error" not in ACTIVE
+            and post_snapshot_error is None
+            and post_head_error is None
+            and ACTIVE.get("current_state_preflight") == ACTIVE.get("current_state_prelaunch")
+            and ACTIVE.get("current_state_prelaunch") == ACTIVE.get("current_state_after_child")
+        )
     record = {
         "schema": 1, "profile": "owner-static-native-gate-record-v1", "label": args.label,
         "mode": args.mode, "head_before": head_before, "head_after": head_after,
@@ -742,6 +824,15 @@ def run_mode(args: argparse.Namespace, selected: tuple[str, ...], selected_files
         "stderr_bytes": len(stderr), "stderr_sha256": sha256_bytes(stderr),
         "result": result,
     }
+    if args.mode in CURRENT_V4_MODES:
+        record.update({
+            "current_state_preflight": ACTIVE.get("current_state_preflight"),
+            "current_state_preflight_error": ACTIVE.get("current_state_preflight_error"),
+            "current_state_prelaunch": ACTIVE.get("current_state_prelaunch"),
+            "current_state_after_child": ACTIVE.get("current_state_after_child"),
+            "current_state_prelaunch_error": ACTIVE.get("current_state_prelaunch_error"),
+            "current_state_after_child_error": ACTIVE.get("current_state_after_child_error"),
+        })
     write_json(run_dir / "record.json", record)
     if (
         not stable or result.get("timed_out") or result.get("whole_timeout")
@@ -789,13 +880,22 @@ def write_prelaunch_failure(args: argparse.Namespace, exc: BaseException) -> Non
         "stderr_bytes": 0,
         "stderr_sha256": sha256_bytes(b""),
     }
+    if args.mode in CURRENT_V4_MODES:
+        record.update({
+            "current_state_preflight": ACTIVE.get("current_state_preflight"),
+            "current_state_preflight_error": ACTIVE.get("current_state_preflight_error"),
+            "current_state_prelaunch": ACTIVE.get("current_state_prelaunch"),
+            "current_state_prelaunch_error": ACTIVE.get("current_state_prelaunch_error"),
+            "current_state_after_child": None,
+            "current_state_after_child_error": None,
+        })
     if not (run_dir / "record.json").exists():
         write_json(run_dir / "record.json", record)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", required=True, choices=("project-hir", "typed-local", "character-literal-parser-red", "proc-literal-parser-red", "proc-literal", "proc-literal-v4-serializer", "proc-literal-v4-wire-reader", "direct-self-case-red", "direct-self-case", "method-keyword-separator-red", "method-keyword-separator", "character-literal", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "project-native-cross-unit-static-red", "project-native-cross-unit-static", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "character-pin-capture", "proc-literal-pin-capture", "method-keyword-separator-pin-capture-ordinary", "method-keyword-separator-pin-capture-typed-ivar", "method-keyword-separator-compare-ordinary", "method-keyword-separator-compare-typed-ivar", "direct-self-case-pin-capture", "direct-self-case-full-ast-compare", "character-current-v3-guard", "character-capture-contract-guard", "character-raw-char-guard", "character-method-keyword-separator-guard", "character-full-ast-compare", "full", "format"))
+    parser.add_argument("--mode", required=True, choices=("project-hir", "typed-local", "character-literal-parser-red", "proc-literal-parser-red", "proc-literal", "proc-literal-v4-serializer", "proc-literal-v4-wire-reader", "direct-self-case-red", "direct-self-case", "method-keyword-separator-red", "method-keyword-separator", "character-literal", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "project-native-cross-unit-static-red", "project-native-cross-unit-static", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "character-pin-capture", "proc-literal-pin-capture", "method-keyword-separator-pin-capture-ordinary", "method-keyword-separator-pin-capture-typed-ivar", "method-keyword-separator-compare-ordinary", "method-keyword-separator-compare-typed-ivar", "direct-self-case-pin-capture", "direct-self-case-full-ast-compare", "character-current-v3-guard", "character-capture-contract-guard", "character-raw-char-guard", "character-method-keyword-separator-guard", "character-full-ast-compare", *CURRENT_V4_MODES, "full", "format"))
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--preflight", action="store_true")
     action.add_argument("--run", action="store_true")
@@ -829,11 +929,20 @@ def main() -> int:
         ACTIVE["phase"] = "toolchain-validation"
         tc = verify_fixed_toolchain()
         ACTIVE["phase"] = "input-closure"
-        closure = input_closure(args.mode, selected_files, tc["toolchain_paths"])
+        closure = input_closure(args.mode, selected_files, tc["toolchain_paths"], label=args.label)
         ACTIVE["phase"] = "input-snapshot"
         before = snapshot(closure)
         ACTIVE["preflight_snapshot"] = before
         head = git_head()
+        if args.mode in CURRENT_V4_MODES:
+            try:
+                current_state = current_v4_operations.require_current_state(args.mode, args.label, REPO)
+            except Exception as exc:
+                ACTIVE["current_state_preflight"] = current_v4_failure_observation(exc)
+                ACTIVE["current_state_preflight_error"] = f"{type(exc).__name__}: {exc}"
+                raise GateError(f"current-v4 repository state preflight failed: {exc}") from exc
+            ACTIVE["head_preflight"] = head
+            ACTIVE["current_state_preflight"] = current_state
         argv = command_for(args.mode, selected, label=args.label, gate_run_dir=run_dir)
         assert_operation_outputs_absent(args.mode, args.label, run_dir)
         expected_outputs = operation_expected_outputs(args.mode, args.label, run_dir)
@@ -852,6 +961,8 @@ def main() -> int:
             "post_reserve_seconds": POST_RESERVE_SECONDS, "combined_raw_output_cap_bytes": MAX_RAW_BYTES,
             "run_dir_absent": True,
         }
+        if args.mode in CURRENT_V4_MODES:
+            preview["current_state_preflight"] = ACTIVE.get("current_state_preflight")
         if args.preflight:
             print(json.dumps(preview, sort_keys=True, indent=2))
             return 0

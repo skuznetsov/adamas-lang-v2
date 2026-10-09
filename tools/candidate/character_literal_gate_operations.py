@@ -2,9 +2,20 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import sys
 import sysconfig
 from pathlib import Path
+
+_CURRENT_V4_OPERATIONS_PATH = Path(__file__).resolve().with_name("current_v4_candidate_operations.py")
+_CURRENT_V4_OPERATIONS_SPEC = importlib.util.spec_from_file_location(
+    "owner_static_current_v4_candidate_operations", _CURRENT_V4_OPERATIONS_PATH
+)
+if _CURRENT_V4_OPERATIONS_SPEC is None or _CURRENT_V4_OPERATIONS_SPEC.loader is None:
+    raise RuntimeError(f"cannot load fixed current-v4 operations: {_CURRENT_V4_OPERATIONS_PATH}")
+current_v4_operations = importlib.util.module_from_spec(_CURRENT_V4_OPERATIONS_SPEC)
+sys.modules[_CURRENT_V4_OPERATIONS_SPEC.name] = current_v4_operations
+_CURRENT_V4_OPERATIONS_SPEC.loader.exec_module(current_v4_operations)
 
 # The gate imports this module after B's handback and remains the sole supervisor.
 PINNED_PYTHON = Path("/opt/homebrew/Caskroom/miniconda/base/bin/python3.12")
@@ -151,6 +162,15 @@ OPERATIONS: dict[str, tuple[str, ...]] = {
         "tools/candidate/source_closure_candidate_tree/prepare_verified_view.py",
         "tools/candidate/source_closure_manifest.py",
     ),
+    "candidate-v4-view": (
+        "tools/candidate/source_closure_candidate_tree/prepare_verified_view.py",
+    ),
+    "candidate-v4-full-capture": (
+        "tools/candidate/source_closure_candidate_tree.cr",
+    ),
+    "candidate-v4-run-replay": (
+        "tools/candidate/check_source_closure_candidate_run_v4.py",
+    ),
     "character-capture-contract-guard": (
         "spec/frontend/check_source_span_full_ast_capture_contract.py",
         "tools/candidate/capture_source_span_fixture.py",
@@ -235,6 +255,8 @@ def _date_and_sequence(gate_label: str, operation: str) -> tuple[str, str]:
 
 def command(operation: str, gate_label: str, gate_run_dir: Path, repo: Path) -> list[str]:
     """Return only the reviewed argv for a named operation."""
+    if operation in current_v4_operations.MODES:
+        return current_v4_operations.command(operation, gate_label, gate_run_dir, repo)
     date, sequence = _date_and_sequence(gate_label, operation)
     py = [str(PYTHON), "-I", "-B", "-S"]
     if operation == "character-pin-capture":
@@ -336,8 +358,16 @@ def command(operation: str, gate_label: str, gate_run_dir: Path, repo: Path) -> 
     raise ValueError(f"unknown fixed character operation: {operation}")
 
 
-def extra_inputs(operation: str, repo: Path) -> tuple[Path, ...]:
+def extra_inputs(operation: str, repo: Path, *, gate_label: str | None = None) -> tuple[Path, ...]:
     """Inputs outside the gate's existing src/spec/Pin-src/toolchain closure."""
+    if operation in current_v4_operations.MODES:
+        if gate_label is None:
+            raise ValueError("current-v4 operation input closure requires its fixed gate label")
+        paths = set(python_runtime_inputs())
+        paths.add(Path(__file__).resolve())
+        paths.add(Path(current_v4_operations.__file__).resolve())
+        paths.update(current_v4_operations.extra_inputs(operation, gate_label, repo))
+        return tuple(sorted(paths, key=str))
     if operation not in OPERATIONS:
         raise ValueError(f"unknown fixed character operation: {operation}")
     paths = set(python_runtime_inputs())
@@ -510,6 +540,8 @@ def python_runtime_inputs() -> tuple[Path, ...]:
 
 
 def expected_outputs(operation: str, gate_label: str, gate_run_dir: Path, repo: Path) -> tuple[Path, ...]:
+    if operation in current_v4_operations.MODES:
+        return tuple(current_v4_operations.expected_outputs(operation, gate_label, gate_run_dir, repo))
     date, sequence = _date_and_sequence(gate_label, operation)
     if operation == "character-pin-capture":
         return (
@@ -550,6 +582,8 @@ def assert_outputs_absent(operation: str, gate_label: str, gate_run_dir: Path, r
 
 def output_rows(operation: str, gate_label: str, gate_run_dir: Path, repo: Path) -> list[dict[str, object]]:
     """Hash produced files beneath fixed outputs for the existing gate record."""
+    if operation in current_v4_operations.MODES:
+        return list(current_v4_operations.output_rows(operation, gate_label, gate_run_dir, repo))
     rows: list[dict[str, object]] = []
     for target in expected_outputs(operation, gate_label, gate_run_dir, repo):
         if target.is_symlink():

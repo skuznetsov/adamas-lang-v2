@@ -1,0 +1,89 @@
+{
+  "schema": "adamas-v2-current-v4-local-tooling-evidence/v1",
+  "status": "COMPLETED",
+  "scope": "Local synthetic tooling DoD only: fixed current-v4 operation controls plus one selected compiled Proc transport artifact. The real current compiler corpus has not been censused or captured.",
+  "specification": {
+    "sdd": "docs/CURRENT_V4_OPERATIONS_SDD.md",
+    "implementation_plan": "docs/CURRENT_V4_OPERATIONS_IMPLEMENTATION_PLAN.md",
+    "integration_status": "UNSTARTED"
+  },
+  "fixed_operations": [
+    "candidate-v4-view",
+    "candidate-v4-full-capture",
+    "candidate-v4-run-replay"
+  ],
+  "local_dod": {
+    "result": "PASS",
+    "record": {
+      "path": "/private/tmp/adamas-v2-current-v4-local-dod-20261009-01/record.json",
+      "bytes": 15048,
+      "sha256": "1697e897d1d31d3e2577819b67f5d7d40252f5ba93032bfdba3288fe4c7cb7e8"
+    },
+    "head_before": "03b8cc1197c3c9bcd7bd3231057f790f5da75238",
+    "head_after": "03b8cc1197c3c9bcd7bd3231057f790f5da75238",
+    "input_bindings": {
+      "count": 23,
+      "before_after_identical": true,
+      "interpretation": "The recorded inputs were stable across these four commands. The receipt says the working tree contained uncommitted tooling; this is not a clean-tree or immutable-snapshot claim."
+    },
+    "commands": [
+      {
+        "name": "replay",
+        "path": "spec/frontend/check_source_closure_candidate_run_v4.py",
+        "result": "PASS",
+        "exit_code": 0,
+        "controls": 25
+      },
+      {
+        "name": "gate operations",
+        "path": "spec/frontend/check_owner_static_candidate_v4_operations.py",
+        "result": "PASS",
+        "exit_code": 0
+      },
+      {
+        "name": "census validation",
+        "path": "spec/frontend/check_current_v4_census_validation.py",
+        "result": "PASS",
+        "exit_code": 0,
+        "checks": "11/11"
+      },
+      {
+        "name": "selected Proc transport",
+        "path": "spec/frontend/check_source_closure_candidate_tree_v4.py",
+        "result": "PASS",
+        "exit_code": 0,
+        "controls": 29,
+        "artifact": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-proc-literal-v4-serializer-20261009-01/tmp/proc-literal-wire.json"
+      }
+    ],
+    "git_diff_check_exit_code": 0,
+    "raw_streams": "The bounded command stdout/stderr files are retained under /private/tmp/adamas-v2-current-v4-local-dod-20261009-01/ and indexed by the receipt."
+  },
+  "adversary_review": {
+    "verdict": "ROBUST",
+    "scope": "Executed local synthetic controls only, including the corrected manifest.scope.root closure binding.",
+    "exclusions": "No real-corpus coverage and no immutable execution snapshot claim; the receipt records only its own 23 stable before/after input bindings."
+  },
+  "current_corpus": {
+    "status": "UNSTARTED",
+    "source_census": null,
+    "verified_view": null,
+    "candidate_capture": null,
+    "strict_run_replay": null,
+    "member_count": null
+  },
+  "bounds": {
+    "whole_operation_seconds": 120,
+    "child_seconds": 115,
+    "cleanup_reserve_seconds": 5,
+    "combined_child_stdout_stderr_bytes": 1048576,
+    "maximum_members": 128
+  },
+  "claim_limits": [
+    "The completed claim covers local synthetic controls and the selected compiled Proc transport artifact only; it does not establish a current-corpus inventory or candidate result.",
+    "The selected Proc transport is not source-closure membership, parser parity, or Pin AST equality.",
+    "No runtime, typechecking, full language compatibility, LSP, performance, S1, or bootstrap claim is made."
+  ],
+  "next_frontier": "Commit the fixed tooling, then run a fresh source census at that clean tooling HEAD. Only after the census passes should a bound current-corpus view, full capture, and strict replay run. Any tooling edit invalidates the census.",
+  "decay": "Changes to source, schema, helper, gate, runtime, or toolchain invalidate the corresponding local-control bindings. Current-corpus work requires a fresh census after the tooling is committed."
+}

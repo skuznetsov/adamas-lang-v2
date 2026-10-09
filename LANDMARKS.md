@@ -82,13 +82,15 @@ Explicit-receiver `nil?` syntax is **VERIFIED only** for the admitted nominal me
 
 ## Current frontier and return pointer
 
+The fixed current-v4 view/capture/replay tooling is **COMPLETED at the local synthetic-control boundary**. The authenticated four-command DoD passed: strict synthetic run replay (25 controls), fixed-operation gate controls, census validation (11/11), and selected compiled Proc transport (29 controls). Root's adversary verdict is **ROBUST only within these executed local controls**, including the corrected `manifest.scope.root` closure binding. The receipt records 23 identical before/after input bindings and the same HEAD before and after; it also states that the working tree contained uncommitted tooling. This is not immutable-snapshot or real-corpus evidence. Current-corpus census, view, capture, and replay remain **UNSTARTED**. See the [SDD](docs/CURRENT_V4_OPERATIONS_SDD.md), [implementation plan](docs/CURRENT_V4_OPERATIONS_IMPLEMENTATION_PLAN.md), and [evidence packet](.landmark/evidence/current-v4-local-tooling.json).
+
 The bounded Proc-literal slice is **VERIFIED** within its selected scope: typed same-line Proc bodies; the named `ParenthesizedDirect` callback-body route forwarding declared parameter Vars in source order; source/owner refusal controls; intentional native refusal before output; and one compiled graph-v4 serializer artifact accepted by the strict reader. The [evidence packet](.landmark/evidence/proc-literal-syntax.json) indexes independently authenticated operation records with separate input snapshots.
 
 The focused four-spec run passed 28 examples; the full public suite passed 105 specs / 1,449 examples; the exact format roster passed 20 paths. Pin 1.21.1 captured one selected fixture as a 48-node `Crystal::ModuleDef` AST with three ProcLiteral nodes. The selected serializer probe emitted 25,053 bytes, and reader03 accepted it with 29 bounded controls. The reader’s synthetic member identity is transport-only.
 
 No Proc type checking, runtime/native execution, candidate AST equality, all-member Pin parity, full-source parity, full Crystal compatibility, LSP/performance, or S1/bootstrap result is established. The broader Crystal → S1 → S2 → S3 goal remains open.
 
-The next sequence is separate: commit this Proc slice; implement, test, and commit the fixed current-v4 tooling; take a fresh source census against that clean tooling HEAD; then run a bound candidate view/full capture and strict replay. Any tooling edit invalidates the census.
+The next sequence is to commit the tested fixed tooling, then take a fresh source census at that clean tooling HEAD. Only after it passes should a bound candidate view/full capture and strict replay run. Any tooling edit invalidates the census.
 
 ### Historical frontier notes
 
