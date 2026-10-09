@@ -28,6 +28,7 @@ module AdamasV2
     @previous : PreviousToken
     @line_boundary : Bool
     @stopped : Bool
+    @character_source_bytes : Bytes?
 
     def initialize(@revision : SourceRevision)
       @prefix_bang_offsets = Set(Int64).new
@@ -35,6 +36,7 @@ module AdamasV2
       @previous = PreviousToken::Start
       @line_boundary = true
       @stopped = !@revision.valid_utf8?
+      @character_source_bytes = nil
     end
 
     def prefix_token_at?(offset : Int64) : Bool
@@ -68,8 +70,10 @@ module AdamasV2
           end
         when 0x22_u8
           skip_plain_string
-        when 0x27_u8, 0x25_u8
-          # Character/percent literal forms are outside this scanner slice.
+        when 0x27_u8
+          skip_character_literal
+        when 0x25_u8
+          # Percent literal forms are outside this scanner slice.
           @stopped = true
         when 0x21_u8
           scan_bang
@@ -176,6 +180,32 @@ module AdamasV2
         cursor += codepoint_width_at(cursor)
       end
       @stopped = true
+    end
+
+    private def skip_character_literal : Nil
+      if @cursor > Int32::MAX.to_i64
+        @stopped = true
+        return
+      end
+
+      start_byte = @cursor.to_i32
+      bytes = character_source_bytes
+      if CharacterLiteralSourceShape.deferred_escape?(bytes, start_byte)
+        @stopped = true
+        return
+      end
+
+      if literal = CharacterLiteralSourceShape.read(bytes, start_byte)
+        @cursor = literal.finish_byte.to_i64
+        @previous = PreviousToken::Other
+        @line_boundary = false
+      else
+        @stopped = true
+      end
+    end
+
+    private def character_source_bytes : Bytes
+      @character_source_bytes ||= @revision.bytes
     end
 
     private def scan_instance_or_class_variable : Nil

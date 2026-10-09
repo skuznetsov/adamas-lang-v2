@@ -269,6 +269,62 @@ describe "prefix not" do
     AdamasV2::PrefixNotSourceIndexProbe.query("obj.!!true", [5_i64, 4_i64]).should eq([false, false])
   end
 
+  it "keeps raw character bytes opaque while resuming at the next source token" do
+    escaped = "'\\!'\n!true\n"
+    AdamasV2::PrefixNotSourceIndexProbe.query(escaped, [2_i64, 5_i64]).should eq([false, false])
+
+    malformed = "'!x\n!true\n"
+    AdamasV2::PrefixNotSourceIndexProbe.query(malformed, [1_i64, 4_i64]).should eq([false, false])
+
+    adjacent = "'!'!true\n!true\n"
+    AdamasV2::PrefixNotSourceIndexProbe.query(adjacent, [1_i64, 3_i64]).should eq([false, false])
+
+    unicode = "'π'!true\n!true\n"
+    AdamasV2::PrefixNotSourceIndexProbe.query(unicode, [1_i64, 2_i64, 4_i64]).should eq([false, false, false])
+
+    raw_newline = "'\n'!true\n!true\n"
+    AdamasV2::PrefixNotSourceIndexProbe.query(raw_newline, [3_i64]).should eq([false])
+
+    member_witness = "'*'.ord.to_u8\n!true\n"
+    member_bang = member_witness.index("!true").not_nil!.to_i64
+    AdamasV2::PrefixNotSourceIndexProbe.query(member_witness, [member_bang]).should eq([true])
+
+    later_unicode_bang = 10_i64
+    AdamasV2::PrefixNotSourceIndexProbe.query(unicode, [later_unicode_bang]).should eq([true])
+    AdamasV2::PrefixNotSourceIndexProbe.query(raw_newline, [9_i64]).should eq([true])
+  end
+
+  it "parses a prefix Not after a raw character literal with exact byte spans" do
+    source = "'!'\n!true\n"
+    result = unary_not_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    root.children.size.should eq(2)
+
+    character = tree.resolve(root.children.first)
+    character.kind.should eq(AdamasV2::SyntaxNodeKind::CharLiteral)
+    character.value.should eq("!")
+    character.span.start_byte.should eq(0_i64)
+    character.span.end_byte.should eq(3_i64)
+    unary_not_text(result, character).should eq("'!'")
+
+    not_node = tree.resolve(root.children.last)
+    not_node.kind.should eq(AdamasV2::SyntaxNodeKind::Not)
+    not_node.span.start_byte.should eq(4_i64)
+    not_node.span.end_byte.should eq(9_i64)
+    unary_not_text(result, not_node).should eq("!true")
+    not_node.children.size.should eq(1)
+
+    operand = tree.resolve(not_node.children.first)
+    operand.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    operand.value.should eq("true")
+    operand.span.start_byte.should eq(5_i64)
+    operand.span.end_byte.should eq(9_i64)
+  end
+
   it "rejects a forged Not that swallows two statements while accepting an identical-source clone" do
     source = "!true\nfalse"
     revision = AdamasV2::SourceRevision.capture(

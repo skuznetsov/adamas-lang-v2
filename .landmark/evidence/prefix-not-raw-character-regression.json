@@ -1,0 +1,106 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "prefix-not-raw-character-regression",
+  "title": "Prefix Not scanner resumes after raw character tokens",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The prefix-Not source index skips a raw character span accepted by the shared scanner and resumes indexing at later source tokens. A following prefix `!` is recognized, while bangs inside the character token remain opaque.",
+    "scope": "A direct source-index witness and parser span witness, checked by focused and full public suites plus the exact two-path format gate. This is a scanner/index regression fix, not character expression evaluation or new Not semantics.",
+    "limitations": [
+      "The `'*'.ord.to_u8` witness checks later-`!` source indexing; it does not claim that the whole expression parses or that `.ord` evaluates.",
+      "No character execution, native Char support, truthiness/type semantics, general Crystal compatibility, LSP, corpus-wide AST parity, or S0-to-S3 bootstrap claim."
+    ]
+  },
+  "cause_and_falsifier": {
+    "observed_cause": "The prior index stopped at the opening apostrophe of a valid raw character token, so it never authenticated the later prefix `!`. The defect was not an interior `!` being mistaken for an operator.",
+    "falsifier": "A valid raw character span prevents recognition of a later prefix `!`, an interior literal bang is indexed as a prefix operator, or malformed/adjacent controls acquire a prefix position."
+  },
+  "source_bindings": [
+    {
+      "path": "src/adamas_v2/frontend/prefix_not_support.cr",
+      "bytes": 10995,
+      "sha256": "7fc5cc02ce7216f64cdd6a8694820910c61d9e60c4e87004196e57183ed59bb4"
+    },
+    {
+      "path": "spec/frontend/unary_not_spec.cr",
+      "bytes": 21044,
+      "sha256": "46a90b383d5410422c086c8d30f67dadc608f7ffdcff5464ec9c944d91d480de"
+    }
+  ],
+  "gates": [
+    {
+      "name": "behavioral RED before the scanner fix",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-literal-20261009-03/record.json",
+      "record_sha256": "da0b0530f4807dad132ad3cca85d73a8397ec8221c5d6019c1adf9a0217d96a3",
+      "prechild_sha256": "c7a4ed2821cc18dd3ee47436bbb0feadb2780cab026beff3602c1796810d3935",
+      "stdout": {
+        "bytes": 6996,
+        "sha256": "100e5b47f58d5229e0aae625b79c3e082e4dcf34f3015f65f9e69630408b3fbb"
+      },
+      "result": "410 examples; 1 source-index failure; 0 errors; no timeout or output cap",
+      "head": "d33d8f57153ca05169036d338d05feb5853a1da6",
+      "input_count": 2446,
+      "input_snapshot_sha256": "6a32868ea56df6c84ec04a1dba82009c1638b733409f777d151d2c0c1e2c161b",
+      "lineage_note": "This failed run binds its own preimplementation inputs in its prechild and record; it does not bind the final source_bindings above or relabel execution at the later Case HEAD."
+    },
+    {
+      "name": "focused prefix-Not and raw-character regression suite",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-literal-20261009-05/record.json",
+      "record_sha256": "77405d1c5bffbd5bf56492b5eec56f3a2500a7b980cf675c6296a28dc4b2bb2b",
+      "prechild_sha256": "1f9389937872934b44885e3555cd0f946906e37a1df9fefaee0732cbb9056992",
+      "stdout": {
+        "bytes": 6537,
+        "sha256": "92b59f7076d0b86d811ff6354c0ba94022dc04a8b9ef6a973b086ebcdc80c86a"
+      },
+      "result": "411 examples; 0 failures; 0 errors; 0 pending",
+      "head": "d33d8f57153ca05169036d338d05feb5853a1da6",
+      "input_count": 2446,
+      "input_snapshot_sha256": "00cb94470080492f9a62b1eca7be675309ba6059673bab2908e1c9145a62beac",
+      "lineage_note": "Exact source/spec bytes match the source_bindings above; this records a pre-Case-commit HEAD with separately bound feature bytes."
+    },
+    {
+      "name": "exact source/spec format check",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-40/record.json",
+      "record_sha256": "6ea612a076acac9c853b3bfc872ed551428086cd836e8316058a5197b11e7137",
+      "prechild_sha256": "3fc084e19423b81cc73b0dd64a7f6f900c58ad939f86ff6ebcc747ea661b674c",
+      "paths": [
+        "src/adamas_v2/frontend/prefix_not_support.cr",
+        "spec/frontend/unary_not_spec.cr"
+      ],
+      "result": "exit 0; no output; no timeout or output cap",
+      "head": "14bd86c2cd20182119f24bc46095a29c5627875d",
+      "input_count": 2446,
+      "input_snapshot_sha256": "00cb94470080492f9a62b1eca7be675309ba6059673bab2908e1c9145a62beac"
+    },
+    {
+      "name": "dynamic public spec suite",
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-10/record.json",
+      "record_sha256": "2dc9bcc6328720bfd01b851df9ecfd3f361c769bb26f2e49afb913c0ea2b064d",
+      "prechild_sha256": "130eed7aa8267cc0bb6c0c410e6b40e772ac6a69c27cf2643d4a2d8b78d3f034",
+      "stdout": {
+        "bytes": 7539,
+        "sha256": "e9fcb2cee9dcf6718e4f355071ab054a87bd0ed659db177b4e157b5ecde842af"
+      },
+      "stderr": {
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+        "note": "known linker directory warning"
+      },
+      "result": "100 public specs; 1,419 examples; 0 failures/errors/pending; child exit 0; no timeout or output cap",
+      "elapsed_seconds": 77.6919008330442,
+      "head": "14bd86c2cd20182119f24bc46095a29c5627875d",
+      "input_count": 2446,
+      "input_snapshot_sha256": "00cb94470080492f9a62b1eca7be675309ba6059673bab2908e1c9145a62beac",
+      "stability": "prechild, before, after, and live input bindings matched"
+    }
+  ],
+  "boundaries": {
+    "no_claims": [
+      "No Char `.ord` parsing/evaluation or runtime/native Char behavior is established by the index witness.",
+      "No change to prefix-Not truthiness/type semantics or native lowering is established.",
+      "The full suite is regression preservation evidence, not corpus-wide parser/AST parity, LSP readiness, or S0-to-S3 bootstrap evidence."
+    ],
+    "decay": "Recheck after changes to the shared lexer, character-literal handling, prefix-Not scanner/index/parser, listed spec, selected gate roster/toolchain, or bound run inputs."
+  }
+}
