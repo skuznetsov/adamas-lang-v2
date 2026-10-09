@@ -745,37 +745,44 @@ describe AdamasV2::NativeSliceCompiler do
   end
 
   it "rejects call-attached block wrapper and block roots directly" do
-    source = "class NativeCallBlockLoweringProbe\n  def run\n    result = @@mutex.synchronize do\n      1\n    end\n  end\nend\n"
-    revision = native_revision(source, "call-attached-block-lowering")
-    parsed = AdamasV2::Parser.new(revision).parse
-    parsed.status.should eq(AdamasV2::ParseStatus::Complete)
+    {
+      {"unparenthesized", "@@mutex.synchronize do", AdamasV2::CallForm::Receiver},
+      {"parenthesized", "@@mutex.synchronize() do", AdamasV2::CallForm::ReceiverParenthesized},
+    }.each do |label, call_source, expected_form|
+      source = "class NativeCallBlockLoweringProbe\n  def run\n    result = #{call_source}\n      1\n    end\n  end\nend\n"
+      revision = native_revision(source, "call-attached-block-lowering-#{label}")
+      parsed = AdamasV2::Parser.new(revision).parse
+      parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
 
-    tree = parsed.tree.not_nil!
-    class_def = tree.resolve(tree.root)
-    nominal_body = tree.resolve(class_def.children.last)
-    method_def = tree.resolve(nominal_body.children.first)
-    method_body = tree.resolve(method_def.children.last)
-    assignment = tree.resolve(method_body.children.first)
-    call_with_block = tree.resolve(assignment.children.last)
-    call_with_block.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
-    block = tree.resolve(call_with_block.children.last)
-    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+      tree = parsed.tree.not_nil!
+      class_def = tree.resolve(tree.root)
+      nominal_body = tree.resolve(class_def.children.last)
+      method_def = tree.resolve(nominal_body.children.first)
+      method_body = tree.resolve(method_def.children.last)
+      assignment = tree.resolve(method_body.children.first)
+      call_with_block = tree.resolve(assignment.children.last)
+      call_with_block.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+      call = tree.resolve(call_with_block.children.first)
+      call.call_form.should eq(expected_form)
+      block = tree.resolve(call_with_block.children.last)
+      block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
 
-    {call_with_block, block}.each do |syntax_root|
-      lowered = AdamasV2::ScalarLowerer.new(revision).lower_roots(
-        tree,
-        [syntax_root.ref],
-        syntax_root.span
-      )
-      lowered.success?.should be_false
-      lowered.tree.should be_nil
-      diagnostic = lowered.diagnostic.not_nil!
-      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
-      diagnostic.range.should be_a(AdamasV2::SourceSpan)
-      diagnostic_span = diagnostic.range.as(AdamasV2::SourceSpan)
-      diagnostic_span.validate_for!(revision)
-      diagnostic_span.start_byte.should eq(syntax_root.span.start_byte)
-      diagnostic_span.end_byte.should eq(syntax_root.span.end_byte)
+      {call_with_block, block}.each do |syntax_root|
+        lowered = AdamasV2::ScalarLowerer.new(revision).lower_roots(
+          tree,
+          [syntax_root.ref],
+          syntax_root.span
+        )
+        lowered.success?.should be_false
+        lowered.tree.should be_nil
+        diagnostic = lowered.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+        diagnostic.range.should be_a(AdamasV2::SourceSpan)
+        diagnostic_span = diagnostic.range.as(AdamasV2::SourceSpan)
+        diagnostic_span.validate_for!(revision)
+        diagnostic_span.start_byte.should eq(syntax_root.span.start_byte)
+        diagnostic_span.end_byte.should eq(syntax_root.span.end_byte)
+      end
     end
   end
 end

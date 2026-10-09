@@ -482,7 +482,7 @@ module AdamasV2
              node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct &&
              !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
              call && call.kind.call? &&
-             (call.call_form.try(&.receiver?) == true ||
+             (call.receiver_call_block_owner? ||
              (call.call_form == CallForm::Implicit && call.children.empty?)) &&
              block && block.kind.block? && node.span.start_byte == call.span.start_byte &&
              node.span.end_byte == block.span.end_byte && call.span.end_byte <= block.span.start_byte &&

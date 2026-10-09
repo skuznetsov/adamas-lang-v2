@@ -119,7 +119,7 @@ module AdamasV2
 
         call_ref = node.children.first
         call = @nodes[call_ref.index.to_i32]
-        next if call.call_form.try(&.receiver?) == true
+        next if call.receiver_call_block_owner?
 
         unless call.call_form == CallForm::Implicit && call.children.empty?
           raise ArgumentError.new("CallWithBlock owner must be a receiver Call or a childless implicit Call")

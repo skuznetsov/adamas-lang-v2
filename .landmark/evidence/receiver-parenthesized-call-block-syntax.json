@@ -1,0 +1,168 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "receiver-parenthesized-call-block-syntax",
+  "schema": 1,
+  "title": "Parenthesized receiver-call do-block syntax and bounded refusal",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Adamas v2 admits the measured receiver-parenthesized call followed by do...end, preserves its existing call/block ownership and source guards, and continues to refuse native block lowering explicitly.",
+    "scope": "Precommit implementation bytes at HEAD 5021b26932e0ccf51dd43396a4938b202af8b2e9; pinned Crystal 1.21.1; focused five-spec parser/ownership selection (132 examples), native slice (35 examples), exact six-path formatter, dynamic Adamas v2 public roster (82 specs / 1,274 examples), and root-authenticated adversary review. Focused/native runs used the disclosed private selection adapter described below.",
+    "not_claimed": [
+      "A fresh post-change all-105 source-frontier measurement or any forecast of Complete statuses from the four regression witnesses.",
+      "Whole-source AST projection, normalization, or comparison parity.",
+      "General Crystal or standard-library compatibility, or Crystal upstream's full spec suite.",
+      "Block execution, native block support, runtime behavior, or bootstrap."
+    ]
+  },
+  "source_state": {
+    "base_head": "5021b26932e0ccf51dd43396a4938b202af8b2e9",
+    "capture_note": "All four successful gate records bind this HEAD before and after and their recorded stable input snapshots. The implementation files below are the exact precommit worktree bytes reviewed for this feature; committing changes repository identity, and the deferred source-frontier capture must use a fresh clean committed baseline.",
+    "pin": {
+      "version": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+    },
+    "bound_implementation_files": [
+      {"path": "src/adamas_v2/frontend/parser_types.cr", "bytes": 14273, "sha256": "fe4f3c6fa236deaf86c665e1353b94a2af54394e137288640b7f88f5682b2795"},
+      {"path": "src/adamas_v2/frontend/syntax_node.cr", "bytes": 3267, "sha256": "5893b3fba865bc9f65a46e1c240983f5c2565f64225b8633f69dd7a3cb062f60"},
+      {"path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr", "bytes": 41002, "sha256": "46b1defd93d0a34aee50789f1777e8f5a47a0782663409d1c03b343af9ca0606"},
+      {"path": "src/adamas_v2/frontend/syntax_tree_validator.cr", "bytes": 30065, "sha256": "baf4c3882784630b96928e2865fc5b083703fc9bbb051cf0f96eb2980d4f26b0"},
+      {"path": "spec/frontend/receiver_parenthesized_call_block_spec.cr", "bytes": 15692, "sha256": "3a1b48af8f39c7aa681d1e0c31262716cf710c0fe8c105f15b2d223029b93d03"},
+      {"path": "spec/native/native_slice_spec.cr", "bytes": 31939, "sha256": "85a9304f510b8c6e64178f4b024a53bd4898813f8527413b2bcbe8add764dcea"}
+    ],
+    "schema_binding": {
+      "path": "tools/candidate/source_closure_candidate_schema_v1.json",
+      "bytes": 14699,
+      "sha256": "6315ea94eea7fb50c74ea4a6437e19aaa01614ea9feb15dd6b20c92adfd29ce8",
+      "coverage_sources": 11,
+      "coverage_note": "Root independently rehashed all 11 declared coverage sources against their current bytes. The schema was not part of the 2,401/2,402-input gate snapshots; this is a separately reviewed source binding, not a claim inferred from those receipts."
+    },
+    "selection_adapter": {
+      "path": "/private/tmp/adamas-v2-parenthesized-call-block-verification-20261008-01/selection_adapter.py",
+      "bytes": 2187,
+      "sha256": "c561b8515c6f854e2e2b43782f0f29374df1d25e66f783420f94ae6a8c37f12b",
+      "includes_own_path_in_input_closure": true,
+      "reviewed_change": "Exact SPEC_MODES['owner'] selection-tuple replacement plus closure addition only.",
+      "original_gate_path": "tools/candidate/owner_static_method_gate.py",
+      "original_gate_sha256": "084271e64f13c7191ba93e2f96e6202ea3ca94c5113c3ddef64323080a937e0a",
+      "limitation": "Disclosed private selection profile for focused parser and native gates; not evidence from the canned owner CLI."
+    }
+  },
+  "contract": {
+    "admitted": [
+      "An existing receiver call with explicitly parenthesized arguments may own an ordinary do...end block in the measured parser corridor.",
+      "The existing CallWithBlock wrapper retains exactly one Call then one Block child; receiver, argument order, call form, block metadata, and source-owned spans remain guarded.",
+      "The owner predicate admits only Call nodes with Receiver or ReceiverParenthesized form at the existing call-block ownership checks."
+    ],
+    "guard_only": [
+      "Direct parenthesized calls, receiver-shorthand calls, calls in the Case subject's false allow_call_block slot, and ungranted nested loop do remain refused by the measured controls.",
+      "The childless direct implicit-call one-shot grant remains a separate route; this change does not widen its minting or consumption rules.",
+      "The method-while boundary, call-block slot policy, parser budget, and block construction path are unchanged."
+    ],
+    "excluded": [
+      "Any new syntax-node kind, call-form wire value, parse status, or normalizer behavior.",
+      "AST normalization or Pin parity, complete source-file behavior, semantics, execution, native lowering support, runtime, full compatibility, or bootstrap."
+    ]
+  },
+  "verification": {
+    "public_format": {
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-15/record.json",
+      "record_sha256": "eca50abaff85f6950e37f60e7c373d25540c7b28ddc87b047b11f9c5753cccb6",
+      "prechild_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-15/prechild.json",
+      "prechild_sha256": "52fcdf38beb132978e432f387d40f3b543f86563332959e6e79919423d66e8a2",
+      "selected_paths": [
+        "spec/frontend/receiver_parenthesized_call_block_spec.cr",
+        "spec/native/native_slice_spec.cr",
+        "src/adamas_v2/frontend/parser_types.cr",
+        "src/adamas_v2/frontend/syntax_node.cr",
+        "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+        "src/adamas_v2/frontend/syntax_tree_validator.cr"
+      ],
+      "signal": "Pinned format --check exit 0; six exact changed .cr paths; 2,401 stable inputs; snapshot 15408b5e35b03bd6a47af15b3e854eb30ad0402f067d7a1f9949a4ea8c1b755e; 0.062 seconds; empty stdout/stderr; no timeout or output cap."
+    },
+    "focused_parser_and_ownership": {
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261008-16/record.json",
+      "record_sha256": "da9436947dc4da52cb48e7ee6abc0cd78b57e1e2904f3fe87d7f6a6fb5251841",
+      "prechild_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261008-16/prechild.json",
+      "prechild_sha256": "a801c7745145342b993f9be9b358fdb5b00e1f1ce9c0da95154c67663c50637d",
+      "stdout_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261008-16/stdout.raw",
+      "stdout_bytes": 211,
+      "stdout_sha256": "3eb75928a1b0946e8e62a0464bf8b14f8d114c5e84ed265d6af65cfb52a9b95e",
+      "stderr_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261008-16/stderr.raw",
+      "stderr_bytes": 184,
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+      "selected_paths": [
+        "spec/frontend/receiver_parenthesized_call_block_spec.cr",
+        "spec/frontend/class_variable_call_block_spec.cr",
+        "spec/frontend/class_variable_call_block_ownership_spec.cr",
+        "spec/frontend/receiver_shorthand_block_spec.cr",
+        "spec/frontend/receiver_shorthand_block_ownership_spec.cr"
+      ],
+      "signal": "Exit 0; 132 examples, 0 failures, 0 errors, 0 pending; 2,402 stable inputs, snapshot ec7056542db80564aee224461c38f873232dc30e260c66af830e3f5702e47c3d; 5.397 seconds; no timeout or cap. The stderr is a known non-fatal linker warning."
+    },
+    "native_unsupported_refusal": {
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261008-17/record.json",
+      "record_sha256": "9008c6c226de8d3e43a4fdd7458dfab7330299a1eb792249d8a0de30bbd81378",
+      "prechild_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261008-17/prechild.json",
+      "prechild_sha256": "c06c87ab28b2daed9b245bcfebf6624164cc8493ab44ced94e0fa9daa346a98d",
+      "stdout_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261008-17/stdout.raw",
+      "stdout_bytes": 108,
+      "stdout_sha256": "7ae5141df364e61ab05d8deb6d7f8cd40de362c4d02203faf69d0ffca155384c",
+      "stderr_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-owner-20261008-17/stderr.raw",
+      "stderr_bytes": 184,
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+      "selected_path": "spec/native/native_slice_spec.cr",
+      "signal": "Exit 0; 35 examples, 0 failures, 0 errors, 0 pending; tests preserve explicit UnsupportedSyntax refusal for CallWithBlock/Block lowering; 2,402 stable inputs with snapshot ec7056542db80564aee224461c38f873232dc30e260c66af830e3f5702e47c3d; 47.903 seconds; no timeout or cap. Known linker warning only."
+    },
+    "dynamic_public_suite": {
+      "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-13/record.json",
+      "record_sha256": "3b894e65a36a3f56fa260624fc5089ed7ee21508103df776e80fe9ec82e0eb0b",
+      "prechild_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-13/prechild.json",
+      "prechild_sha256": "c7be7dd6e0f8f02fbc600e23ab912547238745ceb6a8dbb11afa6128e10672f0",
+      "stdout_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-13/stdout.raw",
+      "stdout_bytes": 7395,
+      "stdout_sha256": "e0f1be1d948806d86820c7d5d11a219645cf5b148f33aa1266be2e3dabcb2611",
+      "stderr_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261008-13/stderr.raw",
+      "stderr_bytes": 184,
+      "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743",
+      "signal": "Public Adamas v2 dynamic roster: 82 specs, 1,274 examples, 0 failures/errors/pending; exit 0; 2,401 stable inputs, snapshot 15408b5e35b03bd6a47af15b3e854eb30ad0402f067d7a1f9949a4ea8c1b755e; 62.591 seconds; no timeout or output cap. This is not Crystal upstream's complete spec suite. Known linker warning only."
+    },
+    "prior_red_and_failed_attempts": {
+      "behavioral_red_record_path": ".cache/oracle/verification/parenthesized-receiver-call-block/test-gate/runs/receiver-parenthesized-red-20261008-01/record.json",
+      "behavioral_red_record_sha256": "5a6c2f350774f81415b7fd7876f3ee27c846b96b303ea421a634f7f6fe6639f1",
+      "behavioral_red_signal": "Historical old-HEAD 70c91b2 falsifier: 1 example / 1 failure at the do token [73,75); not completion credit.",
+      "format_14_record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261008-14/record.json",
+      "format_14_record_sha256": "477103b6b08d84f3692e380c96686472c52bd34e84fc5fd95714e02e6a6c3d62",
+      "format_14_signal": "Truthfully failed because the new spec needed formatting; the pinned formatter then changed only that spec, and format15 passed the exact six-path check.",
+      "setup_failures": "Two earlier scratch setup failures (path binding and absolute spec-helper resolution) and two full-suite no-child label collisions produced no behavioral or test evidence and are excluded from pass counts."
+    }
+  },
+  "root_adversary_review": {
+    "verdict": "ROBUST",
+    "scope": "Only the bounded receiver-parenthesized syntax and call-owner/source/grant guards, explicit native Unsupported refusal, and measured regression scope. Root reviewed the source/spec/schema/adapter diffs and authenticated all four final gate records/raws plus schema coverage hashes.",
+    "residual": "No fresh source-frontier census, whole-source AST parity, general Crystal compatibility, block execution, runtime, native block support, or bootstrap."
+  },
+  "historical_context": {
+    "checkpoint09d": "Historical pre-feature baseline. Its matrix executed at source HEAD 70c91b203bd852e6ec21c2c81f39cb696e0a7489 with the recorded dirty runtime/schema guard bytes; it is not evidence for the parenthesized receiver parser change.",
+    "sdd_path": "docs/SOURCE_CLOSURE_ALL105_SDD.md",
+    "packet_path": ".landmark/evidence/source-closure-all105-checkpoint09d.json",
+    "fresh_measurement": "After the coherent feature commit, run a fresh source-manifest/candidate/Pin capture and report measured parse, projection, normalization, and comparison statuses. The four old source-key witnesses are regression inputs only; do not infer Complete or parity."
+  },
+  "retention": {
+    "status": "REFERENCED_EXISTING_SELECTED_ARTIFACTS",
+    "note": "The bound source/schema/adapter files and each gate's prechild.json, record.json, stdout.raw, and stderr.raw are referenced by exact path and SHA-256 above. This packet is a curated index, not proof. No toolchain tree, full 2,401-input snapshot copy, or all-105 AST graph bundle is retained here."
+  },
+  "links": {
+    "inventory": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "sdd": "docs/RECEIVER_PARENTHESIZED_CALL_BLOCK_SDD.md",
+    "implementation_plan": "docs/RECEIVER_PARENTHESIZED_CALL_BLOCK_IMPLEMENTATION_PLAN.md",
+    "historical_all105_sdd": "docs/SOURCE_CLOSURE_ALL105_SDD.md",
+    "historical_all105_packet": ".landmark/evidence/source-closure-all105-checkpoint09d.json"
+  },
+  "decay": {
+    "stale_when": "Any bound implementation/spec/schema/adapter/gate/runner/toolchain byte, source input, or recorded input snapshot changes; the precommit repository identity alone is also insufficient for a fresh source-frontier claim.",
+    "refresh": "Rehash the exact implementation/schema inputs, rerun the affected pinned focused/native/format/public gates if their inputs changed, and use a new clean committed source manifest plus candidate and Pin captures before making any source-status or parity claim.",
+    "failure_policy": "Keep these receipts as historical records and downgrade any affected current claim to IN_PROGRESS until the corresponding bounded gate is refreshed."
+  }
+}

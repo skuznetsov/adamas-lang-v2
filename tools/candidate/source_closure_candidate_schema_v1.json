@@ -260,9 +260,9 @@
   },
   "coverage_sources": [
     {
-      "lines": "2-142",
+      "lines": "2-145",
       "path": "src/adamas_v2/frontend/syntax_node.cr",
-      "sha256": "cf9f6dcbf3b95b3d3a4ecda620316872cb30350e18b317e9a0b7db0e383b8eed"
+      "sha256": "5893b3fba865bc9f65a46e1c240983f5c2565f64225b8633f69dd7a3cb062f60"
     },
     {
       "lines": "5-27",
@@ -270,9 +270,9 @@
       "sha256": "59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576"
     },
     {
-      "lines": "10-84",
+      "lines": "10-84,105-157",
       "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
-      "sha256": "4751588ff4fff7bb8d8b3f054e8c82569ef53d70b78ba6a54028cec1669e1617"
+      "sha256": "baf4c3882784630b96928e2865fc5b083703fc9bbb051cf0f96eb2980d4f26b0"
     },
     {
       "lines": "1-88",
@@ -295,9 +295,9 @@
       "sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f"
     },
     {
-      "lines": "72-140",
+      "lines": "72-140,278-282",
       "path": "src/adamas_v2/frontend/parser_types.cr",
-      "sha256": "1b01af60d1149baca5a33cfdb3178da3123c408b9b78981360815c1f1fb4c002"
+      "sha256": "fe4f3c6fa236deaf86c665e1353b94a2af54394e137288640b7f88f5682b2795"
     },
     {
       "lines": "11-35",
@@ -467,7 +467,7 @@
   "tree_contract": {
     "citations": [
       "syntax_tree.cr:5-27",
-      "syntax_tree_validator.cr:10-84",
+      "syntax_tree_validator.cr:10-84,105-157",
       "source_span.cr:1-35",
       "node_ref.cr:79-86"
     ],

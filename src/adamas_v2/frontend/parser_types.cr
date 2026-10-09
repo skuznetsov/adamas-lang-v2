@@ -278,7 +278,7 @@ module AdamasV2
     def receiver_call?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       node = @nodes[ref.index.to_i32]
-      node.kind.call? && node.call_form.try(&.receiver?) == true
+      node.receiver_call_block_owner?
     end
 
     def implicit_call_without_arguments?(ref : NodeRef) : Bool

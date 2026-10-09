@@ -139,5 +139,9 @@ module AdamasV2
     def block_parameters : Array(BlockParameterMetadata)
       @block_parameters.map { |parameter| BlockParameterMetadata.new(parameter.name, parameter.name_span) }
     end
+
+    def receiver_call_block_owner? : Bool
+      kind.call? && (call_form == CallForm::Receiver || call_form == CallForm::ReceiverParenthesized)
+    end
   end
 end
