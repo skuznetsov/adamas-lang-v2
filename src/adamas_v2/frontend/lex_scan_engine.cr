@@ -113,14 +113,14 @@ module AdamasV2
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x7b_u8
-        if @context.base_decision.empty_typed_hash?
+        if @context.base_decision.empty_typed_hash? || @context.brace_call_block_tokens_enabled?
           add_token(LexTokenKind::LeftBrace, "{", @position, @position + 1)
           @position += 1
         else
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x7d_u8
-        if @context.base_decision.empty_typed_hash?
+        if @context.base_decision.empty_typed_hash? || @context.brace_call_block_tokens_enabled?
           add_token(LexTokenKind::RightBrace, "}", @position, @position + 1)
           @position += 1
         else

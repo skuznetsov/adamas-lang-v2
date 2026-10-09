@@ -112,6 +112,76 @@ module AdamasV2
       rescanned_semicolon.same_occurrence?(buffered_semicolon).should be_true
     end
 
+    it "invalidates buffered suffixes when only the brace-call-block overlay changes" do
+      revision = LexScanCursorSpecHelpers.revision("{}[]")
+      cursor = TokenCursor.new(revision)
+      cursor.raw_item_at(0).as(ParseUnsupported).span.start_byte.should eq(0_i64)
+      checkpoint = cursor.committed_checkpoint
+
+      buffered_brace = cursor.with_brace_call_block_tokens do
+        cursor.context.base_decision.should eq(LexScanDecision::Legacy)
+        cursor.context.ternary_delimiters_enabled?.should be_false
+        cursor.context.brace_call_block_tokens_enabled?.should be_true
+        opening = cursor.current_token.not_nil!
+        opening.kind.should eq(LexTokenKind::LeftBrace)
+        cursor.advance_raw(1)
+        cursor.current_token.not_nil!.kind.should eq(LexTokenKind::RightBrace)
+        cursor.advance_raw(1)
+        cursor.raw_item_at(0).as(ParseUnsupported).span.start_byte.should eq(2_i64)
+        cursor.raw_item_at(0).as(ParseUnsupported).kind.should eq(LexUnsupportedKind::Syntax)
+        opening
+      end
+
+      cursor.context.base_decision.should eq(LexScanDecision::Legacy)
+      cursor.context.ternary_delimiters_enabled?.should be_false
+      cursor.context.brace_call_block_tokens_enabled?.should be_false
+      cursor.committed_checkpoint.same?(checkpoint).should be_false
+      cursor.raw_item_at(0).as(ParseUnsupported).span.start_byte.should eq(2_i64)
+      cursor.raw_item_at(0).as(ParseUnsupported).kind.should eq(LexUnsupportedKind::Syntax)
+      buffered_brace.kind.should eq(LexTokenKind::LeftBrace)
+    end
+
+    it "restores nested base and ternary contexts after a brace overlay ParserAbort" do
+      revision = LexScanCursorSpecHelpers.revision("T?{}")
+      cursor = TokenCursor.new(revision)
+      cursor.current_token.not_nil!.value.should eq("T")
+      cursor.advance_raw(1)
+      original_context = cursor.context
+      committed = cursor.committed_checkpoint
+
+      expect_raises(ParserAbort) do
+        cursor.with_ternary_delimiters do
+          cursor.with_brace_call_block_tokens do
+            cursor.with_decision(LexScanDecision::IndexRead) do
+              cursor.context.base_decision.should eq(LexScanDecision::IndexRead)
+              cursor.context.ternary_delimiters_enabled?.should be_true
+              cursor.context.brace_call_block_tokens_enabled?.should be_true
+              cursor.current_token.not_nil!.kind.should eq(LexTokenKind::Question)
+              cursor.advance_raw(1)
+              cursor.current_token.not_nil!.kind.should eq(LexTokenKind::LeftBrace)
+              cursor.advance_raw(1)
+              cursor.with_decision(LexScanDecision::TypeSyntax) do
+                cursor.context.base_decision.should eq(LexScanDecision::TypeSyntax)
+                cursor.context.ternary_delimiters_enabled?.should be_true
+                cursor.context.brace_call_block_tokens_enabled?.should be_true
+                cursor.current_token.not_nil!.kind.should eq(LexTokenKind::RightBrace)
+                raise ParserAbort.new(
+                  ParseStatus::Unsupported,
+                  ParseIssue.new(ParseIssueCode::UnsupportedSyntax, "brace overlay scope abort probe", SourceSpan.new(revision, 3_i64, 4_i64))
+                )
+              end
+            end
+          end
+        end
+      end
+
+      cursor.context.should eq(original_context)
+      cursor.committed_checkpoint.position.should eq(3)
+      cursor.committed_checkpoint.same?(committed).should be_false
+      cursor.raw_item_at(0).as(ParseUnsupported).span.start_byte.should eq(3_i64)
+      cursor.raw_item_at(0).as(ParseUnsupported).kind.should eq(LexUnsupportedKind::Syntax)
+    end
+
     it "restores nested base decisions and the ternary overlay after an exception" do
       revision = LexScanCursorSpecHelpers.revision("T?;")
       cursor = TokenCursor.new(revision)

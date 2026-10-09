@@ -15,7 +15,7 @@ module AdamasV2
     end
   end
 
-  # Source geometry for the deliberately bounded simple do-header metadata.
+  # Source geometry for the deliberately bounded do/brace-header metadata.
   # Revision ownership is checked by SyntaxTreeValidator before this helper is
   # asked to inspect source bytes.
   private class BlockParameterMetadataValidator
@@ -28,9 +28,16 @@ module AdamasV2
 
     def valid_for?(block_span : SourceSpan, parameters : Array(BlockParameterMetadata), header : SourceSpan?) : Bool
       return header.nil? if parameters.empty?
-      return false unless header && header.start_byte >= block_span.start_byte + 2 &&
+      opening_end = if @layout.keyword_matches_at?(block_span.start_byte, "do")
+                      block_span.start_byte + 2
+                    elsif block_span.start_byte < @revision.byte_size && @revision.byte_at(block_span.start_byte) == '{'.ord.to_u8
+                      block_span.start_byte + 1
+                    else
+                      return false
+                    end
+      return false unless header && header.start_byte >= opening_end &&
                           header.end_byte > header.start_byte + 1 &&
-                          @layout.skip_horizontal_only(block_span.start_byte + 2, header.start_byte) == header.start_byte &&
+                          @layout.skip_horizontal_only(opening_end, header.start_byte) == header.start_byte &&
                           @layout.line_terminator_free?(header.start_byte, header.end_byte) &&
                           @revision.byte_at(header.start_byte) == '|'.ord.to_u8 &&
                           @revision.byte_at(header.end_byte - 1) == '|'.ord.to_u8

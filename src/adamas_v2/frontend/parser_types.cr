@@ -65,6 +65,40 @@ module AdamasV2
     end
   end
 
+  # One-shot permission for a ParenthesizedDirect brace call block used as the
+  # complete RHS of a local assignment statement in an existing CallBlockBody.
+  # The assignment parser binds the RHS start after '='; the expression parser
+  # can claim it only for that root call and the same enclosing do-block.
+  private class CallBlockBodyAssignmentBraceGrant
+    getter statement_start_byte : Int64
+    getter enclosing_block_start_byte : Int64
+
+    @rhs_start_byte : Int64?
+    @consumed : Bool
+
+    def initialize(@statement_start_byte : Int64, @enclosing_block_start_byte : Int64)
+      @rhs_start_byte = nil
+      @consumed = false
+    end
+
+    def bind_rhs!(statement_start_byte : Int64, enclosing_block_start_byte : Int64, rhs_start_byte : Int64) : Bool
+      return false if @consumed || !@rhs_start_byte.nil?
+      return false unless statement_start_byte == @statement_start_byte &&
+                          enclosing_block_start_byte == @enclosing_block_start_byte
+
+      @rhs_start_byte = rhs_start_byte
+      true
+    end
+
+    def claim!(call_start_byte : Int64, enclosing_block_start_byte : Int64) : Bool
+      return false if @consumed || @rhs_start_byte != call_start_byte ||
+                      enclosing_block_start_byte != @enclosing_block_start_byte
+
+      @consumed = true
+      true
+    end
+  end
+
   private alias StatementContinuation = Proc(StatementContext, StatementSlot, NodeRef)
   private alias ExpressionContinuation = Proc(StatementContext, NodeRef)
   private alias CaseSubjectContinuation = Proc(StatementContext, NodeRef)
@@ -224,6 +258,11 @@ module AdamasV2
       node.kind.call? && node.children.empty?
     end
 
+    def call_expression?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @nodes[ref.index.to_i32].kind.call?
+    end
+
     # Distinguishes command-call candidates from completed calls. A childless
     # ParenthesizedDirect call is a complete expression, while only a plain
     # implicit call or receiver call can absorb an adjacent signed/splat token.
@@ -285,6 +324,12 @@ module AdamasV2
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       node = @nodes[ref.index.to_i32]
       node.kind.call? && node.call_form == CallForm::Implicit && node.children.empty?
+    end
+
+    def parenthesized_direct_call_with_one_argument?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      node = @nodes[ref.index.to_i32]
+      node.kind.call? && node.call_form == CallForm::ParenthesizedDirect && node.children.size == 1
     end
 
     def index_write_call?(ref : NodeRef) : Bool

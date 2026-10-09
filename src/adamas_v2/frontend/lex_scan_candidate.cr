@@ -112,25 +112,39 @@ module AdamasV2
   private struct LexScanContext
     getter base_decision : LexScanDecision
     getter ternary_delimiters_enabled : Bool
+    getter brace_call_block_tokens_enabled : Bool
 
-    def initialize(@base_decision : LexScanDecision, @ternary_delimiters_enabled : Bool = false)
+    def initialize(
+      @base_decision : LexScanDecision,
+      @ternary_delimiters_enabled : Bool = false,
+      @brace_call_block_tokens_enabled : Bool = false,
+    )
     end
 
     def ternary_delimiters_enabled? : Bool
       @ternary_delimiters_enabled
     end
 
+    def brace_call_block_tokens_enabled? : Bool
+      @brace_call_block_tokens_enabled
+    end
+
     def with_base_decision(decision : LexScanDecision) : self
-      LexScanContext.new(decision, @ternary_delimiters_enabled)
+      LexScanContext.new(decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled)
     end
 
     def with_ternary_delimiters(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, enabled)
+      LexScanContext.new(@base_decision, enabled, @brace_call_block_tokens_enabled)
+    end
+
+    def with_brace_call_block_tokens(enabled : Bool = true) : self
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, enabled)
     end
 
     def ==(other : self) : Bool
       @base_decision == other.base_decision &&
-        @ternary_delimiters_enabled == other.ternary_delimiters_enabled
+        @ternary_delimiters_enabled == other.ternary_delimiters_enabled &&
+        @brace_call_block_tokens_enabled == other.brace_call_block_tokens_enabled
     end
   end
 

@@ -851,4 +851,48 @@ describe AdamasV2::NativeSliceCompiler do
       end
     end
   end
+
+  it "keeps assignment-owned brace roots outside scalar lowering" do
+    {
+      {"right-brace", "}", "right_brace?"},
+      {"right-bracket", "]", "right_bracket?"},
+    }.each do |label, delimiter, predicate|
+      source = "class NativeBraceCallBlockLoweringProbe\n  def run\n    @receiver.work() do\n      closing = current_marker(\"#{delimiter}\") { |token| token.kind.#{predicate} }\n    end\n  end\nend\n"
+      revision = native_revision(source, "brace-call-block-lowering-#{label}")
+      parsed = AdamasV2::Parser.new(revision).parse
+      parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+
+      tree = parsed.tree.not_nil!
+      class_def = tree.resolve(tree.root)
+      nominal_body = tree.resolve(class_def.children.last)
+      method_def = tree.resolve(nominal_body.children.first)
+      method_body = tree.resolve(method_def.children.last)
+      outer_wrapper = tree.resolve(method_body.children.first)
+      outer_block = tree.resolve(outer_wrapper.children.last)
+      assignment = tree.resolve(outer_block.children.first)
+      inner_wrapper = tree.resolve(assignment.children.last)
+      inner_wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+      inner_call = tree.resolve(inner_wrapper.children.first)
+      inner_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+      inner_block = tree.resolve(inner_wrapper.children.last)
+      inner_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+
+      {inner_wrapper, inner_block}.each do |syntax_root|
+        lowered = AdamasV2::ScalarLowerer.new(revision).lower_roots(
+          tree,
+          [syntax_root.ref],
+          syntax_root.span
+        )
+        lowered.success?.should be_false
+        lowered.tree.should be_nil
+        diagnostic = lowered.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+        diagnostic.range.should be_a(AdamasV2::SourceSpan)
+        diagnostic_span = diagnostic.range.as(AdamasV2::SourceSpan)
+        diagnostic_span.validate_for!(revision)
+        diagnostic_span.start_byte.should eq(syntax_root.span.start_byte)
+        diagnostic_span.end_byte.should eq(syntax_root.span.end_byte)
+      end
+    end
+  end
 end

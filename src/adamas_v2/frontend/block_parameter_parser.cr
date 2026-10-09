@@ -13,6 +13,12 @@ module AdamasV2
       end
     end
 
+    def parse_after_brace : Tuple(Array(BlockParameterMetadata), SourceSpan?)
+      @session.with_scan_decision(LexScanDecision::TypeSyntax) do
+        parse_header
+      end
+    end
+
     private def parse_header : Tuple(Array(BlockParameterMetadata), SourceSpan?)
       @session.skip_horizontal_and_comments
       opening = @session.current_item

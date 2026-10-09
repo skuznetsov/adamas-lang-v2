@@ -10,6 +10,7 @@ module AdamasV2
     @bindings : Hash(String, ParseBindingState)
     @nesting : Int32
     @call_block_depth : Int32
+    @call_block_body_opening_starts : Array(Int64?)
     @receiver_shorthand_context_depth : Int32
     @receiver_shorthand_suppression_depth : Int32
     @receiver_shorthand_body_depth : Int32
@@ -23,6 +24,7 @@ module AdamasV2
       @bindings = {} of String => ParseBindingState
       @nesting = 0
       @call_block_depth = 0
+      @call_block_body_opening_starts = [] of Int64?
       @receiver_shorthand_context_depth = 0
       @receiver_shorthand_suppression_depth = 0
       @receiver_shorthand_body_depth = 0
@@ -97,6 +99,12 @@ module AdamasV2
       end
     end
 
+    def with_brace_call_block_tokens(&block : -> NodeRef) : NodeRef
+      @cursor.with_brace_call_block_tokens do
+        yield.as(NodeRef)
+      end
+    end
+
     def with_empty_typed_hash_preflight(&block : -> T) : T forall T
       previous = @cursor.context
       @empty_typed_hash_preflight_depth += 1
@@ -167,6 +175,10 @@ module AdamasV2
       @arena.bare_call?(ref)
     end
 
+    def call_expression?(ref : NodeRef) : Bool
+      @arena.call_expression?(ref)
+    end
+
     def unparenthesized_command_call?(ref : NodeRef) : Bool
       @arena.unparenthesized_command_call?(ref)
     end
@@ -197,6 +209,14 @@ module AdamasV2
 
     def implicit_call_without_arguments?(ref : NodeRef) : Bool
       @arena.implicit_call_without_arguments?(ref)
+    end
+
+    def parenthesized_direct_call_with_one_argument?(ref : NodeRef) : Bool
+      @arena.parenthesized_direct_call_with_one_argument?(ref)
+    end
+
+    def current_call_block_body_opening_start? : Int64?
+      @call_block_body_opening_starts.last?
     end
 
     def index_write_call?(ref : NodeRef) : Bool
@@ -376,15 +396,21 @@ module AdamasV2
       end
     end
 
-    def with_call_block_binding_scope(parameters : Array(BlockParameterMetadata) = [] of BlockParameterMetadata, &block : -> T) : T forall T
+    def with_call_block_binding_scope(
+      parameters : Array(BlockParameterMetadata) = [] of BlockParameterMetadata,
+      body_opening_start_byte : Int64? = nil,
+      &block : -> T
+    ) : T forall T
       outer_bindings = @bindings
       @bindings = @bindings.dup
       parameters.each { |parameter| @bindings[parameter.name] = ParseBindingState::Bound }
       @call_block_depth += 1
+      @call_block_body_opening_starts << body_opening_start_byte
       begin
         yield
       ensure
         @bindings = outer_bindings
+        @call_block_body_opening_starts.pop
         @call_block_depth -= 1
       end
     end

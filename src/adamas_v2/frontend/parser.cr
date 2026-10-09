@@ -223,12 +223,18 @@ module AdamasV2
                                       end
 
       if assignment_ahead?(token)
+        call_block_body_brace_grant = if context.method_body? && slot.call_block_body?
+                                        if enclosing_block_start = @session.current_call_block_body_opening_start?
+                                          CallBlockBodyAssignmentBraceGrant.new(token.span.start_byte, enclosing_block_start)
+                                        end
+                                      end
         parse_body_expression_slot(context, slot) do
           parse_assignment(
             token,
             context,
             allow_specialized_assignments,
-            allow_class_variable_op_assignments: class_variable_op_assignments
+            allow_class_variable_op_assignments: class_variable_op_assignments,
+            call_block_body_brace_grant: call_block_body_brace_grant
           )
         end
       else
@@ -307,6 +313,7 @@ module AdamasV2
       allow_specialized_assignments : Bool,
       allow_call_block : Bool = true,
       allow_class_variable_op_assignments : Bool? = nil,
+      call_block_body_brace_grant : CallBlockBodyAssignmentBraceGrant? = nil,
     ) : NodeRef
       assign = @session.peek_after_ignored(1).as?(ParseToken) || reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
       unless assign.kind.assign?
@@ -340,12 +347,35 @@ module AdamasV2
         reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
       end
 
-      value = parse_expression(
-        context,
-        allow_specialized_assignments,
-        allow_call_block,
-        allow_class_variable_op_assignments: allow_class_variable_op_assignments
-      )
+      if grant = call_block_body_brace_grant
+        rhs_token = current_token
+        if rhs_token
+          grant.bind_rhs!(
+            target.span.start_byte,
+            @session.current_call_block_body_opening_start? || -1_i64,
+            rhs_token.span.start_byte
+          )
+        end
+      end
+
+      value = if grant = call_block_body_brace_grant
+                @session.with_brace_call_block_tokens do
+                  expression = parse_expression(
+                    context,
+                    allow_specialized_assignments,
+                    allow_call_block,
+                    allow_class_variable_op_assignments: allow_class_variable_op_assignments
+                  )
+                  @expressions.attach_assignment_brace_call_block(expression, context, grant)
+                end
+              else
+                parse_expression(
+                  context,
+                  allow_specialized_assignments,
+                  allow_call_block,
+                  allow_class_variable_op_assignments: allow_class_variable_op_assignments
+                )
+              end
       @session.bind(target.value)
       target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
       value_span = @session.span_for(value)

@@ -103,13 +103,16 @@ module AdamasV2
       ConstantAssignmentOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       validate_generic_type_ownership!(parent_index)
       TypeCompositionOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
-      validate_call_block_ownership!(parent_index)
+      validate_call_block_ownership!(parent_index, visibility_receiver_method_owner_facts)
       CaseWhenOwnershipValidator.new(@revision).validate_ownership!(@nodes, parent_index)
       validate_class_variable_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)
       IndexWriteOwnershipValidator.new(@nodes, parent_index).validate_ownership!
     end
 
-    private def validate_call_block_ownership!(parent_index : Array(Int32)) : Nil
+    private def validate_call_block_ownership!(
+      parent_index : Array(Int32),
+      visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?),
+    ) : Nil
       @nodes.each_with_index do |node, index|
         next unless node.kind.block?
 
@@ -121,11 +124,21 @@ module AdamasV2
       end
 
       owner_validator = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
+      brace_owner_validator = ParenthesizedBraceCallBlockOwnerValidator.new(
+        @revision,
+        @nodes,
+        visibility_receiver_method_owner_facts
+      )
       @nodes.each_with_index do |node, call_block_index|
         next unless node.kind.call_with_block?
 
         call_ref = node.children.first
         call = @nodes[call_ref.index.to_i32]
+        block = @nodes[node.children.last.index.to_i32]
+        if brace_owner_validator.brace_block?(block)
+          brace_owner_validator.validate!(node, call, block, call_block_index, parent_index)
+          next
+        end
         next if call.receiver_call_block_owner?
 
         unless call.call_form == CallForm::Implicit && call.children.empty?

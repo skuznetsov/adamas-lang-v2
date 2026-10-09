@@ -112,6 +112,12 @@ module AdamasV2
       end
     end
 
+    def with_brace_call_block_tokens(&block : -> T) : T forall T
+      with_context(@context.with_brace_call_block_tokens) do
+        yield
+      end
+    end
+
     def with_context(context : LexScanContext, &block : -> T) : T forall T
       previous = @context
       switch_context(context)

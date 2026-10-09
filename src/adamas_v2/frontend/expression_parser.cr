@@ -17,6 +17,7 @@ module AdamasV2
     @shorthand_blocks : ShorthandBlockParser
     @arithmetic : NominalArithmeticParser
     @block_parameter_parser : BlockParameterParser
+    @assignment_brace_call_blocks : AssignmentBraceCallBlockParser
 
     def initialize(@session : ParseSession)
       @paths = PathParser.new(@session)
@@ -32,6 +33,7 @@ module AdamasV2
       @ternary_parser = TernaryParser.new(@session)
       @shorthand_blocks = ShorthandBlockParser.new(@session)
       @block_parameter_parser = BlockParameterParser.new(@session)
+      @assignment_brace_call_blocks = AssignmentBraceCallBlockParser.new(@session, @block_parameter_parser)
       @arithmetic = NominalArithmeticParser.new(
         @session,
         ->(context : StatementContext, grant : IndexWriteStatementGrant?) { parse_atom_with_postfix(context, grant) },
@@ -135,6 +137,19 @@ module AdamasV2
         end
       end
       attach_call_block(parse(context, nil, not_operand_finisher), statements, allow_call_block)
+    end
+
+    # Delegate the separately scoped assignment-root brace route to its
+    # focused parser collaborator. The callback preserves this parser's body
+    # expression grammar without moving it into the collaborator.
+    def attach_assignment_brace_call_block(
+      expression : NodeRef,
+      context : StatementContext,
+      grant : CallBlockBodyAssignmentBraceGrant,
+    ) : NodeRef
+      @assignment_brace_call_blocks.attach(expression, context, grant) do |body_context|
+        parse(body_context)
+      end
     end
 
     private def attach_call_block(
@@ -845,7 +860,7 @@ module AdamasV2
         parameters, header_span = @block_parameter_parser.parse_after_do
         body_parser = StatementBodyParser.new(@session)
         body_parser.consume_opening_separators
-        body_refs = @session.with_call_block_binding_scope(parameters) do
+        body_refs = @session.with_call_block_binding_scope(parameters, opening.span.start_byte) do
           body_parser.parse_until_end(statements, "call block", StatementSlot::CallBlockBody)
         end
         ending = consume_call_block_end!
