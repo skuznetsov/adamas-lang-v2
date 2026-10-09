@@ -71,7 +71,7 @@ def setup_artifact(schema: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
         "closure_sha256": "2" * 64,
         "head": "3" * 40,
         "pin": {"version": "1.21.1", "commit": "4" * 40, "tree": "5" * 40},
-        "schema_sha256": digest((ROOT / "tools/candidate/source_closure_candidate_schema_v1.json").read_bytes()),
+        "schema_sha256": digest((ROOT / "tools/candidate/source_closure_candidate_schema_v2.json").read_bytes()),
     }
     member = {"order": 0, "path": "src/one.cr", "bytes": len(source), "sha256": digest(source)}
     document = {
@@ -128,6 +128,13 @@ def expect_wire_error(label: str, thunk: Callable[[], Any]) -> None:
 def test_graph_guards(schema: dict[str, Any]) -> None:
     original, capture, member, source = setup_artifact(schema)
     validate_document(original, capture, member, source, schema)
+
+    v1_document = copy.deepcopy(original)
+    v1_document["schema"] = "adamas-v2-candidate-syntax-graph/v1"
+    expect_wire_error(
+        "historical v1 graph label under the current v2 reader",
+        lambda: validate_document(v1_document, capture, member, source, schema),
+    )
 
     # Same node count and kind, but a changed scalar must not match the sealed
     # artifact digest. This is integrity evidence, not semantic AST validation.
@@ -354,6 +361,21 @@ def test_run_directory_guards(schema: dict[str, Any]) -> None:
         if result["status"] != "Complete":
             raise AssertionError("valid ordered two-member run was not accepted")
 
+        stale_view = copy.deepcopy(verified_view)
+        stale_view["schema_sha256"] = digest(
+            (ROOT / "tools/candidate/source_closure_candidate_schema_v1.json").read_bytes()
+        )
+        expect_wire_error(
+            "v1 schema-bound verified view under the current v2 reader",
+            lambda: wire.validate_run_directory(
+                run_dir,
+                expected_index_sha256=index_sha,
+                verified_view=stale_view,
+                schema=schema,
+                repo_root=repo_root,
+            ),
+        )
+
         run_dir.rename(root / "valid-run")
         reordered = copy.deepcopy(index)
         reordered["members"].reverse()
@@ -479,7 +501,7 @@ sys.exit(7)
 '''
     try:
         completed = subprocess.run(
-            [sys.executable, "-I", "-c", code, config],
+            [sys.executable, "-I", "-B", "-S", "-c", code, config],
             check=False,
             # The helper's contract is its exit code; nested output is not
             # evidence and is discarded so a failure cannot fill unbounded
@@ -548,7 +570,7 @@ def test_preparer_rejects_symlink_ancestors() -> None:
 
 
 def test_schema_integer_caps() -> None:
-    original = (ROOT / "tools/candidate/source_closure_candidate_schema_v1.json").read_text(encoding="utf-8")
+    original = (ROOT / "tools/candidate/source_closure_candidate_schema_v2.json").read_text(encoding="utf-8")
     document = json.loads(original)
     document["capture_limits"]["members"] = float(document["capture_limits"]["members"])
     with tempfile.TemporaryDirectory(prefix="candidate-tree-schema-") as temporary:
@@ -561,12 +583,48 @@ def test_schema_integer_caps() -> None:
     raise AssertionError("floating point capture limit was accepted as an integer cap")
 
 
+def test_schema_v2_transition() -> None:
+    try:
+        schema_module.load_verified_schema(ROOT, ROOT / "tools/candidate/source_closure_candidate_schema_v1.json")
+    except schema_module.CandidateSchemaError:
+        pass
+    else:
+        raise AssertionError("historical v1 schema map was accepted by the current v2 loader")
+
+    original = json.loads((ROOT / "tools/candidate/source_closure_candidate_schema_v2.json").read_text(encoding="utf-8"))
+    if not original["enum_domains"]["SyntaxNodeKind"] or original["enum_domains"]["SyntaxNodeKind"][-1] != "CharLiteral":
+        raise AssertionError("v2 SyntaxNodeKind must append CharLiteral after all v1 values")
+
+    mutations = (
+        ("duplicate enum copy mismatch", lambda d: d["coverage"]["enum_domains"]["SyntaxNodeKind"].pop()),
+        (
+            "reordered duplicate enum copies",
+            lambda d: (
+                d["enum_domains"]["SyntaxNodeKind"].reverse(),
+                d["coverage"]["enum_domains"]["SyntaxNodeKind"].reverse(),
+            ),
+        ),
+    )
+    for label, mutate in mutations:
+        document = copy.deepcopy(original)
+        mutate(document)
+        with tempfile.TemporaryDirectory(prefix="candidate-tree-v2-schema-") as temporary:
+            path = Path(temporary).resolve(strict=True) / "schema.json"
+            path.write_text(json.dumps(document), encoding="utf-8")
+            try:
+                schema_module.load_verified_schema(ROOT, path)
+            except schema_module.CandidateSchemaError:
+                continue
+        raise AssertionError(f"{label}: invalid v2 enum domains were accepted")
+
+
 def main() -> None:
     schema = schema_module.load_verified_schema(ROOT)
     test_graph_guards(schema)
     test_integer_literal_storage_types(schema)
     test_run_directory_guards(schema)
     test_schema_integer_caps()
+    test_schema_v2_transition()
     test_fifo_readers()
     test_preparer_rejects_symlink_ancestors()
     print("candidate source-closure wire checks: PASS")

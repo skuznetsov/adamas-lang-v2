@@ -59,6 +59,8 @@ module AdamasV2
         end
       when 0x22_u8
         scan_string_literal
+      when 0x27_u8
+        scan_character_literal
       when 0x40_u8
         if @position + 1 < @bytes.size && @bytes[@position + 1] == 0x40_u8
           scan_class_variable
@@ -230,6 +232,32 @@ module AdamasV2
       end
 
       add_unterminated_string_error(start, start)
+    end
+
+    private def scan_character_literal : Nil
+      start = @position
+      if CharacterLiteralSourceShape.deferred_escape?(@bytes, start)
+        scan_unsupported(LexUnsupportedKind::Syntax)
+        return
+      end
+
+      if literal = CharacterLiteralSourceShape.read(@bytes, start)
+        @position = literal.finish_byte
+        add_token(LexTokenKind::CharLiteral, literal.value, start, @position)
+        return
+      end
+
+      finish = CharacterLiteralSourceShape.malformed_finish_byte(@bytes, start)
+      finish = Math.max(finish, start + 1)
+      @position = finish
+      offending = RawByteRange.new(@revision, start.to_i64, (start + 1).to_i64)
+      diagnostic = LexDiagnostic.new(
+        LexDiagnosticCode::MalformedCharacterLiteral,
+        "Malformed character literal",
+        offending
+      )
+      add_error(diagnostic, start, finish)
+      @status = LexStatus::LexicalError if @status.complete?
     end
 
     private def scan_instance_variable : Nil

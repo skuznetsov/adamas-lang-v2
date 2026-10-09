@@ -1024,6 +1024,7 @@ def compare_source_span_fixture(
     method_ivar_generic_parameter_schema: str | None = None,
     union_type_schema: str | None = None,
     method_ivar_assignment_schema: str | None = None,
+    raw_char_literal_schema: str | None = None,
     candidate_wire_output: Path | None = None,
 ) -> int:
     fixture = json.loads(fixture_path.read_text())
@@ -1032,6 +1033,41 @@ def compare_source_span_fixture(
         or fixture.get("schema") != 1 or fixture.get("profile") != "source-span"
     ):
         raise RuntimeError("source-span fixture must use schema 1 and profile source-span")
+    if raw_char_literal_schema is not None:
+        raw_char_path = Path(__file__).resolve().with_name("source_span_raw_char_literal_projection.py")
+        raw_char_spec = importlib.util.spec_from_file_location("source_span_raw_char_literal_cli", raw_char_path)
+        if raw_char_spec is None or raw_char_spec.loader is None:
+            raise RuntimeError("could not load the raw CharLiteral selector validator")
+        raw_char = importlib.util.module_from_spec(raw_char_spec)
+        sys.modules[raw_char_spec.name] = raw_char
+        raw_char_spec.loader.exec_module(raw_char)
+        try:
+            raw_char.validate_profile_tuple(
+                profile="source-span",
+                raw_char_literal_schema=raw_char_literal_schema,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                projection_profile=projection_profile,
+                other_selectors={
+                    "block_parameter_schema": block_parameter_schema,
+                    "block_ast_schema": block_ast_schema,
+                    "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                    "nominal_if_else_schema": nominal_if_else_schema,
+                    "nominal_unless_else_schema": nominal_unless_else_schema,
+                    "unary_not_schema": unary_not_schema,
+                    "is_a_predicate_schema": is_a_predicate_schema,
+                    "ternary_expression_schema": ternary_expression_schema,
+                    "empty_typed_hash_schema": empty_typed_hash_schema,
+                    "empty_typed_array_schema": empty_typed_array_schema,
+                    "index_read_schema": index_read_schema,
+                    "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                    "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                    "union_type_schema": union_type_schema,
+                    "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                },
+            )
+        except raw_char.RawCharLiteralProjectionError as error:
+            raise RuntimeError(str(error)) from error
     if (
         ternary_expression_schema is not None
         and projection_profile != "ternary-expression-full-ast-v1"
@@ -1290,6 +1326,9 @@ def compare_source_span_fixture(
     normalizer = importlib.util.module_from_spec(normalizer_spec)
     sys.modules[normalizer_spec.name] = normalizer
     normalizer_spec.loader.exec_module(normalizer)
+    pin_document = fixture.get("pin")
+    pin_ast = pin_document.get("ast") if isinstance(pin_document, dict) else None
+    normalizer.SourceSpanProjector.validate_pin_char_literal_schema(pin_ast, raw_char_literal_schema)
 
     toolchain_manifest = json.loads((repository / "tools/native/toolchain-manifest.json").read_text())
     with tempfile.TemporaryDirectory(prefix="adamas-source-span-", dir="/private/tmp") as temporary:
@@ -1308,7 +1347,8 @@ def compare_source_span_fixture(
         command = [str(crystal), "run", str(candidate_path), "--", str(fixture_path), str(wire_path)]
         if ast_field_schema == "call-block-params-v1" or block_parameter_schema is not None:
             command.append("call-block-params-v1")
-        result = runner.run_bounded(command, cwd=repository, env=candidate_env, timeout=120, label="source-span-candidate-wire")
+        pin_child_timeout = 90 if raw_char_literal_schema is not None else 120
+        result = runner.run_bounded(command, cwd=repository, env=candidate_env, timeout=pin_child_timeout, label="source-span-candidate-wire")
         if result.returncode:
             raise RuntimeError(
                 f"source-span candidate serializer failed ({result.returncode})\n"
@@ -1330,6 +1370,7 @@ def compare_source_span_fixture(
             ternary_expression_schema=ternary_expression_schema,
             empty_typed_hash_schema=empty_typed_hash_schema,
             empty_typed_array_schema=empty_typed_array_schema,
+            raw_char_literal_schema=raw_char_literal_schema,
             index_read_schema=index_read_schema,
             visibility_multiline_signature_schema=visibility_multiline_signature_schema,
             method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
@@ -1465,6 +1506,11 @@ def main() -> int:
         help="inventory-owner selector required by the empty typed-hash profile",
     )
     parser.add_argument(
+        "--source-span-char-literal-schema",
+        choices=("raw-char-literal-v1",),
+        help="explicit single-scalar raw CharLiteral projection in the selected full-AST tuple",
+    )
+    parser.add_argument(
         "--source-span-candidate-wire-output",
         type=Path,
         help="optionally retain the passing candidate wire at a new path (never overwrites)",
@@ -1495,7 +1541,7 @@ def main() -> int:
     if crystal != expected_crystal.resolve():
         raise RuntimeError(f"use the verified pinned compiler artifact at {expected_crystal}")
     run(
-        [sys.executable, str(repository / "scripts/prepare_oracle.py"), "--verify", "--manifest", str(manifest_path)],
+        [sys.executable, "-I", "-B", "-S", str(repository / "scripts/prepare_oracle.py"), "--verify", "--manifest", str(manifest_path)],
         cwd=repository,
         env=os.environ,
     )
@@ -1549,6 +1595,7 @@ def main() -> int:
             method_ivar_generic_parameter_schema=args.source_span_method_ivar_generic_parameter_schema,
             union_type_schema=args.source_span_union_type_schema,
             method_ivar_assignment_schema=args.source_span_method_ivar_assignment_schema,
+            raw_char_literal_schema=args.source_span_char_literal_schema,
             candidate_wire_output=args.source_span_candidate_wire_output,
         )
     if (
@@ -1570,6 +1617,7 @@ def main() -> int:
         or args.source_span_method_ivar_generic_parameter_schema is not None
         or args.source_span_union_type_schema is not None
         or args.source_span_method_ivar_assignment_schema is not None
+        or args.source_span_char_literal_schema is not None
         or args.source_span_candidate_wire_output is not None
     ):
         raise RuntimeError("source-span schema selectors are only valid for the source-span profile")

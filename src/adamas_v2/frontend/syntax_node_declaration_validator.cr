@@ -142,7 +142,7 @@ module AdamasV2
       node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
         SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block,
         SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::BoolLiteral,
-        SyntaxNodeKind::NilLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable,
+        SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable,
         SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Or,
         SyntaxNodeKind::And, SyntaxNodeKind::If, SyntaxNodeKind::Unless, SyntaxNodeKind::While, SyntaxNodeKind::Return,
         SyntaxNodeKind::Ternary, SyntaxNodeKind::Not, SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral)
@@ -179,7 +179,7 @@ module AdamasV2
     private def property_initializer_node?(node : SyntaxNode) : Bool
       node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
         SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
-        SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::ClassVariable,
+        SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::ClassVariable,
         SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::NilPredicate,
         SyntaxNodeKind::NilableCast, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Not,
         SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral)

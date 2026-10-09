@@ -46,7 +46,7 @@ module AdamasV2
       end
       unless method_name_token?(name.kind) ||
              (receiver_ref.nil? && name.kind.keyword? && name.value == "union")
-        if name.kind.integer_literal?
+        if name.kind.integer_literal? || name.kind.char_literal?
           @session.reject(name.span, ParseIssueCode::UnexpectedToken, "expected a method name after 'def'")
         end
         @session.unsupported(name.span, "method name form is outside the SourceSpan slice")

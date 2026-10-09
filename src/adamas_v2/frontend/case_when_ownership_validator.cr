@@ -302,7 +302,7 @@ module AdamasV2
     end
 
     private def expression_node?(kind : SyntaxNodeKind) : Bool
-      kind.in?(SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::StringLiteral,
+      kind.in?(SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral,
         SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate,
         SyntaxNodeKind::NilableCast, SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable,
         SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::Path,

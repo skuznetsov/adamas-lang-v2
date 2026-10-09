@@ -67,6 +67,7 @@ module AdamasV2
     HashLiteral
     ArrayLiteral
     IsAPredicate
+    CharLiteral
   end
 
   enum CallForm

@@ -86,6 +86,113 @@ describe AdamasV2::Lexer do
     end
   end
 
+  it "recognizes one raw character scalar with exact quoted source bytes" do
+    {
+      {"'!'", "!"},
+      {"'π'", "π"},
+      {"'\n'", "\n"},
+      {"'\r'", "\r"},
+    }.each do |source, value|
+      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://raw-character/#{source.bytesize}", "root")
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::Complete)
+      result.items.size.should eq(1)
+      token = result.items.first.as(AdamasV2::LexToken)
+      token.kind.should eq(AdamasV2::LexTokenKind::CharLiteral)
+      token.value.should eq(value)
+      token.span.start_byte.should eq(0_i64)
+      token.span.end_byte.should eq(source.bytesize.to_i64)
+      token.raw_bytes(revision).should eq(source.to_slice)
+      result.reconstruct(revision).should eq(source.to_slice)
+    end
+  end
+
+  it "keeps character escapes outside the raw scalar slice as unsupported syntax" do
+    escaped_sources = [
+      String.new(Bytes[0x27_u8, 0x5c_u8, 0x6e_u8, 0x27_u8]),
+      String.new(Bytes[0x27_u8, 0x5c_u8, 0x27_u8, 0x27_u8]),
+    ]
+
+    escaped_sources.each_with_index do |source, index|
+      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://character-escape/#{index}", "root")
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax)
+      result.items.last.should be_a(AdamasV2::LexUnsupported)
+      result.items.last.as(AdamasV2::LexUnsupported).kind.should eq(AdamasV2::LexUnsupportedKind::Syntax)
+      result.items.any?(&.is_a?(AdamasV2::LexError)).should be_false
+      result.reconstruct(revision).should eq(source.to_slice)
+    end
+  end
+
+  it "rejects malformed raw character spellings without losing source coverage" do
+    malformed_sources = [
+      "''",
+      "'ab'",
+      "'x",
+      "'''",
+      "'\r\n'",
+      "'e\u0301'",
+      String.new(Bytes[0x27_u8, 0x00_u8, 0x27_u8]),
+    ]
+
+    malformed_sources.each_with_index do |source, index|
+      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://malformed-character/#{index}", "root")
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::LexicalError)
+      error = result.items.find(&.is_a?(AdamasV2::LexError)).as(AdamasV2::LexError)
+      error.diagnostic.code.should eq(AdamasV2::LexDiagnosticCode::MalformedCharacterLiteral)
+      error.span.start_byte.should eq(0_i64)
+      error.diagnostic.offending_range.start_byte.should eq(0_i64)
+      error.diagnostic.offending_range.end_byte.should eq(1_i64)
+      result.reconstruct(revision).should eq(source.to_slice)
+    end
+  end
+
+  it "rejects a forged malformed-character diagnostic on a non-quote source byte" do
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://forged-character-diagnostic", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, "x".to_slice)
+    arena = AdamasV2::ArenaId.create(revision, "lexer")
+    coverage = AdamasV2::RawByteRange.new(revision, 0, 1)
+    forged = AdamasV2::LexError.new(
+      AdamasV2::LexItemId.new(AdamasV2::NodeRef.new(arena, 0)),
+      AdamasV2::SourceSpan.new(revision, 0, 1),
+      AdamasV2::LexDiagnostic.new(
+        AdamasV2::LexDiagnosticCode::MalformedCharacterLiteral,
+        "Malformed character literal",
+        AdamasV2::RawByteRange.new(revision, 0, 1)
+      )
+    )
+
+    expect_raises(ArgumentError) do
+      AdamasV2::LexedRevision.new(
+        revision,
+        AdamasV2::LexStatus::LexicalError,
+        arena,
+        [forged] of AdamasV2::LexItem,
+        [coverage],
+        AdamasV2::SourceSpan.new(revision, 1, 1)
+      )
+    end
+  end
+
+  it "preserves invalid UTF-8 precedence when the first byte is a character delimiter" do
+    source = Bytes[0x27_u8, 0xff_u8, 0x27_u8]
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://invalid-character-encoding", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::InvalidEncoding)
+    result.items.should be_empty
+    result.arena_id.should be_nil
+    result.invalid_encoding.not_nil!.diagnostic.code.should eq(AdamasV2::LexDiagnosticCode::InvalidEncoding)
+  end
+
   it "keeps escaped, interpolated, and multiline strings outside the plain slice" do
     sources = [
       String.new(Bytes[0x22_u8, 0x61_u8, 0x5c_u8, 0x6e_u8, 0x62_u8, 0x22_u8]),

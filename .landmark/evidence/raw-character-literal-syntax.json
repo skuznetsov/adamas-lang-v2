@@ -1,0 +1,429 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "raw-character-literal-syntax",
+  "title": "Raw character literal syntax and selected full-AST projection",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded frontend admits raw unescaped Unicode scalar character literals in the measured expression-owner routes, preserves source-owned leaf structure, and matches one selected complete Crystal::ClassDef AST under an explicit raw-character source-span selector.",
+    "scope": "Precommit working-tree bytes based on HEAD 8d0712ba5dde02485bf9349f3eece5a82b6f2b28. The parser, owner/source guards, current graph-v2 reader guard, selected direct-fixture Pin comparison, and public suite are authenticated by separate operation records and input closures. Full06 passed 95 specs / 1,384 examples on its 2,431-row snapshot 51c065fd383fdc93b594b2c6e654ccd8a603cf585256084b03acfbac4bce05ac. The graph-v2 guard did not capture the current compiler-source closure through the graph producer.",
+    "not_claimed": [
+      "Char type checking, inference, .ord behavior, native Char lowering or execution.",
+      "Fresh current compiler-source-closure graph production, complete source-file AST parity, or general Crystal/standard-library compatibility.",
+      "Non-ASCII Pin parity, LSP performance, ABI guarantees, or S0-to-S1-to-S2-to-S3 bootstrap progress."
+    ]
+  },
+  "source_state": {
+    "capture_kind": "precommit working-tree source and tool bytes",
+    "base_head": "8d0712ba5dde02485bf9349f3eece5a82b6f2b28",
+    "execution_is_postcommit": false,
+    "pin": {
+      "release": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+      "source_tree_observation": {
+        "bytes": 20827616,
+        "regular_files": 2686,
+        "symlinks": 22,
+        "path": "/private/tmp/adamas-v2-character-pin-source-before-20261009-01.json",
+        "sha256": "f42dc56bbee6be058e9099d3d45c20d1de211543c076d77fd3589dd1b88ba41e",
+        "source_tree_sha256": "d95e6e459d8d93fa75db3909abf8971c93ed6357a08dbc16a614ff919e9bac28",
+        "build_manifest": {
+          "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/oracle-build.json",
+          "sha256": "2d445ccc21bdfebd3842a9bbc3ce12d9abfaf0052e5e1704a1396655f2033971"
+        }
+      }
+    },
+    "lineage_note": "Each verification operation has its own authenticated closure and snapshot. The final public suite does not authenticate every candidate Python tool; the schema, capture, normalizer, comparator, and observer source bytes are bound separately below and by their respective operation records."
+  },
+  "contract": {
+    "admitted": "One raw, unescaped Unicode scalar between apostrophe delimiters in the measured existing expression contexts. The leaf stores the raw UTF-8 scalar, has no children or unrelated payload, and owns a quote-inclusive source span.",
+    "parser_boundaries": "Raw LF and lone CR are admitted as one scalar; CRLF is two scalars and is rejected. Empty, multi-scalar, missing-close, NUL, malformed grammar, and Char in a method-name slot are Rejected. Valid Crystal escape spellings are outside this raw-literal tree slice and remain Unsupported.",
+    "selected_projection": "The direct ASCII CharacterProbe fixture is compared as a complete Crystal::ClassDef AST: seven Pin nodes match twelve candidate references with the explicit selector tuple source-span / call-block-full-ast-v1 / generic-types-v2 / raw-char-literal-v1. The ASCII exclamation scalar maps to {$char: 33}. The projection refuses raw LF and CR although the parser admits them.",
+    "graph_v2_boundary": "The current graph schema/map appends CharLiteral while preserving existing kind ordinals. The strict current-v2 reader guard passes and rejects stale v1 labels/views and mismatched or reordered enum copies. No fresh current compiler-closure graph capture was run; this guard is not evidence that the closure graph producer transported a current Char node.",
+    "fixture_outside_census": "CharacterProbe is a direct source-span fixture, not one of the historical 118 compiler-source census members. That census is stale and supplies no current graph or parser authority."
+  },
+  "verification": {
+    "verdict": "ROBUST within the bounded parser/source-owner guards, current graph-v2 reader guard, one direct selected full-AST fixture, and measured public suite.",
+    "gates": [
+      {
+        "label": "owner-static-format-20261009-27",
+        "result": "format passed; zero output",
+        "input_count": 2432,
+        "snapshot_sha256": "8ac190950a48c8ba98c3b8e66fdc049b9edb03d383d57c766cd78b219818a1bc",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-27/record.json",
+        "record_sha256": "b567617ae66869ae07c102d5c2ec5cd667e5bb44ce83a64ccca12086deac5ac5"
+      },
+      {
+        "label": "owner-static-character-literal-parser-red-20261009-01",
+        "result": "historical RED: 1 example, 1 failure, 0 errors, 0 pending; the final Complete assertion failed at the old parser boundary",
+        "input_count": 2424,
+        "snapshot_sha256": "1de4c0c9bb0a2f9f1839779e96906bbfa47cf40691033fc24c7fbf167b5d7415",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-literal-parser-red-20261009-01/record.json",
+        "record_sha256": "e6c42363bbe1071fef1a663ccc90917a05ad64e60a9c76bfbba5509bf2efe3ec",
+        "prechild_sha256": "ebe7a29e1ada6a1c907f7112e387e4e2edca3c1133ca8abf1d700de5d77e3f29",
+        "stdout_sha256": "efdffe2a022e3a0834d5ad5229f5bc6f8b391766660e74372b92b458a76c09e3"
+      },
+      {
+        "label": "owner-static-character-literal-20261009-01",
+        "result": "historical focused failure: method-name Char was Unsupported where the boundary requires Rejected; corrected in method_parser.cr",
+        "input_count": 2430,
+        "snapshot_sha256": "30ec499f20826e98e7742e63927e2a5512fbb92502dcd1e260df0e3771b02c2f",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-literal-20261009-01/record.json",
+        "record_sha256": "cb6c757661ba1120acff0cd8db5c09bf6ec5fca546dd674c56d8a0a9bbfc5097",
+        "prechild_sha256": "6513a1b24a7bdbf9ef341aa8703da5598497455d40351447b5d0c651c88814d3",
+        "stdout_sha256": "c0d054d81283214b6f0696b59e3abcab236c4395d5c327e8d5f0e558f7783c0d"
+      },
+      {
+        "label": "owner-static-character-literal-20261009-02",
+        "result": "focused pass: 409 examples, 0 failures/errors/pending",
+        "input_count": 2430,
+        "snapshot_sha256": "89c75d98b63a42ded962f8d0189a0cbebdc7428bf2e990230ac2d300509da2a8",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-literal-20261009-02/record.json",
+        "record_sha256": "3ecea968539297dd7c6809390c2516a05d36c1c34ba667dd5d566fd04c64c5a4",
+        "prechild_sha256": "1bc0e73acb91b076f03331b29edfb3bc090395efc12b44d3639ad88b893543e9",
+        "stdout_sha256": "edf740eefed1f439289b6a8f5e7d344d53eab8c88093e84b1f104210384ffb74"
+      },
+      {
+        "label": "owner-static-character-current-v2-guard-20261009-01",
+        "result": "current v2 reader/schema guard passed",
+        "input_count": 4069,
+        "snapshot_sha256": "4d4f2fab88573de067f180db4a12402839adab671b4db063d3d1762f024ccd99",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-current-v2-guard-20261009-01/record.json",
+        "record_sha256": "d11ad2d0e5fbf4356fd000415cbdb01d4ec299955744802a4847d30016e17709",
+        "prechild_sha256": "7cab777fe5d223d17ed3de343ee67435340cc3d2286c6f7abdeebe0894b95e0a",
+        "stdout_sha256": "c11b6619d05a01d8d106e31411fb5317f0f77876236e5ff37d4ec836e4331fd0"
+      },
+      {
+        "label": "owner-static-character-capture-contract-guard-20261009-01",
+        "result": "historical guard failure: checker rejected supported ModuleDef root",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-capture-contract-guard-20261009-01/record.json",
+        "record_sha256": "5dc78244da5542cc76603b124931247a7b1880fd7d3573a84df0156ab16bfe22"
+      },
+      {
+        "label": "owner-static-character-capture-contract-guard-20261009-02",
+        "result": "capture-contract guard passed and preserves the existing four-root allowlist",
+        "input_count": 4064,
+        "snapshot_sha256": "964effbbf77aa760316db1766c8da1387b55945cfc16fe87287678edaaa0e936",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-capture-contract-guard-20261009-02/record.json",
+        "record_sha256": "324b27acc0f5e78a5cd921f6919d3e52a66403c9487d49e2b722869dba44ecca",
+        "prechild_sha256": "17596b7bf79ae6528512b13b1c867c70faa3dd7f42740a3c68525af05dea131f",
+        "stdout_sha256": "90a291ef2948646738d913035fc2d810ef333a77db9a7c95e9b1c313ef3d55e2"
+      },
+      {
+        "label": "owner-static-character-raw-char-guard-20261009-01",
+        "result": "raw-character selector/value/span/metadata guard passed",
+        "input_count": 4065,
+        "snapshot_sha256": "e33d5e011cbb08de6135dbb4b9ba455d4415e92e1082eb1a46e3916e9b262dcb",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-raw-char-guard-20261009-01/record.json",
+        "record_sha256": "61441c5594aecee15094ed5325b5a037ee662126d85b72ae3ae3551fdb015629",
+        "prechild_sha256": "17052b0886138b5d24c1b9f7d9199ba0ac493bc958c354e734a8e67ef5d4610d",
+        "stdout_sha256": "c4d11308f2502ac046189a68ffb5bc3141b586b71d1884e776cdc67f3de1acba"
+      },
+      {
+        "label": "owner-static-character-pin-capture-20261009-01",
+        "result": "bounded wrapper passed; independently cross-linked complete Pin AST capture is Crystal::ClassDef",
+        "input_count": 4125,
+        "snapshot_sha256": "3b7828b6d57f351b439c6401fd86713da0a560edbf37f167a0859f0153c10346",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-pin-capture-20261009-01/record.json",
+        "record_sha256": "f2c1f94127e74ea4b63568bf3df4bf534c0a85ef772ef8778f593d18eb82b90a",
+        "prechild_sha256": "350e2ed984776cc0650bdb40560e3fbe23af0806e33d16fd653eb5c4ec8082a2",
+        "stdout_sha256": "572cbfd8a74d99e867e6a2ff991312fde0214b156a1b08b41fba80ebe91ed9c0"
+      },
+      {
+        "label": "owner-static-character-full-ast-compare-20261009-01",
+        "result": "selected full-AST comparison passed: 7 Pin nodes, 12 candidate refs, no shorthand-derived assignments",
+        "input_count": 5132,
+        "snapshot_sha256": "df12a4738753992177578de63899c25277e656835e2eda26285c669e45258768",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-full-ast-compare-20261009-01/record.json",
+        "record_sha256": "06fc6a3c8a9045ca98f5471d2988c24f75561f93e80065befe1ddef05f8feca6",
+        "prechild_sha256": "062c5a84cdd3a892fce35f5931e471bfdf58931d441a5316b3fc394144325e96",
+        "stdout_sha256": "7b3b7a48b6f3c59fada743fd4f8f19831fca52203de5266be78c5a4d2e48e5df",
+        "candidate_wire": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-full-ast-compare-20261009-01/candidate-wire.json",
+        "candidate_wire_sha256": "929b82654e3d13cdf8dc56d0e14e320a57743bc64ee73e28c4de2925c8c23a9b"
+      },
+      {
+        "label": "owner-static-full-20261009-06",
+        "result": "public suite passed: 95 specs / 1,384 examples / 0 failures, errors, or pending; child exit 0, no caps/timeouts",
+        "input_count": 2431,
+        "snapshot_sha256": "51c065fd383fdc93b594b2c6e654ccd8a603cf585256084b03acfbac4bce05ac",
+        "record": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-06/record.json",
+        "record_sha256": "331be510d62ce6bb008d6a5f1ad7e73182b36751ad27e4d53778b41bbb9ca3c2",
+        "prechild_sha256": "d1f4ae4428580484ffd1e7d373490aba5308725d22c8e0f5c43ae6dfef39d89e",
+        "stdout_sha256": "f33dfe3d3f3978539aabe184b09757d9482c970492f686d84fca28edc75e07a4",
+        "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      }
+    ],
+    "pin_full_ast_record": {
+      "record": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261009-01/record.json",
+      "record_sha256": "265f0de8b21960133d41e24fededbb2068e8678fdb0cca6a64d703aec3544152",
+      "pin_root_kind": "Crystal::ClassDef",
+      "node_count": 7,
+      "fixture_source_sha256": "30e81d6b26a4c3ec28be459b50af3d9f40f97b9fa0ae18d43c169724c90ba7c5"
+    },
+    "execution_contract": {
+      "record_authority": "Each operation record preserves its exact argv, selected input rows, private environment keys, child exit, raw-stream hashes, and limits; the label is not a substitute for argv.",
+      "outer_run_raw_bounds": {
+        "whole_run_seconds": 120,
+        "child_timeout_seconds": 115,
+        "cleanup_reserve_seconds": 5,
+        "combined_output_bytes": 1048576
+      },
+      "inner_pin_capture_bounds": {
+        "timeout_seconds": 90,
+        "source_bytes": 65536,
+        "combined_output_bytes": 1048576
+      },
+      "passing_receipt_signal": "Successful gate records show child exit 0, stable inputs, and no cap or timeout. The format operation produced zero output. Historical failed records remain labeled as history.",
+      "measured_green_signals": [
+        "format27: 25 exact Crystal paths, zero output",
+        "focus02: 409 examples, zero failures/errors/pending",
+        "current-v2, capture-contract02, and raw-character guards passed",
+        "Pin capture: complete Crystal::ClassDef AST with seven nodes",
+        "full-AST comparison: seven Pin nodes matched twelve candidate references",
+        "full06: 95 specs and 1,384 examples, zero failures/errors/pending"
+      ]
+    },
+    "adversary_checks": {
+      "verdict": "ROBUST within the bounded parser/source-owner guards, strict current graph-v2 reader guard, one provenance-linked selected full-AST fixture, and measured public suite.",
+      "checks": [
+        {
+          "gate": "owner-static-character-current-v2-guard-20261009-01",
+          "source": "spec/frontend/check_source_closure_candidate_tree.py",
+          "result": "Rejects stale v1 views and mismatched or reordered duplicate kind domains; this is a reader/schema guard, not a current closure graph-producer capture."
+        },
+        {
+          "gate": "owner-static-character-capture-contract-guard-20261009-02",
+          "source": "spec/frontend/check_source_span_full_ast_capture_contract.py",
+          "result": "Preserves the existing four root kinds, including ModuleDef and VisibilityModifier, and refuses an unsupported Crystal::Call root."
+        },
+        {
+          "gate": "owner-static-character-raw-char-guard-20261009-01",
+          "source": "spec/frontend/check_source_span_raw_char_literal_projection.py",
+          "helper": "tools/candidate/source_span_raw_char_literal_projection.py",
+          "result": "Exercises explicit-selector refusal and Char value, source span, leaf shape, and metadata guards."
+        },
+        {
+          "gate": "owner-static-character-full-ast-compare-20261009-01",
+          "source": "tools/candidate/compare_parser_slice.py",
+          "result": "Compares the selected complete AST structure and locations; root-kind or compact-selector equality alone is not used as the match."
+        }
+      ]
+    },
+    "capture_compare_lineage": {
+      "root_authenticated": true,
+      "lineage": "The capture record emitted the fixture JSON consumed unchanged by the comparison prechild and retained in comparison before/after inputs; the same fixture, source, emitter, and Pin compiler bytes were cross-checked.",
+      "captured_fixture": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/character_probe.json",
+        "sha256": "b44fb72faed330d70fc180ae35e6449d63524d5d2765df74396afa72ba8345ee"
+      },
+      "pin_prechild": {
+        "path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261009-01/prechild.json",
+        "sha256": "d47023d308091aa5ef6117a2023a16dc5c9d2f3ddb6c7d4e3ca72bb4f0d1d407"
+      },
+      "pin_record": {
+        "record": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261009-01/record.json",
+        "record_sha256": "265f0de8b21960133d41e24fededbb2068e8678fdb0cca6a64d703aec3544152"
+      },
+      "comparison_prechild": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-full-ast-compare-20261009-01/prechild.json",
+        "sha256": "062c5a84cdd3a892fce35f5931e471bfdf58931d441a5316b3fc394144325e96"
+      },
+      "comparison_candidate_wire": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-character-full-ast-compare-20261009-01/candidate-wire.json",
+        "sha256": "929b82654e3d13cdf8dc56d0e14e320a57743bc64ee73e28c4de2925c8c23a9b"
+      }
+    }
+  },
+  "bindings": {
+    "production_sources": [
+      {
+        "path": "src/adamas_v2.cr",
+        "sha256": "6182107c7dbf420fe53b1659caf369f9b79471f0a2bb1e86d017ac30473c46f2"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node.cr",
+        "sha256": "7d2af22368d759f5f8087da610ff4dda0d24b4626ad332de9c6845c934f07034"
+      },
+      {
+        "path": "src/adamas_v2/frontend/character_literal_shape_validator.cr",
+        "sha256": "0f309b70c2ee2864b9d8f5f326b05e87dd8e13573b7a2d7b7472c94d5c13bc3c"
+      },
+      {
+        "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+        "sha256": "f37afd720549a4ed1eb005edb469a0bcec20c8565ac584c5537ed470128ef228"
+      },
+      {
+        "path": "src/adamas_v2/frontend/lex_item.cr",
+        "sha256": "f1b47c3226a7f63826698a6adf3f69c00e42510885724bf98ea6fe7feb240966"
+      },
+      {
+        "path": "src/adamas_v2/frontend/lex_scan_engine.cr",
+        "sha256": "9a450c069210e10ab88196466aac62524042d7cb5635b57a95a30647dc615182"
+      },
+      {
+        "path": "src/adamas_v2/frontend/parser.cr",
+        "sha256": "ebb86a7d3738e298138b48249f0960962cd3bceee3febe6146f499f2bb9bf3a0"
+      },
+      {
+        "path": "src/adamas_v2/frontend/expression_parser.cr",
+        "sha256": "bbc6dd0ac39b612a195eb48bb62200c0c36f5f54c814b5715f3287f3aaeee6a3"
+      },
+      {
+        "path": "src/adamas_v2/frontend/method_parser.cr",
+        "sha256": "468a3fb914312c0f87928f032299304bc3a09c68d09b692edc606b99d68dd15a"
+      },
+      {
+        "path": "src/adamas_v2/frontend/parser_types.cr",
+        "sha256": "34b22ec435790cd5f89f029fc63e0f53824ab3167b4dc11aaf71af5470d62f34"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+        "sha256": "aa68ec7dd6c6aac9e9082459ec629e023b3d83ec48eab011f9a96b8d2b922de3"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+        "sha256": "fa62a5504b971e7b0640a70a240398adab885ab0c97d8a2b8b62eeeb6a559b45"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+        "sha256": "ebe59c9381db97e9126a927bf0d3f9a0d6c46e3c04712d6f12118e9dc21d135c"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+        "sha256": "6ae6147f17d23b3dd12c8c81aa37ad23d24a865236b62831f1a54dafc5009a67"
+      },
+      {
+        "path": "src/adamas_v2/frontend/not_node_shape_validator.cr",
+        "sha256": "8bd8eabef2b2a008833ed8520c64fa5c7d18a823fd5b0feeb5d60f9b896dd6ff"
+      },
+      {
+        "path": "src/adamas_v2/frontend/ternary_shape_validator.cr",
+        "sha256": "b341d6f869d5af0a86e63acfa8b8e77e623879869446bdece0ddef74d2e9a65c"
+      },
+      {
+        "path": "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+        "sha256": "d6f9792f34cc0864f6e2058e335a8f72d56692c26d84fc3ec45d44dd94427239"
+      }
+    ],
+    "specs_and_fixture": [
+      {
+        "path": "spec/frontend/character_literal_spec.cr",
+        "sha256": "4b7b72d08350eba0507facf5ce488436e9efaefff24d98168aa2b6a3664357d8"
+      },
+      {
+        "path": "spec/frontend/character_literal_core_spec.cr",
+        "sha256": "d27bd2e327700edd5c4cbbfe885d3be9ce058ca9ea774a82020c03bd2edae785"
+      },
+      {
+        "path": "spec/frontend/character_literal_owner_spec.cr",
+        "sha256": "3386e2b3d984c85b5575f9e09285f4ae499e11285aab814ed61c741520b2c4de"
+      },
+      {
+        "path": "spec/frontend/lexer_spec.cr",
+        "sha256": "cbfc2fc5cdd0702c90082ce3bf1eac545e8b33990f2a6205db10a541236e5e84"
+      },
+      {
+        "path": "spec/native/character_literal_native_refusal_spec.cr",
+        "sha256": "a2c8b5991f6a8073a96793a414d4bf105ca95a5217bf999ad3ed53e3a1dee94e"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/character_probe.cr",
+        "sha256": "30e81d6b26a4c3ec28be459b50af3d9f40f97b9fa0ae18d43c169724c90ba7c5"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/character_probe.json",
+        "sha256": "b44fb72faed330d70fc180ae35e6449d63524d5d2765df74396afa72ba8345ee"
+      }
+    ],
+    "candidate_and_pin_projection_inputs": [
+      {
+        "path": "tools/candidate/source_closure_candidate_schema.py",
+        "sha256": "3098c76f298db3c3c323e789fa2cc3ead8217c048fcd1804943dd25e06f3cca3"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_schema_v2.json",
+        "sha256": "ba9206df0aab02b26e37d919eeb6b8687122ed455c03539346a83fa2184d6641"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_tree/model.cr",
+        "sha256": "106e2a01c35b5c3880131b2292e915e7c5c266509dc28ff5718177848ebe565b"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_tree/wire.py",
+        "sha256": "0b240b90384afeb46c5b628b20b43384c7792f6d82913b51cb0193c17d0481f3"
+      },
+      {
+        "path": "spec/frontend/check_source_closure_candidate_tree.py",
+        "sha256": "7f347d4414459293b5824858c2d09d74699b548744d7419b27e7741bf572842e"
+      },
+      {
+        "path": "spec/frontend/check_source_span_full_ast_capture_contract.py",
+        "sha256": "e586620dea1990deaef6a6d9fbd58e100da8d7688cf1ca0351db4d8a811d0d9e"
+      },
+      {
+        "path": "spec/frontend/check_source_span_raw_char_literal_projection.py",
+        "sha256": "4627b9aa61f0060962e1bf2fc044effc63a43e20db467bcc8e2048a6a2ce647b"
+      },
+      {
+        "path": "tools/candidate/source_span_raw_char_literal_projection.py",
+        "sha256": "b5266335ede0936a4485c92d5260a7e71bb8a5c650bd9cda2a234a8671fe57b1"
+      },
+      {
+        "path": "tools/candidate/source_span_pin_normalizer.py",
+        "sha256": "43d56fea0459d1cced290990968083879e46c116c9d4c9418a8f3ccf835ad8f1"
+      },
+      {
+        "path": "tools/candidate/compare_parser_slice.py",
+        "sha256": "7cbf3eb77de28a8529225e80fc65e873fa82b2ef8b50ccc1e95495d378687898"
+      },
+      {
+        "path": "tools/candidate/capture_source_span_fixture.py",
+        "sha256": "6a43de8ff75281b6975ecbc32e105254b48fafdf5157767c2dde68b416aff0da"
+      },
+      {
+        "path": "tools/candidate/compare_native_slice.py",
+        "sha256": "be9f03ec05a1e6e1b6aa1a5752e4628a3f384661d3e0762145ca3ec38584619d"
+      },
+      {
+        "path": "tools/candidate/source_span_candidate_wire.cr",
+        "sha256": "f849d80bd712e28046012dd649dd1336bc544886b602728e6fbca38567e18a87"
+      },
+      {
+        "path": "tools/candidate/character_literal_gate_operations.py",
+        "sha256": "615caf1d4e95421474cee897064b0d2d1a201c46edd430ada5b65fe1b6dc279b"
+      },
+      {
+        "path": "tools/oracle/source_span_full_ast.cr",
+        "sha256": "253984a6b745aeac46c40c1c8d2c65ba3c296b5da691ff6346dd803b04473eb9"
+      },
+      {
+        "path": "tools/oracle/oracle-manifest.json",
+        "sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701"
+      },
+      {
+        "path": "tools/native/toolchain-manifest.json",
+        "sha256": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a"
+      }
+    ]
+  },
+  "decay_and_refresh": {
+    "decays_on": "Any change to a bound compiler/spec/tool/schema/fixture input, Pin revision or binary, selected roster, command/profile, or execution bounds.",
+    "refresh": "Recompute the affected live bindings and rerun the corresponding bounded gate with a fresh no-clobber label; source-closure graph-production claims require a separate fresh current-roster capture.",
+    "failure_policy": "A stale binding withdraws only the dependent claim until refreshed. This packet indexes evidence; it does not itself prove the claims."
+  },
+  "documentation_bindings": [
+    {
+      "path": "docs/CHARACTER_LITERAL_SDD.md",
+      "sha256": "ccbddcffa983d31d739c0c4fc9385eff0758ec5a0a816628ba94dcdbf9a22095"
+    },
+    {
+      "path": "FEATURES.md",
+      "sha256": "2d5910901f0daeeff3e0a15bfc201b42225d0b65007430e3c597f2268e3a2d12"
+    },
+    {
+      "path": "LANDMARKS.md",
+      "sha256": "32be33bf4b877838083ef534aede43e674950d1a6a2525b2f4fb092d1d7803ae"
+    }
+  ]
+}

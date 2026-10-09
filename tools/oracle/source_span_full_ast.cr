@@ -185,6 +185,16 @@ private def source_span_pin_emit_node(
         when Crystal::Unless
           json.field "else_location" { source_span_pin_emit_location(json, source, node.else_location) }
         when Crystal::Return
+        when Crystal::CharLiteral
+          unless node.doc.nil? && node.name_size == 0 &&
+                 node.visibility == Crystal::Visibility::Public && node.name_location.nil?
+            raise "unsupported CharLiteral inherited metadata"
+          end
+          json.field "value" do
+            json.object do
+              json.field "$char", node.value.ord
+            end
+          end
         when Crystal::StringLiteral
           json.field "value", node.value
         when Crystal::BoolLiteral
@@ -324,7 +334,7 @@ private def source_span_pin_emit_node(
           node.expressions.each_with_index do |child, index|
             source_span_pin_emit_child(json, "expressions[#{index}]", child, source, counter)
           end
-        when Crystal::Require, Crystal::StringLiteral
+        when Crystal::Require, Crystal::StringLiteral, Crystal::CharLiteral
         when Crystal::If, Crystal::Unless
           source_span_pin_emit_child(json, "cond", node.cond, source, counter)
           source_span_pin_emit_child(json, "then", node.then, source, counter)

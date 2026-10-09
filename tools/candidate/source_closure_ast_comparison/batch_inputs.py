@@ -654,7 +654,7 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
     _validate_lineage(binding, lineage_raw, wire, current_verified, historical_verified,
                       binding.candidate_index_sha256, pin_binding)
 
-    schema_path = repo_root / "tools/candidate/source_closure_candidate_schema_v1.json"
+    schema_path = repo_root / "tools/candidate/source_closure_candidate_schema_v2.json"
     candidate_schema, candidate_schema_sha256 = schema_module.load_verified_schema_binding(repo_root, schema_path)
     if binding.pin != historical_verified.pin:
         raise BatchInputError("Pin identity differs from the authenticated historical manifest")

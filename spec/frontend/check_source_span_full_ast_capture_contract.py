@@ -69,10 +69,25 @@ def main() -> int:
 
     default_args = capture.parse_args(["--label", label])
     require(default_args.root_kind == "Crystal::Expressions", "default root choice must preserve historical Expressions behavior")
+    require(default_args.pin_child_timeout_seconds == 120, "default Pin child timeout must preserve the historical 120-second cap")
+    require(capture.pin_child_timeout_seconds(default_args) == 120, "default Pin child timeout was not selected")
+    require(
+        capture.capture_limits(default_args) == {
+            "timeout_seconds": 120,
+            "combined_output_bytes": capture.MAX_OUTPUT_BYTES,
+            "source_bytes": capture.MAX_SOURCE_BYTES,
+        },
+        "default capture record/prechild limits changed",
+    )
     require(
         capture.validate_pin_output(pin_result(source, "Crystal::Expressions", "Crystal::Expressions"), source, default_args.root_kind) == 1,
         "default complete Expressions result should validate",
     )
+
+    timeout_args = capture.parse_args(["--label", label, "--pin-child-timeout-seconds", "90"])
+    require(timeout_args.pin_child_timeout_seconds == 90, "explicit 90-second Pin child timeout was not parsed")
+    require(capture.pin_child_timeout_seconds(timeout_args) == 90, "explicit Pin child timeout was not selected")
+    require(capture.capture_limits(timeout_args)["timeout_seconds"] == 90, "explicit timeout did not reach recorded capture limits")
 
     class_args = capture.parse_args(["--label", label, "--root-kind", "Crystal::ClassDef"])
     require(class_args.root_kind == "Crystal::ClassDef", "explicit ClassDef root choice was not parsed")
@@ -92,17 +107,38 @@ def main() -> int:
         lambda: capture.validate_pin_output(pin_result(source, "Crystal::ClassDef", "Crystal::Expressions"), source, "Crystal::ClassDef"),
     )
 
+    for preserved_root in ("Crystal::ModuleDef", "Crystal::VisibilityModifier"):
+        preserved_args = capture.parse_args(["--label", label, "--root-kind", preserved_root])
+        require(
+            preserved_args.root_kind == preserved_root,
+            f"existing {preserved_root} root choice was removed",
+        )
+
     error_output = io.StringIO()
     try:
         with contextlib.redirect_stderr(error_output):
-            capture.parse_args(["--label", label, "--root-kind", "Crystal::ModuleDef"])
+            capture.parse_args(["--label", label, "--root-kind", "Crystal::Call"])
     except SystemExit as exc:
         require(exc.code == 2, "argparse must reject an unadmitted root kind with usage failure")
     else:
         raise CheckError("unadmitted root choice was accepted by argparse")
-    require("choose from 'Crystal::Expressions', 'Crystal::ClassDef'" in error_output.getvalue(), "argparse did not expose the exact root allowlist")
+    require(
+        "choose from 'Crystal::Expressions', 'Crystal::ClassDef', 'Crystal::ModuleDef', 'Crystal::VisibilityModifier'"
+        in error_output.getvalue(),
+        "argparse did not expose the exact four-root allowlist",
+    )
 
-    print("source-span full-AST capture root contract passed (5 checks)")
+    timeout_error_output = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(timeout_error_output):
+            capture.parse_args(["--label", label, "--pin-child-timeout-seconds", "91"])
+    except SystemExit as exc:
+        require(exc.code == 2, "argparse must reject a timeout outside the explicit cap allowlist")
+    else:
+        raise CheckError("unadmitted Pin child timeout was accepted by argparse")
+    require("choose from 90, 120" in timeout_error_output.getvalue(), "argparse did not expose the exact timeout allowlist")
+
+    print("source-span full-AST capture root/timeout contract passed")
     return 0
 
 

@@ -3,18 +3,18 @@ require "digest/sha256"
 require "set"
 
 module CandidateSourceClosureTree
-  WIRE_SCHEMA = "adamas-v2-candidate-syntax-graph/v1"
-  RUN_SCHEMA = "adamas-v2-candidate-syntax-run/v1"
+  WIRE_SCHEMA = "adamas-v2-candidate-syntax-graph/v2"
+  RUN_SCHEMA  = "adamas-v2-candidate-syntax-run/v1"
   VIEW_SCHEMA = "adamas-v2-verified-source-closure-view/v1"
 
-  MAX_VIEW_BYTES = 128 * 1024
-  MAX_MEMBERS = 128
-  MAX_SOURCE_BYTES_EACH = 64 * 1024
-  MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
-  MAX_ARTIFACT_BYTES_EACH = 16 * 1024 * 1024
+  MAX_VIEW_BYTES           = 128 * 1024
+  MAX_MEMBERS              = 128
+  MAX_SOURCE_BYTES_EACH    = 64 * 1024
+  MAX_SOURCE_BYTES_TOTAL   = 2 * 1024 * 1024
+  MAX_ARTIFACT_BYTES_EACH  = 16 * 1024 * 1024
   MAX_ARTIFACT_BYTES_TOTAL = 256 * 1024 * 1024
-  MAX_RUN_INDEX_BYTES = 128 * 1024
-  MAX_NODES = 100_000
+  MAX_RUN_INDEX_BYTES      = 128 * 1024
+  MAX_NODES                = 100_000
 
   struct Member
     getter order : Int32
@@ -108,7 +108,7 @@ module CandidateSourceClosureTree
       raise InputError.new("verified manifest schema is unsupported") unless view["schema"].as_s == "adamas-v2-static-literal-local-require-closure/v1"
       raise InputError.new("verified view root differs from the current aggregator") unless view["root"].as_s == "src/adamas_v2.cr"
       raise InputError.new("view identity disagrees with its wrapper") unless view["head"].as_s == identity.head &&
-        view["closure_sha256"].as_s == identity.closure_sha256 && view["manifest_sha256"].as_s == identity.manifest_sha256
+                                                                              view["closure_sha256"].as_s == identity.closure_sha256 && view["manifest_sha256"].as_s == identity.manifest_sha256
       view_pin = view["pin"].as_h
       require_keys(view_pin, %w[version commit tree], "verified view Pin identity")
       unless view_pin["version"].as_s == identity.pin_version && view_pin["commit"].as_s == identity.pin_commit && view_pin["tree"].as_s == identity.pin_tree

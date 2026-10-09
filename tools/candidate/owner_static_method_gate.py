@@ -34,6 +34,16 @@ native = importlib.util.module_from_spec(_NATIVE_HELPER_SPEC)
 sys.modules[_NATIVE_HELPER_SPEC.name] = native
 _NATIVE_HELPER_SPEC.loader.exec_module(native)
 
+_CHARACTER_OPERATIONS_PATH = Path(__file__).resolve().with_name("character_literal_gate_operations.py")
+_CHARACTER_OPERATIONS_SPEC = importlib.util.spec_from_file_location(
+    "owner_static_character_literal_gate_operations", _CHARACTER_OPERATIONS_PATH
+)
+if _CHARACTER_OPERATIONS_SPEC is None or _CHARACTER_OPERATIONS_SPEC.loader is None:
+    raise RuntimeError(f"cannot load fixed character operations: {_CHARACTER_OPERATIONS_PATH}")
+character_operations = importlib.util.module_from_spec(_CHARACTER_OPERATIONS_SPEC)
+sys.modules[_CHARACTER_OPERATIONS_SPEC.name] = character_operations
+_CHARACTER_OPERATIONS_SPEC.loader.exec_module(character_operations)
+
 
 PIN = "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
 TREE = "730a7bb495489de56f9d9681e2f6fbcf86d64794"
@@ -72,6 +82,38 @@ SPEC_MODES: dict[str, tuple[str, ...]] = {
         "spec/frontend/generic_ivar_parameter_guard_spec.cr",
         "spec/frontend/is_a_predicate_shape_spec.cr",
         "spec/frontend/call_block_body_brace_owner_spec.cr",
+    ),
+    "character-literal-parser-red": ("spec/frontend/character_literal_spec.cr",),
+    "character-literal": (
+        "spec/frontend/character_literal_spec.cr",
+        "spec/frontend/character_literal_core_spec.cr",
+        "spec/frontend/character_literal_owner_spec.cr",
+        "spec/frontend/lexer_spec.cr",
+        "spec/frontend/source_span_parser_spec.cr",
+        "spec/frontend/nil_predicate_spec.cr",
+        "spec/frontend/nilable_cast_spec.cr",
+        "spec/frontend/index_write_spec.cr",
+        "spec/frontend/property_nominal_member_spec.cr",
+        "spec/frontend/property_nominal_member_guard_spec.cr",
+        "spec/frontend/property_nominal_member_binding_spec.cr",
+        "spec/frontend/typed_local_declaration_spec.cr",
+        "spec/frontend/typed_local_declaration_owner_guard_spec.cr",
+        "spec/frontend/unary_not_spec.cr",
+        "spec/frontend/ternary_expression_spec.cr",
+        "spec/frontend/ternary_expression_shape_spec.cr",
+        "spec/frontend/case_when_spec.cr",
+        "spec/frontend/case_when_control_spec.cr",
+        "spec/frontend/case_when_control_ownership_spec.cr",
+        "spec/frontend/call_block_body_brace_owner_spec.cr",
+        "spec/frontend/receiver_shorthand_block_spec.cr",
+        "spec/frontend/receiver_shorthand_block_ownership_spec.cr",
+        "spec/frontend/is_a_predicate_spec.cr",
+        "spec/frontend/is_a_predicate_shape_spec.cr",
+        "spec/native/character_literal_native_refusal_spec.cr",
+        "spec/frontend/typed_parameter_defaults_spec.cr",
+        "spec/frontend/source_span_lexer_spec.cr",
+        "spec/frontend/nominal_constant_member_spec.cr",
+        "spec/frontend/nominal_constant_member_guard_spec.cr",
     ),
     "project-native-compat": (
         "spec/frontend/compile_session_spec.cr",
@@ -269,6 +311,15 @@ def selected_inputs(mode: str, format_paths: list[str]) -> tuple[tuple[str, ...]
     if mode == "full":
         roster = public_spec_roster()
         return roster, tuple(REPO / item for item in roster)
+    if mode in character_operations.OPERATIONS:
+        try:
+            selected = character_operations.selected_paths(mode)
+        except ValueError as exc:
+            raise GateError(str(exc)) from exc
+        missing = [item for item in selected if not (REPO / item).is_file()]
+        if missing:
+            raise GateError("required operation input is missing: " + ", ".join(missing))
+        return selected, tuple(REPO / item for item in selected)
     if mode not in SPEC_MODES:
         raise GateError(f"unknown mode: {mode}")
     selected = SPEC_MODES[mode]
@@ -356,6 +407,7 @@ def input_closure(mode: str, selected_files: tuple[Path, ...], toolchain_paths: 
     paths: set[Path] = {
         Path(__file__).resolve(),
         Path(native.__file__).resolve(),
+        Path(character_operations.__file__).resolve(),
         NATIVE_MANIFEST.resolve(),
         ORACLE_MANIFEST.resolve(),
         (REPO / "shard.yml").resolve(),
@@ -369,6 +421,11 @@ def input_closure(mode: str, selected_files: tuple[Path, ...], toolchain_paths: 
     }
     paths.update(selected_files)
     paths.update(toolchain_paths)
+    if mode in character_operations.OPERATIONS:
+        try:
+            paths.update(character_operations.extra_inputs(mode, REPO))
+        except (FileNotFoundError, OSError, ValueError) as exc:
+            raise GateError(f"fixed operation input closure failed: {exc}") from exc
     # The specs can load local helper sources and source fixtures at runtime;
     # bind those alongside the selected *_spec.cr files and JSON fixtures.
     for root in (REPO / "src/adamas_v2", REPO / "spec", PIN_ROOT / "src"):
@@ -420,10 +477,42 @@ def snapshot_digest(rows: list[dict[str, Any]]) -> str:
     return sha256_bytes(encoded)
 
 
-def command_for(mode: str, selected: tuple[str, ...]) -> list[str]:
+def command_for(
+    mode: str,
+    selected: tuple[str, ...],
+    *,
+    label: str | None = None,
+    gate_run_dir: Path | None = None,
+) -> list[str]:
     if mode == "format":
         return [str(CRYSTAL), "tool", "format", "--check", *selected]
+    if mode in character_operations.OPERATIONS:
+        if label is None or gate_run_dir is None:
+            raise GateError("fixed operation command requires its label and gate run directory")
+        try:
+            return character_operations.command(mode, label, gate_run_dir, REPO)
+        except ValueError as exc:
+            raise GateError(str(exc)) from exc
     return [str(CRYSTAL), "spec", *selected]
+
+
+def operation_expected_outputs(mode: str, label: str, gate_run_dir: Path) -> list[str] | None:
+    if mode not in character_operations.OPERATIONS:
+        return None
+    try:
+        outputs = character_operations.expected_outputs(mode, label, gate_run_dir, REPO)
+    except ValueError as exc:
+        raise GateError(str(exc)) from exc
+    return [path.relative_to(REPO).as_posix() for path in outputs]
+
+
+def assert_operation_outputs_absent(mode: str, label: str, gate_run_dir: Path) -> None:
+    if mode not in character_operations.OPERATIONS:
+        return
+    try:
+        character_operations.assert_outputs_absent(mode, label, gate_run_dir, REPO)
+    except (FileExistsError, OSError, ValueError) as exc:
+        raise GateError(str(exc)) from exc
 
 
 def run_raw(argv: list[str], env: dict[str, str], *, deadline: float, budget: int, run_dir: Path) -> dict[str, Any]:
@@ -452,8 +541,7 @@ def run_raw(argv: list[str], env: dict[str, str], *, deadline: float, budget: in
             "launch_error": f"{type(exc).__name__}: {exc}", "child_timeout_seconds": child_seconds,
         }
 
-    if argv and argv[0] == str(CRYSTAL):
-        ACTIVE["child_launched"] = True
+    ACTIVE["child_launched"] = True
     ACTIVE["process"] = process
     started = time.monotonic()
     child_deadline = min(deadline - POST_RESERVE_SECONDS, started + child_seconds)
@@ -539,6 +627,7 @@ def run_mode(args: argparse.Namespace, selected: tuple[str, ...], selected_files
     run_dir = RUN_ROOT / args.label
     if run_dir.exists():
         raise GateError(f"no-clobber run label already exists: {run_dir}")
+    assert_operation_outputs_absent(args.mode, args.label, run_dir)
     run_dir.parent.mkdir(parents=True, exist_ok=True)
     run_dir.mkdir(exist_ok=False)
     private_home = run_dir / "home"
@@ -559,11 +648,13 @@ def run_mode(args: argparse.Namespace, selected: tuple[str, ...], selected_files
 
     before = snapshot(closure)
     head_before = git_head()
-    argv = command_for(args.mode, selected)
+    argv = command_for(args.mode, selected, label=args.label, gate_run_dir=run_dir)
+    expected_outputs = operation_expected_outputs(args.mode, args.label, run_dir)
     prechild = {
         "schema": 1, "profile": "owner-static-native-prechild-v1", "label": args.label,
         "mode": args.mode, "head": head_before, "cwd": str(REPO), "argv": argv,
         "selected_paths": list(selected), "private_env_keys": sorted(env),
+        "expected_outputs": expected_outputs,
         "private_env_paths": {key: env[key] for key in ("HOME", "TMPDIR", "CRYSTAL_CACHE_DIR", "CRYSTAL_PATH", "SDKROOT", "DEVELOPER_DIR", "LLVM_CONFIG")},
         "input_count": len(before), "inputs": before, "input_snapshot_sha256": snapshot_digest(before),
         "roster_observations_before_child": list(ROSTER_OBSERVATIONS),
@@ -582,11 +673,18 @@ def run_mode(args: argparse.Namespace, selected: tuple[str, ...], selected_files
     head_after = git_head()
     roster_after = public_spec_roster() if args.mode == "full" else selected
     result["whole_timeout"] = bool(result.get("whole_timeout") or ACTIVE.get("whole_timeout"))
+    output_rows: list[dict[str, object]] | None = None
+    if args.mode in character_operations.OPERATIONS:
+        try:
+            output_rows = character_operations.output_rows(args.mode, args.label, run_dir, REPO)
+        except (OSError, ValueError) as exc:
+            result["output_collection_error"] = f"{type(exc).__name__}: {exc}"
     stable = before == after and head_before == head_after and tuple(roster_after) == tuple(selected)
     record = {
         "schema": 1, "profile": "owner-static-native-gate-record-v1", "label": args.label,
         "mode": args.mode, "head_before": head_before, "head_after": head_after,
         "argv": argv, "selected_paths": list(selected), "public_spec_roster": list(selected) if args.mode == "full" else None,
+        "expected_outputs": expected_outputs, "outputs": output_rows,
         "input_count": len(closure), "before": before, "after": after,
         "input_snapshot_sha256": snapshot_digest(before), "inputs_stable": stable,
         "roster_observations": list(ROSTER_OBSERVATIONS),
@@ -601,6 +699,7 @@ def run_mode(args: argparse.Namespace, selected: tuple[str, ...], selected_files
     if (
         not stable or result.get("timed_out") or result.get("whole_timeout")
         or ACTIVE.get("whole_timeout") or result.get("output_limit_exceeded")
+        or result.get("output_collection_error")
     ):
         return 2
     code = result.get("exit_code")
@@ -636,6 +735,7 @@ def write_prelaunch_failure(args: argparse.Namespace, exc: BaseException) -> Non
         "selected_paths": ACTIVE.get("selected_paths"),
         "input_count": len(ACTIVE.get("preflight_snapshot", [])),
         "preflight_snapshot": ACTIVE.get("preflight_snapshot"),
+        "expected_outputs": ACTIVE.get("expected_outputs"),
         "roster_observations": list(ROSTER_OBSERVATIONS),
         "stdout_bytes": 0,
         "stdout_sha256": sha256_bytes(b""),
@@ -648,7 +748,7 @@ def write_prelaunch_failure(args: argparse.Namespace, exc: BaseException) -> Non
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", required=True, choices=("project-hir", "typed-local", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "project-native-cross-unit-static-red", "project-native-cross-unit-static", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "full", "format"))
+    parser.add_argument("--mode", required=True, choices=("project-hir", "typed-local", "character-literal-parser-red", "character-literal", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "project-native-cross-unit-static-red", "project-native-cross-unit-static", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "character-pin-capture", "character-current-v2-guard", "character-capture-contract-guard", "character-raw-char-guard", "character-full-ast-compare", "full", "format"))
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--preflight", action="store_true")
     action.add_argument("--run", action="store_true")
@@ -687,11 +787,15 @@ def main() -> int:
         before = snapshot(closure)
         ACTIVE["preflight_snapshot"] = before
         head = git_head()
-        argv = command_for(args.mode, selected)
+        argv = command_for(args.mode, selected, label=args.label, gate_run_dir=run_dir)
+        assert_operation_outputs_absent(args.mode, args.label, run_dir)
+        expected_outputs = operation_expected_outputs(args.mode, args.label, run_dir)
+        ACTIVE["expected_outputs"] = expected_outputs
         preview = {
             "schema": 1, "profile": "owner-static-native-gate-preflight-v1", "mode": args.mode,
             "label": args.label, "head": head, "cwd": str(REPO), "argv": argv,
             "selected_paths": list(selected), "input_count": len(before),
+            "expected_outputs": expected_outputs,
             "input_snapshot_sha256": snapshot_digest(before), "inputs": before,
             "roster_observations": list(ROSTER_OBSERVATIONS),
             "private_env_keys": sorted(PRIVATE_ENV_KEYS), "target": TARGET,

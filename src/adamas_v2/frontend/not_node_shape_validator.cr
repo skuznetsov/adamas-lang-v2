@@ -22,7 +22,7 @@ module AdamasV2
       kind.in?(SyntaxNodeKind::ExpressionsParen,
         SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
         SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock,
-        SyntaxNodeKind::StringLiteral, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::InstanceVariable,
+        SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::InstanceVariable,
         SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast,
         SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::Unless, SyntaxNodeKind::Not,
         SyntaxNodeKind::IsAPredicate)

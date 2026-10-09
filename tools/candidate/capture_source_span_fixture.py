@@ -99,7 +99,29 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--source", default=str(DEFAULT_SOURCE_RELATIVE))
     parser.add_argument("--fixture", default=str(DEFAULT_FIXTURE_RELATIVE))
     parser.add_argument("--root-kind", choices=ROOT_KIND_CHOICES, default="Crystal::Expressions")
+    parser.add_argument(
+        "--pin-child-timeout-seconds",
+        type=int,
+        choices=(90, 120),
+        default=120,
+        help="bounded Pin child timeout; the historical default remains 120 seconds",
+    )
     return parser.parse_args(argv)
+
+
+def pin_child_timeout_seconds(args: argparse.Namespace) -> int:
+    timeout = getattr(args, "pin_child_timeout_seconds", None)
+    if type(timeout) is not int or timeout not in {90, 120}:
+        raise CaptureError("Pin child timeout must be exactly 90 or 120 seconds")
+    return timeout
+
+
+def capture_limits(args: argparse.Namespace) -> dict[str, int]:
+    return {
+        "timeout_seconds": pin_child_timeout_seconds(args),
+        "combined_output_bytes": MAX_OUTPUT_BYTES,
+        "source_bytes": MAX_SOURCE_BYTES,
+    }
 
 
 def bounded_relative_path(value: str, *, prefix: tuple[str, ...], suffix: str, label: str) -> Path:
@@ -181,6 +203,8 @@ def main() -> int:
     args = parse_args()
     if not re.fullmatch(r"source-span-full-file-pin-[0-9]{8}-[0-9]{2}", args.label):
         raise CaptureError("label must be source-span-full-file-pin-YYYYMMDD-NN")
+    limits = capture_limits(args)
+    pin_timeout = limits["timeout_seconds"]
 
     source_relative = bounded_source_path(args.source)
     fixture_relative = bounded_relative_path(args.fixture, prefix=("spec", "frontend", "fixtures", "parser_source_span_full_file"), suffix=".json", label="fixture")
@@ -275,7 +299,7 @@ def main() -> int:
         "pin": {"commit": PIN_COMMIT, "tree": PIN_TREE, "version": "1.21.1"},
         "inputs_before": before,
         "argv": [str(crystal), "run", str(emitter), "--", str(source)],
-        "limits": {"timeout_seconds": 120, "combined_output_bytes": MAX_OUTPUT_BYTES, "source_bytes": MAX_SOURCE_BYTES},
+        "limits": limits,
         "private_env_keys": ["PATH", "HOME", "LANG", "LC_ALL", "CRYSTAL_PATH", "CRYSTAL_CACHE_DIR", "TMPDIR", "SDKROOT", "DEVELOPER_DIR"],
     }
     exclusive_write(run_dir / "prechild.json", (json.dumps(prechild, sort_keys=True, indent=2) + "\n").encode("utf-8"))
@@ -304,7 +328,7 @@ def main() -> int:
                 "DEVELOPER_DIR": str(sdk_developer_dir),
             }
             command = [str(crystal), "run", str(emitter), "--", str(source)]
-            result = runner.run_bounded(command, cwd=ROOT, env=env, timeout=120, label=args.label)
+            result = runner.run_bounded(command, cwd=ROOT, env=env, timeout=pin_timeout, label=args.label)
             returncode = result.returncode
             if not result.stdout.isascii() or not result.stderr.isascii():
                 raise CaptureError("bounded Pin output is non-ASCII; strict raw-byte preservation refused")
@@ -335,6 +359,7 @@ def main() -> int:
         "stdout_sha256": sha256_bytes(raw_stdout),
         "stderr_bytes": len(raw_stderr),
         "stderr_sha256": sha256_bytes(raw_stderr),
+        "limits": limits,
         "inputs_after": after,
         "inputs_stable": stable,
         "failure": failure,

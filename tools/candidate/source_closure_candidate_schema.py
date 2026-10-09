@@ -15,34 +15,34 @@ import stat
 from typing import Any
 
 
-SCHEMA_ID = "adamas-v2-candidate-syntax-graph/v1"
-SCHEMA_MAP = "tools/candidate/source_closure_candidate_schema_v1.json"
+SCHEMA_ID = "adamas-v2-candidate-syntax-graph/v2"
+SCHEMA_MAP = "tools/candidate/source_closure_candidate_schema_v2.json"
 MAX_SCHEMA_BYTES = 256 * 1024
 MAX_SOURCE_BYTES_EACH = 64 * 1024
 MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
 
 EXPECTED_SOURCE_BINDINGS = {
-    "src/adamas_v2/frontend/syntax_node.cr": "c15927183b98fa7d9266dcb4719cd6039f0c3b92001a4874af58b88805edf581",
+    "src/adamas_v2/frontend/syntax_node.cr": "7d2af22368d759f5f8087da610ff4dda0d24b4626ad332de9c6845c934f07034",
     "src/adamas_v2/frontend/syntax_tree.cr": "59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576",
     "src/adamas_v2/frontend/syntax_tree_validator.cr": "4edb8e6c4cdc526d157c0a3d0a3c2de81a30b6c67a93289381bc7290be09e84f",
     "src/adamas_v2/frontend/node_ref.cr": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
     "src/adamas_v2/frontend/source_span.cr": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
     "src/adamas_v2/frontend/raw_byte_range.cr": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1",
     "src/adamas_v2/frontend/source_revision.cr": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
-    "src/adamas_v2/frontend/parser_types.cr": "d60935a3f5e296680c2999a04888c11ba33c33541cf84d2e05031e9aa8dd3c90",
-    "src/adamas_v2/frontend/parser.cr": "40fdb03117c1a0545e2f589c78550177987b05de2170273638b92178e19d9421",
+    "src/adamas_v2/frontend/parser_types.cr": "34b22ec435790cd5f89f029fc63e0f53824ab3167b4dc11aaf71af5470d62f34",
+    "src/adamas_v2/frontend/parser.cr": "ebb86a7d3738e298138b48249f0960962cd3bceee3febe6146f499f2bb9bf3a0",
     "src/adamas_v2/frontend/source_span_syntax_payloads.cr": "87866307d6151203e13feeb6d991d6928d3d14f0b44bff92955cbee5c14b531b",
     "src/adamas_v2/frontend/block_parameter_metadata.cr": "6c29e417cfd79db1efa03325766eead9baddf1f14b07e5ad1476eb05cfffd1ff",
     "src/adamas_v2/frontend/assignment_brace_call_block_parser.cr": "c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb",
     "src/adamas_v2/frontend/block_parameter_parser.cr": "9084f14681a9d10d3d644b385e49f90b58ea20453cb9bca64a7a4e94f3772fce",
-    "src/adamas_v2/frontend/expression_parser.cr": "1f464afd807453da1e13759695e1a3a3716f58fa44f33d41a60646239816a5be",
+    "src/adamas_v2/frontend/expression_parser.cr": "bbc6dd0ac39b612a195eb48bb62200c0c36f5f54c814b5715f3287f3aaeee6a3",
     "src/adamas_v2/frontend/parenthesized_brace_call_block_owner_validator.cr": "3699beec8598b89893b5444ce691c81b8ac1258188a41d7e64036db9f0753e4d",
     "src/adamas_v2/frontend/parse_session.cr": "89405860bbf35c2ac65ca36755a10cd55733fffa5438aa6d78bd59ba9fb11908",
-    "src/adamas_v2/frontend/syntax_node_expression_validator.cr": "badbc34baf560fad8148de7f54719f6eaa6e0c8c1fa20b280be57064e529853f",
-    "src/adamas_v2.cr": "e5f01e12b6ee655149df2930d68d140e28c0b16d3a8486a32747f53c545e7175",
-    "src/adamas_v2/frontend/lex_scan_candidate.cr": "95066af87e5825c46a40010c47604e7b3cb81779cb1d255212d14a4dd0fe36a1",
+    "src/adamas_v2/frontend/syntax_node_expression_validator.cr": "fa62a5504b971e7b0640a70a240398adab885ab0c97d8a2b8b62eeeb6a559b45",
+    "src/adamas_v2.cr": "6182107c7dbf420fe53b1659caf369f9b79471f0a2bb1e86d017ac30473c46f2",
+    "src/adamas_v2/frontend/lex_scan_candidate.cr": "f37afd720549a4ed1eb005edb469a0bcec20c8565ac584c5537ed470128ef228",
     "src/adamas_v2/frontend/token_cursor.cr": "44dc52754e4edbd4b0b88c8fa07abe3ed099999c824ab5f218f0754ab1f69a9e",
-    "src/adamas_v2/frontend/lex_scan_engine.cr": "8e8e01afb7a3454d4470f6a56da76fecebc69458c1f7da81c546474894754fdb",
+    "src/adamas_v2/frontend/lex_scan_engine.cr": "9a450c069210e10ab88196466aac62524042d7cb5635b57a95a30647dc615182",
 }
 
 
@@ -213,7 +213,7 @@ def load_verified_schema_binding(repo_root: Path, schema_path: Path | None = Non
     if type(document) is not dict or set(document) != {
         "capture_limits", "coverage", "coverage_sources", "enum_domains", "parse_result",
         "schema_id", "source_unit_key_policy", "tree_contract", "version",
-    } or document.get("schema_id") != SCHEMA_ID or type(document.get("version")) is not int or document.get("version") != 1:
+    } or document.get("schema_id") != SCHEMA_ID or type(document.get("version")) is not int or document.get("version") != 2:
         raise CandidateSchemaError("candidate schema map identity is unsupported")
 
     limits = document["capture_limits"]
@@ -280,7 +280,13 @@ def load_verified_schema_binding(repo_root: Path, schema_path: Path | None = Non
         "ParseIssueCode": ("src/adamas_v2/frontend/parser_types.cr", "parser_types.cr"),
     }
     enum_domains = document.get("enum_domains")
-    if type(enum_domains) is not dict or set(enum_domains) != set(enum_sources):
+    coverage_enum_domains = document.get("coverage", {}).get("enum_domains") if type(document.get("coverage")) is dict else None
+    if (
+        type(enum_domains) is not dict
+        or set(enum_domains) != set(enum_sources)
+        or type(coverage_enum_domains) is not dict
+        or coverage_enum_domains != enum_domains
+    ):
         raise CandidateSchemaError("closed enum domain roster changed")
     for enum_name, (source_path, label) in enum_sources.items():
         expected = enum_domains[enum_name]

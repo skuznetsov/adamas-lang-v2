@@ -268,6 +268,10 @@ module AdamasV2
             unless valid_malformed_class_variable_error?(error, revision)
               raise ArgumentError.new("malformed-class-variable diagnostic must cover bare @@ or a digit-start @@ identifier")
             end
+          when .malformed_character_literal?
+            unless valid_malformed_character_literal_error?(error, revision)
+              raise ArgumentError.new("malformed-character-literal diagnostic must cover one source-authentic malformed character construct")
+            end
           when .unterminated_string?
             diagnostic_range = error.diagnostic.offending_range
             at_opening_quote = diagnostic_range.start_byte == error.span.start_byte &&
@@ -421,6 +425,17 @@ module AdamasV2
       return false unless range.start_byte == error.span.start_byte + 2 && range.end_byte == range.start_byte + 1
 
       String.new(bytes[3..]).each_char.all? { |character| class_variable_identifier_part?(character.ord) }
+    end
+
+    private def valid_malformed_character_literal_error?(error : LexError, revision : SourceRevision) : Bool
+      range = error.diagnostic.offending_range
+      start = error.span.start_byte.to_i32
+      range.start_byte == error.span.start_byte && range.end_byte == error.span.start_byte + 1 &&
+        error.span.start_byte < revision.byte_size && error.diagnostic.message == "Malformed character literal" &&
+        start >= 0 && start < revision.bytes.size && revision.bytes[start] == 0x27_u8 &&
+        !CharacterLiteralSourceShape.deferred_escape?(revision.bytes, start) &&
+        CharacterLiteralSourceShape.read(revision.bytes, start).nil? &&
+        CharacterLiteralSourceShape.malformed_finish_byte(revision.bytes, start).to_i64 == error.span.end_byte
     end
 
     private def class_variable_identifier_part?(codepoint : Int32) : Bool

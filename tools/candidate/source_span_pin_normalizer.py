@@ -43,6 +43,26 @@ _IS_A_PREDICATE_UNION_SCHEMA = "union-type-v1"
 _IS_A_PREDICATE_NOT_SCHEMA = "unary-not-v1"
 _TERNARY_EXPRESSION_SCHEMA = "ternary-expression-v1"
 _TERNARY_EXPRESSION_PROFILE = "ternary-expression-full-ast-v1"
+_RAW_CHAR_LITERAL_SCHEMA = "raw-char-literal-v1"
+
+
+def _raw_char_literal_module() -> Any:
+    module_name = "_adamas_source_span_raw_char_literal_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("source_span_raw_char_literal_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the raw CharLiteral projection helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
 
 
 def _is_a_predicate_module() -> Any:
@@ -1622,10 +1642,47 @@ class SourceSpanProjector:
         visibility_multiline_signature_schema: str | None = None,
         empty_typed_hash_schema: str | None = None,
         empty_typed_array_schema: str | None = None,
+        raw_char_literal_schema: str | None = None,
         profile: str = "source-span",
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
+        if raw_char_literal_schema is not None:
+            raw_char_module = _raw_char_literal_module()
+            try:
+                raw_char_module.validate_profile_tuple(
+                    profile=profile,
+                    raw_char_literal_schema=raw_char_literal_schema,
+                    def_field_schema=def_field_schema,
+                    ast_field_schema=ast_field_schema,
+                    other_selectors={
+                        "case_schema": case_schema,
+                        "case_control_schema": case_control_schema,
+                        "property_schema": property_schema,
+                        "nominal_constant_schema": nominal_constant_schema,
+                        "union_type_schema": union_type_schema,
+                        "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                        "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                        "index_read_schema": index_read_schema,
+                        "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                        "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                        "shorthand_block_schema": shorthand_block_schema,
+                        "block_parameter_schema": block_parameter_schema,
+                        "block_ast_schema": block_ast_schema,
+                        "index_write_schema": index_write_schema,
+                        "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                        "nominal_if_else_schema": nominal_if_else_schema,
+                        "nominal_unless_else_schema": nominal_unless_else_schema,
+                        "unary_not_schema": unary_not_schema,
+                        "is_a_predicate_schema": is_a_predicate_schema,
+                        "ternary_expression_schema": ternary_expression_schema,
+                        "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                        "empty_typed_hash_schema": empty_typed_hash_schema,
+                        "empty_typed_array_schema": empty_typed_array_schema,
+                    },
+                )
+            except raw_char_module.RawCharLiteralProjectionError as error:
+                raise ProjectionError(str(error)) from error
         empty_hash_selectors = {
             "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
             "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
@@ -2066,6 +2123,7 @@ class SourceSpanProjector:
         self.empty_typed_array_schema = empty_typed_array_schema
         self._empty_typed_array_route = empty_array_route
         self._empty_typed_array_projection_plan: Any | None = None
+        self.raw_char_literal_schema = raw_char_literal_schema
         self.profile = profile
         self._visibility_multiline_signature_plan: Any | None = None
         self.visibility_receiver_method_schema = visibility_receiver_method_schema
@@ -2120,6 +2178,43 @@ class SourceSpanProjector:
                 pending.extend(value)
 
     @classmethod
+    def validate_pin_char_literal_schema(cls, ast: Any, raw_char_literal_schema: str | None) -> None:
+        """Reject CharLiteral unless its one explicit, closed leaf schema is selected."""
+        if raw_char_literal_schema not in {None, _RAW_CHAR_LITERAL_SCHEMA}:
+            raise ProjectionError(f"unknown raw CharLiteral projection schema: {raw_char_literal_schema}")
+        if raw_char_literal_schema == _RAW_CHAR_LITERAL_SCHEMA and not isinstance(ast, dict):
+            raise ProjectionError("raw-char-literal-v1 requires a complete Pin AST object")
+        pending = [ast]
+        while pending:
+            value = pending.pop()
+            if isinstance(value, dict):
+                if value.get("kind") == "Crystal::CharLiteral":
+                    if raw_char_literal_schema != _RAW_CHAR_LITERAL_SCHEMA:
+                        raise ProjectionError("Crystal::CharLiteral requires the raw-char-literal-v1 selector")
+                    fields = value.get("fields")
+                    payload = fields.get("value") if isinstance(fields, dict) else None
+                    children = value.get("children")
+                    if (
+                        not isinstance(fields, dict)
+                        or set(fields) != {"value"}
+                        or not isinstance(payload, dict)
+                        or set(payload) != {"$char"}
+                        or type(payload.get("$char")) is not int
+                        or not 0 <= payload["$char"] <= 0x10FFFF
+                        or 0xD800 <= payload["$char"] <= 0xDFFF
+                        or not isinstance(children, list)
+                        or children
+                        or value.get("name_location") is not None
+                    ):
+                        raise ProjectionError(
+                            "raw-char-literal-v1 Crystal::CharLiteral requires one scalar value, no children, "
+                            "and no name location"
+                        )
+                pending.extend(value.values())
+            elif isinstance(value, list):
+                pending.extend(value)
+
+    @classmethod
     def validate_pin_ast_field_schema(
         cls,
         ast: Any,
@@ -2133,11 +2228,17 @@ class SourceSpanProjector:
         unary_not_schema: str | None = None,
         is_a_predicate_schema: str | None = None,
         ternary_expression_schema: str | None = None,
+        raw_char_literal_schema: str | None = None,
         source_length: int | None = None,
     ) -> None:
         """Validate the selected explicit field contracts in a pin AST."""
         if schema not in cls._AST_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown AST field schema: {schema}")
+        if raw_char_literal_schema not in {None, _RAW_CHAR_LITERAL_SCHEMA}:
+            raise ProjectionError(f"unknown raw CharLiteral projection schema: {raw_char_literal_schema}")
+        if raw_char_literal_schema is not None and schema != "generic-types-v2":
+            raise ProjectionError("raw-char-literal-v1 requires the generic-types-v2 AST field schema")
+        cls.validate_pin_char_literal_schema(ast, raw_char_literal_schema)
         if block_ast_schema not in {None, _BLOCK_AST_SCHEMA}:
             raise ProjectionError(f"unknown Block AST field schema: {block_ast_schema}")
         if block_ast_schema is not None and (
@@ -5289,6 +5390,17 @@ class SourceSpanProjector:
                 "Crystal::Return", span, {},
                 children=[("exp", lambda: self.emit(children[0], context="expression"))] if children else [],
             )
+        if kind == "CharLiteral":
+            if self.raw_char_literal_schema != _RAW_CHAR_LITERAL_SCHEMA:
+                raise ProjectionError("CharLiteral requires its explicit raw-char-literal-v1 selector")
+            if not self._exact_leaf_metadata(raw, "CharLiteral"):
+                raise ProjectionError("CharLiteral requires the exact source-owned leaf metadata shape")
+            raw_char_module = _raw_char_literal_module()
+            try:
+                codepoint = raw_char_module.codepoint_for_raw_source(self.source, span, raw["value"])
+            except raw_char_module.RawCharLiteralProjectionError as error:
+                raise ProjectionError(str(error)) from error
+            return self._make("Crystal::CharLiteral", span, {"value": {"$char": codepoint}})
         if kind == "StringLiteral":
             value = raw.get("value")
             if children or not isinstance(value, str):
@@ -5775,6 +5887,7 @@ def compare_files(
     ast_field_schema: str = "legacy-v1",
     empty_typed_hash_schema: str | None = None,
     empty_typed_array_schema: str | None = None,
+    raw_char_literal_schema: str | None = None,
     block_parameter_schema: str | None = None,
     block_ast_schema: str | None = None,
     source_root_require_prefix_schema: str | None = None,
@@ -5794,6 +5907,42 @@ def compare_files(
     visibility_multiline_signature_schema: str | None = None,
     index_write_schema: str | None = None,
 ) -> dict[str, Any]:
+    if raw_char_literal_schema is not None:
+        raw_char_module = _raw_char_literal_module()
+        try:
+            raw_char_module.validate_profile_tuple(
+                profile="source-span" if profile is None else profile,
+                raw_char_literal_schema=raw_char_literal_schema,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                projection_profile=profile,
+                other_selectors={
+                    "is_a_predicate_schema": is_a_predicate_schema,
+                    "ternary_expression_schema": ternary_expression_schema,
+                    "empty_typed_hash_schema": empty_typed_hash_schema,
+                    "empty_typed_array_schema": empty_typed_array_schema,
+                    "block_parameter_schema": block_parameter_schema,
+                    "block_ast_schema": block_ast_schema,
+                    "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                    "nominal_if_else_schema": nominal_if_else_schema,
+                    "nominal_unless_else_schema": nominal_unless_else_schema,
+                    "unary_not_schema": unary_not_schema,
+                    "case_schema": case_schema,
+                    "case_control_schema": case_control_schema,
+                    "property_schema": property_schema,
+                    "nominal_constant_schema": nominal_constant_schema,
+                    "union_type_schema": union_type_schema,
+                    "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                    "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                    "index_read_schema": index_read_schema,
+                    "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                    "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                    "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                    "index_write_schema": index_write_schema,
+                },
+            )
+        except raw_char_module.RawCharLiteralProjectionError as error:
+            raise ProjectionError(str(error)) from error
     is_a_route: str | None = None
     ternary_route: str | None = None
     array_route: str | None = None
@@ -6323,6 +6472,7 @@ def compare_files(
         unary_not_schema=unary_not_schema,
         is_a_predicate_schema=is_a_predicate_schema,
         ternary_expression_schema=ternary_expression_schema,
+        raw_char_literal_schema=raw_char_literal_schema,
         source_length=len(source),
     )
     if candidate.get("schema") != 1 or candidate.get("candidate") != "AdamasV2":
@@ -6370,6 +6520,7 @@ def compare_files(
             else None
         ),
         empty_typed_array_schema=empty_typed_array_schema if array_route is not None else None,
+        raw_char_literal_schema=raw_char_literal_schema,
         profile=(
             hash_profile if hash_route is not None else
             profile if array_route is not None or is_a_route is not None or ternary_route is not None else fixture.get("profile", "source-span")

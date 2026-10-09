@@ -16,7 +16,7 @@ import stat
 from typing import Any
 
 
-WIRE_SCHEMA = "adamas-v2-candidate-syntax-graph/v1"
+WIRE_SCHEMA = "adamas-v2-candidate-syntax-graph/v2"
 RUN_SCHEMA = "adamas-v2-candidate-syntax-run/v1"
 VIEW_SCHEMA = "adamas-v2-verified-source-closure-view/v1"
 MAX_JSON_DEPTH = 64

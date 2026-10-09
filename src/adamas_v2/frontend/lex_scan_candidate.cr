@@ -38,6 +38,7 @@ module AdamasV2
     BitwiseAnd
     Comma
     StringLiteral
+    CharLiteral
     And
     Question
     Pipe
@@ -67,10 +68,69 @@ module AdamasV2
     MalformedDecimalUInt64
     DecimalUInt64OutOfRange
     MalformedClassVariable
+    MalformedCharacterLiteral
     UnterminatedString
     MalformedInteger
     InvalidIntegerSuffix
     IntegerOutOfRange
+  end
+
+  private struct RawCharacterLiteralLexeme
+    getter value : String
+    getter finish_byte : Int32
+
+    def initialize(@value : String, @finish_byte : Int32)
+    end
+  end
+
+  # Shared source classifier for the scanner and the public immutable-item
+  # validator. It recognizes one raw Unicode scalar and never decodes escapes.
+  private module CharacterLiteralSourceShape
+    def self.deferred_escape?(bytes : Bytes, start_byte : Int32) : Bool
+      start_byte >= 0 && start_byte + 1 < bytes.size &&
+        bytes[start_byte] == 0x27_u8 && bytes[start_byte + 1] == 0x5c_u8
+    end
+
+    def self.read(bytes : Bytes, start_byte : Int32) : RawCharacterLiteralLexeme?
+      return nil if start_byte < 0 || start_byte >= bytes.size || bytes[start_byte] != 0x27_u8
+
+      scalar_start = start_byte + 1
+      return nil if scalar_start >= bytes.size
+      first = bytes[scalar_start]
+      return nil if first.in?(0x00_u8, 0x27_u8, 0x5c_u8)
+
+      width = scalar_width(first)
+      scalar_end = scalar_start + width
+      return nil unless scalar_end < bytes.size && bytes[scalar_end] == 0x27_u8
+
+      RawCharacterLiteralLexeme.new(String.new(bytes[scalar_start...scalar_end]), scalar_end + 1)
+    end
+
+    # A malformed character construct consumes through its first later quote,
+    # or through EOF when no closing quote exists. This keeps its diagnostic
+    # source-bounded while allowing the rest of the lexed stream to continue.
+    def self.malformed_finish_byte(bytes : Bytes, start_byte : Int32) : Int32
+      cursor = start_byte + 1
+      while cursor < bytes.size
+        if bytes[cursor] == 0x27_u8
+          return cursor + 1
+        end
+        cursor += scalar_width(bytes[cursor])
+      end
+      bytes.size
+    end
+
+    private def self.scalar_width(first : UInt8) : Int32
+      if first < 0x80_u8
+        1
+      elsif first < 0xe0_u8
+        2
+      elsif first < 0xf0_u8
+        3
+      else
+        4
+      end
+    end
   end
 
   # Invalid UTF-8 is a raw-byte diagnostic rather than a source-span item.

@@ -700,6 +700,9 @@ module AdamasV2
       end
 
       case token.kind
+      when .char_literal?
+        consume_item
+        @session.append(SyntaxNodeKind::CharLiteral, token.span, value: token.value)
       when .integer_literal?
         consume_item
         parse_integer(token)

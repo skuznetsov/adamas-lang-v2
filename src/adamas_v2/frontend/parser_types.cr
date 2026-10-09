@@ -284,7 +284,7 @@ module AdamasV2
     def nominal_constant_rhs?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       node = @nodes[ref.index.to_i32]
-      return true if node.kind.in?(SyntaxNodeKind::StringLiteral, SyntaxNodeKind::NumberLiteral,
+      return true if node.kind.in?(SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::NumberLiteral,
                        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::Path)
 
       node.kind.call? && node.call_form == CallForm::Implicit && node.children.empty?
