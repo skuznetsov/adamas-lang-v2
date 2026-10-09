@@ -12,7 +12,7 @@ frontend can represent the listed form, not resolve or execute it.
 | --- | --- | --- |
 | [Infrastructure](#infrastructure) | Source ownership, lexer/parser, and differential-test foundations | Bounded input, publication, and verification infrastructure; not a complete Crystal frontend. |
 | [Frontend syntax](#frontend-syntax) | Syntax-only slices; selected forms have **VERIFIED** Pin AST projection | Selected fixtures can include exact parity for a complete source file; each row states its profile. No row implies corpus-wide full-source parity. |
-| [Narrow semantic capability](#narrow-semantic-capability) | Bounded nominal-path queries and source-qualified project function inventory | Conservative lookup over captured inventories; no general name or type resolution. |
+| [Narrow semantic capability](#narrow-semantic-capability) | Bounded nominal-path queries, source-qualified project function inventory, and annotation-based cross-unit Project HIR facts | Conservative lookup over captured inventories; no general name or type resolution. |
 | [Executable native subset](#executable-native-subset) | Bounded scalar execution | A manifested macOS ARM64 toolchain profile; syntax-only rows remain outside this runtime claim. |
 | [Planned or open](#planned-or-open) | Planned or not yet implemented | Complete Crystal grammar and standard-library coverage, general semantics, LSP, and `S0 → S1 → S2 → S3` bootstrap remain open. |
 
@@ -117,6 +117,21 @@ compatibility, or `S1` ([SDD](docs/PROJECT_NATIVE_COMPILATION_SDD.md),
 B3 project emission is summarized under the executable native subset below; it
 does not add general name/type semantics or alter the B1/B2 boundaries.
 
+The bounded Project HIR call-binding slice is **VERIFIED only** for cold,
+source-owned facts over exactly two captured units, one root `require "./lib"`,
+and one root-level parenthesized receiver call. It binds the captured owner and
+method, preserves `Found`/`Unknown`/`Absent`/`InvalidReference`, and carries the
+explicit result annotation's nominal identity; the body remains an owned
+syntax handle and is not inferred or typechecked. Format16 covered exactly five
+`.cr` paths, the focused gate passed 13 examples, and the dynamic full suite
+passed 85 specs / 1,317 examples on one stable 2,411-input snapshot. Root's
+adversary review was ROBUST only within this bounded source-fact and regression
+scope. No arbitrary require topology, general semantic resolution, type
+checking/inference, generic specialization, lowering, native/runtime behavior,
+incremental reuse, LSP, ABI, or bootstrap is claimed ([SDD](docs/PROJECT_HIR_SDD.md),
+[plan](docs/PROJECT_HIR_IMPLEMENTATION_PLAN.md),
+[evidence](.landmark/evidence/project-hir-call-binding.json)).
+
 [One-unit nominal-index evidence](.landmark/evidence/nominal-index.json) ·
 [Project nominal-index evidence](.landmark/evidence/project-nominal-index.json)
 
@@ -180,9 +195,11 @@ compatibility ([SDD](docs/OWNER_STATIC_METHOD_SDD.md), [plan](docs/OWNER_STATIC_
   [parser SDD](docs/PARSER_SDD.md) and [Gate A evidence](.landmark/evidence/contextual-cursor-gate-a.json).
 - General semantic resolution, generic specialization, and method/overload
   resolution remain open; plain generic-parameter syntax does not imply them.
-- HIR/MIR, hybrid memory and its general ABI, and taint/escape analysis are
-  planned in the [frontier SDD](docs/FRONTIER_SDD.md), [memory SDD](docs/MEMORY_SDD.md),
-  and [layout/ABI SDD](docs/LAYOUT_ABI_SDD.md).
+- General HIR/MIR and its type-analysis/lowering consumers remain open; the
+  verified Project HIR slice above is only an internal annotation-based source
+  fact interface for one exact two-unit shape. Hybrid memory and its general
+  ABI, and taint/escape analysis remain planned in the [frontier SDD](docs/FRONTIER_SDD.md),
+  [memory SDD](docs/MEMORY_SDD.md), and [layout/ABI SDD](docs/LAYOUT_ABI_SDD.md).
 - LSP, complete Crystal grammar and standard-library coverage, and the
   `S0 → S1 → S2 → S3` bootstrap remain open. The project goal and bootstrap
   boundary are recorded in the [frontier SDD](docs/FRONTIER_SDD.md) and

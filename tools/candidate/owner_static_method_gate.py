@@ -57,6 +57,7 @@ PRIVATE_ENV_KEYS = {
 }
 
 SPEC_MODES: dict[str, tuple[str, ...]] = {
+    "project-hir": ("spec/semantic/project_hir/project_hir_call_binding_spec.cr",),
     "project-native-compat": (
         "spec/frontend/compile_session_spec.cr",
         "spec/semantic/project_nominal_index_spec.cr",
@@ -623,7 +624,7 @@ def write_prelaunch_failure(args: argparse.Namespace, exc: BaseException) -> Non
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", required=True, choices=("project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "full", "format"))
+    parser.add_argument("--mode", required=True, choices=("project-hir", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "full", "format"))
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--preflight", action="store_true")
     action.add_argument("--run", action="store_true")

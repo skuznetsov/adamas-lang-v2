@@ -1,0 +1,616 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "project-hir-call-binding",
+  "schema": 1,
+  "title": "Bounded source-owned cross-unit Project HIR call binding",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Adamas v2 publishes compiler-internal, source-owned cross-unit declaration and call facts for the measured two-unit input shape, preserving typed uncertainty and annotation identity.",
+    "scope": "Precommit worktree bytes based on HEAD 2638d7cada89a525f250ef7322e1428e36366b2b. Exactly two captured units, one root require with literal path ./lib, and one root-level parenthesized receiver call. The production format, focused 13-example, and dynamic 85-spec / 1,317-example gates passed on the same stable 2,411-input snapshot.",
+    "not_claimed": [
+      "Arbitrary filenames, require paths, require topologies, or general Crystal language acceptance/rejection.",
+      "General name or type resolution, type checking, body inference, overload resolution, or generic specialization.",
+      "Lowering, native/backend consumption, runtime behavior, or stable external ABI.",
+      "Incremental reuse, LSP readiness or performance, full Crystal/stdlib compatibility, or S0 to S1 to S2 to S3 bootstrap.",
+      "Postcommit execution: the receipts bind precommit worktree bytes at the stated base HEAD."
+    ]
+  },
+  "source_state": {
+    "base_head": "2638d7cada89a525f250ef7322e1428e36366b2b",
+    "state": "precommit_worktree",
+    "gate_input_count": 2411,
+    "gate_input_snapshot_sha256": "842ad0f4aba8383b9fb17e779ccfc3c8bd9d1f0821c8c1ee5e7d24c275441b85",
+    "head_and_inputs_stable_for_all_three_gates": true,
+    "pin": {
+      "version": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+    }
+  },
+  "contract": {
+    "supported_shape": {
+      "captured_units": 2,
+      "root_require_count": 1,
+      "root_require_literal_path": "./lib",
+      "root_receiver_call_count": 1,
+      "root_receiver_call_form": "parenthesized receiver call, for example Owner.answer()",
+      "focused_fixture_filenames": [
+        "main.cr",
+        "lib.cr"
+      ]
+    },
+    "facts": [
+      "Snapshot-owned handles preserve exact source revision, arena, and node ownership; stale, foreign, forged, and out-of-range references are refused.",
+      "Nominal lookup preserves Found, Unknown, Absent, and InvalidReference as typed outcomes; Absent is scoped to the captured nominal index.",
+      "The method explicit result annotation supplies the recorded nominal identity. The method body remains an owned syntax handle and is not inferred or typechecked.",
+      "The builder may encounter an earlier Unknown inventory result before a later direct Absent query; the closed-fixture builder test separately verifies Absent."
+    ]
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "src/adamas_v2/semantic/project_hir/project_hir_identity.cr",
+      "src/adamas_v2/semantic/project_hir/project_hir_method_inventory.cr",
+      "src/adamas_v2/semantic/project_hir/project_hir_call_binding.cr",
+      "spec/semantic/project_hir/project_hir_call_binding_spec.cr",
+      "src/adamas_v2.cr",
+      "tools/candidate/owner_static_method_gate.py",
+      "tools/candidate/source_closure_candidate_schema.py",
+      "tools/candidate/source_closure_candidate_schema_v1.json",
+      "docs/PROJECT_HIR_SDD.md",
+      "docs/PROJECT_HIR_IMPLEMENTATION_PLAN.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/project-hir-call-binding.json"
+    ],
+    "changed_paths": [
+      "src/adamas_v2/semantic/project_hir/project_hir_identity.cr",
+      "src/adamas_v2/semantic/project_hir/project_hir_method_inventory.cr",
+      "src/adamas_v2/semantic/project_hir/project_hir_call_binding.cr",
+      "spec/semantic/project_hir/project_hir_call_binding_spec.cr",
+      "src/adamas_v2.cr",
+      "tools/candidate/owner_static_method_gate.py",
+      "tools/candidate/source_closure_candidate_schema.py",
+      "tools/candidate/source_closure_candidate_schema_v1.json",
+      "docs/PROJECT_HIR_SDD.md",
+      "docs/PROJECT_HIR_IMPLEMENTATION_PLAN.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/project-hir-call-binding.json"
+    ],
+    "gate_input_closure_excludes": [
+      "tools/candidate/source_closure_candidate_schema.py",
+      "tools/candidate/source_closure_candidate_schema_v1.json",
+      "docs/PROJECT_HIR_SDD.md",
+      "docs/PROJECT_HIR_IMPLEMENTATION_PLAN.md",
+      "FEATURES.md",
+      "LANDMARKS.md"
+    ],
+    "packet_self_hash_note": "This packet lists itself in changed_paths; its own final SHA-256 is intentionally not recursively embedded."
+  },
+  "source_bindings": [
+    {
+      "path": "src/adamas_v2/semantic/project_hir/project_hir_identity.cr",
+      "bytes": 11329,
+      "sha256": "4ea4bc706bc33d6970a135e7b24306a9f3941ea062f7e3637d71f4389057618b",
+      "binding_kind": "gate_input"
+    },
+    {
+      "path": "src/adamas_v2/semantic/project_hir/project_hir_method_inventory.cr",
+      "bytes": 9852,
+      "sha256": "f83e70eff760337689c765e25d02f66726f3930b29b049eb29422a2d91ab6a0a",
+      "binding_kind": "gate_input"
+    },
+    {
+      "path": "src/adamas_v2/semantic/project_hir/project_hir_call_binding.cr",
+      "bytes": 3446,
+      "sha256": "d6426f66990da302ba9f38df0717cfd98f8928dc1748412d5882275df9ff2456",
+      "binding_kind": "gate_input"
+    },
+    {
+      "path": "spec/semantic/project_hir/project_hir_call_binding_spec.cr",
+      "bytes": 24157,
+      "sha256": "7c68e21e9c0f340f2a91cab70740645794ec49c54f62c4e0b729fd08a076b747",
+      "binding_kind": "gate_input"
+    },
+    {
+      "path": "src/adamas_v2.cr",
+      "bytes": 5442,
+      "sha256": "65d2bf03a1af7b47e11ba1c410bb44535a902be3172f4dc732564ff21b96dce2",
+      "binding_kind": "gate_input"
+    },
+    {
+      "path": "tools/candidate/owner_static_method_gate.py",
+      "bytes": 30867,
+      "sha256": "9d483a33802905b6c5588f51aa9f888d9ea971e37e6197089f503ead9f860746",
+      "binding_kind": "gate_input"
+    },
+    {
+      "path": "tools/candidate/source_closure_candidate_schema.py",
+      "bytes": 18232,
+      "sha256": "d60272197e6885ec06af3fe114cafdc40c061c6f4ad5182668a7f2c080a75040",
+      "binding_kind": "manual_metadata_binding"
+    },
+    {
+      "path": "tools/candidate/source_closure_candidate_schema_v1.json",
+      "bytes": 16551,
+      "sha256": "a121c257dd403efc678b657e35662f33d0c2513d59a106bb1477ee83ced91126",
+      "binding_kind": "manual_metadata_binding"
+    },
+    {
+      "path": "docs/PROJECT_HIR_SDD.md",
+      "bytes": 8579,
+      "sha256": "a68280ae09a29b94614dfa7c7d4fe9bae86b29977f868b0acee011b295a280df",
+      "binding_kind": "manual_metadata_binding"
+    },
+    {
+      "path": "docs/PROJECT_HIR_IMPLEMENTATION_PLAN.md",
+      "bytes": 5810,
+      "sha256": "d31dfcbce8c4fd12a3264cafa2337d2f29a4c1af908c979efc646efc99d14691",
+      "binding_kind": "manual_metadata_binding"
+    },
+    {
+      "path": "FEATURES.md",
+      "bytes": 57647,
+      "sha256": "b6b8a95c75985183bbd8e7ddd0afa837f59c36caf77ab3259bb0763caca3b1f0",
+      "binding_kind": "manual_metadata_binding"
+    },
+    {
+      "path": "LANDMARKS.md",
+      "bytes": 61279,
+      "sha256": "2e6097b5f3f30db96b1c07cad9afde67ad71d1a95325b2369c923183c0bc6f28",
+      "binding_kind": "manual_metadata_binding"
+    }
+  ],
+  "schema_review": {
+    "paths": [
+      "tools/candidate/source_closure_candidate_schema.py",
+      "tools/candidate/source_closure_candidate_schema_v1.json"
+    ],
+    "binding_scope": "Manually bound file bytes; these schema files were absent from the production gate input closure.",
+    "review_result": "Root separately authenticated the updated existing src/adamas_v2.cr source hash and 103-line citation range in both files and confirmed all non-source JSON/AST fields were unchanged. No semantic schema expansion was made."
+  },
+  "verification": {
+    "definition_of_done": "Exact five-.cr format check, focused Project HIR spec, and dynamic public suite pass with stable inputs and HEAD; root authenticates the bounded source-fact scope and residual limits.",
+    "runner": {
+      "path": "tools/candidate/owner_static_method_gate.py",
+      "sha256": "9d483a33802905b6c5588f51aa9f888d9ea971e37e6197089f503ead9f860746",
+      "interpreter": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-I",
+        "-B"
+      ],
+      "private_environment_keys": [
+        "CRYSTAL_CACHE_DIR",
+        "CRYSTAL_PATH",
+        "DEVELOPER_DIR",
+        "HOME",
+        "LC_ALL",
+        "LLVM_CONFIG",
+        "PATH",
+        "SDKROOT",
+        "TEMP",
+        "TMP",
+        "TMPDIR"
+      ],
+      "bounds": {
+        "whole_run_timeout_seconds": 120,
+        "child_timeout_max_seconds": 115,
+        "post_reserve_seconds": 5,
+        "combined_raw_output_cap_bytes": 1048576
+      }
+    },
+    "runs": [
+      {
+        "mode": "format",
+        "label": "owner-static-format-20261009-16",
+        "selected_paths": [
+          "spec/semantic/project_hir/project_hir_call_binding_spec.cr",
+          "src/adamas_v2.cr",
+          "src/adamas_v2/semantic/project_hir/project_hir_call_binding.cr",
+          "src/adamas_v2/semantic/project_hir/project_hir_identity.cr",
+          "src/adamas_v2/semantic/project_hir/project_hir_method_inventory.cr"
+        ],
+        "result_signal": "Exact five-.cr format check passed; zero output.",
+        "child": {
+          "child_timeout_seconds": 114,
+          "elapsed_seconds": 0.02867895783856511,
+          "exit_code": 0,
+          "output_limit_exceeded": false,
+          "timed_out": false,
+          "total_output_bytes_observed": 0,
+          "whole_timeout": false
+        },
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-16/record.json",
+          "bytes": 1303686,
+          "sha256": "9657ccbf98c5413b0d09c14550b7fda9a8e37c3199c516b3afa11ee363250f7d"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-16/prechild.json",
+          "bytes": 652788,
+          "sha256": "94e5eff2ff258769c81f6375b5cd553f1959ba7d62422c0d82cb4b9604aedd29"
+        },
+        "stdout": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-16/stdout.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-16/stderr.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "input_count": 2411,
+        "input_snapshot_sha256": "842ad0f4aba8383b9fb17e779ccfc3c8bd9d1f0821c8c1ee5e7d24c275441b85",
+        "head_before": "2638d7cada89a525f250ef7322e1428e36366b2b",
+        "head_after": "2638d7cada89a525f250ef7322e1428e36366b2b",
+        "inputs_stable": true,
+        "private_environment_keys": [
+          "CRYSTAL_CACHE_DIR",
+          "CRYSTAL_PATH",
+          "DEVELOPER_DIR",
+          "HOME",
+          "LC_ALL",
+          "LLVM_CONFIG",
+          "PATH",
+          "SDKROOT",
+          "TEMP",
+          "TMP",
+          "TMPDIR"
+        ],
+        "fixed_crystal_argv0": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal"
+      },
+      {
+        "mode": "project-hir",
+        "label": "owner-static-project-hir-20261009-01",
+        "selected_paths": [
+          "spec/semantic/project_hir/project_hir_call_binding_spec.cr"
+        ],
+        "result_signal": "13 examples, 0 failures, 0 errors, 0 pending.",
+        "child": {
+          "child_timeout_seconds": 114,
+          "elapsed_seconds": 5.20107258297503,
+          "exit_code": 0,
+          "output_limit_exceeded": false,
+          "timed_out": false,
+          "total_output_bytes_observed": 275,
+          "whole_timeout": false
+        },
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-hir-20261009-01/record.json",
+          "bytes": 1303216,
+          "sha256": "d8926ebde4ae18e5e07d20d412c46f5469c636f6c90ea287d694f7ea981c5555"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-hir-20261009-01/prechild.json",
+          "bytes": 652316,
+          "sha256": "430349e912e43d822f531e69a9e06521c45da31d9a7d3a65f495c39dd98522cb"
+        },
+        "stdout": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-hir-20261009-01/stdout.raw",
+          "bytes": 91,
+          "sha256": "f226116b960462e00ff6b284a4cf81a3e7a84ecd9b7e293e14b0965e7f9698aa"
+        },
+        "stderr": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-project-hir-20261009-01/stderr.raw",
+          "bytes": 184,
+          "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        },
+        "input_count": 2411,
+        "input_snapshot_sha256": "842ad0f4aba8383b9fb17e779ccfc3c8bd9d1f0821c8c1ee5e7d24c275441b85",
+        "head_before": "2638d7cada89a525f250ef7322e1428e36366b2b",
+        "head_after": "2638d7cada89a525f250ef7322e1428e36366b2b",
+        "inputs_stable": true,
+        "private_environment_keys": [
+          "CRYSTAL_CACHE_DIR",
+          "CRYSTAL_PATH",
+          "DEVELOPER_DIR",
+          "HOME",
+          "LC_ALL",
+          "LLVM_CONFIG",
+          "PATH",
+          "SDKROOT",
+          "TEMP",
+          "TMP",
+          "TMPDIR"
+        ],
+        "fixed_crystal_argv0": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "examples": 13
+      },
+      {
+        "mode": "full",
+        "label": "owner-static-full-20261009-03",
+        "selected_paths": [
+          "spec/adamas_v2_spec.cr",
+          "spec/frontend/block_parameter_spec.cr",
+          "spec/frontend/call_block_body_brace_owner_spec.cr",
+          "spec/frontend/case_when_control_ownership_spec.cr",
+          "spec/frontend/case_when_control_spec.cr",
+          "spec/frontend/case_when_spec.cr",
+          "spec/frontend/class_variable_call_block_ownership_spec.cr",
+          "spec/frontend/class_variable_call_block_spec.cr",
+          "spec/frontend/compile_session_parser_port_spec.cr",
+          "spec/frontend/compile_session_spec.cr",
+          "spec/frontend/empty_typed_array_shape_spec.cr",
+          "spec/frontend/empty_typed_array_spec.cr",
+          "spec/frontend/empty_typed_hash_shape_spec.cr",
+          "spec/frontend/empty_typed_hash_spec.cr",
+          "spec/frontend/generic_annotation_owner_guard_spec.cr",
+          "spec/frontend/generic_annotation_owner_spec.cr",
+          "spec/frontend/generic_ivar_parameter_guard_spec.cr",
+          "spec/frontend/generic_ivar_parameter_spec.cr",
+          "spec/frontend/generic_receiver_method_type_owner_guard_spec.cr",
+          "spec/frontend/generic_type_guard_spec.cr",
+          "spec/frontend/generic_type_syntax_spec.cr",
+          "spec/frontend/index_write_spec.cr",
+          "spec/frontend/is_a_predicate_shape_spec.cr",
+          "spec/frontend/is_a_predicate_spec.cr",
+          "spec/frontend/keyword_member_receiver_spec.cr",
+          "spec/frontend/lex_scan_cursor_spec.cr",
+          "spec/frontend/lexer_spec.cr",
+          "spec/frontend/method_header_spec.cr",
+          "spec/frontend/method_ivar_assignment_spec.cr",
+          "spec/frontend/multiline_call_argument_spec.cr",
+          "spec/frontend/multiline_typed_parameter_spec.cr",
+          "spec/frontend/nil_predicate_spec.cr",
+          "spec/frontend/nilable_cast_spec.cr",
+          "spec/frontend/nominal_arithmetic_spec.cr",
+          "spec/frontend/nominal_constant_member_guard_spec.cr",
+          "spec/frontend/nominal_constant_member_spec.cr",
+          "spec/frontend/nominal_declarations_spec.cr",
+          "spec/frontend/nominal_if_assignment_spec.cr",
+          "spec/frontend/parser_slice_spec.cr",
+          "spec/frontend/postfix_index_read_guard_spec.cr",
+          "spec/frontend/postfix_index_read_spec.cr",
+          "spec/frontend/property_nominal_member_binding_spec.cr",
+          "spec/frontend/property_nominal_member_guard_spec.cr",
+          "spec/frontend/property_nominal_member_spec.cr",
+          "spec/frontend/receiver_parenthesized_call_block_spec.cr",
+          "spec/frontend/receiver_shorthand_block_ownership_spec.cr",
+          "spec/frontend/receiver_shorthand_block_spec.cr",
+          "spec/frontend/source_closure_candidate_tree_io_spec.cr",
+          "spec/frontend/source_span_lexer_spec.cr",
+          "spec/frontend/source_span_parser_spec.cr",
+          "spec/frontend/ternary_expression_shape_spec.cr",
+          "spec/frontend/ternary_expression_spec.cr",
+          "spec/frontend/top_level_path_receiver_call_spec.cr",
+          "spec/frontend/trailing_parameter_comma_spec.cr",
+          "spec/frontend/typed_parameter_defaults_spec.cr",
+          "spec/frontend/unary_not_spec.cr",
+          "spec/frontend/union_type_guard_spec.cr",
+          "spec/frontend/union_type_syntax_spec.cr",
+          "spec/frontend/untyped_method_parameter_spec.cr",
+          "spec/frontend/visibility_multiline_signature_spec.cr",
+          "spec/frontend/visibility_receiver_class_variable_op_assignment_spec.cr",
+          "spec/frontend/visibility_receiver_method_guard_spec.cr",
+          "spec/frontend/visibility_receiver_method_spec.cr",
+          "spec/native/empty_typed_array_guard_spec.cr",
+          "spec/native/empty_typed_hash_guard_spec.cr",
+          "spec/native/function_slice_spec.cr",
+          "spec/native/is_a_predicate_guard_spec.cr",
+          "spec/native/native_slice_spec.cr",
+          "spec/native/nominal_declaration_guard_spec.cr",
+          "spec/native/nominal_static_method_index_spec.cr",
+          "spec/native/owner_static_method_spec.cr",
+          "spec/native/project_native_compiler_spec.cr",
+          "spec/native/scalar_call_target_spec.cr",
+          "spec/native/scalar_emission_plan_spec.cr",
+          "spec/native/source_span_guard_spec.cr",
+          "spec/native/source_unit_guard_spec.cr",
+          "spec/native/ternary_guard_spec.cr",
+          "spec/native/unary_not_guard_spec.cr",
+          "spec/native/visibility_multiline_signature_guard_spec.cr",
+          "spec/oracle/source_closure_full_ast_pin_spec.cr",
+          "spec/semantic/nominal_index_spec.cr",
+          "spec/semantic/owner_context_certificate_spec.cr",
+          "spec/semantic/project_hir/project_hir_call_binding_spec.cr",
+          "spec/semantic/project_nominal_index_spec.cr",
+          "spec/semantic/source_span_inventory_spec.cr"
+        ],
+        "result_signal": "1,317 examples, 0 failures, 0 errors, 0 pending.",
+        "child": {
+          "child_timeout_seconds": 114,
+          "elapsed_seconds": 65.57080174982548,
+          "exit_code": 0,
+          "output_limit_exceeded": false,
+          "timed_out": false,
+          "total_output_bytes_observed": 7622,
+          "whole_timeout": false
+        },
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-03/record.json",
+          "bytes": 1317107,
+          "sha256": "95f7b6db014a89e7c430c0f562f766997b5c46b8c711933e43f0396e21723c58"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-03/prechild.json",
+          "bytes": 661356,
+          "sha256": "ad2c8a25bcd2c97d063ab5ab95e2fbcdb8b14e5eaca47defaa43cfb765bec1de"
+        },
+        "stdout": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-03/stdout.raw",
+          "bytes": 7438,
+          "sha256": "aded6ca8e8ab830403564462f7650eb9edeefa4e47b3ffb2fc11b02317c9e126"
+        },
+        "stderr": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-03/stderr.raw",
+          "bytes": 184,
+          "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        },
+        "input_count": 2411,
+        "input_snapshot_sha256": "842ad0f4aba8383b9fb17e779ccfc3c8bd9d1f0821c8c1ee5e7d24c275441b85",
+        "head_before": "2638d7cada89a525f250ef7322e1428e36366b2b",
+        "head_after": "2638d7cada89a525f250ef7322e1428e36366b2b",
+        "inputs_stable": true,
+        "private_environment_keys": [
+          "CRYSTAL_CACHE_DIR",
+          "CRYSTAL_PATH",
+          "DEVELOPER_DIR",
+          "HOME",
+          "LC_ALL",
+          "LLVM_CONFIG",
+          "PATH",
+          "SDKROOT",
+          "TEMP",
+          "TMP",
+          "TMPDIR"
+        ],
+        "fixed_crystal_argv0": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "examples": 1317,
+        "dynamic_public_spec_count": 85,
+        "dynamic_roster_observation": [
+          {
+            "argv": [
+              "/opt/homebrew/bin/rg",
+              "--files",
+              "spec",
+              "-g",
+              "*_spec.cr"
+            ],
+            "exit_code": 0,
+            "output_limit_exceeded": false,
+            "stderr_bytes": 0,
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout_bytes": 3763,
+            "stdout_sha256": "768153b451a4e55c43f9f850f9c26d5a994b25bf94e6810f27a01fc7322ee701",
+            "timed_out": false,
+            "whole_timeout": false
+          },
+          {
+            "argv": [
+              "/opt/homebrew/bin/rg",
+              "--files",
+              "spec",
+              "-g",
+              "*_spec.cr"
+            ],
+            "exit_code": 0,
+            "output_limit_exceeded": false,
+            "stderr_bytes": 0,
+            "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout_bytes": 3763,
+            "stdout_sha256": "b6749015f3659cc97db3cb518f648750c8c29caa76aec6603ae01be2d8b449d5",
+            "timed_out": false,
+            "whole_timeout": false
+          }
+        ]
+      }
+    ],
+    "root_adversary_review": {
+      "verdict": "ROBUST",
+      "scope": "Root authenticated all three final records, prechild and raw hashes, exact argv and dynamic 85-spec roster, all 2,411 input rows pre/before/after/live, shared snapshot digest, stable HEAD, fixed environment, limits, and the separate entrypoint/schema binding review.",
+      "limitation": "This verdict covers only bounded source-owned annotation facts and regression preservation. Body checking, native/runtime use, general HIR/MIR semantics, arbitrary require shapes, incremental/LSP behavior, ABI guarantees, and bootstrap remain open."
+    }
+  },
+  "historical_context": {
+    "v5_scratch_failure": {
+      "scope": "Scratch-only v5 prototype spec, not a production gate.",
+      "artifacts": {
+        "record.json": {
+          "path": "/private/tmp/adamas-v2-semantic-hir-mir-frontier-20261008-01/hir-v5-focused-spec-post-brace-20261009-01/record.json",
+          "bytes": 1305181,
+          "sha256": "f15057dd7fee9c12f4e4182bba7c64cce2dd330809876e5551c2e47227e52e6d"
+        },
+        "prechild.json": {
+          "path": "/private/tmp/adamas-v2-semantic-hir-mir-frontier-20261008-01/hir-v5-focused-spec-post-brace-20261009-01/prechild.json",
+          "bytes": 656040,
+          "sha256": "5a1c4c75479a889a838877564eba7781e1d664c0bfa80f27d981cf261fac8761"
+        },
+        "stdout.raw": {
+          "path": "/private/tmp/adamas-v2-semantic-hir-mir-frontier-20261008-01/hir-v5-focused-spec-post-brace-20261009-01/stdout.raw",
+          "bytes": 14497,
+          "sha256": "f2aed1f3668efe74d6a710852a36e357a57e31d4c3e6c04b6271caf363ab7503"
+        },
+        "stderr.raw": {
+          "path": "/private/tmp/adamas-v2-semantic-hir-mir-frontier-20261008-01/hir-v5-focused-spec-post-brace-20261009-01/stderr.raw",
+          "bytes": 184,
+          "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        }
+      },
+      "input_count": 2416,
+      "input_snapshot_sha256": "edf5136998d66a07150b65a2c282a2db894c8a3b8ef89e28dbed1a715cac6842",
+      "base_head": "2638d7cada89a525f250ef7322e1428e36366b2b",
+      "signal": "12 examples, 2 failures, 0 errors, 0 pending; child exit 1, no timeout or output cap.",
+      "diagnosis": "One assertion expected the base ProjectNominalPathUnknown class instead of its ProjectHirNominalPathUnknown wrapper. The second failure expected builder-level Absent, but inventory encountered an earlier Unknown from the unresolved nested declaration. The direct Missing query itself passed as Absent. The v6 scratch spec corrected the wrapper assertion and used a closed fixture for builder-level Absent; its 13-example pass is separate scratch evidence.",
+      "scope_warning": "The v5 failure did not refute the direct Absent result or establish Crystal language absence."
+    },
+    "scratch_v6_witness": {
+      "scope": "Research-only prototype witness; not production gate evidence.",
+      "artifacts": {
+        "record.json": {
+          "path": "/private/tmp/adamas-v2-semantic-hir-v6-20261009-01/hir-v6-focused-spec-20261009-01/record.json",
+          "bytes": 1304895,
+          "sha256": "2dfcadf726b75d4ff21689588ba2603dc6a85f0e792cf99c5ed9c61bc822ac97"
+        },
+        "prechild.json": {
+          "path": "/private/tmp/adamas-v2-semantic-hir-v6-20261009-01/hir-v6-focused-spec-20261009-01/prechild.json",
+          "bytes": 655777,
+          "sha256": "3e050b47d9dfe9ce5fce0432f7b74a37fc3a59c8230307f93be06684eede097d"
+        },
+        "stdout.raw": {
+          "path": "/private/tmp/adamas-v2-semantic-hir-v6-20261009-01/hir-v6-focused-spec-20261009-01/stdout.raw",
+          "bytes": 91,
+          "sha256": "0fc75ae3d3a1231f043b30cb60286011ded49a6d80a25f4e1af7ed27040caef8"
+        },
+        "stderr.raw": {
+          "path": "/private/tmp/adamas-v2-semantic-hir-v6-20261009-01/hir-v6-focused-spec-20261009-01/stderr.raw",
+          "bytes": 184,
+          "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        }
+      },
+      "input_count": 2416,
+      "input_snapshot_sha256": "ae6362e7d253829277a5f91029ff774fcd74fe55a4bdb8295dc6a161b145ab43",
+      "signal": "13 examples, 0 failures, 0 errors, 0 pending; child and wrapper exit 0; no timeout or cap."
+    },
+    "format15_failure": {
+      "scope": "Earlier format-only run over exactly the five selected .cr paths; the SDD, plan, and schema files were not bound by this formatter receipt.",
+      "artifacts": {
+        "record.json": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-15/record.json",
+          "bytes": 1303690,
+          "sha256": "d4fe0a3c55cf43751b976e9db9a120fdde4a3fbfa96ae2a71e5c87d4dedd0856"
+        },
+        "prechild.json": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-15/prechild.json",
+          "bytes": 652788,
+          "sha256": "61093fc61ab66a00f77c8d61e7c12218d9d59644512d1dfd55f3ccb7bd8ba37d"
+        },
+        "stdout.raw": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-15/stdout.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr.raw": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-15/stderr.raw",
+          "bytes": 281,
+          "sha256": "a6d1f92d0cbb319f71074bcb5b7d6a715f3cb2a97f87e17d7651089c815379bf"
+        }
+      },
+      "input_count": 2411,
+      "input_snapshot_sha256": "6641e67fa5dc8c3cdf27a170d4a98b9369304b485612354bf04ce7c872a0eb2c",
+      "base_head": "2638d7cada89a525f250ef7322e1428e36366b2b",
+      "signal": "Formatter child exit 1 with three formatting findings in the Project HIR spec, identity module, and method-inventory module; no timeout or output cap. The later authorized formatting-only mutation is followed by successful format16."
+    }
+  },
+  "decay": {
+    "triggers": [
+      "Any change to a gate-bound source, focused spec, entrypoint, gate runner, toolchain, or recorded input closure.",
+      "Any change to the manually bound SDD, plan, FEATURES/LANDMARKS, or schema files invalidates their separate byte bindings.",
+      "A new commit does not relabel the precommit receipts as postcommit runs; verify committed blobs against these exact source bindings before carrying the claim forward."
+    ],
+    "refresh": "Reconcile each bound path to its live bytes and, for a later committed claim, its commit blob; rerun the affected bounded gates only when a gate-bound byte or toolchain/input binding changes."
+  },
+  "retention": {
+    "policy": "Raw stdout/stderr, prechild snapshots, and full records remain at their referenced local .cache or /private/tmp paths; this packet indexes them by digest and does not copy raw logs.",
+    "limitation": "Ignored local artifacts may not travel with a repository clone; preserve their source paths and hashes for local review."
+  },
+  "links": {
+    "sdd": "docs/PROJECT_HIR_SDD.md",
+    "implementation_plan": "docs/PROJECT_HIR_IMPLEMENTATION_PLAN.md",
+    "features": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "gate_runner": "tools/candidate/owner_static_method_gate.py",
+    "scratch_v5_directory": "/private/tmp/adamas-v2-semantic-hir-mir-frontier-20261008-01/hir-v5-focused-spec-post-brace-20261009-01",
+    "scratch_v6_directory": "/private/tmp/adamas-v2-semantic-hir-v6-20261009-01/hir-v6-focused-spec-20261009-01"
+  }
+}
