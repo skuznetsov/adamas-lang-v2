@@ -13,6 +13,7 @@ module AdamasV2
     NominalMethodResult
     ReceiverMethodParameter
     ReceiverMethodResult
+    LocalDeclaration
     GenericArgument
 
     def generic_application_allowed? : Bool
@@ -264,10 +265,14 @@ module AdamasV2
       contains_union = parsed.contains_union
       contains_group = parsed.contains_group
       path_union_arm = parsed.path_union_arm
+      nullable_suffix_seen = false
 
       loop do
         question = @session.current_token
         break unless question && question.kind.question?
+        if position.local_declaration? && nullable_suffix_seen
+          @session.unsupported(question.span, "typed local types admit at most one nullable suffix")
+        end
 
         if position.generic_argument? && composition.path_union_only? && contains_composition
           @session.unsupported(
@@ -283,6 +288,7 @@ module AdamasV2
           @session.source_span(child_span.start_byte, question.span.end_byte),
           children: [node]
         )
+        nullable_suffix_seen = true
         path_union_arm = false
       end
 

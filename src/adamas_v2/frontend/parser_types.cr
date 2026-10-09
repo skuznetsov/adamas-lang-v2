@@ -304,6 +304,16 @@ module AdamasV2
       @nodes[ref.index.to_i32].kind.path?
     end
 
+    # Read only the selected type root and, for NilableType, its single child.
+    # validated_node checks arena/index bounds without exposing mutable storage.
+    def path_or_one_nilable_path?(ref : NodeRef) : Bool
+      node = validated_node(ref)
+      return true if node.kind.path?
+      return false unless node.kind.nilable_type? && node.children.size == 1
+
+      validated_node(node.children.first).kind.path?
+    end
+
     def local_variable?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       @nodes[ref.index.to_i32].kind.var?

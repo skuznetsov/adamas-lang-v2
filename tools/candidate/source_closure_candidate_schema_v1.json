@@ -90,6 +90,7 @@
         "InstanceVariable",
         "ReadInstanceVar",
         "TypeDeclaration",
+        "TypedLocalDeclaration",
         "MethodDef",
         "MethodSignature",
         "MethodParameter",
@@ -125,105 +126,105 @@
     },
     "getter_inventory": [
       {
-        "citation": "syntax_node.cr:94",
+        "citation": "syntax_node.cr:95",
         "crystal_type": "SyntaxNodeKind",
         "encoding": "closed enum spelling string",
         "nullability": "required",
         "wire_name": "kind"
       },
       {
-        "citation": "syntax_node.cr:95; source_span.cr:1-35",
+        "citation": "syntax_node.cr:96; source_span.cr:1-35",
         "crystal_type": "SourceSpan",
         "encoding": "{revision_ref,start_byte,end_byte}; half-open Int64 byte offsets",
         "nullability": "required",
         "wire_name": "span"
       },
       {
-        "citation": "syntax_node.cr:96",
+        "citation": "syntax_node.cr:97",
         "crystal_type": "String?",
         "encoding": "UTF-8 JSON string or explicit null",
         "nullability": "nullable",
         "wire_name": "name"
       },
       {
-        "citation": "syntax_node.cr:97",
+        "citation": "syntax_node.cr:98",
         "crystal_type": "String?",
         "encoding": "UTF-8 JSON string or explicit null",
         "nullability": "nullable",
         "wire_name": "value"
       },
       {
-        "citation": "syntax_node.cr:98",
+        "citation": "syntax_node.cr:99",
         "crystal_type": "CallForm?",
         "encoding": "closed enum spelling string or explicit null",
         "nullability": "nullable",
         "wire_name": "call_form"
       },
       {
-        "citation": "syntax_node.cr:99",
+        "citation": "syntax_node.cr:100",
         "crystal_type": "SourceSpan?",
         "encoding": "span object or explicit null",
         "nullability": "nullable",
         "wire_name": "name_span"
       },
       {
-        "citation": "syntax_node.cr:100",
+        "citation": "syntax_node.cr:101",
         "crystal_type": "Bool",
         "encoding": "JSON boolean, including false",
         "nullability": "required",
         "wire_name": "path_is_absolute"
       },
       {
-        "citation": "syntax_node.cr:101",
+        "citation": "syntax_node.cr:102",
         "crystal_type": "Bool",
         "encoding": "JSON boolean, including false",
         "nullability": "required",
         "wire_name": "is_struct"
       },
       {
-        "citation": "syntax_node.cr:102",
+        "citation": "syntax_node.cr:103",
         "crystal_type": "Bool",
         "encoding": "JSON boolean, including false",
         "nullability": "required",
         "wire_name": "is_abstract"
       },
       {
-        "citation": "syntax_node.cr:103",
+        "citation": "syntax_node.cr:104",
         "crystal_type": "DeclarationVisibility?",
         "encoding": "closed enum spelling string or explicit null",
         "nullability": "nullable",
         "wire_name": "visibility"
       },
       {
-        "citation": "syntax_node.cr:104",
+        "citation": "syntax_node.cr:105",
         "crystal_type": "SourceSpan?",
         "encoding": "span object or explicit null",
         "nullability": "nullable",
         "wire_name": "end_span"
       },
       {
-        "citation": "syntax_node.cr:105; source_span_syntax_payloads.cr:2-18",
+        "citation": "syntax_node.cr:106; source_span_syntax_payloads.cr:2-18",
         "crystal_type": "IntegerLiteralPayload?",
         "encoding": "object {kind,raw_spelling,value:{type,decimal}} or explicit null",
         "nullability": "nullable",
         "wire_name": "integer_literal"
       },
       {
-        "citation": "syntax_node.cr:106",
+        "citation": "syntax_node.cr:107",
         "crystal_type": "SourceSpan?",
         "encoding": "span object or explicit null",
         "nullability": "nullable",
         "wire_name": "header_span"
       },
       {
-        "citation": "syntax_node.cr:108,135-137",
+        "citation": "syntax_node.cr:109,136-138",
         "crystal_type": "Array(NodeRef)",
         "encoding": "ordered array of arena-qualified refs; empty remains []",
         "nullability": "required",
         "wire_name": "children"
       },
       {
-        "citation": "syntax_node.cr:109,139-140; block_parameter_metadata.cr:4-16",
+        "citation": "syntax_node.cr:110,140-141; block_parameter_metadata.cr:4-16",
         "crystal_type": "Array(BlockParameterMetadata)",
         "encoding": "ordered array of {name,name_span}; empty remains []",
         "nullability": "required",
@@ -250,7 +251,7 @@
     "source_range_contract": "All SourceSpan and RawByteRange values carry row-local revision_ref r0 and exact half-open byte offsets. Validate each against the exact SourceRevision before reading offsets. No line/column conversion occurs in this raw candidate wire.",
     "syntax_node_semantic_facts": 15,
     "transport_identity": {
-      "citation": "syntax_node.cr:93; node_ref.cr:55-87; syntax_tree.cr:5-27; syntax_tree_validator.cr:20-39",
+      "citation": "syntax_node.cr:94; node_ref.cr:55-87; syntax_tree.cr:5-27; syntax_tree_validator.cr:18-21,31-45",
       "crystal_type": "NodeRef",
       "encoding": "{arena_ref:'a0',slot:int64}",
       "identity_contract": "Artifact-local label a0 is a name for the already-authenticated exact SyntaxTree.arena_id. Before serialization require the node ref owner and every edge owner to equal that arena and every index to validate. Labels are not global/stable arena IDs.",
@@ -260,9 +261,9 @@
   },
   "coverage_sources": [
     {
-      "lines": "2-145",
+      "lines": "2-148",
       "path": "src/adamas_v2/frontend/syntax_node.cr",
-      "sha256": "5893b3fba865bc9f65a46e1c240983f5c2565f64225b8633f69dd7a3cb062f60"
+      "sha256": "c15927183b98fa7d9266dcb4719cd6039f0c3b92001a4874af58b88805edf581"
     },
     {
       "lines": "5-27",
@@ -270,9 +271,9 @@
       "sha256": "59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576"
     },
     {
-      "lines": "1-638",
+      "lines": "1-639",
       "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
-      "sha256": "9fe4d72cd4e87f41720d8f5a310a05150079a3a4175cba343fd54f40c984f170"
+      "sha256": "4edb8e6c4cdc526d157c0a3d0a3c2de81a30b6c67a93289381bc7290be09e84f"
     },
     {
       "lines": "1-88",
@@ -295,14 +296,14 @@
       "sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f"
     },
     {
-      "lines": "1-465",
+      "lines": "1-475",
       "path": "src/adamas_v2/frontend/parser_types.cr",
-      "sha256": "6d8f89916456e278d4f0370580da42444876f4174bd1fc9257c5476974ba63d2"
+      "sha256": "d60935a3f5e296680c2999a04888c11ba33c33541cf84d2e05031e9aa8dd3c90"
     },
     {
-      "lines": "1-1366",
+      "lines": "1-1390",
       "path": "src/adamas_v2/frontend/parser.cr",
-      "sha256": "2618886b429dafd547fbde4f9fdb91a426522275ca4110845501284d85aac49d"
+      "sha256": "40fdb03117c1a0545e2f589c78550177987b05de2170273638b92178e19d9421"
     },
     {
       "lines": "2-18",
@@ -325,9 +326,9 @@
       "sha256": "1f464afd807453da1e13759695e1a3a3716f58fa44f33d41a60646239816a5be"
     },
     {
-      "lines": "1-103",
+      "lines": "1-105",
       "path": "src/adamas_v2.cr",
-      "sha256": "65d2bf03a1af7b47e11ba1c410bb44535a902be3172f4dc732564ff21b96dce2"
+      "sha256": "012ab48f98fcad3faa43dd70e02313bfd7b7c688bb636f35c14aebe17acf6e00"
     },
     {
       "lines": "1-94",
@@ -335,9 +336,9 @@
       "sha256": "c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb"
     },
     {
-      "lines": "1-433",
+      "lines": "1-437",
       "path": "src/adamas_v2/frontend/parse_session.cr",
-      "sha256": "0ddec43fa760e2d0ec91a20f8a7bb061d162aa7676bcc0de5e73d7479f0e81a6"
+      "sha256": "89405860bbf35c2ac65ca36755a10cd55733fffa5438aa6d78bd59ba9fb11908"
     },
     {
       "lines": "1-723",
@@ -445,6 +446,7 @@
       "InstanceVariable",
       "ReadInstanceVar",
       "TypeDeclaration",
+      "TypedLocalDeclaration",
       "MethodDef",
       "MethodSignature",
       "MethodParameter",
@@ -521,7 +523,7 @@
   "tree_contract": {
     "citations": [
       "syntax_tree.cr:5-27",
-      "syntax_tree_validator.cr:7-17,222-409,490-579",
+      "syntax_tree_validator.cr:18-21,31-63,65-91,97-110",
       "source_span.cr:1-35",
       "node_ref.cr:79-86"
     ],

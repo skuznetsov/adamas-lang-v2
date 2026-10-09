@@ -106,6 +106,23 @@ module AdamasV2
             raise ArgumentError.new("VisibilityModifier requires one supported declaration and exact private/protected metadata")
           end
         end
+      when .typed_local_declaration?
+        target = children.first?
+        type = children[1]?
+        initializer = children[2]?
+        target_name = target.try(&.name)
+        valid_type_root = type && (type.kind.path? || (type.kind.nilable_type? && type.children.size == 1))
+        valid_layout = target && type && initializer &&
+                       node.span.start_byte == target.span.start_byte && node.span.end_byte == initializer.span.end_byte &&
+                       @layout.line_terminator_free?(node.span.start_byte, node.span.end_byte) &&
+                       @layout.valid_typed_local_colon_gap?(target.span.end_byte, type.span.start_byte) &&
+                       @layout.valid_horizontal_operator_gap?(type.span.end_byte, initializer.span.start_byte, '=')
+        unless children.size == 3 && target && target.kind.var? && target_name &&
+               @layout.valid_identifier_spelling?(target_name, allow_suffix: false) && @layout.span_matches?(target.span, target_name) &&
+               valid_type_root && initializer && typed_local_initializer_node?(initializer) && valid_layout &&
+               no_payload && no_call_metadata
+          raise ArgumentError.new("TypedLocalDeclaration requires [Var, Path-or-NilableType, initializer] and exact same-line source layout")
+        end
       when .type_declaration?
         valid_plain = children.size == 2 && children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable) &&
                       type_node?(children.last.kind) && node.span.start_byte == children.first.span.start_byte &&
@@ -119,6 +136,16 @@ module AdamasV2
           raise ArgumentError.new("TypeDeclaration requires a variable target, type slot, and exact optional Property initializer layout")
         end
       end
+    end
+
+    private def typed_local_initializer_node?(node : SyntaxNode) : Bool
+      node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
+        SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block,
+        SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::BoolLiteral,
+        SyntaxNodeKind::NilLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable,
+        SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Or,
+        SyntaxNodeKind::And, SyntaxNodeKind::If, SyntaxNodeKind::Unless, SyntaxNodeKind::While, SyntaxNodeKind::Return,
+        SyntaxNodeKind::Ternary, SyntaxNodeKind::Not, SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral)
     end
 
     private def type_node?(kind : SyntaxNodeKind) : Bool

@@ -61,11 +61,25 @@ Explicit-receiver `nil?` syntax is **VERIFIED only** for the admitted nominal me
 
 ## Current frontier and return pointer
 
-The next frontier is to finish the reviewed typed-local-declaration integration,
-then separately specify cross-unit nominal static `Int32` execution. HIR consumer
-generalization remains a later, separate falsifier. Do not treat this
-annotation-based source slice as general HIR, type resolution, incremental/LSP
-support, or bootstrap progress.
+Typed local declarations in receiver-free nominal method bodies are now
+**VERIFIED within the bounded syntax and fail-closed guard slice**: format16,
+focused13 passed 146 examples, and the dynamically discovered public suite
+passed 89 specs / 1,337 examples on one stable 2,417-row input snapshot based
+at HEAD `6944813e8dd21d2cb9f27e44d4b7cffba15463b9`. See the [typed-local
+SDD](docs/TYPED_LOCAL_DECLARATION_SDD.md), [plan](docs/TYPED_LOCAL_DECLARATION_IMPLEMENTATION_PLAN.md),
+and [evidence packet](.landmark/evidence/typed-local-declaration.json). This
+does not establish type checking, native typed-local execution, Pin parity,
+whole-file completion, or bootstrap.
+
+The next falsifier is a fresh post-C/B caller-bound compiler-source census and
+current-roster candidate replay after the atomic commit. Manifest12 predates
+these source changes; its member/edge counts are historical, so observe the
+actual new roster. Then separately specify a public cross-unit nominal scalar
+native RED. Scratch proposals remain unexecuted. HIR consumer generalization
+is a later, separate falsifier. The full pinned Crystal 1.21.1 → S1 → S2 → S3
+goal remains active with no S1; this syntax slice does not establish general
+HIR, type resolution, incremental/LSP support, full language compatibility,
+or bootstrap progress.
 
 The bounded ternary syntax slice remains **VERIFIED only** at its measured syntax, guards, seven selected Pin-tree comparisons, preservation gates, and native fail-closed refusal ([SDD](docs/TERNARY_EXPRESSION_SDD.md), [plan](docs/TERNARY_EXPRESSION_IMPLEMENTATION_PLAN.md), [packet](.landmark/evidence/ternary-expression-syntax.json)). Slice A require-once compatibility is **VERIFIED only** for four unique captured/parsed units and six ordered require edges followed by nominal replay; its packet establishes no candidate runtime/output order or multi-unit native execution. B1 project source ownership and inventory is **VERIFIED only** for the measured source seal, ordered captured top-level function candidates, and caller-bound unique supported scalar resolution ([SDD](docs/PROJECT_NATIVE_COMPILATION_SDD.md), [plan](docs/PROJECT_NATIVE_COMPILATION_IMPLEMENTATION_PLAN.md), [packet](.landmark/evidence/project-function-inventory.json)).
 B2 project scalar lowering is **VERIFIED only** for source-only issuance of an immutable lower-only program from the prebuilt B1 seal and inventory, including closure-wide admission, source-qualified refs, sparse reached bodies, call binding, exact-class shared-budget accounting, and fail-closed publication. Focused09 passed 18 examples before a whitespace-only format adjustment; the final full04 passed 79 specs / 1,225 examples and format05 passed the exact five-path check with zero output on the same stable 2,395-input snapshot `52e380a6e07451b66eccb356e376c62b7a92ba4b4d9bc2fc34bc280500a5d72b` at precommit HEAD `62db494`. See the [B2 packet](.landmark/evidence/project-scalar-lowering.json) for bound receipts and source/fixture hashes.

@@ -57,6 +57,31 @@ module AdamasV2
       cursor
     end
 
+    def valid_horizontal_operator_gap?(left_end : Int64, right_start : Int64, operator : Char) : Bool
+      return false if left_end < 0 || left_end >= right_start || right_start > @revision.byte_size
+      cursor = skip_horizontal_only(left_end, right_start)
+      return false unless cursor && cursor < right_start && @revision.byte_at(cursor) == operator.ord.to_u8
+      after_operator = skip_horizontal_only(cursor + 1, right_start)
+      after_operator == right_start
+    end
+
+    def valid_typed_local_post_colon_space?(colon_start : Int64) : Bool
+      return false if colon_start < 0 || colon_start + 1 >= @revision.byte_size
+      return false unless @revision.byte_at(colon_start) == ':'.ord.to_u8
+
+      @revision.byte_at(colon_start + 1).in?(0x20_u8, 0x09_u8)
+    end
+
+    def valid_typed_local_colon_gap?(left_end : Int64, right_start : Int64) : Bool
+      return false if left_end < 0 || left_end >= right_start || right_start > @revision.byte_size
+
+      colon = skip_horizontal_only(left_end, right_start)
+      return false unless colon && colon < right_start && @revision.byte_at(colon) == ':'.ord.to_u8
+      return false unless valid_typed_local_post_colon_space?(colon)
+
+      skip_horizontal_only(colon + 1, right_start) == right_start
+    end
+
     # Shared source geometry for Path nodes. The parser can use this before it
     # publishes a Path into a larger construct, while tree validation uses the
     # same rule for every completed Path.

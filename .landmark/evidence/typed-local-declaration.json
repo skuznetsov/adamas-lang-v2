@@ -1,0 +1,434 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "typed-local-declaration",
+  "schema": 1,
+  "title": "Typed local declaration syntax and fail-closed guard slice",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The parser admits fresh initialized typed locals in the exact receiver-free nominal method-body slots defined by the SDD, and source/type/owner guards preserve that boundary.",
+    "scope": "Syntax-tree admission for ordinary direct method-body statements under the existing direct method and visibility-wrapper owner paths; local type is Path or exactly one NilableType(Path), and a space or tab is required after its colon. The tested native lowerer guard refuses a syntax-complete declaration without producing a scalar tree.",
+    "not_claimed": [
+      "Type checking, name resolution, assignment compatibility, definite assignment, or runtime execution",
+      "Typed-local native lowering or native emitted program support",
+      "Pin AST parity, full-file completion, or complete Crystal 1.21.1 / standard-library compatibility",
+      "Generic applications, Self, unions, grouping, casts, or value-position type constructors in this declaration slot",
+      "LSP readiness/performance, compiler speed, or S0 → S1 → S2 → S3 bootstrap; no S1 exists"
+    ]
+  },
+  "source_state": {
+    "base_head": "6944813e8dd21d2cb9f27e44d4b7cffba15463b9",
+    "tested_source_state": "The 17 source/spec/gate paths among the 19 core paths in the roster matched exact rows in the final 2,417-row gate input snapshot. The schema checker and schema JSON are separately source-bound in the authenticated 21-source schema review below. Documentation rows were closed after the gates.",
+    "feature_commit": "The atomic commit containing this packet records these tested implementation bytes and the accompanying documentation; receipts retain their original base HEAD.",
+    "input_snapshot": {
+      "row_count": 2417,
+      "sha256": "f95fdf3e09d228717a5b35db7c0b2d1ec675e0582f7e7d974358c62aab52de64"
+    },
+    "commit_roster_excluding_packet_sha256": "ebfced19b2147f0ce9e29fe8f7cf082b49aa3417ebd418c27ca549fb5d73d000",
+    "commit_roster_path_count_excluding_packet": 23,
+    "commit_roster_path_count_including_packet": 24,
+    "commit_roster_excluding_packet": [
+      {
+        "path": "FEATURES.md",
+        "bytes": 58677,
+        "sha256": "e25f697bc7db806ab21dd16a5d60d94b28b9a2bea79e53e515728ba13e7bac09"
+      },
+      {
+        "path": "LANDMARKS.md",
+        "bytes": 62253,
+        "sha256": "eb326e7fa8d1976a8db143d551cd3837c0a2bf7e9a0330e9b70d0395a4315c15"
+      },
+      {
+        "path": "docs/TYPED_LOCAL_DECLARATION_IMPLEMENTATION_PLAN.md",
+        "bytes": 8407,
+        "sha256": "3afa8f38dbf3ccdea4d9828622ff658c4ecb055751f51536dfe39262e2a63306"
+      },
+      {
+        "path": "docs/TYPED_LOCAL_DECLARATION_SDD.md",
+        "bytes": 12623,
+        "sha256": "0b93c7401cb3211958034250871d31f9fba1d2c5ea3a262ab0c847130cfece01"
+      },
+      {
+        "path": "spec/frontend/typed_local_candidate_wire_spec.cr",
+        "bytes": 2109,
+        "sha256": "67946b831a35b0fa62a37d54c2ed0b21935e7f6085ca474758dff66942726331"
+      },
+      {
+        "path": "spec/frontend/typed_local_declaration_owner_guard_spec.cr",
+        "bytes": 21713,
+        "sha256": "56b0ab23cd8d901e3bc1893f46ee52320730d1ac3084ebcc96cc98946c8b6e42"
+      },
+      {
+        "path": "spec/frontend/typed_local_declaration_spec.cr",
+        "bytes": 4994,
+        "sha256": "c922aa7912ba9e9d29908370013ed5c1aa4f8fa2282dda2e928fac48c5963f91"
+      },
+      {
+        "path": "spec/native/typed_local_declaration_lowering_guard_spec.cr",
+        "bytes": 1267,
+        "sha256": "5d14916b1fd3751d671077833f4e15112759977e2553667a3ef987286dc338cd"
+      },
+      {
+        "path": "src/adamas_v2.cr",
+        "bytes": 5579,
+        "sha256": "012ab48f98fcad3faa43dd70e02313bfd7b7c688bb636f35c14aebe17acf6e00"
+      },
+      {
+        "path": "src/adamas_v2/frontend/parse_session.cr",
+        "bytes": 14185,
+        "sha256": "89405860bbf35c2ac65ca36755a10cd55733fffa5438aa6d78bd59ba9fb11908"
+      },
+      {
+        "path": "src/adamas_v2/frontend/parser.cr",
+        "bytes": 56446,
+        "sha256": "40fdb03117c1a0545e2f589c78550177987b05de2170273638b92178e19d9421"
+      },
+      {
+        "path": "src/adamas_v2/frontend/parser_types.cr",
+        "bytes": 16453,
+        "sha256": "d60935a3f5e296680c2999a04888c11ba33c33541cf84d2e05031e9aa8dd3c90"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node.cr",
+        "bytes": 3293,
+        "sha256": "c15927183b98fa7d9266dcb4719cd6039f0c3b92001a4874af58b88805edf581"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+        "bytes": 21462,
+        "sha256": "40d3bd7e97273dd74a5d39f24571e606dbb3dc8bc7b85b2bbe59a2ff8f9be76c"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+        "bytes": 3764,
+        "sha256": "f40ae335c64a3d8068ac5e1c9335670d413e4dfb43a8a40cb05dad9ab276882b"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_source_layout.cr",
+        "bytes": 23606,
+        "sha256": "6c2411cadb0cb6f971df407104b30d6ea75c8850cba8557fcc1bb84f7e5c378a"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "bytes": 32965,
+        "sha256": "4edb8e6c4cdc526d157c0a3d0a3c2de81a30b6c67a93289381bc7290be09e84f"
+      },
+      {
+        "path": "src/adamas_v2/frontend/type_parser.cr",
+        "bytes": 22193,
+        "sha256": "76478f0a0c11c283d42b46a831747e9dbea564bd10edc4fcbfd2ffeee2c40c55"
+      },
+      {
+        "path": "src/adamas_v2/frontend/typed_local_declaration_ownership_validator.cr",
+        "bytes": 2795,
+        "sha256": "13f21072318ed9431eacd2b8c0f1f8934b5b6ea456671833b12826bc3362f311"
+      },
+      {
+        "path": "src/adamas_v2/frontend/typed_local_declaration_parser.cr",
+        "bytes": 3694,
+        "sha256": "a1441dcf0723a8745decbc86e4b543200b579951d73d32271d2138057e4153bb"
+      },
+      {
+        "path": "tools/candidate/owner_static_method_gate.py",
+        "bytes": 31706,
+        "sha256": "8b8cbe100e46c4625da17b9fd71a7b6ad4be29931df6846e9e92140e3df8c64b"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_schema.py",
+        "bytes": 18232,
+        "sha256": "d6df619190cdb3718d168bb9f62c593cbef0b9bca4280298c0ccd518b5c5d7fb"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_schema_v1.json",
+        "bytes": 16626,
+        "sha256": "c5480cc1c4666de1e1aba3eda7d303793af4523e04a6f840a8c4a561562d2834"
+      }
+    ],
+    "packet_path": ".landmark/evidence/typed-local-declaration.json",
+    "base_revision_note": "C HIR commit 6944813e8dd21d2cb9f27e44d4b7cffba15463b9 is the source base; preserve its packet and historical receipts unchanged.",
+    "schema_binding_review": {
+      "path": "/private/tmp/adamas-v2-typed-local-whitespace-guard-previews-20261009-02/schema-source-bindings.json",
+      "sha256": "4c691c50b4ae35ac5d61a404afb3e20557e3277dfcd7af3271494f49d58b7b6d",
+      "coverage_source_count": 21,
+      "all_expected_coverage_bindings_match_live": true,
+      "schema_id": "adamas-v2-candidate-syntax-graph/v1",
+      "schema_checker": {
+        "bytes": 18232,
+        "path": "tools/candidate/source_closure_candidate_schema.py",
+        "sha256": "d6df619190cdb3718d168bb9f62c593cbef0b9bca4280298c0ccd518b5c5d7fb"
+      },
+      "schema_map": {
+        "bytes": 16626,
+        "path": "tools/candidate/source_closure_candidate_schema_v1.json",
+        "sha256": "c5480cc1c4666de1e1aba3eda7d303793af4523e04a6f840a8c4a561562d2834"
+      },
+      "tree_contract_citations": [
+        {
+          "citation": "syntax_tree.cr:5-27",
+          "in_range": true,
+          "line_count": 30,
+          "live_sha256": "59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576",
+          "path": "src/adamas_v2/frontend/syntax_tree.cr"
+        },
+        {
+          "citation": "syntax_tree_validator.cr:18-21,31-63,65-91,97-110",
+          "in_range": true,
+          "line_count": 639,
+          "live_sha256": "4edb8e6c4cdc526d157c0a3d0a3c2de81a30b6c67a93289381bc7290be09e84f",
+          "path": "src/adamas_v2/frontend/syntax_tree_validator.cr"
+        },
+        {
+          "citation": "source_span.cr:1-35",
+          "in_range": true,
+          "line_count": 37,
+          "live_sha256": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad",
+          "path": "src/adamas_v2/frontend/source_span.cr"
+        },
+        {
+          "citation": "node_ref.cr:79-86",
+          "in_range": true,
+          "line_count": 89,
+          "live_sha256": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8",
+          "path": "src/adamas_v2/frontend/node_ref.cr"
+        }
+      ]
+    }
+  },
+  "contract": {
+    "admitted": [
+      "Fresh initialized ordinary local declaration as a direct statement in the admitted receiver-free nominal method body slots.",
+      "Source-authentic target Var with ordinary identifier spelling and exact child order [Var, type, initializer].",
+      "Type Path or exactly one NilableType(Path), with required horizontal whitespace after colon and existing horizontal-only equals-gap behavior.",
+      "Owner route checked after global tree/ref/span/parent/reachability validation using the existing receiver-free nominal method owner validator."
+    ],
+    "guard_only": [
+      "Type composition permission remains None; Generic, union, grouping, nested nilable, Self, typeof, and casts remain outside.",
+      "Initializer does not inherit the assignment-only brace-call grant; the brace initializer remains tree-free UnsupportedSyntax at the opening brace.",
+      "Fresh-binding, redeclaration, self-initialization, default/ivar/receiver/top-level/control-slot, source-span, and wrong-owner guards remain enforced.",
+      "Current IsAPredicate owner corridor is unchanged; a predicate initializer remains tree-free UnsupportedSyntax.",
+      "Serializer check covers JSON emission only; ScalarLowerer guard refuses the syntax-complete declaration without a scalar tree."
+    ],
+    "excluded": [
+      "Name/type resolution, assignment checking, definite assignment, specialization, native typed-local execution, or lowering.",
+      "Pin parity, source-census promotion, whole-file completion, general HIR, full Crystal/stdlib compatibility, LSP/performance, or bootstrap."
+    ]
+  },
+  "verification": {
+    "final_gates": [
+      {
+        "label": "owner-static-format-20261009-18",
+        "mode": "format",
+        "selected_path_count": 16,
+        "summary": {
+          "formatter_output_bytes": 0
+        },
+        "result": {
+          "child_timeout_seconds": 114,
+          "elapsed_seconds": 0.09298150008544326,
+          "exit_code": 0,
+          "output_limit_exceeded": false,
+          "timed_out": false,
+          "total_output_bytes_observed": 0,
+          "whole_timeout": false
+        },
+        "inputs": {
+          "count": 2417,
+          "snapshot_sha256": "f95fdf3e09d228717a5b35db7c0b2d1ec675e0582f7e7d974358c62aab52de64",
+          "stable_before_after_and_live": true
+        },
+        "base_head": "6944813e8dd21d2cb9f27e44d4b7cffba15463b9",
+        "bounds": {
+          "whole_run_seconds": 120,
+          "child_max_seconds": 115,
+          "post_reserve_seconds": 5,
+          "combined_output_cap_bytes": 1048576,
+          "private_environment_key_count": 11
+        },
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-18/record.json",
+          "sha256": "390318f668f2ccd26fa9dbafc6f4927727a25941cd5699de66e32ef6a78f4406"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-18/prechild.json",
+          "sha256": "f7be3ec7f84b80d5b6aead4b155b01d9ed5f8684ba8e315480163953cc16d870"
+        },
+        "raw": {
+          "stdout": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-18/stdout.raw",
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stderr": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-18/stderr.raw",
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      },
+      {
+        "label": "owner-static-typed-local-20261009-03",
+        "mode": "typed-local",
+        "selected_path_count": 13,
+        "summary": {
+          "examples": 146,
+          "failures": 0,
+          "errors": 0,
+          "pending": 0
+        },
+        "result": {
+          "child_timeout_seconds": 114,
+          "elapsed_seconds": 6.380878999829292,
+          "exit_code": 0,
+          "output_limit_exceeded": false,
+          "timed_out": false,
+          "total_output_bytes_observed": 409,
+          "whole_timeout": false
+        },
+        "inputs": {
+          "count": 2417,
+          "snapshot_sha256": "f95fdf3e09d228717a5b35db7c0b2d1ec675e0582f7e7d974358c62aab52de64",
+          "stable_before_after_and_live": true
+        },
+        "base_head": "6944813e8dd21d2cb9f27e44d4b7cffba15463b9",
+        "bounds": {
+          "whole_run_seconds": 120,
+          "child_max_seconds": 115,
+          "post_reserve_seconds": 5,
+          "combined_output_cap_bytes": 1048576,
+          "private_environment_key_count": 11
+        },
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-typed-local-20261009-03/record.json",
+          "sha256": "b6d1baf68a47449b60d683bde5eed14b4f959054ede504e47cdcb0ab0b379a5d"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-typed-local-20261009-03/prechild.json",
+          "sha256": "10169820062d205c31185fc33af7cf6787218189995ef98f0d9b3c482efbb5dd"
+        },
+        "raw": {
+          "stdout": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-typed-local-20261009-03/stdout.raw",
+            "bytes": 225,
+            "sha256": "5fba31e931a7582796718efa8b691fac66a4c53f5e08eacfa88713336be558c2"
+          },
+          "stderr": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-typed-local-20261009-03/stderr.raw",
+            "bytes": 184,
+            "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+          }
+        }
+      },
+      {
+        "label": "owner-static-full-20261009-04",
+        "mode": "full",
+        "selected_path_count": 89,
+        "summary": {
+          "examples": 1337,
+          "failures": 0,
+          "errors": 0,
+          "pending": 0
+        },
+        "result": {
+          "child_timeout_seconds": 114,
+          "elapsed_seconds": 65.36988779203966,
+          "exit_code": 0,
+          "output_limit_exceeded": false,
+          "timed_out": false,
+          "total_output_bytes_observed": 7642,
+          "whole_timeout": false
+        },
+        "inputs": {
+          "count": 2417,
+          "snapshot_sha256": "f95fdf3e09d228717a5b35db7c0b2d1ec675e0582f7e7d974358c62aab52de64",
+          "stable_before_after_and_live": true
+        },
+        "base_head": "6944813e8dd21d2cb9f27e44d4b7cffba15463b9",
+        "bounds": {
+          "whole_run_seconds": 120,
+          "child_max_seconds": 115,
+          "post_reserve_seconds": 5,
+          "combined_output_cap_bytes": 1048576,
+          "private_environment_key_count": 11
+        },
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-04/record.json",
+          "sha256": "f6cff202929408481ca4ae54e9a1e0e3ba936de4a22f61b82379b70f043de67b"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-04/prechild.json",
+          "sha256": "b879496f3c578de98bf39b4b92aa67806ce5279cc6aaf73f0cd4118e34242366"
+        },
+        "raw": {
+          "stdout": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-04/stdout.raw",
+            "bytes": 7458,
+            "sha256": "ba6893ebee63850fd5ff909bd8d66128944af176dbed4749c8025be60f876d8d"
+          },
+          "stderr": {
+            "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-04/stderr.raw",
+            "bytes": 184,
+            "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+          }
+        }
+      }
+    ],
+    "historical_reds": [
+      {
+        "case": "paired baseline RED v4",
+        "path": "/private/tmp/adamas-v2-typed-local-declaration-frontier-20261009-01/red-v4/outputs/typed-local-baseline-red-04/record.json",
+        "record_sha256": "954165659d3d04116cb671900d2ab21288e3ca1f8c23a0f3451dbc10fc02555f",
+        "prechild_path": "/private/tmp/adamas-v2-typed-local-declaration-frontier-20261009-01/red-v4/outputs/typed-local-baseline-red-04/prechild.json",
+        "prechild_sha256": "24ddc64e0f9b3efd172fcd3e67024ce319ac1f280f12f41a77d00608ad0e9d33",
+        "base_head": "2638d7cada89a525f250ef7322e1428e36366b2b",
+        "observed": "Two examples; ordinary assignment/later-read control Complete; typed declaration remained UnsupportedSyntax at colon [47,48), text \":\"; one intended Complete assertion failed, zero errors/pending. This is a localized pre-implementation RED, not whole-file completion."
+      },
+      {
+        "case": "focus01 setup failure retained",
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-typed-local-20261009-01/record.json",
+        "record_sha256": "721f1e325e89fd30e4076d181052fe1fc3794038f3c1a8eef96b9d94baf6735a",
+        "prechild_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-typed-local-20261009-01/prechild.json",
+        "prechild_sha256": "977e911bf60ae1e56a3aba240dfe10ea1e4c025134867a60ad2d8c34db8abdae",
+        "observed": "146 examples, three failures, zero errors/pending. Two failures were spacing gaps; the third was an invalid owner-fixture setup (`def standalone` omitted `()`), so it provides no owner-guard evidence."
+      },
+      {
+        "case": "focus02 localized whitespace RED",
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-typed-local-20261009-02/record.json",
+        "record_sha256": "3148637a39fd9fc8a4a93d4b3fd32f37cd4309055acbaa6e612456667da0dd0e",
+        "prechild_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-typed-local-20261009-02/prechild.json",
+        "prechild_sha256": "7d9487cf79e3a636138546b8fab22a2aea01a311cb7cc5368c6a4af2c84ccb9e",
+        "base_head": "6944813e8dd21d2cb9f27e44d4b7cffba15463b9",
+        "input_snapshot_sha256": "d3c1f8ad99131bfccbbacc063ccfb0abd3180a07d8515a09a78837fb4ad97149",
+        "observed": "146 examples; exactly two failures, zero errors/pending. The first showed `value :Int32 = 1` returned Complete instead of Unsupported at the colon; the second showed the same-width forged constructor layout was accepted. The three positive whitespace controls and owner fixtures passed. This correctly isolated the typed-local-only post-colon whitespace guard."
+      }
+    ],
+    "formatter_only_correction": {
+      "path": "spec/frontend/typed_local_declaration_owner_guard_spec.cr",
+      "before_sha256": "dab2f36c7ca5b13c398aa0062807e0937af81b0b5636dc06fb1e117425caa394",
+      "after_sha256": "56b0ab23cd8d901e3bc1893f46ee52320730d1ac3084ebcc96cc98946c8b6e42",
+      "diff_sha256": "dbd8dc004d3209de0230edc3c8c24946bce35cf929d531be5c0a3b9635243f4a",
+      "record_path": "/private/tmp/adamas-v2-typed-local-format-mutation-20261009-01/run-01/record.json",
+      "record_sha256": "1bc08d54f4297844e6aa93704db9d5dfc990ad68c7f6a55134863942da16899e",
+      "prechild_path": "/private/tmp/adamas-v2-typed-local-format-mutation-20261009-01/run-01/prechild.json",
+      "prechild_sha256": "f9bc8a9e09d5186cf4352ac60b7f4855b5a638b304309810360d6a01a42b3960",
+      "observed": "The approved pinned formatter removed exactly two excess blank lines; all other 2,416 source-closure rows were unchanged."
+    }
+  },
+  "root_adversary_review": {
+    "verdict": "ROBUST",
+    "scope": "Root independently authenticated the final gate records, prechild snapshots, raw outputs, exact selections/argv/private environment/bounds, and source closure. The claim is limited to this typed-local syntax, owner, source/layout and fail-closed guard profile.",
+    "residual": "Native execution/typechecking, Pin parity, full-file completion, and post-feature source census remain untested."
+  },
+  "retention": {
+    "decay_trigger": "Any change to the bound implementation, specs, schema, gate, or pinned toolchain invalidates the matching verification snapshot.",
+    "refresh_operation": "Re-run the exact bounded format, typed-local focused, and dynamic full selections through tools/candidate/owner_static_method_gate.py after rebinding the live input closure.",
+    "failure_policy": "Stop at the first failed gate, preserve the exact record/raw bytes, and narrow or fix the stated boundary before any renewed verification."
+  },
+  "links": {
+    "sdd": "docs/TYPED_LOCAL_DECLARATION_SDD.md",
+    "implementation_plan": "docs/TYPED_LOCAL_DECLARATION_IMPLEMENTATION_PLAN.md",
+    "feature_index": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "gate": "tools/candidate/owner_static_method_gate.py",
+    "schema": "tools/candidate/source_closure_candidate_schema_v1.json"
+  }
+}

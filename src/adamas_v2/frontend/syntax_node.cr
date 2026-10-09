@@ -35,6 +35,7 @@ module AdamasV2
     InstanceVariable
     ReadInstanceVar
     TypeDeclaration
+    TypedLocalDeclaration
     MethodDef
     MethodSignature
     MethodParameter

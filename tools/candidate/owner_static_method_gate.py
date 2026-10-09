@@ -58,6 +58,21 @@ PRIVATE_ENV_KEYS = {
 
 SPEC_MODES: dict[str, tuple[str, ...]] = {
     "project-hir": ("spec/semantic/project_hir/project_hir_call_binding_spec.cr",),
+    "typed-local": (
+        "spec/frontend/typed_local_declaration_spec.cr",
+        "spec/frontend/typed_local_declaration_owner_guard_spec.cr",
+        "spec/frontend/typed_local_candidate_wire_spec.cr",
+        "spec/native/typed_local_declaration_lowering_guard_spec.cr",
+        "spec/semantic/project_hir/project_hir_call_binding_spec.cr",
+        "spec/frontend/generic_receiver_method_type_owner_guard_spec.cr",
+        "spec/frontend/generic_annotation_owner_guard_spec.cr",
+        "spec/frontend/generic_type_syntax_spec.cr",
+        "spec/frontend/generic_type_guard_spec.cr",
+        "spec/frontend/union_type_guard_spec.cr",
+        "spec/frontend/generic_ivar_parameter_guard_spec.cr",
+        "spec/frontend/is_a_predicate_shape_spec.cr",
+        "spec/frontend/call_block_body_brace_owner_spec.cr",
+    ),
     "project-native-compat": (
         "spec/frontend/compile_session_spec.cr",
         "spec/semantic/project_nominal_index_spec.cr",
@@ -624,7 +639,7 @@ def write_prelaunch_failure(args: argparse.Namespace, exc: BaseException) -> Non
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", required=True, choices=("project-hir", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "full", "format"))
+    parser.add_argument("--mode", required=True, choices=("project-hir", "typed-local", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "full", "format"))
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--preflight", action="store_true")
     action.add_argument("--run", action="store_true")

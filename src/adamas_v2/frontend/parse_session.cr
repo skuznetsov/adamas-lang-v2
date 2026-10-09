@@ -195,6 +195,10 @@ module AdamasV2
       @arena.path_node?(ref)
     end
 
+    def path_or_one_nilable_path?(ref : NodeRef) : Bool
+      @arena.path_or_one_nilable_path?(ref)
+    end
+
     def local_variable?(ref : NodeRef) : Bool
       @arena.local_variable?(ref)
     end

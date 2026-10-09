@@ -39,6 +39,7 @@ module AdamasV2
     @nominal_parser : NominalDeclarationParser
     @top_level_path_receiver_call_parser : TopLevelPathReceiverCallParser
     @expressions : ExpressionParser
+    @typed_local_declaration_parser : TypedLocalDeclarationParser
     @ternary_parser : TernaryParser
     @control_flow : ControlFlowParser
     @case_parser : CaseParser
@@ -46,6 +47,7 @@ module AdamasV2
     def initialize(@session : ParseSession)
       @top_level_path_receiver_call_parser = TopLevelPathReceiverCallParser.new(@session)
       @expressions = ExpressionParser.new(@session)
+      @typed_local_declaration_parser = TypedLocalDeclarationParser.new(@session, @expressions)
       @ternary_parser = TernaryParser.new(@session)
       @control_flow = ControlFlowParser.new(@session)
       @case_parser = CaseParser.new(@session)
@@ -222,6 +224,14 @@ module AdamasV2
                                         allow_class_variable_op_assignments.not_nil!
                                       end
 
+      if typed_local_declaration_ahead?(token, context, slot)
+        return parse_body_expression_slot(context, slot) do
+          @typed_local_declaration_parser.parse(token, context) do |initializer_context|
+            parse_expression(initializer_context)
+          end
+        end
+      end
+
       if assignment_ahead?(token)
         call_block_body_brace_grant = if context.method_body? && slot.call_block_body?
                                         if enclosing_block_start = @session.current_call_block_body_opening_start?
@@ -298,6 +308,20 @@ module AdamasV2
         source_span(keyword.span.start_byte, string.span.end_byte),
         value: string.value
       )
+    end
+
+    private def typed_local_declaration_ahead?(
+      target : ParseToken,
+      context : StatementContext,
+      slot : StatementSlot,
+    ) : Bool
+      return false unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)
+      return false unless target.kind.identifier?
+
+      @session.with_scan_decision(LexScanDecision::TypeColon) do
+        following = @session.peek_after_ignored(1)
+        following.is_a?(ParseToken) && following.kind.colon?
+      end
     end
 
     private def assignment_ahead?(target : ParseToken) : Bool
