@@ -177,6 +177,14 @@ private def source_span_pin_emit_node(
           json.field "has_doc", false
         when Crystal::Expressions
           json.field "keyword", node.keyword.to_s
+        when Crystal::Case
+          json.field "has_subject", !node.cond.nil?
+          json.field "when_count", node.whens.size
+          json.field "has_else", !node.else.nil?
+          json.field "exhaustive", node.exhaustive?
+        when Crystal::When
+          json.field "condition_count", node.conds.size
+          json.field "exhaustive", node.exhaustive?
         when Crystal::Require
           json.field "string", node.string
         when Crystal::If
@@ -334,6 +342,21 @@ private def source_span_pin_emit_node(
           node.expressions.each_with_index do |child, index|
             source_span_pin_emit_child(json, "expressions[#{index}]", child, source, counter)
           end
+        when Crystal::Case
+          if cond = node.cond
+            source_span_pin_emit_child(json, "cond", cond, source, counter)
+          end
+          node.whens.each_with_index do |when_node, index|
+            source_span_pin_emit_child(json, "whens[#{index}]", when_node, source, counter)
+          end
+          if else_node = node.else
+            source_span_pin_emit_child(json, "else", else_node, source, counter)
+          end
+        when Crystal::When
+          node.conds.each_with_index do |condition, index|
+            source_span_pin_emit_child(json, "conds[#{index}]", condition, source, counter)
+          end
+          source_span_pin_emit_child(json, "body", node.body, source, counter)
         when Crystal::Require, Crystal::StringLiteral, Crystal::CharLiteral
         when Crystal::If, Crystal::Unless
           source_span_pin_emit_child(json, "cond", node.cond, source, counter)

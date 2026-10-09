@@ -1,0 +1,256 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "direct-self-case-syntax",
+  "title": "Bounded direct-self Case/When syntax",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The parser and owner validator admit the measured subject-bearing Case/When syntax in the bounded unwrapped def self.name route, and one selected full-AST fixture matches Crystal 1.21.1.",
+    "scope": [
+      "This packet covers the direct-self extension only; the preserved receiver-free baseline remains in case-when-syntax.json.",
+      "The route is limited to unwrapped def self.name methods directly owned by a final ClassDef or ModuleDef nominal body.",
+      "The Case-specific valid_for_case? signature policy is stricter than the preserved IsA signature policy; measured Path and Nilable(Path) forms pass, while Generic, Union, Grouped, and generic-Nilable parameter or result forms are Unsupported.",
+      "A Case may nest in WhenBody or ElseArm; receiver-root If/Unless, Case nested through those receiver-root controls, visibility-wrapped receiver methods, and receiver call-block bodies remain Unsupported.",
+      "One selected Crystal 1.21.1 ClassDef full-AST comparison: 23 Pin nodes and 38 candidate references.",
+      "Focus09: 105 examples; full09: 100 specs and 1,417 examples; format39: 17 paths.",
+      "Six root-authenticated source/AST mutations were rejected."
+    ],
+    "not_claimed": [
+      "Case type checking, pattern matching, equality, exhaustiveness, lowering, execution, or native Case support",
+      "full-source AST parity, general Crystal/stdlib compatibility, LSP/performance, or compiler corpus completion",
+      "S0-to-S3 bootstrap completion or any S1 claim"
+    ]
+  },
+  "source_state": {
+    "receipt_head": "d33d8f57153ca05169036d338d05feb5853a1da6",
+    "lineage": "The gates are separate precommit operations with separate input snapshots. The record HEAD is not the feature byte identity; source_bindings below identify the measured working-tree bytes.",
+    "pin": {
+      "version": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "source_bindings": [
+      {
+        "path": "src/adamas_v2.cr",
+        "sha256": "da3f38bf953ab3290ba5476d6b11a35e0277bf5dd2e04c99ba75f2ee93d17fe8"
+      },
+      {
+        "path": "src/adamas_v2/frontend/case_parser.cr",
+        "sha256": "355e0929360cd5c9699cc81d3620ebfe58dd6c26dc678dd17adb5906294af4e4"
+      },
+      {
+        "path": "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+        "sha256": "94dfbad6717ede5fb57bd87b7aaadc3372f0179da613745335a30d2a6f51b11e"
+      },
+      {
+        "path": "src/adamas_v2/frontend/direct_self_nominal_method_owner_validator.cr",
+        "sha256": "4475c4a29a9f0303c7c2a4af9260eb42b34ff8c6bfeae79efea10cecc1cf5b82"
+      },
+      {
+        "path": "src/adamas_v2/frontend/direct_self_nominal_method_signature_policy.cr",
+        "sha256": "393ebb2f153c7e8f0a47e04598d3f32ee541963a310d5fae2c1c6da449c3ed2a"
+      },
+      {
+        "path": "src/adamas_v2/frontend/method_parser.cr",
+        "sha256": "10f27a3f0634a55e9a2f16cce68ed64f3637c22cabcb04b3625e42e4b66efd6a"
+      },
+      {
+        "path": "src/adamas_v2/frontend/nominal_member_parser.cr",
+        "sha256": "bbbbfd4f056ab2e209af7b86ae5564dd5f105b8cf5c62b85cabdd6f31c3d85a4"
+      },
+      {
+        "path": "src/adamas_v2/frontend/parse_session.cr",
+        "sha256": "e9139e1b9abaf517b47ef074d746d458b000ae019e8bdb6d251e53b64337a34e"
+      },
+      {
+        "path": "src/adamas_v2/frontend/parser.cr",
+        "sha256": "f0e069b9fe871f65b1c3d5ce5a2fbb514b4acdd1bca3100a8b64877a7fc385e8"
+      },
+      {
+        "path": "src/adamas_v2/frontend/parser_types.cr",
+        "sha256": "ead7dbec2ae95ef2d7b79572fad2a678d2611d1fa843bc2cfb4ef3ff3fddc7ff"
+      },
+      {
+        "path": "tools/candidate/compare_parser_slice.py",
+        "sha256": "dfaaaa17cb3662ddf5c9079464b6b1e5cb5032cbb775dbd9c873e402b2125ebe"
+      },
+      {
+        "path": "tools/candidate/source_span_case_projection.py",
+        "sha256": "1ee928e6281cc196f73d3ad7c381fd59b4de76897da54d460ef57498148623f3"
+      },
+      {
+        "path": "tools/candidate/source_span_pin_normalizer.py",
+        "sha256": "65b5ad35fefff5a8d5e0457e35f6ff9dbc9bf63581fc911f4ca53b5a73ec5fee"
+      },
+      {
+        "path": "tools/oracle/source_span_full_ast.cr",
+        "sha256": "034f300f7c753b92de6391882b50255dbcf1f44bfe9dd9a49469d7e5cceda688"
+      },
+      {
+        "path": "spec/frontend/direct_self_case_spec.cr",
+        "sha256": "a8fa94f53d26472a706d696fe494a6df38c95ae22dc283a7cc73be83b6ba8195"
+      },
+      {
+        "path": "spec/frontend/direct_self_case_owner_guard_spec.cr",
+        "sha256": "f1e62a7b65770059d3219d9b44b2900869eaa55354c6e94b57767d56fd0caa27"
+      },
+      {
+        "path": "spec/frontend/case_when_spec.cr",
+        "sha256": "855792b4ab02ab7dc0764b41acdb05d00433d44aae24b666fda2959f378f46ec"
+      },
+      {
+        "path": "spec/frontend/case_when_control_spec.cr",
+        "sha256": "e1bae5dcc700caa68549aa2aa17a59462f425aa8e53d779a0a3544b329ebea74"
+      },
+      {
+        "path": "spec/frontend/case_when_control_ownership_spec.cr",
+        "sha256": "da5057535e1f95fb9a7c382e57ce1f5b960c4a1d62d917d9d2fa10542c7dac83"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/direct_self_case_probe.cr",
+        "sha256": "0aeef054e94e0a31d4e0cce4fcc0744fc3ac02b87eb546a89b0b900d1eaa3a83"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/direct_self_case_probe.json",
+        "sha256": "b0a6eec55c68046142a771f132ae3a891a2b886f3c9ccc3b4d584e66c97030ee"
+      }
+    ]
+  },
+  "verification": {
+    "gates": [
+      {
+        "name": "focus09",
+        "mode": "focused",
+        "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-direct-self-case-20261009-09/record.json",
+        "record_sha256": "d7050b9a2c831dd8eba77754ff24c15d1cb4643030deac096940bdd7b42bc225",
+        "examples": 105,
+        "failures": 0,
+        "errors": 0,
+        "pending": 0,
+        "input_rows": 2445,
+        "snapshot_sha256": "4c05ef348b8b412bf5bbcee5b2c6cb49b28bc32d1192aeef77bc1b762cc9707e",
+        "child_exit_code": 0
+      },
+      {
+        "name": "format39",
+        "mode": "format",
+        "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-format-20261009-39/record.json",
+        "record_sha256": "f0cb5be8164dcaf8e9bb7860674d4ec16a728f94f08069e61af6f50ae1c6e3e1",
+        "paths": 17,
+        "input_rows": 2447,
+        "snapshot_sha256": "29d89f586a5fd9459a79fb2ae6e9a5f559c557aab67dff944633f81ebae433c1",
+        "child_exit_code": 0
+      },
+      {
+        "name": "full09",
+        "mode": "full-dynamic",
+        "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-full-20261009-09/record.json",
+        "record_sha256": "7dbf907fb18b7d452c4a6b6947446bf3ac162f7df9335961eec6697e7d691896",
+        "specs": 100,
+        "examples": 1417,
+        "failures": 0,
+        "errors": 0,
+        "pending": 0,
+        "input_rows": 2446,
+        "snapshot_sha256": "8b7514251ca93bfa38356f491318dd10f55623692567756b73cd3bcc87830890",
+        "child_exit_code": 0
+      },
+      {
+        "name": "pin-capture06",
+        "mode": "pinned-source-span-full-ast-capture",
+        "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-direct-self-case-pin-capture-20261009-06/record.json",
+        "record_sha256": "64dd7b65bd37fddeb781d0b255118d9e0d8dac22f2b95d3b4333019d2b6ec3c0",
+        "pin_record_path": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261009-06/record.json",
+        "pin_record_sha256": "eb9f6f4ce580da2250f73bfbe1cf5558f3632e31e2efa6d90ba79548c82aedcb",
+        "fixture_source": "spec/frontend/fixtures/parser_source_span_full_file/direct_self_case_probe.cr",
+        "fixture_source_sha256": "0aeef054e94e0a31d4e0cce4fcc0744fc3ac02b87eb546a89b0b900d1eaa3a83",
+        "pin_ast_fixture": "spec/frontend/fixtures/parser_source_span_full_file/direct_self_case_probe.json",
+        "pin_ast_bytes": 25407,
+        "pin_ast_sha256": "b0a6eec55c68046142a771f132ae3a891a2b886f3c9ccc3b4d584e66c97030ee",
+        "child_exit_code": 0
+      },
+      {
+        "name": "compare06",
+        "mode": "case-when-full-ast-v1",
+        "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-direct-self-case-full-ast-compare-20261009-06/record.json",
+        "record_sha256": "26b14ed4b6f8cfae7ee263d47007d8dfbfe298515ba374aa369be1918f15c8db",
+        "stdout_sha256": "52ab5f413dc53cce35aa3f049606b350f1737e19e8d66b80252ed2301f768d7a",
+        "comparison": "23 Pin nodes; 38 candidate references; zero shorthand-derived assignments",
+        "input_rows": 5147,
+        "snapshot_sha256": "e2dab4467ba85437d47265e537c588281a0aaa6646f3f38759df796d820cd1f2",
+        "candidate_wire_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-direct-self-case-full-ast-compare-20261009-06/candidate-wire.json",
+        "candidate_wire_bytes": 5758,
+        "candidate_wire_sha256": "528d189ef815b0d4801336f74a17ade1f9b241414fee5a924bfdf1910f2f1fef",
+        "child_exit_code": 0
+      }
+    ],
+    "historical_failures": [
+      {
+        "name": "focus06",
+        "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-direct-self-case-20261009-06/record.json",
+        "record_sha256": "ad13df97c860bf60c739f370e1bf01318d248905ae309b941ee6d5673c85168c",
+        "meaning": "A genuine generic-nilable false-Complete failure and an earlier-source frontier assertion failure; retained as a failed attempt."
+      },
+      {
+        "name": "focus07",
+        "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-direct-self-case-20261009-07/record.json",
+        "record_sha256": "2223aa73531d0464e41463c5d24d2d03f62584d2bcbfb092384c71910912fc5b",
+        "meaning": "Only the earlier-source frontier assertion failed; strict nilable controls passed."
+      },
+      {
+        "name": "focus08",
+        "record_path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-direct-self-case-20261009-08/record.json",
+        "record_sha256": "dc200c8fea77953f92814fb7c54fcca4e88e221241ffb3febd5d750d6ef154e1",
+        "meaning": "Stale source-binding failure after a source rewrite; not behavioral evidence."
+      }
+    ],
+    "adversary": {
+      "verdict": "ROBUST within the bounded syntax and one selected projection only",
+      "rejected_mutations": [
+        "missing explicit Case selector",
+        "changed NumberLiteral value",
+        "changed Case exhaustiveness",
+        "changed When exhaustiveness",
+        "changed false to integer zero",
+        "swapped ordered arm edges"
+      ]
+    },
+    "incomplete_source_capture": "The post-marker all-member capture stopped at order 20 after the prefix Not index stopped at a raw character literal. method_keyword_separator_shape_validator.cr was the throwing source, but its keyword-separator shape check was not the cause. No index was published, so this attempt supplies no current source census or Case status counts."
+  },
+  "contract": {
+    "admitted": [
+      "subject-bearing Case with ordered nonempty When arms and optional nonempty Else",
+      "direct-self Case in an unwrapped def self.name method directly owned by a final ClassDef or ModuleDef; nested Case is permitted in WhenBody and ElseArm",
+      "Case-specific valid_for_case? admission for measured Path and Nilable(Path) annotations; this policy is stricter than the preserved IsA signature policy",
+      "the historical receiver-free Case and Case-under-control routes remain separately specified in the preserved receiver-free SDDs"
+    ],
+    "refused": [
+      "receiver-root If/Unless and Case nested through receiver-root control arms",
+      "visibility-wrapped receiver methods and receiver call-block bodies",
+      "Generic, Union, Grouped, and generic-Nilable parameter or result signatures under the direct-self Case policy",
+      "all Case execution and semantic/type-analysis behavior"
+    ],
+    "projection": {
+      "schema": "case-when-full-ast-v1",
+      "selected_pin_nodes": 23,
+      "candidate_references": 38,
+      "general_arbitrary_wire_authentication": false
+    },
+    "native_policy": "This feature adds no native Case consumer; native Case lowering and execution remain unsupported."
+  },
+  "decay": {
+    "triggers": [
+      "any bound parser, owner-policy, Case validator, projector, normalizer, spec, fixture, Pin, runner, or gate input changes",
+      "the claim expands beyond the measured syntax and selected direct-self AST pair"
+    ],
+    "refresh": "Rebind affected source/tool/fixture bytes and repeat the focused ownership checks and selected Pin comparison; rerun broader gates only when changed inputs require it.",
+    "failure_policy": "Keep unsupported receiver/control topologies fail-closed and invalidate dependent claims when a bound input changes."
+  },
+  "artifact_links": {
+    "sdd": "docs/DIRECT_SELF_CASE_SDD.md",
+    "receiver_free_sdd": "docs/CASE_WHEN_SDD.md",
+    "receiver_free_control_sdd": "docs/CASE_WHEN_CONTROL_SDD.md",
+    "features": "FEATURES.md",
+    "landmarks": "LANDMARKS.md"
+  }
+}

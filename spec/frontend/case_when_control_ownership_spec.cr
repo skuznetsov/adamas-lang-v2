@@ -307,9 +307,9 @@ private def case_when_control_owner_mutation_graphs : Array(Tuple(String, CaseWh
     "Case control owner must be a block If/Unless with its implicit Nop else",
   }
   mutations << {
-    "Case in a three-child receiver MethodDef",
+    "Case in a three-child MethodDef with a misplaced receiver",
     case_when_control_owner_receiver_method(tree),
-    "Case MethodBody must belong to a receiver-free nominal MethodDef",
+    "Case MethodBody must belong to an admitted nominal MethodDef",
   }
   mutations << {
     "Case under a visibility-wrapped MethodDef",

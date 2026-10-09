@@ -154,6 +154,12 @@ module AdamasV2
       @arena.span_for(ref)
     end
 
+    # Resolve one immutable syntax node through the active arena. Keep this
+    # bounded to a single validated handle; callers must not copy the arena.
+    def node_for(ref : NodeRef) : SyntaxNode
+      @arena.node_for(ref)
+    end
+
     def is_a_predicate_shape_validator : IsAPredicateShapeValidator
       if validator = @is_a_predicate_shape_validator
         validator

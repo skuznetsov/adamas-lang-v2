@@ -27,7 +27,8 @@ module AdamasV2
           result_type_position: TypeParsePosition::NominalMethodResult,
           receiver_parameter_type_position: TypeParsePosition::ReceiverMethodParameter,
           receiver_result_type_position: TypeParsePosition::ReceiverMethodResult,
-          allow_multiline_typed_header: true
+          allow_multiline_typed_header: true,
+          allow_direct_self_case: true
         )
       end
 

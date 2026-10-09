@@ -19,6 +19,7 @@ module AdamasV2
       receiver_parameter_type_position : TypeParsePosition = TypeParsePosition::Default,
       receiver_result_type_position : TypeParsePosition = TypeParsePosition::Default,
       allow_multiline_typed_header : Bool = false,
+      allow_direct_self_case : Bool = false,
     ) : NodeRef
       @session.consume_item
       receiver_ref : NodeRef? = nil
@@ -153,7 +154,20 @@ module AdamasV2
         consume_body_separator!(keyword)
 
         @session.with_bindings(names) do
-          statement_slot = receiver_ref ? StatementSlot::Disabled : StatementSlot::DirectMethodBody
+          statement_slot = if receiver_ref
+                             if allow_direct_self_case
+                               signature_node = @session.node_for(signature)
+                               if DirectSelfNominalMethodSignaturePolicy.valid_for_case?(signature_node) { |ref| @session.node_for(ref) }
+                                 StatementSlot::DirectSelfCaseMethodBody
+                               else
+                                 StatementSlot::Disabled
+                               end
+                             else
+                               StatementSlot::Disabled
+                             end
+                           else
+                             StatementSlot::DirectMethodBody
+                           end
           body_statements = parse_method_body(statements, statement_slot)
           ending = consume_end!("method definition")
           body_ref = body_node(body_statements)

@@ -28,7 +28,7 @@ module AdamasV2
       nodes.each_with_index do |node, index|
         case node.kind
         when .case?
-          validate_statement_owner!(index, nodes, parent_index)
+          validate_statement_owner!(index, nodes, parent_index, false)
           validate_case_subject_call_blocks!(node, nodes)
         when .when_arm?
           parent = parent_node(index, nodes, parent_index)
@@ -165,7 +165,12 @@ module AdamasV2
       end
     end
 
-    private def validate_statement_owner!(index : Int32, nodes : Array(SyntaxNode), parent_index : Array(Int32)) : Nil
+    private def validate_statement_owner!(
+      index : Int32,
+      nodes : Array(SyntaxNode),
+      parent_index : Array(Int32),
+      control_ancestor : Bool,
+    ) : Nil
       parent_index_value = parent_index[index]
       unless parent_index_value >= 0
         raise ArgumentError.new("Case control must reach an admitted nominal method or Case-arm statement slot")
@@ -174,15 +179,15 @@ module AdamasV2
       parent = nodes[parent_index_value]
       case parent.kind
       when .method_body?
-        validate_nominal_method_body_owner!(parent_index_value, nodes, parent_index)
+        validate_nominal_method_body_owner!(parent_index_value, nodes, parent_index, control_ancestor)
       when .when_body?, .else_arm?
         unless parent.children.any? { |child| child == nodes[index].ref }
           raise ArgumentError.new("Case control must occupy a direct Case-arm statement slot")
         end
-        validate_case_arm_owner!(parent, nodes, parent_index)
+        validate_case_arm_owner!(parent, nodes, parent_index, control_ancestor)
       when .if?, .unless?
         validate_control_then_owner!(parent_index_value, nodes[index].ref, nodes)
-        validate_statement_owner!(parent_index_value, nodes, parent_index)
+        validate_statement_owner!(parent_index_value, nodes, parent_index, true)
       when .expressions?
         container_index = parent_index[parent_index_value]
         unless container_index >= 0
@@ -194,15 +199,15 @@ module AdamasV2
           unless container.children.size == 1 && container.children.first == parent.ref
             raise ArgumentError.new("Case Expressions must be the exact nominal MethodBody")
           end
-          validate_nominal_method_body_owner!(container_index, nodes, parent_index)
+          validate_nominal_method_body_owner!(container_index, nodes, parent_index, control_ancestor)
         elsif container.kind.when_body? || container.kind.else_arm?
           unless container.children.any? { |child| child == parent.ref }
             raise ArgumentError.new("Case Expressions must be a direct Case-arm statement body")
           end
-          validate_case_arm_owner!(container, nodes, parent_index)
+          validate_case_arm_owner!(container, nodes, parent_index, control_ancestor)
         elsif container.kind.if? || container.kind.unless?
           validate_control_then_owner!(container_index, nodes[index].ref, nodes)
-          validate_statement_owner!(container_index, nodes, parent_index)
+          validate_statement_owner!(container_index, nodes, parent_index, true)
         else
           raise ArgumentError.new("Case Expressions must be the exact block-control then body")
         end
@@ -244,16 +249,33 @@ module AdamasV2
       end
     end
 
-    private def validate_nominal_method_body_owner!(method_body_index : Int32, nodes : Array(SyntaxNode), parent_index : Array(Int32)) : Nil
+    private def validate_nominal_method_body_owner!(
+      method_body_index : Int32,
+      nodes : Array(SyntaxNode),
+      parent_index : Array(Int32),
+      control_ancestor : Bool,
+    ) : Nil
       method_index = parent_index[method_body_index]
       unless method_index >= 0
         raise ArgumentError.new("Case MethodBody must belong to a receiver-free nominal MethodDef")
       end
       method = nodes[method_index]
-      unless method.kind.method_def? && method.children.size == 2 &&
-             nodes[method.children.first.index.to_i32].kind.method_signature? &&
-             method.children.last == nodes[method_body_index].ref
-        raise ArgumentError.new("Case MethodBody must belong to a receiver-free nominal MethodDef")
+      if method.kind.method_def? && method.children.size == 2 &&
+         nodes[method.children.first.index.to_i32].kind.method_signature? &&
+         method.children.last == nodes[method_body_index].ref
+        # Preserve the existing receiver-free route unchanged.
+      elsif method.kind.method_def? && method.children.size == 3 &&
+            nodes[method.children[0].index.to_i32].kind.method_self_receiver? &&
+            nodes[method.children[1].index.to_i32].kind.method_signature? &&
+            method.children[2] == nodes[method_body_index].ref
+        if control_ancestor
+          raise ArgumentError.new("receiver Case arms cannot inherit a nested Case grant through If/Unless")
+        end
+        unless DirectSelfNominalMethodOwnerValidator.new(nodes, @layout).valid_for_case?(method_index, parent_index)
+          raise ArgumentError.new("receiver Case requires an authenticated typed direct-self nominal method")
+        end
+      else
+        raise ArgumentError.new("Case MethodBody must belong to an admitted nominal MethodDef")
       end
       nominal_body_index = parent_index[method_index]
       unless nominal_body_index >= 0 && nodes[nominal_body_index].kind.nominal_body?
@@ -267,7 +289,12 @@ module AdamasV2
       end
     end
 
-    private def validate_case_arm_owner!(parent : SyntaxNode, nodes : Array(SyntaxNode), parent_index : Array(Int32)) : Nil
+    private def validate_case_arm_owner!(
+      parent : SyntaxNode,
+      nodes : Array(SyntaxNode),
+      parent_index : Array(Int32),
+      control_ancestor : Bool,
+    ) : Nil
       if parent.kind.when_body?
         arm_index = parent_index[parent.ref.index.to_i32]
         unless arm_index >= 0 && nodes[arm_index].kind.when_arm? && nodes[arm_index].children[1]? == parent.ref
@@ -287,7 +314,7 @@ module AdamasV2
         end
       end
 
-      validate_statement_owner!(owner_case_index, nodes, parent_index)
+      validate_statement_owner!(owner_case_index, nodes, parent_index, control_ancestor)
     end
 
     private def parent_node(index : Int32, nodes : Array(SyntaxNode), parent_index : Array(Int32)) : SyntaxNode?

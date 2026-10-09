@@ -18,6 +18,8 @@ module AdamasV2
     CaseControlThenBody
     CallBlockBody
     CaseArmBody
+    DirectSelfCaseMethodBody
+    DirectSelfCaseArmBody
   end
 
   # One statement-local permission to select an indexed write instead of an
@@ -244,6 +246,13 @@ module AdamasV2
     def span_for(ref : NodeRef) : SourceSpan
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       @nodes[ref.index.to_i32].span
+    end
+
+    # Return one immutable node through its source-arena handle. Grammar
+    # admission must not snapshot the full arena just to inspect a signature.
+    def node_for(ref : NodeRef) : SyntaxNode
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @nodes[ref.index.to_i32]
     end
 
     # The pre-publication ownership pass receives a stable view of the arena;

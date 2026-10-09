@@ -36,6 +36,13 @@ METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES = {
         "method-keyword-separator-pin-capture-typed-ivar"
     ],
 }
+DIRECT_SELF_CASE_SOURCE = "spec/frontend/fixtures/parser_source_span_full_file/direct_self_case_probe.cr"
+DIRECT_SELF_CASE_FIXTURE = "spec/frontend/fixtures/parser_source_span_full_file/direct_self_case_probe.json"
+DIRECT_SELF_CASE_PIN_CAPTURE = "direct-self-case-pin-capture"
+DIRECT_SELF_CASE_FULL_AST_COMPARE = "direct-self-case-full-ast-compare"
+DIRECT_SELF_CASE_SOURCES = {DIRECT_SELF_CASE_PIN_CAPTURE: DIRECT_SELF_CASE_SOURCE}
+DIRECT_SELF_CASE_FIXTURES = {DIRECT_SELF_CASE_PIN_CAPTURE: DIRECT_SELF_CASE_FIXTURE}
+DIRECT_SELF_CASE_COMPARE_FIXTURES = {DIRECT_SELF_CASE_FULL_AST_COMPARE: DIRECT_SELF_CASE_FIXTURE}
 GIT_LINK = Path("/opt/homebrew/bin/git")
 GIT_TARGET = Path("/opt/homebrew/Cellar/git/2.55.0/bin/git")
 
@@ -65,6 +72,29 @@ OPERATIONS: dict[str, tuple[str, ...]] = {
         "tools/candidate/capture_source_span_fixture.py",
         "tools/oracle/source_span_full_ast.cr",
         "tools/candidate/compare_native_slice.py",
+        "tools/oracle/oracle-manifest.json",
+        ORACLE_BUILD,
+        "tools/native/toolchain-manifest.json",
+    ),
+    DIRECT_SELF_CASE_PIN_CAPTURE: (
+        DIRECT_SELF_CASE_SOURCE,
+        "tools/candidate/capture_source_span_fixture.py",
+        "tools/oracle/source_span_full_ast.cr",
+        "tools/candidate/compare_native_slice.py",
+        "tools/oracle/oracle-manifest.json",
+        ORACLE_BUILD,
+        "tools/native/toolchain-manifest.json",
+    ),
+    DIRECT_SELF_CASE_FULL_AST_COMPARE: (
+        DIRECT_SELF_CASE_SOURCE,
+        DIRECT_SELF_CASE_FIXTURE,
+        "tools/candidate/compare_parser_slice.py",
+        "tools/candidate/compare_native_slice.py",
+        "tools/candidate/source_span_pin_normalizer.py",
+        "tools/candidate/source_span_case_projection.py",
+        CANDIDATE,
+        "tools/oracle/source_span_full_ast.cr",
+        "scripts/prepare_oracle.py",
         "tools/oracle/oracle-manifest.json",
         ORACLE_BUILD,
         "tools/native/toolchain-manifest.json",
@@ -181,6 +211,15 @@ def command(operation: str, gate_label: str, gate_run_dir: Path, repo: Path) -> 
             "--root-kind", "Crystal::ClassDef",
             "--pin-child-timeout-seconds", "90",
         ]
+    if operation in DIRECT_SELF_CASE_SOURCES:
+        return py + [
+            "tools/candidate/capture_source_span_fixture.py",
+            "--label", f"{PIN_PREFIX}-{date}-{sequence}",
+            "--source", DIRECT_SELF_CASE_SOURCES[operation],
+            "--fixture", DIRECT_SELF_CASE_FIXTURES[operation],
+            "--root-kind", "Crystal::ClassDef",
+            "--pin-child-timeout-seconds", "90",
+        ]
     if operation == "character-current-v3-guard":
         return py + ["spec/frontend/check_source_closure_candidate_tree.py"]
     if operation == "character-capture-contract-guard":
@@ -218,6 +257,20 @@ def command(operation: str, gate_label: str, gate_run_dir: Path, repo: Path) -> 
         ]
         argv.extend(("--source-span-candidate-wire-output", wire_relative))
         return argv
+    if operation in DIRECT_SELF_CASE_COMPARE_FIXTURES:
+        fixture = DIRECT_SELF_CASE_COMPARE_FIXTURES[operation]
+        wire_relative = (gate_run_dir / "candidate-wire.json").relative_to(repo).as_posix()
+        return py + [
+            "tools/candidate/compare_parser_slice.py",
+            "--fixture", fixture,
+            "--candidate", CANDIDATE,
+            "--crystal", CRYSTAL_RELATIVE,
+            "--profile", "source-span",
+            "--source-span-def-schema", "call-block-full-ast-v1",
+            "--source-span-ast-schema", "call-block-full-ast-v1",
+            "--source-span-case-schema", "case-when-full-ast-v1",
+            "--source-span-candidate-wire-output", wire_relative,
+        ]
     raise ValueError(f"unknown fixed character operation: {operation}")
 
 
@@ -240,6 +293,7 @@ def extra_inputs(operation: str, repo: Path) -> tuple[Path, ...]:
     if operation in {
         "character-full-ast-compare",
         *METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES,
+        *DIRECT_SELF_CASE_COMPARE_FIXTURES,
     }:
         # compare_parser_slice.py invokes prepare_oracle.py --verify. The gate
         # already binds the manifests, compiler, source/src .cr/.json files,
@@ -261,6 +315,8 @@ def extra_inputs(operation: str, repo: Path) -> tuple[Path, ...]:
         "character-full-ast-compare",
         *METHOD_KEYWORD_SEPARATOR_SOURCES,
         *METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES,
+        *DIRECT_SELF_CASE_SOURCES,
+        *DIRECT_SELF_CASE_COMPARE_FIXTURES,
     }:
         lib = pin_root / "lib"
         if not lib.is_dir():
@@ -396,7 +452,16 @@ def expected_outputs(operation: str, gate_label: str, gate_run_dir: Path, repo: 
             repo / CAPTURE_RUN_ROOT / f"{PIN_PREFIX}-{date}-{sequence}",
             repo / METHOD_KEYWORD_SEPARATOR_FIXTURES[operation],
         )
-    if operation in {"character-full-ast-compare", *METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES}:
+    if operation in DIRECT_SELF_CASE_SOURCES:
+        return (
+            repo / CAPTURE_RUN_ROOT / f"{PIN_PREFIX}-{date}-{sequence}",
+            repo / DIRECT_SELF_CASE_FIXTURES[operation],
+        )
+    if operation in {
+        "character-full-ast-compare",
+        *METHOD_KEYWORD_SEPARATOR_COMPARE_FIXTURES,
+        *DIRECT_SELF_CASE_COMPARE_FIXTURES,
+    }:
         return (gate_run_dir / "candidate-wire.json",)
     return ()
 

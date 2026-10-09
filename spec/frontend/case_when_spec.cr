@@ -627,7 +627,7 @@ describe "Case statement slot guards" do
     end
   end
 
-  it "keeps receiver-method Cases tree-free Unsupported" do
+  it "admits a typed direct-self receiver Case" do
     source = <<-CRYSTAL
       class Box
         def self.f : Int32
@@ -639,7 +639,14 @@ describe "Case statement slot guards" do
       end
       CRYSTAL
 
-    expect_case_unsupported_keyword(source, "case")
+    result = parse_case_when_public_red(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    tree.nodes.count(&.kind.case?).should eq(1)
+    method = tree.nodes.find { |node| node.kind.method_def? && node.children.size == 3 }.not_nil!
+    tree.resolve(method.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    tree.resolve(method.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    tree.resolve(method.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
   end
 
   it "keeps direct and assignment-subject call blocks tree-free Unsupported" do

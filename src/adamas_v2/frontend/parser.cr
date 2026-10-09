@@ -183,7 +183,8 @@ module AdamasV2
       end
 
       if token.kind.keyword? && token.value == "case"
-        unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::CaseArmBody, StatementSlot::CaseControlThenBody)
+        unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::CaseArmBody, StatementSlot::CaseControlThenBody,
+                 StatementSlot::DirectSelfCaseMethodBody, StatementSlot::DirectSelfCaseArmBody)
           @session.unsupported(token.span, "case statements are outside the admitted statement slots")
         end
         @control_flow.note_case_statement!
@@ -192,7 +193,8 @@ module AdamasV2
           context,
           case_body_statement_continuation,
           case_condition_continuation,
-          case_subject_continuation
+          case_subject_continuation,
+          slot
         )
       end
 

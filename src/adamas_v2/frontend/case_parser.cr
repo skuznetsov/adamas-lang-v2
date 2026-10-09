@@ -13,7 +13,12 @@ module AdamasV2
       statements : StatementContinuation,
       expressions : ExpressionContinuation,
       subject_parser : CaseSubjectContinuation,
+      origin_slot : StatementSlot,
     ) : NodeRef
+      arm_slot = StatementSlot::CaseArmBody
+      if origin_slot.in?(StatementSlot::DirectSelfCaseMethodBody, StatementSlot::DirectSelfCaseArmBody)
+        arm_slot = StatementSlot::DirectSelfCaseArmBody
+      end
       @session.with_nesting(keyword.span, "case") do
         @session.consume_item
         @session.skip_horizontal_and_comments
@@ -31,12 +36,12 @@ module AdamasV2
         else_arm : NodeRef? = nil
         while token = @session.current_token
           break unless token.kind.keyword? && token.value == "when"
-          arms << parse_when_arm(token, context, statements, expressions)
+          arms << parse_when_arm(token, context, statements, expressions, arm_slot)
         end
 
         if token = @session.current_token
           if token.kind.keyword? && token.value == "else"
-            else_arm = parse_else_arm(token, statements)
+            else_arm = parse_else_arm(token, statements, arm_slot)
           end
         end
 
@@ -93,6 +98,7 @@ module AdamasV2
       context : StatementContext,
       statements : StatementContinuation,
       expressions : ExpressionContinuation,
+      arm_slot : StatementSlot,
     ) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
@@ -103,7 +109,7 @@ module AdamasV2
         children: conditions
       )
       consume_required_line_breaks!("when header requires a line break before its body")
-      body_statements = parse_arm_body(statements)
+      body_statements = parse_arm_body(statements, arm_slot)
       if body_statements.empty?
         item = @session.current_item
         @session.unsupported(item ? item.span : @session.eof_span, "empty when bodies are outside the case slice")
@@ -148,10 +154,11 @@ module AdamasV2
     private def parse_else_arm(
       keyword : ParseToken,
       statements : StatementContinuation,
+      arm_slot : StatementSlot,
     ) : NodeRef
       @session.consume_item
       consume_required_line_breaks!("else requires a line break before its body")
-      body_statements = parse_else_body(statements)
+      body_statements = parse_else_body(statements, arm_slot)
       if body_statements.empty?
         item = @session.current_item
         @session.unsupported(item ? item.span : @session.eof_span, "empty else bodies are outside the case slice")
@@ -165,18 +172,19 @@ module AdamasV2
       )
     end
 
-    private def parse_arm_body(statements : StatementContinuation) : Array(NodeRef)
-      parse_body_until(statements, ["when", "else", "end"] of String, "when arm")
+    private def parse_arm_body(statements : StatementContinuation, arm_slot : StatementSlot) : Array(NodeRef)
+      parse_body_until(statements, ["when", "else", "end"] of String, "when arm", arm_slot)
     end
 
-    private def parse_else_body(statements : StatementContinuation) : Array(NodeRef)
-      parse_body_until(statements, ["end"] of String, "else arm")
+    private def parse_else_body(statements : StatementContinuation, arm_slot : StatementSlot) : Array(NodeRef)
+      parse_body_until(statements, ["end"] of String, "else arm", arm_slot)
     end
 
     private def parse_body_until(
       statements : StatementContinuation,
       stop_words : Array(String),
       construct : String,
+      arm_slot : StatementSlot,
     ) : Array(NodeRef)
       result = [] of NodeRef
       loop do
@@ -190,7 +198,7 @@ module AdamasV2
           end
         end
 
-        statement = statements.call(StatementContext::MethodBody, StatementSlot::CaseArmBody)
+        statement = statements.call(StatementContext::MethodBody, arm_slot)
         if @session.empty_typed_hash_expression?(statement)
           @session.unsupported(@session.span_for(statement), "empty typed hashes are outside Case arm statement slots")
         end

@@ -84,6 +84,20 @@ SPEC_MODES: dict[str, tuple[str, ...]] = {
         "spec/frontend/call_block_body_brace_owner_spec.cr",
     ),
     "character-literal-parser-red": ("spec/frontend/character_literal_spec.cr",),
+    "direct-self-case-red": ("spec/frontend/direct_self_case_spec.cr",),
+    "direct-self-case": (
+        "spec/frontend/direct_self_case_spec.cr",
+        "spec/frontend/receiver_parenthesized_call_block_spec.cr",
+        "spec/frontend/direct_self_case_owner_guard_spec.cr",
+        "spec/frontend/case_when_spec.cr",
+        "spec/frontend/case_when_control_spec.cr",
+        "spec/frontend/case_when_control_ownership_spec.cr",
+        "spec/frontend/is_a_predicate_spec.cr",
+        "spec/frontend/is_a_predicate_shape_spec.cr",
+        "spec/frontend/generic_receiver_method_type_owner_guard_spec.cr",
+        "spec/frontend/visibility_receiver_method_spec.cr",
+        "spec/frontend/visibility_receiver_method_guard_spec.cr",
+    ),
     "method-keyword-separator-red": ("spec/frontend/method_keyword_separator_spec.cr",),
     "method-keyword-separator": (
         "spec/frontend/method_keyword_separator_spec.cr",
@@ -758,7 +772,7 @@ def write_prelaunch_failure(args: argparse.Namespace, exc: BaseException) -> Non
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", required=True, choices=("project-hir", "typed-local", "character-literal-parser-red", "method-keyword-separator-red", "method-keyword-separator", "character-literal", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "project-native-cross-unit-static-red", "project-native-cross-unit-static", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "character-pin-capture", "method-keyword-separator-pin-capture-ordinary", "method-keyword-separator-pin-capture-typed-ivar", "method-keyword-separator-compare-ordinary", "method-keyword-separator-compare-typed-ivar", "character-current-v3-guard", "character-capture-contract-guard", "character-raw-char-guard", "character-method-keyword-separator-guard", "character-full-ast-compare", "full", "format"))
+    parser.add_argument("--mode", required=True, choices=("project-hir", "typed-local", "character-literal-parser-red", "direct-self-case-red", "direct-self-case", "method-keyword-separator-red", "method-keyword-separator", "character-literal", "project-native-compat", "project-native-b1", "project-native-b2", "project-native-b3", "project-native-cross-unit-static-red", "project-native-cross-unit-static", "foundation", "owner", "owner-function", "plan", "empty-hash", "empty-array", "is-a", "ternary", "character-pin-capture", "method-keyword-separator-pin-capture-ordinary", "method-keyword-separator-pin-capture-typed-ivar", "method-keyword-separator-compare-ordinary", "method-keyword-separator-compare-typed-ivar", "direct-self-case-pin-capture", "direct-self-case-full-ast-compare", "character-current-v3-guard", "character-capture-contract-guard", "character-raw-char-guard", "character-method-keyword-separator-guard", "character-full-ast-compare", "full", "format"))
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--preflight", action="store_true")
     action.add_argument("--run", action="store_true")

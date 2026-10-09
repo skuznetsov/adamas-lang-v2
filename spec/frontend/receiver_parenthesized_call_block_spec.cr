@@ -36,10 +36,10 @@ private RECEIVER_CALL_BLOCK_FRONTIERS = [
     candidate_order: 62,
     pin_ordinal:     63,
     path:            "src/adamas_v2/frontend/case_parser.cr",
-    source_bytes:    10627,
-    source_sha256:   "61d9fa68d674ea73348daff2dc8fbf9706e5220966a33e42362f0e1961d0cb09",
-    old_do_start:    555,
-    old_do_end:      557,
+    source_bytes:    11066,
+    source_sha256:   "355e0929360cd5c9699cc81d3620ebfe58dd6c26dc678dd17adb5906294af4e4",
+    old_do_start:    804,
+    old_do_end:      806,
   },
 ]
 
@@ -321,7 +321,8 @@ describe "parenthesized receiver call-attached do blocks" do
       result = AdamasV2::Parser.new(revision).parse
       result.status.should_not eq(AdamasV2::ParseStatus::BudgetExceeded), path
       if issue = result.issue
-        issue.range.start_byte.should be >= frontier[:old_do_end].to_i64, path
+        issue.range.start_byte.should be >= frontier[:old_do_end].to_i64,
+          "#{path}: issue at #{issue.range.start_byte} is before old do end #{frontier[:old_do_end]} (#{issue.code}: #{issue.message})"
       else
         result.status.should eq(AdamasV2::ParseStatus::Complete), path
         result.tree.should_not be_nil
