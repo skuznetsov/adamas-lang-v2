@@ -1,4 +1,5 @@
 require "../spec_helper"
+require "./syntax_tree_mutation_helpers"
 
 private def character_owner_parse(source : String, label : String)
   revision = AdamasV2::SourceRevision.capture(
@@ -100,7 +101,35 @@ end
 
 describe "source-owned Char literal placement in method defaults" do
   it "admits a receiver-free Char default with exact source spans and raw scalar payload" do
-    _revision, _tree, _parameter, _restriction, _default, _value = character_owner_default_tree
+    _revision, tree, _parameter, _restriction, _default, _value = character_owner_default_tree
+    rebased = SyntaxTreeMutationHelpers.rebase_reachable(tree, "character-default-identity") { |node| node }
+    rebased.nodes.size.should eq(tree.nodes.size)
+    rebased.nodes.map(&.kind).should eq(tree.nodes.map(&.kind))
+    rebased.nodes.map(&.span).should eq(tree.nodes.map(&.span))
+    rebased.nodes.map { |node| node.children.map { |child| child.index } }.should eq(
+      tree.nodes.map { |node| node.children.map { |child| child.index } }
+    )
+    metadata = ->(nodes : Array(AdamasV2::SyntaxNode)) do
+      nodes.map do |node|
+        {
+          node.kind,
+          node.span,
+          node.name,
+          node.value,
+          node.call_form,
+          node.name_span,
+          node.path_is_absolute,
+          node.is_struct,
+          node.is_abstract,
+          node.visibility,
+          node.end_span,
+          node.integer_literal,
+          node.block_parameters.map { |parameter| {parameter.name, parameter.name_span} },
+          node.header_span,
+        }
+      end
+    end
+    metadata.call(rebased.nodes).should eq(metadata.call(tree.nodes))
   end
 
   it "does not treat default initializer compatibility as parser typechecking" do
@@ -145,7 +174,9 @@ describe "source-owned Char literal placement in method defaults" do
       ArgumentError,
       "method parameters require an exact name, restriction, optional source-owned default, and source layout"
     ) do
-      character_owner_replace(tree, forged_parameter)
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "character-restriction-slot-mutant") do |node|
+        node.ref == parameter.ref ? forged_parameter : node
+      end
     end
   end
 

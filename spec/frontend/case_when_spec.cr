@@ -1,6 +1,7 @@
 require "../spec_helper"
 require "json"
 require "digest/sha256"
+require "./syntax_tree_mutation_helpers"
 
 private def parse_case_when_public_red(source : String) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
@@ -772,7 +773,19 @@ describe "Case statement slot guards" do
     tree = parse_case_when_public_red(source).tree.not_nil!
     header = tree.nodes.find { |node| node.kind.when_header? && node.children.size == 2 }.not_nil!
     replacement = [header.children.last]
-    error = expect_raises(ArgumentError) { case_when_replace_children(tree, header, replacement) }
+    error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "when-header-missing-first-condition") do |node|
+        if node.ref == header.ref
+          AdamasV2::SyntaxNode.new(
+            node.ref, node.kind, node.span, node.name, node.value, replacement, node.call_form,
+            node.name_span, node.path_is_absolute, node.is_struct, node.is_abstract,
+            node.visibility, node.end_span, node.integer_literal, node.block_parameters, node.header_span
+          )
+        else
+          node
+        end
+      end
+    end
     error.message.should eq("WhenHeader requires one or more source-owned conditions after when")
   end
 

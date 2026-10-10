@@ -32,6 +32,7 @@ module AdamasV2
     @nominal_body_members : Array(SyntaxNode)
     @nominal_body_assignments : Array(NominalBodyAssignmentFact)
     @method_parameters : Array(MethodParameterFact)
+    getter if_chain_source_member : IfChainSourceMember?
 
     def initialize(
       @revision : SourceRevision,
@@ -40,6 +41,7 @@ module AdamasV2
       nominal_body_members : Array(SyntaxNode),
       nominal_body_assignments : Array(NominalBodyAssignmentFact) = [] of NominalBodyAssignmentFact,
       method_parameters : Array(MethodParameterFact) = [] of MethodParameterFact,
+      @if_chain_source_member : IfChainSourceMember? = nil,
     )
       @children = children.dup
       @nominal_body_members = nominal_body_members.dup

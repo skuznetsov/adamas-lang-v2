@@ -452,6 +452,10 @@ module AdamasV2
     end
 
     private def lower_if(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
+      if syntax_tree.if_chain_member?(syntax_node.ref)
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "if/elsif chains are outside the native scalar slice", syntax_node.span)
+      end
+
       children = syntax_node.children
       @control_depth += 1
       begin

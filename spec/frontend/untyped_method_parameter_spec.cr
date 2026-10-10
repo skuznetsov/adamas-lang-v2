@@ -1,4 +1,5 @@
 require "../spec_helper"
+require "./syntax_tree_mutation_helpers"
 
 private def untyped_method_parameter_result(source : String) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
@@ -359,7 +360,7 @@ describe "parenthesized untyped nominal method parameters" do
       mutate = ->(node : AdamasV2::SyntaxNode) do
         node.ref == parameter.ref ? untyped_method_parameter_clone(node, [] of AdamasV2::NodeRef, node.span, node.name_span) : node
       end
-      untyped_method_parameter_rebuild_tree(tree, mutate)
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "missing-parameter-restriction") { |node| mutate.call(node) }
     end
   end
 
@@ -408,7 +409,7 @@ describe "parenthesized untyped nominal method parameters" do
       mutate = ->(node : AdamasV2::SyntaxNode) do
         node.ref == parameter.ref ? untyped_method_parameter_clone(node, [wrapper_ref], node.span, node.name_span) : node
       end
-      untyped_method_parameter_rebuild_tree(tree, mutate)
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "instance-parameter-default-only") { |node| mutate.call(node) }
     end
   end
 
@@ -439,7 +440,7 @@ describe "parenthesized untyped nominal method parameters" do
       mutate = ->(node : AdamasV2::SyntaxNode) do
         node.ref == parameter.ref ? untyped_method_parameter_clone(node, [] of AdamasV2::NodeRef, node.span, node.name_span) : node
       end
-      untyped_method_parameter_rebuild_tree(tree, mutate)
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "typed-instance-restriction-removed") { |node| mutate.call(node) }
     end
   end
 

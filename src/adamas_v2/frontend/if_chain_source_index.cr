@@ -1,0 +1,506 @@
+module AdamasV2
+  # One source-authenticated, bare elsif token. owner_if_start_byte is
+  # present only when the token occurs as a branch marker of the innermost
+  # source-level if before its final else.
+  private struct IfChainSourceMarker
+    getter start_byte : Int64
+    getter end_byte : Int64
+    getter owner_if_start_byte : Int64?
+
+    def initialize(@start_byte : Int64, @end_byte : Int64, @owner_if_start_byte : Int64?)
+    end
+  end
+
+  # Immutable facts for one source-level If/elsif member. These positions are
+  # discovered from source structure, never copied from a SyntaxNode.
+  private struct IfChainSourceMember
+    getter control_start_byte : Int64
+    getter member_index : Int32
+    getter start_byte : Int64
+    getter keyword_end_byte : Int64
+    getter incoming_marker_start_byte : Int64?
+    getter incoming_marker_end_byte : Int64?
+    getter outgoing_marker_start_byte : Int64?
+    getter outgoing_marker_end_byte : Int64?
+    getter final_else_marker_start_byte : Int64?
+    getter final_else_marker_end_byte : Int64?
+    getter end_start_byte : Int64
+    getter end_end_byte : Int64
+
+    def initialize(
+      @control_start_byte : Int64,
+      @member_index : Int32,
+      @start_byte : Int64,
+      @keyword_end_byte : Int64,
+      @incoming_marker_start_byte : Int64?,
+      @incoming_marker_end_byte : Int64?,
+      @outgoing_marker_start_byte : Int64?,
+      @outgoing_marker_end_byte : Int64?,
+      @final_else_marker_start_byte : Int64?,
+      @final_else_marker_end_byte : Int64?,
+      @end_start_byte : Int64,
+      @end_end_byte : Int64,
+    )
+    end
+
+    def root? : Bool
+      @member_index == 0
+    end
+
+    def terminal? : Bool
+      @outgoing_marker_start_byte.nil?
+    end
+
+    def incoming? : Bool
+      !@incoming_marker_start_byte.nil?
+    end
+
+    def outgoing? : Bool
+      !@outgoing_marker_start_byte.nil?
+    end
+
+    def explicit_else? : Bool
+      @final_else_marker_start_byte != nil
+    end
+  end
+
+  # A complete source If/elsif corridor whose closing end was found by the
+  # source-only control stack. A control is exported only after a matching end
+  # closes an if frame that owns at least one bare elsif marker.
+  private class IfChainSourceControl
+    getter start_byte : Int64
+    getter keyword_end_byte : Int64
+    getter end_start_byte : Int64
+    getter end_end_byte : Int64
+
+    @markers : Array(IfChainSourceMarker)
+    @members : Array(IfChainSourceMember)
+    @else_marker_start_byte : Int64?
+    @else_marker_end_byte : Int64?
+
+    def initialize(
+      @start_byte : Int64,
+      @keyword_end_byte : Int64,
+      markers : Array(IfChainSourceMarker),
+      @else_marker_start_byte : Int64?,
+      @else_marker_end_byte : Int64?,
+      @end_start_byte : Int64,
+      @end_end_byte : Int64,
+    )
+      @markers = markers.dup
+      @members = [] of IfChainSourceMember
+      build_members
+    end
+
+    def markers : Array(IfChainSourceMarker)
+      @markers.dup
+    end
+
+    def members : Array(IfChainSourceMember)
+      @members.dup
+    end
+
+    def member_at(start_byte : Int64) : IfChainSourceMember?
+      @members.find { |member| member.start_byte == start_byte }
+    end
+
+    def marker_at(start_byte : Int64) : IfChainSourceMarker?
+      @markers.find { |marker| marker.start_byte == start_byte }
+    end
+
+    def else_marker_start_byte : Int64?
+      @else_marker_start_byte
+    end
+
+    def else_marker_end_byte : Int64?
+      @else_marker_end_byte
+    end
+
+    private def build_members : Nil
+      total = @markers.size
+      (0..total).each do |member_index|
+        incoming = member_index > 0 ? @markers[member_index - 1] : nil
+        outgoing = member_index < total ? @markers[member_index] : nil
+        member_start = incoming ? incoming.start_byte : @start_byte
+        member_end = incoming ? incoming.end_byte : @keyword_end_byte
+        @members << IfChainSourceMember.new(
+          @start_byte,
+          member_index.to_i32,
+          member_start,
+          member_end,
+          incoming.try(&.start_byte),
+          incoming.try(&.end_byte),
+          outgoing.try(&.start_byte),
+          outgoing.try(&.end_byte),
+          member_index == total ? @else_marker_start_byte : nil,
+          member_index == total ? @else_marker_end_byte : nil,
+          @end_start_byte,
+          @end_end_byte,
+        )
+      end
+    end
+  end
+
+  private class IfChainSourceIndex
+    private class ControlFrame
+      getter kind : String
+      getter start_byte : Int64
+      getter keyword_end_byte : Int64
+      getter markers : Array(IfChainSourceMarker)
+      property else_marker_start_byte : Int64?
+      property else_marker_end_byte : Int64?
+
+      def initialize(@kind : String, @start_byte : Int64, @keyword_end_byte : Int64)
+        @markers = [] of IfChainSourceMarker
+        @else_marker_start_byte = nil
+        @else_marker_end_byte = nil
+      end
+
+      def if? : Bool
+        @kind == "if"
+      end
+
+      def unless? : Bool
+        @kind == "unless"
+      end
+    end
+
+    @revision : SourceRevision
+    @markers : Array(IfChainSourceMarker)
+    @controls : Array(IfChainSourceControl)
+    @members_by_start : Hash(Int64, IfChainSourceMember)
+    @controls_by_marker_start : Hash(Int64, IfChainSourceControl)
+
+    def initialize(@revision : SourceRevision)
+      @markers = [] of IfChainSourceMarker
+      @controls = [] of IfChainSourceControl
+      @members_by_start = {} of Int64 => IfChainSourceMember
+      @controls_by_marker_start = {} of Int64 => IfChainSourceControl
+      scan if @revision.valid_utf8?
+    end
+
+    # Every bare statement-position elsif candidate, including one that lacks
+    # a valid source If owner. This makes orphaned or erased source markers
+    # visible to the later family validator.
+    def markers : Array(IfChainSourceMarker)
+      @markers.dup
+    end
+
+    def controls : Array(IfChainSourceControl)
+      @controls.dup
+    end
+
+    def member_at(start_byte : Int64) : IfChainSourceMember?
+      @members_by_start[start_byte]?
+    end
+
+    def control_for_marker(marker_start_byte : Int64) : IfChainSourceControl?
+      @controls_by_marker_start[marker_start_byte]?
+    end
+
+    def control_at(start_byte : Int64) : IfChainSourceControl?
+      @controls.find { |control| control.start_byte == start_byte }
+    end
+
+    private def scan : Nil
+      stack = [] of ControlFrame
+      bytes = @revision.bytes
+      cursor = 0_i64
+      statement_start = true
+      previous_member_dot = false
+      previous_symbol_colon = false
+      statement_open_kind : String? = nil
+      declaration_prefix : String? = nil
+
+      while cursor < bytes.size
+        byte = bytes[cursor.to_i32]
+        case byte
+        when 0x20_u8, 0x09_u8
+          cursor += 1
+        when 0x0a_u8
+          statement_start = true
+          statement_open_kind = nil
+          cursor += 1
+        when 0x0d_u8
+          if cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x0a_u8
+            statement_start = true
+            statement_open_kind = nil
+            cursor += 2
+          else
+            # A lone carriage return is outside the parser's source slice. Do
+            # not let a later token inherit a fabricated statement boundary.
+            statement_start = false
+            statement_open_kind = nil
+            cursor += 1
+          end
+        when 0x23_u8
+          cursor = skip_comment(bytes, cursor)
+        when 0x22_u8
+          cursor = skip_plain_string(bytes, cursor)
+          statement_start = false
+          previous_member_dot = false
+          previous_symbol_colon = false
+          declaration_prefix = nil
+        when 0x27_u8
+          if literal = character_literal(bytes, cursor)
+            cursor = literal.finish_byte.to_i64
+          else
+            cursor += 1
+          end
+          statement_start = false
+          previous_member_dot = false
+          previous_symbol_colon = false
+          declaration_prefix = nil
+        when 0x3b_u8
+          statement_start = true
+          statement_open_kind = nil
+          previous_member_dot = false
+          previous_symbol_colon = false
+          declaration_prefix = nil
+          cursor += 1
+        when 0x2e_u8
+          statement_start = false
+          previous_member_dot = true
+          previous_symbol_colon = false
+          declaration_prefix = nil
+          cursor += 1
+        when 0x3a_u8
+          statement_start = false
+          previous_member_dot = false
+          declaration_prefix = nil
+          if cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x3a_u8
+            cursor += 2
+            previous_member_dot = true
+            previous_symbol_colon = false
+          else
+            cursor += 1
+            previous_symbol_colon = true
+          end
+        when 0x40_u8
+          cursor = skip_instance_or_class_variable(bytes, cursor)
+          statement_start = false
+          previous_member_dot = false
+          previous_symbol_colon = false
+          declaration_prefix = nil
+        when 0x30_u8..0x39_u8
+          cursor = skip_number(bytes, cursor)
+          statement_start = false
+          previous_member_dot = false
+          previous_symbol_colon = false
+          declaration_prefix = nil
+        else
+          if identifier_start?(byte)
+            word_start = cursor
+            cursor = skip_identifier(bytes, cursor)
+            word = String.new(bytes[word_start.to_i32...cursor.to_i32])
+            label_suffix = cursor < bytes.size && bytes[cursor.to_i32] == 0x3a_u8 &&
+                           !(cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x3a_u8)
+            bare_keyword = !previous_member_dot && !previous_symbol_colon && !label_suffix
+            prefix_target = if bare_keyword && (prefix = declaration_prefix)
+                              prefix_opener?(prefix, word)
+                            else
+                              false
+                            end
+            special_control_word = word.in?("do", "elsif", "else", "end")
+            if bare_keyword && (statement_start || special_control_word || prefix_target)
+              process_statement_keyword(word, word_start, cursor, stack, statement_open_kind)
+              if {"if", "unless", "while", "case", "def", "class", "module", "struct", "enum", "begin"}.includes?(word)
+                statement_open_kind = word
+              elsif word == "do"
+                statement_open_kind = "do"
+              elsif word.in?("elsif", "else", "end")
+                statement_open_kind = nil
+              end
+
+              if declaration_prefix == "visibility" && word == "abstract"
+                declaration_prefix = "visibility_abstract"
+              elsif prefix_target
+                declaration_prefix = nil
+              elsif statement_start && word.in?("private", "protected")
+                declaration_prefix = "visibility"
+              elsif statement_start && word == "abstract"
+                declaration_prefix = "abstract"
+              else
+                declaration_prefix = nil
+              end
+            else
+              declaration_prefix = nil
+            end
+            statement_start = false
+            previous_member_dot = false
+            previous_symbol_colon = false
+          else
+            case byte
+            when 0x7b_u8
+              # Opening braces may contain a call-block body; keep a following
+              # token eligible as a statement inside that body.
+              statement_start = true
+              statement_open_kind = nil
+              declaration_prefix = nil
+            else
+              statement_start = false
+              declaration_prefix = nil
+              if byte.in?(0x28_u8, 0x5b_u8)
+                statement_open_kind = nil
+              end
+            end
+            previous_member_dot = false
+            previous_symbol_colon = false
+            cursor += 1
+          end
+        end
+      end
+    end
+
+    private def process_statement_keyword(
+      word : String,
+      start_byte : Int64,
+      end_byte : Int64,
+      stack : Array(ControlFrame),
+      statement_open_kind : String?,
+    ) : Nil
+      case word
+      when "if", "unless", "while", "case", "def", "class", "module", "struct", "enum", "begin"
+        stack << ControlFrame.new(word, start_byte, end_byte)
+      when "do"
+        # Crystal's while ... do shares the While frame and has one final end.
+        stack << ControlFrame.new("do", start_byte, end_byte) unless statement_open_kind == "while"
+      when "elsif"
+        owner = stack.last?
+        owner_start = nil.as(Int64?)
+        if owner && owner.if? && owner.else_marker_start_byte.nil?
+          owner_start = owner.start_byte
+        end
+        marker = IfChainSourceMarker.new(start_byte, end_byte, owner_start)
+        @markers << marker
+        if owner && owner.if? && owner.else_marker_start_byte.nil?
+          owner.markers << marker
+        end
+      when "else"
+        if owner = stack.last?
+          if (owner.if? || owner.unless?) && owner.else_marker_start_byte.nil?
+            owner.else_marker_start_byte = start_byte
+            owner.else_marker_end_byte = end_byte
+          end
+        end
+      when "end"
+        if frame = stack.pop?
+          return unless frame.if? && !frame.markers.empty?
+
+          control = IfChainSourceControl.new(
+            frame.start_byte,
+            frame.keyword_end_byte,
+            frame.markers,
+            frame.else_marker_start_byte,
+            frame.else_marker_end_byte,
+            start_byte,
+            end_byte,
+          )
+          @controls << control
+          control.members.each do |member|
+            @members_by_start[member.start_byte] = member
+          end
+          control.markers.each do |marker|
+            @controls_by_marker_start[marker.start_byte] = control
+          end
+        end
+      end
+    end
+
+    private def identifier_start?(byte : UInt8) : Bool
+      byte == 0x5f_u8 || byte >= 0x80_u8 || byte.in?(0x41_u8..0x5a_u8) || byte.in?(0x61_u8..0x7a_u8)
+    end
+
+    private def identifier_part?(byte : UInt8) : Bool
+      identifier_start?(byte) || byte.in?(0x30_u8..0x39_u8)
+    end
+
+    private def prefix_opener?(prefix : String, word : String) : Bool
+      case prefix
+      when "visibility"
+        word.in?("def", "module", "class", "struct", "enum", "abstract")
+      when "abstract", "visibility_abstract"
+        word == "class"
+      else
+        false
+      end
+    end
+
+    private def skip_identifier(bytes : Bytes, start_byte : Int64) : Int64
+      cursor = start_byte + codepoint_width(bytes, start_byte)
+      while cursor < bytes.size && identifier_part?(bytes[cursor.to_i32])
+        cursor += codepoint_width(bytes, cursor)
+      end
+      # Crystal identifiers may end in ? or !. Consume that authored suffix
+      # before comparing the lexeme to a control keyword, while preserving !=
+      # as an operator rather than an identifier suffix.
+      if cursor < bytes.size && bytes[cursor.to_i32].in?(0x3f_u8, 0x21_u8) &&
+         !(bytes[cursor.to_i32] == 0x21_u8 && cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x3d_u8)
+        cursor += 1
+      end
+      cursor
+    end
+
+    private def codepoint_width(bytes : Bytes, offset : Int64) : Int64
+      first = bytes[offset.to_i32]
+      if first < 0x80_u8
+        1_i64
+      elsif first < 0xe0_u8
+        2_i64
+      elsif first < 0xf0_u8
+        3_i64
+      else
+        4_i64
+      end
+    end
+
+    private def skip_comment(bytes : Bytes, start_byte : Int64) : Int64
+      cursor = start_byte
+      while cursor < bytes.size && !bytes[cursor.to_i32].in?(0x0a_u8, 0x0d_u8)
+        cursor += codepoint_width(bytes, cursor)
+      end
+      cursor
+    end
+
+    private def skip_plain_string(bytes : Bytes, start_byte : Int64) : Int64
+      cursor = start_byte + 1
+      while cursor < bytes.size
+        byte = bytes[cursor.to_i32]
+        if byte == 0x22_u8
+          return cursor + 1
+        elsif byte == 0x5c_u8
+          cursor += 1
+          cursor += codepoint_width(bytes, cursor) if cursor < bytes.size
+        else
+          cursor += codepoint_width(bytes, cursor)
+        end
+      end
+      cursor
+    end
+
+    private def character_literal(bytes : Bytes, start_byte : Int64) : RawCharacterLiteralLexeme?
+      return nil if start_byte > Int32::MAX.to_i64
+      return nil if CharacterLiteralSourceShape.deferred_escape?(bytes, start_byte.to_i32)
+
+      CharacterLiteralSourceShape.read(bytes, start_byte.to_i32)
+    end
+
+    private def skip_instance_or_class_variable(bytes : Bytes, start_byte : Int64) : Int64
+      cursor = start_byte + 1
+      cursor += 1 if cursor < bytes.size && bytes[cursor.to_i32] == 0x40_u8
+      return cursor unless cursor < bytes.size && identifier_start?(bytes[cursor.to_i32])
+
+      skip_identifier(bytes, cursor)
+    end
+
+    private def skip_number(bytes : Bytes, start_byte : Int64) : Int64
+      cursor = start_byte
+      while cursor < bytes.size
+        byte = bytes[cursor.to_i32]
+        break unless identifier_part?(byte) || byte == 0x2e_u8
+        cursor += 1
+      end
+      cursor
+    end
+  end
+end

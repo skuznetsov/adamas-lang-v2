@@ -27,8 +27,8 @@ MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
 
 EXPECTED_SOURCE_BINDINGS = {
     'src/adamas_v2/frontend/syntax_node.cr': '501a68041e520f77588c1a1348846ccd1b8366761fdfff2b44b8eb116cc23c79',
-    'src/adamas_v2/frontend/syntax_tree.cr': '59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576',
-    'src/adamas_v2/frontend/syntax_tree_validator.cr': 'a41a471d30ad29ac19a0e571f1d41b0641a0e05f89dfaa1bc310c9edc1f88739',
+    'src/adamas_v2/frontend/syntax_tree.cr': '0fb826e746f17d200c561600b3a98133caaf154aa41ef7b714b1f476a16d1699',
+    'src/adamas_v2/frontend/syntax_tree_validator.cr': 'caf07727429a97113a3af2866aa39d15223d1d40d72ee6f8b4640cf914551148',
     'src/adamas_v2/frontend/node_ref.cr': '82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8',
     'src/adamas_v2/frontend/source_span.cr': 'b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad',
     'src/adamas_v2/frontend/raw_byte_range.cr': '416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1',
@@ -39,10 +39,10 @@ EXPECTED_SOURCE_BINDINGS = {
     'src/adamas_v2/frontend/block_parameter_metadata.cr': '6c29e417cfd79db1efa03325766eead9baddf1f14b07e5ad1476eb05cfffd1ff',
     'src/adamas_v2/frontend/parenthesized_brace_call_block_owner_validator.cr': '3699beec8598b89893b5444ce691c81b8ac1258188a41d7e64036db9f0753e4d',
     'src/adamas_v2/frontend/expression_parser.cr': '062be26a664b7a25da9b2c9f1cd02576566bff795b957e5c3c86ca207aaa948f',
-    'src/adamas_v2.cr': '1e1e65f14e2007930baba2f93966ee3c2e01723dc09da002b5f92f076230aa49',
+    'src/adamas_v2.cr': 'c4cd84136e40ffd0b8729fec11719557d097d5502802a020e20f23cd466829b1',
     'src/adamas_v2/frontend/assignment_brace_call_block_parser.cr': 'c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb',
     'src/adamas_v2/frontend/parse_session.cr': '408ad82382eed684a75032aabd90b35d1829eeb3b99ac5ce33129c6c8221b4b2',
-    'src/adamas_v2/frontend/syntax_node_expression_validator.cr': 'e2ee6abd8dae896af41444ffe6708572ce5987a0227cfeecd18353e954c40be3',
+    'src/adamas_v2/frontend/syntax_node_expression_validator.cr': '1b76d53c64d6fd042e1ac43cb7a8233d1520e8c5974127e0e64ab587d15c329e',
     'src/adamas_v2/frontend/block_parameter_parser.cr': '9084f14681a9d10d3d644b385e49f90b58ea20453cb9bca64a7a4e94f3772fce',
     'src/adamas_v2/frontend/lex_scan_candidate.cr': '9edc97fff035427c99bcdc2c47524bbeadea7e85d63fd2eb5126f2b8dec573df',
     'src/adamas_v2/frontend/token_cursor.cr': 'dda7c1199b448a7116bceea8a96127b33ba66a53aee27cd716faeb0455801c74',
@@ -52,6 +52,13 @@ EXPECTED_SOURCE_BINDINGS = {
     'src/adamas_v2/frontend/proc_literal_shape_validator.cr': '5fb04b99e2f4c77239b947cf40b976f77cb6575acbc218b5128e0089f6846955',
     'src/adamas_v2/frontend/proc_literal_ownership_validator.cr': 'c362f88dd4307b6690bd4eabe7c38df2f36a812c451ff9a9bed16f12516b0e50',
     'src/adamas_v2/frontend/loop_transfer_ownership_validator.cr': '90df463e14b473e7c5b04eab923f2ce591da51d72f7f0e7686096cd16baf4367',
+    'src/adamas_v2/frontend/case_when_ownership_validator.cr': '264916fdc87f2a0a1bcd9b9ab83da62a7e1c055d2b811d52d1b24b6ddc2e30a6',
+    'src/adamas_v2/frontend/control_flow_parser.cr': '9040411d496e4a69ae51aa3e897d7af180bbda81f2f4071a9699ae0788b90acd',
+    'src/adamas_v2/frontend/prefix_not_support.cr': 'ff9461e1487d7c5d92a215dba0f49b99dff9edff57deb1322db2a28dc3a104e7',
+    'src/adamas_v2/frontend/syntax_node_shape_input.cr': 'f6c3900825d1c881b1c3e893097fdfa3d167a627dfedae6c91a19134d85ac43c',
+    'src/adamas_v2/frontend/if_chain_ownership_validator.cr': '6cabb7fb6a7794945d5aab63cda8f88e57b8fb19bc264c4c1daf2161b26c92e5',
+    'src/adamas_v2/frontend/if_chain_source_index.cr': '7b1dafe86a773788d3817c6fb4375ed8c7154ab409431c4f7d74347e2a189b77',
+    'src/adamas_v2/native/scalar_lowering.cr': 'c56d99596f26a3e944bbe42aa9485c7796a7faba993a2fc769fcc5b0c01c3d7e',
 }
 
 

@@ -161,7 +161,7 @@ module AdamasV2
           raise ArgumentError.new("OpAssign requires a ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata")
         end
       when .if?
-        validate_control_shape!(node, children, "if")
+        validate_control_shape!(node, children, "if", input.if_chain_source_member)
       when .while?
         unless children.size == 2 && no_payload && no_call_metadata && @layout.span_matches_at?(node.span.start_byte, "while") &&
                @layout.span_matches_at?(node.span.end_byte - 3, "end") &&
@@ -204,7 +204,7 @@ module AdamasV2
           raise ArgumentError.new("ClassVariable requires one exact source-owned @@name spelling, no children, and no integer spelling metadata")
         end
       when .unless?
-        validate_control_shape!(node, children, "unless")
+        validate_control_shape!(node, children, "unless", input.if_chain_source_member)
       when .or?
         unless children.size == 2 && no_payload && no_call_metadata &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
@@ -234,12 +234,28 @@ module AdamasV2
       end
     end
 
-    private def validate_control_shape!(node : SyntaxNode, children : Array(SyntaxNode), keyword : String) : Nil
+    private def validate_control_shape!(
+      node : SyntaxNode,
+      children : Array(SyntaxNode),
+      keyword : String,
+      source_member : IfChainSourceMember? = nil,
+    ) : Nil
       unless children.size == 3 && no_control_metadata?(node) && node.kind.if? == (keyword == "if")
         raise ArgumentError.new("#{keyword.capitalize} requires condition, then, and else slots without unrelated metadata")
       end
 
       condition, then_body, else_body = children
+      if source_member
+        expected_keyword = source_member.root? ? "if" : "elsif"
+        ending = node.end_span
+        unless keyword == "if" && source_member.start_byte == node.span.start_byte && ending &&
+               @layout.keyword_matches_at?(source_member.start_byte, expected_keyword) &&
+               node.span.end_byte == ending.end_byte && ending.start_byte < ending.end_byte
+          raise ArgumentError.new("if/elsif chain end span must match the source-authenticated final end")
+        end
+        return
+      end
+
       if end_span = node.end_span
         unless node.span.start_byte <= condition.span.start_byte && condition.span.end_byte <= then_body.span.start_byte &&
                then_body.span.end_byte <= else_body.span.start_byte && else_body.span.end_byte <= end_span.start_byte &&

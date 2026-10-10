@@ -326,16 +326,11 @@ describe "call-attached do-block parameters" do
     end_comment_block = end_comment_tree.nodes.find(&.kind.block?).not_nil!
     fake_end_start = end_comment_source.index("# fake end").not_nil!.to_i64 + "# fake ".bytesize
     forged_end = AdamasV2::SourceSpan.new(end_comment_tree.revision, fake_end_start, fake_end_start + 3)
-    forged_block_span = AdamasV2::SourceSpan.new(
-      end_comment_tree.revision,
-      end_comment_block.span.start_byte,
-      forged_end.end_byte
-    )
     expect_raises(ArgumentError, "Block requires ordered body statements and exact source-owned do/end spans") do
       block_parameter_rebuild_tree(
         end_comment_tree,
         end_comment_block.ref,
-        block_parameter_copy_node(end_comment_block, span: forged_block_span, end_span: forged_end)
+        block_parameter_copy_node(end_comment_block, end_span: forged_end)
       )
     end
   end

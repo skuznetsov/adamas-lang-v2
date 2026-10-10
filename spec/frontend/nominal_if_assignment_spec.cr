@@ -292,7 +292,7 @@ describe "nominal block-if assignment conditions" do
     missing_end.root.should be_nil
   end
 
-  it "keeps assignment out of return and elsif condition slots" do
+  it "keeps assignment out of return condition slots" do
     return_assignment = nominal_if_assignment_parse(
       nominal_if_assignment_method("    return fresh = image")
     )
@@ -300,14 +300,32 @@ describe "nominal block-if assignment conditions" do
     return_assignment.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
     return_assignment.tree.should be_nil
     return_assignment.root.should be_nil
+  end
 
-    elsif_assignment = nominal_if_assignment_parse(nominal_if_assignment_method(
-      "    if true\n      1\n    elsif fresh = image\n      2\n    else\n      3\n    end"
+  it "admits a simple local assignment in a middle elsif condition slot" do
+    result = nominal_if_assignment_parse(nominal_if_assignment_method(
+      "    if first\n      1\n    elsif fresh = image\n      2\n    elsif other\n      3\n    else\n      4\n    end"
     ))
-    elsif_assignment.status.should eq(AdamasV2::ParseStatus::Unsupported), elsif_assignment.issue.try(&.message)
-    elsif_assignment.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    elsif_assignment.tree.should be_nil
-    elsif_assignment.root.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    first = tree.nodes.find do |node|
+      node.kind.if? && nominal_if_assignment_source_text(result.revision, node.span).starts_with?("if first")
+    end.not_nil!
+    middle = tree.resolve(first.children[2])
+    middle.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    nominal_if_assignment_source_text(result.revision, middle.span).should start_with("elsif fresh = image")
+    assignment = tree.resolve(middle.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    target, value = assignment.children.map { |ref| tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("fresh")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    value.name.should eq("image")
+    nominal_if_assignment_source_text(result.revision, assignment.span).should eq("fresh = image")
+    following = tree.resolve(middle.children[2])
+    following.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    nominal_if_assignment_source_text(result.revision, following.span).should start_with("elsif other")
   end
 
   it "keeps assignment in postfix and function-condition slots outside this statement grant" do

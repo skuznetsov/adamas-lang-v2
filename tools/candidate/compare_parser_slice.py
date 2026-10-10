@@ -1012,6 +1012,7 @@ def compare_source_span_fixture(
     block_ast_schema: str | None = None,
     source_root_require_prefix_schema: str | None = None,
     nominal_if_else_schema: str | None = None,
+    elsif_chain_schema: str | None = None,
     nominal_unless_else_schema: str | None = None,
     unary_not_schema: str | None = None,
     projection_profile: str | None = None,
@@ -1035,6 +1036,51 @@ def compare_source_span_fixture(
         or fixture.get("schema") != 1 or fixture.get("profile") != "source-span"
     ):
         raise RuntimeError("source-span fixture must use schema 1 and profile source-span")
+    if elsif_chain_schema is not None:
+        chain_path = Path(__file__).resolve().with_name("source_span_elsif_projection.py")
+        chain_name = "source_span_elsif_projection_cli"
+        chain_spec = importlib.util.spec_from_file_location(chain_name, chain_path)
+        if chain_spec is None or chain_spec.loader is None:
+            raise RuntimeError("could not load the If-chain selector validator")
+        chain = sys.modules.get(chain_name)
+        if chain is None:
+            chain = importlib.util.module_from_spec(chain_spec)
+            sys.modules[chain_name] = chain
+            try:
+                chain_spec.loader.exec_module(chain)
+            except BaseException:
+                sys.modules.pop(chain_name, None)
+                raise
+        try:
+            chain.validate_profile_tuple(
+                selector=elsif_chain_schema,
+                profile="source-span",
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                block_parameter_schema=block_parameter_schema,
+                block_ast_schema=block_ast_schema,
+                unary_not_schema=unary_not_schema,
+                other_selectors={
+                    "projection_profile": projection_profile,
+                    "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                    "nominal_if_else_schema": nominal_if_else_schema,
+                    "nominal_unless_else_schema": nominal_unless_else_schema,
+                    "is_a_predicate_schema": is_a_predicate_schema,
+                    "ternary_expression_schema": ternary_expression_schema,
+                    "empty_typed_hash_schema": empty_typed_hash_schema,
+                    "empty_typed_array_schema": empty_typed_array_schema,
+                    "index_read_schema": index_read_schema,
+                    "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                    "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                    "union_type_schema": union_type_schema,
+                    "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                    "raw_char_literal_schema": raw_char_literal_schema,
+                    "method_keyword_separator_schema": method_keyword_separator_schema,
+                    "case_schema": case_schema,
+                },
+            )
+        except chain.IfChainProjectionError as error:
+            raise RuntimeError(str(error)) from error
     if raw_char_literal_schema is not None:
         raw_char_path = Path(__file__).resolve().with_name("source_span_raw_char_literal_projection.py")
         raw_char_spec = importlib.util.spec_from_file_location("source_span_raw_char_literal_cli", raw_char_path)
@@ -1410,6 +1456,7 @@ def compare_source_span_fixture(
             block_ast_schema=block_ast_schema,
             source_root_require_prefix_schema=source_root_require_prefix_schema,
             nominal_if_else_schema=nominal_if_else_schema,
+            elsif_chain_schema=elsif_chain_schema,
             nominal_unless_else_schema=nominal_unless_else_schema,
             unary_not_schema=unary_not_schema,
             profile=projection_profile,
@@ -1487,6 +1534,11 @@ def main() -> int:
         "--source-span-nominal-if-else-schema",
         choices=("nominal-if-else-v1",),
         help="explicit nominal method block-If else source-span capability",
+    )
+    parser.add_argument(
+        "--source-span-elsif-chain-schema",
+        choices=("if-elsif-chain-v1",),
+        help="explicit source-authenticated linked-If elsif-chain projection capability",
     )
     parser.add_argument(
         "--source-span-nominal-unless-else-schema",
@@ -1642,6 +1694,7 @@ def main() -> int:
             block_ast_schema=args.source_span_block_ast_schema,
             source_root_require_prefix_schema=args.source_span_root_require_prefix_schema,
             nominal_if_else_schema=args.source_span_nominal_if_else_schema,
+            elsif_chain_schema=args.source_span_elsif_chain_schema,
             nominal_unless_else_schema=args.source_span_nominal_unless_else_schema,
             unary_not_schema=args.source_span_unary_not_schema,
             projection_profile=args.source_span_projection_profile,
@@ -1666,6 +1719,7 @@ def main() -> int:
         or args.source_span_block_ast_schema is not None
         or args.source_span_root_require_prefix_schema is not None
         or args.source_span_nominal_if_else_schema is not None
+        or args.source_span_elsif_chain_schema is not None
         or args.source_span_nominal_unless_else_schema is not None
         or args.source_span_unary_not_schema is not None
         or args.source_span_projection_profile is not None

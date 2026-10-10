@@ -1,0 +1,530 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "method-elsif",
+  "title": "Bounded method-statement If/elsif syntax and fail-closed scalar boundary",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Method-statement If/elsif is VERIFIED only for the bounded parser/ownership, selected full-AST projection, strict-v4 transport, and native-refusal slice reviewed in execution-05.",
+    "scope": "Direct If child-2 chain links with independently source-authenticated shared final ends, admitted method-statement body ancestry, five retained Pin comparisons, strict-v4-valid candidate trees, and pre-recursion scalar refusal.",
+    "not_claimed": [
+      "No If/elsif runtime semantics or native execution of a chain.",
+      "Assignment-in-elsif and Case-in-elsif are candidate-only controls with no retained Pin parity.",
+      "The ordinary lexical-lookalike is a zero-chain-fact preservation control, not an If/elsif comparison.",
+      "The old Case-under-block-If projector does not establish Case-under-elsif Pin parity; its original ten-fixture cohort and 10/14/2 matrix are historical.",
+      "Synthetic public envelopes establish caller-bound validation, not verifier-produced corpus provenance.",
+      "H7ba is a historical 128-source snapshot after this feature; fresh all-source census/capture/strict replay are pending. No S1 stage or receipt exists.",
+      "No whole-source AST parity, full Crystal/stdlib compatibility, general semantics or type checking, LSP readiness, or S0-to-S3 bootstrap is claimed."
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "bounded parser/ownership, five Pin AST comparisons, strict v4 transport and native refusal; no bootstrap claim",
+    "falsifier": "A source-authentic marker/end forgery accepted by the seal, an owner escape accepted in an unadmitted corridor, a mismatch in any retained full-AST pair, an invalid strict-v4 artifact accepted, or a chain member reaching scalar recursion.",
+    "limitation": "Review scope excludes Pin parity for candidate-only assignment/Case controls, chain runtime, verifier-produced corpus provenance, and current all-source closure."
+  },
+  "lineage": {
+    "head_before": "84a9664c1b494ced4bf8ab9aff25478b758d8b95",
+    "head_after": "84a9664c1b494ced4bf8ab9aff25478b758d8b95",
+    "head_stable": true,
+    "capture_kind": "Dirty precommit worktree based on the recorded HEAD; integrated code/spec/tool bytes were bound in the operation snapshot. Documentation and evidence metadata were written after gates.",
+    "input_count": 2842,
+    "input_snapshot_sha256": "68087fb3010bb9d422afa79f2ecb71ce69719b87f334ba4b5e0189cf1f85f3e5",
+    "input_roster_sha256": "6a9aeadf7753b25957a488b56d3d4269ddabe279078922b12c05c5d011a9ad61",
+    "inputs_stable": true,
+    "status_stable": true,
+    "integrated_record": {
+      "path": "/private/tmp/adamas-v2-elsif-integrated-review-20261010-01/execution-05/record.json",
+      "sha256": "d999d52ee9ce09c4cde26a147d3bcea3a4dd1ec1d966c93e5c51c393be624cf6"
+    },
+    "root_review": {
+      "path": "/private/tmp/adamas-v2-elsif-root-review-20261010-05.json",
+      "sha256": "a90d1205a0d95a623aee86bdd1df4319cd793984849890cc4676022c444e7019"
+    },
+    "projection_result": {
+      "path": "/private/tmp/adamas-v2-elsif-integrated-review-20261010-01/execution-05/child-output/elsif-projection/result.json",
+      "sha256": "35b2025a700edf782739908f925dca99de4e6a8c791fabe4c169304171006432"
+    },
+    "feature_input_bindings": [
+      {
+        "path": "src/adamas_v2.cr",
+        "bytes": 6560,
+        "sha256": "c4cd84136e40ffd0b8729fec11719557d097d5502802a020e20f23cd466829b1"
+      },
+      {
+        "path": "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+        "bytes": 23830,
+        "sha256": "264916fdc87f2a0a1bcd9b9ab83da62a7e1c055d2b811d52d1b24b6ddc2e30a6"
+      },
+      {
+        "path": "src/adamas_v2/frontend/control_flow_parser.cr",
+        "bytes": 21263,
+        "sha256": "9040411d496e4a69ae51aa3e897d7af180bbda81f2f4071a9699ae0788b90acd"
+      },
+      {
+        "path": "src/adamas_v2/frontend/if_chain_ownership_validator.cr",
+        "bytes": 20585,
+        "sha256": "6cabb7fb6a7794945d5aab63cda8f88e57b8fb19bc264c4c1daf2161b26c92e5"
+      },
+      {
+        "path": "src/adamas_v2/frontend/if_chain_source_index.cr",
+        "bytes": 17068,
+        "sha256": "7b1dafe86a773788d3817c6fb4375ed8c7154ab409431c4f7d74347e2a189b77"
+      },
+      {
+        "path": "src/adamas_v2/frontend/prefix_not_support.cr",
+        "bytes": 11065,
+        "sha256": "ff9461e1487d7c5d92a215dba0f49b99dff9edff57deb1322db2a28dc3a104e7"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+        "bytes": 47521,
+        "sha256": "1b76d53c64d6fd042e1ac43cb7a8233d1520e8c5974127e0e64ab587d15c329e"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_shape_input.cr",
+        "bytes": 2542,
+        "sha256": "f6c3900825d1c881b1c3e893097fdfa3d167a627dfedae6c91a19134d85ac43c"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_tree.cr",
+        "bytes": 1074,
+        "sha256": "0fb826e746f17d200c561600b3a98133caaf154aa41ef7b714b1f476a16d1699"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "bytes": 34270,
+        "sha256": "caf07727429a97113a3af2866aa39d15223d1d40d72ee6f8b4640cf914551148"
+      },
+      {
+        "path": "src/adamas_v2/native/scalar_lowering.cr",
+        "bytes": 24933,
+        "sha256": "c56d99596f26a3e944bbe42aa9485c7796a7faba993a2fc769fcc5b0c01c3d7e"
+      },
+      {
+        "path": "src/adamas_v2/native/project_scalar_lowering.cr",
+        "bytes": 29372,
+        "sha256": "7775a8ba19cda9073c445d795fa6572d506d55a3e8ff87c1570ffcc10b03aa1f"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_tree/elsif_chain_validation.py",
+        "bytes": 56442,
+        "sha256": "c027d891963a2b78c8fe4f2743255d83af9128bec65068d5b28b6a48453825f5"
+      },
+      {
+        "path": "tools/candidate/source_span_elsif_projection.py",
+        "bytes": 3592,
+        "sha256": "df4eb3a8db7dc2574429c5de0f9b992e9c44ad439d4ccff1f781c4b8b782f3c1"
+      },
+      {
+        "path": "spec/frontend/check_source_span_elsif_projection.py",
+        "bytes": 48699,
+        "sha256": "f8afc2d22f07727638673bf8505b9949fef22bb0465df18996d31b0fd70ef414"
+      },
+      {
+        "path": "spec/frontend/elsif_chain_spec.cr",
+        "bytes": 24338,
+        "sha256": "d3452f576152e05323e28e0333ec54bcd2945f45cc518be081b2676d2fd98464"
+      },
+      {
+        "path": "spec/frontend/elsif_chain_ownership_spec.cr",
+        "bytes": 21000,
+        "sha256": "5e855886b5881755855e3a56e8e39d332f522a27c5289a4456236e1825928b74"
+      },
+      {
+        "path": "spec/native/elsif_chain_refusal_spec.cr",
+        "bytes": 5945,
+        "sha256": "e8a44c58bbd6d019a59889c8b07db578ebdc2451da6b5e96130b11a8fe953c18"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_elsif_chain/callback_chain.cr",
+        "bytes": 301,
+        "sha256": "1999cc42c389d22754ca0b4ead207b31e720a3df01b8dcf80d3385cb406d3f86"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_elsif_chain/callback_chain.json",
+        "bytes": 13605,
+        "sha256": "b99b23fd24eb553c8b99217ad27af7d3166cc9f97db095c54b75f9face7d0d35"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_elsif_chain/lexical_lookalike.cr",
+        "bytes": 220,
+        "sha256": "f6ebc3d12719db18ff5adae5b727b2c96f07ed596b78d786763eced618d2f631"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_elsif_chain/lexical_lookalike.json",
+        "bytes": 4631,
+        "sha256": "cb5634e37b944ccc4e43aaa1800729cb470cac7e51bd054aed3d061ff15651c9"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_elsif_chain/multiple_else.cr",
+        "bytes": 187,
+        "sha256": "9fc7e93f34b8530aab6e0e41def0f20fda899129e559130130f8359d238cb116"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_elsif_chain/multiple_else.json",
+        "bytes": 6554,
+        "sha256": "099a1626e77a82a89adfba8c6d1fef1ab5e804258eda04e9d9e4d5959a10bf26"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_elsif_chain/single_else.cr",
+        "bytes": 142,
+        "sha256": "1db8efad6337abf43fd57a66ef52b778bfc92be87b6eecca7ae6f55826401557"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_elsif_chain/single_else.json",
+        "bytes": 4991,
+        "sha256": "91b17c19bb4e9721ee88d4317781f086108863ccae0e80a915e0fc5f823b23f2"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_elsif_chain/single_no_final_else.cr",
+        "bytes": 118,
+        "sha256": "845ba8c464bbc14f21565afcb94542f7553a4ac54b67d4e952c493e3b7334412"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_elsif_chain/single_no_final_else.json",
+        "bytes": 4462,
+        "sha256": "d3ffecba7f612192d1155185e2ac6449738a54c97d5b8f5540461358e01b6248"
+      }
+    ],
+    "metadata_note": "The complete 2,842-input snapshot and canonical roster are bound by the integrated record and root review; listed feature inputs are a concise index, not a replacement for those full receipts."
+  },
+  "verification": {
+    "integrated_status": "PASS",
+    "integrated_checks_passed": 10,
+    "format_paths": 23,
+    "focused_crystal": {
+      "examples": 29,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0
+    },
+    "full_crystal": {
+      "examples": 1549,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0
+    },
+    "retained_text_streams_verified": 20,
+    "reviewed_live_inputs": 2842,
+    "source_snapshot_sha256": "68087fb3010bb9d422afa79f2ecb71ce69719b87f334ba4b5e0189cf1f85f3e5",
+    "pin_ast_comparisons": [
+      {
+        "candidate_refs": 20,
+        "comparison": "Equal",
+        "name": "single_else",
+        "pin_nodes": 14
+      },
+      {
+        "candidate_refs": 26,
+        "comparison": "Equal",
+        "name": "multiple_else",
+        "pin_nodes": 19
+      },
+      {
+        "candidate_refs": 18,
+        "comparison": "Equal",
+        "name": "single_no_final_else",
+        "pin_nodes": 13
+      },
+      {
+        "candidate_refs": 18,
+        "comparison": "Equal",
+        "name": "lexical_lookalike",
+        "pin_nodes": 13
+      },
+      {
+        "candidate_refs": 44,
+        "comparison": "Equal",
+        "name": "callback_chain",
+        "pin_nodes": 39
+      }
+    ],
+    "projection_counts": {
+      "complete_candidate_parses": 8,
+      "pin_compared_fixtures": 5,
+      "source_authentic_public_artifact_mutations": 32,
+      "strict_v4_valid_trees": 8
+    },
+    "source_authentic_public_artifact_controls": {
+      "accepted_baselines": 2,
+      "rejected_mutants": 30,
+      "total": 32,
+      "interpretation": "The total includes the two accepted baselines; it is not the number of rejected mutants."
+    },
+    "additional_candidate_only_controls": [
+      {
+        "details": {
+          "chain_members": 0,
+          "end_spans_distinct": true,
+          "if_count": 2
+        },
+        "label": "ordinary-nested-if-after-else",
+        "node_count": 20,
+        "scope": "candidate-only guard control; no Pin parity claim",
+        "source_sha256": "b429ca6e993b1a07abfdddc185a7b49238f5b1743b57702ec49c8ec3871dc977",
+        "stderr_bytes": 0,
+        "stdout_sha256": "901797c1a6dd9f9325c076b74a04e163145bac17cb6162608d3312bbca65f448",
+        "strict_wire": "PASS"
+      },
+      {
+        "details": {
+          "chain_members": 4,
+          "scope": "candidate parse and source-authenticated wire only; no Pin capture"
+        },
+        "label": "nested-chain-in-elsif-arm",
+        "node_count": 32,
+        "scope": "candidate-only guard control; no Pin parity claim",
+        "source_sha256": "ce7757810b9683f32c38e9fca3a4a8f9b8d61bc99d1ee531c70167e19011a04c",
+        "stderr_bytes": 0,
+        "stdout_sha256": "5cdde2a10494230b0ee9ab02c0363034132adc530d905d87ebeb147028c2971c",
+        "strict_wire": "PASS"
+      },
+      {
+        "details": {
+          "chain_members": 2,
+          "empty_arm": true,
+          "terminal_nop_mutation": "If/elsif transport is invalid: terminal no-else chain member lacks its exact source-end Nop anchor",
+          "terminal_nop_slot": 11
+        },
+        "label": "empty-arm-terminal-nop",
+        "node_count": 20,
+        "scope": "candidate-only guard control; no Pin parity claim",
+        "source_sha256": "f76cb8dd4cbfdb30eb84adef11f20fb0a3dbc0fec8e93138afc6b1335b3ebe0f",
+        "stderr_bytes": 0,
+        "stdout_sha256": "901797c1a6dd9f9325c076b74a04e163145bac17cb6162608d3312bbca65f448",
+        "strict_wire": "PASS"
+      }
+    ],
+    "selector_refusals": {
+      "default-selector": "source-authenticated If/elsif projection requires an explicit if-elsif-chain-v1 selector",
+      "direct-root-without-pin-comparison-selector": "source-authenticated chain root does not reach a valid MethodBody statement owner",
+      "empty-hash-missing-selector": "empty typed hash requires its exact comparison profile and selector",
+      "incompatible-selector": "if-elsif-chain-v1 refuses unrelated projection selectors: ['floor_division_schema']",
+      "legacy-tuple": "if-elsif-chain-v1 requires source-span / call-block-full-ast-v1 / generic-types-v2",
+      "unknown-selector": "unknown If-chain projection schema: unknown-selector"
+    },
+    "integrated_steps": [
+      {
+        "name": "changed-crystal-format",
+        "status": "PASS",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "elsif-focused-specs",
+        "status": "PASS",
+        "stdout_sha256": "ead8eb9a661979fc30f4c0b61ea77d53acde39e9623c7fcac27f2a1e92ec8339",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "full-crystal-spec",
+        "status": "PASS",
+        "stdout_sha256": "d0ccd8eb08edf9e10367829f28e0cbdd493038a56b9d88875fa812c29550869c",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "five-pin-full-ast-projection-and-strict-wire",
+        "status": "PASS",
+        "stdout_sha256": "c1b4ac01172dbc26994c9034f3b267ed1259e146367d01a8d979e5658e4d90a8",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "legacy-v1-v3-closure-controls",
+        "status": "PASS",
+        "stdout_sha256": "c11b6619d05a01d8d106e31411fb5317f0f77876236e5ff37d4ec836e4331fd0",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "unary-not-projection-regression",
+        "status": "PASS",
+        "stdout_sha256": "916f4ca305ea04b1657ad11399e59c5180e2c7fccaf1565322d809079123f2fa",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "method-while-projection-regression",
+        "status": "PASS",
+        "stdout_sha256": "a0820230a7d206875b89c5cadfa67695fba09c9633581dd0e6596c2c599a7c83",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "break-next-projection-regression",
+        "status": "PASS",
+        "stdout_sha256": "50018f47209fd045bc5a5d1a5c6cd1b260b9e3e7d33d6cb27eb915095858b92f",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "floor-division-projection-regression",
+        "status": "PASS",
+        "stdout_sha256": "0e8f691675d9dfcaca5d554a8509bf7a374c40c09a3ec0039de68a102c86f84c",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "full-ast-capture-contract",
+        "status": "PASS",
+        "stdout_sha256": "90a291ef2948646738d913035fc2d810ef333a77db9a7c95e9b1c313ef3d55e2",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "separate_guard_families": [
+      "source-family reorder",
+      "detached callback ancestry",
+      "terminal-Nop anchor",
+      "profile/hash binding refusal",
+      "selector refusal"
+    ]
+  },
+  "fixture_roles": {
+    "direct_method_capture": {
+      "path": "/private/tmp/adamas-v2-elsif-pin-20261010-01/runs/84a9664c1b494ced4bf8ab9aff25478b758d8b95/record.json",
+      "sha256": "8244a06efb7da5171d79146e85b3e7688bf625953b00c77d43fe66f2e6532f21",
+      "chain_comparisons": [
+        {
+          "name": "single_else",
+          "shape": "Two-link direct Not chain with final else.",
+          "pin_source": "/private/tmp/adamas-v2-elsif-pin-20261010-01/sources/single_else.cr",
+          "pin_source_binding": {
+            "bytes": 142,
+            "sha256": "1db8efad6337abf43fd57a66ef52b778bfc92be87b6eecca7ae6f55826401557"
+          },
+          "pin_raw_ast_sha256": "91b17c19bb4e9721ee88d4317781f086108863ccae0e80a915e0fc5f823b23f2",
+          "candidate_source": "spec/frontend/fixtures/parser_source_span_elsif_chain/single_else.cr",
+          "comparison": {
+            "candidate_refs": 20,
+            "comparison": "Equal",
+            "name": "single_else",
+            "pin_nodes": 14
+          }
+        },
+        {
+          "name": "multiple_else",
+          "shape": "Three-link direct Not chain with final else.",
+          "pin_source": "/private/tmp/adamas-v2-elsif-pin-20261010-01/sources/multiple_else.cr",
+          "pin_source_binding": {
+            "bytes": 187,
+            "sha256": "9fc7e93f34b8530aab6e0e41def0f20fda899129e559130130f8359d238cb116"
+          },
+          "pin_raw_ast_sha256": "099a1626e77a82a89adfba8c6d1fef1ab5e804258eda04e9d9e4d5959a10bf26",
+          "candidate_source": "spec/frontend/fixtures/parser_source_span_elsif_chain/multiple_else.cr",
+          "comparison": {
+            "candidate_refs": 26,
+            "comparison": "Equal",
+            "name": "multiple_else",
+            "pin_nodes": 19
+          }
+        },
+        {
+          "name": "single_no_final_else",
+          "shape": "Two-link direct Not chain without final else.",
+          "pin_source": "/private/tmp/adamas-v2-elsif-pin-20261010-01/sources/single_no_final_else.cr",
+          "pin_source_binding": {
+            "bytes": 118,
+            "sha256": "845ba8c464bbc14f21565afcb94542f7553a4ac54b67d4e952c493e3b7334412"
+          },
+          "pin_raw_ast_sha256": "d3ffecba7f612192d1155185e2ac6449738a54c97d5b8f5540461358e01b6248",
+          "candidate_source": "spec/frontend/fixtures/parser_source_span_elsif_chain/single_no_final_else.cr",
+          "comparison": {
+            "candidate_refs": 18,
+            "comparison": "Equal",
+            "name": "single_no_final_else",
+            "pin_nodes": 13
+          }
+        }
+      ],
+      "ordinary_control": {
+        "name": "lexical_lookalike",
+        "selector": "nominal-if-else-v1",
+        "chain_fact_count": 0,
+        "role": "Ordinary If preservation control; not one of the chain comparisons.",
+        "pin_source": "/private/tmp/adamas-v2-elsif-pin-20261010-01/sources/lexical_lookalike.cr",
+        "pin_source_binding": {
+          "bytes": 220,
+          "sha256": "f6ebc3d12719db18ff5adae5b727b2c96f07ed596b78d786763eced618d2f631"
+        },
+        "pin_raw_ast_sha256": "cb5634e37b944ccc4e43aaa1800729cb470cac7e51bd054aed3d061ff15651c9",
+        "candidate_source": "spec/frontend/fixtures/parser_source_span_elsif_chain/lexical_lookalike.cr",
+        "comparison": {
+          "candidate_refs": 18,
+          "comparison": "Equal",
+          "name": "lexical_lookalike",
+          "pin_nodes": 13
+        }
+      }
+    },
+    "callback_chain": {
+      "source": "spec/frontend/fixtures/parser_source_span_elsif_chain/callback_chain.cr",
+      "pin_capture": "/private/tmp/adamas-v2-elsif-hex-callback-review-20261010-01/runs/84a9664c1b494ced4bf8ab9aff25478b758d8b95/record.json",
+      "pin_capture_sha256": "08aa6f492c7986eb363f4d108ebfe049c88c37e1ff715d5ca83f8e7b75fd0d6a",
+      "pin_raw_ast_sha256": "b99b23fd24eb553c8b99217ad27af7d3166cc9f97db095c54b75f9face7d0d35",
+      "role": "HEX-U8 callback; fourth authentic chain comparison and fifth full-AST Pin fixture overall.",
+      "pin_source_binding": {
+        "bytes": 301,
+        "sha256": "1999cc42c389d22754ca0b4ead207b31e720a3df01b8dcf80d3385cb406d3f86"
+      },
+      "comparison": {
+        "candidate_refs": 44,
+        "comparison": "Equal",
+        "name": "callback_chain",
+        "pin_nodes": 39
+      }
+    },
+    "ineligible_pin_only_record": {
+      "sha256": "86036ac1330d52181f9fcfafe75246109d08ccd3769f92c4f9755f0bc16ed1f2",
+      "role": "Older decimal callback capture is Pin-only and ineligible for candidate parity."
+    },
+    "projection_selectors": {
+      "chain_fixtures": {
+        "block_ast_schema": "source-span-full-ast-block-v1",
+        "block_parameter_schema": "call-block-params-v1",
+        "candidate_cli_ast_schema": "call-block-params-v1",
+        "elsif_chain_schema": "if-elsif-chain-v1",
+        "unary_not_schema": "unary-not-v1"
+      },
+      "lexical_lookalike_control": {
+        "nominal_if_else_schema": "nominal-if-else-v1",
+        "source_authenticated_elsif_facts": 0
+      },
+      "shared": {
+        "ast_field_schema": "generic-types-v2",
+        "def_field_schema": "call-block-full-ast-v1",
+        "profile": "source-span"
+      }
+    }
+  },
+  "historical_lineage": {
+    "corrected_preimplementation_red": {
+      "path": "/private/tmp/adamas-v2-elsif-hex-callback-review-20261010-01/execution-01/record.json",
+      "sha256": "dda8615765047a43bf314e010819372101ca9fb659a781d6d99a8f5d2defcf0e",
+      "result": "18 examples: 14 exact elsif refusals, four ordinary controls, zero errors or pending."
+    },
+    "superseded_integrated_attempts": [
+      {
+        "id": "execution-01",
+        "result": "Six compile-dependent failures shared a Crystal Bool | Nil return-type error in exact_end_span?; no passing result."
+      },
+      {
+        "id": "execution-02",
+        "result": "Failed due to an invalid test Hash.fetch and a missing chain-fixture Not selector tuple; no passing result."
+      },
+      {
+        "id": "execution-03",
+        "record_sha256": "eb93ebf122c1f99a67dbdae1057ba9b397e33830f1c7d9d3236db6dd868f6507",
+        "result": "8/10 checks passed; the focused gate passed 26 examples, the full suite had 1,545 examples / 9 failures, and selector/ownership/test-formulation issues remained."
+      },
+      {
+        "id": "execution-04",
+        "result": "7/10 checks passed on stable 2,842 inputs; focused specs had 29 examples / 1 failure, full suite had 1,549 examples / 3 failures, and callback projection stopped at raw parameter-span adaptation. Its ordinary-Case ArgumentError prediction was refuted; corrected parser-level Unsupported behavior passed in execution-05."
+      }
+    ],
+    "superseded_red_excluded": {
+      "path": "/private/tmp/adamas-v2-elsif-red-20261010-01/record.json",
+      "result": "Excluded from the corrected baseline: 13 genuine elsif refusals plus an unsupported decimal callback; it is not the corrected 14-refusal RED."
+    }
+  },
+  "refresh": {
+    "decay_trigger": "relevant production, fixture, checker, schema, Pin or toolchain bytes change",
+    "refresh_operation": "rerun declared integrated checks and independent retained-data/source review",
+    "current_source_return_pointer": "Run a fresh all-source census, candidate capture, and strict replay before making a current-corpus claim.",
+    "bootstrap_status": "No S1 stage or receipt exists."
+  }
+}

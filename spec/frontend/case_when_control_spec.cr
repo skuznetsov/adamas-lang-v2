@@ -252,15 +252,21 @@ describe "Case in nominal block-control bodies" do
         result = case_when_control_public_red_parse(name, source)
         tree_state = result.tree.nil? ? "absent" : "present"
         puts "CASE-CONTROL-CANDIDATE-BASELINE name=#{name} source_sha256=#{source_sha256} status=#{result.status} tree=#{tree_state} issue=#{case_when_control_public_red_issue(result)}"
-        expected_status = case row["proposed_candidate_status"].as_s
-                          when "Complete"
+        # The frozen fixture records the pre-elsif candidate result. Keep its
+        # source bytes stable and override only this now-admitted route.
+        expected_status = if name == "case_in_elsif_branch"
                             AdamasV2::ParseStatus::Complete
-                          when "Unsupported"
-                            AdamasV2::ParseStatus::Unsupported
-                          when "Rejected"
-                            AdamasV2::ParseStatus::Rejected
                           else
-                            fail "unknown proposed status for #{name}"
+                            case row["proposed_candidate_status"].as_s
+                            when "Complete"
+                              AdamasV2::ParseStatus::Complete
+                            when "Unsupported"
+                              AdamasV2::ParseStatus::Unsupported
+                            when "Rejected"
+                              AdamasV2::ParseStatus::Rejected
+                            else
+                              fail "unknown proposed status for #{name}"
+                            end
                           end
         result.status.should eq(expected_status), "#{name}: #{case_when_control_public_red_issue(result)}"
         case result.status
@@ -288,8 +294,8 @@ describe "Case in nominal block-control bodies" do
 
     names.size.should eq(26)
     exceptions.should be_empty, exceptions.join("; ")
-    complete_count.should eq(10)
-    unsupported_count.should eq(14)
+    complete_count.should eq(11)
+    unsupported_count.should eq(13)
     rejected_count.should eq(2)
   end
 

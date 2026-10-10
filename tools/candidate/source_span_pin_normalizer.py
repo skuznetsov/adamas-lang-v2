@@ -210,6 +210,26 @@ def _break_next_projection_module() -> Any:
     return module
 
 
+def _elsif_chain_projection_module() -> Any:
+    """Load the isolated source-authenticated linked-If projection guard."""
+    module_name = "_adamas_source_span_elsif_chain_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("source_span_elsif_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the source-authenticated If-chain projector")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
 def _floor_division_projection_module() -> Any:
     module_name = "_adamas_source_span_floor_division_projection"
     module = sys.modules.get(module_name)
@@ -785,11 +805,49 @@ def validate_fixture_profile(
     shorthand_block_schema: str | None = None,
     source_root_require_prefix_schema: str | None = None,
     nominal_if_else_schema: str | None = None,
+    elsif_chain_schema: str | None = None,
     nominal_unless_else_schema: str | None = None,
     unary_not_schema: str | None = None,
     visibility_multiline_signature_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
+    if elsif_chain_schema is not None:
+        chain_module = _elsif_chain_projection_module()
+        try:
+            chain_module.validate_profile_tuple(
+                selector=elsif_chain_schema,
+                profile=profile,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                block_parameter_schema=block_parameter_schema,
+                block_ast_schema=block_ast_schema,
+                unary_not_schema=unary_not_schema,
+                other_selectors={
+                    "is_a_predicate_schema": is_a_predicate_schema,
+                    "ternary_expression_schema": ternary_expression_schema,
+                    "empty_typed_hash_schema": empty_typed_hash_schema,
+                    "empty_typed_array_schema": empty_typed_array_schema,
+                    "property_schema": property_schema,
+                    "nominal_constant_schema": nominal_constant_schema,
+                    "union_type_schema": union_type_schema,
+                    "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                    "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                    "index_read_schema": index_read_schema,
+                    "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                    "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                    "index_write_schema": index_write_schema,
+                    "case_schema": case_schema,
+                    "case_control_schema": case_control_schema,
+                    "shorthand_block_schema": shorthand_block_schema,
+                    "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                    "nominal_if_else_schema": nominal_if_else_schema,
+                    "nominal_unless_else_schema": nominal_unless_else_schema,
+                    "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                },
+            )
+        except chain_module.IfChainProjectionError as error:
+            raise ProjectionError(str(error)) from error
+        return
     if ternary_expression_schema is not None or profile == _TERNARY_EXPRESSION_PROFILE:
         _validate_ternary_expression_profile(
             profile=profile,
@@ -1798,6 +1856,7 @@ class SourceSpanProjector:
         index_write_schema: str | None = None,
         source_root_require_prefix_schema: str | None = None,
         nominal_if_else_schema: str | None = None,
+        elsif_chain_schema: str | None = None,
         nominal_unless_else_schema: str | None = None,
         unary_not_schema: str | None = None,
         loop_transfer_schema: str | None = None,
@@ -1852,6 +1911,48 @@ class SourceSpanProjector:
                 "method_keyword_separator_schema": method_keyword_separator_schema,
             },
         )
+        if elsif_chain_schema is not None:
+            chain_module = _elsif_chain_projection_module()
+            try:
+                self_elsif_chain_enabled = chain_module.validate_profile_tuple(
+                    selector=elsif_chain_schema,
+                    profile=profile,
+                    def_field_schema=def_field_schema,
+                    ast_field_schema=ast_field_schema,
+                    block_parameter_schema=block_parameter_schema,
+                    block_ast_schema=block_ast_schema,
+                    unary_not_schema=unary_not_schema,
+                    other_selectors={
+                        "case_schema": case_schema,
+                        "case_control_schema": case_control_schema,
+                        "property_schema": property_schema,
+                        "nominal_constant_schema": nominal_constant_schema,
+                        "union_type_schema": union_type_schema,
+                        "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                        "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                        "index_read_schema": index_read_schema,
+                        "index_write_schema": index_write_schema,
+                        "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                        "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                        "shorthand_block_schema": shorthand_block_schema,
+                        "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                        "nominal_if_else_schema": nominal_if_else_schema,
+                        "nominal_unless_else_schema": nominal_unless_else_schema,
+                        "is_a_predicate_schema": is_a_predicate_schema,
+                        "ternary_expression_schema": ternary_expression_schema,
+                        "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                        "empty_typed_hash_schema": empty_typed_hash_schema,
+                        "empty_typed_array_schema": empty_typed_array_schema,
+                        "raw_char_literal_schema": raw_char_literal_schema,
+                        "method_keyword_separator_schema": method_keyword_separator_schema,
+                        "loop_transfer_schema": loop_transfer_schema,
+                        "floor_division_schema": floor_division_schema,
+                    },
+                )
+            except chain_module.IfChainProjectionError as error:
+                raise ProjectionError(str(error)) from error
+        else:
+            self_elsif_chain_enabled = False
         if raw_char_literal_schema is not None:
             raw_char_module = _raw_char_literal_module()
             try:
@@ -2351,6 +2452,7 @@ class SourceSpanProjector:
         self.index_write_schema = index_write_schema
         self.source_root_require_prefix_schema = source_root_require_prefix_schema
         self.nominal_if_else_schema = nominal_if_else_schema
+        self.elsif_chain_schema = elsif_chain_schema if self_elsif_chain_enabled else None
         self.nominal_unless_else_schema = nominal_unless_else_schema
         self.unary_not_schema = unary_not_schema
         self.is_a_predicate_schema = is_a_predicate_schema
@@ -2370,6 +2472,7 @@ class SourceSpanProjector:
         self.loop_transfer_schema = loop_transfer_schema
         self.floor_division_schema = floor_division_schema
         self._break_next_projection_plan: Any | None = None
+        self._elsif_chain_projection_plan: dict[int, Any] | None = None
         self.profile = profile
         self._visibility_multiline_signature_plan: Any | None = None
         self.visibility_receiver_method_schema = visibility_receiver_method_schema
@@ -2471,6 +2574,7 @@ class SourceSpanProjector:
         block_ast_schema: str | None = None,
         case_control_schema: str | None = None,
         nominal_if_else_schema: str | None = None,
+        elsif_chain_schema: str | None = None,
         nominal_unless_else_schema: str | None = None,
         unary_not_schema: str | None = None,
         loop_transfer_schema: str | None = None,
@@ -2508,6 +2612,10 @@ class SourceSpanProjector:
             raise ProjectionError(f"unknown nominal If/else projection schema: {nominal_if_else_schema}")
         if nominal_if_else_schema is not None and schema != "generic-types-v2":
             raise ProjectionError("nominal-if-else-v1 requires the generic-types-v2 AST field schema")
+        if elsif_chain_schema not in {None, "if-elsif-chain-v1"}:
+            raise ProjectionError(f"unknown If-chain projection schema: {elsif_chain_schema}")
+        if elsif_chain_schema is not None and schema != "generic-types-v2":
+            raise ProjectionError("if-elsif-chain-v1 requires the generic-types-v2 AST field schema")
         if nominal_unless_else_schema not in {None, "nominal-unless-else-v1"}:
             raise ProjectionError(f"unknown nominal Unless/else projection schema: {nominal_unless_else_schema}")
         if nominal_unless_else_schema is not None and schema != "generic-types-v2":
@@ -2684,6 +2792,24 @@ class SourceSpanProjector:
                                 raise ProjectionError("nominal-unless-else-v1 Crystal::Unless else_location is malformed")
                         elif else_location is not None:
                             raise ProjectionError("nominal-if-else-v1 Crystal::Unless must retain a null else_location")
+                    elif elsif_chain_schema == "if-elsif-chain-v1":
+                        expected = {"else_location"}
+                        if kind == "Crystal::If":
+                            expected.add("ternary")
+                        if set(fields) != expected:
+                            raise ProjectionError(
+                                f"{kind} fields do not match the if-elsif-chain-v1 AST schema"
+                            )
+                        else_location = fields.get("else_location")
+                        if kind == "Crystal::If":
+                            if fields.get("ternary") is not False:
+                                raise ProjectionError("if-elsif-chain-v1 Crystal::If ternary field must be false")
+                            if else_location is not None and not _nominal_if_else_module().validate_pin_else_location(
+                                else_location
+                            ):
+                                raise ProjectionError("if-elsif-chain-v1 Crystal::If else_location is malformed")
+                        elif else_location is not None:
+                            raise ProjectionError("if-elsif-chain-v1 Crystal::Unless must retain a null else_location")
                     elif schema == "legacy-v1":
                         expected = {"has_else_location"}
                         if kind == "Crystal::If":
@@ -5624,7 +5750,19 @@ class SourceSpanProjector:
         if kind in {"If", "Unless"}:
             if len(children) != 3:
                 raise ProjectionError(f"{kind} requires condition, then, and absent-else slots")
-            authored_else = self._child_kind(children[2]) != "Nop"
+            elsif_chain_fact = None
+            if (
+                kind == "If"
+                and self.elsif_chain_schema == "if-elsif-chain-v1"
+                and self._active_projection_root is not None
+            ):
+                chain_module = _elsif_chain_projection_module()
+                elsif_chain_fact = chain_module.member_fact(self._elsif_chain_projection_plan, raw)
+            authored_else = (
+                self._child_kind(children[2]) != "Nop"
+                if elsif_chain_fact is None
+                else (elsif_chain_fact.linked_node_index is not None or elsif_chain_fact.explicit_else)
+            )
             nominal_if_else_path = (
                 authored_else
                 and kind == "If"
@@ -5668,7 +5806,7 @@ class SourceSpanProjector:
                 and is_a_predicate_condition
                 and nominal_if_else_statement
             )
-            if authored_else and not (
+            if authored_else and elsif_chain_fact is None and not (
                 nominal_if_else_path
                 or nominal_unless_else_path
                 or is_a_if_else_path
@@ -5684,7 +5822,37 @@ class SourceSpanProjector:
             ):
                 condition_context = "method-call-block-condition"
                 condition_parent = raw
-            if case_control_selected:
+            if elsif_chain_fact is not None:
+                if elsif_chain_fact.linked_node_index is not None or elsif_chain_fact.explicit_else:
+                    else_child = lambda: self.emit(
+                        children[2],
+                        context="expression",
+                        while_statement_scope=while_statement_scope,
+                    )
+                else:
+                    else_child = self._nop
+            elif (
+                nominal_if_else_path
+                or nominal_unless_else_path
+                or is_a_if_else_path
+                or is_a_unless_else_path
+            ):
+                else_child = lambda: self.emit(
+                    children[2],
+                    context="expression",
+                    while_statement_scope=while_statement_scope,
+                )
+            else:
+                else_child = self._nop
+            if elsif_chain_fact is not None:
+                fields = {
+                    "ternary": False,
+                    "else_location": (
+                        self.positions.at(elsif_chain_fact.else_location)
+                        if elsif_chain_fact.else_location is not None else None
+                    ),
+                }
+            elif case_control_selected:
                 fields, _then_node = _validate_case_control(
                     self,
                     raw,
@@ -5725,18 +5893,7 @@ class SourceSpanProjector:
                     ),
                     (
                         "else",
-                        lambda: self.emit(
-                            children[2],
-                            context="expression",
-                            while_statement_scope=while_statement_scope,
-                        )
-                        if (
-                            nominal_if_else_path
-                            or nominal_unless_else_path
-                            or is_a_if_else_path
-                            or is_a_unless_else_path
-                        )
-                        else self._nop(),
+                        else_child,
                     ),
                 ],
             )
@@ -6123,9 +6280,34 @@ class SourceSpanProjector:
         self._empty_typed_array_projection_plan = None
         self._direct_self_is_a_owner_plan = None
         self._break_next_projection_plan = None
+        self._elsif_chain_projection_plan = None
         self._method_keyword_separator_markers_projected = 0
         self._active_projection_root = root
         try:
+            if self.elsif_chain_schema == "if-elsif-chain-v1":
+                chain_module = _elsif_chain_projection_module()
+                try:
+                    self._elsif_chain_projection_plan = chain_module.build_elsif_chain_projection_plan(
+                        self.source,
+                        root,
+                    )
+                except chain_module.IfChainProjectionError as error:
+                    raise ProjectionError(str(error)) from error
+            elif b"elsif" in self.source:
+                # A real source chain needs its explicit selector.  Discovery
+                # comes from immutable authored bytes, so comments, strings,
+                # receiver members, and mutable candidate tags cannot grant
+                # or hide this projection family.
+                chain_module = _elsif_chain_projection_module()
+                validation_module = chain_module._validation_module()
+                try:
+                    has_chain = validation_module.source_has_elsif_chain(self.source)
+                except validation_module.IfChainWireError as error:
+                    raise ProjectionError(str(error)) from error
+                if has_chain:
+                    raise ProjectionError(
+                        "source-authenticated If/elsif projection requires an explicit if-elsif-chain-v1 selector"
+                    )
             if self.loop_transfer_schema == _LOOP_TRANSFER_SCHEMA:
                 module = _break_next_projection_module()
                 try:
@@ -6182,6 +6364,7 @@ class SourceSpanProjector:
             self._empty_typed_array_projection_plan = None
             self._direct_self_is_a_owner_plan = None
             self._break_next_projection_plan = None
+            self._elsif_chain_projection_plan = None
             self._method_keyword_separator_markers_projected = 0
             self._active_projection_root = None
 
@@ -6333,6 +6516,7 @@ def compare_files(
     block_ast_schema: str | None = None,
     source_root_require_prefix_schema: str | None = None,
     nominal_if_else_schema: str | None = None,
+    elsif_chain_schema: str | None = None,
     nominal_unless_else_schema: str | None = None,
     unary_not_schema: str | None = None,
     loop_transfer_schema: str | None = None,
@@ -6350,6 +6534,46 @@ def compare_files(
     index_write_schema: str | None = None,
     floor_division_schema: str | None = None,
 ) -> dict[str, Any]:
+    chain_route = False
+    if elsif_chain_schema is not None:
+        chain_module = _elsif_chain_projection_module()
+        try:
+            chain_route = chain_module.validate_profile_tuple(
+                selector=elsif_chain_schema,
+                profile="source-span" if profile is None else profile,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                block_parameter_schema=block_parameter_schema,
+                block_ast_schema=block_ast_schema,
+                unary_not_schema=unary_not_schema,
+                other_selectors={
+                    "is_a_predicate_schema": is_a_predicate_schema,
+                    "ternary_expression_schema": ternary_expression_schema,
+                    "empty_typed_hash_schema": empty_typed_hash_schema,
+                    "empty_typed_array_schema": empty_typed_array_schema,
+                    "raw_char_literal_schema": raw_char_literal_schema,
+                    "method_keyword_separator_schema": method_keyword_separator_schema,
+                    "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                    "nominal_if_else_schema": nominal_if_else_schema,
+                    "nominal_unless_else_schema": nominal_unless_else_schema,
+                    "loop_transfer_schema": loop_transfer_schema,
+                    "floor_division_schema": floor_division_schema,
+                    "case_schema": case_schema,
+                    "case_control_schema": case_control_schema,
+                    "property_schema": property_schema,
+                    "nominal_constant_schema": nominal_constant_schema,
+                    "union_type_schema": union_type_schema,
+                    "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                    "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                    "index_read_schema": index_read_schema,
+                    "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                    "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                    "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                    "index_write_schema": index_write_schema,
+                },
+            )
+        except chain_module.IfChainProjectionError as error:
+            raise ProjectionError(str(error)) from error
     _validate_floor_division_schema_tuple(
         profile=profile,
         floor_division_schema=floor_division_schema,
@@ -6482,7 +6706,22 @@ def compare_files(
         "ternary_expression_schema": ternary_expression_schema,
         **is_a_selectors,
     }
-    if profile == _TERNARY_EXPRESSION_PROFILE or ternary_expression_schema is not None:
+    if chain_route:
+        fixture = json.loads(fixture_path.read_text())
+        if fixture.get("profile") != "source-span":
+            raise ProjectionError("if-elsif-chain-v1 requires a raw source-span fixture")
+        validate_fixture_profile(
+            fixture.get("profile"),
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            property_schema=property_schema,
+            block_parameter_schema=block_parameter_schema,
+            block_ast_schema=block_ast_schema,
+            unary_not_schema=unary_not_schema,
+            elsif_chain_schema=elsif_chain_schema,
+        )
+        profile_for_legacy_validation = fixture.get("profile")
+    elif profile == _TERNARY_EXPRESSION_PROFILE or ternary_expression_schema is not None:
         if profile != _TERNARY_EXPRESSION_PROFILE:
             raise ProjectionError("an explicit ternary full-AST profile is required for ternary comparison")
         try:
@@ -6603,7 +6842,7 @@ def compare_files(
             visibility_multiline_signature_schema=visibility_multiline_signature_schema,
         )
         profile_for_legacy_validation = fixture.get("profile")
-    elif (profile is not None and loop_transfer_schema is None) or empty_typed_hash_schema is not None:
+    elif profile == _EMPTY_TYPED_HASH_PROFILE or empty_typed_hash_schema is not None:
         if profile != _EMPTY_TYPED_HASH_PROFILE:
             raise ProjectionError("an explicit projection profile is required for empty typed-hash comparison")
         try:
@@ -6666,9 +6905,11 @@ def compare_files(
             raise ProjectionError(
                 "derived empty typed-hash fixtures require their explicit projection profile and selector tuple"
             )
+        if profile is not None and profile != fixture.get("profile"):
+            raise ProjectionError("explicit projection profile does not match the raw fixture profile")
         profile_for_legacy_validation = fixture.get("profile")
     candidate = json.loads(candidate_path.read_text())
-    visibility_enabled = False if ternary_route is not None or is_a_route is not None or array_route is not None or hash_route is not None else _validate_visibility_multiline_signature_schema(
+    visibility_enabled = False if chain_route or ternary_route is not None or is_a_route is not None or array_route is not None or hash_route is not None else _validate_visibility_multiline_signature_schema(
         profile=profile_for_legacy_validation,
         def_field_schema=def_field_schema,
         ast_field_schema=ast_field_schema,
@@ -6691,7 +6932,7 @@ def compare_files(
         nominal_if_else_schema=nominal_if_else_schema,
         unary_not_schema=unary_not_schema,
     )
-    if ternary_route is not None or is_a_route is not None or array_route is not None or hash_route is not None:
+    if chain_route or ternary_route is not None or is_a_route is not None or array_route is not None or hash_route is not None:
         pass
     elif visibility_enabled:
         validate_fixture_profile(
@@ -6942,6 +7183,17 @@ def compare_files(
         raise ProjectionError("fixture source SHA does not match its declared digest")
     if fixture["pin"].get("commit") != "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef" or fixture["pin"].get("parse_mode") != "Normal":
         raise ProjectionError("fixture pin lineage does not match the admitted S0 oracle")
+    if elsif_chain_schema is None:
+        chain_module = _elsif_chain_projection_module()
+        validation_module = chain_module._validation_module()
+        try:
+            has_chain = validation_module.source_has_elsif_chain(source)
+        except validation_module.IfChainWireError as error:
+            raise ProjectionError(str(error)) from error
+        if has_chain:
+            raise ProjectionError(
+                "source-authenticated If/elsif projection requires an explicit if-elsif-chain-v1 selector"
+            )
     SourceSpanProjector.validate_pin_def_field_schema(fixture["pin"].get("ast"), def_field_schema)
     SourceSpanProjector.validate_pin_ast_field_schema(
         fixture["pin"].get("ast"),
@@ -6950,6 +7202,7 @@ def compare_files(
         block_ast_schema=block_ast_schema,
         case_control_schema=case_control_schema,
         nominal_if_else_schema=nominal_if_else_schema,
+        elsif_chain_schema=elsif_chain_schema,
         nominal_unless_else_schema=nominal_unless_else_schema,
         unary_not_schema=unary_not_schema,
         is_a_predicate_schema=is_a_predicate_schema,
@@ -6994,6 +7247,7 @@ def compare_files(
         index_write_schema=index_write_schema,
         source_root_require_prefix_schema=source_root_require_prefix_schema,
         nominal_if_else_schema=nominal_if_else_schema,
+        elsif_chain_schema=elsif_chain_schema,
         nominal_unless_else_schema=nominal_unless_else_schema,
         unary_not_schema=unary_not_schema,
         is_a_predicate_schema=is_a_predicate_schema if is_a_route is not None or ternary_route is not None else None,

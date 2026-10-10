@@ -274,14 +274,14 @@
       "sha256": "501a68041e520f77588c1a1348846ccd1b8366761fdfff2b44b8eb116cc23c79"
     },
     {
-      "lines": "1-30",
+      "lines": "1-38",
       "path": "src/adamas_v2/frontend/syntax_tree.cr",
-      "sha256": "59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576"
+      "sha256": "0fb826e746f17d200c561600b3a98133caaf154aa41ef7b714b1f476a16d1699"
     },
     {
-      "lines": "1-643",
+      "lines": "1-663",
       "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
-      "sha256": "a41a471d30ad29ac19a0e571f1d41b0641a0e05f89dfaa1bc310c9edc1f88739"
+      "sha256": "caf07727429a97113a3af2866aa39d15223d1d40d72ee6f8b4640cf914551148"
     },
     {
       "lines": "1-89",
@@ -334,9 +334,9 @@
       "sha256": "062be26a664b7a25da9b2c9f1cd02576566bff795b957e5c3c86ca207aaa948f"
     },
     {
-      "lines": "1-118",
+      "lines": "1-120",
       "path": "src/adamas_v2.cr",
-      "sha256": "1e1e65f14e2007930baba2f93966ee3c2e01723dc09da002b5f92f076230aa49"
+      "sha256": "c4cd84136e40ffd0b8729fec11719557d097d5502802a020e20f23cd466829b1"
     },
     {
       "lines": "1-94",
@@ -349,9 +349,9 @@
       "sha256": "408ad82382eed684a75032aabd90b35d1829eeb3b99ac5ce33129c6c8221b4b2"
     },
     {
-      "lines": "1-772",
+      "lines": "1-788",
       "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
-      "sha256": "e2ee6abd8dae896af41444ffe6708572ce5987a0227cfeecd18353e954c40be3"
+      "sha256": "1b76d53c64d6fd042e1ac43cb7a8233d1520e8c5974127e0e64ab587d15c329e"
     },
     {
       "lines": "1-78",
@@ -397,6 +397,41 @@
       "lines": "1-338",
       "path": "src/adamas_v2/frontend/loop_transfer_ownership_validator.cr",
       "sha256": "90df463e14b473e7c5b04eab923f2ce591da51d72f7f0e7686096cd16baf4367"
+    },
+    {
+      "lines": "1-465",
+      "path": "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+      "sha256": "264916fdc87f2a0a1bcd9b9ab83da62a7e1c055d2b811d52d1b24b6ddc2e30a6"
+    },
+    {
+      "lines": "1-529",
+      "path": "src/adamas_v2/frontend/control_flow_parser.cr",
+      "sha256": "9040411d496e4a69ae51aa3e897d7af180bbda81f2f4071a9699ae0788b90acd"
+    },
+    {
+      "lines": "1-341",
+      "path": "src/adamas_v2/frontend/prefix_not_support.cr",
+      "sha256": "ff9461e1487d7c5d92a215dba0f49b99dff9edff57deb1322db2a28dc3a104e7"
+    },
+    {
+      "lines": "1-81",
+      "path": "src/adamas_v2/frontend/syntax_node_shape_input.cr",
+      "sha256": "f6c3900825d1c881b1c3e893097fdfa3d167a627dfedae6c91a19134d85ac43c"
+    },
+    {
+      "lines": "1-460",
+      "path": "src/adamas_v2/frontend/if_chain_ownership_validator.cr",
+      "sha256": "6cabb7fb6a7794945d5aab63cda8f88e57b8fb19bc264c4c1daf2161b26c92e5"
+    },
+    {
+      "lines": "1-506",
+      "path": "src/adamas_v2/frontend/if_chain_source_index.cr",
+      "sha256": "7b1dafe86a773788d3817c6fb4375ed8c7154ab409431c4f7d74347e2a189b77"
+    },
+    {
+      "lines": "1-564",
+      "path": "src/adamas_v2/native/scalar_lowering.cr",
+      "sha256": "c56d99596f26a3e944bbe42aa9485c7796a7faba993a2fc769fcc5b0c01c3d7e"
     }
   ],
   "enum_domains": {

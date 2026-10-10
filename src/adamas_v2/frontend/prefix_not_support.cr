@@ -20,7 +20,7 @@ module AdamasV2
       StatementBoundary
     end
 
-    PREFIX_KEYWORDS = {"if", "unless", "while", "return", "when"}
+    PREFIX_KEYWORDS = {"if", "unless", "while", "return", "when", "elsif"}
 
     @revision : SourceRevision
     @prefix_bang_offsets : Set(Int64)
@@ -236,6 +236,7 @@ module AdamasV2
 
     private def scan_identifier : Nil
       start = @cursor
+      after_member_dot = @previous.dot?
       @cursor += codepoint_width_at(@cursor)
       while @cursor < @revision.byte_size && identifier_part_at?(@cursor)
         @cursor += codepoint_width_at(@cursor)
@@ -246,7 +247,7 @@ module AdamasV2
         @cursor += 1
       end
 
-      @previous = if prefix_keyword_at?(start, @cursor)
+      @previous = if !after_member_dot && prefix_keyword_at?(start, @cursor)
                     PreviousToken::PrefixKeyword
                   else
                     PreviousToken::Identifier

@@ -907,11 +907,20 @@ describe "independently constructed class-variable call-block ownership" do
   end
 
   it "reports malformed CallWithBlock children before attempting ownership" do
-    source = "mutex.synchronize do\n  @@counter += 1_u64\nend\n"
+    source = "mutex.synchronize\n"
     builder = IndependentClassVariableCallBlockBuilder.new(source, "missing-cwb-call")
-    write = class_variable_call_block_write(builder)
-    block = class_variable_call_block_block(builder, [write])
-    root = builder.append(AdamasV2::SyntaxNodeKind::CallWithBlock, builder.node(block).span, [block])
+    receiver_span = builder.span("mutex")
+    receiver = builder.append(AdamasV2::SyntaxNodeKind::Var, receiver_span, name: "mutex")
+    name_span = builder.span("synchronize")
+    call = builder.append(
+      AdamasV2::SyntaxNodeKind::Call,
+      builder.between(receiver_span, name_span),
+      [receiver],
+      name: "synchronize",
+      call_form: AdamasV2::CallForm::Receiver,
+      name_span: name_span
+    )
+    root = builder.append(AdamasV2::SyntaxNodeKind::CallWithBlock, builder.node(call).span, [call])
     error = expect_raises(ArgumentError) { builder.finish(root) }
     error.message.should eq("CallWithBlock requires a receiver or childless implicit Call followed by one source-owned Block and no metadata")
   end
@@ -919,8 +928,6 @@ describe "independently constructed class-variable call-block ownership" do
   it "reports missing and swapped receiver-call or Block slots as early shape errors" do
     source = "@@mutex.synchronize do\n  @@counter += 1_u64\nend\n"
     builder = IndependentClassVariableCallBlockBuilder.new(source, "missing-call-block")
-    write = class_variable_call_block_write(builder)
-    block = class_variable_call_block_block(builder, [write])
     receiver_span = builder.span("@@mutex")
     receiver = builder.append(AdamasV2::SyntaxNodeKind::ClassVariable, receiver_span, name: "@@mutex")
     name_span = builder.span("synchronize")

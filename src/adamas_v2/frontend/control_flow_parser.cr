@@ -2,6 +2,16 @@ module AdamasV2
   # Method-local control grammar. Expression and statement recursion is passed
   # only for the duration of the current parse call.
   private class ControlFlowParser
+    private struct IfChainArm
+      getter keyword : ParseToken
+      getter condition : NodeRef
+      getter statements : Array(NodeRef)
+
+      def initialize(@keyword : ParseToken, @condition : NodeRef, statements : Array(NodeRef))
+        @statements = statements.dup
+      end
+    end
+
     private class CaseControlState
       property contains_case = false
       property first_semicolon : SourceSpan?
@@ -119,6 +129,10 @@ module AdamasV2
       condition_expression : ExpressionContinuation,
       statements : StatementContinuation,
     ) : NodeRef
+      if keyword.value == "if"
+        return parse_if_chain_block(keyword, slot, condition_expression, statements)
+      end
+
       @session.consume_item
       @session.with_nesting(keyword.span, keyword.value) do
         case_state = case_control_slot?(slot) ? CaseControlState.new : nil
@@ -176,6 +190,95 @@ module AdamasV2
             children: [condition, then_body, else_body],
             end_span: ending.span
           )
+        ensure
+          @case_control_states.pop if case_state
+        end
+      end
+    end
+
+    private def parse_if_chain_block(
+      keyword : ParseToken,
+      slot : StatementSlot,
+      condition_expression : ExpressionContinuation,
+      statements : StatementContinuation,
+    ) : NodeRef
+      @session.consume_item
+      @session.with_nesting(keyword.span, "if") do
+        case_state = case_control_slot?(slot) ? CaseControlState.new : nil
+        @case_control_states << case_state.not_nil! if case_state
+        begin
+          arms = [] of IfChainArm
+          current_keyword = keyword
+          loop do
+            condition = condition_expression.call(StatementContext::MethodBody)
+            unless consume_separators(case_state)
+              item = @session.current_item
+              @session.unsupported(item ? item.span : @session.eof_span, "single-line if bodies are outside the SourceSpan slice")
+            end
+
+            arm_statements = @session.with_loop_transfer_body_scope do
+              parse_body(["else", "elsif", "end"], statements, case_state)
+            end
+            arms << IfChainArm.new(current_keyword, condition, arm_statements)
+
+            break unless control_keyword?("elsif")
+
+            marker = @session.current_token
+            unless marker && marker.kind.keyword? && marker.value == "elsif"
+              @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected elsif marker")
+            end
+            @session.consume_item
+            current_keyword = marker.not_nil!
+          end
+
+          else_token = @session.current_token if control_keyword?("else")
+          else_statements = [] of NodeRef
+          if else_token
+            @session.consume_item
+            unless consume_separators(case_state)
+              item = @session.current_item
+              @session.unsupported(item ? item.span : @session.eof_span, "else must be followed by a control separator")
+            end
+            else_statements = @session.with_loop_transfer_body_scope do
+              parse_body(["end"], statements, case_state, StatementSlot::ControlBody)
+            end
+            if else_statements.empty?
+              @session.unsupported(else_token.not_nil!.span, "explicit else body must be nonempty")
+            end
+          end
+
+          ending = consume_end!("if")
+          if case_state && case_state.contains_case
+            if semicolon = case_state.first_semicolon
+              @session.unsupported(semicolon, "semicolon-separated Case control bodies are outside the SourceSpan slice")
+            end
+          end
+
+          terminal_else = if else_statements.empty?
+                            body_node([] of NodeRef, ending.span.start_byte)
+                          else
+                            body_node(else_statements, ending.span.start_byte)
+                          end
+          next_if = nil.as(NodeRef?)
+          (arms.size - 1).downto(0) do |index|
+            arm = arms[index]
+            branch_start = if next_arm = arms[index + 1]?
+                             next_arm.keyword.span.start_byte
+                           elsif else_token
+                             else_token.not_nil!.span.start_byte
+                           else
+                             ending.span.start_byte
+                           end
+            then_body = body_node(arm.statements, branch_start)
+            branch = next_if || terminal_else
+            next_if = @session.append(
+              SyntaxNodeKind::If,
+              @session.source_span(arm.keyword.span.start_byte, ending.span.end_byte),
+              children: [arm.condition, then_body, branch],
+              end_span: ending.span
+            )
+          end
+          next_if.not_nil!
         ensure
           @case_control_states.pop if case_state
         end

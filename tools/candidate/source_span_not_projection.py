@@ -65,7 +65,7 @@ class _Previous(Enum):
 class PrefixNotSourceIndex:
     """One demand-driven scan of source bytes for standalone prefix-bang tokens."""
 
-    _PREFIX_KEYWORDS = frozenset({b"if", b"unless", b"while", b"return", b"when"})
+    _PREFIX_KEYWORDS = frozenset({b"if", b"unless", b"while", b"return", b"when", b"elsif"})
     _PREFIX_OPERATOR_BYTES = frozenset(b"=: +-*/%&|^~<>?".replace(b" ", b""))
 
     def __init__(self, source: bytes):

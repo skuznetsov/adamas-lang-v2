@@ -4,42 +4,45 @@ module AdamasV2
   # Validates the completed immutable arena before SyntaxTree publishes it.
   # It owns cross-node topology and orders shape checks after ref/slot checks.
   private class SyntaxTreeValidator
+    @shape_validator : SyntaxNodeShapeValidator?
+    @if_chain_source_index : IfChainSourceIndex?
+
     def initialize(@revision : SourceRevision, @arena_id : ArenaId, @root : NodeRef, @nodes : Array(SyntaxNode))
-      @shape_validator = SyntaxNodeShapeValidator.new(@revision)
+      @shape_validator = nil.as(SyntaxNodeShapeValidator?)
+      @if_chain_source_index = nil.as(IfChainSourceIndex?)
       @layout = SyntaxSourceLayout.new(@revision)
       @receiver_generic_owner_validator = ReceiverMethodGenericAnnotationOwnerValidator.new(@nodes, @layout)
       @validated_receiver_generic_roots = Set(Int32).new
     end
 
-    def validate! : Nil
+    def validate! : Set(NodeRef)
       # The dedup set is scoped to this validation pass. Clear it before any
       # checks so a reused validator cannot carry owner success across passes.
       @validated_receiver_generic_roots.clear
-      raise ArgumentError.new("syntax tree arena belongs to another revision") unless @revision.valid_utf8?
       @arena_id.validate_for!(@revision)
       @root.validate_for!(@arena_id, @nodes.size.to_i64)
       raise ArgumentError.new("syntax tree root must be the final arena node") unless @root.index == @nodes.size.to_i64 - 1
 
-      # Validate every metadata span before any source-layout helper reads the
-      # underlying bytes. This prevents foreign-revision metadata from being
-      # treated as a source-authenticated header later in the pass.
-      @nodes.each do |node|
-        node.header_span.try(&.validate_for!(@revision))
-        node.block_parameters.each { |parameter| parameter.name_span.validate_for!(@revision) }
-      end
-
+      # Validate every node and metadata span before constructing source indexes
+      # or invoking any source-layout helper that reads bytes.
       @nodes.each_with_index do |node, index|
-        if !node.kind.block? && (!node.block_parameters.empty? || node.header_span)
-          raise ArgumentError.new("only Block nodes may carry block-parameter metadata")
-        end
         node.ref.validate_for!(@arena_id, @nodes.size.to_i64)
         node.span.validate_for!(@revision)
         node.name_span.try(&.validate_for!(@revision))
         node.end_span.try(&.validate_for!(@revision))
+        node.header_span.try(&.validate_for!(@revision))
+        node.block_parameters.each { |parameter| parameter.name_span.validate_for!(@revision) }
         raise ArgumentError.new("syntax node ref index must match its arena slot") unless node.ref.index == index.to_i64
-
+        if !node.kind.block? && (!node.block_parameters.empty? || node.header_span)
+          raise ArgumentError.new("only Block nodes may carry block-parameter metadata")
+        end
+        node.children.each { |child| child.validate_for!(@arena_id, index.to_i64) }
+      end
+      # Complete the source-independent arena checks before deriving any
+      # source marker facts. Child spans and links remain provisional only
+      # where the later chain validator grants the exact source-backed edge.
+      @nodes.each_with_index do |node, index|
         node_refs = node.children
-        node_refs.each { |child| child.validate_for!(@arena_id, index.to_i64) }
         children = [] of SyntaxNode
         node_refs.each { |child| children << @nodes[child.index.to_i32] }
         postfix_control = SyntaxNodeExpressionValidator.postfix_control_node?(node, children)
@@ -55,11 +58,6 @@ module AdamasV2
             end
           end
         end
-
-        members = nominal_body_members(node, children)
-        assignments = nominal_body_assignment_facts(node, children)
-        parameters = method_parameter_facts(node, children)
-        @shape_validator.validate!(SyntaxNodeShapeInput.new(@revision, node, children, members, assignments, parameters))
       end
 
       parent_count = Array(Int32).new(@nodes.size, 0)
@@ -90,6 +88,21 @@ module AdamasV2
       end
       raise ArgumentError.new("syntax tree contains unreachable nodes") unless reachable.all?
 
+      raise ArgumentError.new("syntax tree arena belongs to another revision") unless @revision.valid_utf8?
+      @if_chain_source_index = IfChainSourceIndex.new(@revision)
+      @shape_validator = SyntaxNodeShapeValidator.new(@revision)
+      @nodes.each do |node|
+        node_refs = node.children
+        children = [] of SyntaxNode
+        node_refs.each { |child| children << @nodes[child.index.to_i32] }
+
+        members = nominal_body_members(node, children)
+        assignments = nominal_body_assignment_facts(node, children)
+        parameters = method_parameter_facts(node, children)
+        source_member = @if_chain_source_index.not_nil!.member_at(node.span.start_byte)
+        @shape_validator.not_nil!.validate!(SyntaxNodeShapeInput.new(@revision, node, children, members, assignments, parameters, source_member))
+      end
+
       MethodKeywordSeparatorOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       ProcLiteralOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
 
@@ -107,11 +120,18 @@ module AdamasV2
       validate_generic_type_ownership!(parent_index)
       TypeCompositionOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
       validate_call_block_ownership!(parent_index, visibility_receiver_method_owner_facts)
-      CaseWhenOwnershipValidator.new(@revision).validate_ownership!(@nodes, parent_index)
+      CaseWhenOwnershipValidator.new(@revision, @if_chain_source_index.not_nil!).validate_ownership!(@nodes, parent_index)
       LoopTransferOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
       TypedLocalDeclarationOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       validate_class_variable_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)
       IndexWriteOwnershipValidator.new(@nodes, parent_index).validate_ownership!
+      IfChainOwnershipValidator.new(
+        @revision,
+        @nodes,
+        @root,
+        @if_chain_source_index.not_nil!,
+        visibility_receiver_method_owner_facts
+      ).validate_ownership!(parent_index)
     end
 
     private def validate_call_block_ownership!(

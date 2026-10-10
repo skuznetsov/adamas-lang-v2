@@ -1,8 +1,14 @@
 module AdamasV2
   # Owns local source-shape laws and the cross-node Case statement-slot fence.
   private class CaseWhenOwnershipValidator
-    def initialize(@revision : SourceRevision)
+    @if_chain_source_index : IfChainSourceIndex?
+    @if_nodes_by_start : Hash(Int64, Array(SyntaxNode))
+
+    def initialize(@revision : SourceRevision, @if_chain_source_index : IfChainSourceIndex? = nil)
       @layout = SyntaxSourceLayout.new(@revision)
+      @if_nodes_by_start = Hash(Int64, Array(SyntaxNode)).new do |nodes, start_byte|
+        nodes[start_byte] = [] of SyntaxNode
+      end
     end
 
     def validate_shape!(input : SyntaxNodeShapeInput) : Nil
@@ -25,6 +31,11 @@ module AdamasV2
     end
 
     def validate_ownership!(nodes : Array(SyntaxNode), parent_index : Array(Int32)) : Nil
+      @if_nodes_by_start.clear
+      nodes.each do |node|
+        @if_nodes_by_start[node.span.start_byte] << node if node.kind.if?
+      end
+
       nodes.each_with_index do |node, index|
         case node.kind
         when .case?
@@ -186,7 +197,9 @@ module AdamasV2
         end
         validate_case_arm_owner!(parent, nodes, parent_index, control_ancestor)
       when .if?, .unless?
-        validate_control_then_owner!(parent_index_value, nodes[index].ref, nodes)
+        unless source_linked_chain_child?(parent_index_value, index, nodes, parent_index)
+          validate_control_then_owner!(parent_index_value, nodes[index].ref, nodes)
+        end
         validate_statement_owner!(parent_index_value, nodes, parent_index, true)
       when .expressions?
         container_index = parent_index[parent_index_value]
@@ -220,18 +233,32 @@ module AdamasV2
       control = nodes[control_index]
       children = control.children.map { |child| nodes[child.index.to_i32] }
       ending = control.end_span
+      source_member = @if_chain_source_index.try(&.member_at(control.span.start_byte))
+      chain_boundary = if source_member.try(&.outgoing?)
+                         source_member.not_nil!.outgoing_marker_start_byte
+                       elsif source_member.try(&.explicit_else?)
+                         source_member.not_nil!.final_else_marker_start_byte
+                       else
+                         nil
+                       end
+      chain_then_body = !chain_boundary.nil? && control.kind.if?
+      valid_implicit_else = children.size == 3 && children[2].kind.nop? && ending &&
+                            children[2].span.start_byte == ending.start_byte &&
+                            children[2].span.end_byte == ending.start_byte
+      valid_chain_else = chain_then_body && children.size == 3 &&
+                         (source_member.not_nil!.outgoing? ? children[2].kind.if? : true)
       unless (control.kind.if? || control.kind.unless?) && ending && children.size == 3 &&
-             children[2].kind.nop? && children[2].span.start_byte == ending.start_byte &&
-             children[2].span.end_byte == ending.start_byte && ending.start_byte < ending.end_byte &&
+             (valid_implicit_else || valid_chain_else) && ending.start_byte < ending.end_byte &&
              control.span.end_byte == ending.end_byte && @layout.keyword_span_matches?(ending, "end")
         raise ArgumentError.new("Case control owner must be a block If/Unless with its implicit Nop else")
       end
 
       condition = children[0]
       then_body = children[1]
+      boundary = chain_boundary || ending.start_byte
       unless condition.span.end_byte < then_body.span.start_byte &&
              gap_has_line_break?(condition.span.end_byte, then_body.span.start_byte) &&
-             then_body.span.end_byte < ending.start_byte && gap_has_line_break?(then_body.span.end_byte, ending.start_byte)
+             then_body.span.end_byte < boundary && gap_has_line_break?(then_body.span.end_byte, boundary)
         raise ArgumentError.new("Case control then edges require source-owned line-separated, non-semicolon gaps")
       end
 
@@ -247,6 +274,55 @@ module AdamasV2
       else
         raise ArgumentError.new("Case must occupy the singleton or direct Expressions block-control then slot")
       end
+    end
+
+    # Case ownership is checked before the final If-chain seal. This provisional
+    # exception admits only the source-authenticated child-2 link while ancestry
+    # continues toward the already-admitted method or Case-arm statement slot.
+    private def source_linked_chain_child?(
+      previous_index : Int32,
+      current_index : Int32,
+      nodes : Array(SyntaxNode),
+      parent_index : Array(Int32),
+    ) : Bool
+      previous = nodes[previous_index]?
+      current = nodes[current_index]?
+      return false unless previous && current && previous.kind.if? && current.kind.if?
+      return false unless parent_index[current_index]? == previous_index && previous.children.size == 3 &&
+                          previous.children[2] == current.ref
+
+      previous_member = @if_chain_source_index.try(&.member_at(previous.span.start_byte))
+      current_member = @if_chain_source_index.try(&.member_at(current.span.start_byte))
+      return false unless previous_member && current_member && previous_member.outgoing? && current_member.incoming?
+
+      marker_start = previous_member.outgoing_marker_start_byte
+      return false unless marker_start && marker_start == current.span.start_byte &&
+                          current_member.incoming_marker_start_byte == marker_start &&
+                          previous_member.control_start_byte == current_member.control_start_byte
+
+      index = @if_chain_source_index
+      return false unless index
+      control = index.control_for_marker(marker_start)
+      return false unless control && control.start_byte == previous_member.control_start_byte &&
+                          previous_member.end_start_byte == control.end_start_byte &&
+                          previous_member.end_end_byte == control.end_end_byte &&
+                          current_member.end_start_byte == control.end_start_byte &&
+                          current_member.end_end_byte == control.end_end_byte
+
+      previous_candidates = @if_nodes_by_start[previous_member.start_byte]?
+      current_candidates = @if_nodes_by_start[current_member.start_byte]?
+      return false unless previous_candidates && previous_candidates.size == 1 && previous_candidates.first.ref == previous.ref
+      return false unless current_candidates && current_candidates.size == 1 && current_candidates.first.ref == current.ref
+
+      previous.span.end_byte == control.end_end_byte && exact_chain_end_span?(previous, control.end_start_byte, control.end_end_byte) &&
+        current.span.end_byte == control.end_end_byte && exact_chain_end_span?(current, control.end_start_byte, control.end_end_byte)
+    end
+
+    private def exact_chain_end_span?(node : SyntaxNode, start_byte : Int64, end_byte : Int64) : Bool
+      ending = node.end_span
+      return false unless ending
+
+      ending.start_byte == start_byte && ending.end_byte == end_byte
     end
 
     private def validate_nominal_method_body_owner!(

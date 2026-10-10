@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 from typing import Any
 
 
@@ -466,6 +467,7 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any]) -
     _validate_proc_literal_family(nodes, child_slots, spans, source_bytes)
     _validate_loop_transfer_family(nodes, child_slots, spans, source_bytes)
     _validate_floor_division_family(nodes, child_slots, spans, source_bytes)
+    _validate_elsif_chain_family(nodes, child_slots, spans, source_bytes)
 
 
 def _validate_proc_literal_family(nodes, child_slots, spans, source_bytes):
@@ -526,6 +528,32 @@ def _validate_floor_division_family(nodes, child_slots, spans, source_bytes):
         validate(nodes, child_slots, spans, source_bytes)
     except ValueError as exc:
         raise CandidateWireError(f"floor-division transport is invalid: {exc}") from exc
+
+
+def _validate_elsif_chain_family(nodes, child_slots, spans, source_bytes):
+    # This guard is deliberately unconditional: selector choice and candidate
+    # node tags cannot hide an authored source marker from the closed wire.
+    helper_path = Path(__file__).with_name("elsif_chain_validation.py")
+    module_name = "_adamas_candidate_elsif_chain_validation"
+    module = sys.modules.get(module_name)
+    if module is None:
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise CandidateWireError("The fixed If-chain source validator cannot be loaded")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(module_name, None)
+            raise
+    validate = getattr(module, "validate_elsif_chain_wire", None)
+    if not callable(validate):
+        raise CandidateWireError("The fixed If-chain source validator has no entry point")
+    try:
+        validate(nodes, child_slots, spans, source_bytes)
+    except ValueError as exc:
+        raise CandidateWireError(f"If/elsif transport is invalid: {exc}") from exc
 
 
 def _validate_method_keyword_separator(node: dict[str, Any], span: dict[str, Any],

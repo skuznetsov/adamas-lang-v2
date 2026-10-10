@@ -1,3 +1,5 @@
+require "set"
+
 module AdamasV2
   # A structurally valid, revision-owned arena. Nodes can only be retrieved
   # with a handle whose owner and index match this arena; Parser.parse owns
@@ -8,10 +10,11 @@ module AdamasV2
     getter root : NodeRef
 
     @nodes : Array(SyntaxNode)
+    @if_chain_members : Set(NodeRef)
 
     def initialize(@revision : SourceRevision, @arena_id : ArenaId, @root : NodeRef, nodes : Array(SyntaxNode))
       @nodes = nodes.dup
-      SyntaxTreeValidator.new(@revision, @arena_id, @root, @nodes).validate!
+      @if_chain_members = SyntaxTreeValidator.new(@revision, @arena_id, @root, @nodes).validate!
     end
 
     def nodes : Array(SyntaxNode)
@@ -25,6 +28,11 @@ module AdamasV2
     def resolve(ref : NodeRef) : SyntaxNode
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       @nodes[ref.index.to_i32]
+    end
+
+    def if_chain_member?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @if_chain_members.includes?(ref)
     end
   end
 end
