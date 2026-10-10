@@ -228,7 +228,7 @@ def load_verified_schema_binding(repo_root: Path, schema_path: Path | None = Non
         "artifact_bytes_per_member": 16 * 1024 * 1024,
         "artifact_bytes_per_run": 256 * 1024 * 1024,
         "run_index_bytes": 128 * 1024,
-        "members": 128,
+        "members": 256,
         "source_bytes_per_member": MAX_SOURCE_BYTES_EACH,
         "source_bytes_per_run": MAX_SOURCE_BYTES_TOTAL,
         "verified_view_bytes": 128 * 1024,

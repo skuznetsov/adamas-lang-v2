@@ -408,7 +408,10 @@ def _run_fixture(schema: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]
     ]
     verified_view = {
         **capture,
-        "view": {"members": members},
+        "view": {
+            "schema": "adamas-v2-static-literal-local-require-closure/v1",
+            "members": members,
+        },
     }
     rows = [_published_row(i, member, raw) for i, (member, _, raw) in enumerate(artifacts)]
     index = {

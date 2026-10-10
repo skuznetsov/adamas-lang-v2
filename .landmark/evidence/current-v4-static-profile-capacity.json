@@ -1,0 +1,571 @@
+{
+  "adversary_review": {
+    "limits": "This confirms repeatability of the bound capacity integration run. It does not widen the claim to current-corpus size, parser semantics, or bootstrap.",
+    "record": {
+      "bytes": 1335,
+      "elapsed_seconds": 15.554061,
+      "path": "/private/tmp/adamas-v2-capacity-root-review-20261010-01/record.json",
+      "sha256": "a81f2ad42bb78916f87f2e8afecdca44c228336ab93807d1ff2a055ce33abcba"
+    },
+    "scope": "A separate invocation reran the corrected driver with stable before/after SHA-256 and zero stderr; it observed the same acceptance/refusal matrix and 256-member full capture/replay.",
+    "stderr": {
+      "bytes": 0,
+      "path": "/private/tmp/adamas-v2-capacity-root-review-20261010-01/stderr.raw",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "stdout": {
+      "bytes": 700,
+      "path": "/private/tmp/adamas-v2-capacity-root-review-20261010-01/stdout.raw",
+      "sha256": "d4965bae2c25aeb35e488498832ed140bdba9c6319c0d0b9c3dbf0f0b61e5570"
+    },
+    "verdict": "ROBUST"
+  },
+  "claim": {
+    "level": "VERIFIED",
+    "not_claimed": [
+      "The live compiler corpus has 256 members; the tested live graph remains 127 members.",
+      "Generated comment-only fixture leaves demonstrate Crystal parser compatibility, full AST parity, semantics, runtime support, or S1/bootstrap completion.",
+      "Synthetic nested v2/257 reader DTOs are authenticated verified views; they are reject-only adversarial inputs after production view preparation rejects the roster."
+    ],
+    "scope": "One isolated Git fixture derived from the authenticated 127-member literal-header source graph, using the exact production-tool snapshot and pinned Crystal executable recorded below. The invocation checkout at HEAD 1ff9a4804d0d430e7e1f1cc3ae2b7afb2c6464dd itself remained a 127-member graph.",
+    "statement": "The bound current-v4 tooling preserves static profile v1 at 128 members and admits profile v2 through 256 members, as exercised through actual Crystal capture and strict every-artifact replay."
+  },
+  "decay": "Refresh this packet if the frozen source baseline, any of the 25 schema-bound sources, schema maps, any of the bound production-tool inputs, the pinned Crystal executable/SDK/toolchain, or the integration driver changes. Mutating a retained view, index, or member artifact also invalidates the corresponding replay witness. A later live source closure requires its own current-corpus census/capture/replay chain; it does not change this historical fixture result.",
+  "lineage": {
+    "authenticated_template": {
+      "bytes": 85730,
+      "edges": 177,
+      "external_edges": 19,
+      "local_edges": 158,
+      "members": 127,
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-9e62e68c7b84eb6f061437a98402455b2c4e6408-01/static-local-manifest.json",
+      "reported_head": "9e62e68c7b84eb6f061437a98402455b2c4e6408",
+      "sha256": "ed2e84b477c090854f8924b775e01237c698edd5f71458ed5b45554180fba234",
+      "source_bytes": 1317780
+    },
+    "compiled_candidate_cli": {
+      "bytes": 3953392,
+      "path": "/private/tmp/current-v4-capacity-profile-v2-real-integration-20261009-13/runtime/source_closure_candidate_tree",
+      "sha256": "27808e13f578f5f38f4346b86d8431542d5bd12f2b7c6e46665a08eab8d577ef"
+    },
+    "driver": {
+      "bytes": 71692,
+      "path": "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/check_current_static_profile_v2_capacity.py",
+      "sha256": "717f69a7e4cd3c93a3eb2e25266e726b0924de7c1c6c40882caf6e6dc9e24fd5"
+    },
+    "fixture_graphs": {
+      "127": {
+        "edges": 177,
+        "external_edges": 19,
+        "fixture_head": "784e9384e4e20bf913d3891275f080a11e36daf8",
+        "local_edges": 158,
+        "members": 127,
+        "source_bytes": 1317780
+      },
+      "128": {
+        "edges": 178,
+        "external_edges": 19,
+        "fixture_head": "7b2d4f451b087740029ff8d0abb8cdd2d9271977",
+        "local_edges": 159,
+        "members": 128,
+        "source_bytes": 1317860
+      },
+      "129": {
+        "edges": 179,
+        "external_edges": 19,
+        "fixture_head": "257f54b8b0548be2978d7bc80c4c47986373b252",
+        "local_edges": 160,
+        "members": 129,
+        "source_bytes": 1317940
+      },
+      "256": {
+        "edges": 306,
+        "external_edges": 19,
+        "fixture_head": "0bac0c0c6caac3389ac27088c4ad2d2184e60455",
+        "local_edges": 287,
+        "members": 256,
+        "source_bytes": 1328100
+      },
+      "257": {
+        "edges": 307,
+        "external_edges": 19,
+        "fixture_head": "b995826b23f7522b035771a086a920ba0035ca48",
+        "local_edges": 288,
+        "members": 257,
+        "source_bytes": 1328180
+      }
+    },
+    "fixture_method": "Preserve the frozen source tree and schema-bound source bytes, then prepend literal require lines to tracked schema-unbound src/adamas_v2/compiler/frontend_single_unit_parser_port.cr and add tracked leaves containing only comments. The production scanner derives ordered graphs at each committed fixture state.",
+    "historical_fixture_source_head": "1ff9a4804d0d430e7e1f1cc3ae2b7afb2c6464dd",
+    "historical_schema_maps_v1_v3": {
+      "tools/candidate/source_closure_candidate_schema_v1.json": {
+        "bytes": 16626,
+        "sha256": "6ac1c4c12e10b1c90527620ee111ccbd8c71f98f722fdb26e71e21bf761b4793"
+      },
+      "tools/candidate/source_closure_candidate_schema_v2.json": {
+        "bytes": 16670,
+        "sha256": "ba9206df0aab02b26e37d919eeb6b8687122ed455c03539346a83fa2184d6641"
+      },
+      "tools/candidate/source_closure_candidate_schema_v3.json": {
+        "bytes": 16834,
+        "sha256": "d2575051746552d84c3936f2e8a48b47b0a945dde0a3498da6da5fe64b09c89b"
+      }
+    },
+    "pinned_crystal": {
+      "binary_bytes": 38792408,
+      "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "production_tool_inputs_after": {
+      "tools/candidate/_source_closure_manifest_graph.py": {
+        "bytes": 7951,
+        "sha256": "2c390c2b67f48c2462d0fa18fc907764308a044fff060aa277742af85e8acbbd"
+      },
+      "tools/candidate/_source_closure_manifest_io.py": {
+        "bytes": 9906,
+        "sha256": "48add4abaca8ff1853ceaf83ed5cc79bac7878e598add0e37125c8de2ab2e718"
+      },
+      "tools/candidate/_source_closure_manifest_metadata.py": {
+        "bytes": 17012,
+        "sha256": "e7c49ed6dfb59186f205b8dbeff9d3a24c4470a7b86fe1abcc4cd09d1fb7e59a"
+      },
+      "tools/candidate/_source_closure_manifest_types.py": {
+        "bytes": 6220,
+        "sha256": "9ee82285e2d6a05877235c626d855a1879fddcb7d255d13e3d9d979de0320227"
+      },
+      "tools/candidate/compare_source_closure.py": {
+        "bytes": 75332,
+        "sha256": "07f7f697bec94e9a07910ab92bfee84a8e4ad872c1cda01d2c0ca75e647a860b"
+      },
+      "tools/candidate/current_v4_candidate_operations.py": {
+        "bytes": 71445,
+        "sha256": "8e077376792a36815a738e9542144f9554212acf37d32c62a190e3c4a15c09e5"
+      },
+      "tools/candidate/current_v4_census_validation.py": {
+        "bytes": 47034,
+        "sha256": "d1f7d0498b24fba226bc404cfc0bfbcf1713e1a997c39155439d3b6bf9c12e84"
+      },
+      "tools/candidate/source_closure_candidate_schema.py": {
+        "bytes": 20673,
+        "sha256": "aa38b25a56cb70e7534a376ded6344d78ffe71c987cd7df5d82d9905e1c218fd"
+      },
+      "tools/candidate/source_closure_candidate_schema_v1.json": {
+        "bytes": 16626,
+        "sha256": "6ac1c4c12e10b1c90527620ee111ccbd8c71f98f722fdb26e71e21bf761b4793"
+      },
+      "tools/candidate/source_closure_candidate_schema_v2.json": {
+        "bytes": 16670,
+        "sha256": "ba9206df0aab02b26e37d919eeb6b8687122ed455c03539346a83fa2184d6641"
+      },
+      "tools/candidate/source_closure_candidate_schema_v3.json": {
+        "bytes": 16834,
+        "sha256": "d2575051746552d84c3936f2e8a48b47b0a945dde0a3498da6da5fe64b09c89b"
+      },
+      "tools/candidate/source_closure_candidate_schema_v4.json": {
+        "bytes": 18052,
+        "sha256": "ab7ca6316966f9da1dca2ee934e85b5cd74ddab2a12d9e28e5398bb42ff9056c"
+      },
+      "tools/candidate/source_closure_candidate_tree.cr": {
+        "bytes": 5288,
+        "sha256": "3becd379bcbe4d4752c2205fff00335eaf3d8b4aa793dfa08277013dc2b16462"
+      },
+      "tools/candidate/source_closure_candidate_tree/capture_runner.cr": {
+        "bytes": 11292,
+        "sha256": "50117b428c5e3231cd9a3812d6254c88a8a7a56e75c108107e56f4f481644435"
+      },
+      "tools/candidate/source_closure_candidate_tree/member_serializer.cr": {
+        "bytes": 15914,
+        "sha256": "17b75a10dfebb2e3af407eb15cc226cf6f7c274c0382bad580c58db90da60c25"
+      },
+      "tools/candidate/source_closure_candidate_tree/model.cr": {
+        "bytes": 11590,
+        "sha256": "35fa730b9304ff34cbafe551f1ec69e3a08b1706fb58660fa9698fb6859b49f8"
+      },
+      "tools/candidate/source_closure_candidate_tree/prepare_verified_view.py": {
+        "bytes": 9402,
+        "sha256": "57449867be9f85cfaafafd9ab32ee34aa7a61738b7e5e07089934b85fadba156"
+      },
+      "tools/candidate/source_closure_candidate_tree/proc_literal_wire.py": {
+        "bytes": 10278,
+        "sha256": "0bcbaefcfdd56418e954d6bea0ffa6465a1e325d64ac12b0d47f2206d0c846dd"
+      },
+      "tools/candidate/source_closure_candidate_tree/secure_io.cr": {
+        "bytes": 9388,
+        "sha256": "96469de26f71d0d3c53336096228dc9459779874b20110bf13a1c77aca150e63"
+      },
+      "tools/candidate/source_closure_candidate_tree/wire.py": {
+        "bytes": 48646,
+        "sha256": "40c063cbb851e4bea7097ca0817b2bd724b0cb70550af7ab53aac836a5fd2621"
+      },
+      "tools/candidate/source_closure_manifest.py": {
+        "bytes": 15531,
+        "sha256": "4e197738ff57bb8bfde902c887ccd60a963ef0a69ee29e75f787a59b42d51eea"
+      },
+      "tools/oracle/oracle-manifest.json": {
+        "bytes": 1600,
+        "sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701"
+      }
+    },
+    "production_tool_inputs_before": {
+      "tools/candidate/_source_closure_manifest_graph.py": {
+        "bytes": 7951,
+        "sha256": "2c390c2b67f48c2462d0fa18fc907764308a044fff060aa277742af85e8acbbd"
+      },
+      "tools/candidate/_source_closure_manifest_io.py": {
+        "bytes": 9906,
+        "sha256": "48add4abaca8ff1853ceaf83ed5cc79bac7878e598add0e37125c8de2ab2e718"
+      },
+      "tools/candidate/_source_closure_manifest_metadata.py": {
+        "bytes": 17012,
+        "sha256": "e7c49ed6dfb59186f205b8dbeff9d3a24c4470a7b86fe1abcc4cd09d1fb7e59a"
+      },
+      "tools/candidate/_source_closure_manifest_types.py": {
+        "bytes": 6220,
+        "sha256": "9ee82285e2d6a05877235c626d855a1879fddcb7d255d13e3d9d979de0320227"
+      },
+      "tools/candidate/compare_source_closure.py": {
+        "bytes": 75332,
+        "sha256": "07f7f697bec94e9a07910ab92bfee84a8e4ad872c1cda01d2c0ca75e647a860b"
+      },
+      "tools/candidate/current_v4_candidate_operations.py": {
+        "bytes": 71445,
+        "sha256": "8e077376792a36815a738e9542144f9554212acf37d32c62a190e3c4a15c09e5"
+      },
+      "tools/candidate/current_v4_census_validation.py": {
+        "bytes": 47034,
+        "sha256": "d1f7d0498b24fba226bc404cfc0bfbcf1713e1a997c39155439d3b6bf9c12e84"
+      },
+      "tools/candidate/source_closure_candidate_schema.py": {
+        "bytes": 20673,
+        "sha256": "aa38b25a56cb70e7534a376ded6344d78ffe71c987cd7df5d82d9905e1c218fd"
+      },
+      "tools/candidate/source_closure_candidate_schema_v1.json": {
+        "bytes": 16626,
+        "sha256": "6ac1c4c12e10b1c90527620ee111ccbd8c71f98f722fdb26e71e21bf761b4793"
+      },
+      "tools/candidate/source_closure_candidate_schema_v2.json": {
+        "bytes": 16670,
+        "sha256": "ba9206df0aab02b26e37d919eeb6b8687122ed455c03539346a83fa2184d6641"
+      },
+      "tools/candidate/source_closure_candidate_schema_v3.json": {
+        "bytes": 16834,
+        "sha256": "d2575051746552d84c3936f2e8a48b47b0a945dde0a3498da6da5fe64b09c89b"
+      },
+      "tools/candidate/source_closure_candidate_schema_v4.json": {
+        "bytes": 18052,
+        "sha256": "ab7ca6316966f9da1dca2ee934e85b5cd74ddab2a12d9e28e5398bb42ff9056c"
+      },
+      "tools/candidate/source_closure_candidate_tree.cr": {
+        "bytes": 5288,
+        "sha256": "3becd379bcbe4d4752c2205fff00335eaf3d8b4aa793dfa08277013dc2b16462"
+      },
+      "tools/candidate/source_closure_candidate_tree/capture_runner.cr": {
+        "bytes": 11292,
+        "sha256": "50117b428c5e3231cd9a3812d6254c88a8a7a56e75c108107e56f4f481644435"
+      },
+      "tools/candidate/source_closure_candidate_tree/member_serializer.cr": {
+        "bytes": 15914,
+        "sha256": "17b75a10dfebb2e3af407eb15cc226cf6f7c274c0382bad580c58db90da60c25"
+      },
+      "tools/candidate/source_closure_candidate_tree/model.cr": {
+        "bytes": 11590,
+        "sha256": "35fa730b9304ff34cbafe551f1ec69e3a08b1706fb58660fa9698fb6859b49f8"
+      },
+      "tools/candidate/source_closure_candidate_tree/prepare_verified_view.py": {
+        "bytes": 9402,
+        "sha256": "57449867be9f85cfaafafd9ab32ee34aa7a61738b7e5e07089934b85fadba156"
+      },
+      "tools/candidate/source_closure_candidate_tree/proc_literal_wire.py": {
+        "bytes": 10278,
+        "sha256": "0bcbaefcfdd56418e954d6bea0ffa6465a1e325d64ac12b0d47f2206d0c846dd"
+      },
+      "tools/candidate/source_closure_candidate_tree/secure_io.cr": {
+        "bytes": 9388,
+        "sha256": "96469de26f71d0d3c53336096228dc9459779874b20110bf13a1c77aca150e63"
+      },
+      "tools/candidate/source_closure_candidate_tree/wire.py": {
+        "bytes": 48646,
+        "sha256": "40c063cbb851e4bea7097ca0817b2bd724b0cb70550af7ab53aac836a5fd2621"
+      },
+      "tools/candidate/source_closure_manifest.py": {
+        "bytes": 15531,
+        "sha256": "4e197738ff57bb8bfde902c887ccd60a963ef0a69ee29e75f787a59b42d51eea"
+      },
+      "tools/oracle/oracle-manifest.json": {
+        "bytes": 1600,
+        "sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701"
+      }
+    },
+    "production_tool_inputs_stable": true,
+    "schema_bound_sources": 25,
+    "tested_checkout_head": "1ff9a4804d0d430e7e1f1cc3ae2b7afb2c6464dd",
+    "tested_checkout_live_127_verified": true,
+    "v4_schema_map_sha256": "ab7ca6316966f9da1dca2ee934e85b5cd74ddab2a12d9e28e5398bb42ff9056c"
+  },
+  "packet_id": "current-v4-static-profile-capacity",
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "title": "Current-v4 static profile capacity integration",
+  "verification": {
+    "actual_captures": {
+      "128_v1": {
+        "artifact_files": 129,
+        "fixture_head": "7b2d4f451b087740029ff8d0abb8cdd2d9271977",
+        "index_bytes": 50088,
+        "index_sha256": "d7498056071d1a733d45edb3cc84a07ff2e1bf5d61246fad1d271230a5637d40",
+        "members": 128,
+        "parse_statuses": {
+          "Complete": 22,
+          "Unsupported": 106
+        },
+        "projection_statuses": {
+          "Complete": 22,
+          "NotAttempted": 106
+        },
+        "run_artifact_bytes": 2361844,
+        "run_directory": "/private/tmp/current-v4-capacity-profile-v2-real-integration-20261009-13/artifacts/runs/capture-128",
+        "strict_replay": "PASS_ALL_ARTIFACTS",
+        "view_bytes": 64381,
+        "view_sha256": "05713343c6d6f7d1d300fe9241e2708be0f2e7d5ecf103dc648face853f7a2cf"
+      },
+      "129_v2": {
+        "artifact_files": 130,
+        "fixture_head": "257f54b8b0548be2978d7bc80c4c47986373b252",
+        "index_bytes": 50467,
+        "index_sha256": "47ee66360b0f43231b78cdd3fbb505aeea763fceb17376b8de8b8f7505564501",
+        "members": 129,
+        "parse_statuses": {
+          "Complete": 23,
+          "Unsupported": 106
+        },
+        "projection_statuses": {
+          "Complete": 23,
+          "NotAttempted": 106
+        },
+        "run_artifact_bytes": 2364160,
+        "run_directory": "/private/tmp/current-v4-capacity-profile-v2-real-integration-20261009-13/artifacts/runs/capture-129",
+        "strict_replay": "PASS_ALL_ARTIFACTS",
+        "view_bytes": 64778,
+        "view_sha256": "ec84f2b61ea59212c0defa5b9b3e5dab923da32e738cc40fd09f3baf62e1ba1e"
+      },
+      "256_v2": {
+        "artifact_files": 257,
+        "fixture_head": "0bac0c0c6caac3389ac27088c4ad2d2184e60455",
+        "index_bytes": 98600,
+        "index_sha256": "ea33800508494fcf45d9829b959d98306b88e75b6a1b8c01042562bdb11283c7",
+        "members": 256,
+        "parse_statuses": {
+          "Complete": 150,
+          "Unsupported": 106
+        },
+        "projection_statuses": {
+          "Complete": 150,
+          "NotAttempted": 106
+        },
+        "run_artifact_bytes": 2657678,
+        "run_directory": "/private/tmp/current-v4-capacity-profile-v2-real-integration-20261009-13/artifacts/runs/capture-256",
+        "strict_replay": "PASS_ALL_ARTIFACTS",
+        "view_bytes": 115496,
+        "view_sha256": "53ab0813a5ef6388e906d737fa4c7ec8e800ca17ae743b56df7929c928c73475"
+      }
+    },
+    "command": [
+      "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+      "-I",
+      "-B",
+      "-S",
+      "spec/frontend/check_current_static_profile_v2_capacity.py"
+    ],
+    "fixed_build_environment": {
+      "DEVELOPER_DIR": "/Library/Developer/CommandLineTools",
+      "PATH": "/opt/homebrew/bin:/opt/homebrew/opt/llvm/bin:/usr/bin:/bin",
+      "SDKROOT": "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk",
+      "child_timeout_seconds": 115,
+      "combined_stdout_stderr_bytes": 1048576
+    },
+    "mutation_matrix": [
+      {
+        "case": "altered-source",
+        "message": "source member roster/order differs at src/adamas_v2/capacity_profile_v2/member_128.cr",
+        "result": "REJECTED",
+        "type": "ManifestError"
+      },
+      {
+        "case": "altered-hash",
+        "message": "source member roster/order differs at src/adamas_v2/capacity_profile_v2/member_128.cr",
+        "result": "REJECTED",
+        "type": "ManifestError"
+      },
+      {
+        "case": "altered-order",
+        "message": "members[1] has invalid order or source path",
+        "result": "REJECTED",
+        "type": "ManifestError"
+      },
+      {
+        "case": "duplicate-member",
+        "message": "duplicate source member: src/adamas_v2/native/llvm_scalar_backend.cr",
+        "result": "REJECTED",
+        "type": "ManifestError"
+      },
+      {
+        "case": "altered-edge",
+        "message": "literal local edge roster/order differs at src/adamas_v2/compiler/frontend_single_unit_parser_port.cr:1",
+        "result": "REJECTED",
+        "type": "ManifestError"
+      },
+      {
+        "case": "removed-source",
+        "message": "local require target is invalid from src/adamas_v2/compiler/frontend_single_unit_parser_port.cr: unresolved local require: ../capacity_profile_v2/member_128",
+        "result": "REJECTED",
+        "type": "ManifestError"
+      },
+      {
+        "case": "symlink-source",
+        "message": "local require target is invalid from src/adamas_v2/compiler/frontend_single_unit_parser_port.cr: symlink in local require path is not allowed: ../capacity_profile_v2/member_128",
+        "result": "REJECTED",
+        "type": "ManifestError"
+      }
+    ],
+    "nested_profile_adversary": {
+      "construction_scope": {
+        "v1_129": "A genuine prepared v2/129 view with only its nested profile schema changed to v1.",
+        "v2_257": "Synthetic rejection-only DTO from the scanned 257-member graph after production manifest/view preparation rejected it; not authenticated verified-view evidence."
+      },
+      "crystal_view_v1_129": {
+        "exit_code": "2",
+        "message": "candidate tree capture refused: member count is outside its integer bound\n"
+      },
+      "crystal_view_v2_257": {
+        "exit_code": "2",
+        "message": "candidate tree capture refused: member count is outside its integer bound\n"
+      },
+      "python_index_v1_129": {
+        "message": "run index verified roster exceeds its profile bound",
+        "type": "CandidateWireError"
+      },
+      "python_index_v2_257": {
+        "message": "run index verified roster exceeds its profile bound",
+        "type": "CandidateWireError"
+      },
+      "python_view_v1_129": {
+        "message": "verified member roster exceeds its profile bound",
+        "type": "CandidateWireError"
+      },
+      "python_view_v2_257": {
+        "message": "verified member roster exceeds its profile bound",
+        "type": "CandidateWireError"
+      }
+    },
+    "profile_matrix": [
+      {
+        "crystal_capture": "Complete",
+        "index_replay": "PASS_ALL_ARTIFACTS",
+        "manifest": "ACCEPT",
+        "members": 128,
+        "profile": "v1",
+        "python_view": "ACCEPT"
+      },
+      {
+        "manifest": "REJECT_PROFILE_CAP",
+        "members": 129,
+        "preparation_refusal": {
+          "exit_code": 2,
+          "message": "candidate tree preparation refused: manifest member list is outside the adamas-v2-static-literal-local-require-closure/v1 roster size"
+        },
+        "profile": "v1"
+      },
+      {
+        "crystal_capture": "Complete",
+        "index_replay": "PASS_ALL_ARTIFACTS",
+        "manifest": "ACCEPT",
+        "members": 129,
+        "profile": "v2",
+        "python_view": "ACCEPT"
+      },
+      {
+        "crystal_capture": "Complete",
+        "index_replay": "PASS_ALL_ARTIFACTS",
+        "manifest": "ACCEPT",
+        "members": 256,
+        "profile": "v2",
+        "python_view": "ACCEPT"
+      },
+      {
+        "manifest": "REJECT_PROFILE_CAP",
+        "members": 257,
+        "preparation_refusal": {
+          "exit_code": 2,
+          "message": "candidate tree preparation refused: manifest member list is outside the adamas-v2-static-literal-local-require-closure/v2 roster size"
+        },
+        "profile": "v2"
+      }
+    ],
+    "replay_rule": "PASS_ALL_ARTIFACTS for every member in each positive run; all capture argv omit --member-order.",
+    "result": {
+      "bytes": 231405,
+      "elapsed_seconds": 15.50874,
+      "path": "/private/tmp/current-v4-capacity-profile-v2-real-integration-20261009-13/result.json",
+      "sha256": "54b579664d1630fd89baf7b6f0ca1fade384efcf86eaeaa6eefdffc896b3359b"
+    },
+    "retained_run_root": "/private/tmp/current-v4-capacity-profile-v2-real-integration-20261009-13",
+    "run_indexes": {
+      "128_v1": {
+        "bytes": 50088,
+        "path": "/private/tmp/current-v4-capacity-profile-v2-real-integration-20261009-13/artifacts/runs/capture-128/run-index.json",
+        "sha256": "d7498056071d1a733d45edb3cc84a07ff2e1bf5d61246fad1d271230a5637d40"
+      },
+      "129_v2": {
+        "bytes": 50467,
+        "path": "/private/tmp/current-v4-capacity-profile-v2-real-integration-20261009-13/artifacts/runs/capture-129/run-index.json",
+        "sha256": "47ee66360b0f43231b78cdd3fbb505aeea763fceb17376b8de8b8f7505564501"
+      },
+      "256_v2": {
+        "bytes": 98600,
+        "path": "/private/tmp/current-v4-capacity-profile-v2-real-integration-20261009-13/artifacts/runs/capture-256/run-index.json",
+        "sha256": "ea33800508494fcf45d9829b959d98306b88e75b6a1b8c01042562bdb11283c7"
+      }
+    },
+    "status": "PASS_REAL_CURRENT_V4_CAPACITY_INTEGRATION",
+    "transcript_location": "transcript array in the bound result JSON; capture run directories and all view/index/member files are retained under the run root.",
+    "unchanged_caps": {
+      "artifact_bytes_each": 16777216,
+      "artifact_bytes_total": 268435456,
+      "census_input_paths": 320,
+      "edges": 2048,
+      "index_bytes": 131072,
+      "schema_map_capture_limits": {
+        "artifact_bytes_per_member": 16777216,
+        "artifact_bytes_per_run": 268435456,
+        "members": 256,
+        "run_index_bytes": 131072,
+        "source_bytes_per_member": 65536,
+        "source_bytes_per_run": 2097152,
+        "verified_view_bytes": 131072
+      },
+      "schema_map_sha256": "ab7ca6316966f9da1dca2ee934e85b5cd74ddab2a12d9e28e5398bb42ff9056c",
+      "source_bytes_each": 65536,
+      "source_bytes_total": 2097152,
+      "static_v1_members": 128,
+      "static_v2_members": 256,
+      "view_bytes": 131072
+    },
+    "view_artifacts": {
+      "128_v1": {
+        "bytes": 64381,
+        "path": "/private/tmp/current-v4-capacity-profile-v2-real-integration-20261009-13/artifacts/views/v1-128.json",
+        "sha256": "05713343c6d6f7d1d300fe9241e2708be0f2e7d5ecf103dc648face853f7a2cf"
+      },
+      "129_v2": {
+        "bytes": 64778,
+        "path": "/private/tmp/current-v4-capacity-profile-v2-real-integration-20261009-13/artifacts/views/v2-129.json",
+        "sha256": "ec84f2b61ea59212c0defa5b9b3e5dab923da32e738cc40fd09f3baf62e1ba1e"
+      },
+      "256_v2": {
+        "bytes": 115496,
+        "path": "/private/tmp/current-v4-capacity-profile-v2-real-integration-20261009-13/artifacts/views/v2-256.json",
+        "sha256": "53ab0813a5ef6388e906d737fa4c7ec8e800ca17ae743b56df7929c928c73475"
+      }
+    }
+  }
+}

@@ -3,7 +3,7 @@
     "artifact_bytes_per_member": 16777216,
     "artifact_bytes_per_run": 268435456,
     "run_index_bytes": 131072,
-    "members": 128,
+    "members": 256,
     "source_bytes_per_member": 65536,
     "source_bytes_per_run": 2097152,
     "verified_view_bytes": 131072

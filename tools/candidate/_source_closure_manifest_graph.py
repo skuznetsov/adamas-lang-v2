@@ -4,7 +4,7 @@ from pathlib import Path
 import types
 from typing import Any
 from _adamas_source_closure_manifest_types import (
-    MAX_EDGES, MAX_MEMBERS, MAX_PINNED_SOURCE_BYTES, MAX_SOURCE_BYTES_EACH,
+    MAX_EDGES, MAX_PINNED_SOURCE_BYTES, MAX_SOURCE_BYTES_EACH,
     MAX_SOURCE_BYTES_TOTAL, ManifestError, PinnedSource, _EXPECTED_PINNED_SOURCE_BASIS,
     _InputFingerprint, _RESOLUTION_STATUS,
 )
@@ -38,6 +38,7 @@ def _source_walk(
     pin_prefix: str,
     expected_members: list[dict[str, Any]],
     expected_edges: list[dict[str, Any]],
+    member_cap: int,
     scanner: types.ModuleType,
     fingerprints: list[_InputFingerprint],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, int, int, set[str]]:
@@ -56,8 +57,8 @@ def _source_walk(
             raise ManifestError(f"literal local require cycle is unsupported: {relative}")
         if relative in visited:
             return
-        if len(member_rows) >= MAX_MEMBERS:
-            raise ManifestError("source graph exceeds member cap before traversal")
+        if len(member_rows) >= member_cap:
+            raise ManifestError("source graph exceeds profile member cap before traversal")
         data = read_regular_beneath(root, relative, MAX_SOURCE_BYTES_EACH)
         total_bytes += len(data)
         if total_bytes > MAX_SOURCE_BYTES_TOTAL:

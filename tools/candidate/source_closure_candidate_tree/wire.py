@@ -23,7 +23,10 @@ RUN_SCHEMA = "adamas-v2-candidate-syntax-run/v1"
 VIEW_SCHEMA = "adamas-v2-verified-source-closure-view/v1"
 MAX_JSON_DEPTH = 64
 MAX_VIEW_BYTES = 128 * 1024
-MAX_MEMBERS = 128
+MAX_MEMBERS = 256
+MAX_STATIC_V1_MEMBERS = 128
+STATIC_SCHEMA_V1 = "adamas-v2-static-literal-local-require-closure/v1"
+STATIC_SCHEMA_V2 = "adamas-v2-static-literal-local-require-closure/v2"
 MAX_SOURCE_BYTES_EACH = 64 * 1024
 MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
 MAX_ARTIFACT_BYTES_EACH = 16 * 1024 * 1024
@@ -200,7 +203,11 @@ def validate_verified_view(raw: bytes, *, expected_sha256: str, expected_manifes
     view = _object(wrapper["view"], {
         "schema", "root", "head", "pin", "members", "edges", "counts", "closure_sha256", "manifest_sha256",
     }, "verified view payload")
-    if view["schema"] != "adamas-v2-static-literal-local-require-closure/v1":
+    if view["schema"] == STATIC_SCHEMA_V1:
+        member_cap = MAX_STATIC_V1_MEMBERS
+    elif view["schema"] == STATIC_SCHEMA_V2:
+        member_cap = MAX_MEMBERS
+    else:
         raise CandidateWireError("verified manifest schema is unsupported")
     if view["head"] != capture["head"] or view["pin"] != capture["pin"]:
         raise CandidateWireError("verified view identity differs from its wrapper")
@@ -210,22 +217,22 @@ def validate_verified_view(raw: bytes, *, expected_sha256: str, expected_manifes
         raise CandidateWireError("verified view root is not the current aggregator")
     members = view["members"]
     counts = view["counts"]
-    if type(members) is not list or not 1 <= len(members) <= MAX_MEMBERS:
-        raise CandidateWireError("verified member roster exceeds its bound")
+    if type(members) is not list or not 1 <= len(members) <= member_cap:
+        raise CandidateWireError("verified member roster exceeds its profile bound")
     counts = _object(counts, {
         "cycle_back_edges", "external_edges", "external_names", "local_edges", "members", "source_bytes", "unresolved_inputs",
     }, "verified counts")
     validated_counts = {key: _integer(value, f"verified counts.{key}", 0, 2_147_483_647) for key, value in counts.items()}
     if validated_counts["cycle_back_edges"] != 0 or validated_counts["unresolved_inputs"] != 0:
         raise CandidateWireError("verified closure contains cycles or unresolved source edges")
-    if _integer(counts["members"], "verified member count", 1, MAX_MEMBERS) != len(members):
+    if _integer(counts["members"], "verified member count", 1, member_cap) != len(members):
         raise CandidateWireError("verified member count disagrees with roster")
     total_source = 0
     paths: set[str] = set()
     validated_members: list[dict[str, Any]] = []
     for index, row in enumerate(members):
         row = _object(row, {"order", "path", "bytes", "sha256"}, f"verified member[{index}]")
-        if _integer(row["order"], f"member[{index}].order", 0, MAX_MEMBERS - 1) != index:
+        if _integer(row["order"], f"member[{index}].order", 0, member_cap - 1) != index:
             raise CandidateWireError("verified member order is not contiguous")
         path = _safe_path(row["path"], f"member[{index}].path")
         if not path.startswith("src/") or not path.endswith(".cr") or path in paths:
@@ -767,7 +774,15 @@ def _validate_run_directory_fd(run_fd: int, *, expected_index_sha256: str,
     if type(index["status"]) is not str or index["status"] not in {"Complete", "BudgetExceeded", "WriteRejected"}:
         raise CandidateWireError("candidate run index has an unknown terminal status")
     roster = view["members"]
-    if _integer(index["member_count"], "run member count", 0, MAX_MEMBERS) != len(roster):
+    if view.get("schema") == STATIC_SCHEMA_V1:
+        member_cap = MAX_STATIC_V1_MEMBERS
+    elif view.get("schema") == STATIC_SCHEMA_V2:
+        member_cap = MAX_MEMBERS
+    else:
+        raise CandidateWireError("run index source profile is unsupported")
+    if not 1 <= len(roster) <= member_cap:
+        raise CandidateWireError("run index verified roster exceeds its profile bound")
+    if _integer(index["member_count"], "run member count", 0, member_cap) != len(roster):
         raise CandidateWireError("run index member count differs from verified roster")
     rows = index["members"]
     if type(rows) is not list or len(rows) != len(roster):
@@ -781,7 +796,7 @@ def _validate_run_directory_fd(run_fd: int, *, expected_index_sha256: str,
             "artifact_sha256", "parse_status", "projection_status",
         }, f"run index member[{position}]")
         if (
-            _integer(row["order"], f"run index member[{position}].order", 0, MAX_MEMBERS - 1) != position
+            _integer(row["order"], f"run index member[{position}].order", 0, member_cap - 1) != position
             or type(row["path"]) is not str or row["path"] != source["path"]
             or _digest(row["source_sha256"], f"run index member[{position}].source_sha256") != source["sha256"]
         ):
@@ -842,7 +857,7 @@ def _validate_run_directory_fd(run_fd: int, *, expected_index_sha256: str,
             raise CandidateWireError("incomplete run lacks one terminal row and stop record")
         stop = _object(index["stop"], {"order", "path", "reason"}, "run stop record")
         if (
-            _integer(stop["order"], "run stop order", 0, MAX_MEMBERS - 1) != terminal["order"]
+            _integer(stop["order"], "run stop order", 0, member_cap - 1) != terminal["order"]
             or type(stop["path"]) is not str or stop["path"] != terminal["path"]
             or type(stop["reason"]) is not str or not stop["reason"]
         ):

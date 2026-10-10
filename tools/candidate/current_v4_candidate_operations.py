@@ -40,7 +40,7 @@ MAX_CONTEXT_BYTES = 256 * 1024
 MAX_GATE_JSON_BYTES = 8 * 1024 * 1024
 MAX_RAW_BYTES = 1024 * 1024
 MAX_ROWS = 16_384
-MAX_MEMBERS = 128
+MAX_MEMBERS = 256
 MAX_CENSUS_PLAN_BYTES = 256 * 1024
 MAX_CENSUS_RECORD_BYTES = 256 * 1024
 MAX_CENSUS_MANIFEST_BYTES = 1024 * 1024
@@ -1275,7 +1275,7 @@ def _census_input_paths(doc: dict[str, Any]) -> set[Path]:
     if type(plan) is not dict or plan.get("operation_label") != "current-v4-source-census":
         raise PolicyError("census plan does not carry the fixed current-v4 operation label")
     inputs = plan.get("inputs") if type(plan) is dict else None
-    if type(inputs) is not list or len(inputs) > 256:
+    if type(inputs) is not list or len(inputs) > 320:
         raise PolicyError("census plan input roster is malformed")
     paths: set[Path] = set()
     for row in inputs:

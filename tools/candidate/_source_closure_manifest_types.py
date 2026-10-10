@@ -4,9 +4,12 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
-SCHEMA = "adamas-v2-static-literal-local-require-closure/v1"
+SCHEMA_V1 = "adamas-v2-static-literal-local-require-closure/v1"
+SCHEMA_V2 = "adamas-v2-static-literal-local-require-closure/v2"
+SCHEMA = SCHEMA_V2
 MAX_MANIFEST_BYTES = 1024 * 1024
-MAX_MEMBERS = 128
+MAX_HISTORICAL_MEMBERS = 128
+MAX_MEMBERS = 256
 MAX_SOURCE_BYTES_EACH = 64 * 1024
 MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
 MAX_EDGES = 2048
@@ -37,12 +40,23 @@ _SCOPE_EXCLUSIONS = (
     "not a native link, C/FFI, runtime, SDK, or system framework closure",
     "non-header, dynamic, interpolated, heredoc, percent-literal, or otherwise ambiguous require forms are unresolved rather than inferred",
 )
-_SCOPE_LIMITS = {
+_SCOPE_LIMITS_V1 = {
+    "edges": MAX_EDGES,
+    "members": MAX_HISTORICAL_MEMBERS,
+    "source_bytes_each": MAX_SOURCE_BYTES_EACH,
+    "source_bytes_total": MAX_SOURCE_BYTES_TOTAL,
+}
+_SCOPE_LIMITS_V2 = {
     "edges": MAX_EDGES,
     "members": MAX_MEMBERS,
     "source_bytes_each": MAX_SOURCE_BYTES_EACH,
     "source_bytes_total": MAX_SOURCE_BYTES_TOTAL,
 }
+_SCOPE_LIMITS_BY_SCHEMA = {
+    SCHEMA_V1: (MAX_HISTORICAL_MEMBERS, _SCOPE_LIMITS_V1),
+    SCHEMA_V2: (MAX_MEMBERS, _SCOPE_LIMITS_V2),
+}
+_SCOPE_LIMITS = _SCOPE_LIMITS_V2
 _EXPECTED_PINNED_SOURCE_BASIS = "exact literal path under pinned Crystal source/src with .cr suffix"
 _RESOLUTION_STATUS = "pinned_crystal_stdlib"
 

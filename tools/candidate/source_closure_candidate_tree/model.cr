@@ -8,7 +8,10 @@ module CandidateSourceClosureTree
   VIEW_SCHEMA = "adamas-v2-verified-source-closure-view/v1"
 
   MAX_VIEW_BYTES           = 128 * 1024
-  MAX_MEMBERS              = 128
+  MAX_MEMBERS              = 256
+  MAX_STATIC_V1_MEMBERS    = 128
+  STATIC_SCHEMA_V1         = "adamas-v2-static-literal-local-require-closure/v1"
+  STATIC_SCHEMA_V2         = "adamas-v2-static-literal-local-require-closure/v2"
   MAX_SOURCE_BYTES_EACH    = 64 * 1024
   MAX_SOURCE_BYTES_TOTAL   = 2 * 1024 * 1024
   MAX_ARTIFACT_BYTES_EACH  = 16 * 1024 * 1024
@@ -105,7 +108,15 @@ module CandidateSourceClosureTree
 
       view = document["view"].as_h
       require_keys(view, %w[schema root head pin members edges counts closure_sha256 manifest_sha256], "verified view payload")
-      raise InputError.new("verified manifest schema is unsupported") unless view["schema"].as_s == "adamas-v2-static-literal-local-require-closure/v1"
+      static_schema = view["schema"].as_s
+      member_cap = case static_schema
+                   when STATIC_SCHEMA_V1
+                     MAX_STATIC_V1_MEMBERS
+                   when STATIC_SCHEMA_V2
+                     MAX_MEMBERS
+                   else
+                     raise InputError.new("verified manifest schema is unsupported")
+                   end
       raise InputError.new("verified view root differs from the current aggregator") unless view["root"].as_s == "src/adamas_v2.cr"
       raise InputError.new("view identity disagrees with its wrapper") unless view["head"].as_s == identity.head &&
                                                                               view["closure_sha256"].as_s == identity.closure_sha256 && view["manifest_sha256"].as_s == identity.manifest_sha256
@@ -117,7 +128,7 @@ module CandidateSourceClosureTree
 
       counts = view["counts"].as_h
       require_keys(counts, %w[cycle_back_edges external_edges external_names local_edges members source_bytes unresolved_inputs], "verified counts")
-      count_members = count_i32(counts["members"], "member count", MAX_MEMBERS)
+      count_members = count_i32(counts["members"], "member count", member_cap)
       total_source = count_i32(counts["source_bytes"], "source byte count", MAX_SOURCE_BYTES_TOTAL)
       local_edges = count_i32(counts["local_edges"], "local edge count", 2048)
       external_edges = count_i32(counts["external_edges"], "external edge count", 2048)
@@ -126,14 +137,14 @@ module CandidateSourceClosureTree
       raise InputError.new("verified source graph contains a cycle or unresolved edge") unless cycle_edges == 0 && unresolved == 0
 
       rows = view["members"].as_a
-      raise InputError.new("verified member count is outside its hard bound") unless rows.size.in?(1..MAX_MEMBERS) && rows.size == count_members
+      raise InputError.new("verified member count is outside its profile bound") unless rows.size.in?(1..member_cap) && rows.size == count_members
       members = [] of Member
       paths = Set(String).new
       observed_total = 0_i32
       rows.each_with_index do |row, index|
         fields = row.as_h
         require_keys(fields, %w[order path bytes sha256], "verified member")
-        order = count_i32(fields["order"], "member order", MAX_MEMBERS - 1)
+        order = count_i32(fields["order"], "member order", member_cap - 1)
         path = fields["path"].as_s
         byte_count = count_i32(fields["bytes"], "member byte count", MAX_SOURCE_BYTES_EACH)
         sha = digest(fields["sha256"].as_s, "member digest")

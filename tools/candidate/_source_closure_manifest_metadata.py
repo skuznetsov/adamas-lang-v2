@@ -3,10 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 from _adamas_source_closure_manifest_types import (
-    MAX_EDGES, MAX_MEMBERS, MAX_ORACLE_MANIFEST_BYTES, MAX_PINNED_SOURCE_BYTES,
-    MAX_SCANNER_BYTES, MAX_SOURCE_BYTES_EACH, MAX_SOURCE_BYTES_TOTAL, ManifestError,
-    SCHEMA, _InputFingerprint, _RESOLUTION_STATUS, _SCOPE_EDGE_ORDER, _SCOPE_EXCLUSIONS,
-    _SCOPE_EXTERNAL_HANDLING, _SCOPE_FAILURE_POLICY, _SCOPE_LIMITS,
+    MAX_EDGES, MAX_HISTORICAL_MEMBERS, MAX_MEMBERS, MAX_ORACLE_MANIFEST_BYTES,
+    MAX_PINNED_SOURCE_BYTES, MAX_SCANNER_BYTES, MAX_SOURCE_BYTES_EACH,
+    MAX_SOURCE_BYTES_TOTAL, ManifestError, SCHEMA, _InputFingerprint,
+    _RESOLUTION_STATUS, _SCOPE_EDGE_ORDER, _SCOPE_EXCLUSIONS,
+    _SCOPE_EXTERNAL_HANDLING, _SCOPE_FAILURE_POLICY, _SCOPE_LIMITS_BY_SCHEMA,
     _SCOPE_ROOT_ROLE, _SCOPE_WALK,
 )
 from _adamas_source_closure_manifest_io import (
@@ -22,15 +23,17 @@ def _validate_manifest_metadata(
     root: Path,
     expected_head: str,
     expected_pin: tuple[str, str, str],
-) -> tuple[str, str, str, str, list[dict[str, Any]], list[dict[str, Any]], dict[str, int], str, str, list[_InputFingerprint]]:
+) -> tuple[str, int, str, str, str, str, list[dict[str, Any]], list[dict[str, Any]], dict[str, int], str, str, list[_InputFingerprint]]:
     top_keys = {
         "claim", "comparison_to_prior_scratch", "counts", "cycles", "edges",
         "historical_tool_profile", "members", "pinned_crystal", "repository",
         "scanner", "schema", "scope", "unresolved_inputs",
     }
     _expect_keys(document, top_keys, "manifest")
-    if document["schema"] != SCHEMA or type(document["schema"]) is not str:
+    schema = document["schema"]
+    if type(schema) is not str or schema not in _SCOPE_LIMITS_BY_SCHEMA:
         raise ManifestError("unsupported static local require closure schema")
+    member_cap, scope_limits = _SCOPE_LIMITS_BY_SCHEMA[schema]
     if document["claim"] != "bounded static source/header inventory only" or type(document["claim"]) is not str:
         raise ManifestError("manifest claim exceeds the bounded static inventory scope")
 
@@ -49,8 +52,8 @@ def _validate_manifest_metadata(
         or type(scope["exclusions"]) is not list
     ):
         raise ManifestError("manifest scope statement differs from the reviewed literal-header boundary")
-    limit_row = _expect_keys(scope["limits"], set(_SCOPE_LIMITS), "scope.limits")
-    if any(type(limit_row[key]) is not int or limit_row[key] != value for key, value in _SCOPE_LIMITS.items()):
+    limit_row = _expect_keys(scope["limits"], set(scope_limits), "scope.limits")
+    if any(type(limit_row[key]) is not int or limit_row[key] != value for key, value in scope_limits.items()):
         raise ManifestError("manifest source limits differ from the reviewed bounded inventory")
     root_relative = _safe_relative_path(scope["root"], "scope.root")
     if root_relative != "src/adamas_v2.cr":
@@ -185,8 +188,8 @@ def _validate_manifest_metadata(
 
     raw_members = document["members"]
     raw_edges = document["edges"]
-    if type(raw_members) is not list or not 1 <= len(raw_members) <= MAX_MEMBERS:
-        raise ManifestError("manifest member list is outside the bounded roster size")
+    if type(raw_members) is not list or not 1 <= len(raw_members) <= member_cap:
+        raise ManifestError(f"manifest member list is outside the {schema} roster size")
     if type(raw_edges) is not list or len(raw_edges) > MAX_EDGES:
         raise ManifestError("manifest edge list is outside the bounded edge size")
     member_rows: list[dict[str, Any]] = []
@@ -194,7 +197,7 @@ def _validate_manifest_metadata(
     source_total = 0
     for index, row in enumerate(raw_members):
         _expect_keys(row, {"bytes", "order", "path", "sha256"}, f"members[{index}]")
-        order = _integer(row["order"], f"members[{index}].order", maximum=MAX_MEMBERS - 1)
+        order = _integer(row["order"], f"members[{index}].order", maximum=member_cap - 1)
         path = _safe_relative_path(row["path"], f"members[{index}].path")
         byte_count = _integer(row["bytes"], f"members[{index}].bytes", maximum=MAX_SOURCE_BYTES_EACH)
         digest = _digest(row["sha256"], f"members[{index}].sha256")
@@ -271,6 +274,8 @@ def _validate_manifest_metadata(
         _InputFingerprint(oracle_manifest_path, oracle_manifest_bytes, oracle_manifest_sha, MAX_ORACLE_MANIFEST_BYTES),
     ]
     return (
+        schema,
+        member_cap,
         root_relative,
         pin_prefix,
         scanner_path,

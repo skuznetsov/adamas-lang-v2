@@ -106,6 +106,10 @@ SourceEdge = _TYPES.SourceEdge
 SourceCounts = _TYPES.SourceCounts
 VerifiedSourceClosure = _TYPES.VerifiedSourceClosure
 SCHEMA = _TYPES.SCHEMA
+SCHEMA_V1 = _TYPES.SCHEMA_V1
+SCHEMA_V2 = _TYPES.SCHEMA_V2
+MAX_MEMBERS = _TYPES.MAX_MEMBERS
+MAX_HISTORICAL_MEMBERS = _TYPES.MAX_HISTORICAL_MEMBERS
 MAX_MANIFEST_BYTES = _TYPES.MAX_MANIFEST_BYTES
 MAX_VERIFIED_VIEW_BYTES = _TYPES.MAX_VERIFIED_VIEW_BYTES
 MAX_SCANNER_BYTES = _TYPES.MAX_SCANNER_BYTES
@@ -164,6 +168,8 @@ def verify_manifest_bytes(
     if type(document) is not dict:
         raise ManifestError("manifest root must be a JSON object")
     (
+        profile_schema,
+        member_cap,
         root_relative,
         pin_prefix,
         scanner_path,
@@ -227,6 +233,7 @@ def verify_manifest_bytes(
         pin_prefix=pin_prefix,
         expected_members=expected_members,
         expected_edges=expected_edges,
+        member_cap=member_cap,
         scanner=scanner,
         fingerprints=fingerprints,
     )
@@ -277,7 +284,7 @@ def verify_manifest_bytes(
             ))
     frozen_counts = SourceCounts(**observed_counts)
     verified = VerifiedSourceClosure(
-        SCHEMA,
+        profile_schema,
         root_relative,
         expected_head,
         pin,

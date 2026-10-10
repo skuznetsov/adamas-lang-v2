@@ -271,13 +271,18 @@ class CensusControls(unittest.TestCase):
         # strict schema's top-level shape (notably, scope.root is nested and
         # there is no top-level root field).
         manifest = json.loads(V.PRIOR_MANIFEST.read_text(encoding="utf-8"))
+        manifest["schema"] = "adamas-v2-static-literal-local-require-closure/v2"
         manifest["repository"] = {
             **manifest["repository"],
             "root": str(self.repo),
             "head": self.head,
             "dirty_src_paths": [],
         }
-        manifest["scope"] = {**manifest["scope"], "root": "src/adamas_v2.cr"}
+        manifest["scope"] = {
+            **manifest["scope"],
+            "root": "src/adamas_v2.cr",
+            "limits": {**manifest["scope"]["limits"], "members": V.MAX_MEMBERS},
+        }
         manifest["members"] = members
         manifest["edges"] = []
         manifest["counts"] = counts

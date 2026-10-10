@@ -59,9 +59,10 @@ MAX_RECORD_BYTES = 256 * 1024
 MAX_MANIFEST_BYTES = 1024 * 1024
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_TOTAL_SOURCE_BYTES = 2 * 1024 * 1024
-MAX_MEMBERS = 128
+MAX_HISTORICAL_MEMBERS = 128
+MAX_MEMBERS = 256
 MAX_EDGES = 2048
-MAX_INPUTS = 256
+MAX_INPUTS = 320
 MAX_STATUS_BYTES = 256 * 1024
 MAX_JSON_DEPTH = 64
 MAX_SOURCE_TREE_ENTRIES = 8192
@@ -331,7 +332,7 @@ def _live_source_paths(repo: Path) -> list[str]:
         except OSError as exc:
             raise CensusValidationError(f"cannot walk compiler source tree: {exc}") from exc
     if not found or len(found) > MAX_MEMBERS:
-        raise CensusValidationError("live compiler .cr roster is empty or exceeds 128 members")
+        raise CensusValidationError("live compiler .cr roster is empty or exceeds 256 members")
     return sorted(found)
 
 
@@ -350,7 +351,7 @@ def _tracked_source_paths(repo: Path) -> list[str]:
     if any(not _safe_source_path(path) for path in paths) or len(paths) != len(set(paths)):
         raise CensusValidationError("tracked compiler-source roster contains unsafe or duplicate paths")
     if not paths or len(paths) > MAX_MEMBERS:
-        raise CensusValidationError("tracked compiler .cr roster is empty or exceeds 128 members")
+        raise CensusValidationError("tracked compiler .cr roster is empty or exceeds 256 members")
     return sorted(paths)
 
 
@@ -631,7 +632,8 @@ def _validate_plan(
         or _integer(historical.get("bytes"), "historical source anchor bytes") != len(prior_raw)
         or historical.get("sha256") != PRIOR_MANIFEST_SHA256
         or type(prior_members) is not list
-        or _integer(historical.get("members"), "historical source anchor members", maximum=MAX_MEMBERS) != len(prior_members)
+        or _integer(historical.get("members"), "historical source anchor members", maximum=MAX_HISTORICAL_MEMBERS) != len(prior_members)
+        or len(prior_members) > MAX_HISTORICAL_MEMBERS
     ):
         raise CensusValidationError("historical source anchor differs from the fixed prior manifest")
     if historical.get("use") != "authenticate prior path/source-key/edge rows for a separate delta receipt; current member and edge counts are observed, not required to equal this historical roster":
@@ -723,8 +725,8 @@ def _row_exact(row: Any, *, path: Path, raw: bytes, label: str) -> None:
 
 
 def _manifest_identity(manifest: dict[str, Any], repo: Path, head: str) -> tuple[list[dict[str, Any]], str]:
-    if manifest.get("schema") != "adamas-v2-static-literal-local-require-closure/v1":
-        raise CensusValidationError("fresh manifest schema differs")
+    if manifest.get("schema") != "adamas-v2-static-literal-local-require-closure/v2":
+        raise CensusValidationError("fresh manifest schema is not the current v2 profile")
     repository = _object(manifest.get("repository"), "manifest repository")
     scope = _object(manifest.get("scope"), "manifest scope")
     if repository.get("root") != str(repo) or repository.get("head") != head:
