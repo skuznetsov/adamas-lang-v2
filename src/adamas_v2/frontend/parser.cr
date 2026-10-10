@@ -39,6 +39,7 @@ module AdamasV2
     @nominal_parser : NominalDeclarationParser
     @top_level_path_receiver_call_parser : TopLevelPathReceiverCallParser
     @expressions : ExpressionParser
+    @assignment_rhs_if_expressions : AssignmentRhsIfExpressionParser
     @typed_local_declaration_parser : TypedLocalDeclarationParser
     @ternary_parser : TernaryParser
     @control_flow : ControlFlowParser
@@ -47,6 +48,7 @@ module AdamasV2
     def initialize(@session : ParseSession)
       @top_level_path_receiver_call_parser = TopLevelPathReceiverCallParser.new(@session)
       @expressions = ExpressionParser.new(@session)
+      @assignment_rhs_if_expressions = AssignmentRhsIfExpressionParser.new(@session, @expressions)
       @typed_local_declaration_parser = TypedLocalDeclarationParser.new(@session, @expressions)
       @ternary_parser = TernaryParser.new(@session)
       @control_flow = ControlFlowParser.new(@session)
@@ -246,13 +248,31 @@ module AdamasV2
                                           CallBlockBodyAssignmentBraceGrant.new(token.span.start_byte, enclosing_block_start)
                                         end
                                       end
+        assignment_rhs_if_keyword = if !token.value.ends_with?('?') && !token.value.ends_with?('!')
+                                      assignment_rhs_if_ahead?(token)
+                                    end
+        assignment_rhs_if_grant : AssignmentRhsIfGrant? = nil
+        if context.method_body? && slot == StatementSlot::DirectSelfCaseMethodBody &&
+           !token.value.ends_with?('?') && !token.value.ends_with?('!')
+          if method_start = @session.assignment_rhs_if_method_start_byte
+            if rhs_if = assignment_rhs_if_keyword
+              assignment_rhs_if_grant = AssignmentRhsIfGrant.new(
+                method_start,
+                token.span.start_byte,
+                token.value,
+                rhs_if.span.start_byte
+              )
+            end
+          end
+        end
         parse_body_expression_slot(context, slot) do
           parse_assignment(
             token,
             context,
             allow_specialized_assignments,
             allow_class_variable_op_assignments: class_variable_op_assignments,
-            call_block_body_brace_grant: call_block_body_brace_grant
+            call_block_body_brace_grant: call_block_body_brace_grant,
+            assignment_rhs_if_grant: assignment_rhs_if_grant
           )
         end
       else
@@ -339,6 +359,43 @@ module AdamasV2
       following_item.is_a?(ParseToken) && following_item.kind.assign?
     end
 
+    # A grant is minted only if the actual direct-statement token sequence is
+    # `local = if`, with only the same horizontal-space/comment trivia that
+    # the assignment parser already skips. Newlines and unsupported scan
+    # events remain outside this value-expression corridor.
+    private def assignment_rhs_if_ahead?(target : ParseToken) : ParseToken?
+      return nil unless target.kind.identifier?
+
+      offset = 0
+      significant = 0
+      loop do
+        item = @session.raw_item_at(offset)
+        return nil unless item
+
+        case item
+        when ParseTrivia
+          return nil unless item.kind.horizontal_space? || item.kind.comment?
+        when ParseToken
+          case significant
+          when 0
+            return nil unless item.same_occurrence?(target)
+          when 1
+            return nil unless item.kind.assign?
+          when 2
+            return item if item.kind.keyword? && item.value == "if"
+            return nil
+          else
+            return nil
+          end
+          significant += 1
+        else
+          return nil
+        end
+
+        offset += 1
+      end
+    end
+
     private def parse_assignment(
       target : ParseToken,
       context : StatementContext,
@@ -346,6 +403,7 @@ module AdamasV2
       allow_call_block : Bool = true,
       allow_class_variable_op_assignments : Bool? = nil,
       call_block_body_brace_grant : CallBlockBodyAssignmentBraceGrant? = nil,
+      assignment_rhs_if_grant : AssignmentRhsIfGrant? = nil,
     ) : NodeRef
       assign = @session.peek_after_ignored(1).as?(ParseToken) || reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
       unless assign.kind.assign?
@@ -390,7 +448,9 @@ module AdamasV2
         end
       end
 
-      value = if grant = call_block_body_brace_grant
+      value = if grant = assignment_rhs_if_grant
+                @assignment_rhs_if_expressions.parse(grant, target.span.start_byte, target.value, context)
+              elsif grant = call_block_body_brace_grant
                 @session.with_brace_call_block_tokens do
                   expression = parse_expression(
                     context,

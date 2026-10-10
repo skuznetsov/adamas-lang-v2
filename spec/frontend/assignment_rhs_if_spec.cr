@@ -1,0 +1,807 @@
+require "../spec_helper"
+
+private def assignment_rhs_if_parse(source : String, label : String, budget : AdamasV2::ParseBudget = AdamasV2::ParseBudget.new) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("assignment-rhs-if-#{label}", "mem://assignment-rhs-if/#{label}", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision, budget).parse
+end
+
+private def assignment_rhs_if_text(revision : AdamasV2::SourceRevision, span : AdamasV2::SourceSpan) : String
+  String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def assignment_rhs_if_assignment(tree : AdamasV2::SyntaxTree) : AdamasV2::SyntaxNode
+  tree.nodes.find do |node|
+    next false unless node.kind.assign? && node.children.size == 2
+
+    tree.resolve(node.children[1]).kind.if?
+  end.not_nil!
+end
+
+private def assignment_rhs_if_depth(tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef) : Int32
+  node = tree.resolve(ref)
+  children = node.children
+  return 1 if children.empty?
+
+  children.map { |child| assignment_rhs_if_depth(tree, child) }.max + 1
+end
+
+private def assignment_rhs_if_fail(source : String, label : String) : AdamasV2::ParseResult
+  result = assignment_rhs_if_parse(source, label)
+  result.status.should_not eq(AdamasV2::ParseStatus::Complete)
+  result.tree.should be_nil
+  result.root.should be_nil
+  result
+end
+
+describe "assignment RHS prefix If values" do
+  it "parses the retained nested ClassDef fixture with complete If values in a direct Expressions member" do
+    path = File.join(__DIR__, "fixtures", "parser_source_span_assignment_rhs_if", "nested_class.cr")
+    source = File.read(path)
+    result = assignment_rhs_if_parse(source, "nested-class")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    assignment = assignment_rhs_if_assignment(tree)
+    target = tree.resolve(assignment.children[0])
+    value = tree.resolve(assignment.children[1])
+    target.kind.var?.should be_true
+    target.name.should eq("value")
+    value.kind.if?.should be_true
+    assignment_rhs_if_text(result.revision, value.end_span.not_nil!).should eq("end")
+    assignment_rhs_if_text(result.revision, value.span).should start_with("if flag")
+    assignment_rhs_if_text(result.revision, value.span).should end_with("end")
+
+    outer_then = tree.resolve(value.children[1])
+    outer_else = tree.resolve(value.children[2])
+    outer_then.kind.if?.should be_true
+    outer_else.kind.number_literal?.should be_true
+    nested = outer_then
+    assignment_rhs_if_text(result.revision, nested.end_span.not_nil!).should eq("end")
+    nested.end_span.should_not eq(value.end_span)
+
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "value_for" }.not_nil!
+    body = tree.resolve(method.children.last)
+    body.kind.method_body?.should be_true
+    body.children.size.should eq(1)
+    statements = tree.resolve(body.children.first)
+    statements.kind.expressions?.should be_true
+    statements.children.first.should eq(assignment.ref)
+  end
+
+  it "accepts a singleton-body assignment in a direct-self ModuleDef method" do
+    path = File.join(__DIR__, "fixtures", "parser_source_span_assignment_rhs_if", "module_single.cr")
+    source = File.read(path)
+    result = assignment_rhs_if_parse(source, "module-single")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    module_node = tree.nodes.find(&.kind.module_def?).not_nil!
+    body = tree.resolve(module_node.children.last)
+    method = tree.resolve(body.children.first)
+    method.kind.method_def?.should be_true
+    method.name.should eq("value_for")
+    method_body = tree.resolve(method.children.last)
+    method_body.children.size.should eq(1)
+    assignment = tree.resolve(method_body.children.first)
+    assignment.kind.assign?.should be_true
+    tree.resolve(assignment.children.last).kind.if?.should be_true
+  end
+
+  it "preserves existing postfix If and Unless assignment RHS values without sealing them as prefix members" do
+    source = <<-CRYSTAL
+      class AssignmentIfPostfixCompatibilityProbe
+        def self.run(flag : Bool) : Bool
+          value = flag if flag
+          value = flag unless flag
+        end
+      end
+      CRYSTAL
+    result = assignment_rhs_if_parse(source, "postfix-rhs-compatibility")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    assignments = tree.nodes.select { |node| node.kind.assign? && node.children.size == 2 }
+    assignments.size.should eq(2)
+
+    postfix_if_assignment = assignments.find do |node|
+      tree.resolve(node.children[1]).kind.if?
+    end.not_nil!
+    postfix_if = tree.resolve(postfix_if_assignment.children[1])
+    postfix_if.end_span.should be_nil
+    assignment_rhs_if_text(result.revision, postfix_if.span).should eq("flag if flag")
+    tree.assignment_rhs_if_member?(postfix_if.ref).should be_false
+
+    postfix_unless_assignment = assignments.find do |node|
+      tree.resolve(node.children[1]).kind.unless?
+    end.not_nil!
+    postfix_unless = tree.resolve(postfix_unless_assignment.children[1])
+    postfix_unless.end_span.should be_nil
+    assignment_rhs_if_text(result.revision, postfix_unless.span).should eq("flag unless flag")
+    tree.assignment_rhs_if_member?(postfix_unless.ref).should be_false
+  end
+
+  it "keeps following statement If chains and sibling method chains correctly separated" do
+    source = <<-CRYSTAL
+      class MixedAssignmentIfProbe
+        def self.first(flag : Bool, nested : Bool) : Int32
+          value = if flag
+            if nested
+              1
+            else
+              2
+            end
+          else
+            3
+          end
+          if flag
+            value
+          elsif nested
+            4
+          else
+            5
+          end
+          value
+        end
+
+        def self.second(flag : Bool) : Int32
+          if flag
+            6
+          elsif !flag
+            7
+          else
+            8
+          end
+        end
+      end
+      CRYSTAL
+    result = assignment_rhs_if_parse(source, "mixed-statement-chain")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    value_if = tree.resolve(assignment_rhs_if_assignment(tree).children.last)
+    value_if.kind.if?.should be_true
+    linked = tree.nodes.select { |node| node.kind.if? && tree.if_chain_member?(node.ref) }
+    linked.size.should eq(4)
+  end
+
+  it "handles three whole-arm value-If levels with a non-ASCII local target" do
+    source = <<-CRYSTAL
+      class DeepAssignmentIfProbe
+        def self.run(outer : Bool, middle : Bool, inner : Bool) : Int32
+          éclair = if outer
+            if middle
+              1
+            else
+              if inner
+                2
+              else
+                3
+              end
+            end
+          else
+            4
+          end
+        end
+      end
+      CRYSTAL
+    result = assignment_rhs_if_parse(source, "unicode-three-level-nesting")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    assignment = assignment_rhs_if_assignment(tree)
+    tree.resolve(assignment.children[0]).name.should eq("éclair")
+    outer = tree.resolve(assignment.children[1])
+    middle = tree.resolve(outer.children[1])
+    inner = tree.resolve(middle.children[2])
+    outer.kind.if?.should be_true
+    middle.kind.if?.should be_true
+    inner.kind.if?.should be_true
+    tree.resolve(inner.children[1]).integer_literal.not_nil!.value.should eq(2_i64)
+    tree.resolve(inner.children[2]).integer_literal.not_nil!.value.should eq(3_i64)
+    tree.resolve(outer.children[2]).integer_literal.not_nil!.value.should eq(4_i64)
+    tree.nodes.count(&.kind.if?).should eq(3)
+  end
+
+  it "accepts semicolon, comment, and CRLF arm separators" do
+    source = <<-CRYSTAL
+      class AssignmentIfSeparatorProbe
+        def self.run(flag : Bool) : Int32
+          value = if flag; # condition separator
+            1; # then separator
+          else; # else separator
+            2; # else-value separator
+          end
+        end
+      end
+      CRYSTAL
+
+    {"lf" => source, "crlf" => source.gsub("\n", "\r\n")}.each do |label, candidate|
+      result = assignment_rhs_if_parse(candidate, "separators-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+      tree = result.tree.not_nil!
+      assignment = assignment_rhs_if_assignment(tree)
+      value = tree.resolve(assignment.children[1])
+      value.kind.if?.should be_true
+      tree.resolve(value.children[1]).integer_literal.not_nil!.value.should eq(1_i64)
+      tree.resolve(value.children[2]).integer_literal.not_nil!.value.should eq(2_i64)
+    end
+  end
+
+  it "preserves parenthesized condition and ordinary arm expressions" do
+    source = <<-CRYSTAL
+      class AssignmentIfParenthesizedProbe
+        def self.run(flag : Bool) : Int32
+          value = if (flag)
+            (1)
+          else
+            (2)
+          end
+        end
+      end
+      CRYSTAL
+    result = assignment_rhs_if_parse(source, "parenthesized-expressions")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    value = tree.resolve(assignment_rhs_if_assignment(tree).children[1])
+    condition = tree.resolve(value.children[0])
+    then_value = tree.resolve(value.children[1])
+    else_value = tree.resolve(value.children[2])
+    condition.kind.expressions_paren?.should be_true
+    then_value.kind.expressions_paren?.should be_true
+    else_value.kind.expressions_paren?.should be_true
+    tree.resolve(condition.children.first).kind.var?.should be_true
+    tree.resolve(then_value.children.first).integer_literal.not_nil!.value.should eq(1_i64)
+    tree.resolve(else_value.children.first).integer_literal.not_nil!.value.should eq(2_i64)
+    assignment_rhs_if_text(result.revision, then_value.span).should eq("(1)")
+    assignment_rhs_if_text(result.revision, else_value.span).should eq("(2)")
+  end
+
+  it "keeps a new assignment target initializing through the condition and every nested arm" do
+    cases = {
+      "condition" => <<-CRYSTAL,
+        class InitializingConditionProbe
+          def self.value_for(flag : Bool) : Int32
+            value = if value
+              1
+            else
+              2
+            end
+          end
+        end
+        CRYSTAL
+      "outer-then" => <<-CRYSTAL,
+        class InitializingOuterThenProbe
+          def self.value_for(flag : Bool) : Int32
+            value = if flag
+              value
+            else
+              2
+            end
+          end
+        end
+        CRYSTAL
+      "outer-else" => <<-CRYSTAL,
+        class InitializingOuterElseProbe
+          def self.value_for(flag : Bool) : Int32
+            value = if flag
+              1
+            else
+              value
+            end
+          end
+        end
+        CRYSTAL
+      "nested-then" => <<-CRYSTAL,
+        class InitializingNestedThenProbe
+          def self.value_for(flag : Bool, nested : Bool) : Int32
+            value = if flag
+              if nested
+                value
+              else
+                2
+              end
+            else
+              3
+            end
+          end
+        end
+        CRYSTAL
+      "nested-else" => <<-CRYSTAL,
+        class InitializingNestedElseProbe
+          def self.value_for(flag : Bool, nested : Bool) : Int32
+            value = if flag
+              if nested
+                1
+              else
+                value
+              end
+            else
+              3
+            end
+          end
+        end
+        CRYSTAL
+    }
+
+    cases.each do |label, source|
+      result = assignment_rhs_if_fail(source, "self-initialization-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), label
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization), label
+      rhs_start = source.index("value = if").not_nil! + "value = if".bytesize
+      offending_read = source.index("value", rhs_start).not_nil!
+      result.issue.not_nil!.range.start_byte.should eq(offending_read.to_i64), label
+    end
+  end
+
+  it "mints independent statement grants and permits reading an already-bound assignment target" do
+    source = <<-CRYSTAL
+      class BoundAssignmentIfProbe
+        def self.values(flag : Bool, other : Bool) : Int32
+          value = 0
+          first = if flag
+            value
+          else
+            1
+          end
+          second = if other
+            first
+          else
+            2
+          end
+          value = if flag
+            value
+          else
+            second
+          end
+          value
+        end
+      end
+      CRYSTAL
+    result = assignment_rhs_if_parse(source, "bound-reuse-and-independent-grants")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    assignments = tree.nodes.select do |node|
+      node.kind.assign? && node.children.size == 2 && tree.resolve(node.children[1]).kind.if?
+    end
+    assignments.size.should eq(3)
+    assignments.map { |node| tree.resolve(node.children[0]).name }.should eq(["first", "second", "value"])
+  end
+
+  it "does not pass the method-scoped capability into a later ineligible method" do
+    source = <<-CRYSTAL
+      class AssignmentIfScopeEscapeProbe
+        def self.eligible(flag : Bool) : Int32
+          value = if flag
+            1
+          else
+            2
+          end
+        end
+
+        def receiver_free(flag : Bool) : Int32
+          value = if flag
+            3
+          else
+            4
+          end
+        end
+      end
+      CRYSTAL
+    result = assignment_rhs_if_fail(source, "scope-escape")
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    second_if = source.index("value = if", source.index("def receiver_free").not_nil!).not_nil! + "value = ".bytesize
+    result.issue.not_nil!.range.start_byte.should eq(second_if.to_i64)
+  end
+
+  it "keeps method-if condition assignments outside the RHS-If statement grant" do
+    source = <<-CRYSTAL
+      class AssignmentIfConditionSlotProbe
+        def self.value_for(flag : Bool) : Int32
+          if selected = if flag
+              1
+            else
+              2
+            end
+            selected
+          else
+            3
+          end
+        end
+      end
+      CRYSTAL
+    assignment_rhs_if_fail(source, "method-if-condition")
+  end
+
+  it "rejects assignment-valued conditions, missing else, and non-whole-arm nested If" do
+    sources = {
+      "condition-assignment" => <<-CRYSTAL,
+        class AssignmentIfConditionAssignmentProbe
+          def self.run(flag : Bool, other : Bool) : Int32
+            value = if selected = flag
+              1
+            else
+              2
+            end
+          end
+        end
+        CRYSTAL
+      "missing-else" => <<-CRYSTAL,
+        class AssignmentIfMissingElseProbe
+          def self.run(flag : Bool) : Int32
+            value = if flag
+              1
+            end
+          end
+        end
+        CRYSTAL
+      "nested-not-whole-arm" => <<-CRYSTAL,
+        class AssignmentIfNestedArmProbe
+          def self.run(flag : Bool, nested : Bool) : Int32
+            value = if flag
+              if nested
+                1
+              else
+                2
+              end + 3
+            else
+              4
+            end
+          end
+        end
+        CRYSTAL
+    }
+
+    sources.each { |label, source| assignment_rhs_if_fail(source, label) }
+  end
+
+  it "preserves historical root assignment-RHS If syntax without feature membership" do
+    sources = {
+      "single-expression-arms"          => "value = if true\n  1\nelse\n  2\nend\n",
+      "multi-statement-assignment-arms" => <<-CRYSTAL,
+        value = if true
+          first = 1
+          first
+        else
+          second = 2
+          second
+        end
+        CRYSTAL
+      "complete-rhs-followed-by-addition" => "value = if true; 1; else; 2; end + 1\n",
+    }
+
+    sources.each do |label, source|
+      result = assignment_rhs_if_parse(source, "legacy-root-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.tree.should_not be_nil
+      result.root.should_not be_nil
+      tree = result.tree.not_nil!
+      if_start = source.index("if true").not_nil!.to_i64
+      value_ifs = tree.nodes.select do |node|
+        node.kind.if? && node.span.start_byte == if_start
+      end
+      value_ifs.should_not be_empty
+      value_ifs.each { |value_if| tree.assignment_rhs_if_member?(value_if.ref).should be_false }
+    end
+  end
+
+  it "keeps a top-level postfix control after a value If outside the existing expression slice" do
+    source = "value = if true; 1; else; 2; end if true\n"
+    result = assignment_rhs_if_fail(source, "legacy-root-postfix-after-value-if")
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("valid same-line syntax is outside the parser slice")
+    range = issue.range.as(AdamasV2::SourceSpan)
+    postfix_start = source.bytesize.to_i64 - "if true\n".bytesize.to_i64
+    range.start_byte.should eq(postfix_start)
+    range.end_byte.should eq(postfix_start + "if".bytesize.to_i64)
+    assignment_rhs_if_text(result.revision, range).should eq("if")
+  end
+
+  it "preserves generic typed-FunctionDef value If wrappers and nested assignment branches" do
+    sources = {
+      "function-body-rhs" => <<-CRYSTAL,
+        def choose(flag : Bool) : Int32
+          value = if flag
+            1
+          else
+            2
+          end
+          value
+        end
+        CRYSTAL
+      "function-rhs-followed-by-addition" => <<-CRYSTAL,
+        def choose() : Int32
+          value = if true; 1; else; 2; end + 1
+          value
+        end
+        CRYSTAL
+      "wrapped-nested-assignment-arm" => <<-CRYSTAL,
+        def choose(x : Int32) : Int32
+          x = x - (if true
+            value = if true
+              1
+            else
+              2
+            end
+            value
+          else
+            x
+          end)
+          x
+        end
+        CRYSTAL
+      "prefix-while-expression-before-later-value-if" => <<-CRYSTAL,
+        def choose(flag : Bool) : Int32
+          (while false
+            0
+          end)
+          value = if flag
+            1
+          else
+            2
+          end
+          value
+        end
+        CRYSTAL
+    }
+
+    sources.each do |label, source|
+      result = assignment_rhs_if_parse(source, "legacy-function-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      value_ifs = tree.nodes.select(&.kind.if?)
+      value_ifs.should_not be_empty
+      value_ifs.each { |value_if| tree.assignment_rhs_if_member?(value_if.ref).should be_false }
+    end
+  end
+
+  it "keeps value-If syntax out of unsupported arms and non-direct statement slots" do
+    sources = {
+      "empty-then-arm" => <<-CRYSTAL,
+        class AssignmentIfEmptyArmProbe
+          def self.run(flag : Bool) : Int32
+            value = if flag
+            else
+              1
+            end
+          end
+        end
+        CRYSTAL
+      "multiple-then-expressions" => <<-CRYSTAL,
+        class AssignmentIfMultipleArmProbe
+          def self.run(flag : Bool) : Int32
+            value = if flag
+              1
+              2
+            else
+              3
+            end
+          end
+        end
+        CRYSTAL
+      "elsif-arm" => <<-CRYSTAL,
+        class AssignmentIfElsifArmProbe
+          def self.run(flag : Bool, other : Bool) : Int32
+            value = if flag
+              1
+            elsif other
+              2
+            else
+              3
+            end
+          end
+        end
+        CRYSTAL
+      "unless-value" => <<-CRYSTAL,
+        class AssignmentIfUnlessValueProbe
+          def self.run(flag : Bool) : Int32
+            value = unless flag
+              1
+            else
+              2
+            end
+          end
+        end
+        CRYSTAL
+      "outer-value-followed-by-addition" => <<-CRYSTAL,
+        class AssignmentIfTrailingOperatorProbe
+          def self.run(flag : Bool) : Int32
+            value = if flag
+              1
+            else
+              2
+            end + 3
+          end
+        end
+        CRYSTAL
+      "fun-definition" => <<-CRYSTAL,
+        fun assignment_if_probe(flag : Bool) : Int32
+          value = if flag
+            1
+          else
+            2
+          end
+        end
+        CRYSTAL
+      "call-argument" => <<-CRYSTAL,
+        class AssignmentIfArgumentProbe
+          def self.take(value : Int32) : Int32
+            value
+          end
+
+          def self.run(flag : Bool) : Int32
+            take(if flag
+              1
+            else
+              2
+            end)
+          end
+        end
+        CRYSTAL
+      "parameter-default" => <<-CRYSTAL,
+        class AssignmentIfDefaultProbe
+          def self.run(flag : Bool, value : Int32 = if flag
+              1
+            else
+              2
+            end) : Int32
+            value
+          end
+        end
+        CRYSTAL
+      "control-body" => <<-CRYSTAL,
+        class AssignmentIfControlBodyProbe
+          def self.run(flag : Bool) : Int32
+            if flag
+              value = if flag
+                1
+              else
+                2
+              end
+            else
+              3
+            end
+          end
+        end
+        CRYSTAL
+      "case-arm" => <<-CRYSTAL,
+        class AssignmentIfCaseArmProbe
+          def self.run(flag : Bool) : Int32
+            case 1
+            when 1
+              value = if flag
+                1
+              else
+                2
+              end
+            else
+              3
+            end
+          end
+        end
+        CRYSTAL
+      "callback-body" => <<-CRYSTAL,
+        class AssignmentIfCallbackBodyProbe
+          def self.run(items : Array(Int32), flag : Bool) : Int32
+            items.each do |item|
+              value = if flag
+                item
+              else
+                0
+              end
+            end
+            0
+          end
+        end
+        CRYSTAL
+      "visibility-self-method" => <<-CRYSTAL,
+        class AssignmentIfVisibilityProbe
+          private def self.run(flag : Bool) : Int32
+            value = if flag
+              1
+            else
+              2
+            end
+          end
+        end
+        CRYSTAL
+      "generic-nilable-direct-self-signature" => <<-CRYSTAL,
+        class AssignmentIfGenericNilableProbe
+          def self.run(values : Array(Int32)?) : Int32
+            value = if values
+              1
+            else
+              2
+            end
+          end
+        end
+        CRYSTAL
+    }
+
+    sources.each do |label, source|
+      result = assignment_rhs_if_fail(source, "out-of-scope-#{label}")
+      result.issue.should_not be_nil, label
+    end
+  end
+
+  it "charges exact node and full-AST depth limits for nested value-If nodes" do
+    source = File.read(File.join(__DIR__, "fixtures", "parser_source_span_assignment_rhs_if", "nested_class.cr"))
+    baseline = assignment_rhs_if_parse(source, "budget-baseline")
+    baseline.status.should eq(AdamasV2::ParseStatus::Complete), baseline.issue.try(&.message)
+    tree = baseline.tree.not_nil!
+    exact_depth = assignment_rhs_if_depth(tree, tree.root)
+
+    exact = assignment_rhs_if_parse(
+      source,
+      "budget-exact",
+      AdamasV2::ParseBudget.new(max_nesting: 128, max_nodes: tree.nodes.size.to_i32, max_ast_depth: exact_depth)
+    )
+    exact.status.should eq(AdamasV2::ParseStatus::Complete), exact.issue.try(&.message)
+
+    node_limited = assignment_rhs_if_parse(
+      source,
+      "budget-node-minus-one",
+      AdamasV2::ParseBudget.new(max_nesting: 128, max_nodes: tree.nodes.size.to_i32 - 1, max_ast_depth: exact_depth)
+    )
+    node_limited.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    node_limited.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NodeLimit)
+    node_limited.tree.should be_nil
+    node_limited.root.should be_nil
+
+    depth_limited = assignment_rhs_if_parse(
+      source,
+      "budget-depth-minus-one",
+      AdamasV2::ParseBudget.new(max_nesting: 128, max_nodes: tree.nodes.size.to_i32, max_ast_depth: exact_depth - 1)
+    )
+    depth_limited.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    depth_limited.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::AstDepthLimit)
+    depth_limited.tree.should be_nil
+    depth_limited.root.should be_nil
+  end
+
+  it "uses the configured nesting budget without imposing a lower value-If depth ceiling" do
+    control_depth = 132
+    source = String.build do |io|
+      io << "class DeepBudgetAssignmentIfProbe\n"
+      io << "  def self.run(flag : Bool) : Int32\n"
+      io << "    value = "
+      control_depth.times { io << "if flag\n" }
+      io << "1\n"
+      control_depth.times do
+        io << "else\n"
+        io << "2\n"
+        io << "end\n"
+      end
+      io << "  end\n"
+      io << "end\n"
+    end
+
+    enlarged = assignment_rhs_if_parse(
+      source,
+      "nesting-over-default-with-larger-budget",
+      AdamasV2::ParseBudget.new(max_nesting: 256, max_nodes: 100_000, max_ast_depth: 512)
+    )
+    enlarged.status.should eq(AdamasV2::ParseStatus::Complete), enlarged.issue.try(&.message)
+    enlarged_tree = enlarged.tree.not_nil!
+    enlarged_tree.nodes.count do |node|
+      node.kind.if? && enlarged_tree.assignment_rhs_if_member?(node.ref)
+    end.should eq(control_depth)
+
+    limited = assignment_rhs_if_parse(
+      source,
+      "nesting-over-default-with-default-budget",
+      AdamasV2::ParseBudget.new(max_nesting: 128, max_nodes: 100_000, max_ast_depth: 512)
+    )
+    limited.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    limited.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
+    limited.tree.should be_nil
+    limited.root.should be_nil
+  end
+end

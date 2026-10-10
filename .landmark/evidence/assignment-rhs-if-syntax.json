@@ -1,0 +1,256 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "assignment-rhs-if-syntax",
+  "title": "Bounded assignment-RHS prefix If syntax and projection",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded assignment-RHS prefix-If parser/owner route, unconditional strict-v4 guard, and exact-selector Pin projection passed the declared gate set; root audited the evidence as ROBUST within this scope.",
+    "scope": [
+      "Nominal membership is limited to a complete explicit-else prefix If as the whole RHS of a simple local Assign in an authenticated direct-self nominal ClassDef or ModuleDef MethodBody; nested If is allowed only as a complete arm expression.",
+      "Historical generic-root and typed-FunctionDef compatibility is source-authenticated separately and receives no nominal feature membership.",
+      "Two retained immutable source-span Pin full-AST pairs and the listed wire/refusal and regression gates passed.",
+      "The strict-v4 source guard is unconditional and selector-free; Pin projection requires the exact closed assignment-rhs-if-v1 selector tuple."
+    ],
+    "not_claimed": [
+      "Fresh/current whole-source census, whole-corpus Pin AST parity, all-source parser support, or DecimalInt64 full-file admission.",
+      "Combined assignment-plus-elsif Pin selector permission; that case is wire-only.",
+      "Typechecking, semantic branch joins, HIR, native lowering, runtime, S1, bootstrap, or full upstream Crystal compiler/stdlib compatibility."
+    ]
+  },
+  "source_state": {
+    "base_head": "befc53960c72b8d2a8629fcbac15b04499aa03d2",
+    "c03_input_snapshot": {
+      "canonical_sha256": "39e618a6019f7b797336a68da4bec3a3ad62632fe8e95e5b9c913f9ce1da831e",
+      "input_rows": 3191,
+      "public_spec_roster_sha256": "4612140cba65f77e75a3e4c8237cbaa183c79176c7b399ca154022cf5d5fa43e",
+      "public_spec_files": 124
+    },
+    "lineage": "The base commit predates the feature. C03 bound the modified worktree inputs; this documentation-only closure followed the run and is not part of its tested snapshot."
+  },
+  "contract": {
+    "admitted": [
+      "Complete explicit-else prefix If RHS for simple local Assign only in authenticated direct-self nominal ClassDef/ModuleDef MethodBody statement position.",
+      "Exactly one expression per arm; a nested explicit-else value If is admitted only as the complete arm expression.",
+      "Legacy generic root and typed-FunctionDef assignment-RHS If routes remain distinct, source-authenticated compatibility behavior and are not nominal feature members."
+    ],
+    "compatibility_boundary": [
+      "No generalized keyword-expression grammar or broader owner, statement-slot, selector, schema-domain, or resource-cap admission.",
+      "Mixed assignment-plus-elsif is wire-only; combined Pin selector combinations remain refused.",
+      "Postfix assignment-RHS and inherited generic compatibility controls do not receive nominal assignment-rhs-if membership."
+    ],
+    "canonical_var": "Authenticates local name and whole half-open span; name_span is absent or null, unlike Call and Def name-span representation.",
+    "projection": {
+      "selector": "assignment-rhs-if-v1",
+      "pin_fixture_profile": "source-span",
+      "retained_fields": [
+        "pin.ast",
+        "parse_mode",
+        "root_kind",
+        "node_count"
+      ],
+      "pairs": [
+        {
+          "fixture": "assignment_rhs_if_nested_class.json",
+          "pin_nodes": 20,
+          "candidate_refs": 27
+        },
+        {
+          "fixture": "assignment_rhs_if_module_single.json",
+          "pin_nodes": 13,
+          "candidate_refs": 19
+        }
+      ]
+    },
+    "v4_coverage_sources": {
+      "before": 37,
+      "after": 41,
+      "added": 4,
+      "refreshed": 6,
+      "non_binding_fields_domains_and_caps_changed": false
+    }
+  },
+  "verification": {
+    "integrated_run": {
+      "path": "/private/tmp/adamas-v2-assignment-rhs-if-continuation-20261010-03/execution-01/result.json",
+      "bytes": 16758,
+      "sha256": "1a7e1189d9fe14d59bcb4b42419ef60e970644b077372ed4ebb3ce93f63d4f7c",
+      "status": "PASS",
+      "gate_count": 5,
+      "root_audit": "Root rechecked all five raw streams for complete exit-0 execution, no cap, no timeout, or process-group leak; all 3,191 snapshot rows and the 124-spec argv roster matched.",
+      "inputs_stable": true
+    },
+    "gates": [
+      {
+        "name": "Assignment-RHS source/projection and strict-wire checker",
+        "result_sha256": "f1f786eefe1e40e8ca4957999fd550551dbb431e7bdc4beacdf0489c63121eeb",
+        "pin_pairs": "2 (33 Pin nodes / 46 candidate references)",
+        "refusals": "11 + 8 nominal mutations; eight selector guards per pair plus omitted-selector refusal; eight target-Var mutations and two LF/CRLF postfix counterfeits.",
+        "controls": [
+          "mixed assignment/elsif wire-only",
+          "postfix wire-only",
+          "legacy-root wire-only",
+          "two lexical decoys",
+          "assignment/elsif owner counterexample"
+        ],
+        "raw_stdout_bytes": 176,
+        "raw_stdout_sha256": "a5f75a24f9276d55bcc3fbc3571989826fc1d24cb6852127249b887c6db4916d"
+      },
+      {
+        "name": "Nominal/default/Case-control selector baseline",
+        "raw_stdout_bytes": 43,
+        "raw_stdout_sha256": "61ca1163f606fdf39d7fe3f4469f7a95798e19c05599a23c88f3424227730a1d"
+      },
+      {
+        "name": "Root require-prefix selector baseline",
+        "raw_stdout_bytes": 42,
+        "raw_stdout_sha256": "00e204305a9169c7c01652fc1ebf19f9208b2b9d508356b15642b98403b3e8fc"
+      },
+      {
+        "name": "Old-elsif full-AST comparison",
+        "result_sha256": "4d32b87b4adac0ce2d646fb04b57952c21c3bbdb0af7c9ae98a25080dd59afbb",
+        "pin_fixtures": 5,
+        "complete_candidate_parses": 8,
+        "authenticated_mutation_controls": 32,
+        "candidate_only_controls_without_pin_parity": 3,
+        "raw_stdout_sha256": "8317ce1fcc7dd088f62ac62f8e71bd2832dc3a9b896ffaed2da4ea95edaab459"
+      },
+      {
+        "name": "Dynamic Adamas v2 public Crystal-language spec roster",
+        "files": 124,
+        "roster_sha256": "4612140cba65f77e75a3e4c8237cbaa183c79176c7b399ca154022cf5d5fa43e",
+        "examples": 1593,
+        "failures": 0,
+        "errors": 0,
+        "pending": 0,
+        "raw_stdout_sha256": "ae5d99ac2bd742c262a3443bdfe2f5b6aedd4196e83145f17ed75228994e8e44",
+        "upstream_crystal_or_stdlib_suite": false
+      }
+    ],
+    "focused_05": {
+      "result_sha256": "17ff3687ad75d0923697fa51c2c3444171ca0b11bd6c40a6bedf94d88e9dfa9f",
+      "scope": "Scoped formatter check and two focused specs, separate from C03.",
+      "examples": 24,
+      "failures": 0,
+      "errors": 0
+    },
+    "prior_stops": [
+      {
+        "attempt": "integrated-01",
+        "result_sha256": "90cf1941114d7f3bb99655f0741cceaa134d40770909fb0bf4a577528098de70",
+        "failure_and_repair": "Stopped when compare_files omitted required property_schema forwarding to validate_fixture_profile; forwarding was repaired without weakening validation."
+      },
+      {
+        "attempt": "continuation-01",
+        "result_sha256": "22893414bbc6d258b2ffb1a34336d6d9dfeedf9aa3f6020f15045d8b9a584aa0",
+        "failure_and_repair": "Canonical target Var has name and whole span but no name_span; three predicates were corrected to require absent/null while retaining name, token, span, and owner checks."
+      },
+      {
+        "attempt": "continuation-02",
+        "result_sha256": "ab9071415571290874bb8eb3af9d0196a06c59c6ef6cceba698694e4d40b0a76",
+        "failure_and_repair": "Stopped before gates because runner read top-level status instead of build.process.status; runner read was corrected."
+      }
+    ],
+    "data_only_receipt": {
+      "sha256": "89b695e19ec650e7e3aec6cbe229be7b5fad44c62e655b176e93d8913cdbccb9",
+      "semantic_evidence": false
+    },
+    "adversary": {
+      "verdict": "ROBUST within the bounded parser/owner, strict-v4 guard, two selected Pin pairs, and declared wire/refusal/regression gates only.",
+      "falsifiers": [
+        "source omission/retagging with selector absent and present",
+        "nominal and target-Var mutations",
+        "postfix newline counterfeits",
+        "lexical decoys",
+        "mixed assignment/elsif lexical-owner counterfeit",
+        "old-elsif authenticated artifact mutations"
+      ]
+    }
+  },
+  "boundaries": {
+    "allowed_paths": [
+      ".gitignore",
+      ".landmark/evidence/assignment-rhs-if-syntax.json",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/ASSIGNMENT_RHS_IF_IMPLEMENTATION_PLAN.md",
+      "docs/ASSIGNMENT_RHS_IF_SDD.md",
+      "spec/frontend/assignment_rhs_if_ownership_spec.cr",
+      "spec/frontend/assignment_rhs_if_spec.cr",
+      "spec/frontend/check_source_span_assignment_rhs_if_projection.py",
+      "spec/frontend/fixtures/parser_source_span_assignment_rhs_if/legacy_root_compatibility.cr",
+      "spec/frontend/fixtures/parser_source_span_assignment_rhs_if/mixed_with_elsif.cr",
+      "spec/frontend/fixtures/parser_source_span_assignment_rhs_if/module_single.cr",
+      "spec/frontend/fixtures/parser_source_span_assignment_rhs_if/nested_class.cr",
+      "spec/frontend/fixtures/parser_source_span_assignment_rhs_if/postfix_compatibility.cr",
+      "spec/frontend/fixtures/parser_source_span_full_file/assignment_rhs_if_module_single.json",
+      "spec/frontend/fixtures/parser_source_span_full_file/assignment_rhs_if_nested_class.json",
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/assignment_rhs_if_expression_parser.cr",
+      "src/adamas_v2/frontend/assignment_rhs_if_owner_validator.cr",
+      "src/adamas_v2/frontend/assignment_rhs_if_source_index.cr",
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/parse_session.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/parser_types.cr",
+      "src/adamas_v2/frontend/syntax_tree.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "tools/candidate/capture_source_span_fixture.py",
+      "tools/candidate/compare_parser_slice.py",
+      "tools/candidate/source_closure_candidate_schema.py",
+      "tools/candidate/source_closure_candidate_schema_v4.json",
+      "tools/candidate/source_closure_candidate_tree/assignment_rhs_if_validation.py",
+      "tools/candidate/source_closure_candidate_tree/elsif_chain_validation.py",
+      "tools/candidate/source_closure_candidate_tree/wire.py",
+      "tools/candidate/source_span_assignment_rhs_if_projection.py",
+      "tools/candidate/source_span_pin_normalizer.py"
+    ],
+    "changed_paths": [
+      ".gitignore",
+      ".landmark/evidence/assignment-rhs-if-syntax.json",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/ASSIGNMENT_RHS_IF_IMPLEMENTATION_PLAN.md",
+      "docs/ASSIGNMENT_RHS_IF_SDD.md",
+      "spec/frontend/assignment_rhs_if_ownership_spec.cr",
+      "spec/frontend/assignment_rhs_if_spec.cr",
+      "spec/frontend/check_source_span_assignment_rhs_if_projection.py",
+      "spec/frontend/fixtures/parser_source_span_assignment_rhs_if/legacy_root_compatibility.cr",
+      "spec/frontend/fixtures/parser_source_span_assignment_rhs_if/mixed_with_elsif.cr",
+      "spec/frontend/fixtures/parser_source_span_assignment_rhs_if/module_single.cr",
+      "spec/frontend/fixtures/parser_source_span_assignment_rhs_if/nested_class.cr",
+      "spec/frontend/fixtures/parser_source_span_assignment_rhs_if/postfix_compatibility.cr",
+      "spec/frontend/fixtures/parser_source_span_full_file/assignment_rhs_if_module_single.json",
+      "spec/frontend/fixtures/parser_source_span_full_file/assignment_rhs_if_nested_class.json",
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/assignment_rhs_if_expression_parser.cr",
+      "src/adamas_v2/frontend/assignment_rhs_if_owner_validator.cr",
+      "src/adamas_v2/frontend/assignment_rhs_if_source_index.cr",
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/parse_session.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/parser_types.cr",
+      "src/adamas_v2/frontend/syntax_tree.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "tools/candidate/capture_source_span_fixture.py",
+      "tools/candidate/compare_parser_slice.py",
+      "tools/candidate/source_closure_candidate_schema.py",
+      "tools/candidate/source_closure_candidate_schema_v4.json",
+      "tools/candidate/source_closure_candidate_tree/assignment_rhs_if_validation.py",
+      "tools/candidate/source_closure_candidate_tree/elsif_chain_validation.py",
+      "tools/candidate/source_closure_candidate_tree/wire.py",
+      "tools/candidate/source_span_assignment_rhs_if_projection.py",
+      "tools/candidate/source_span_pin_normalizer.py"
+    ]
+  },
+  "links": {
+    "features": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "sdd": "docs/ASSIGNMENT_RHS_IF_SDD.md",
+    "plan": "docs/ASSIGNMENT_RHS_IF_IMPLEMENTATION_PLAN.md",
+    "classdef_pin": "spec/frontend/fixtures/parser_source_span_full_file/assignment_rhs_if_nested_class.json",
+    "moduledef_pin": "spec/frontend/fixtures/parser_source_span_full_file/assignment_rhs_if_module_single.json",
+    "mixed_wire_fixture": "spec/frontend/fixtures/parser_source_span_assignment_rhs_if/mixed_with_elsif.cr"
+  },
+  "residual_risk": "The historical DecimalInt64 source remains Unsupported/NotAttempted; no fresh census, full-file admission, whole-source parity, semantic/type, native/runtime, upstream compatibility, or bootstrap conclusion is established."
+}

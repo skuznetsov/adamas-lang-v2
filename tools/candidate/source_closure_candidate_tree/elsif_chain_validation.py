@@ -317,6 +317,24 @@ def _statement_position(tokens: list[_Token], index: int) -> bool:
     return False
 
 
+def _assignment_rhs_if_value_position(tokens: list[_Token], index: int) -> bool:
+    """Recognize only a bare local ``name = if`` value opener for balancing.
+
+    This does not create an elsif-chain control.  It only keeps the value If's
+    closing ``end`` from consuming the enclosing method frame while a later
+    statement-level chain is indexed.
+    """
+    if index < 2 or tokens[index - 1].text != b"=":
+        return False
+    target = tokens[index - 2]
+    return (
+        not target.member
+        and bool(target.text)
+        and _identifier_start(target.text[0])
+        and all(_identifier_part(byte) for byte in target.text[1:])
+    )
+
+
 def _while_header_do(tokens: list[_Token], index: int, stack: list[_Frame]) -> bool:
     if not stack or stack[-1].kind not in {b"while", b"until", b"for"}:
         return False
@@ -338,12 +356,20 @@ def _build_source_controls(tokens: list[_Token]) -> tuple[list[_Control], dict[i
         if token.member:
             continue
         text = token.text
-        if text == b"if" and _statement_position(tokens, index):
-            control = _Control(index, [_Branch(index, b"if")])
-            controls.append(control)
-            frame = _Frame(b"if", index, control)
-            frames.append(frame)
-            stack.append(frame)
+        if text == b"if":
+            if _statement_position(tokens, index):
+                control = _Control(index, [_Branch(index, b"if")])
+                controls.append(control)
+                frame = _Frame(b"if", index, control)
+                frames.append(frame)
+                stack.append(frame)
+            elif _assignment_rhs_if_value_position(tokens, index):
+                # Assignment-value Ifs are not members of the statement-chain
+                # selector. Retain only their lexical frame so their `end`
+                # cannot close the enclosing def before later elsif chains.
+                frame = _Frame(b"if", index)
+                frames.append(frame)
+                stack.append(frame)
             continue
         if (
             text == b"def" and index > 0

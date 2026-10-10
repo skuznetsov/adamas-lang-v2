@@ -26,6 +26,7 @@ module AdamasV2
     @loop_transfer_body_depth : Int32
     @loop_transfer_callback_depth : Int32
     @is_a_predicate_shape_validator : IsAPredicateShapeValidator?
+    @assignment_rhs_if_method_start_byte : Int64?
 
     def initialize(@revision : SourceRevision, @budget : ParseBudget)
       @cursor = TokenCursor.new(@revision)
@@ -49,6 +50,7 @@ module AdamasV2
       @loop_transfer_body_depth = 0
       @loop_transfer_callback_depth = 0
       @is_a_predicate_shape_validator = nil
+      @assignment_rhs_if_method_start_byte = nil
     end
 
     def current_item : ParseEvent?
@@ -294,6 +296,20 @@ module AdamasV2
 
     def in_call_block_scope? : Bool
       @call_block_depth > 0
+    end
+
+    def assignment_rhs_if_method_start_byte : Int64?
+      @assignment_rhs_if_method_start_byte
+    end
+
+    def with_assignment_rhs_if_method_scope(method_start_byte : Int64, &block : -> T) : T forall T
+      previous = @assignment_rhs_if_method_start_byte
+      @assignment_rhs_if_method_start_byte = method_start_byte
+      begin
+        yield
+      ensure
+        @assignment_rhs_if_method_start_byte = previous
+      end
     end
 
     def receiver_shorthand_context_active? : Bool

@@ -157,3 +157,5 @@ __pycache__/
 !/.landmark/evidence/break-next-syntax.json
 !/.landmark/evidence/floor-division-syntax.json
 !/.landmark/evidence/current-v4-corpus-7ba9324.json
+!/docs/ASSIGNMENT_RHS_IF_SDD.md
+!/docs/ASSIGNMENT_RHS_IF_IMPLEMENTATION_PLAN.md

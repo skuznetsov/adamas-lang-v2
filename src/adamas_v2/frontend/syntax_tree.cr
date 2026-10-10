@@ -12,10 +12,11 @@ module AdamasV2
     @nodes : Array(SyntaxNode)
     @if_chain_members : Set(NodeRef)
     @receiver_brace_postfix_control_members : Set(NodeRef)
+    @assignment_rhs_if_members : Set(NodeRef)
 
     def initialize(@revision : SourceRevision, @arena_id : ArenaId, @root : NodeRef, nodes : Array(SyntaxNode))
       @nodes = nodes.dup
-      @if_chain_members, @receiver_brace_postfix_control_members = SyntaxTreeValidator.new(@revision, @arena_id, @root, @nodes).validate!
+      @if_chain_members, @receiver_brace_postfix_control_members, @assignment_rhs_if_members = SyntaxTreeValidator.new(@revision, @arena_id, @root, @nodes).validate!
     end
 
     def nodes : Array(SyntaxNode)
@@ -39,6 +40,11 @@ module AdamasV2
     def receiver_brace_postfix_control_member?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       @receiver_brace_postfix_control_members.includes?(ref)
+    end
+
+    def assignment_rhs_if_member?(ref : NodeRef) : Bool
+      ref.validate_for!(@arena_id, @nodes.size.to_i64)
+      @assignment_rhs_if_members.includes?(ref)
     end
   end
 end

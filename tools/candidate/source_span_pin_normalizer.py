@@ -230,6 +230,26 @@ def _elsif_chain_projection_module() -> Any:
     return module
 
 
+def _assignment_rhs_if_projection_module() -> Any:
+    """Load the narrow source-authenticated assignment-RHS If projector."""
+    module_name = "_adamas_source_span_assignment_rhs_if_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("source_span_assignment_rhs_if_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the assignment-RHS If source-span projector")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
 def _receiver_brace_control_module() -> Any:
     """Load the unconditional source-authenticated postfix-brace guard."""
     module_name = "_adamas_source_span_receiver_brace_control_validation"
@@ -843,11 +863,52 @@ def validate_fixture_profile(
     source_root_require_prefix_schema: str | None = None,
     nominal_if_else_schema: str | None = None,
     elsif_chain_schema: str | None = None,
+    assignment_rhs_if_schema: str | None = None,
     nominal_unless_else_schema: str | None = None,
     unary_not_schema: str | None = None,
     visibility_multiline_signature_schema: str | None = None,
+    floor_division_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
+    if assignment_rhs_if_schema is not None:
+        assignment_module = _assignment_rhs_if_projection_module()
+        try:
+            assignment_module.validate_profile_tuple(
+                selector=assignment_rhs_if_schema,
+                profile=profile,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                other_selectors={
+                    "is_a_predicate_schema": is_a_predicate_schema,
+                    "ternary_expression_schema": ternary_expression_schema,
+                    "empty_typed_hash_schema": empty_typed_hash_schema,
+                    "empty_typed_array_schema": empty_typed_array_schema,
+                    "property_schema": property_schema,
+                    "nominal_constant_schema": nominal_constant_schema,
+                    "union_type_schema": union_type_schema,
+                    "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                    "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                    "index_read_schema": index_read_schema,
+                    "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                    "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                    "block_parameter_schema": block_parameter_schema,
+                    "block_ast_schema": block_ast_schema,
+                    "index_write_schema": index_write_schema,
+                    "case_schema": case_schema,
+                    "case_control_schema": case_control_schema,
+                    "shorthand_block_schema": shorthand_block_schema,
+                    "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                    "nominal_if_else_schema": nominal_if_else_schema,
+                    "elsif_chain_schema": elsif_chain_schema,
+                    "nominal_unless_else_schema": nominal_unless_else_schema,
+                    "unary_not_schema": unary_not_schema,
+                    "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                    "floor_division_schema": floor_division_schema,
+                },
+            )
+        except assignment_module.AssignmentRhsIfProjectionError as error:
+            raise ProjectionError(str(error)) from error
+        return
     if elsif_chain_schema is not None:
         chain_module = _elsif_chain_projection_module()
         try:
@@ -1896,6 +1957,7 @@ class SourceSpanProjector:
         source_root_require_prefix_schema: str | None = None,
         nominal_if_else_schema: str | None = None,
         elsif_chain_schema: str | None = None,
+        assignment_rhs_if_schema: str | None = None,
         nominal_unless_else_schema: str | None = None,
         unary_not_schema: str | None = None,
         loop_transfer_schema: str | None = None,
@@ -1917,6 +1979,49 @@ class SourceSpanProjector:
             def_field_schema=def_field_schema,
             ast_field_schema=ast_field_schema,
         )
+        if assignment_rhs_if_schema is not None:
+            assignment_module = _assignment_rhs_if_projection_module()
+            try:
+                assignment_enabled = assignment_module.validate_profile_tuple(
+                    selector=assignment_rhs_if_schema,
+                    profile=profile,
+                    def_field_schema=def_field_schema,
+                    ast_field_schema=ast_field_schema,
+                    other_selectors={
+                        "case_schema": case_schema,
+                        "case_control_schema": case_control_schema,
+                        "property_schema": property_schema,
+                        "nominal_constant_schema": nominal_constant_schema,
+                        "union_type_schema": union_type_schema,
+                        "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                        "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                        "index_read_schema": index_read_schema,
+                        "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                        "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                        "shorthand_block_schema": shorthand_block_schema,
+                        "block_parameter_schema": block_parameter_schema,
+                        "block_ast_schema": block_ast_schema,
+                        "index_write_schema": index_write_schema,
+                        "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                        "nominal_if_else_schema": nominal_if_else_schema,
+                        "elsif_chain_schema": elsif_chain_schema,
+                        "nominal_unless_else_schema": nominal_unless_else_schema,
+                        "unary_not_schema": unary_not_schema,
+                        "loop_transfer_schema": loop_transfer_schema,
+                        "is_a_predicate_schema": is_a_predicate_schema,
+                        "ternary_expression_schema": ternary_expression_schema,
+                        "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                        "empty_typed_hash_schema": empty_typed_hash_schema,
+                        "empty_typed_array_schema": empty_typed_array_schema,
+                        "raw_char_literal_schema": raw_char_literal_schema,
+                        "method_keyword_separator_schema": method_keyword_separator_schema,
+                        "floor_division_schema": floor_division_schema,
+                    },
+                )
+            except assignment_module.AssignmentRhsIfProjectionError as error:
+                raise ProjectionError(str(error)) from error
+        else:
+            assignment_enabled = False
         _validate_loop_transfer_schema_tuple(
             profile=profile,
             loop_transfer_schema=loop_transfer_schema,
@@ -2492,6 +2597,8 @@ class SourceSpanProjector:
         self.source_root_require_prefix_schema = source_root_require_prefix_schema
         self.nominal_if_else_schema = nominal_if_else_schema
         self.elsif_chain_schema = elsif_chain_schema if self_elsif_chain_enabled else None
+        self.assignment_rhs_if_schema = assignment_rhs_if_schema if assignment_enabled else None
+        self._assignment_rhs_if_projection_plan: Any | None = None
         self.nominal_unless_else_schema = nominal_unless_else_schema
         self.unary_not_schema = unary_not_schema
         self.is_a_predicate_schema = is_a_predicate_schema
@@ -2615,6 +2722,7 @@ class SourceSpanProjector:
         case_control_schema: str | None = None,
         nominal_if_else_schema: str | None = None,
         elsif_chain_schema: str | None = None,
+        assignment_rhs_if_schema: str | None = None,
         nominal_unless_else_schema: str | None = None,
         unary_not_schema: str | None = None,
         loop_transfer_schema: str | None = None,
@@ -2656,6 +2764,10 @@ class SourceSpanProjector:
             raise ProjectionError(f"unknown If-chain projection schema: {elsif_chain_schema}")
         if elsif_chain_schema is not None and schema != "generic-types-v2":
             raise ProjectionError("if-elsif-chain-v1 requires the generic-types-v2 AST field schema")
+        if assignment_rhs_if_schema not in {None, "assignment-rhs-if-v1"}:
+            raise ProjectionError(f"unknown assignment-RHS If projection schema: {assignment_rhs_if_schema}")
+        if assignment_rhs_if_schema is not None and schema != "generic-types-v2":
+            raise ProjectionError("assignment-rhs-if-v1 requires the generic-types-v2 AST field schema")
         if nominal_unless_else_schema not in {None, "nominal-unless-else-v1"}:
             raise ProjectionError(f"unknown nominal Unless/else projection schema: {nominal_unless_else_schema}")
         if nominal_unless_else_schema is not None and schema != "generic-types-v2":
@@ -2676,6 +2788,11 @@ class SourceSpanProjector:
             raise ProjectionError(f"unknown ternary expression schema: {ternary_expression_schema}")
         if ternary_expression_schema is not None and schema != _IS_A_PREDICATE_AST_SCHEMA:
             raise ProjectionError("ternary-expression-v1 requires the generic-types-v2 AST field schema")
+        assignment_position_map = (
+            PositionMap(source_bytes)
+            if assignment_rhs_if_schema == "assignment-rhs-if-v1" and source_bytes is not None
+            else None
+        )
         pending = [ast]
         while pending:
             value = pending.pop()
@@ -2811,6 +2928,29 @@ class SourceSpanProjector:
                             raise ProjectionError(f"{kind} Case-control audit fields do not match source-owned no-else form")
                         if kind == "Crystal::If" and fields.get("ternary") is not False:
                             raise ProjectionError("Crystal::If Case-control ternary field must be false")
+                    elif assignment_rhs_if_schema == "assignment-rhs-if-v1" and kind == "Crystal::If":
+                        expected = {"else_location", "ternary"}
+                        if set(fields) != expected or fields.get("ternary") is not False:
+                            raise ProjectionError(
+                                "assignment-rhs-if-v1 Crystal::If fields require ternary=false and else_location"
+                            )
+                        else_location = fields.get("else_location")
+                        if else_location is not None:
+                            if not _nominal_if_else_module().validate_pin_else_location(else_location):
+                                raise ProjectionError("assignment-rhs-if-v1 Crystal::If else_location is malformed")
+                            if assignment_position_map is None or source_bytes is None:
+                                raise ProjectionError(
+                                    "assignment-rhs-if-v1 explicit else_location requires exact source bytes"
+                                )
+                            offset = else_location["byte_offset"]
+                            if (
+                                offset + 4 > len(source_bytes)
+                                or source_bytes[offset:offset + 4] != b"else"
+                                or assignment_position_map.at(offset) != else_location
+                            ):
+                                raise ProjectionError(
+                                    "assignment-rhs-if-v1 Crystal::If else_location is not the exact authored else token"
+                                )
                     elif nominal_if_else_schema == _NOMINAL_IF_ELSE_SCHEMA:
                         expected = {"else_location"}
                         if kind == "Crystal::If":
@@ -4517,6 +4657,9 @@ class SourceSpanProjector:
         if not isinstance(raw, dict):
             raise ProjectionError("candidate node must be an object")
         if self._active_projection_root is None:
+            # A direct emitter call has no complete-root source certificate.
+            # Clear any stale plan defensively before processing its node.
+            self._assignment_rhs_if_projection_plan = None
             receiver_brace_module = _receiver_brace_control_module()
             try:
                 has_receiver_brace_control = receiver_brace_module.source_has_receiver_brace_control(self.source)
@@ -5618,6 +5761,32 @@ class SourceSpanProjector:
         if kind == "Assign":
             if len(children) != 2:
                 raise ProjectionError("Assign requires target and value")
+            if (
+                self.assignment_rhs_if_schema == "assignment-rhs-if-v1"
+                and self._active_projection_root is not None
+                and self._assignment_rhs_if_projection_plan is not None
+            ):
+                assignment_module = _assignment_rhs_if_projection_module()
+                assignment_rhs_if_fact = assignment_module.assignment_fact(
+                    self._assignment_rhs_if_projection_plan, raw,
+                )
+                if assignment_rhs_if_fact is not None and (
+                    span != (
+                        assignment_rhs_if_fact.assignment_start_byte,
+                        assignment_rhs_if_fact.assignment_end_byte,
+                    )
+                    or self._span(children[0]) != (
+                        assignment_rhs_if_fact.target_start_byte,
+                        assignment_rhs_if_fact.target_end_byte,
+                    )
+                    or self._span(children[1]) != (
+                        assignment_rhs_if_fact.rhs_if_start_byte,
+                        assignment_rhs_if_fact.rhs_if_end_byte,
+                    )
+                ):
+                    raise ProjectionError(
+                        "assignment-RHS If Assign emission differs from its exact source-authenticated fact"
+                    )
             if context == "empty-typed-array-method-statement":
                 plan = self._empty_typed_array_projection_plan
                 if self._empty_typed_array_route != "inventory" or plan is None:
@@ -5822,6 +5991,43 @@ class SourceSpanProjector:
             ):
                 chain_module = _elsif_chain_projection_module()
                 elsif_chain_fact = chain_module.member_fact(self._elsif_chain_projection_plan, raw)
+            assignment_rhs_if_fact = None
+            if (
+                kind == "If"
+                and self.assignment_rhs_if_schema == "assignment-rhs-if-v1"
+                and self._active_projection_root is not None
+                and self._assignment_rhs_if_projection_plan is not None
+            ):
+                assignment_module = _assignment_rhs_if_projection_module()
+                assignment_rhs_if_fact = assignment_module.control_fact(
+                    self._assignment_rhs_if_projection_plan, raw,
+                )
+                if assignment_rhs_if_fact is not None and (
+                    span != (assignment_rhs_if_fact.start_byte, assignment_rhs_if_fact.end_byte)
+                    or self._span(children[0]) != (
+                        assignment_rhs_if_fact.condition_start_byte,
+                        assignment_rhs_if_fact.condition_end_byte,
+                    )
+                    or self._span(children[1]) != (
+                        assignment_rhs_if_fact.then_start_byte,
+                        assignment_rhs_if_fact.then_end_byte,
+                    )
+                    or self._span(children[2]) != (
+                        assignment_rhs_if_fact.else_value_start_byte,
+                        assignment_rhs_if_fact.else_value_end_byte,
+                    )
+                    or self._span(raw, "end_span") != (
+                        assignment_rhs_if_fact.end_start_byte,
+                        assignment_rhs_if_fact.end_end_byte,
+                    )
+                    or self.source[
+                        assignment_rhs_if_fact.else_start_byte:
+                        assignment_rhs_if_fact.else_end_byte
+                    ] != b"else"
+                ):
+                    raise ProjectionError(
+                        "assignment-RHS If control emission differs from its exact source-authenticated fact"
+                    )
             authored_else = (
                 self._child_kind(children[2]) != "Nop"
                 if elsif_chain_fact is None
@@ -5842,6 +6048,12 @@ class SourceSpanProjector:
                 and self.nominal_unless_else_schema == "nominal-unless-else-v1"
                 and context == "method-statement"
                 and nominal_if_else_statement
+            )
+            assignment_rhs_if_path = (
+                authored_else
+                and kind == "If"
+                and self.assignment_rhs_if_schema == "assignment-rhs-if-v1"
+                and assignment_rhs_if_fact is not None
             )
             case_control_selected = self.case_control_schema == "case-when-control-full-ast-v1"
             case_control_path = (
@@ -5881,6 +6093,7 @@ class SourceSpanProjector:
                 or nominal_unless_else_path
                 or is_a_if_else_path
                 or is_a_unless_else_path
+                or assignment_rhs_if_path
             ):
                 raise ProjectionError(f"{kind} explicit else branch is outside this nominal-method projection")
             if not authored_else:
@@ -5912,6 +6125,7 @@ class SourceSpanProjector:
                 or nominal_unless_else_path
                 or is_a_if_else_path
                 or is_a_unless_else_path
+                or assignment_rhs_if_path
             ):
                 else_child = lambda: self.emit(
                     children[2],
@@ -5927,6 +6141,11 @@ class SourceSpanProjector:
                         self.positions.at(elsif_chain_fact.else_location)
                         if elsif_chain_fact.else_location is not None else None
                     ),
+                }
+            elif assignment_rhs_if_path:
+                fields = {
+                    "ternary": False,
+                    "else_location": self.positions.at(assignment_rhs_if_fact.else_start_byte),
                 }
             elif case_control_selected:
                 fields, _then_node = _validate_case_control(
@@ -6359,9 +6578,18 @@ class SourceSpanProjector:
         self._break_next_projection_plan = None
         self._elsif_chain_projection_plan = None
         self._receiver_brace_control_projection_plan = None
+        self._assignment_rhs_if_projection_plan = None
         self._method_keyword_separator_markers_projected = 0
         self._active_projection_root = root
         try:
+            if self.assignment_rhs_if_schema == "assignment-rhs-if-v1":
+                assignment_module = _assignment_rhs_if_projection_module()
+                try:
+                    self._assignment_rhs_if_projection_plan = (
+                        assignment_module.build_assignment_rhs_if_projection_plan(self.source, root)
+                    )
+                except assignment_module.AssignmentRhsIfProjectionError as error:
+                    raise ProjectionError(str(error)) from error
             receiver_brace_module = _receiver_brace_control_module()
             try:
                 receiver_brace_facts = receiver_brace_module.discover_source_facts(self.source)
@@ -6465,6 +6693,7 @@ class SourceSpanProjector:
             self._break_next_projection_plan = None
             self._elsif_chain_projection_plan = None
             self._receiver_brace_control_projection_plan = None
+            self._assignment_rhs_if_projection_plan = None
             self._method_keyword_separator_markers_projected = 0
             self._active_projection_root = None
 
@@ -6617,6 +6846,7 @@ def compare_files(
     source_root_require_prefix_schema: str | None = None,
     nominal_if_else_schema: str | None = None,
     elsif_chain_schema: str | None = None,
+    assignment_rhs_if_schema: str | None = None,
     nominal_unless_else_schema: str | None = None,
     unary_not_schema: str | None = None,
     loop_transfer_schema: str | None = None,
@@ -6634,6 +6864,47 @@ def compare_files(
     index_write_schema: str | None = None,
     floor_division_schema: str | None = None,
 ) -> dict[str, Any]:
+    assignment_rhs_if_route = False
+    if assignment_rhs_if_schema is not None:
+        assignment_module = _assignment_rhs_if_projection_module()
+        try:
+            assignment_rhs_if_route = assignment_module.validate_profile_tuple(
+                selector=assignment_rhs_if_schema,
+                profile="source-span" if profile is None else profile,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                other_selectors={
+                    "is_a_predicate_schema": is_a_predicate_schema,
+                    "ternary_expression_schema": ternary_expression_schema,
+                    "empty_typed_hash_schema": empty_typed_hash_schema,
+                    "empty_typed_array_schema": empty_typed_array_schema,
+                    "raw_char_literal_schema": raw_char_literal_schema,
+                    "method_keyword_separator_schema": method_keyword_separator_schema,
+                    "block_parameter_schema": block_parameter_schema,
+                    "block_ast_schema": block_ast_schema,
+                    "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                    "nominal_if_else_schema": nominal_if_else_schema,
+                    "elsif_chain_schema": elsif_chain_schema,
+                    "nominal_unless_else_schema": nominal_unless_else_schema,
+                    "unary_not_schema": unary_not_schema,
+                    "loop_transfer_schema": loop_transfer_schema,
+                    "case_schema": case_schema,
+                    "case_control_schema": case_control_schema,
+                    "property_schema": property_schema,
+                    "nominal_constant_schema": nominal_constant_schema,
+                    "union_type_schema": union_type_schema,
+                    "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                    "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                    "index_read_schema": index_read_schema,
+                    "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                    "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                    "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                    "index_write_schema": index_write_schema,
+                    "floor_division_schema": floor_division_schema,
+                },
+            )
+        except assignment_module.AssignmentRhsIfProjectionError as error:
+            raise ProjectionError(str(error)) from error
     chain_route = False
     if elsif_chain_schema is not None:
         chain_module = _elsif_chain_projection_module()
@@ -6670,6 +6941,7 @@ def compare_files(
                     "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
                     "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
                     "index_write_schema": index_write_schema,
+                    "floor_division_schema": floor_division_schema,
                 },
             )
         except chain_module.IfChainProjectionError as error:
@@ -7009,7 +7281,7 @@ def compare_files(
             raise ProjectionError("explicit projection profile does not match the raw fixture profile")
         profile_for_legacy_validation = fixture.get("profile")
     candidate = json.loads(candidate_path.read_text())
-    visibility_enabled = False if chain_route or ternary_route is not None or is_a_route is not None or array_route is not None or hash_route is not None else _validate_visibility_multiline_signature_schema(
+    visibility_enabled = False if assignment_rhs_if_route or chain_route or ternary_route is not None or is_a_route is not None or array_route is not None or hash_route is not None else _validate_visibility_multiline_signature_schema(
         profile=profile_for_legacy_validation,
         def_field_schema=def_field_schema,
         ast_field_schema=ast_field_schema,
@@ -7032,7 +7304,15 @@ def compare_files(
         nominal_if_else_schema=nominal_if_else_schema,
         unary_not_schema=unary_not_schema,
     )
-    if chain_route or ternary_route is not None or is_a_route is not None or array_route is not None or hash_route is not None:
+    if assignment_rhs_if_route:
+        validate_fixture_profile(
+            fixture.get("profile"),
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            property_schema=property_schema,
+            assignment_rhs_if_schema=assignment_rhs_if_schema,
+        )
+    elif chain_route or ternary_route is not None or is_a_route is not None or array_route is not None or hash_route is not None:
         pass
     elif visibility_enabled:
         validate_fixture_profile(
@@ -7307,12 +7587,22 @@ def compare_files(
             raise ProjectionError(
                 "source-authenticated If/elsif projection requires an explicit if-elsif-chain-v1 selector"
             )
+    if assignment_rhs_if_schema is None:
+        assignment_module = _assignment_rhs_if_projection_module()
+        try:
+            if assignment_module.source_has_nominal_assignment_rhs_if(source):
+                raise ProjectionError(
+                    "source-authenticated assignment-RHS If projection requires an explicit assignment-rhs-if-v1 selector"
+                )
+        except assignment_module.AssignmentRhsIfProjectionError as error:
+            raise ProjectionError(str(error)) from error
     SourceSpanProjector.validate_pin_def_field_schema(fixture["pin"].get("ast"), def_field_schema)
     SourceSpanProjector.validate_pin_ast_field_schema(
         fixture["pin"].get("ast"),
         ast_field_schema,
         block_parameter_schema=block_parameter_schema,
         block_ast_schema=block_ast_schema,
+        assignment_rhs_if_schema=assignment_rhs_if_schema,
         case_control_schema=case_control_schema,
         nominal_if_else_schema=nominal_if_else_schema,
         elsif_chain_schema=elsif_chain_schema,
@@ -7376,6 +7666,7 @@ def compare_files(
         method_keyword_separator_schema=method_keyword_separator_schema,
         loop_transfer_schema=loop_transfer_schema,
         floor_division_schema=floor_division_schema,
+        assignment_rhs_if_schema=assignment_rhs_if_schema,
         profile=(
             hash_profile if hash_route is not None else
             profile if array_route is not None or is_a_route is not None or ternary_route is not None else fixture.get("profile", "source-span")

@@ -168,31 +168,48 @@ module AdamasV2
                            else
                              StatementSlot::DirectMethodBody
                            end
-          @session.with_loop_transfer_method_scope(
-            direct_root: receiver_ref.nil?,
-            owner_static_candidate: loop_transfer_owner_static_candidate?(receiver_ref, signature),
-            self_case_candidate: statement_slot == StatementSlot::DirectSelfCaseMethodBody
-          ) do
-            body_statements = parse_method_body(statements, statement_slot)
-            ending = consume_end!("method definition")
-            body_ref = body_node(body_statements)
-            body_span = body_ref ? @session.span_for(body_ref.not_nil!) : @session.source_span(ending.span.start_byte, ending.span.start_byte)
-            body = @session.append(SyntaxNodeKind::MethodBody, body_span, children: body_ref ? [body_ref.not_nil!] : [] of NodeRef)
-            method_children = if receiver_ref
-                                [receiver_ref.not_nil!, signature, body]
-                              else
-                                [signature, body]
-                              end
-            @session.append(
-              SyntaxNodeKind::MethodDef,
-              @session.source_span(keyword.span.start_byte, ending.span.end_byte),
-              name: name.value,
-              children: method_children,
-              name_span: name.span,
-              end_span: ending.span
-            )
+          if statement_slot == StatementSlot::DirectSelfCaseMethodBody
+            @session.with_assignment_rhs_if_method_scope(keyword.span.start_byte) do
+              parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot)
+            end
+          else
+            parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot)
           end
         end
+      end
+    end
+
+    private def parse_method_definition(
+      keyword : ParseToken,
+      name : ParseToken,
+      receiver : NodeRef?,
+      signature : NodeRef,
+      statements : StatementContinuation,
+      statement_slot : StatementSlot,
+    ) : NodeRef
+      @session.with_loop_transfer_method_scope(
+        direct_root: receiver.nil?,
+        owner_static_candidate: loop_transfer_owner_static_candidate?(receiver, signature),
+        self_case_candidate: statement_slot == StatementSlot::DirectSelfCaseMethodBody
+      ) do
+        body_statements = parse_method_body(statements, statement_slot)
+        ending = consume_end!("method definition")
+        body_ref = body_node(body_statements)
+        body_span = body_ref ? @session.span_for(body_ref.not_nil!) : @session.source_span(ending.span.start_byte, ending.span.start_byte)
+        body = @session.append(SyntaxNodeKind::MethodBody, body_span, children: body_ref ? [body_ref.not_nil!] : [] of NodeRef)
+        method_children = if receiver
+                            [receiver, signature, body]
+                          else
+                            [signature, body]
+                          end
+        @session.append(
+          SyntaxNodeKind::MethodDef,
+          @session.source_span(keyword.span.start_byte, ending.span.end_byte),
+          name: name.value,
+          children: method_children,
+          name_span: name.span,
+          end_span: ending.span
+        )
       end
     end
 

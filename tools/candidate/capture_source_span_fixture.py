@@ -132,7 +132,20 @@ def bounded_relative_path(value: str, *, prefix: tuple[str, ...], suffix: str, l
 
 
 def bounded_source_path(value: str) -> Path:
-    """Allow production source or a full-file parser fixture as capture input."""
+    """Allow production/full-file sources and the two reviewed assignment-RHS fixtures."""
+    relative = Path(value)
+    assignment_rhs_if_sources = {
+        Path("spec/frontend/fixtures/parser_source_span_assignment_rhs_if/nested_class.cr"),
+        Path("spec/frontend/fixtures/parser_source_span_assignment_rhs_if/module_single.cr"),
+    }
+    if (
+        not relative.is_absolute()
+        and ".." not in relative.parts
+        and relative.suffix == ".cr"
+        and relative in assignment_rhs_if_sources
+    ):
+        return relative
+
     prefixes = (
         ("src", "adamas_v2"),
         ("spec", "frontend", "fixtures", "parser_source_span_full_file"),
@@ -143,7 +156,9 @@ def bounded_source_path(value: str) -> Path:
         except CaptureError:
             pass
     allowed = " or ".join("/".join(prefix) for prefix in prefixes)
-    raise CaptureError(f"source must be a relative .cr path under {allowed}")
+    raise CaptureError(
+        f"source must be a relative .cr path under {allowed} or one of the two exact assignment-RHS If fixtures"
+    )
 
 
 def count_and_validate_ast(ast: Any) -> int:
