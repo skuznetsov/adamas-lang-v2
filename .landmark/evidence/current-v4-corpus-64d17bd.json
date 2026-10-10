@@ -1,0 +1,548 @@
+{
+  "census": {
+    "closure_sha256": "720ec0e2121c05a2cc8db6b8faf90b1ffbed125d6bccdb3bbd99aeb55474f6fd",
+    "counts": {
+      "cycle_back_edges": 0,
+      "external_edges": 24,
+      "external_names": 5,
+      "local_edges": 168,
+      "members": 137,
+      "source_bytes": 1503791,
+      "unresolved_inputs": 0
+    },
+    "failure_policy": "fail closed on HEAD drift, source drift, symlinks, cap overflow, local escape, missing local file, or ambiguous require syntax; unresolved inputs remain explicit in the manifest",
+    "input_snapshot": {
+      "count": 163,
+      "git_status_stable": true,
+      "sha256": "615908ecf588b992f6e5030a3998b39bc1c0a7ef958e0d1f441d41e58c43da2d",
+      "stable": true
+    },
+    "manifest": {
+      "bytes": 93582,
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-64d17bd14aab3f53bb0694330b6eb09913e9d9e4-01/static-local-manifest.json",
+      "sha256": "8899f37dc54cff96c33b12349580bc675be526046c4cf75593d1aadfcb63a305"
+    },
+    "package": "/private/tmp/adamas-v2-current-v4-source-census-64d17bd14aab3f53bb0694330b6eb09913e9d9e4-01",
+    "pinned_crystal": {
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "manifest_bytes": 1600,
+      "manifest_path": "tools/oracle/oracle-manifest.json",
+      "manifest_sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+      "source_src_root": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "version": "1.21.1"
+    },
+    "plan": {
+      "bytes": 41446,
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-64d17bd14aab3f53bb0694330b6eb09913e9d9e4-01/census-preflight/plan.json",
+      "sha256": "ea204fca581df6de88f1e3a328d5779335fa59df19be9e697c8b6271e6b00a5f"
+    },
+    "producer_stderr": {
+      "bytes": 0,
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-64d17bd14aab3f53bb0694330b6eb09913e9d9e4-01/census-run/producer.stderr.raw",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "producer_stdout": {
+      "bytes": 717,
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-64d17bd14aab3f53bb0694330b6eb09913e9d9e4-01/census-run/producer.stdout.raw",
+      "sha256": "1a749f82e29a124cae50167ec83ba4ba473159a95f0d5699f4dc79aba0ffc2b7"
+    },
+    "profile_limits": {
+      "edges": 2048,
+      "members": 256,
+      "source_bytes_each": 65536,
+      "source_bytes_total": 2097152
+    },
+    "record": {
+      "bytes": 14453,
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-64d17bd14aab3f53bb0694330b6eb09913e9d9e4-01/census-run/record.json",
+      "sha256": "e30d4588bff11a7c02d38dd636cc66508a77d56785b8b0f6af71c1c226115c1c"
+    },
+    "root": "src/adamas_v2.cr",
+    "root_binding": {
+      "bytes": 26168,
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-64d17bd14aab3f53bb0694330b6eb09913e9d9e4-01/source-census-root-binding.json",
+      "sha256": "f9ee08246340f89ccca89e46a0a6868a8c968a8cd28bffc4bd5a2c50e8ebf5dc"
+    },
+    "root_role": "current core/library require aggregator; not an executable general compiler driver or BootstrapManifest",
+    "scope_exclusions": [
+      "not a Crystal parse or compiler result",
+      "not Pin parser acceptance per source, nor S0 typechecking/build of the whole source closure",
+      "not a full macro-expanded or generated-source closure",
+      "not recursive stdlib closure",
+      "not a CRYSTAL_PATH/build-flag/target conditional resolution proof",
+      "not a native link, C/FFI, runtime, SDK, or system framework closure",
+      "non-header, dynamic, interpolated, heredoc, percent-literal, or otherwise ambiguous require forms are unresolved rather than inferred"
+    ],
+    "source_roster_sha256": "247fb7d28491d29287e04ecff02770fa9258e209b9b5c43d33a76570c49876c4"
+  },
+  "claim_boundary": "Inventory, artifact publication, replay-status, and source-keyed first-stop evidence only. Complete/Complete denotes candidate parse/projection status, not full-source Pin AST parity. This does not establish all-source parser support, typechecking, semantics, native/runtime behavior, full Crystal/stdlib compatibility, or S1/bootstrap. The assignment-RHS If native result is a separate syntax-slice artifact and does not retag or refresh this census.",
+  "evidence_decay": {
+    "decays_on": "Changes to any bound source/tool/schema bytes, source roster, pinned Crystal identity, census plan/manifest/closure, operation input snapshots or outputs, capture index/member artifacts, replay summary, or comparison inputs invalidate the corresponding claim.",
+    "documentation_only_descendants": "May cite this measurement at H64; later documentation or native-test commits do not refresh or relabel the source snapshot.",
+    "failure_policy": "Keep this evidence attached to H64 and its exact inputs. Downgrade claims that present changed bytes as covered; do not infer parser, parity, runtime, compatibility, or bootstrap outcomes.",
+    "named_source_snapshot_head": "64d17bd14aab3f53bb0694330b6eb09913e9d9e4",
+    "refresh": "For a new source snapshot, repeat a fresh reviewed census, then sequential verified view, full capture, strict replay, and source-keyed comparison at the newly named clean source HEAD."
+  },
+  "fresh_first_stop_family_counts": {
+    "UnsupportedSyntax | Proc literals inside call-block bodies are outside the owner slice": 1,
+    "UnsupportedSyntax | call argument form is outside the SourceSpan slice": 9,
+    "UnsupportedSyntax | case statements are outside the admitted statement slots": 4,
+    "UnsupportedSyntax | do block requires a receiver call or a direct implicit method-body call": 3,
+    "UnsupportedSyntax | empty while bodies are outside the method control slice": 1,
+    "UnsupportedSyntax | enum member syntax is outside the parser slice": 1,
+    "UnsupportedSyntax | generic type syntax is outside the parser slice": 1,
+    "UnsupportedSyntax | keyword expression is outside the method expression slice": 14,
+    "UnsupportedSyntax | line continuation after || is outside the SourceSpan slice": 3,
+    "UnsupportedSyntax | method expression token is outside the SourceSpan slice": 8,
+    "UnsupportedSyntax | method parameter form is outside the SourceSpan slice": 9,
+    "UnsupportedSyntax | nominal member form is outside the SourceSpan slice": 2,
+    "UnsupportedSyntax | ordinary as casts are outside the nilable-cast expression slice": 2,
+    "UnsupportedSyntax | postfix composition on an empty typed array is outside the expression slice": 1,
+    "UnsupportedSyntax | receiver shorthand is outside an authorized receiver-call argument slot": 10,
+    "UnsupportedSyntax | receiver-qualified methods do not admit parameter defaults": 1,
+    "UnsupportedSyntax | same-line call block body syntax is outside the SourceSpan slice": 2,
+    "UnsupportedSyntax | same-line method body syntax is outside the SourceSpan slice": 23,
+    "UnsupportedSyntax | same-line method control body is outside the SourceSpan slice": 1,
+    "UnsupportedSyntax | single-line unless bodies are outside the SourceSpan slice": 1,
+    "UnsupportedSyntax | source suffix is outside the parser slice": 12,
+    "UnsupportedSyntax | trailing call comma is outside the SourceSpan slice": 1,
+    "UnsupportedSyntax | type composition with a parameter default is outside the parser slice": 1,
+    "UnsupportedSyntax | union type syntax is outside this type owner": 2,
+    "UnsupportedSyntax | visibility declaration form is outside the parser slice": 2
+  },
+  "generated_for_review": "2026-10-10",
+  "head": "64d17bd14aab3f53bb0694330b6eb09913e9d9e4",
+  "operations": [
+    {
+      "context": {
+        "bytes": 2139,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/contexts/owner-static-candidate-v4-view-20261010-06.json",
+        "sha256": "7a1399c5e0d305aaef6f1a122dd85cebe5e7b998d6d50128e71e65c86f86ccc4"
+      },
+      "head_after": "64d17bd14aab3f53bb0694330b6eb09913e9d9e4",
+      "head_before": "64d17bd14aab3f53bb0694330b6eb09913e9d9e4",
+      "input_snapshot": {
+        "count": 4197,
+        "sha256": "44fbc5c8c0cb50c505aab61e567ed9b067868b9ab1825fc89e8cd45255c0472a",
+        "stable": true
+      },
+      "label": "owner-static-candidate-v4-view-20261010-06",
+      "prechild": {
+        "bytes": 1052393,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-06/prechild.json",
+        "sha256": "d4bf4e726ec92b1c464d91dafd4288d17e3b0ae6bfb95b276e7638bccb6309ce"
+      },
+      "primary_output": {
+        "bytes": 70148,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-06/verified-view.json",
+        "sha256": "a6c3bdddbacd63e4759ebdd83c6942d989cf407b17406db33efc86cdd42e22c3"
+      },
+      "record": {
+        "bytes": 2102593,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-06/record.json",
+        "sha256": "381d640df3e5c216bacd12922a369339edd0d71bc2a08f74b2c3596fb9db318a"
+      },
+      "result": {
+        "exit_code": 0,
+        "output_limit_exceeded": false,
+        "timed_out": false,
+        "whole_timeout": false
+      },
+      "stage": "VIEW",
+      "stderr": {
+        "bytes": 0,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-06/stderr.raw",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr_note": "empty",
+      "stdout": {
+        "bytes": 225,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-06/stdout.raw",
+        "sha256": "8d5c7e79c260d43fa29d523cf6b9890d856d60324cc8c43190a5f75cc229941c"
+      }
+    },
+    {
+      "context": {
+        "bytes": 4599,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/contexts/owner-static-candidate-v4-full-capture-20261010-06.json",
+        "sha256": "e2d855744e00c5335dab134b0b204a776913caae05ebb166b769bf6fbb9b51df"
+      },
+      "head_after": "64d17bd14aab3f53bb0694330b6eb09913e9d9e4",
+      "head_before": "64d17bd14aab3f53bb0694330b6eb09913e9d9e4",
+      "input_snapshot": {
+        "count": 4212,
+        "sha256": "733c1c46ae08d8d5c9b34c9f70750a15d64b47ad0315a899d6ea89c9dca83b93",
+        "stable": true
+      },
+      "label": "owner-static-candidate-v4-full-capture-20261010-06",
+      "prechild": {
+        "bytes": 1056511,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-06/prechild.json",
+        "sha256": "34692482719f2c4ab1f8f075d2463a5d79b769ceff85b87a69823419f966a64e"
+      },
+      "primary_output": {
+        "bytes": 53706,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-06/candidate-run/run-index.json",
+        "sha256": "740d9322fe3171c9c0b23c4e9035afc2a3be9e436741afb0ac73cf0d5a11d419"
+      },
+      "record": {
+        "bytes": 2152237,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-06/record.json",
+        "sha256": "f2e7095ed66418cf03df9a808ffe057766e8e5b1bfd76f73849d6201edd964dc"
+      },
+      "result": {
+        "exit_code": 0,
+        "output_limit_exceeded": false,
+        "timed_out": false,
+        "whole_timeout": false
+      },
+      "stage": "CAPTURE",
+      "stderr": {
+        "bytes": 184,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-06/stderr.raw",
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "stderr_note": "184-byte pinned Crystal linker warning on CAPTURE; empty on VIEW and REPLAY.",
+      "stdout": {
+        "bytes": 258,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-06/stdout.raw",
+        "sha256": "0ad1bc803a0ac32aa79f1c82f2e6d152fff1e7c48c4cfc4095a0f8823f5a3069"
+      }
+    },
+    {
+      "context": {
+        "bytes": 53556,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/contexts/owner-static-candidate-v4-run-replay-20261010-06.json",
+        "sha256": "99e6024b5750b9550599f4fef1f9528b5a3967851c37072acc5f472ab3460a4c"
+      },
+      "head_after": "64d17bd14aab3f53bb0694330b6eb09913e9d9e4",
+      "head_before": "64d17bd14aab3f53bb0694330b6eb09913e9d9e4",
+      "input_snapshot": {
+        "count": 4355,
+        "sha256": "1d68bb42bd206a2b276946ea40e6f4a6082086cb80234693b7fda2c247005c73",
+        "stable": true
+      },
+      "label": "owner-static-candidate-v4-run-replay-20261010-06",
+      "prechild": {
+        "bytes": 1102383,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-run-replay-20261010-06/prechild.json",
+        "sha256": "c89ac9df18b14d3e8d0217924f525facdfe312bc1c4e0520849c8a3cf4851d0b"
+      },
+      "primary_output": {
+        "bytes": 732,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-run-replay-20261010-06/stdout.raw",
+        "sha256": "91029543b3927168d4306d1641656fd04207493a882b4172093fae7a334e0e47"
+      },
+      "record": {
+        "bytes": 2201741,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-run-replay-20261010-06/record.json",
+        "sha256": "2e4998c60dce1f0f0e3a24705c20409cbe60cb756b842c72531451408eed61db"
+      },
+      "result": {
+        "exit_code": 0,
+        "output_limit_exceeded": false,
+        "timed_out": false,
+        "whole_timeout": false
+      },
+      "stage": "REPLAY",
+      "stderr": {
+        "bytes": 0,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-run-replay-20261010-06/stderr.raw",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr_note": "empty",
+      "stdout": {
+        "bytes": 732,
+        "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-run-replay-20261010-06/stdout.raw",
+        "sha256": "91029543b3927168d4306d1641656fd04207493a882b4172093fae7a334e0e47"
+      }
+    }
+  ],
+  "pure_data_triage_receipt": {
+    "bytes": 84564,
+    "path": "/private/tmp/adamas-v2-current-v4-post-replay-pure-data-triage-20261010-01.json",
+    "sha256": "f5a3e0585d8e73ef9a479b03fe8ca19e9b4e42d8340cc6e7d5f8d00d445313cc"
+  },
+  "replay_bindings": {
+    "capture_index_sha256": "740d9322fe3171c9c0b23c4e9035afc2a3be9e436741afb0ac73cf0d5a11d419",
+    "closure_sha256": "720ec0e2121c05a2cc8db6b8faf90b1ffbed125d6bccdb3bbd99aeb55474f6fd",
+    "manifest_sha256": "8899f37dc54cff96c33b12349580bc675be526046c4cf75593d1aadfcb63a305",
+    "pinned_crystal": {
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "manifest_bytes": 1600,
+      "manifest_path": "tools/oracle/oracle-manifest.json",
+      "manifest_sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+      "source_src_root": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "version": "1.21.1"
+    },
+    "schema_sha256": "22b88288b10fff4341b90a8999c1db0920601b8092aa1382443ff6a3790f1ae7",
+    "summary": {
+      "closure_sha256": "720ec0e2121c05a2cc8db6b8faf90b1ffbed125d6bccdb3bbd99aeb55474f6fd",
+      "complete": true,
+      "head": "64d17bd14aab3f53bb0694330b6eb09913e9d9e4",
+      "manifest_sha256": "8899f37dc54cff96c33b12349580bc675be526046c4cf75593d1aadfcb63a305",
+      "member_count": 137,
+      "parse_status_counts": {
+        "Complete": 22,
+        "Unsupported": 115
+      },
+      "projection_status_counts": {
+        "Complete": 22,
+        "NotAttempted": 115
+      },
+      "published_count": 137,
+      "run_index_sha256": "740d9322fe3171c9c0b23c4e9035afc2a3be9e436741afb0ac73cf0d5a11d419",
+      "run_status": "Complete",
+      "schema": "adamas-v2-candidate-run-replay-summary/v1",
+      "schema_sha256": "22b88288b10fff4341b90a8999c1db0920601b8092aa1382443ff6a3790f1ae7",
+      "verified_view_sha256": "a6c3bdddbacd63e4759ebdd83c6942d989cf407b17406db33efc86cdd42e22c3"
+    },
+    "view_sha256": "a6c3bdddbacd63e4759ebdd83c6942d989cf407b17406db33efc86cdd42e22c3"
+  },
+  "root_review_acceptance": {
+    "checks": [
+      "Root rehashed all bound census and operation inputs, 137 live source members, and all 137 captured artifacts; no key mismatch was found.",
+      "Census, VIEW, CAPTURE, and REPLAY records bind the same H64, with stable before/after inputs and the declared predecessors.",
+      "Exact-key comparisons against historical A1 and H391 were independently recomputed; only unchanged DecimalInt64 advanced to Complete/Complete.",
+      "All 115 current first-stop prefixes and family counts were source-checked; this is an observation map, not an inferred next grammar frontier."
+    ],
+    "claim_limits": "Named source inventory/publication/status/first-stop evidence only; no Pin parity, all-source support, semantics, runtime, full compatibility, or S1/bootstrap.",
+    "named_source_head": "64d17bd14aab3f53bb0694330b6eb09913e9d9e4",
+    "reviewer": "root",
+    "status": "ROOT_ACCEPTED_WITHIN_SCOPE",
+    "verdict": "ROBUST"
+  },
+  "schema": "adamas-v2-current-v4-corpus-evidence/v1",
+  "scope": "Bounded static v2 source inventory, verified current-v4 view, full candidate-wire publication, strict replay status, and exact source-key status/first-stop comparisons at this named clean committed source HEAD.",
+  "source_keyed_comparisons": {
+    "basis": "Exact tuple (source path, byte count, SHA-256); parse/projection status transitions and first-stop changes are kept distinct.",
+    "current_vs_A1": {
+      "current_only_exact_keys": 10,
+      "first_stop_change_kinds": {
+        "cleared": 1
+      },
+      "first_stop_changes": [
+        {
+          "bytes": 2961,
+          "kind": "cleared",
+          "new": null,
+          "old": {
+            "code": "UnsupportedSyntax",
+            "end_byte": 2486,
+            "message": "keyword expression is outside the method expression slice",
+            "source_bytes_at_range": null,
+            "start_byte": 2484
+          },
+          "path": "src/adamas_v2/frontend/decimal_int64_literal.cr",
+          "source_sha256": "d7ca04516315aa4537ccec13c064dc13d00662cfa6dd6875c0c7571bf6baeb88"
+        }
+      ],
+      "historical_only_exact_keys": 7,
+      "parse_status_transitions": {
+        "Complete->Complete": 20,
+        "Unsupported->Complete": 1,
+        "Unsupported->Unsupported": 106
+      },
+      "projection_status_transitions": {
+        "Complete->Complete": 20,
+        "NotAttempted->Complete": 1,
+        "NotAttempted->NotAttempted": 106
+      },
+      "same_path_changed_paths": [
+        "src/adamas_v2.cr",
+        "src/adamas_v2/frontend/method_parser.cr",
+        "src/adamas_v2/frontend/parse_session.cr",
+        "src/adamas_v2/frontend/parser.cr",
+        "src/adamas_v2/frontend/parser_types.cr",
+        "src/adamas_v2/frontend/syntax_tree.cr",
+        "src/adamas_v2/frontend/syntax_tree_validator.cr"
+      ],
+      "same_path_changed_source_versions": 7,
+      "shared_exact_keys": 127
+    },
+    "current_vs_H391": {
+      "current_only_exact_keys": 18,
+      "first_stop_change_kinds": {
+        "cleared": 1
+      },
+      "first_stop_changes": [
+        {
+          "bytes": 2961,
+          "kind": "cleared",
+          "new": null,
+          "old": {
+            "code": "UnsupportedSyntax",
+            "end_byte": 1893,
+            "message": "same-line method body syntax is outside the SourceSpan slice",
+            "source_bytes_at_range": null,
+            "start_byte": 1892
+          },
+          "path": "src/adamas_v2/frontend/decimal_int64_literal.cr",
+          "source_sha256": "d7ca04516315aa4537ccec13c064dc13d00662cfa6dd6875c0c7571bf6baeb88"
+        }
+      ],
+      "historical_only_exact_keys": 11,
+      "parse_status_transitions": {
+        "Complete->Complete": 20,
+        "Unsupported->Complete": 1,
+        "Unsupported->Unsupported": 98
+      },
+      "projection_status_transitions": {
+        "Complete->Complete": 20,
+        "NotAttempted->Complete": 1,
+        "NotAttempted->NotAttempted": 98
+      },
+      "same_path_changed_paths": [
+        "src/adamas_v2.cr",
+        "src/adamas_v2/frontend/expression_parser.cr",
+        "src/adamas_v2/frontend/method_parser.cr",
+        "src/adamas_v2/frontend/parenthesized_brace_call_block_owner_validator.cr",
+        "src/adamas_v2/frontend/parse_session.cr",
+        "src/adamas_v2/frontend/parser.cr",
+        "src/adamas_v2/frontend/parser_types.cr",
+        "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+        "src/adamas_v2/frontend/syntax_tree.cr",
+        "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "src/adamas_v2/native/scalar_lowering.cr"
+      ],
+      "same_path_changed_source_versions": 11,
+      "shared_exact_keys": 119
+    },
+    "decimal_int64_literal": {
+      "A1": {
+        "first_stop": {
+          "code": "UnsupportedSyntax",
+          "end_byte": 2486,
+          "message": "keyword expression is outside the method expression slice",
+          "source_bytes_at_range": null,
+          "start_byte": 2484
+        },
+        "parse_status": "Unsupported",
+        "projection_status": "NotAttempted"
+      },
+      "H391": {
+        "first_stop": {
+          "code": "UnsupportedSyntax",
+          "end_byte": 1893,
+          "message": "same-line method body syntax is outside the SourceSpan slice",
+          "source_bytes_at_range": null,
+          "start_byte": 1892
+        },
+        "parse_status": "Unsupported",
+        "projection_status": "NotAttempted"
+      },
+      "current_H64": {
+        "first_stop": null,
+        "parse_status": "Complete",
+        "projection_status": "Complete"
+      },
+      "interpretation": "Only unchanged exact source key to advance in the comparisons; this records current whole-file parser/projection status and cleared first stop, not Pin AST parity or broad semantic support.",
+      "source": {
+        "bytes": 2961,
+        "path": "src/adamas_v2/frontend/decimal_int64_literal.cr",
+        "sha256": "d7ca04516315aa4537ccec13c064dc13d00662cfa6dd6875c0c7571bf6baeb88"
+      }
+    },
+    "decimal_uint64_control": {
+      "A1": {
+        "bytes": 2746,
+        "first_stop": null,
+        "parse_status": "Complete",
+        "projection_status": "Complete",
+        "source_sha256": "db080963a95038f0cb4980574431bdb118c29b16264437c667c2e72a6feb906c"
+      },
+      "H391": {
+        "bytes": 2746,
+        "first_stop": null,
+        "parse_status": "Complete",
+        "projection_status": "Complete",
+        "source_sha256": "db080963a95038f0cb4980574431bdb118c29b16264437c667c2e72a6feb906c"
+      },
+      "current": {
+        "bytes": 2746,
+        "first_stop": null,
+        "parse_status": "Complete",
+        "projection_status": "Complete",
+        "source_sha256": "db080963a95038f0cb4980574431bdb118c29b16264437c667c2e72a6feb906c"
+      }
+    },
+    "historical_anchors": {
+      "A1": {
+        "head": "a1ebed912d7483f1dfe771e0ffd220c641617581",
+        "manifest": {
+          "bytes": 90982,
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/static-local-manifest.json",
+          "sha256": "1f0d100be942b0bedf9c3e8114867e665b4bba71bc86681c1de65fa6009c9092"
+        },
+        "offline_report": {
+          "bytes": 863688,
+          "path": "/private/tmp/adamas-v2-current-v4-offline-review-a1ebed9-20261010-01/execution-01/stdout.raw",
+          "sha256": "a2ae144c5dcb67ac194fb5d0ef54fed3f2afde64e7545bd33bda3ff7846aed0b"
+        },
+        "run_index": {
+          "bytes": 52518,
+          "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-05/candidate-run/run-index.json",
+          "sha256": "5842be53e90578d9417ede6d6ad687c4c1866372e52e6530d8530439d2ac7fea"
+        },
+        "status": "HISTORICAL"
+      },
+      "H391": {
+        "head": "391d0eeb1fd1616bbf941613802672acebbbf952",
+        "manifest": {
+          "bytes": 88261,
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-391d0eeb1fd1616bbf941613802672acebbbf952-01/static-local-manifest.json",
+          "sha256": "17d664e513725135cbf3d981cd7fe3c468e5ac771348dc87a812b4d5c23267ee"
+        },
+        "offline_report": {
+          "bytes": 149994,
+          "path": "/private/tmp/adamas-v2-current-v4-offline-review-391d0ee-20261010-02/stdout.raw",
+          "sha256": "ffe0028bf81bc3326cb59bf2a8c2893d72700397afb0981304c66d204cb46dea"
+        },
+        "run_index": {
+          "bytes": 50881,
+          "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-04/candidate-run/run-index.json",
+          "sha256": "55ea839206d7c987a417d974e90990e24cab61531822af0fc4b06ba61bd716ac"
+        },
+        "status": "HISTORICAL"
+      }
+    }
+  },
+  "source_verified_examples": [
+    {
+      "bytes": 9644,
+      "count": 12,
+      "end_byte": 9644,
+      "family": "UnsupportedSyntax | source suffix is outside the parser slice",
+      "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+      "range_length": 7306,
+      "source_prefix_at_start": "...scalar_end]), scalar_end + 1)\n    end\n\n    # A malformed character construct consumes through its",
+      "source_sha256": "9edc97fff035427c99bcdc2c47524bbeadea7e85d63fd2eb5126f2b8dec573df",
+      "start_byte": 2338
+    },
+    {
+      "bytes": 21733,
+      "count": 14,
+      "end_byte": 734,
+      "family": "UnsupportedSyntax | keyword expression is outside the method expression slice",
+      "path": "src/adamas_v2/frontend/lex_item.cr",
+      "range_length": 5,
+      "source_prefix_at_start": "super",
+      "source_sha256": "feaaf9650e591d7abc5ddbda97bb35e7d62417c158c537ff40ae81abc4d6c226",
+      "start_byte": 729
+    },
+    {
+      "bytes": 30973,
+      "count": 4,
+      "end_byte": 1476,
+      "family": "UnsupportedSyntax | case statements are outside the admitted statement slots",
+      "path": "src/adamas_v2/frontend/lex_scan_engine.cr",
+      "range_length": 4,
+      "source_prefix_at_start": "case",
+      "source_sha256": "0fc6a815239d37bc4b6076b86b9fba86d077425f013b7f2400d232db5a22d721",
+      "start_byte": 1472
+    }
+  ],
+  "status": "VERIFIED"
+}

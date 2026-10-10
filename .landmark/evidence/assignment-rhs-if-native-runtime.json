@@ -1,0 +1,113 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "assignment-rhs-if-native-runtime",
+  "title": "Assignment-RHS If owner-method runtime witness",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "One focused native regression compiles and executes a direct-self nominal method containing assignment-valued If expressions, with Bool true, Bool false, and Int32 zero selecting the expected branches.",
+    "scope": "The single new runtime example in spec/native/owner_static_method_spec.cr, executed with the pinned Crystal 1.21.1 toolchain at production HEAD 64d17bd14aab3f53bb0694330b6eb09913e9d9e4. The tested source returns `VALUE 53 followed by LF`: 11 from the true arm, 40 from the false arm, and 2 from the Int32-zero arm.",
+    "not_claimed": [
+      "No general native/runtime compatibility, release-mode parity, or arbitrary condition/call behavior.",
+      "No native execution claim for DecimalInt64 or its Int64-valued control; separate fresh H64 corpus evidence records the unchanged source as Complete/Complete for full-file parse/projection, but neither that result nor this runtime witness tests native execution of its Int64-valued control.",
+      "No full Adamas v2 suite rerun after adding this example; C03's 1,593-example full public spec result remains separately bound to its own snapshot.",
+      "No HIR/type-system completion, S1 stage, bootstrap sufficiency, whole-source closure, or upstream Crystal compatibility."
+    ],
+    "expected_stdout": "VALUE 53\n"
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Root raw-audited the retained focused result and streams, one-file format result, cleanup fields, source fixture/spec bindings, and unchanged production source at the stated HEAD.",
+    "falsifier": "A compile/runtime failure or output other than VALUE 53 followed by LF. A wrong choice in any one branch changes the sum: 13 instead of 11, 20 instead of 40, or 7 instead of 2.",
+    "limitation": "The test establishes one debug execution through the existing scalar Assign/If lowering and LLVM emission path only. The test helper removes the generated executable and artifact directory, so program stdout is asserted by the spec but is not separately retained as a raw file."
+  },
+  "lineage": {
+    "production_head": "64d17bd14aab3f53bb0694330b6eb09913e9d9e4",
+    "production_source_unchanged_during_test": true,
+    "spec": {
+      "path": "spec/native/owner_static_method_spec.cr",
+      "sha256": "fd401fae02917059635981ee01656f8b1ffeee1c5e948d4e953fe33bdbc52d3a",
+      "change": "One 33-line executable regression was added; production code was not changed."
+    },
+    "fixture": {
+      "path": "/private/tmp/adamas-v2-rhs-if-native-runtime-preparation-20261010-01/assignment_rhs_if_runtime.cr",
+      "bytes": 396,
+      "sha256": "ce6f6ee127a4f8adba76890fc986d2405462f4c936d1254e1ef2a50a064207c6"
+    },
+    "toolchain": {
+      "manifest": "tools/native/toolchain-manifest.json",
+      "sha256": "a50eee00179e80adbf5e1c7d5d584f1fb5d6d5d5cd4e11a82e0ff7620f60223a",
+      "crystal": "pinned Crystal 1.21.1"
+    },
+    "execution": {
+      "command": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B -S /private/tmp/adamas-v2-rhs-if-owner-static-permanent-spec-run-20261010-01/run_owner_static_native_spec.py",
+      "adapter_sha256": "7d079883ce42d9f9a9976a9efd702e3ee6f33327bbdfbd23707984ddb4d00ccf",
+      "argv": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "spec",
+        "--error-trace",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/native/owner_static_method_spec.cr"
+      ],
+      "result": {
+        "path": "/private/tmp/adamas-v2-rhs-if-owner-static-permanent-spec-run-20261010-01/runs/execution-01/owner-static-method-native-spec/step-result.json",
+        "sha256": "19a02c40d489e236a280d98c35f061dba569d9a21af96f0f88b0e634d9433809",
+        "status": "PASS",
+        "exit_code": 0,
+        "elapsed_seconds": 14.339004,
+        "timeout_seconds": 120,
+        "output_cap_bytes": 1048576,
+        "streams_complete": true,
+        "timed_out": false,
+        "output_cap_exceeded": false,
+        "process_group_absent_after_cleanup": true
+      },
+      "stdout": {
+        "path": "/private/tmp/adamas-v2-rhs-if-owner-static-permanent-spec-run-20261010-01/runs/execution-01/owner-static-method-native-spec/stdout.raw",
+        "bytes": 99,
+        "sha256": "6fd19c9e032d854e131ec3e3626693a55338540a8415aaa818c758f0947769bd",
+        "summary": "27 examples, 0 failures, 0 errors, 0 pending"
+      },
+      "stderr": {
+        "path": "/private/tmp/adamas-v2-rhs-if-owner-static-permanent-spec-run-20261010-01/runs/execution-01/owner-static-method-native-spec/stderr.raw",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "format_check": {
+      "command": "crystal tool format --check spec/native/owner_static_method_spec.cr",
+      "result_path": "/private/tmp/adamas-v2-rhs-if-owner-static-permanent-spec-run-20261010-01/runs/format-check-01/owner-static-method-spec-format-check/step-result.json",
+      "result_sha256": "ac0701543d457db1f3272a3963fe7ccb309e9ec0cdc4080838b4f875c2f3de74",
+      "status": "PASS",
+      "exit_code": 0,
+      "stdout_bytes": 0,
+      "stderr_bytes": 0,
+      "process_group_absent_after_cleanup": true
+    },
+    "private_attempts": [
+      {
+        "attempt": "01",
+        "step_result_path": "/private/tmp/adamas-v2-rhs-if-native-runtime-execution-preparation-20261010-01/runs/execution-01/assignment-rhs-if-native-runtime-spec/step-result.json",
+        "step_result_sha256": "c9b21a8d42b9883782f0669a369586124ebc657501a8da4ca967d998e0e321ea",
+        "status": "EXIT_FAILURE",
+        "reason": "The temporary spec's absolute spec_helper require failed before examples; no program was built or executed."
+      },
+      {
+        "attempt": "02",
+        "step_result_path": "/private/tmp/adamas-v2-rhs-if-native-runtime-execution-preparation-20261010-01/runs/execution-02/assignment-rhs-if-native-runtime-spec/step-result.json",
+        "step_result_sha256": "ea8c53000f940c214bedd849a4d71f4a7779c0b13e4ac69afa928f6404b66c14",
+        "status": "PASS",
+        "signal": "One private example passed after only the require path was corrected; the permanent repository spec and focused run below supply the durable regression."
+      }
+    ],
+    "syntax_feature_evidence": {
+      "integrated_record": "/private/tmp/adamas-v2-assignment-rhs-if-continuation-20261010-03/execution-01/result.json",
+      "sha256": "1a7e1189d9fe14d59bcb4b42419ef60e970644b077372ed4ebb3ce93f63d4f7c",
+      "scope_note": "The syntax/projection C03 result and its 1,593-example public-suite run are separate evidence with their own input snapshot; this native spec result does not update their counts or snapshot."
+    }
+  },
+  "refresh": {
+    "decay_trigger": "Any change to the runtime regression, scalar lowering or LLVM emission, native toolchain manifest/compiler, or tested owner route invalidates this witness.",
+    "refresh_operation": "Rerun the single focused spec through the existing bounded native-spec supervisor, verify exact VALUE 53 followed by LF assertion and artifact cleanup, then rerun the one-file formatter check.",
+    "failure_policy": "Keep the claim limited to the exact recorded fixture until refreshed evidence passes; do not infer general runtime or bootstrap readiness."
+  }
+}

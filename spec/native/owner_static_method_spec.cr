@@ -496,6 +496,39 @@ describe "owner-static native boundary" do
       CRYSTAL
   end
 
+  it "executes assignment-valued If branches in an owner method" do
+    owner_static_assert_native_value(<<-CRYSTAL, "owner-method-body-assignment-rhs-if-value53", "VALUE 53\n")
+      class AssignmentRhsIfNativeRuntimeProbe
+        def self.answer : Int32
+          flag = true
+          true_result = if flag
+            11
+          else
+            13
+          end
+
+          flag = false
+          false_result = if flag
+            20
+          else
+            40
+          end
+
+          zero = 0
+          zero_result = if zero
+            2
+          else
+            7
+          end
+
+          true_result + false_result + zero_result
+        end
+      end
+
+      AssignmentRhsIfNativeRuntimeProbe.answer()
+      CRYSTAL
+  end
+
   it "propagates checked overflow raised inside an owner method body" do
     source = <<-CRYSTAL
       class ArithmeticOverflow
