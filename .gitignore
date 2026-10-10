@@ -140,6 +140,7 @@ __pycache__/
 !/docs/CURRENT_V4_OPERATIONS_SDD.md
 !/docs/CURRENT_V4_OPERATIONS_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/current-v4-local-tooling.json
+!/.landmark/evidence/current-v4-corpus-9e62e.json
 !/.landmark/evidence/method-while.json
 !/.landmark/evidence/decimal-i64-literal.json
 !/tools/candidate/current_v4_candidate_operations.py
