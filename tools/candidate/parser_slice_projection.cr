@@ -238,6 +238,8 @@ private def emit_node(
       literal = node.integer_literal
       if literal && literal.kind.decimal_u_int64?
         json.field "numeric_kind", "u64"
+      elsif literal && literal.kind.decimal? && literal.raw_spelling.ends_with?("_i64")
+        json.field "numeric_kind", "i64"
       else
         numeric_value = value.to_i64
         json.field "numeric_kind", numeric_value.in?(Int32::MIN.to_i64..Int32::MAX.to_i64) ? "i32" : "i64"

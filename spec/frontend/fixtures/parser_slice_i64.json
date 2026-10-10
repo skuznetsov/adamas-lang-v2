@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "cases": [
+    {"name": "i64_zero", "source": "0_i64\n", "expectation": "oracle"},
+    {"name": "i64_positive_sign", "source": "+1_i64\n", "expectation": "oracle"},
+    {"name": "i64_negative_zero", "source": "-0_i64\n", "expectation": "oracle"},
+    {"name": "i64_negative_one", "source": "-1_i64\n", "expectation": "oracle"},
+    {"name": "i64_minimum", "source": "-9223372036854775808_i64\n", "expectation": "oracle"},
+    {"name": "i64_maximum", "source": "9223372036854775807_i64\n", "expectation": "oracle"},
+    {"name": "bare_int32_control", "source": "42\n", "expectation": "oracle"},
+    {"name": "u64_control", "source": "42_u64\n", "expectation": "oracle"},
+    {"name": "adjacent_subtraction_zero", "source": "1-0_i64\n", "expectation": "oracle"},
+    {"name": "adjacent_addition_zero", "source": "1+0_i64\n", "expectation": "oracle"},
+    {"name": "spaced_negative_minimum_operand", "source": "1 - -9223372036854775808_i64\n", "expectation": "oracle"},
+    {"name": "positive_overflow", "source": "9223372036854775808_i64\n", "expectation": "rejected"},
+    {"name": "negative_overflow", "source": "-9223372036854775809_i64\n", "expectation": "rejected"},
+    {"name": "adjacent_second_minus_is_postfix_decrement", "source": "1--9223372036854775808_i64\n", "expectation": "rejected"},
+    {"name": "leading_zero", "source": "01_i64\n", "expectation": "rejected"},
+    {"name": "spaced_sign_does_not_fold_minimum", "source": "- 9223372036854775808_i64\n", "expectation": "rejected"},
+    {"name": "separated_digits_remain_outside_slice", "source": "1_000_i64\n", "expectation": "unsupported"},
+    {"name": "radix_remains_outside_slice", "source": "0x10_i64\n", "expectation": "unsupported"}
+  ]
+}

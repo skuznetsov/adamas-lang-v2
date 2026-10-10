@@ -346,9 +346,10 @@ module AdamasV2
       return nil unless item
       if error = item.as?(ParseLexError)
         code = case error.diagnostic.code
-               when .leading_zero_integer? then ParseIssueCode::LeadingZeroInteger
-               when .integer_out_of_range? then ParseIssueCode::IntegerOutOfRange
-               else                             ParseIssueCode::LexicalError
+               when .leading_zero_integer?       then ParseIssueCode::LeadingZeroInteger
+               when .integer_out_of_range?       then ParseIssueCode::IntegerOutOfRange
+               when .decimal_int64_out_of_range? then ParseIssueCode::IntegerOutOfRange
+               else                                   ParseIssueCode::LexicalError
                end
         raise ParserAbort.new(ParseStatus::Rejected, ParseIssue.new(code, error.diagnostic.message, parse_diagnostic_range(error)))
       end

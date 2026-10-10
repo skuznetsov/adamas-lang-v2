@@ -138,6 +138,9 @@ module AdamasV2
       when .number_literal?
         integer_literal = syntax_node.integer_literal ||
                           fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "number literal has no typed integer payload", syntax_node.span)
+        if integer_literal.kind.decimal? && integer_literal.raw_spelling.ends_with?("_i64")
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "explicit Int64 literals are outside the scalar slice", syntax_node.span)
+        end
         unless integer_literal.kind.decimal?
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only signed Int32 literals are admitted", syntax_node.span)
         end

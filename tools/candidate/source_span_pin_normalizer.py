@@ -44,6 +44,29 @@ _IS_A_PREDICATE_NOT_SCHEMA = "unary-not-v1"
 _TERNARY_EXPRESSION_SCHEMA = "ternary-expression-v1"
 _TERNARY_EXPRESSION_PROFILE = "ternary-expression-full-ast-v1"
 _RAW_CHAR_LITERAL_SCHEMA = "raw-char-literal-v1"
+_DECIMAL_I64_SPELLING = re.compile(r"([+-]?)(0|[1-9][0-9]*)_i64\Z")
+
+
+def _is_ascii_identifier_byte(value: int) -> bool:
+    return (
+        0x30 <= value <= 0x39
+        or 0x41 <= value <= 0x5A
+        or 0x61 <= value <= 0x7A
+        or value == 0x5F
+    )
+
+
+def _decimal_i64_token_boundary(source: bytes, start: int, end: int) -> bool:
+    preceding = source[start - 1] if start > 0 else None
+    following = source[end] if end < len(source) else None
+    return (
+        (preceding is None or (preceding < 0x80 and not _is_ascii_identifier_byte(preceding)))
+        and (following is None or (
+            following < 0x80
+            and not _is_ascii_identifier_byte(following)
+            and following not in b"?!"
+        ))
+    )
 
 
 def _raw_char_literal_module() -> Any:
@@ -5688,10 +5711,28 @@ class SourceSpanProjector:
                 raise ProjectionError("NumberLiteral raw spelling does not match its owned source span")
             literal_kind = payload.get("kind")
             value = payload["value"]
+            if raw_spelling.endswith("_i64") and literal_kind != "Decimal":
+                raise ProjectionError("decimal _i64 source spelling requires the frozen Decimal payload kind")
             if literal_kind == "HexUInt8":
                 kind_name = "u8"
                 if not 0 <= value <= 255:
                     raise ProjectionError("HexUInt8 value is outside 0..255")
+            elif literal_kind == "Decimal" and raw_spelling.endswith("_i64"):
+                if len(raw_spelling) > 24:
+                    raise ProjectionError("Decimal _i64 spelling exceeds the bounded signed Int64 token width")
+                if not _decimal_i64_token_boundary(self.source, span[0], span[1]):
+                    raise ProjectionError("Decimal _i64 spelling is adjacent to an identifier or suffix byte")
+                match = _DECIMAL_I64_SPELLING.fullmatch(raw_spelling)
+                if match is None:
+                    raise ProjectionError("Decimal _i64 raw spelling is outside the admitted canonical decimal grammar")
+                normalized_spelling = f"{match.group(1)}{match.group(2)}"
+                if raw.get("value") != normalized_spelling:
+                    raise ProjectionError("Decimal _i64 node value disagrees with its source-owned spelling")
+                if int(normalized_spelling, 10) != value:
+                    raise ProjectionError("Decimal _i64 payload disagrees with its source-owned spelling")
+                if not -(2**63) <= value <= 2**63 - 1:
+                    raise ProjectionError("decimal _i64 literal is outside Int64")
+                kind_name = "i64"
             elif literal_kind == "Decimal":
                 if (
                     not isinstance(raw_spelling, str)
@@ -5715,6 +5756,11 @@ class SourceSpanProjector:
                 kind_name = "u64"
             else:
                 raise ProjectionError("unknown integer literal kind")
+            projected_value = (
+                normalized_spelling
+                if literal_kind == "Decimal" and raw_spelling.endswith("_i64")
+                else str(value)
+            )
             if self._is_a_predicate_route == "ternary-expression":
                 # The composed ternary tuple also enables union parsing, but its
                 # frozen Pin captures retain the generic full-AST
@@ -5734,7 +5780,7 @@ class SourceSpanProjector:
                     )
                     else "kind"
                 )
-            return self._make("Crystal::NumberLiteral", span, {"value": str(value), kind_field: kind_name})
+            return self._make("Crystal::NumberLiteral", span, {"value": projected_value, kind_field: kind_name})
         raise ProjectionError(f"candidate syntax kind {kind} is outside SourceSpan projection")
 
     def _nominal_body(self, raw: dict[str, Any]) -> Projected:

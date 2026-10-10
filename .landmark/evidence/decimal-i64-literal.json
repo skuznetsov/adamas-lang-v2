@@ -1,0 +1,226 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "decimal-i64-literal",
+  "title": "Bounded decimal Int64 literal syntax and fail-closed native boundary",
+  "claim": {
+    "level": "VERIFIED",
+    "verdict": "ROBUST_WITHIN_SCOPED_CLAIM",
+    "statement": "Canonical separator-free decimal _i64 literals preserve their signed source spelling and Int64 payload through the admitted parser routes, pass selected Pin AST and direct-root projection checks, preserve existing _u64 and Int32 behavior, and are refused before native Int32 conversion.",
+    "scope": "The exact decimal _i64 syntax and range, source-owned token boundaries and diagnostics, two selected full-file Pin AST fixtures, direct-root projection, v4 source-binding refresh without a wire-contract change, and fail-closed native refusal recorded here.",
+    "not_claimed": [
+      "Native Int64 execution, Int64 arithmetic semantics, inferred Int64, radix or separated _i64 forms.",
+      "General Crystal numeric grammar, whole-source AST parity, typechecking, full compatibility, LSP, or performance.",
+      "A fresh current-v4 source census/capture/replay or any S1/bootstrap result."
+    ]
+  },
+  "lineage": {
+    "implementation_base_head": "f93ad42dd52a4a7f519b5a6ddc18ad5b23e7f7e7",
+    "source_state": "Each gate recorded its own stable input snapshot. Root authenticated the final operation bindings and rechecked 2,682 live inputs across the final verification set; this packet does not assert one shared snapshot or a clean committed checkout.",
+    "current_source_census": "The 126-member census at d0313ae15895becf80128f3e252468d51fcf781b is historical. A 127-member estimate after adding the decoder helper was measured, but no fresh census for these feature bytes is claimed.",
+    "v4_binding_refresh": {
+      "record": "/private/tmp/decimal-i64-binding-refresh-20261009-03/records/binding-refresh.json",
+      "sha256": "eefb66976378949a3b522f93c5ef367ee531fedeef159e2b685dbacea902f11c",
+      "result": "Seven existing coverage-source rows and their mirrored expected bindings were refreshed. Wire format, enum domains, member roster, caps, loader policy, and historical v3 schema bytes were preserved.",
+      "current_map_sha256": "9173c3e7519c8983d5c9f41f315610e438e5055e3ea099a444820f44035117f9",
+      "current_loader_sha256": "c999d430fbee086247f1d7dd3f1dd78bcf6131bf72f24ecc304d3d8f6a3b90c8"
+    },
+    "pin": {
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794"
+    }
+  },
+  "contract": {
+    "accepted": "Canonical separator-free decimal digits with an adjacent optional sign and exact lowercase _i64 suffix; values range from -9223372036854775808 through 9223372036854775807.",
+    "representation": "IntegerLiteralKind::Decimal with exact raw_spelling, source span, and Int64 payload. Pin-normalized NumberLiteral values retain +1 and -0; decoded payloads are 1 and 0.",
+    "overflow": "The internal DecimalInt64OutOfRange diagnostic maps to existing ParseIssueCode::IntegerOutOfRange. Existing leading-zero handling remains in force.",
+    "boundary_guard": "The source-authentic _i64 validator reuses keyword_span_matches? to require exact source bytes and reject identifier neighbors (ASCII alphanumeric, underscore, or UTF-8 identifier bytes) and immediate trailing question/exclamation punctuation; admitted punctuation and trivia remain outside the token span.",
+    "projection": "The normalizer maps only the selected decimal _i64 form to Pin NumberKind::I64. Direct-root projection selects i64 from exact _i64 raw spelling before magnitude inference. Other literal branches remain unchanged.",
+    "native": "Explicit _i64 reaches a typed refusal before to_i32?; no Int64 native value executes. Ordinary Int32 42 remains executable."
+  },
+  "verification": {
+    "records": [
+      {
+        "id": "focused-parser",
+        "record": "/private/tmp/decimal-i64-binding-refresh-20261009-03/records/focus.json",
+        "sha256": "8635f86544bf3bc239334b4d3944490a2e5f402d9700c61c6c8a580aaed0f869",
+        "result": "126 examples passed."
+      },
+      {
+        "id": "core-projection",
+        "record": "/private/tmp/decimal-i64-binding-refresh-20261009-03/records/core.json",
+        "sha256": "5c951bd1e026a2da20b70f4accff2810b3ae378d6ef8d104babf5b74ea840da5",
+        "result": "18 rows, 18 Pin parses, and 11 AST comparisons passed."
+      },
+      {
+        "id": "selected-full-ast-and-projection-controls",
+        "record": "/private/tmp/decimal-i64-binding-refresh-20261009-03/records/projection.json",
+        "sha256": "02c2402b1c53e08eeb387beff59c6d131baf3e3b60f3c23f1c013556724158a1",
+        "result": "Two selected full-file Pin AST fixtures matched 30 Pin nodes total; source/projection controls passed."
+      },
+      {
+        "id": "v4-wire-after-binding-refresh",
+        "record": "/private/tmp/decimal-i64-binding-refresh-20261009-03/records/wire.json",
+        "sha256": "a6798899b88f4e279f5949e483251c390a75bf8d18a9099718cb2908b3251394",
+        "result": "Passed after the seven stale coverage-source bindings were refreshed."
+      },
+      {
+        "id": "preservation-regressions",
+        "record": "/private/tmp/decimal-i64-binding-refresh-20261009-03/records/regressions.json",
+        "sha256": "f4c3eb72e6b14d0514e1ea9a5912300874531d1575b4287d1b2c45482c7d737e",
+        "result": "53 preservation and regression examples passed."
+      },
+      {
+        "id": "native-preguard-falsifier",
+        "record": "/private/tmp/decimal-i64-root-dod-20261009/records/native-preguard.json",
+        "sha256": "292f06267981172e0938d51ffafc285480c5351e1bc7445d8a95e987d54d341a",
+        "result": "Before the guard, _i64 failed closed as InvalidScalarTree rather than the required UnsupportedSyntax. No I64 execution occurred."
+      },
+      {
+        "id": "native-postguard",
+        "record": "/private/tmp/decimal-i64-root-dod-20261009/records/native-postguard.json",
+        "sha256": "3f473ef3220e38ce92780b2dc02f600f3d2a1918ccdc7887c8c8358a48d8ee7a",
+        "result": "Three examples passed, including _i64 refusal and the Int32 42 execution control."
+      },
+      {
+        "id": "u64-preservation",
+        "record": "/private/tmp/decimal-i64-binding-refresh-20261009-04/records/u64-controls.json",
+        "sha256": "a7d8d94adbc3ecbeb5e3249959e7ee9dc82737952cc7326cfbcbe7c51e14309a",
+        "result": "All direct-root and selected Pin _u64 preservation controls passed."
+      },
+      {
+        "id": "format",
+        "record": "/private/tmp/decimal-i64-binding-refresh-20261009-04/records/format.json",
+        "sha256": "df890cc5a2ec6583aa57ffc22e40f65114c8a85279dc2dde9ceea658cd510aa6",
+        "result": "Passed for the exact declared formatter roster."
+      },
+      {
+        "id": "format-repair",
+        "record": "/private/tmp/decimal-i64-format-repair-20261009-01/record.json",
+        "sha256": "9f72161d825c84f475c64b019db9bbbae126925e39c0ba8449173e0b59d2ceaf",
+        "result": "The formatter removed two indentation spaces from the new spec; the final format and full-suite records bind the corrected bytes."
+      },
+      {
+        "id": "full-suite",
+        "record": "/private/tmp/decimal-i64-binding-refresh-20261009-04/records/full.json",
+        "sha256": "c433cd385735fe13f797935b674fe1bdc2b7e448b1da5d9d4523cd2896f0a825",
+        "result": "1,474 examples; zero failures, errors, or pending examples."
+      }
+    ],
+    "adversary": {
+      "verdict": "ROBUST_WITHIN_SCOPED_CLAIM",
+      "falsifier": "The public SyntaxTree boundary probe accepted seven malformed _i64 source-span forgeries before the edge guard. Root retained record /private/tmp/decimal-i64-crystal-boundary-root-20261009-01/record.json, SHA-256 c7e4aa8c2724a521eb966c93e65f1ed234fe921d45e8a901b839805e155be505. The focused boundary controls pass after the guard.",
+      "limitations": "This verdict covers only the listed parser, source-boundary, projection, preservation, wire, and native-refusal checks. It does not cover native I64 execution or current-corpus integration."
+    },
+    "nonbehavioral_history": [
+      "An earlier wire attempt stopped before assertions because the seven coverage-source digests were stale; the binding refresh and later wire gate passed.",
+      "An earlier expect_raises call used the source string as an expected message and failed the harness assertion; it was corrected, and the focused gate then passed.",
+      "An initial format check found indentation in the new spec. The authenticated formatter repair record above shows a two-space-only change; final format and full-suite gates passed on the corrected spec."
+    ],
+    "output_representation": "Final DoD command records retain decoded UTF-8 text with replacement, not raw child bytes. Pinned Crystal capture provenance is separate and is bound through its own capture records and fixture/source hashes."
+  },
+  "source_bindings": [
+    {
+      "path": "src/adamas_v2.cr",
+      "sha256": "627f606499b5395d762071bf083580adbdeb6080c9a2c9c891842daafa0fce45"
+    },
+    {
+      "path": "src/adamas_v2/frontend/decimal_int64_literal.cr",
+      "sha256": "d7ca04516315aa4537ccec13c064dc13d00662cfa6dd6875c0c7571bf6baeb88"
+    },
+    {
+      "path": "src/adamas_v2/frontend/lex_item.cr",
+      "sha256": "feaaf9650e591d7abc5ddbda97bb35e7d62417c158c537ff40ae81abc4d6c226"
+    },
+    {
+      "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+      "sha256": "73baeac0e9c2954ed41658d79b903edfbd0918093e3f66da92661eadcdb1a7fe"
+    },
+    {
+      "path": "src/adamas_v2/frontend/lex_scan_engine.cr",
+      "sha256": "df157c25a11b994b33fb5ed837359016e537ee45ef457cb13e9ef47e81da4a74"
+    },
+    {
+      "path": "src/adamas_v2/frontend/parser.cr",
+      "sha256": "7a8e1ca1ac4120128c447652cbcfa0e1749b81f1ceef2f5b0498b0ed65db4919"
+    },
+    {
+      "path": "src/adamas_v2/frontend/expression_parser.cr",
+      "sha256": "79e897c38bd43ad040880bd9f567a4fe5ccbc4e56b093f4bc31952463011f0ff"
+    },
+    {
+      "path": "src/adamas_v2/frontend/nominal_arithmetic_parser.cr",
+      "sha256": "c06b99e70af8f14d2703c9287431c805823ccca3528ca2e05927ebbf581152aa"
+    },
+    {
+      "path": "src/adamas_v2/frontend/parse_session.cr",
+      "sha256": "92c2111172e0889ddb37f203eefd14d8b73ff170d89a9a7a05b69112da43ff30"
+    },
+    {
+      "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "sha256": "116ae18657d55e3321cf22cca68f8aea43d00a70baea7dbe0dd818e116d2df51"
+    },
+    {
+      "path": "src/adamas_v2/native/scalar_lowering.cr",
+      "sha256": "6807ba8a86d0235e19bf7d3a7e727156e7ecac2fa38127a475590c41a4af621e"
+    },
+    {
+      "path": "tools/candidate/parser_slice_projection.cr",
+      "sha256": "129473b3b0df2fd4cc9f61803eb9d6a051d7ef8f4551fe07c4c6d2f8e89023da"
+    },
+    {
+      "path": "tools/candidate/source_span_pin_normalizer.py",
+      "sha256": "229e6690df5ec8b2d67c05003763084b201c597d32d39a5214dd827f54e56d98"
+    },
+    {
+      "path": "tools/candidate/source_closure_candidate_schema.py",
+      "sha256": "c999d430fbee086247f1d7dd3f1dd78bcf6131bf72f24ecc304d3d8f6a3b90c8"
+    },
+    {
+      "path": "tools/candidate/source_closure_candidate_schema_v4.json",
+      "sha256": "9173c3e7519c8983d5c9f41f315610e438e5055e3ea099a444820f44035117f9"
+    },
+    {
+      "path": "spec/frontend/decimal_i64_literal_spec.cr",
+      "sha256": "ed73ec6c7bcafed4ba9f796c18e6f6725987d22ed84a7e38889c9829e56440ca"
+    },
+    {
+      "path": "spec/frontend/check_decimal_i64_projection.py",
+      "sha256": "ecb8c9181225403d7eced3048dce9e3dc01229bc2a2cf1aa8c45e511e84e2062"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_slice_i64.json",
+      "sha256": "2a8f6d809f3c15b6cfd8c499a673c1feb1402ef3b402a7fc711ecc6956961a47"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/decimal_i64_literals.cr",
+      "sha256": "4847adacadbe8f212df67f03e267702480738f0d4313fe04719371d8332efe56"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/decimal_i64_literals.json",
+      "sha256": "8ed5224ee1696c370447d1763595aa2bc45638cf8016f4908daf3588d8c57685"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/decimal_i64_subtraction_context.cr",
+      "sha256": "c7af60a6f23b652c1d4696de894b613cab50fd6c29dfe65f68f45d033327115a"
+    },
+    {
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/decimal_i64_subtraction_context.json",
+      "sha256": "582d2ad3181efd99798b93d47e212853315aa81b8b8c6b2750a1cef5974f3137"
+    },
+    {
+      "path": "spec/native/decimal_i64_guard_spec.cr",
+      "sha256": "b431d04f6eaa101115be2348522a5452ca3d6d2fb8fa8f82f688b2a644fd7f90"
+    }
+  ],
+  "next_frontier": {
+    "next_signal": "After the feature commit, produce a fresh current-v4 source census/view/capture/replay chain before making any later current-corpus claim.",
+    "status": "No fresh census, full-corpus parser matrix, or S1/bootstrap result is included here."
+  },
+  "decay": {
+    "trigger": "Changes to bound parser, scanner, validator, decoder, native lowering, projector, normalizer, schema bindings, fixtures, Pin identity, toolchain, or gate inputs make this packet stale for claims about the later bytes.",
+    "refresh": "Rerun the affected scoped gates; refresh the full current-v4 chain only when asserting updated current-corpus counts.",
+    "interpretation": "This packet indexes the cited records and source bindings; it is not itself behavioral proof."
+  }
+}

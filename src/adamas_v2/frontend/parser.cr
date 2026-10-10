@@ -766,7 +766,12 @@ module AdamasV2
 
     private def parse_integer(token : ParseToken) : NodeRef
       spelling = token.value
-      if uint64 = DecimalUInt64Literal.decode(spelling)
+      int64_result = DecimalInt64Literal.inspect(spelling)
+      if int64_result.status.valid?
+        append_decimal_int64(spelling, token.span, int64_result)
+      elsif int64_result.status.out_of_range?
+        unsupported(token.span, "integer is outside the admitted Int64 range")
+      elsif uint64 = DecimalUInt64Literal.decode(spelling)
         payload = IntegerLiteralPayload.new(spelling, uint64, IntegerLiteralKind::DecimalUInt64)
         @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: uint64.to_s, integer_literal: payload)
       elsif spelling.ends_with?(DecimalUInt64Literal::SUFFIX)
@@ -848,10 +853,24 @@ module AdamasV2
     private def unsigned_signed_integer(token : ParseToken) : NodeRef
       digits = token.value.byte_slice(1, token.value.bytesize - 1)
       span = source_span(token.span.start_byte + 1, token.span.end_byte)
+      int64_result = DecimalInt64Literal.inspect(digits)
+      if int64_result.status.valid?
+        return append_decimal_int64(digits, span, int64_result)
+      elsif int64_result.status.out_of_range?
+        reject(span, ParseIssueCode::IntegerOutOfRange, "integer is outside the admitted Int64 range")
+      end
+
       parsed_value = digits.to_i64?
       unsupported(span, "integer is outside the admitted Int64 range") unless parsed_value
       payload = IntegerLiteralPayload.new(digits, parsed_value.not_nil!, IntegerLiteralKind::Decimal)
       @session.append(SyntaxNodeKind::NumberLiteral, span, value: digits, integer_literal: payload)
+    end
+
+    private def append_decimal_int64(spelling : String, span : SourceSpan, result : DecimalInt64LiteralResult) : NodeRef
+      value = result.value || raise ArgumentError.new("valid decimal Int64 result requires a value")
+      normalized = result.normalized_value || raise ArgumentError.new("valid decimal Int64 result requires normalized text")
+      payload = IntegerLiteralPayload.new(spelling, value, IntegerLiteralKind::Decimal)
+      @session.append(SyntaxNodeKind::NumberLiteral, span, value: normalized, integer_literal: payload)
     end
 
     private def append_binary_call(operator : String, left : NodeRef, right : NodeRef, left_span : SourceSpan, right_span : SourceSpan) : NodeRef

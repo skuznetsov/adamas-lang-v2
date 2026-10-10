@@ -239,9 +239,15 @@ module AdamasV2
               raise ArgumentError.new("leading-zero diagnostic must point at the leading zero")
             end
             digit_offset = (first_digit - item.span.start_byte).to_i32
-            unless digit_offset < bytes.size && bytes[digit_offset] == 0x30_u8 &&
-                   bytes.size - digit_offset > 1 &&
-                   bytes[digit_offset..].all? { |byte| byte >= 0x30_u8 && byte <= 0x39_u8 }
+            spelling = String.new(bytes)
+            valid_spelling = if spelling.ends_with?(DecimalInt64Literal::SUFFIX)
+                               DecimalInt64Literal.inspect(spelling).status.leading_zero?
+                             else
+                               digit_offset < bytes.size && bytes[digit_offset] == 0x30_u8 &&
+                                 bytes.size - digit_offset > 1 &&
+                                 bytes[digit_offset..].all? { |byte| byte >= 0x30_u8 && byte <= 0x39_u8 }
+                             end
+            unless valid_spelling
               raise ArgumentError.new("leading-zero error item must cover a multi-digit decimal spelling")
             end
           when .invalid_integer_suffix?
@@ -255,6 +261,10 @@ module AdamasV2
           when .decimal_u_int64_out_of_range?
             unless valid_decimal_uint64_diagnostic?(error, revision, DecimalUInt64LiteralStatus::OutOfRange)
               raise ArgumentError.new("decimal-UInt64 range diagnostic must cover an out-of-range unsigned decimal _u64 spelling")
+            end
+          when .decimal_int64_out_of_range?
+            unless valid_decimal_int64_out_of_range_diagnostic?(error, revision)
+              raise ArgumentError.new("decimal-Int64 range diagnostic must cover an out-of-range decimal _i64 spelling")
             end
           when .malformed_integer?
             unless valid_missing_hex_digits_error?(error, revision)
@@ -382,6 +392,14 @@ module AdamasV2
 
       spelling = String.new(error.raw_bytes(revision))
       DecimalUInt64Literal.inspect(spelling).status == expected
+    end
+
+    private def valid_decimal_int64_out_of_range_diagnostic?(error : LexError, revision : SourceRevision) : Bool
+      range = error.diagnostic.offending_range
+      return false unless range.start_byte == error.span.start_byte && range.end_byte == error.span.end_byte
+
+      spelling = String.new(error.raw_bytes(revision))
+      DecimalInt64Literal.inspect(spelling).status.out_of_range?
     end
 
     private def valid_hex_uint8_range_error?(error : LexError, revision : SourceRevision) : Bool

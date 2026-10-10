@@ -74,6 +74,7 @@ module AdamasV2
     MalformedInteger
     InvalidIntegerSuffix
     IntegerOutOfRange
+    DecimalInt64OutOfRange
   end
 
   private struct RawCharacterLiteralLexeme

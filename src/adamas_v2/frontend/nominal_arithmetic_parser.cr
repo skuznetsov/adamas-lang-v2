@@ -212,6 +212,18 @@ module AdamasV2
 
     private def unsigned_signed_integer(token : ParseToken) : NodeRef
       spelling = token.value.byte_slice(1, token.value.bytesize - 1)
+      int64_result = DecimalInt64Literal.inspect(spelling)
+      if int64_result.status.valid?
+        digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)
+        value = int64_result.value || raise ArgumentError.new("valid decimal Int64 result requires a value")
+        normalized = int64_result.normalized_value || raise ArgumentError.new("valid decimal Int64 result requires normalized text")
+        payload = IntegerLiteralPayload.new(spelling, value, IntegerLiteralKind::Decimal)
+        return @session.append(SyntaxNodeKind::NumberLiteral, digit_span, value: normalized, integer_literal: payload)
+      elsif int64_result.status.out_of_range?
+        digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)
+        @session.reject(digit_span, ParseIssueCode::IntegerOutOfRange, "integer is outside the admitted Int64 range")
+      end
+
       value = spelling.to_i64?
       @session.unsupported(token.span, "integer is outside the admitted Int64 range") unless value
       digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)

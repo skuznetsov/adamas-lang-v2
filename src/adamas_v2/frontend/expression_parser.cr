@@ -747,7 +747,15 @@ module AdamasV2
 
     private def parse_integer(token : ParseToken) : NodeRef
       spelling = token.value
-      if uint64 = DecimalUInt64Literal.decode(spelling)
+      int64_result = DecimalInt64Literal.inspect(spelling)
+      if int64_result.status.valid?
+        value = int64_result.value || raise ArgumentError.new("valid decimal Int64 result requires a value")
+        normalized = int64_result.normalized_value || raise ArgumentError.new("valid decimal Int64 result requires normalized text")
+        payload = IntegerLiteralPayload.new(spelling, value, IntegerLiteralKind::Decimal)
+        @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: normalized, integer_literal: payload)
+      elsif int64_result.status.out_of_range?
+        @session.unsupported(token.span, "integer is outside the admitted Int64 range")
+      elsif uint64 = DecimalUInt64Literal.decode(spelling)
         payload = IntegerLiteralPayload.new(spelling, uint64, IntegerLiteralKind::DecimalUInt64)
         @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: uint64.to_s, integer_literal: payload)
       elsif spelling.ends_with?(DecimalUInt64Literal::SUFFIX)

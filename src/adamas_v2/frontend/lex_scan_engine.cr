@@ -130,7 +130,9 @@ module AdamasV2
         end
       when 0x2b_u8, 0x2d_u8
         if @position + 1 < @bytes.size && decimal_digit?(@bytes[@position + 1].to_i32)
-          scan_integer_or_unsupported(signed: true)
+          unless scan_decimal_int64_literal(signed: true)
+            scan_integer_or_unsupported(signed: true)
+          end
         else
           scan_operator_run
         end
@@ -153,8 +155,10 @@ module AdamasV2
         if byte == 0x30_u8 && @position + 1 < @bytes.size && @bytes[@position + 1].in?(0x78_u8, 0x58_u8)
           scan_hex_uint8_or_unsupported
         elsif decimal_digit?(byte.to_i32)
-          unless scan_decimal_uint64_literal
-            scan_integer_or_unsupported
+          unless scan_decimal_int64_literal
+            unless scan_decimal_uint64_literal
+              scan_integer_or_unsupported
+            end
           end
         else
           scan_identifier_or_unsupported
@@ -618,6 +622,52 @@ module AdamasV2
         byte = @bytes[cursor]
         break unless decimal_digit?(byte.to_i32) || byte == 0x5f_u8
 
+        cursor += 1
+      end
+
+      false
+    end
+
+    private def scan_decimal_int64_literal(signed : Bool = false) : Bool
+      start = @position
+      cursor = start + (signed ? 1 : 0)
+      while cursor < @bytes.size
+        if matches_ascii?(cursor, DecimalInt64Literal::SUFFIX)
+          finish = cursor + DecimalInt64Literal::SUFFIX.bytesize
+          return false if identifier_part_or_end_at?(finish)
+
+          spelling = source_text(start, finish)
+          result = DecimalInt64Literal.inspect(spelling)
+          case result.status
+          when .valid?
+            @position = finish
+            add_token(LexTokenKind::IntegerLiteral, spelling, start, finish)
+          when .out_of_range?
+            add_integer_error(
+              LexDiagnosticCode::DecimalInt64OutOfRange,
+              "decimal integer is outside the Int64 range",
+              start,
+              start,
+              finish
+            )
+          when .leading_zero?
+            first_digit = start + (signed ? 1 : 0)
+            diagnostic = LexDiagnostic.new(
+              LexDiagnosticCode::LeadingZeroInteger,
+              "octal constants should be prefixed with 0o",
+              RawByteRange.new(@revision, first_digit.to_i64, first_digit.to_i64 + 1)
+            )
+            @position = finish
+            add_error(diagnostic, start, finish)
+            @status = LexStatus::LexicalError if @status.complete?
+          else
+            return false
+          end
+          return true
+        end
+
+        byte = @bytes[cursor]
+        break unless decimal_digit?(byte.to_i32) || byte == 0x5f_u8
         cursor += 1
       end
 

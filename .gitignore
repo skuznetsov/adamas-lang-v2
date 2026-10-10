@@ -2,6 +2,8 @@
 !/docs/COMPILE_SESSION_IMPLEMENTATION_PLAN.md
 !/docs/DECIMAL_UINT64_SOURCE_SPAN_SDD.md
 !/docs/DECIMAL_UINT64_IMPLEMENTATION_PLAN.md
+!/docs/DECIMAL_I64_LITERAL_SDD.md
+!/docs/DECIMAL_I64_LITERAL_IMPLEMENTATION_PLAN.md
 !/docs/DECIMAL_LITERAL_VERTICAL_SDD.md
 !/docs/FRONTIER_SDD.md
 !/docs/FRONTEND_SDD.md
@@ -139,6 +141,7 @@ __pycache__/
 !/docs/CURRENT_V4_OPERATIONS_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/current-v4-local-tooling.json
 !/.landmark/evidence/method-while.json
+!/.landmark/evidence/decimal-i64-literal.json
 !/tools/candidate/current_v4_candidate_operations.py
 !/tools/candidate/current_v4_census_validation.py
 !/tools/candidate/check_source_closure_candidate_run_v4.py

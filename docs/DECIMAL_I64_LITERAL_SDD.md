@@ -1,0 +1,23 @@
+# Decimal `_i64` literal syntax
+
+**Status: VERIFIED within the bounded syntax, source validation, selected projection, preservation, and native-refusal scope below.** The executed inputs were based on precommit HEAD `f93ad42dd52a4a7f519b5a6ddc18ad5b23e7f7e7`; the evidence packet records each gate separately. This does not claim a shared immutable snapshot or a clean committed checkout.
+
+## Admitted contract
+
+Admit separator-free canonical decimal literals with an immediately adjacent optional sign and exact `_i64` suffix: `0_i64`, `+1_i64`, `-0_i64`, and values from `-9223372036854775808_i64` through `9223372036854775807_i64`. Preserve `IntegerLiteralKind::Decimal`, the complete raw spelling, the exact physical source span, and an `Int64` payload. Pin-normalized NumberLiteral values retain authored sign (`+1`, `-0`), while decoded payloads are `1` and `0`.
+
+The scanner reports signed overflow as its internal `DecimalInt64OutOfRange` diagnostic, mapped to the existing `ParseIssueCode::IntegerOutOfRange`; no v4 wire/schema enum is added. Leading zeroes keep the existing `LeadingZeroInteger` issue. Incomplete, separated, radix, and otherwise unadmitted suffix forms remain outside this production. The source-authentic validator requires the span to cover the complete token and rejects identifier bytes on either edge (ASCII alphanumeric, `_`, or UTF-8 identifier bytes); it also rejects an immediately trailing `?` or `!`. Punctuation and admitted trivia outside the span remain valid.
+
+The contiguous negative minimum is one literal. A positive magnitude of `9223372036854775808_i64` is out of range; `value - -9223372036854775808_i64` is valid. `1--...` is postfix decrement under Crystal tokenization, not a subtraction/unary-minus spelling. Candidate diagnostics use physical source spans; known Pin overflow diagnostics can point beyond the input, so those invalid coordinates are not copied.
+
+The existing parser and normalizer routes preserve the explicit type. `source_span_pin_normalizer.py` maps only the admitted decimal `_i64` form to Pin `NumberKind::I64`. The direct-root `parser_slice_projection.cr` uses the exact `_i64` raw spelling to select `numeric_kind: "i64"` before magnitude inference; bare decimal remains `i32` and `_u64` remains `u64`. The v4 wire format, enum domains, roster, limits, and loader policy remain unchanged. Seven existing coverage-source bindings and matching expected bindings were refreshed; the map digest changed only because those source identities changed. The historical v3 schema is unchanged.
+
+## Evidence and falsifiers
+
+The [evidence packet](../.landmark/evidence/decimal-i64-literal.json) indexes the separately authenticated gates. The focused parser gate passed 126 examples; regression specs passed 53; core projection covered 18 rows; selected full-AST comparison matched two Pin fixtures (30 Pin nodes total); direct-root and `_u64` preservation controls passed; the refreshed wire suite passed; native postguard passed 3 examples; format passed; and the full suite passed 1,474 examples with zero failures, errors, or pending examples. The adversary verdict is **ROBUST only within this declared scope**.
+
+The strongest pre-fix falsifiers were real public-tree and Python projection boundary probes: malformed spans adjoining ASCII/UTF-8 identifier bytes or suffix punctuation could be accepted. The `_i64` branch now reuses the existing `keyword_span_matches?` edge check; the focused boundary controls pass. Before the native guard, valid `_i64` syntax reached `InvalidScalarTree` instead of the required typed refusal. The final lowerer refuses `_i64` before `to_i32?`, with an ordinary native `42` preservation control. An earlier wire attempt failed before assertions because seven coverage-source digests were stale; the narrowly refreshed bindings made the later wire run pass. Harness/API and formatting failures are retained as nonbehavioral history in the packet.
+
+## Exclusions and refresh
+
+This slice adds no native Int64 execution, arithmetic semantics, inferred Int64, separated digits, radix `_i64`, general numeric grammar, full Crystal compatibility, complete-source AST parity, LSP, performance, or `S1`/bootstrap result. The prior current-v4 census at `d0313ae15895becf80128f3e252468d51fcf781b` is historical for this changed source; a fresh 127-member census is still pending. Refresh census/view/capture/replay after the feature commit before making a later current-corpus claim. The bounded literal and test evidence remains evidence for its recorded precommit source bytes; changes to relevant source, fixtures, toolchain, or gate inputs require revalidation for later-state claims.

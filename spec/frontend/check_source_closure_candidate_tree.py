@@ -326,6 +326,31 @@ def test_integer_literal_storage_types(schema: dict[str, Any]) -> None:
             ),
         )
 
+    # Decimal _i64 reuses the frozen Decimal/Int64 wire vocabulary. The wire
+    # enforces storage type and signed range; source-owned spelling/value
+    # agreement belongs to the parser validator and SourceSpan normalizer.
+    for raw, decimal in (
+        ("0_i64", "0"),
+        ("+1_i64", "1"),
+        ("-0_i64", "0"),
+        ("-9223372036854775808_i64", "-9223372036854775808"),
+        ("9223372036854775807_i64", "9223372036854775807"),
+    ):
+        candidate, member, source = fixture(raw, "Decimal", "Int64", decimal)
+        validate_document(candidate, candidate["capture"], member, source, schema)
+    for label, number_type, decimal in (
+        ("Decimal _i64 wrong storage type", "UInt64", "1"),
+        ("Decimal _i64 exceeds Int64", "Int64", "9223372036854775808"),
+        ("Decimal _i64 below Int64", "Int64", "-9223372036854775809"),
+    ):
+        candidate, member, source = fixture("1_i64", "Decimal", number_type, decimal)
+        expect_wire_error(
+            label,
+            lambda candidate=candidate, member=member, source=source: validate_document(
+                candidate, candidate["capture"], member, source, schema
+            ),
+        )
+
     # DecimalUInt64 preserves UInt64 storage and accepts its exact upper bound.
     maximum = "18446744073709551615"
     candidate, member, source = fixture(f"{maximum}_u64", "DecimalUInt64", "UInt64", maximum)

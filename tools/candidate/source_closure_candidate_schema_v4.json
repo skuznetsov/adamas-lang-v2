@@ -307,9 +307,9 @@
       "sha256": "ead7dbec2ae95ef2d7b79572fad2a678d2611d1fa843bc2cfb4ef3ff3fddc7ff"
     },
     {
-      "lines": "1-1397",
+      "lines": "1-1416",
       "path": "src/adamas_v2/frontend/parser.cr",
-      "sha256": "327aa70bb6c7bea800c9b46a8cc5292c011fc6236963bdcc3f613b7b8de73215"
+      "sha256": "7a8e1ca1ac4120128c447652cbcfa0e1749b81f1ceef2f5b0498b0ed65db4919"
     },
     {
       "lines": "1-19",
@@ -327,14 +327,14 @@
       "sha256": "3699beec8598b89893b5444ce691c81b8ac1258188a41d7e64036db9f0753e4d"
     },
     {
-      "lines": "1-945",
+      "lines": "1-953",
       "path": "src/adamas_v2/frontend/expression_parser.cr",
-      "sha256": "6ca59fd2e01a301ea5041db90bbda1995da659159a4b2cf4d8e7c515ac7e87f5"
+      "sha256": "79e897c38bd43ad040880bd9f567a4fe5ccbc4e56b093f4bc31952463011f0ff"
     },
     {
-      "lines": "1-116",
+      "lines": "1-117",
       "path": "src/adamas_v2.cr",
-      "sha256": "af7ff771e313ef1ac3566dbbd3f18372ce337ffad2457b607e9bb575521dfdbf"
+      "sha256": "627f606499b5395d762071bf083580adbdeb6080c9a2c9c891842daafa0fce45"
     },
     {
       "lines": "1-94",
@@ -342,14 +342,14 @@
       "sha256": "c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb"
     },
     {
-      "lines": "1-463",
+      "lines": "1-464",
       "path": "src/adamas_v2/frontend/parse_session.cr",
-      "sha256": "9668de58b19b850e484ba12d14d8b472bd9d2e599a6791540176456247eebdbe"
+      "sha256": "92c2111172e0889ddb37f203eefd14d8b73ff170d89a9a7a05b69112da43ff30"
     },
     {
-      "lines": "1-723",
+      "lines": "1-730",
       "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
-      "sha256": "fa62a5504b971e7b0640a70a240398adab885ab0c97d8a2b8b62eeeb6a559b45"
+      "sha256": "116ae18657d55e3321cf22cca68f8aea43d00a70baea7dbe0dd818e116d2df51"
     },
     {
       "lines": "1-78",
@@ -357,9 +357,9 @@
       "sha256": "9084f14681a9d10d3d644b385e49f90b58ea20453cb9bca64a7a4e94f3772fce"
     },
     {
-      "lines": "1-306",
+      "lines": "1-307",
       "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
-      "sha256": "9e4698128f12f786b2df38ed50eb3ba8e7bb291d4cf183f4d556d201a5a11aaf"
+      "sha256": "73baeac0e9c2954ed41658d79b903edfbd0918093e3f66da92661eadcdb1a7fe"
     },
     {
       "lines": "1-250",
@@ -367,9 +367,9 @@
       "sha256": "44dc52754e4edbd4b0b88c8fa07abe3ed099999c824ab5f218f0754ab1f69a9e"
     },
     {
-      "lines": "1-765",
+      "lines": "1-815",
       "path": "src/adamas_v2/frontend/lex_scan_engine.cr",
-      "sha256": "eb9ae549e0fca8d97147bc8044d857c8329ec3c9f0375c16cd31595d07368c66"
+      "sha256": "df157c25a11b994b33fb5ed837359016e537ee45ef457cb13e9ef47e81da4a74"
     },
     {
       "lines": "1-59",
