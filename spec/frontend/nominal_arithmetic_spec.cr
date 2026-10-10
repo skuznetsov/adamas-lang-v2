@@ -239,12 +239,32 @@ describe "nominal arithmetic expressions" do
     default_tree.resolve(default_node.children.first).name.should eq("+")
   end
 
-  it "keeps arithmetic constant initializers, unsupported operators, and newline continuations guarded" do
+  it "admits floor division and keeps constant initializers, other operators, and newline continuations guarded" do
     constant = nominal_arithmetic_result("class Arithmetic\n  Answer = 1 + 2\nend\n")
     constant.status.should eq(AdamasV2::ParseStatus::Unsupported)
     constant.tree.should be_nil
 
-    ["1 / 2", "1 // 2", "1 % 2", "1 +\n2", "1.0", "1.2", "1.", "1..", "1..2", "1_u32.to_i32"].each do |expression|
+    floor_division_source = "class Arithmetic\n  def value\n    1 // 2\n  end\nend\n"
+    floor_division = nominal_arithmetic_result(floor_division_source)
+    floor_division.status.should eq(AdamasV2::ParseStatus::Complete), floor_division.issue.try(&.message)
+    floor_tree = floor_division.tree.not_nil!
+    floor_root = nominal_arithmetic_method_expression(floor_division)
+    floor_root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    floor_root.call_form.should eq(AdamasV2::CallForm::Operator)
+    floor_root.name.should eq("//")
+    nominal_arithmetic_source_text(floor_division, floor_root.name_span.not_nil!).should eq("//")
+    floor_root.children.size.should eq(2)
+    floor_left = floor_tree.resolve(floor_root.children.first)
+    floor_left.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    floor_left.value.should eq("1")
+    nominal_arithmetic_source_text(floor_division, floor_left.span).should eq("1")
+    floor_right = floor_tree.resolve(floor_root.children.last)
+    floor_right.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    floor_right.value.should eq("2")
+    nominal_arithmetic_source_text(floor_division, floor_right.span).should eq("2")
+    nominal_arithmetic_source_text(floor_division, floor_root.span).should eq("1 // 2")
+
+    ["1 / 2", "1 % 2", "1 +\n2", "1.0", "1.2", "1.", "1..", "1..2", "1_u32.to_i32"].each do |expression|
       source = "class Arithmetic\n  def value\n    #{expression}\n  end\nend\n"
       result = nominal_arithmetic_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), expression

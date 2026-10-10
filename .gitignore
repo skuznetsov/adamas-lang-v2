@@ -152,4 +152,7 @@ __pycache__/
 !/spec/frontend/check_current_v4_census_validation.py
 !/docs/BREAK_NEXT_SDD.md
 !/docs/BREAK_NEXT_IMPLEMENTATION_PLAN.md
+!/docs/FLOOR_DIVISION_SDD.md
+!/docs/FLOOR_DIVISION_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/break-next-syntax.json
+!/.landmark/evidence/floor-division-syntax.json

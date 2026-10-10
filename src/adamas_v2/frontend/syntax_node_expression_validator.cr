@@ -436,6 +436,7 @@ module AdamasV2
       valid_binary = operator && children.size == 2 && form.operator? && valid_operator_span?(name, name_span, children.first.span, children.last.span) &&
                      node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
                      valid_binary_call_layout?(name, children.first.span, children.last.span)
+      valid_floor_division = valid_floor_division_call?(node, children)
       valid_unary = unary && form.operator? && name_span.nil? && node.span.start_byte < children.first.span.start_byte &&
                     node.span.end_byte == children.first.span.end_byte && @layout.span_matches_at?(node.span.start_byte, name) &&
                     @layout.skip_syntax_trivia(node.span.start_byte + name.bytesize, children.first.span.start_byte) == children.first.span.start_byte
@@ -491,9 +492,31 @@ module AdamasV2
                           else
                             false
                           end
-      unless valid_binary || valid_unary || valid_implicit || valid_direct || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_index_read || valid_index_write
+      unless valid_binary || valid_floor_division || valid_unary || valid_implicit || valid_direct || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_index_read || valid_index_write
         raise ArgumentError.new("Call form or arity does not match the bounded grammar")
       end
+    end
+
+    private def valid_floor_division_call?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      name_span = node.name_span
+      return false unless node.name == "//" && node.call_form == CallForm::Operator && children.size == 2 && name_span
+      return false unless node.value.nil? && node.integer_literal.nil? && node.header_span.nil? && node.block_parameters.empty? &&
+                          !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil?
+
+      left = children[0].span
+      right = children[1].span
+      name_span.validate_for!(@revision)
+      return false unless name_span.end_byte == name_span.start_byte + 2 &&
+                          @layout.span_matches?(name_span, "//") &&
+                          name_span.start_byte >= left.end_byte && name_span.end_byte <= right.start_byte
+      return false unless @layout.skip_horizontal_only(left.end_byte, name_span.start_byte) == name_span.start_byte &&
+                          @layout.skip_horizontal_only(name_span.end_byte, right.start_byte) == right.start_byte
+
+      # `//=` and `///` are separate lexer spellings. A forged operand span
+      # must not hide the continuation byte outside this two-byte token.
+      token_continues = name_span.end_byte < @revision.byte_size &&
+                        @revision.byte_at(name_span.end_byte).in?('/'.ord.to_u8, '='.ord.to_u8)
+      !token_continues && node.span.start_byte == left.start_byte && node.span.end_byte == right.end_byte
     end
 
     private def valid_implicit_block_receiver?(node : SyntaxNode) : Bool

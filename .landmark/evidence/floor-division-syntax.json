@@ -1,0 +1,254 @@
+{
+  "claim": {
+    "level": "VERIFIED",
+    "not_claimed": [
+      "Division arithmetic semantics or native // execution.",
+      "Whole-source Pin AST parity, full Crystal compatibility, type checking, or runtime division.",
+      "A post-feature current-v4 corpus census/view/capture/replay or any S1/bootstrap result."
+    ],
+    "scope": "The tested parser continuations, source-authenticated Call/Operator representation, common current-v4 validation, selected Pin 1.21.1 projection, historical reader preservation, and native refusal/control only.",
+    "statement": "Horizontal-space binary // parses in the measured product-expression routes, passes source-first tree and strict v4 validation, matches four selected Pin full ASTs, and remains explicitly refused by native lowering.",
+    "verdict": "ROBUST_WITHIN_SCOPED_CLAIM"
+  },
+  "contract": {
+    "accepted": "Binary // in the nominal product tier with horizontal spaces or tabs around the operator; comments and newline continuation remain refused.",
+    "native": "A typed method containing // is refused as UnsupportedSyntax before child execution; the scalar Int32 preservation control prints VALUE 12.",
+    "preserved": "The existing wire shape, facts/domains, caps, 26-path coverage roster, and historical v1-v3 maps/loader policy were preserved; only six current coverage-source bindings and their expected bindings were refreshed.",
+    "representation": "Existing Call/CallForm::Operator with ordered operands, full source span, and mandatory two-byte source-backed name_span.",
+    "transport": "Source-first detection examines the exact horizontal // corridor between physically ordered child spans before mutable serialized tags can hide the node. Strict current-v4 validation is independent of the closed projection selector; the selector gates only the selected full-AST projection."
+  },
+  "decay_and_refresh": {
+    "decay_trigger": "Changes to any listed parser, validator, serializer, schema binding, projection helper, fixture, or pinned Pin/toolchain input make the corresponding evidence stale for the changed state.",
+    "failure_policy": "Keep parser starts, comments/newlines, regex/operator lookalikes, native division, general arithmetic semantics, and out-of-slice forms refused unless separately specified and verified.",
+    "refresh": "Repeat the affected focused, full, format, strict-wire, and selected-projection gates; run a fresh clean-HEAD current-v4 chain before making a later current-corpus claim."
+  },
+  "lineage": {
+    "base_head": "90d64cc3da71432a1ce2350475cc6db997e6cf50",
+    "historical_corpus": "The H4fe 128-member current-v4 chain predates this feature and remains historical. Refresh the corpus chain after a coherent source/tool change before making a later current-corpus claim.",
+    "pin": {
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "compiler_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "version": "1.21.1"
+    },
+    "source_bindings": [
+      {
+        "bytes": 9644,
+        "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+        "sha256": "9edc97fff035427c99bcdc2c47524bbeadea7e85d63fd2eb5126f2b8dec573df"
+      },
+      {
+        "bytes": 30973,
+        "path": "src/adamas_v2/frontend/lex_scan_engine.cr",
+        "sha256": "0fc6a815239d37bc4b6076b86b9fba86d077425f013b7f2400d232db5a22d721"
+      },
+      {
+        "bytes": 6967,
+        "path": "src/adamas_v2/frontend/token_cursor.cr",
+        "sha256": "dda7c1199b448a7116bceea8a96127b33ba66a53aee27cd716faeb0455801c74"
+      },
+      {
+        "bytes": 44084,
+        "path": "src/adamas_v2/frontend/expression_parser.cr",
+        "sha256": "062be26a664b7a25da9b2c9f1cd02576566bff795b957e5c3c86ca207aaa948f"
+      },
+      {
+        "bytes": 4745,
+        "path": "src/adamas_v2/frontend/index_access_parser.cr",
+        "sha256": "f76ada9c81bbf9f7202809d4e9f2f1f4e141628e55ecc19138776cab5c652fa6"
+      },
+      {
+        "bytes": 2600,
+        "path": "src/adamas_v2/frontend/path_parser.cr",
+        "sha256": "26ee3ef2ee5ab020d9d60e9b97cc72625f8596bd6bc83b7c2a6440a0092f632f"
+      },
+      {
+        "bytes": 12685,
+        "path": "src/adamas_v2/frontend/nominal_arithmetic_parser.cr",
+        "sha256": "2997fffd785828eedfd3b3cafdc15c932cecdd224f85189779466bde00fded7a"
+      },
+      {
+        "bytes": 20190,
+        "path": "src/adamas_v2/frontend/parse_session.cr",
+        "sha256": "408ad82382eed684a75032aabd90b35d1829eeb3b99ac5ce33129c6c8221b4b2"
+      },
+      {
+        "bytes": 46845,
+        "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+        "sha256": "e2ee6abd8dae896af41444ffe6708572ce5987a0227cfeecd18353e954c40be3"
+      },
+      {
+        "bytes": 50613,
+        "path": "tools/candidate/source_closure_candidate_tree/wire.py",
+        "sha256": "18b34cf6268baea73d6bf68945e983d0ef50b452d0f2f910b92ceb9fcb4492b7"
+      },
+      {
+        "bytes": 6338,
+        "path": "tools/candidate/source_closure_candidate_tree/floor_division_validation.py",
+        "sha256": "3aecf72fc085e88fa2a1a90bd0e08eaa70f7f5675af7c9f9219ff2f764fa93bc"
+      },
+      {
+        "bytes": 20898,
+        "path": "tools/candidate/source_closure_candidate_schema.py",
+        "sha256": "6eb028c08924293b1b9e8ba5e885556c231ef51a4d5788392f1f42f0d6fb10b6"
+      },
+      {
+        "bytes": 18421,
+        "path": "tools/candidate/source_closure_candidate_schema_v4.json",
+        "sha256": "8bf0670ec429e2cf20e15b74dfe25f30ee6cf01e80558b9797d228275727f504"
+      },
+      {
+        "bytes": 378891,
+        "path": "tools/candidate/source_span_pin_normalizer.py",
+        "sha256": "1df25d29eb3598c2b885833613a1b4cba1ceca762485b7fac9d72389907567fc"
+      },
+      {
+        "bytes": 3946,
+        "path": "tools/candidate/source_span_floor_division_projection.py",
+        "sha256": "334c65965b8d28c92240a42329cd9a58dcb469a54ad2226aee759852e786ff6c"
+      },
+      {
+        "bytes": 20373,
+        "path": "tools/oracle/source_span_full_ast.cr",
+        "sha256": "a94c258cb82971fd3aeba4bcb51c97e18f0e6d07b4d2c6abdd14da397442d918"
+      },
+      {
+        "bytes": 30307,
+        "path": "spec/frontend/check_source_span_floor_division_projection.py",
+        "sha256": "4a0cdbcb2d394689f71bbf92053da2ad85e304b38d03990fd9f8dca70b533071"
+      },
+      {
+        "bytes": 9162,
+        "path": "spec/frontend/floor_division_spec.cr",
+        "sha256": "6c4217c0cb33a9527c4cbda87ce07b1d8473dc553779442b8f8583993d1aeff2"
+      },
+      {
+        "bytes": 5115,
+        "path": "spec/frontend/floor_division_cursor_spec.cr",
+        "sha256": "e7b6a8adfc34a444d2a0a9cac30294bbd3994e9c38129d9dbe96c24f4ae59d79"
+      },
+      {
+        "bytes": 5523,
+        "path": "spec/frontend/floor_division_validation_spec.cr",
+        "sha256": "f9508ce1d210282841c3f699da3a566279fcb3b9f951fce38a094bbc944a43d7"
+      },
+      {
+        "bytes": 22729,
+        "path": "spec/frontend/nominal_arithmetic_spec.cr",
+        "sha256": "290335484f9b1dd67c822daebc5125db0b4c28e3bb029d4eb5a065be74ad2980"
+      },
+      {
+        "bytes": 5669,
+        "path": "spec/native/floor_division_refusal_spec.cr",
+        "sha256": "cd63cc1e243a7c75d6ab349fb47333394c93329bec3d7ead55a124250afe86a5"
+      },
+      {
+        "bytes": 156,
+        "path": "spec/frontend/fixtures/parser_source_span_floor_division/01_star_then_floor.cr",
+        "sha256": "2c9581561546b707306e82819835cd865829b63f3e8e5834b08ab633508f3c64"
+      },
+      {
+        "bytes": 7312,
+        "path": "spec/frontend/fixtures/parser_source_span_floor_division/01_star_then_floor.json",
+        "sha256": "9d10e913af756f3cf0b3cae405ba627eef4c5f0fa68810bce21eafa6a93217d7"
+      },
+      {
+        "bytes": 156,
+        "path": "spec/frontend/fixtures/parser_source_span_floor_division/02_sum_then_floor.cr",
+        "sha256": "6458cb15d6c5ac6f6085dd9df291b24766e5b958f69b3f356731198a9bc7d461"
+      },
+      {
+        "bytes": 7312,
+        "path": "spec/frontend/fixtures/parser_source_span_floor_division/02_sum_then_floor.json",
+        "sha256": "70296fa49abc0c00bae233a5d73710c20881575deac448eb817ee9bbaa9d6542"
+      },
+      {
+        "bytes": 184,
+        "path": "spec/frontend/fixtures/parser_source_span_floor_division/03_mixed_left_associative.cr",
+        "sha256": "6adec06c5461731cea4aba0ea9051b8e6d565a8e7d63f69cfcf1ddf1c94440d9"
+      },
+      {
+        "bytes": 8996,
+        "path": "spec/frontend/fixtures/parser_source_span_floor_division/03_mixed_left_associative.json",
+        "sha256": "339ed94c90ab24c2224e6addb0ec4e341243decf71768724d40c98b4fe23f4ff"
+      },
+      {
+        "bytes": 137,
+        "path": "spec/frontend/fixtures/parser_source_span_floor_division/04_grouped_difference_then_floor.cr",
+        "sha256": "9bed557f671c2b12c2e43e0d251e51ec7543395b291ceb20841a1eee37bb2caa"
+      },
+      {
+        "bytes": 6743,
+        "path": "spec/frontend/fixtures/parser_source_span_floor_division/04_grouped_difference_then_floor.json",
+        "sha256": "56290fcd0e888be1d15298835a7e6bb3259c8bdc3c95f455b96d5ffc9a30bc44"
+      }
+    ],
+    "source_state": "Precommit working-tree inputs were stable during the recorded run; this is not a clean-commit claim."
+  },
+  "packet_id": "floor-division-syntax",
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "title": "Bounded binary floor-division syntax and source-authenticated transport",
+  "verification": {
+    "focused_and_full": {
+      "focused_examples": 22,
+      "focused_failures": 0,
+      "format_paths": 18,
+      "full_examples": 1519,
+      "full_failures": 0
+    },
+    "historical_falsifiers": [
+      {
+        "path": "/private/tmp/adamas-v2-floor-division-red-20261010/capture-01/record.json",
+        "result": "At baseline, 6 examples: 4 intended positive parser cases refused at source-suffix boundary; 2 refusal controls passed.",
+        "sha256": "f3e65e73167f05b9a3251a7f0f7d0082a121fa0e289649d293d6c7e248c13f95"
+      },
+      {
+        "path": "/private/tmp/adamas-v2-floor-division-public-bypass-probe-20261010-03/record.json",
+        "result": "Five compound malformed public-reader cases were accepted before the source-first fix under the caller-bound synthetic envelope.",
+        "sha256": "0fb21db51718ceb6d52a80c8646ee1a6ed062e9b4913252bddde066b53ab26f4"
+      },
+      {
+        "path": "/private/tmp/adamas-v2-floor-division-public-root-post-fix-review-20261010-01.json",
+        "result": "Root replay accepted the genuine baseline and rejected all five retained compound cases after the fix.",
+        "sha256": "74f560a0a269b97be8e54d9fe31a1899da57bc72a52fff8f8bbd3a8d76b55ff5"
+      },
+      {
+        "path": "/private/tmp/adamas-v2-floor-division-root-review-20261010-01/execution-01/record.json",
+        "sha256": "f81ddf2fdc6de6e0f70ed034ff5dab780c0f438b1c4f0fa55819af325d4f6ede",
+        "result": "The first integrated run reached the full suite (1,519 examples) and failed only the stale assertion that `1 // 2` remained Unsupported; 0 errors and 0 pending. The expectation was migrated before run02."
+      }
+    ],
+    "independent_root_review": {
+      "path": "/private/tmp/adamas-v2-floor-division-integrated-root-independent-review-20261010-01.json",
+      "sha256": "b840faff7853050587d9d4c72dd216854f90ca609c05bbc72a66c92097858bf6",
+      "verdict": "ROBUST within the declared syntax, source-authenticated transport, selected projection, preservation, and native-refusal scope."
+    },
+    "integrated_record": {
+      "all_nine_checks_passed": true,
+      "head_after": "90d64cc3da71432a1ce2350475cc6db997e6cf50",
+      "head_before": "90d64cc3da71432a1ce2350475cc6db997e6cf50",
+      "input_count": 2823,
+      "input_snapshot_sha256": "3e2ee172ac425d2c97dafd9f225f0289f7a127632655a5ee5f9ed8a1af0f1aff",
+      "path": "/private/tmp/adamas-v2-floor-division-root-review-20261010-02/execution-01/record.json",
+      "sha256": "9c1cdf56b215eab4666b90286cc74cd6a42e3c726c173aaf19c0fac8ec8b6777",
+      "status": "PASS"
+    },
+    "output_representation": "Integrated command records store UTF-8 text decoded with replacement; their stream hashes cover the re-encoded text, not original child bytes. The retained Pin captures have separate provenance.",
+    "projection": {
+      "candidate_references": 103,
+      "pin_full_ast_fixtures": 4,
+      "pin_nodes": 87,
+      "projection_controls": 18,
+      "result_path": "/private/tmp/adamas-v2-floor-division-root-review-20261010-02/execution-01/child-output/floor-division/result.json",
+      "sha256": "46dbb97ed508f955e5f36d4f4d8002b8c94b0d26e89bfe4ec04c034f8fc6dd91",
+      "strict_tree_mutations": 20
+    },
+    "reader_controls": {
+      "genuine_candidate": "accepted",
+      "historical_v1_v3_controls": "passed",
+      "public_reader_probe_scope": "The retained five-case RED and root replay used a caller-bound synthetic artifact envelope; this does not prove verifier-produced closure provenance.",
+      "source_authentic_malformed_cases_rejected": 7
+    }
+  }
+}

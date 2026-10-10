@@ -118,6 +118,12 @@ module AdamasV2
       end
     end
 
+    def with_floor_division_tokens(&block : -> T) : T forall T
+      with_context(@context.with_floor_division_tokens) do
+        yield
+      end
+    end
+
     def with_context(context : LexScanContext, &block : -> T) : T forall T
       previous = @context
       switch_context(context)

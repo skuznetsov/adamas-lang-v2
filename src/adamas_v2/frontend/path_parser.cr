@@ -6,7 +6,11 @@ module AdamasV2
     def initialize(@session : ParseSession)
     end
 
-    def parse(description : String, stop_at_nominal_compound_assignment : Bool = false) : NodeRef
+    def parse(
+      description : String,
+      stop_at_nominal_compound_assignment : Bool = false,
+      yield_before_floor_division : Bool = false,
+    ) : NodeRef
       @session.skip_horizontal_and_comments
       first = @session.current_item
       unless first
@@ -39,6 +43,10 @@ module AdamasV2
 
         if stop_at_nominal_compound_assignment &&
            @session.nominal_constant_compound_assignment_ahead?(@session.span_for(segments.last).end_byte)
+          break
+        end
+
+        if yield_before_floor_division && @session.floor_division_candidate_after?(@session.span_for(segments.last).end_byte)
           break
         end
 

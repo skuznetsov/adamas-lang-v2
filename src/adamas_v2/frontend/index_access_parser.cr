@@ -42,7 +42,11 @@ module AdamasV2
     def initialize(@session : ParseSession)
     end
 
-    def parse_after(receiver : NodeRef, &parse_index : -> NodeRef) : ParsedIndexAccess?
+    def parse_after(
+      receiver : NodeRef,
+      yield_before_floor_division : Bool = false,
+      &parse_index : -> NodeRef
+    ) : ParsedIndexAccess?
       opening = @session.current_token
       return nil unless opening && opening.kind.left_bracket?
 
@@ -88,7 +92,9 @@ module AdamasV2
         end
         @session.consume_item
 
-        suffix = @session.current_token
+        yield_to_floor_division = yield_before_floor_division &&
+                                  @session.floor_division_candidate_after?(closing.not_nil!.span.end_byte)
+        suffix = yield_to_floor_division ? nil : @session.current_token
         safe = suffix.try { |token| token.kind.question? && token.span.start_byte == closing.not_nil!.span.end_byte } == true
         safe_suffix_span = if safe
                              @session.consume_item.as(ParseToken).span

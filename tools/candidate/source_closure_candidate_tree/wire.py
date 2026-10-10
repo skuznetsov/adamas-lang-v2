@@ -465,6 +465,7 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any]) -
                 raise CandidateWireError("tree child span is outside its parent span")
     _validate_proc_literal_family(nodes, child_slots, spans, source_bytes)
     _validate_loop_transfer_family(nodes, child_slots, spans, source_bytes)
+    _validate_floor_division_family(nodes, child_slots, spans, source_bytes)
 
 
 def _validate_proc_literal_family(nodes, child_slots, spans, source_bytes):
@@ -509,6 +510,22 @@ def _validate_loop_transfer_family(nodes, child_slots, spans, source_bytes):
         validate(nodes, child_slots, spans, source_bytes)
     except ValueError as exc:
         raise CandidateWireError(f"Break/Next transport is invalid: {exc}") from exc
+
+
+def _validate_floor_division_family(nodes, child_slots, spans, source_bytes):
+    helper_path = Path(__file__).with_name("floor_division_validation.py")
+    spec = importlib.util.spec_from_file_location("_adamas_candidate_floor_division_validation", helper_path)
+    if spec is None or spec.loader is None:
+        raise CandidateWireError("The fixed floor-division wire validator cannot be loaded")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    validate = getattr(module, "validate_floor_division_wire", None)
+    if not callable(validate):
+        raise CandidateWireError("The fixed floor-division wire validator has no entry point")
+    try:
+        validate(nodes, child_slots, spans, source_bytes)
+    except ValueError as exc:
+        raise CandidateWireError(f"floor-division transport is invalid: {exc}") from exc
 
 
 def _validate_method_keyword_separator(node: dict[str, Any], span: dict[str, Any],

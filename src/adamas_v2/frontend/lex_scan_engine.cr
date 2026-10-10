@@ -79,7 +79,12 @@ module AdamasV2
           @position += 1
         end
       when 0x2f_u8
-        scan_unsupported(LexUnsupportedKind::Context)
+        if @context.floor_division_tokens_enabled? && floor_division_token_ahead?
+          add_token(LexTokenKind::FloorDivision, "//", @position, @position + 2)
+          @position += 2
+        else
+          scan_unsupported(LexUnsupportedKind::Context)
+        end
       when 0x3a_u8
         if @position + 1 < @bytes.size && @bytes[@position + 1] == 0x3a_u8
           add_token(LexTokenKind::DoubleColon, "::", @position, @position + 2)
@@ -172,6 +177,14 @@ module AdamasV2
         @position += 1
       end
       add_trivia(TriviaKind::HorizontalSpace, start, @position)
+    end
+
+    private def floor_division_token_ahead? : Bool
+      return false if @position + 1 >= @bytes.size
+      return false unless @bytes[@position] == 0x2f_u8 && @bytes[@position + 1] == 0x2f_u8
+      return true if @position + 2 >= @bytes.size
+
+      !@bytes[@position + 2].in?(0x2f_u8, 0x3d_u8)
     end
 
     private def colon_token_context? : Bool

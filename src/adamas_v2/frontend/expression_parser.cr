@@ -182,8 +182,12 @@ module AdamasV2
     end
 
     # Shared by method/member grammar for syntax-only constant paths.
-    def parse_path(description : String, stop_at_nominal_compound_assignment : Bool = false) : NodeRef
-      @paths.parse(description, stop_at_nominal_compound_assignment)
+    def parse_path(
+      description : String,
+      stop_at_nominal_compound_assignment : Bool = false,
+      yield_before_floor_division : Bool = false,
+    ) : NodeRef
+      @paths.parse(description, stop_at_nominal_compound_assignment, yield_before_floor_division)
     end
 
     def parse_type(
@@ -380,7 +384,7 @@ module AdamasV2
         @session.consume_item
         @session.append(SyntaxNodeKind::ClassVariable, token.span, name: name)
       when .constant?
-        parse_path("expression")
+        parse_path("expression", yield_before_floor_division: true)
       when .identifier?, .underscore?
         if parenthesized_call_ahead?
           parse_direct_call(token, context)
@@ -423,6 +427,8 @@ module AdamasV2
     ) : NodeRef
       expression = initial
       loop do
+        return expression if @session.floor_division_candidate_after?(@session.span_for(expression).end_byte)
+
         reject_empty_typed_hash_postfix!(expression)
         reject_empty_typed_array_postfix!(expression)
         if opening = @session.current_token
@@ -430,14 +436,16 @@ module AdamasV2
             @session.unsupported(opening.span, "index reads on receiver shorthand expressions are outside the method expression slice")
           end
         end
-        access = @index_accesses.parse_after(expression) do
+        access = @index_accesses.parse_after(expression, true) do
           @session.with_receiver_shorthand_suppressed { parse(context) }
         end
         if access
-          if assignment = @session.current_token
-            if assignment.kind.assign?
-              return @index_writes.parse_after(access, assignment, grant) do
-                @session.with_receiver_shorthand_suppressed { parse(context) }
+          unless @session.floor_division_candidate_after?(access.span.end_byte)
+            if assignment = @session.current_token
+              if assignment.kind.assign?
+                return @index_writes.parse_after(access, assignment, grant) do
+                  @session.with_receiver_shorthand_suppressed { parse(context) }
+                end
               end
             end
           end
@@ -500,20 +508,22 @@ module AdamasV2
         end
 
         @session.consume_item
-        if opening = @session.current_token
-          if opening.kind.left_paren?
-            slot = @shorthand_blocks.argument_slot(expression, name, opening)
-            arguments, closing, shorthand = parse_arguments(opening, context, receiver_slot: slot)
-            receiver_span = @session.span_for(expression)
-            expression = @session.append(
-              SyntaxNodeKind::Call,
-              @session.source_span(receiver_span.start_byte, closing.span.end_byte),
-              name: name.value,
-              children: [expression] + arguments,
-              call_form: shorthand ? CallForm::ReceiverParenthesizedShorthand : CallForm::ReceiverParenthesized,
-              name_span: name.span
-            )
-            next
+        unless @session.floor_division_candidate_after?(name.span.end_byte)
+          if opening = @session.current_token
+            if opening.kind.left_paren?
+              slot = @shorthand_blocks.argument_slot(expression, name, opening)
+              arguments, closing, shorthand = parse_arguments(opening, context, receiver_slot: slot)
+              receiver_span = @session.span_for(expression)
+              expression = @session.append(
+                SyntaxNodeKind::Call,
+                @session.source_span(receiver_span.start_byte, closing.span.end_byte),
+                name: name.value,
+                children: [expression] + arguments,
+                call_form: shorthand ? CallForm::ReceiverParenthesizedShorthand : CallForm::ReceiverParenthesized,
+                name_span: name.span
+              )
+              next
+            end
           end
         end
 

@@ -45,6 +45,7 @@ _TERNARY_EXPRESSION_SCHEMA = "ternary-expression-v1"
 _TERNARY_EXPRESSION_PROFILE = "ternary-expression-full-ast-v1"
 _RAW_CHAR_LITERAL_SCHEMA = "raw-char-literal-v1"
 _LOOP_TRANSFER_SCHEMA = "loop-transfer-full-ast-v1"
+_FLOOR_DIVISION_SCHEMA = "floor-division-v1"
 _DECIMAL_I64_SPELLING = re.compile(r"([+-]?)(0|[1-9][0-9]*)_i64\Z")
 
 
@@ -207,6 +208,46 @@ def _break_next_projection_module() -> Any:
         sys.modules.pop(module_name, None)
         raise
     return module
+
+
+def _floor_division_projection_module() -> Any:
+    module_name = "_adamas_source_span_floor_division_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("source_span_floor_division_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the floor-division source projection helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
+def _validate_floor_division_schema_tuple(
+    *,
+    profile: str | None,
+    floor_division_schema: str | None,
+    def_field_schema: str,
+    ast_field_schema: str,
+) -> None:
+    if floor_division_schema not in {None, _FLOOR_DIVISION_SCHEMA}:
+        raise ProjectionError(f"unknown floor-division projection schema: {floor_division_schema}")
+    if floor_division_schema is None:
+        return
+    if (
+        profile not in {None, "source-span"}
+        or def_field_schema != "call-block-full-ast-v1"
+        or ast_field_schema != "generic-types-v2"
+    ):
+        raise ProjectionError(
+            "floor-division-v1 requires source-span with call-block-full-ast-v1 Def and generic-types-v2 AST schemas"
+        )
 
 
 def _validate_loop_transfer_schema_tuple(
@@ -1767,10 +1808,17 @@ class SourceSpanProjector:
         empty_typed_array_schema: str | None = None,
         raw_char_literal_schema: str | None = None,
         method_keyword_separator_schema: str | None = None,
+        floor_division_schema: str | None = None,
         profile: str = "source-span",
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
+        _validate_floor_division_schema_tuple(
+            profile=profile,
+            floor_division_schema=floor_division_schema,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+        )
         _validate_loop_transfer_schema_tuple(
             profile=profile,
             loop_transfer_schema=loop_transfer_schema,
@@ -2320,6 +2368,7 @@ class SourceSpanProjector:
         self.raw_char_literal_schema = raw_char_literal_schema
         self.method_keyword_separator_schema = method_keyword_separator_schema
         self.loop_transfer_schema = loop_transfer_schema
+        self.floor_division_schema = floor_division_schema
         self._break_next_projection_plan: Any | None = None
         self.profile = profile
         self._visibility_multiline_signature_plan: Any | None = None
@@ -5150,6 +5199,10 @@ class SourceSpanProjector:
                 "Operator", "Implicit", "ParenthesizedDirect", "ImplicitArguments", "Receiver", "ReceiverParenthesized"
             }:
                 raise ProjectionError("Call has unsupported name or call form")
+            if name == "//" and self.floor_division_schema != _FLOOR_DIVISION_SCHEMA:
+                raise ProjectionError("Call(name='//') requires the explicit floor-division-v1 selector")
+            if name == "//" and call_form != "Operator":
+                raise ProjectionError("floor-division-v1 requires the source-owned Operator Call form")
             has_receiver = call_form in {"Operator", "Receiver", "ReceiverParenthesized"}
             if has_receiver and not children:
                 raise ProjectionError("receiver Call is missing its receiver")
@@ -5180,9 +5233,16 @@ class SourceSpanProjector:
                 else:
                     if len(arguments) != 1:
                         raise ProjectionError("binary operator Call must have exactly one right operand")
-                    name_span = self._operator_name_span(
-                        name, span, self._span(receiver), self._span(arguments[0])
-                    )
+                    if name == "//":
+                        module = _floor_division_projection_module()
+                        try:
+                            name_span = module.project_name_span(self.source, raw)
+                        except module.FloorDivisionProjectionError as error:
+                            raise ProjectionError(str(error)) from error
+                    else:
+                        name_span = self._operator_name_span(
+                            name, span, self._span(receiver), self._span(arguments[0])
+                        )
                     if name in {"+", "-"}:
                         try:
                             event = _pin_location_compat_module().leading_decimal_replay(
@@ -6288,7 +6348,14 @@ def compare_files(
     visibility_receiver_class_variable_schema: str | None = None,
     visibility_multiline_signature_schema: str | None = None,
     index_write_schema: str | None = None,
+    floor_division_schema: str | None = None,
 ) -> dict[str, Any]:
+    _validate_floor_division_schema_tuple(
+        profile=profile,
+        floor_division_schema=floor_division_schema,
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+    )
     if loop_transfer_schema is not None:
         _validate_loop_transfer_schema_tuple(
             profile="source-span" if profile is None else profile,
@@ -6941,6 +7008,7 @@ def compare_files(
         raw_char_literal_schema=raw_char_literal_schema,
         method_keyword_separator_schema=method_keyword_separator_schema,
         loop_transfer_schema=loop_transfer_schema,
+        floor_division_schema=floor_division_schema,
         profile=(
             hash_profile if hash_route is not None else
             profile if array_route is not None or is_a_route is not None or ternary_route is not None else fixture.get("profile", "source-span")
@@ -7036,6 +7104,10 @@ def main() -> int:
         choices=(_LOOP_TRANSFER_SCHEMA,),
     )
     parser.add_argument(
+        "--floor-division-schema",
+        choices=(_FLOOR_DIVISION_SCHEMA,),
+    )
+    parser.add_argument(
         "--is-a-predicate-schema",
         choices=(_IS_A_PREDICATE_SCHEMA,),
     )
@@ -7075,6 +7147,7 @@ def main() -> int:
             nominal_unless_else_schema=args.nominal_unless_else_schema,
             unary_not_schema=args.unary_not_schema,
             loop_transfer_schema=args.loop_transfer_schema,
+            floor_division_schema=args.floor_division_schema,
             is_a_predicate_schema=args.is_a_predicate_schema,
             visibility_receiver_method_schema=args.visibility_receiver_method_schema,
             visibility_receiver_class_variable_schema=args.visibility_receiver_class_variable_schema,

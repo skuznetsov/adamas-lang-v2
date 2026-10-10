@@ -329,9 +329,9 @@
       "sha256": "3699beec8598b89893b5444ce691c81b8ac1258188a41d7e64036db9f0753e4d"
     },
     {
-      "lines": "1-955",
+      "lines": "1-965",
       "path": "src/adamas_v2/frontend/expression_parser.cr",
-      "sha256": "5263670104f4a1f3d8a398cbf4cfe55a628e50a78c94ed2d6514c3dce500c557"
+      "sha256": "062be26a664b7a25da9b2c9f1cd02576566bff795b957e5c3c86ca207aaa948f"
     },
     {
       "lines": "1-118",
@@ -344,14 +344,14 @@
       "sha256": "c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb"
     },
     {
-      "lines": "1-539",
+      "lines": "1-571",
       "path": "src/adamas_v2/frontend/parse_session.cr",
-      "sha256": "43fe1c67d46d6062bb29bb38d2004cf278f006e2eca3dc4bbdaffa6086d606ea"
+      "sha256": "408ad82382eed684a75032aabd90b35d1829eeb3b99ac5ce33129c6c8221b4b2"
     },
     {
-      "lines": "1-749",
+      "lines": "1-772",
       "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
-      "sha256": "26d93db1ec8ffdaacbc670ce865c578f79e3fa399a9f9cb3962daeb5a8b4fd6b"
+      "sha256": "e2ee6abd8dae896af41444ffe6708572ce5987a0227cfeecd18353e954c40be3"
     },
     {
       "lines": "1-78",
@@ -359,19 +359,19 @@
       "sha256": "9084f14681a9d10d3d644b385e49f90b58ea20453cb9bca64a7a4e94f3772fce"
     },
     {
-      "lines": "1-307",
+      "lines": "1-319",
       "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
-      "sha256": "73baeac0e9c2954ed41658d79b903edfbd0918093e3f66da92661eadcdb1a7fe"
+      "sha256": "9edc97fff035427c99bcdc2c47524bbeadea7e85d63fd2eb5126f2b8dec573df"
     },
     {
-      "lines": "1-250",
+      "lines": "1-256",
       "path": "src/adamas_v2/frontend/token_cursor.cr",
-      "sha256": "44dc52754e4edbd4b0b88c8fa07abe3ed099999c824ab5f218f0754ab1f69a9e"
+      "sha256": "dda7c1199b448a7116bceea8a96127b33ba66a53aee27cd716faeb0455801c74"
     },
     {
-      "lines": "1-815",
+      "lines": "1-828",
       "path": "src/adamas_v2/frontend/lex_scan_engine.cr",
-      "sha256": "df157c25a11b994b33fb5ed837359016e537ee45ef457cb13e9ef47e81da4a74"
+      "sha256": "0fc6a815239d37bc4b6076b86b9fba86d077425f013b7f2400d232db5a22d721"
     },
     {
       "lines": "1-59",

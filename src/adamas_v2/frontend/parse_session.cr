@@ -15,6 +15,7 @@ module AdamasV2
     @receiver_shorthand_suppression_depth : Int32
     @receiver_shorthand_body_depth : Int32
     @empty_typed_hash_preflight_depth : Int32
+    @source_layout : SyntaxSourceLayout
     @has_is_a_predicate : Bool
     @has_proc_literal_node : Bool
     @has_loop_transfer_node : Bool
@@ -37,6 +38,7 @@ module AdamasV2
       @receiver_shorthand_suppression_depth = 0
       @receiver_shorthand_body_depth = 0
       @empty_typed_hash_preflight_depth = 0
+      @source_layout = SyntaxSourceLayout.new(@revision)
       @has_is_a_predicate = false
       @has_proc_literal_node = false
       @has_loop_transfer_node = false
@@ -84,6 +86,23 @@ module AdamasV2
       @cursor.peek_after_ignored(offset)
     end
 
+    # Observe, without demanding, a source-authentic binary // immediately
+    # after a completed expression operand. The scanner's default slash event
+    # extends to EOF, so its range is used only to locate the first slash byte;
+    # the operator spelling and both boundaries come from the revision.
+    def floor_division_candidate_after?(left_end_byte : Int64) : Bool
+      unsupported = @cursor.peek_after_ignored(0).as?(ParseUnsupported)
+      return false unless unsupported && unsupported.kind.context?
+
+      operator_start = unsupported.span.start_byte
+      return false unless @source_layout.skip_horizontal_only(left_end_byte, operator_start) == operator_start
+      return false if operator_start < 0 || operator_start + 1 >= @revision.byte_size
+      return false unless @revision.byte_at(operator_start) == 0x2f_u8 && @revision.byte_at(operator_start + 1) == 0x2f_u8
+      return true if operator_start + 2 >= @revision.byte_size
+
+      !@revision.byte_at(operator_start + 2).in?(0x2f_u8, 0x3d_u8)
+    end
+
     def nominal_constant_compound_assignment_ahead?(after_byte : Int64) : ParseUnsupported?
       item = @cursor.peek_after_ignored(0).as?(ParseUnsupported)
       return nil unless item
@@ -103,6 +122,13 @@ module AdamasV2
       @cursor.skip_horizontal_and_comments
     end
 
+    def skip_horizontal_space : Nil
+      while trivia = @cursor.raw_item_at(0).as?(ParseTrivia)
+        break unless trivia.kind.horizontal_space?
+        advance_raw(1)
+      end
+    end
+
     def with_scan_decision(decision : LexScanDecision, &block : -> T) : T forall T
       @cursor.with_decision(decision) do
         yield
@@ -118,6 +144,12 @@ module AdamasV2
     def with_brace_call_block_tokens(&block : -> NodeRef) : NodeRef
       @cursor.with_brace_call_block_tokens do
         yield.as(NodeRef)
+      end
+    end
+
+    def with_floor_division_tokens(&block : -> T) : T forall T
+      @cursor.with_floor_division_tokens do
+        yield
       end
     end
 

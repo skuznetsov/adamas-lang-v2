@@ -80,8 +80,30 @@ module AdamasV2
 
     private def parse_product_tail(initial : NodeRef, context : StatementContext) : NodeRef
       expression = initial
-      while operator = @session.current_token
-        break unless operator.kind.star?
+      loop do
+        if @session.floor_division_candidate_after?(@session.span_for(expression).end_byte)
+          operator = @session.with_floor_division_tokens do
+            token = @session.current_token
+            unless token && token.kind.floor_division?
+              @session.unsupported(@session.span_for(expression), "expected the scoped floor-division token")
+            end
+            @session.consume_item.as(ParseToken)
+          end
+          reject_shorthand_operator!(expression, operator.span)
+          @session.skip_horizontal_space
+          if trivia = @session.raw_item_at(0).as?(ParseTrivia)
+            if trivia.kind.comment?
+              @session.unsupported(trivia.span, "comment trivia after // is outside the SourceSpan slice")
+            end
+          end
+          ensure_operand_after!(operator)
+          right = @session.with_receiver_shorthand_suppressed { parse_unary_or_atom(context) }
+          expression = append_operator_call(operator.value, operator.span, expression, right)
+          next
+        end
+
+        operator = @session.current_token
+        break unless operator && operator.kind.star?
 
         reject_shorthand_operator!(expression, operator.span)
         @session.consume_item
