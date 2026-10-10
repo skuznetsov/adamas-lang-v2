@@ -49,6 +49,8 @@ module AdamasV2
             @session.unsupported(keyword.span, "return inside a while loop is outside the method control slice")
           end
           return parse_return(keyword, context, expressions, postfix_conditions)
+        when "break", "next"
+          return parse_loop_transfer(keyword, slot, context, expressions, postfix_conditions)
         when "elsif"
           @session.unsupported(keyword.span, "elsif is outside the SourceSpan control slice")
         end
@@ -128,7 +130,9 @@ module AdamasV2
             @session.unsupported(item ? item.span : @session.eof_span, "single-line #{keyword.value} bodies are outside the SourceSpan slice")
           end
 
-          then_statements = parse_body(["else", "elsif", "end"], statements, case_state)
+          then_statements = @session.with_loop_transfer_body_scope do
+            parse_body(["else", "elsif", "end"], statements, case_state)
+          end
           if control_keyword?("elsif")
             @session.unsupported(@session.current_token.not_nil!.span, "elsif is outside the SourceSpan control slice")
           end
@@ -144,7 +148,9 @@ module AdamasV2
               item = @session.current_item
               @session.unsupported(item ? item.span : @session.eof_span, "else must be followed by a control separator")
             end
-            else_statements = parse_body(["end"], statements, case_state, StatementSlot::ControlBody)
+            else_statements = @session.with_loop_transfer_body_scope do
+              parse_body(["end"], statements, case_state, StatementSlot::ControlBody)
+            end
             if else_statements.empty?
               @session.unsupported(else_token.not_nil!.span, "explicit else body must be nonempty")
             end
@@ -191,7 +197,9 @@ module AdamasV2
 
         @while_depth += 1
         body = begin
-          parse_body(["end"], statements, nil, StatementSlot::ControlBody)
+          @session.with_loop_transfer_body_scope do
+            parse_body(["end"], statements, nil, StatementSlot::ControlBody)
+          end
         ensure
           @while_depth -= 1
         end
@@ -208,6 +216,79 @@ module AdamasV2
           children: [condition, body_ref]
         )
       end
+    end
+
+    private def parse_loop_transfer(
+      keyword : ParseToken,
+      slot : StatementSlot,
+      context : StatementContext,
+      expressions : ExpressionContinuation,
+      postfix_conditions : ExpressionContinuation,
+    ) : NodeRef
+      unless @session.loop_transfer_statement_authorized?(slot)
+        @session.unsupported(keyword.span, "Break/Next is outside an admitted method statement or callback body")
+      end
+
+      @session.consume_item
+      reject_unrepresented_transfer_argument_shape!(keyword)
+      value = if return_has_value?
+                expressions.call(context)
+              else
+                nil
+              end
+      finish = value ? @session.span_for(value.not_nil!).end_byte : keyword.span.end_byte
+      kind = keyword.value == "break" ? SyntaxNodeKind::Break : SyntaxNodeKind::Next
+      result = @session.append(
+        kind,
+        @session.source_span(keyword.span.start_byte, finish),
+        children: value ? [value.not_nil!] : [] of NodeRef
+      )
+      parse_postfix(result, context, postfix_conditions)
+    end
+
+    private def reject_unrepresented_transfer_argument_shape!(keyword : ParseToken) : Nil
+      first = @session.peek_after_ignored(0).as?(ParseToken)
+      return unless first
+
+      if first.kind.left_paren?
+        @session.unsupported(first.span, "parenthesized Break/Next values are outside the current SourceSpan transfer slice")
+      end
+
+      signed_integer = first.kind.integer_literal? && first.value.bytesize > 1 &&
+                       first.value.byte_at(0).in?(0x2b_u8, 0x2d_u8)
+      if first.span.start_byte == keyword.span.end_byte && !first.kind.semicolon?
+        adjacent_span = signed_integer ? @session.source_span(first.span.start_byte, first.span.start_byte + 1) : first.span
+        @session.unsupported(adjacent_span, "adjacent Break/Next payloads are outside the current transfer slice")
+      end
+
+      return unless first.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus)
+      following = next_token_after(first)
+      if following && following.kind.integer_literal? && following.span.start_byte > first.span.end_byte
+        @session.unsupported(first.span, "whitespace after a Break/Next sign is outside the current transfer slice")
+      end
+    end
+
+    private def next_token_after(token : ParseToken) : ParseToken?
+      raw_offset = 0
+      while item = @session.raw_item_at(raw_offset)
+        if current = item.as?(ParseToken)
+          if current.same_occurrence?(token)
+            following_offset = raw_offset + 1
+            while following = @session.raw_item_at(following_offset)
+              if trivia = following.as?(ParseTrivia)
+                if trivia.kind.horizontal_space? || trivia.kind.comment?
+                  following_offset += 1
+                  next
+                end
+              end
+              return following.as?(ParseToken)
+            end
+            return nil
+          end
+        end
+        raw_offset += 1
+      end
+      nil
     end
 
     private def parse_postfix(

@@ -346,7 +346,8 @@ module AdamasV2
 
     private def case_statement_node?(kind : SyntaxNodeKind) : Bool
       expression_node?(kind) || kind.in?(SyntaxNodeKind::Assign, SyntaxNodeKind::CallWithBlock,
-        SyntaxNodeKind::If, SyntaxNodeKind::Unless, SyntaxNodeKind::Return, SyntaxNodeKind::Case)
+        SyntaxNodeKind::If, SyntaxNodeKind::Unless, SyntaxNodeKind::Return, SyntaxNodeKind::Break,
+        SyntaxNodeKind::Next, SyntaxNodeKind::Case)
     end
 
     private def validate_case_subject_call_blocks!(node : SyntaxNode, nodes : Array(SyntaxNode)) : Nil

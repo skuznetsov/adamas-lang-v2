@@ -2,8 +2,9 @@
 
 This module checks the closed transport schema, source/revision/arena labels,
 range bounds, allocation refs, reachability, one-parent topology, containment,
-and bounded source-authenticated MethodKeywordSeparator and ProcLiteral-family
-wire shapes. Proc checks cover topology and delimiter/layout bytes; they do not
+and bounded source-authenticated MethodKeywordSeparator, ProcLiteral-family,
+and Break/Next wire shapes. Proc checks cover topology and delimiter/layout
+bytes; they do not
 re-run parser ownership semantics, type checking, normalization, or AST parity.
 """
 from __future__ import annotations
@@ -463,6 +464,7 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any]) -
             if child_start < parent_start or child_end > parent_end:
                 raise CandidateWireError("tree child span is outside its parent span")
     _validate_proc_literal_family(nodes, child_slots, spans, source_bytes)
+    _validate_loop_transfer_family(nodes, child_slots, spans, source_bytes)
 
 
 def _validate_proc_literal_family(nodes, child_slots, spans, source_bytes):
@@ -488,6 +490,25 @@ def _validate_proc_literal_family(nodes, child_slots, spans, source_bytes):
         validate(nodes, child_slots, spans, source_bytes)
     except ValueError as exc:
         raise CandidateWireError(f"ProcLiteral transport is invalid: {exc}") from exc
+
+
+def _validate_loop_transfer_family(nodes, child_slots, spans, source_bytes):
+    if not any(node.get("kind") in {"Break", "Next"} for node in nodes):
+        return
+
+    helper_path = Path(__file__).with_name("loop_transfer_wire.py")
+    spec = importlib.util.spec_from_file_location("_adamas_candidate_loop_transfer_wire", helper_path)
+    if spec is None or spec.loader is None:
+        raise CandidateWireError("The fixed Break/Next wire validator cannot be loaded")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    validate = getattr(module, "validate_loop_transfer_wire", None)
+    if not callable(validate):
+        raise CandidateWireError("The fixed Break/Next wire validator has no entry point")
+    try:
+        validate(nodes, child_slots, spans, source_bytes)
+    except ValueError as exc:
+        raise CandidateWireError(f"Break/Next transport is invalid: {exc}") from exc
 
 
 def _validate_method_keyword_separator(node: dict[str, Any], span: dict[str, Any],

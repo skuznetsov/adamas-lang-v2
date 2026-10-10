@@ -17,6 +17,13 @@ module AdamasV2
     @empty_typed_hash_preflight_depth : Int32
     @has_is_a_predicate : Bool
     @has_proc_literal_node : Bool
+    @has_loop_transfer_node : Bool
+    @loop_transfer_method_host : Bool
+    @loop_transfer_direct_root : Bool
+    @loop_transfer_owner_static_candidate : Bool
+    @loop_transfer_self_case_candidate : Bool
+    @loop_transfer_body_depth : Int32
+    @loop_transfer_callback_depth : Int32
     @is_a_predicate_shape_validator : IsAPredicateShapeValidator?
 
     def initialize(@revision : SourceRevision, @budget : ParseBudget)
@@ -32,6 +39,13 @@ module AdamasV2
       @empty_typed_hash_preflight_depth = 0
       @has_is_a_predicate = false
       @has_proc_literal_node = false
+      @has_loop_transfer_node = false
+      @loop_transfer_method_host = false
+      @loop_transfer_direct_root = false
+      @loop_transfer_owner_static_candidate = false
+      @loop_transfer_self_case_candidate = false
+      @loop_transfer_body_depth = 0
+      @loop_transfer_callback_depth = 0
       @is_a_predicate_shape_validator = nil
     end
 
@@ -151,6 +165,7 @@ module AdamasV2
       @has_is_a_predicate = true if kind.is_a_predicate?
       @has_proc_literal_node = true if kind.in?(SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::ProcLiteralArrow,
                                          SyntaxNodeKind::ProcLiteralParameter, SyntaxNodeKind::ProcLiteralBody)
+      @has_loop_transfer_node = true if kind.in?(SyntaxNodeKind::Break, SyntaxNodeKind::Next)
       ref
     end
 
@@ -316,6 +331,61 @@ module AdamasV2
       @arena.empty_typed_array_operator_composition?(ref)
     end
 
+    def with_loop_transfer_method_scope(direct_root : Bool, owner_static_candidate : Bool, self_case_candidate : Bool, &block : -> T) : T forall T
+      previous = {@loop_transfer_method_host, @loop_transfer_direct_root, @loop_transfer_owner_static_candidate, @loop_transfer_self_case_candidate}
+      @loop_transfer_method_host = true
+      @loop_transfer_direct_root = direct_root
+      @loop_transfer_owner_static_candidate = owner_static_candidate
+      @loop_transfer_self_case_candidate = self_case_candidate
+      begin
+        yield
+      ensure
+        @loop_transfer_method_host, @loop_transfer_direct_root, @loop_transfer_owner_static_candidate, @loop_transfer_self_case_candidate = previous
+      end
+    end
+
+    def with_loop_transfer_body_scope(&block : -> T) : T forall T
+      @loop_transfer_body_depth += 1
+      begin
+        yield
+      ensure
+        @loop_transfer_body_depth -= 1
+      end
+    end
+
+    def with_loop_transfer_callback_scope(&block : -> T) : T forall T
+      @loop_transfer_callback_depth += 1
+      begin
+        yield
+      ensure
+        @loop_transfer_callback_depth -= 1
+      end
+    end
+
+    def loop_transfer_method_host? : Bool
+      @loop_transfer_method_host
+    end
+
+    def loop_transfer_owner_static_candidate? : Bool
+      @loop_transfer_method_host && @loop_transfer_owner_static_candidate
+    end
+
+    def loop_transfer_body_authorized? : Bool
+      @loop_transfer_method_host && (@loop_transfer_direct_root || @loop_transfer_body_depth > 0 || @loop_transfer_callback_depth > 0)
+    end
+
+    def loop_transfer_case_authorized? : Bool
+      loop_transfer_body_authorized? || (@loop_transfer_method_host && @loop_transfer_self_case_candidate)
+    end
+
+    def loop_transfer_statement_authorized?(slot : StatementSlot) : Bool
+      return false unless @loop_transfer_method_host
+      return true if @loop_transfer_callback_depth > 0 && slot == StatementSlot::CallBlockBody
+      return true if @loop_transfer_body_depth > 0 && slot.in?(StatementSlot::ControlBody, StatementSlot::CaseControlThenBody, StatementSlot::CallBlockBody, StatementSlot::CaseArmBody, StatementSlot::DirectSelfCaseArmBody)
+      return true if @loop_transfer_direct_root && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)
+      @loop_transfer_self_case_candidate && slot == StatementSlot::DirectSelfCaseArmBody
+    end
+
     def finish(root : NodeRef) : SyntaxTree
       if @has_is_a_predicate
         if offender = IsAPredicateOwnershipValidator.new(@revision, nodes_snapshot, root).first_unadmitted
@@ -325,6 +395,11 @@ module AdamasV2
       if @has_proc_literal_node
         if offender = ProcLiteralOwnershipValidator.new(@revision, nodes_snapshot, root).first_unadmitted
           unsupported(offender.span, "ProcLiteral is outside an admitted expression owner")
+        end
+      end
+      if @has_loop_transfer_node
+        if offender = LoopTransferOwnershipValidator.new(@revision, nodes_snapshot, root).first_unadmitted
+          unsupported(offender.span, "Break/Next is outside an admitted method body or callback body")
         end
       end
       @arena.finish(root)

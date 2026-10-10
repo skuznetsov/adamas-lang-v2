@@ -20,36 +20,38 @@ SCHEMA_MAP = "tools/candidate/source_closure_candidate_schema_v4.json"
 HISTORICAL_SCHEMA_V3 = "tools/candidate/source_closure_candidate_schema_v3.json"
 HISTORICAL_SCHEMA_V3_SHA256 = "d2575051746552d84c3936f2e8a48b47b0a945dde0a3498da6da5fe64b09c89b"
 PROC_LITERAL_KINDS = ("ProcLiteral", "ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralBody")
+LOOP_TRANSFER_KINDS = ("Break", "Next")
 MAX_SCHEMA_BYTES = 256 * 1024
 MAX_SOURCE_BYTES_EACH = 64 * 1024
 MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
 
 EXPECTED_SOURCE_BINDINGS = {
-    'src/adamas_v2/frontend/syntax_node.cr': '51f20f4b2dd623282b52c891fa7a7c77be82de705bddbb71903d793bf7aee1ff',
+    'src/adamas_v2/frontend/syntax_node.cr': '501a68041e520f77588c1a1348846ccd1b8366761fdfff2b44b8eb116cc23c79',
     'src/adamas_v2/frontend/syntax_tree.cr': '59802f49f724421a6ebf20e83800d3b3275e2abb8394a83bdfde9a4f8bef4576',
-    'src/adamas_v2/frontend/syntax_tree_validator.cr': 'b43dcbb8627da3ae62368ce042d5c84efc08e78f0667c541eebc215fc3bf4ae9',
+    'src/adamas_v2/frontend/syntax_tree_validator.cr': 'a41a471d30ad29ac19a0e571f1d41b0641a0e05f89dfaa1bc310c9edc1f88739',
     'src/adamas_v2/frontend/node_ref.cr': '82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8',
     'src/adamas_v2/frontend/source_span.cr': 'b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad',
     'src/adamas_v2/frontend/raw_byte_range.cr': '416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1',
     'src/adamas_v2/frontend/source_revision.cr': '76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f',
     'src/adamas_v2/frontend/parser_types.cr': 'ead7dbec2ae95ef2d7b79572fad2a678d2611d1fa843bc2cfb4ef3ff3fddc7ff',
-    'src/adamas_v2/frontend/parser.cr': '7a8e1ca1ac4120128c447652cbcfa0e1749b81f1ceef2f5b0498b0ed65db4919',
+    'src/adamas_v2/frontend/parser.cr': '2a27817de806ffc66073655e531afd2e4ad563d6f8ceacb19206a93030610740',
     'src/adamas_v2/frontend/source_span_syntax_payloads.cr': '87866307d6151203e13feeb6d991d6928d3d14f0b44bff92955cbee5c14b531b',
     'src/adamas_v2/frontend/block_parameter_metadata.cr': '6c29e417cfd79db1efa03325766eead9baddf1f14b07e5ad1476eb05cfffd1ff',
     'src/adamas_v2/frontend/parenthesized_brace_call_block_owner_validator.cr': '3699beec8598b89893b5444ce691c81b8ac1258188a41d7e64036db9f0753e4d',
-    'src/adamas_v2/frontend/expression_parser.cr': '79e897c38bd43ad040880bd9f567a4fe5ccbc4e56b093f4bc31952463011f0ff',
-    'src/adamas_v2.cr': '627f606499b5395d762071bf083580adbdeb6080c9a2c9c891842daafa0fce45',
+    'src/adamas_v2/frontend/expression_parser.cr': '5263670104f4a1f3d8a398cbf4cfe55a628e50a78c94ed2d6514c3dce500c557',
+    'src/adamas_v2.cr': '1e1e65f14e2007930baba2f93966ee3c2e01723dc09da002b5f92f076230aa49',
     'src/adamas_v2/frontend/assignment_brace_call_block_parser.cr': 'c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb',
-    'src/adamas_v2/frontend/parse_session.cr': '92c2111172e0889ddb37f203eefd14d8b73ff170d89a9a7a05b69112da43ff30',
-    'src/adamas_v2/frontend/syntax_node_expression_validator.cr': '116ae18657d55e3321cf22cca68f8aea43d00a70baea7dbe0dd818e116d2df51',
+    'src/adamas_v2/frontend/parse_session.cr': '43fe1c67d46d6062bb29bb38d2004cf278f006e2eca3dc4bbdaffa6086d606ea',
+    'src/adamas_v2/frontend/syntax_node_expression_validator.cr': '26d93db1ec8ffdaacbc670ce865c578f79e3fa399a9f9cb3962daeb5a8b4fd6b',
     'src/adamas_v2/frontend/block_parameter_parser.cr': '9084f14681a9d10d3d644b385e49f90b58ea20453cb9bca64a7a4e94f3772fce',
     'src/adamas_v2/frontend/lex_scan_candidate.cr': '73baeac0e9c2954ed41658d79b903edfbd0918093e3f66da92661eadcdb1a7fe',
     'src/adamas_v2/frontend/token_cursor.cr': '44dc52754e4edbd4b0b88c8fa07abe3ed099999c824ab5f218f0754ab1f69a9e',
     'src/adamas_v2/frontend/lex_scan_engine.cr': 'df157c25a11b994b33fb5ed837359016e537ee45ef457cb13e9ef47e81da4a74',
-    'src/adamas_v2/frontend/syntax_node_shape_validator.cr': '350351726ff616267e142f22ad389a67753e121d9c57871320d5414047ae7c76',
+    'src/adamas_v2/frontend/syntax_node_shape_validator.cr': 'ce434c079482b62e372ec7b6fe3ef093735c95ce6a2f23923e50186d7e61c0cc',
     'src/adamas_v2/frontend/proc_literal_parser.cr': '87992dca09f3f40230ea3fe426adc8dca66d5516bf1448c4cec367274ac7111e',
     'src/adamas_v2/frontend/proc_literal_shape_validator.cr': '5fb04b99e2f4c77239b947cf40b976f77cb6575acbc218b5128e0089f6846955',
     'src/adamas_v2/frontend/proc_literal_ownership_validator.cr': 'c362f88dd4307b6690bd4eabe7c38df2f36a812c451ff9a9bed16f12516b0e50',
+    'src/adamas_v2/frontend/loop_transfer_ownership_validator.cr': '90df463e14b473e7c5b04eab923f2ce591da51d72f7f0e7686096cd16baf4367',
 }
 
 
@@ -314,9 +316,9 @@ def load_verified_schema_binding(repo_root: Path, schema_path: Path | None = Non
     historical_kinds = expected_v4_domains.get("SyntaxNodeKind")
     if type(historical_kinds) is not list:
         raise CandidateSchemaError("historical v3 SyntaxNodeKind domain is malformed")
-    expected_v4_domains["SyntaxNodeKind"] = historical_kinds + list(PROC_LITERAL_KINDS)
+    expected_v4_domains["SyntaxNodeKind"] = historical_kinds + list(PROC_LITERAL_KINDS) + list(LOOP_TRANSFER_KINDS)
     if enum_domains != expected_v4_domains:
-        raise CandidateSchemaError("v4 enum domains must preserve v3 and append exactly the four ProcLiteral kinds")
+        raise CandidateSchemaError("v4 enum domains must preserve v3 and append exactly the four ProcLiteral and two loop-transfer kinds")
     for enum_name, (source_path, label) in enum_sources.items():
         expected = enum_domains[enum_name]
         observed = _read_enum(sources[source_path], enum_name, label)

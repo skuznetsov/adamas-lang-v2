@@ -73,6 +73,8 @@ module AdamasV2
     ProcLiteralArrow
     ProcLiteralParameter
     ProcLiteralBody
+    Break
+    Next
   end
 
   enum CallForm

@@ -468,8 +468,24 @@ describe "class-variable compound assignment in receiver-call blocks" do
     tree.resolve(expressions.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::Return)
   end
 
-  it "keeps method loop exits and rescue outside the bounded while slice" do
-    {"break", "next", "rescue", "return 1"}.each do |statement|
+  it "admits break and next in method while bodies and preserves rescue and return refusals" do
+    {"break", "next"}.each_with_index do |statement, index|
+      source = "class LoopOwner\n  def run : Int32\n    while true\n      #{statement}\n    end\n    1\n  end\nend\n"
+      result = class_variable_call_block_complete!(source, "while body #{statement}")
+      tree = result.tree.not_nil!
+      loop_node = tree.nodes.find(&.kind.while?).not_nil!
+      body = tree.resolve(loop_node.children[1])
+      transfer = tree.nodes.find { |node| node.kind.in?(AdamasV2::SyntaxNodeKind::Break, AdamasV2::SyntaxNodeKind::Next) }.not_nil!
+      transfer.kind.should eq(index == 0 ? AdamasV2::SyntaxNodeKind::Break : AdamasV2::SyntaxNodeKind::Next)
+      if body.kind.expressions?
+        body.children.should contain(transfer.ref)
+      else
+        body.ref.should eq(transfer.ref)
+      end
+      class_variable_call_block_text(result.revision, transfer.span).should eq(statement)
+    end
+
+    {"rescue", "return 1"}.each do |statement|
       source = "class LoopOwner\n  def run : Int32\n    while true\n      #{statement}\n    end\n    1\n  end\nend\n"
       class_variable_call_block_unsupported!(source, "while body #{statement}")
     end

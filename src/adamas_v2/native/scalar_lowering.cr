@@ -176,6 +176,9 @@ module AdamasV2
         lower_if(syntax_tree, syntax_node)
       when .while?
         lower_while(syntax_tree, syntax_node)
+      when .break?, .next?
+        keyword = syntax_node.kind.break? ? "Break" : "Next"
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{keyword} control transfer is outside the scalar lowering slice", syntax_node.span)
       else
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "syntax node is outside the scalar slice", syntax_node.span)
       end

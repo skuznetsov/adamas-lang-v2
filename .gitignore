@@ -149,3 +149,6 @@ __pycache__/
 !/spec/frontend/check_owner_static_candidate_v4_operations.py
 !/spec/frontend/check_source_closure_candidate_run_v4.py
 !/spec/frontend/check_current_v4_census_validation.py
+!/docs/BREAK_NEXT_SDD.md
+!/docs/BREAK_NEXT_IMPLEMENTATION_PLAN.md
+!/.landmark/evidence/break-next-syntax.json

@@ -108,6 +108,7 @@ module AdamasV2
       TypeCompositionOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
       validate_call_block_ownership!(parent_index, visibility_receiver_method_owner_facts)
       CaseWhenOwnershipValidator.new(@revision).validate_ownership!(@nodes, parent_index)
+      LoopTransferOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
       TypedLocalDeclarationOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       validate_class_variable_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)
       IndexWriteOwnershipValidator.new(@nodes, parent_index).validate_ownership!

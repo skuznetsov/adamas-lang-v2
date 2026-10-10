@@ -44,6 +44,7 @@ _IS_A_PREDICATE_NOT_SCHEMA = "unary-not-v1"
 _TERNARY_EXPRESSION_SCHEMA = "ternary-expression-v1"
 _TERNARY_EXPRESSION_PROFILE = "ternary-expression-full-ast-v1"
 _RAW_CHAR_LITERAL_SCHEMA = "raw-char-literal-v1"
+_LOOP_TRANSFER_SCHEMA = "loop-transfer-full-ast-v1"
 _DECIMAL_I64_SPELLING = re.compile(r"([+-]?)(0|[1-9][0-9]*)_i64\Z")
 
 
@@ -187,6 +188,66 @@ def _while_projection_module() -> Any:
         sys.modules.pop(module_name, None)
         raise
     return module
+
+
+def _break_next_projection_module() -> Any:
+    module_name = "_adamas_source_span_break_next_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("source_span_break_next_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the Break/Next source-span projection helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
+def _validate_loop_transfer_schema_tuple(
+    *,
+    profile: str,
+    loop_transfer_schema: str | None,
+    def_field_schema: str,
+    ast_field_schema: str,
+    block_parameter_schema: str | None,
+    block_ast_schema: str | None,
+    unary_not_schema: str | None,
+    other_selectors: dict[str, Any],
+) -> None:
+    if loop_transfer_schema not in {None, _LOOP_TRANSFER_SCHEMA}:
+        raise ProjectionError(f"unknown loop-transfer projection schema: {loop_transfer_schema}")
+    if loop_transfer_schema is None:
+        return
+    if (
+        profile != "source-span"
+        or def_field_schema != "call-block-full-ast-v1"
+        or ast_field_schema != "generic-types-v2"
+    ):
+        raise ProjectionError(
+            "loop-transfer-full-ast-v1 requires source-span / call-block-full-ast-v1 / generic-types-v2"
+        )
+    callback_selectors = (block_parameter_schema, block_ast_schema, unary_not_schema)
+    if any(value is not None for value in callback_selectors) and callback_selectors != (
+        _BLOCK_PARAMETER_SCHEMA,
+        _BLOCK_AST_SCHEMA,
+        _UNARY_NOT_SCHEMA,
+    ):
+        raise ProjectionError(
+            "loop-transfer callback projection requires the complete call-block-params-v1 / "
+            "source-span-full-ast-block-v1 / unary-not-v1 tuple"
+        )
+    selected = [name for name, value in other_selectors.items() if value is not None]
+    if selected:
+        raise ProjectionError(
+            "loop-transfer-full-ast-v1 does not compose with other owner selectors: "
+            + ", ".join(sorted(selected))
+        )
 
 
 def _validate_ternary_expression_profile(
@@ -1698,6 +1759,7 @@ class SourceSpanProjector:
         nominal_if_else_schema: str | None = None,
         nominal_unless_else_schema: str | None = None,
         unary_not_schema: str | None = None,
+        loop_transfer_schema: str | None = None,
         is_a_predicate_schema: str | None = None,
         ternary_expression_schema: str | None = None,
         visibility_multiline_signature_schema: str | None = None,
@@ -1709,6 +1771,39 @@ class SourceSpanProjector:
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
+        _validate_loop_transfer_schema_tuple(
+            profile=profile,
+            loop_transfer_schema=loop_transfer_schema,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            block_parameter_schema=block_parameter_schema,
+            block_ast_schema=block_ast_schema,
+            unary_not_schema=unary_not_schema,
+            other_selectors={
+                "case_schema": case_schema,
+                "case_control_schema": case_control_schema,
+                "property_schema": property_schema,
+                "nominal_constant_schema": nominal_constant_schema,
+                "union_type_schema": union_type_schema,
+                "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                "index_read_schema": index_read_schema,
+                "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                "shorthand_block_schema": shorthand_block_schema,
+                "index_write_schema": index_write_schema,
+                "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                "nominal_if_else_schema": nominal_if_else_schema,
+                "nominal_unless_else_schema": nominal_unless_else_schema,
+                "is_a_predicate_schema": is_a_predicate_schema,
+                "ternary_expression_schema": ternary_expression_schema,
+                "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                "empty_typed_hash_schema": empty_typed_hash_schema,
+                "empty_typed_array_schema": empty_typed_array_schema,
+                "raw_char_literal_schema": raw_char_literal_schema,
+                "method_keyword_separator_schema": method_keyword_separator_schema,
+            },
+        )
         if raw_char_literal_schema is not None:
             raw_char_module = _raw_char_literal_module()
             try:
@@ -2224,6 +2319,8 @@ class SourceSpanProjector:
         self._empty_typed_array_projection_plan: Any | None = None
         self.raw_char_literal_schema = raw_char_literal_schema
         self.method_keyword_separator_schema = method_keyword_separator_schema
+        self.loop_transfer_schema = loop_transfer_schema
+        self._break_next_projection_plan: Any | None = None
         self.profile = profile
         self._visibility_multiline_signature_plan: Any | None = None
         self.visibility_receiver_method_schema = visibility_receiver_method_schema
@@ -2327,6 +2424,7 @@ class SourceSpanProjector:
         nominal_if_else_schema: str | None = None,
         nominal_unless_else_schema: str | None = None,
         unary_not_schema: str | None = None,
+        loop_transfer_schema: str | None = None,
         is_a_predicate_schema: str | None = None,
         ternary_expression_schema: str | None = None,
         raw_char_literal_schema: str | None = None,
@@ -2369,6 +2467,10 @@ class SourceSpanProjector:
             raise ProjectionError(f"unknown unary Not projection schema: {unary_not_schema}")
         if unary_not_schema is not None and schema != "generic-types-v2":
             raise ProjectionError("unary-not-v1 requires the generic-types-v2 AST field schema")
+        if loop_transfer_schema not in {None, _LOOP_TRANSFER_SCHEMA}:
+            raise ProjectionError(f"unknown loop-transfer projection schema: {loop_transfer_schema}")
+        if loop_transfer_schema is not None and schema != "generic-types-v2":
+            raise ProjectionError("loop-transfer-full-ast-v1 requires the generic-types-v2 AST field schema")
         if is_a_predicate_schema not in {None, _IS_A_PREDICATE_SCHEMA}:
             raise ProjectionError(f"unknown IsA predicate schema: {is_a_predicate_schema}")
         if is_a_predicate_schema is not None and schema != _IS_A_PREDICATE_AST_SCHEMA:
@@ -2382,6 +2484,29 @@ class SourceSpanProjector:
             value = pending.pop()
             if isinstance(value, dict):
                 kind = value.get("kind")
+                if kind in {"Crystal::Break", "Crystal::Next"}:
+                    if loop_transfer_schema != _LOOP_TRANSFER_SCHEMA:
+                        raise ProjectionError(
+                            f"{kind} requires the loop-transfer-full-ast-v1 selector"
+                        )
+                    children = value.get("children")
+                    if value.get("fields") != {} or value.get("name_location") is not None:
+                        raise ProjectionError(
+                            f"loop-transfer-full-ast-v1 {kind} requires empty fields and no name location"
+                        )
+                    if not isinstance(children, list) or len(children) not in {0, 1}:
+                        raise ProjectionError(
+                            f"loop-transfer-full-ast-v1 {kind} requires zero or one exp child"
+                        )
+                    if children and (
+                        not isinstance(children[0], dict)
+                        or set(children[0]) != {"edge", "node"}
+                        or children[0].get("edge") != "exp"
+                        or not isinstance(children[0].get("node"), dict)
+                    ):
+                        raise ProjectionError(
+                            f"loop-transfer-full-ast-v1 {kind} value child must use the exp edge"
+                        )
                 if kind == "Crystal::IsA":
                     fields = value.get("fields")
                     if is_a_predicate_schema is None and isinstance(fields, dict) and fields.get("nil_check") is True:
@@ -4232,6 +4357,25 @@ class SourceSpanProjector:
                 raise ProjectionError("root Require value/span must match its exact source-owned keyword and string")
             return self._make("Crystal::Require", span, {"string": value})
 
+        if kind in {"Break", "Next"}:
+            plan = self._break_next_projection_plan
+            if self.loop_transfer_schema != _LOOP_TRANSFER_SCHEMA or plan is None:
+                raise ProjectionError(f"{kind} requires the complete loop-transfer owner selector")
+            try:
+                allowed = plan.allows(raw)
+            except Exception as error:
+                raise ProjectionError(f"{kind} owner plan rejected the candidate node") from error
+            if not allowed:
+                raise ProjectionError(f"{kind} is outside the source-authenticated transfer projection")
+            if len(children) not in {0, 1}:
+                raise ProjectionError(f"{kind} requires zero or one measured value child")
+            transfer_children = (
+                [("exp", lambda: self.emit(children[0], context="expression"))]
+                if children
+                else None
+            )
+            return self._make(f"Crystal::{kind}", span, {}, children=transfer_children)
+
         if kind == "ImplicitBlockReceiver":
             if (
                 self.shorthand_block_schema != "receiver-shorthand-block-projection-v1"
@@ -5413,6 +5557,7 @@ class SourceSpanProjector:
                     span,
                     context=context,
                     while_statement_scope=while_statement_scope,
+                    break_next_projection_plan=self._break_next_projection_plan,
                 )
             except module.WhileProjectionError as error:
                 raise ProjectionError(str(error)) from error
@@ -5917,9 +6062,19 @@ class SourceSpanProjector:
         self._empty_typed_hash_projection_plan = None
         self._empty_typed_array_projection_plan = None
         self._direct_self_is_a_owner_plan = None
+        self._break_next_projection_plan = None
         self._method_keyword_separator_markers_projected = 0
         self._active_projection_root = root
         try:
+            if self.loop_transfer_schema == _LOOP_TRANSFER_SCHEMA:
+                module = _break_next_projection_module()
+                try:
+                    self._break_next_projection_plan = module.build_break_next_projection_plan(
+                        self.source,
+                        root,
+                    )
+                except module.BreakNextProjectionError as error:
+                    raise ProjectionError(str(error)) from error
             if self._is_a_predicate_route == "ternary-expression":
                 module = _ternary_expression_module()
                 try:
@@ -5966,6 +6121,7 @@ class SourceSpanProjector:
             self._empty_typed_hash_projection_plan = None
             self._empty_typed_array_projection_plan = None
             self._direct_self_is_a_owner_plan = None
+            self._break_next_projection_plan = None
             self._method_keyword_separator_markers_projected = 0
             self._active_projection_root = None
 
@@ -6119,6 +6275,7 @@ def compare_files(
     nominal_if_else_schema: str | None = None,
     nominal_unless_else_schema: str | None = None,
     unary_not_schema: str | None = None,
+    loop_transfer_schema: str | None = None,
     case_schema: str | None = None,
     case_control_schema: str | None = None,
     property_schema: str | None = None,
@@ -6132,6 +6289,39 @@ def compare_files(
     visibility_multiline_signature_schema: str | None = None,
     index_write_schema: str | None = None,
 ) -> dict[str, Any]:
+    if loop_transfer_schema is not None:
+        _validate_loop_transfer_schema_tuple(
+            profile="source-span" if profile is None else profile,
+            loop_transfer_schema=loop_transfer_schema,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            block_parameter_schema=block_parameter_schema,
+            block_ast_schema=block_ast_schema,
+            unary_not_schema=unary_not_schema,
+            other_selectors={
+                "is_a_predicate_schema": is_a_predicate_schema,
+                "ternary_expression_schema": ternary_expression_schema,
+                "empty_typed_hash_schema": empty_typed_hash_schema,
+                "empty_typed_array_schema": empty_typed_array_schema,
+                "raw_char_literal_schema": raw_char_literal_schema,
+                "method_keyword_separator_schema": method_keyword_separator_schema,
+                "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                "nominal_if_else_schema": nominal_if_else_schema,
+                "nominal_unless_else_schema": nominal_unless_else_schema,
+                "case_schema": case_schema,
+                "case_control_schema": case_control_schema,
+                "property_schema": property_schema,
+                "nominal_constant_schema": nominal_constant_schema,
+                "union_type_schema": union_type_schema,
+                "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                "index_read_schema": index_read_schema,
+                "visibility_receiver_method_schema": visibility_receiver_method_schema,
+                "visibility_receiver_class_variable_schema": visibility_receiver_class_variable_schema,
+                "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                "index_write_schema": index_write_schema,
+            },
+        )
     if raw_char_literal_schema is not None:
         raw_char_module = _raw_char_literal_module()
         try:
@@ -6346,7 +6536,7 @@ def compare_files(
             visibility_multiline_signature_schema=visibility_multiline_signature_schema,
         )
         profile_for_legacy_validation = fixture.get("profile")
-    elif profile is not None or empty_typed_hash_schema is not None:
+    elif (profile is not None and loop_transfer_schema is None) or empty_typed_hash_schema is not None:
         if profile != _EMPTY_TYPED_HASH_PROFILE:
             raise ProjectionError("an explicit projection profile is required for empty typed-hash comparison")
         try:
@@ -6699,6 +6889,7 @@ def compare_files(
         ternary_expression_schema=ternary_expression_schema,
         raw_char_literal_schema=raw_char_literal_schema,
         method_keyword_separator_schema=method_keyword_separator_schema,
+        loop_transfer_schema=loop_transfer_schema,
         source_length=len(source),
         source_bytes=source,
     )
@@ -6749,6 +6940,7 @@ def compare_files(
         empty_typed_array_schema=empty_typed_array_schema if array_route is not None else None,
         raw_char_literal_schema=raw_char_literal_schema,
         method_keyword_separator_schema=method_keyword_separator_schema,
+        loop_transfer_schema=loop_transfer_schema,
         profile=(
             hash_profile if hash_route is not None else
             profile if array_route is not None or is_a_route is not None or ternary_route is not None else fixture.get("profile", "source-span")
@@ -6840,6 +7032,10 @@ def main() -> int:
         choices=(_UNARY_NOT_SCHEMA,),
     )
     parser.add_argument(
+        "--loop-transfer-schema",
+        choices=(_LOOP_TRANSFER_SCHEMA,),
+    )
+    parser.add_argument(
         "--is-a-predicate-schema",
         choices=(_IS_A_PREDICATE_SCHEMA,),
     )
@@ -6878,6 +7074,7 @@ def main() -> int:
             nominal_if_else_schema=args.nominal_if_else_schema,
             nominal_unless_else_schema=args.nominal_unless_else_schema,
             unary_not_schema=args.unary_not_schema,
+            loop_transfer_schema=args.loop_transfer_schema,
             is_a_predicate_schema=args.is_a_predicate_schema,
             visibility_receiver_method_schema=args.visibility_receiver_method_schema,
             visibility_receiver_class_variable_schema=args.visibility_receiver_class_variable_schema,

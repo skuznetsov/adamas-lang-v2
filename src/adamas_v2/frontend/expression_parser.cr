@@ -880,7 +880,9 @@ module AdamasV2
         body_parser = StatementBodyParser.new(@session)
         body_parser.consume_opening_separators
         body_refs = @session.with_call_block_binding_scope(parameters, opening.span.start_byte) do
-          body_parser.parse_until_end(statements, "call block", StatementSlot::CallBlockBody)
+          @session.with_loop_transfer_callback_scope do
+            body_parser.parse_until_end(statements, "call block", StatementSlot::CallBlockBody)
+          end
         end
         ending = consume_call_block_end!
         block = @session.append(

@@ -168,26 +168,42 @@ module AdamasV2
                            else
                              StatementSlot::DirectMethodBody
                            end
-          body_statements = parse_method_body(statements, statement_slot)
-          ending = consume_end!("method definition")
-          body_ref = body_node(body_statements)
-          body_span = body_ref ? @session.span_for(body_ref.not_nil!) : @session.source_span(ending.span.start_byte, ending.span.start_byte)
-          body = @session.append(SyntaxNodeKind::MethodBody, body_span, children: body_ref ? [body_ref.not_nil!] : [] of NodeRef)
-          method_children = if receiver_ref
-                              [receiver_ref.not_nil!, signature, body]
-                            else
-                              [signature, body]
-                            end
-          @session.append(
-            SyntaxNodeKind::MethodDef,
-            @session.source_span(keyword.span.start_byte, ending.span.end_byte),
-            name: name.value,
-            children: method_children,
-            name_span: name.span,
-            end_span: ending.span
-          )
+          @session.with_loop_transfer_method_scope(
+            direct_root: receiver_ref.nil?,
+            owner_static_candidate: loop_transfer_owner_static_candidate?(receiver_ref, signature),
+            self_case_candidate: statement_slot == StatementSlot::DirectSelfCaseMethodBody
+          ) do
+            body_statements = parse_method_body(statements, statement_slot)
+            ending = consume_end!("method definition")
+            body_ref = body_node(body_statements)
+            body_span = body_ref ? @session.span_for(body_ref.not_nil!) : @session.source_span(ending.span.start_byte, ending.span.start_byte)
+            body = @session.append(SyntaxNodeKind::MethodBody, body_span, children: body_ref ? [body_ref.not_nil!] : [] of NodeRef)
+            method_children = if receiver_ref
+                                [receiver_ref.not_nil!, signature, body]
+                              else
+                                [signature, body]
+                              end
+            @session.append(
+              SyntaxNodeKind::MethodDef,
+              @session.source_span(keyword.span.start_byte, ending.span.end_byte),
+              name: name.value,
+              children: method_children,
+              name_span: name.span,
+              end_span: ending.span
+            )
+          end
         end
       end
+    end
+
+    private def loop_transfer_owner_static_candidate?(receiver : NodeRef?, signature_ref : NodeRef) : Bool
+      return false unless receiver
+      signature = @session.node_for(signature_ref)
+      return false unless signature.kind.method_signature? && signature.children.size == 1
+      result = @session.node_for(signature.children.first)
+      return false unless result.kind.path? && result.children.size == 1 && !result.path_is_absolute
+      segment = @session.node_for(result.children.first)
+      segment.kind.path_segment? && segment.name == "Int32"
     end
 
     private def parse_parameters(

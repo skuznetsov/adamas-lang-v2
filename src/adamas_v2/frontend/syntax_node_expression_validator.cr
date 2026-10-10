@@ -225,6 +225,12 @@ module AdamasV2
                @layout.span_matches_at?(node.span.start_byte, "return") && valid_return_layout?(node.span, children)
           raise ArgumentError.new("Return requires an optional value and exact return keyword span")
         end
+      when .break?, .next?
+        keyword = node.kind.break? ? "break" : "next"
+        unless (children.empty? || children.size == 1) && no_payload && no_call_metadata &&
+               @layout.keyword_matches_at?(node.span.start_byte, keyword) && valid_transfer_layout?(node.span, children, keyword)
+          raise ArgumentError.new("#{keyword.capitalize} requires an optional value and exact keyword-through-value span")
+        end
       end
     end
 
@@ -401,6 +407,19 @@ module AdamasV2
       value = children.first.span
       return false unless value.start_byte >= keyword_end && value.end_byte == span.end_byte
       @layout.skip_syntax_trivia(keyword_end, value.start_byte) == value.start_byte
+    end
+
+    private def valid_transfer_layout?(span : SourceSpan, children : Array(SyntaxNode), keyword : String) : Bool
+      keyword_end = span.start_byte + keyword.bytesize
+      if children.empty?
+        return span.end_byte == keyword_end
+      end
+
+      value = children.first.span
+      return false unless value.start_byte > keyword_end && value.end_byte == span.end_byte &&
+                          @layout.line_terminator_free?(span.start_byte, value.start_byte)
+      return false if children.first.kind.expressions_paren? || @revision.byte_at(value.start_byte) == '('.ord.to_u8
+      @layout.skip_horizontal_only(keyword_end, value.start_byte) == value.start_byte
     end
 
     private def validate_call_shape!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil

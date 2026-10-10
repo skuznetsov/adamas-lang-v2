@@ -170,7 +170,7 @@ module AdamasV2
         reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected token #{token.value}")
       end
 
-      if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless", "while", "return")
+      if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless", "while", "return", "break", "next")
         return @control_flow.parse_statement(
           token,
           context,
@@ -188,14 +188,20 @@ module AdamasV2
           @session.unsupported(token.span, "case statements are outside the admitted statement slots")
         end
         @control_flow.note_case_statement!
-        return @case_parser.parse(
-          token,
-          context,
-          case_body_statement_continuation,
-          case_condition_continuation,
-          case_subject_continuation,
-          slot
-        )
+        parse_case = -> {
+          @case_parser.parse(
+            token,
+            context,
+            case_body_statement_continuation,
+            case_condition_continuation,
+            case_subject_continuation,
+            slot
+          )
+        }
+        if @session.loop_transfer_case_authorized?
+          return @session.with_loop_transfer_body_scope { parse_case.call }
+        end
+        return parse_case.call
       end
 
       if token.kind.keyword? && token.value == "def"

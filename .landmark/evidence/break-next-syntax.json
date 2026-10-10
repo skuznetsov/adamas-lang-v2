@@ -1,0 +1,430 @@
+{
+  "admission": {
+    "native": "Exactly two valued Int64 cases refuse at the transfer span before decoding the child; there is no Break/Next execution or zero-value native result.",
+    "projection": "The Pin projector is narrower: source-authenticated NumberLiteral optional values only; adjacent operator forms and immediate/whitespace-parenthesized values remain excluded.",
+    "syntax": "Bare transfer or one optional expression from the existing parser expression subset, on the source-authenticated statement/body routes in the SDD.",
+    "wire": "Current-v4 appends Break=73 and Next=74; v1-v3 mappings and the full-node key set remain unchanged."
+  },
+  "candidate_only_positive_controls": [
+    "Typed owner-static While-body transfer tree; not a Pin parity comparison.",
+    "Typed self callback-body transfer tree; not a Pin parity comparison."
+  ],
+  "decay": "Changes to bound source, tests, fixtures, projector/helper, current-v4 schema/wire, Pin compiler, or selected toolchain require the affected gates to be refreshed. After commit, run a fresh clean-HEAD census/view/capture/replay before making a later current-corpus claim; the present evidence remains valid only for its named precommit bytes.",
+  "falsifiers_and_guards": {
+    "ancestry_limit": "Projection helper caps transfer ancestry at 256 and typed-refuses over-depth malformed trees; this is not a parser-depth guarantee.",
+    "direct_pin_schema_controls": 13,
+    "historical_candidate_red": {
+      "base_commit": "1ff9a4804d0d430e7e1f1cc3ae2b7afb2c6464dd",
+      "case_count": 9,
+      "directory": "/private/tmp/adamas-v2-break-next-red-20261009-03",
+      "outcome_sha256": "c51b027c00ea71bf0fce549eefbea05abf701bb7e98db9528f264ea5e27a9cd7",
+      "record_sha256": "8a6f0ec3d30de297ee302bc16a493c3c5865646be002574d8ab30e51436b626e",
+      "scope_note": "Historical candidate RED only; not rerun at the verified source state. Streams were decoded/re-encoded, not retained as raw bytes."
+    },
+    "historical_helper_falsifiers": "See the ancestry and UInt64 records above; these are helper-boundary controls, not additional parser coverage.",
+    "owner_controls": 8,
+    "pin_schema_selector_guard": {
+      "final_behavior": "Refuses four legacy AST schemas and preserves generic-types-v2.",
+      "final_normalizer_sha256": "1109ebf01eda9c194f16ce194227a25cf4ac84cc34f3e40670bed2503c9b45c0",
+      "preguard_normalizer_sha256_prefix": "19e519",
+      "preguard_observation": "A root-observed direct Pin-validator probe accepted the Break/Next selector under all five AST schemas; no standalone RED receipt was retained.",
+      "verification": "Included in the integrated checker\u2019s 13 direct Pin-schema controls."
+    },
+    "projector_lifecycle_controls": 3,
+    "selector_refusals": 3,
+    "transfer_mutants": 9
+  },
+  "limits": [
+    "No target legality or control-flow semantics, transfer execution, or general native lowering.",
+    "No Pin projection for optional values outside NumberLiteral, adjacent operator spellings, or parenthesized values.",
+    "No whole-source Pin parity, general Crystal/stdlib compatibility, S1, or bootstrap claim."
+  ],
+  "pin_full_ast_fixtures": [
+    {
+      "name": "break_next_zero",
+      "pin_ast_bytes": 3854,
+      "pin_ast_path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_zero.json",
+      "pin_ast_sha256": "e6b7be0495b6e1060053f4227c4bef1378f04ea85762ac33490539bfbebee354",
+      "pin_node_count": 4,
+      "source_bytes": 53,
+      "source_path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_zero.cr",
+      "source_sha256": "4f13ea8a111c28574fdd2f546187c7eb2d4b42e777d9249c739a975b686fe372",
+      "transfer_kind": "Break"
+    },
+    {
+      "name": "break_next_one",
+      "pin_ast_bytes": 4816,
+      "pin_ast_path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_one.json",
+      "pin_ast_sha256": "559ae56957c6faa9bc40e329419548a5c54874f22fad157da3af10252c7aa780",
+      "pin_node_count": 5,
+      "source_bytes": 57,
+      "source_path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_one.cr",
+      "source_sha256": "7d56ea549bdd5c0aeebcdfb478fcebfebd33def2705849483ff1cff5409e1400",
+      "transfer_kind": "Next"
+    },
+    {
+      "name": "break_next_postfix",
+      "pin_ast_bytes": 10454,
+      "pin_ast_path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_postfix.json",
+      "pin_ast_sha256": "1bcb3c97644e8e9584d7c5a4ad3a50a899465357c6052f8f18522321fda30014",
+      "pin_node_count": 10,
+      "source_bytes": 77,
+      "source_path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_postfix.cr",
+      "source_sha256": "244dcb0de7ccd98f1f46261c5475089a6214a2900cc287dbf352d5a3fbbe3c15",
+      "transfer_kind": "Break"
+    },
+    {
+      "name": "break_next_callback_not",
+      "pin_ast_bytes": 22799,
+      "pin_ast_path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_callback_not.json",
+      "pin_ast_sha256": "f6f958a203cace2a2ca4f201d194aa064ffef355aab7030117b91d874ded8275",
+      "pin_node_count": 18,
+      "source_bytes": 149,
+      "source_path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_callback_not.cr",
+      "source_sha256": "148c54a56465cab650e456367e25cb8149598a6e3cbaf4ca01876b6a643b0b44",
+      "transfer_kind": "Next"
+    }
+  ],
+  "schema": "adamas-v2-break-next-syntax-evidence/v1",
+  "scope": "Bounded Break/Next statement syntax, four selected Pin full-AST projections, strict current-v4 transport, and two valued native refusal cases.",
+  "source_bindings": [
+    {
+      "bytes": 60966,
+      "path": "spec/frontend/check_source_closure_candidate_tree.py",
+      "sha256": "6d48eddb20a28704faa0f41145ac3da51459468fc7350a83bacd6c7e2c880bc1"
+    },
+    {
+      "bytes": 30571,
+      "path": "spec/frontend/class_variable_call_block_spec.cr",
+      "sha256": "6aa4eb142a20c1643ceab743b3fa9f1f65cd3f3a1d65f1ef0772336b34813164"
+    },
+    {
+      "bytes": 6447,
+      "path": "src/adamas_v2.cr",
+      "sha256": "1e1e65f14e2007930baba2f93966ee3c2e01723dc09da002b5f92f076230aa49"
+    },
+    {
+      "bytes": 19569,
+      "path": "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+      "sha256": "e1d1415163fb4b8a001899cb5ff0621f901c1b2a56e0e948ee0323dfdffcd379"
+    },
+    {
+      "bytes": 17078,
+      "path": "src/adamas_v2/frontend/control_flow_parser.cr",
+      "sha256": "9456636a542a6441616a96813f27bd293fb8d8dbba51e819ae64b2400aeed2a3"
+    },
+    {
+      "bytes": 43606,
+      "path": "src/adamas_v2/frontend/expression_parser.cr",
+      "sha256": "5263670104f4a1f3d8a398cbf4cfe55a628e50a78c94ed2d6514c3dce500c557"
+    },
+    {
+      "bytes": 26087,
+      "path": "src/adamas_v2/frontend/method_parser.cr",
+      "sha256": "c9c8c8ec7a4c9c39246a4c2a984514e535f6382c3c602f188c1e34490891f5fc"
+    },
+    {
+      "bytes": 18737,
+      "path": "src/adamas_v2/frontend/parse_session.cr",
+      "sha256": "43fe1c67d46d6062bb29bb38d2004cf278f006e2eca3dc4bbdaffa6086d606ea"
+    },
+    {
+      "bytes": 58169,
+      "path": "src/adamas_v2/frontend/parser.cr",
+      "sha256": "2a27817de806ffc66073655e531afd2e4ad563d6f8ceacb19206a93030610740"
+    },
+    {
+      "bytes": 3437,
+      "path": "src/adamas_v2/frontend/syntax_node.cr",
+      "sha256": "501a68041e520f77588c1a1348846ccd1b8366761fdfff2b44b8eb116cc23c79"
+    },
+    {
+      "bytes": 45218,
+      "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "sha256": "26d93db1ec8ffdaacbc670ce865c578f79e3fa399a9f9cb3962daeb5a8b4fd6b"
+    },
+    {
+      "bytes": 4656,
+      "path": "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "sha256": "ce434c079482b62e372ec7b6fe3ef093735c95ce6a2f23923e50186d7e61c0cc"
+    },
+    {
+      "bytes": 33269,
+      "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "sha256": "a41a471d30ad29ac19a0e571f1d41b0641a0e05f89dfaa1bc310c9edc1f88739"
+    },
+    {
+      "bytes": 24731,
+      "path": "src/adamas_v2/native/scalar_lowering.cr",
+      "sha256": "ef97bbad5ffcf88105bd01c8a0d1d6c375bbc2851609b1e57395fe9bfdec840d"
+    },
+    {
+      "bytes": 20898,
+      "path": "tools/candidate/source_closure_candidate_schema.py",
+      "sha256": "eb2c22699817046d9f1c5a2a5079825dd20746e133e0dfbeeb0d1a16ce20c89e"
+    },
+    {
+      "bytes": 18421,
+      "path": "tools/candidate/source_closure_candidate_schema_v4.json",
+      "sha256": "bc684944fb2c7493785d76ee70d4348d84908666f215e742c08783441c142375"
+    },
+    {
+      "bytes": 49666,
+      "path": "tools/candidate/source_closure_candidate_tree/wire.py",
+      "sha256": "c713bf544758b573f34e91cde2fdcf87a0cd695743d13d523f373024af3518dc"
+    },
+    {
+      "bytes": 375806,
+      "path": "tools/candidate/source_span_pin_normalizer.py",
+      "sha256": "1109ebf01eda9c194f16ce194227a25cf4ac84cc34f3e40670bed2503c9b45c0"
+    },
+    {
+      "bytes": 6006,
+      "path": "tools/candidate/source_span_while_projection.py",
+      "sha256": "05936ff1f42b689223546c0e60075de9900d13972f5cf661be25cd6b73495fec"
+    },
+    {
+      "bytes": 20373,
+      "path": "tools/oracle/source_span_full_ast.cr",
+      "sha256": "a94c258cb82971fd3aeba4bcb51c97e18f0e6d07b4d2c6abdd14da397442d918"
+    },
+    {
+      "bytes": 17130,
+      "path": "spec/frontend/break_next_keyword_boundary_spec.cr",
+      "sha256": "b91d50e362676dc029c6b16dee4080b58ce382aa2148bb54c3f23f7fb490586a"
+    },
+    {
+      "bytes": 16123,
+      "path": "spec/frontend/break_next_spec.cr",
+      "sha256": "cca368baec79bfd1fcabe5b57090194e03b7618cedda462e409620b00d703a89"
+    },
+    {
+      "bytes": 50441,
+      "path": "spec/frontend/check_source_span_break_next_projection.py",
+      "sha256": "9fe7601504ffa8bfa16f5027125de2362037412b6a3460590d412a72aba82e5a"
+    },
+    {
+      "bytes": 149,
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_callback_not.cr",
+      "sha256": "148c54a56465cab650e456367e25cb8149598a6e3cbaf4ca01876b6a643b0b44"
+    },
+    {
+      "bytes": 22799,
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_callback_not.json",
+      "sha256": "f6f958a203cace2a2ca4f201d194aa064ffef355aab7030117b91d874ded8275"
+    },
+    {
+      "bytes": 57,
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_one.cr",
+      "sha256": "7d56ea549bdd5c0aeebcdfb478fcebfebd33def2705849483ff1cff5409e1400"
+    },
+    {
+      "bytes": 4816,
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_one.json",
+      "sha256": "559ae56957c6faa9bc40e329419548a5c54874f22fad157da3af10252c7aa780"
+    },
+    {
+      "bytes": 77,
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_postfix.cr",
+      "sha256": "244dcb0de7ccd98f1f46261c5475089a6214a2900cc287dbf352d5a3fbbe3c15"
+    },
+    {
+      "bytes": 10454,
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_postfix.json",
+      "sha256": "1bcb3c97644e8e9584d7c5a4ad3a50a899465357c6052f8f18522321fda30014"
+    },
+    {
+      "bytes": 53,
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_zero.cr",
+      "sha256": "4f13ea8a111c28574fdd2f546187c7eb2d4b42e777d9249c739a975b686fe372"
+    },
+    {
+      "bytes": 3854,
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/break_next_zero.json",
+      "sha256": "e6b7be0495b6e1060053f4227c4bef1378f04ea85762ac33490539bfbebee354"
+    },
+    {
+      "bytes": 3555,
+      "path": "spec/native/break_next_refusal_spec.cr",
+      "sha256": "2c81fd64c8e7f9e8925ac3406cdba27b4939279b266444d2a459d119a4c33fe7"
+    },
+    {
+      "bytes": 15242,
+      "path": "src/adamas_v2/frontend/loop_transfer_ownership_validator.cr",
+      "sha256": "90df463e14b473e7c5b04eab923f2ce591da51d72f7f0e7686096cd16baf4367"
+    },
+    {
+      "bytes": 28716,
+      "path": "tools/candidate/source_closure_candidate_tree/loop_transfer_wire.py",
+      "sha256": "fe5f841fad7f2b2f762c684c24f79beef5c07d7ef41a84c9ab4364d9f38fa004"
+    },
+    {
+      "bytes": 41182,
+      "path": "tools/candidate/source_span_break_next_projection.py",
+      "sha256": "e4f228fa90b36fcbaf4757b634abe8abe7741fd9cc9efb1ae2ba68924107f59a"
+    }
+  ],
+  "source_state": {
+    "base_head": "c3b170128406187081851f038890b7962a7dd79b",
+    "fresh_postcommit_census_view_capture_replay": "PENDING after the atomic feature commit.",
+    "integrated_receipt_refresh": "Run-02 revalidated the helper after one trailing newline byte was removed (41,183 to 41,182 bytes). Run-01 remains historical for the prior helper bytes.",
+    "measurement_kind": "Reviewed precommit working tree; not a clean-HEAD source-corpus result.",
+    "stable_integrated_input_count": 273
+  },
+  "status": "VERIFIED",
+  "verification": {
+    "checker_history": [
+      {
+        "failure": "compare_files() got an unexpected keyword argument 'loop_transfer_schema'",
+        "label": "break-next-projection-rootfix-01",
+        "record_bytes": 61973,
+        "record_path": "/private/tmp/adamas-v2-break-next-pin-python-20261009-01/.cache/check-runs/break-next-projection-rootfix-01/record.json",
+        "record_sha256": "e40bf1acf13662111653184441ea3ffeaf4811464a4e0c2d25d6f9ca4df8597d",
+        "scope_note": "Earlier checker integration/assertion failure; not counted as a parser behavior regression.",
+        "status": "FAIL"
+      },
+      {
+        "failure": "an explicit projection profile is required for empty typed-hash comparison",
+        "label": "break-next-projection-verify-02",
+        "record_bytes": 61978,
+        "record_path": "/private/tmp/adamas-v2-break-next-pin-python-20261009-01/.cache/check-runs/break-next-projection-verify-02/record.json",
+        "record_sha256": "e86a1cc5d79862786936aff5d062631b5534cfa50a5b2b1790766850487bfde4",
+        "scope_note": "Earlier checker integration/assertion failure; not counted as a parser behavior regression.",
+        "status": "FAIL"
+      },
+      {
+        "failure": "Break/Next in While condition refused at an unrelated guard: Break/Next lacks a source-authenticated method, loop, case, or callback statement owner",
+        "label": "break-next-projection-verify-03",
+        "record_bytes": 66780,
+        "record_path": "/private/tmp/adamas-v2-break-next-pin-python-20261009-01/.cache/check-runs/break-next-projection-verify-03/record.json",
+        "record_sha256": "0572459b6ebe453f93b8fd629ef9494a31dfd6f715926b11de2acdad875f06fd",
+        "scope_note": "Earlier checker integration/assertion failure; not counted as a parser behavior regression.",
+        "status": "FAIL"
+      },
+      {
+        "failure": "bare direct-self transfer root refused at an unrelated guard: Break/Next lacks a source-authenticated method, loop, case, or callback statement owner",
+        "label": "break-next-projection-verify-04",
+        "record_bytes": 66781,
+        "record_path": "/private/tmp/adamas-v2-break-next-pin-python-20261009-01/.cache/check-runs/break-next-projection-verify-04/record.json",
+        "record_sha256": "3cc38de0638c0cf8b4bc2bc62f5d4ddb25eaed833d000657e11164c430d831c7",
+        "scope_note": "Earlier checker integration/assertion failure; not counted as a parser behavior regression.",
+        "status": "FAIL"
+      },
+      {
+        "failure": "expected exactly one source-owned leaf for b'byte', found 0",
+        "label": "break-next-projection-verify-05",
+        "record_bytes": 66691,
+        "record_path": "/private/tmp/adamas-v2-break-next-pin-python-20261009-01/.cache/check-runs/break-next-projection-verify-05/record.json",
+        "record_sha256": "68d6067d5442769f85d83d9f55c2ddcf6447dcb3b29b97bbefb2c2fb0abcd6fc",
+        "scope_note": "Earlier checker integration/assertion failure; not counted as a parser behavior regression.",
+        "status": "FAIL"
+      },
+      {
+        "failure": "direct emit after successful projection refused outside the transfer ownership seam: Break requires the complete loop-transfer owner selector",
+        "label": "break-next-projection-verify-06",
+        "record_bytes": 71672,
+        "record_path": "/private/tmp/adamas-v2-break-next-pin-python-20261009-01/.cache/check-runs/break-next-projection-verify-06/record.json",
+        "record_sha256": "88b14eef039dc721a01b680c0ef5b8c10bb6244618debaae67db40a9f3594f56",
+        "scope_note": "Earlier checker integration/assertion failure; not counted as a parser behavior regression.",
+        "status": "FAIL"
+      },
+      {
+        "failure": null,
+        "label": "break-next-projection-verify-07",
+        "record_bytes": 72335,
+        "record_path": "/private/tmp/adamas-v2-break-next-pin-python-20261009-01/.cache/check-runs/break-next-projection-verify-07/record.json",
+        "record_sha256": "55783feb34b5e223642f6e17865c6e7372e0b43ccab0b33db2f8a19abced5724",
+        "scope_note": "Final scoped checker pass.",
+        "status": "PASS"
+      }
+    ],
+    "pin": {
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "compiler_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+      "version": "1.21.1"
+    },
+    "records": [
+      {
+        "bytes": 106109,
+        "label": "integrated_root_driver",
+        "path": "/private/tmp/adamas-v2-break-next-root-ast-review-20261010-01/run-02/record.json",
+        "sha256": "76deae6d2920f4611c7698ac5aca9709a53f950bff19b0cbb7166e052b4e2695",
+        "summary": "PASS; five checks: projection, legacy Not, legacy While, capture contract, and oracle format; 273 stable inputs on final helper bytes."
+      },
+      {
+        "bytes": 77382,
+        "label": "break_next_projection_checker",
+        "path": "/private/tmp/adamas-v2-break-next-root-ast-review-20261010-01/run-02/break-next/check-runs/break-next-projection-root-02/record.json",
+        "sha256": "c160859b2205196a5a2fdfca6f7398ef7798609424240ee976d680f936f2ae56",
+        "summary": "PASS; 4 Pin AST fixtures/37 nodes, 9 transfer mutants, 8 owner controls, 13 Pin-schema controls, 3 selector refusals, and 3 cleanup controls on final helper bytes."
+      },
+      {
+        "bytes": 106091,
+        "label": "integrated_root_driver_pre_eof_historical",
+        "path": "/private/tmp/adamas-v2-break-next-root-ast-review-20261010-01/run-01/record.json",
+        "sha256": "5d143c4adc8ead2a51f2c1985054be3e4fec3d8a8ea2b650e432a28497d6a6cf",
+        "summary": "Historical PASS on prior helper bytes with one extra final newline; superseded as current integrated evidence by run-02."
+      },
+      {
+        "bytes": 77382,
+        "label": "break_next_projection_checker_pre_eof_historical",
+        "path": "/private/tmp/adamas-v2-break-next-root-ast-review-20261010-01/run-01/break-next/check-runs/break-next-projection-root-01/record.json",
+        "sha256": "e14a5f248dae9507c7c883110e250b87f3f34eba74020b68b3d276f92b3da390",
+        "summary": "Historical PASS on prior helper bytes; superseded as current projection evidence by root-02."
+      },
+      {
+        "bytes": 102220,
+        "label": "compiled_public_suite",
+        "path": "/private/tmp/adamas-v2-break-next-root-review-20261010-01/record.json",
+        "sha256": "d569ad006e59e468d460b7985725b24db179bcf75e97aa191d3bd4b53d882526",
+        "summary": "PASS; 1,497 examples, 0 failures/errors/pending; 243 stable inputs."
+      },
+      {
+        "bytes": 13511,
+        "label": "current_v4_wire_checker",
+        "path": "/private/tmp/adamas-v2-break-next-root-review-20261010-01/wire-checker-record.json",
+        "sha256": "92b3ad017056beadffe1fee27bf894c18199a22dbb39b6e56ae81c4810db82f6",
+        "summary": "PASS; strict current-v4 transfer wire regression."
+      },
+      {
+        "bytes": 3243,
+        "label": "exact_format_gate",
+        "path": "/private/tmp/adamas-v2-break-next-root-review-20261010-01/format-record.json",
+        "sha256": "430e9edd3c01c3dad49d0c8f22ca7df281c5dbe37790e225307568326830b5b0",
+        "summary": "PASS; exact 17-path Crystal format gate."
+      },
+      {
+        "bytes": 3765,
+        "label": "reviewed_13_path_application",
+        "path": "/private/tmp/adamas-v2-break-next-root-ast-review-20261010-01/applied-13-paths.json",
+        "sha256": "120963c8435512c708b806103b9e33fcb4fca9ce1fc2afc5d3c07954743326f9",
+        "summary": "PASS; exact 13 projection/helper/checker/oracle/fixture paths applied after review."
+      },
+      {
+        "bytes": 1610,
+        "label": "historical_ancestry_red",
+        "path": "/private/tmp/adamas-v2-break-next-root-review-20261010-01/deep-ancestry-red-record.json",
+        "sha256": "99269245dbca7ac13a89e517be4764134027443758dd0bcd1cb2e66fbbe274a3",
+        "summary": "Historical helper falsifier: depth 200 accepted and depth 1,050 leaked RecursionError; bounded helper now typed-refuses over 256."
+      },
+      {
+        "bytes": 1147,
+        "label": "historical_uint64_red",
+        "path": "/private/tmp/adamas-v2-break-next-root-u64-adversary-20261010-01/record.json",
+        "sha256": "9b0173f70656319e1d8a139f1b21c5680cc16200b7e75b9f4892cea57305d215",
+        "summary": "Historical public helper falsifier: 5,001-digit input escaped as ValueError."
+      },
+      {
+        "bytes": 1571,
+        "label": "uint64_guard_control",
+        "path": "/private/tmp/adamas-v2-break-next-root-u64-adversary-20261010-02/record.json",
+        "sha256": "1b906c68e021816b4caae9e90f972420a62d0d3cc72d91115dd6f1a535a64118",
+        "summary": "PASS; exact maximum admitted; overflow and 5,001-digit input typed-refused."
+      }
+    ],
+    "root_adversary": {
+      "scope": "Declared bounded syntax, selected Pin projection, current-v4 transport, and two valued native refusals only.",
+      "verdict": "ROBUST"
+    }
+  }
+}
