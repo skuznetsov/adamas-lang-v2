@@ -1,0 +1,682 @@
+{
+  "schema": "adamas-v2-current-v4-corpus-evidence/v1",
+  "status": "VERIFIED",
+  "head": "a1ebed912d7483f1dfe771e0ffd220c641617581",
+  "generated_for_review": "2026-10-10",
+  "scope": "Static source-profile-v2 inventory, verified current-v4 view, full candidate-wire publication, strict replay status, selected member witness, source-keyed H391 status comparison, and distinct PrefixNot raw-manifest delta reconciliation at this named clean committed source HEAD.",
+  "claim_boundary": "This packet does not claim whole-source Pin AST parity, all-source parser support, typechecking, semantics, runtime, full Crystal/stdlib compatibility, or S1/bootstrap. RHSIf is selected only as a proposed next bounded parser-gap preparation; no parser or Pin admission is established. The preceding receiver-brace feature's three selected Pin fixture pairs and its 1,569-example full Adamas v2 repository spec roster under pinned Crystal 1.21.1 are separate syntax-slice evidence, not corpus-wide parity or support evidence for this census. The suite ran as `/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal spec` from `/Users/sergey/Projects/Adamas/adamas_v2` on a tested feature worktree based on committed HEAD `ac9ec98bce5c814591c80ec25453dae79f907ea6`, with input snapshot SHA-256 `8620a951f24ebc1018a9e36a98deb1ad815ade2d16285c915f602ed5a5a9dbfd`. The feature implementation was present in the tested worktree bytes; the base commit alone does not contain it. This is not the upstream Crystal/stdlib suite.",
+  "census": {
+    "schema": "adamas-v2-static-literal-local-require-closure/v2",
+    "package": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01",
+    "plan": {
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/census-preflight/plan.json",
+      "bytes": 40743,
+      "sha256": "fa6e85a8c098e16b1ea003fc0764c3c369280fe78014c73afc5b45c066b15d0c"
+    },
+    "record": {
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/census-run/record.json",
+      "bytes": 13868,
+      "sha256": "9ee471b52415786b89b747a3caaaaef5bc2b3de2b94f74669b64bf341b07abb6"
+    },
+    "producer_stdout": {
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/census-run/producer.stdout.raw",
+      "bytes": 717,
+      "sha256": "c6beb1425acb9304f73d810723ed32341d93636d22bc330f2fc4e44b64781405"
+    },
+    "producer_stderr": {
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/census-run/producer.stderr.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "manifest": {
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/static-local-manifest.json",
+      "bytes": 90982,
+      "sha256": "1f0d100be942b0bedf9c3e8114867e665b4bba71bc86681c1de65fa6009c9092"
+    },
+    "root_binding": {
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/source-census-root-binding.json",
+      "bytes": 25585,
+      "sha256": "c9a1ee92fe309411ba109a79b87eb4732f7394485a7dc4be8e137c3cae5b42a8"
+    },
+    "input_snapshot": {
+      "count": 160,
+      "sha256": "09c7755f27631296c1670eb19c4834d6c5a761bd0702ae07a5984ed517726cc3",
+      "stable": true
+    },
+    "source_roster_sha256": "aa2ffd903084b8732b2892a97776ebdb46dbf12b0c3e2fd9c66ce0e26afe0590",
+    "counts": {
+      "members": 134,
+      "source_bytes": 1437275,
+      "local_edges": 165,
+      "external_edges": 22,
+      "external_names": 5,
+      "total_edges": 187,
+      "unresolved_inputs": 0,
+      "cycle_back_edges": 0
+    },
+    "profile_limits": {
+      "profile": "v2",
+      "members": 256,
+      "census_inputs": 320,
+      "edges": 2048,
+      "source_bytes_each": 65536,
+      "source_bytes_total": 2097152
+    },
+    "pinned_crystal": {
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "manifest_bytes": 1600,
+      "manifest_path": "tools/oracle/oracle-manifest.json",
+      "manifest_sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+      "source_src_root": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "version": "1.21.1"
+    },
+    "closure_sha256": "dbb2e89d437832fbb3af7e0eca8bcaf06479317c85b24b964fc657f0817180c3",
+    "prior_anchor": {
+      "kind": "separate PrefixNot source-census anchor; not H391",
+      "path": "/private/tmp/adamas-v2-post-prefix-not-source-census-20261009-01/source-census/static-local-manifest-prefix-not.json",
+      "head": "0113bf4c349ad919824adbec0938030d1280873a",
+      "bytes": 83782,
+      "sha256": "27c53e86dc7058e63497772fc590937e3696ff0dcf241fd2457e66c6a665e02a",
+      "reported_counts": {
+        "external_edges": 19,
+        "external_names": 5,
+        "local_edges": 154,
+        "members": 123,
+        "source_bytes": 1267202
+      },
+      "embedded_count_deltas_current_minus_prior": {
+        "external_edges": 3,
+        "external_names": 0,
+        "local_edges": 11,
+        "members": 11,
+        "source_bytes": 170073
+      },
+      "reconciliation_status": "ROOT_INDEPENDENTLY_RECONCILED",
+      "source_path_changes": {
+        "added": 11,
+        "changed": 23,
+        "removed": 0
+      },
+      "source_bytes_delta": 170073,
+      "edge_count_delta": {
+        "local": 11,
+        "external": 3
+      },
+      "source_key_counts": {
+        "prefix_not_only": 23,
+        "current_only": 34
+      },
+      "serialized_row_counter": {
+        "intersection": 8,
+        "prefix_not_only": 165,
+        "current_only": 179
+      },
+      "serialized_row_identity_note": "Serialized rows include source line and order. Counter equality/deltas do not establish logical-edge identity or semantic equivalence.",
+      "comparison_scope": "Separate PrefixNot raw-manifest comparison; not H391."
+    },
+    "scope_exclusions": [
+      "not a Crystal parse or compiler result",
+      "not Pin parser acceptance per source, nor S0 typechecking/build of the whole source closure",
+      "not a full macro-expanded or generated-source closure",
+      "not recursive stdlib closure",
+      "not a CRYSTAL_PATH/build-flag/target conditional resolution proof",
+      "not a native link, C/FFI, runtime, SDK, or system framework closure",
+      "non-header, dynamic, interpolated, heredoc, percent-literal, or otherwise ambiguous require forms are unresolved rather than inferred"
+    ],
+    "failure_policy": "fail closed on HEAD drift, source drift, symlinks, cap overflow, local escape, missing local file, or ambiguous require syntax; unresolved inputs remain explicit in the manifest"
+  },
+  "operations": [
+    {
+      "label": "owner-static-candidate-v4-view-20261010-05",
+      "input_count": 4185,
+      "input_snapshot_sha256": "76181329cf83d11bcb9fdbf9b2c085a6e32aeb92c02a8e0ac9a9f63c16f1398d",
+      "preflight_status": "PREFLIGHT_OUTPUT_VALID",
+      "run_status": "GATE_RUN_EXIT_0",
+      "context": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/contexts/owner-static-candidate-v4-view-20261010-05.json",
+        "bytes": 2139,
+        "sha256": "ed25c45ad9acef3dfb07384e8a3085d61f424b133d2513e7cbb9de442adce17c"
+      },
+      "context_driver_receipt": {
+        "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-context-driver/receipts/view-20261010-05/receipt.json",
+        "bytes": 1104,
+        "sha256": "86bc87b4dc3a860df0a569e1d59d7da693cbde039091def88d5638b26c391cfe"
+      },
+      "context_driver_stdout": {
+        "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-context-driver/receipts/view-20261010-05/stdout.raw",
+        "bytes": 382,
+        "sha256": "4d4d881dbba26d4ac94c467c7d2fa729be5f6d5e6a277d56cbddae2c708337e9"
+      },
+      "context_driver_stderr": {
+        "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-context-driver/receipts/view-20261010-05/stderr.raw",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "preflight": {
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/view/preflight/receipt.json",
+          "bytes": 2133,
+          "sha256": "8623a6431c5897247286a67292cd3e98182b0f0a7326a57dc14169f2ecf2d06f"
+        },
+        "stdout": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/view/preflight/stdout.raw",
+          "bytes": 1048714,
+          "sha256": "07934a3f01fde7fd5cdd9bfc6c8e0aad0fc87f5f3216c921f516601f27542db2"
+        },
+        "stderr": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/view/preflight/stderr.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "gate_run": {
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/view/run/receipt.json",
+          "bytes": 2079,
+          "sha256": "bf74c136319f80092189a7abc1a0c0cc796f3877446868d2dca81efce36e8ab5"
+        },
+        "stdout": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/view/run/stdout.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/view/run/stderr.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "operation": {
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-05/record.json",
+          "bytes": 2096711,
+          "sha256": "30cf8859256f38182e88a4c664ff233f6b67f29e81fdc8c6750db270777f7a1e"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-05/prechild.json",
+          "bytes": 1049452,
+          "sha256": "9278b1750de6b18f18b5bd142e981c43c62d249f249b2f62ea7c91e65a567dc8"
+        },
+        "stdout": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-05/stdout.raw",
+          "bytes": 225,
+          "sha256": "46ed0df51770ee715e0a720dd290319d1ae46133951a9703517263a5c34ded9e"
+        },
+        "stderr": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-05/stderr.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "exit_code": 0,
+      "inputs_stable": true,
+      "head_before": "a1ebed912d7483f1dfe771e0ffd220c641617581",
+      "head_after": "a1ebed912d7483f1dfe771e0ffd220c641617581",
+      "timed_out": false,
+      "output_limit_exceeded": false,
+      "whole_timeout": false,
+      "output": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-05/verified-view.json",
+        "bytes": 68114,
+        "sha256": "dcac1ecd5bcae8ba5f0185dc2604941843e203a39c8e809199a57153726d83eb"
+      }
+    },
+    {
+      "label": "owner-static-candidate-v4-full-capture-20261010-05",
+      "input_count": 4199,
+      "input_snapshot_sha256": "1e7d207917fc89c59068dc189a64a0064f896169fb5e9c83b2d96418dd3c8b3b",
+      "preflight_status": "PREFLIGHT_OUTPUT_VALID",
+      "run_status": "GATE_RUN_EXIT_0",
+      "context": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/contexts/owner-static-candidate-v4-full-capture-20261010-05.json",
+        "bytes": 4599,
+        "sha256": "2db7d4d350979369a221aba0400e7faf37f3e6554490045a2f8f7ef91308d3dd"
+      },
+      "context_driver_receipt": {
+        "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-context-driver/receipts/capture-20261010-05/receipt.json",
+        "bytes": 1173,
+        "sha256": "a41577f2f6cec807c339556a73bfed57d54fcf97efb2dfa75046542944e97404"
+      },
+      "context_driver_stdout": {
+        "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-context-driver/receipts/capture-20261010-05/stdout.raw",
+        "bytes": 398,
+        "sha256": "891acdf382d6b56e577022df256887e9142425466d568318883ad7e461648da6"
+      },
+      "context_driver_stderr": {
+        "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-context-driver/receipts/capture-20261010-05/stderr.raw",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "preflight": {
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/capture/preflight/receipt.json",
+          "bytes": 2194,
+          "sha256": "4221be9d3775c5869bdab79016213f7f35c7b6ba3a2c08f4b680f888f72948b8"
+        },
+        "stdout": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/capture/preflight/stdout.raw",
+          "bytes": 1052555,
+          "sha256": "0937cbdf3fca13b0fcae9237b6a38964e04893537795bc460ab99fda73aaa33b"
+        },
+        "stderr": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/capture/preflight/stderr.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "gate_run": {
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/capture/run/receipt.json",
+          "bytes": 2138,
+          "sha256": "bd8dafc2525758857ed91ed9f3659cc1a28766248db300d2d6e9a403c602d831"
+        },
+        "stdout": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/capture/run/stdout.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/capture/run/stderr.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "operation": {
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-05/record.json",
+          "bytes": 2144939,
+          "sha256": "01b6a469743439bbd804479c9c1b8fc50f863e5a27df2cfae652a74fded02b25"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-05/prechild.json",
+          "bytes": 1053317,
+          "sha256": "3980925c973aaf93e5b522cac10ac6358409f07d2b052b33f650b4162d693f86"
+        },
+        "stdout": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-05/stdout.raw",
+          "bytes": 258,
+          "sha256": "f08cf1ff97a8d741cc09506bd1cc4223a14754006898115bc866c99fda05d0f2"
+        },
+        "stderr": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-05/stderr.raw",
+          "bytes": 184,
+          "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        }
+      },
+      "exit_code": 0,
+      "inputs_stable": true,
+      "head_before": "a1ebed912d7483f1dfe771e0ffd220c641617581",
+      "head_after": "a1ebed912d7483f1dfe771e0ffd220c641617581",
+      "timed_out": false,
+      "output_limit_exceeded": false,
+      "whole_timeout": false,
+      "output": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-05/candidate-run/run-index.json",
+        "bytes": 52518,
+        "sha256": "5842be53e90578d9417ede6d6ad687c4c1866372e52e6530d8530439d2ac7fea"
+      },
+      "published_members": 134,
+      "member_artifacts_bytes": 2416693,
+      "member_artifacts_plus_index_bytes": 2469211,
+      "fixed_argv_constraint": "The fixed capture argv omitted --member-order.",
+      "stderr_note": "A nonempty 184-byte linker warning was retained; operation and gate exits were successful."
+    },
+    {
+      "label": "owner-static-candidate-v4-run-replay-20261010-05",
+      "input_count": 4339,
+      "input_snapshot_sha256": "70081b6f681aa7e2829dc7b548b8b3537fccca5bfcf421311c440efcb2a94613",
+      "preflight_status": "PREFLIGHT_OUTPUT_VALID",
+      "run_status": "GATE_RUN_EXIT_0",
+      "context": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/contexts/owner-static-candidate-v4-run-replay-20261010-05.json",
+        "bytes": 52534,
+        "sha256": "1c3c20fbf15f3f2ebe801204b49c0263e1dde4037d9538e621cd92d07609ef65"
+      },
+      "context_driver_receipt": {
+        "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-context-driver/receipts/replay-20261010-05/receipt.json",
+        "bytes": 1217,
+        "sha256": "8de8001e99564acd399216d87b0ff2185bde7287b45b8ba144176cd5972a01e5"
+      },
+      "context_driver_stdout": {
+        "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-context-driver/receipts/replay-20261010-05/stdout.raw",
+        "bytes": 395,
+        "sha256": "68f4bd876b97dea2f4f5618fea5a28d2617000c8aa4384a772472fca70eef56d"
+      },
+      "context_driver_stderr": {
+        "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-context-driver/receipts/replay-20261010-05/stderr.raw",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "preflight": {
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/replay/preflight/receipt.json",
+          "bytes": 2051,
+          "sha256": "df2e13900acf15c9a55ea7d461236f88e10d2de8b59fdb0ffad8ccbb6b3bf7ac"
+        },
+        "stdout": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/replay/preflight/stdout.raw",
+          "bytes": 1097471,
+          "sha256": "88a3372fcb6a7eb35bafc515e2fc6dca273347352e6e1bc5a9a3457372184912"
+        },
+        "stderr": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/replay/preflight/stderr.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "gate_run": {
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/replay/run/receipt.json",
+          "bytes": 1995,
+          "sha256": "d408f00c459edcb9331e04be17ae0c8873575a17c11914b909cd0255f27f4c47"
+        },
+        "stdout": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/replay/run/stdout.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "path": "/private/tmp/adamas-v2-current-v4-source-census-a1ebed912d7483f1dfe771e0ffd220c641617581-01/operation-gate-driver/receipts/replay/run/stderr.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "operation": {
+        "record": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-run-replay-20261010-05/record.json",
+          "bytes": 2193429,
+          "sha256": "451b4368d2698b0057e2f83550f030826d4ab8e86982f064c3bc494f4caa2aaf"
+        },
+        "prechild": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-run-replay-20261010-05/prechild.json",
+          "bytes": 1098227,
+          "sha256": "1061da0ecbb896f4892add1e2d5deace13e7acc1da092e7065fe45dc4f247848"
+        },
+        "stdout": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-run-replay-20261010-05/stdout.raw",
+          "bytes": 732,
+          "sha256": "5c41666bb7fdc3db866da0649d0c7e1af4047700e7b48b0590b834f6a71554bd"
+        },
+        "stderr": {
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-run-replay-20261010-05/stderr.raw",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "exit_code": 0,
+      "inputs_stable": true,
+      "head_before": "a1ebed912d7483f1dfe771e0ffd220c641617581",
+      "head_after": "a1ebed912d7483f1dfe771e0ffd220c641617581",
+      "timed_out": false,
+      "output_limit_exceeded": false,
+      "whole_timeout": false,
+      "summary_stdout": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-run-replay-20261010-05/stdout.raw",
+        "bytes": 732,
+        "sha256": "5c41666bb7fdc3db866da0649d0c7e1af4047700e7b48b0590b834f6a71554bd"
+      },
+      "summary": {
+        "run_status": "Complete",
+        "published_members": 134,
+        "parse_status_counts": {
+          "Complete": 21,
+          "Unsupported": 113
+        },
+        "projection_status_counts": {
+          "Complete": 21,
+          "NotAttempted": 113
+        },
+        "projection_failed": 0
+      }
+    }
+  ],
+  "replay_bindings": {
+    "schema_sha256": "de5fc8c0157e81a274f1502ca0edfbe7f850134e3b384005009626080821367d",
+    "manifest_sha256": "1f0d100be942b0bedf9c3e8114867e665b4bba71bc86681c1de65fa6009c9092",
+    "closure_sha256": "dbb2e89d437832fbb3af7e0eca8bcaf06479317c85b24b964fc657f0817180c3",
+    "view_sha256": "dcac1ecd5bcae8ba5f0185dc2604941843e203a39c8e809199a57153726d83eb",
+    "capture_index_sha256": "5842be53e90578d9417ede6d6ad687c4c1866372e52e6530d8530439d2ac7fea",
+    "pinned_crystal": {
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "manifest_bytes": 1600,
+      "manifest_path": "tools/oracle/oracle-manifest.json",
+      "manifest_sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701",
+      "source_src_root": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "version": "1.21.1"
+    }
+  },
+  "selected_witness": {
+    "status": "ROOT_ACCEPTED_MEMBER_OBSERVATION; RHSIf remains PROPOSED",
+    "source": {
+      "path": "src/adamas_v2/frontend/decimal_int64_literal.cr",
+      "bytes": 2961,
+      "sha256": "d7ca04516315aa4537ccec13c064dc13d00662cfa6dd6875c0c7571bf6baeb88"
+    },
+    "capture_artifact": {
+      "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-05/candidate-run/member-000007.json",
+      "bytes": 1261,
+      "sha256": "86bc903eeb3e01bf6419033c3275eea3dbea10d283d7bd432a1d885d6a93253e"
+    },
+    "parse_status": "Unsupported",
+    "projection_status": "NotAttempted",
+    "issue": {
+      "code": "UnsupportedSyntax",
+      "message": "keyword expression is outside the method expression slice",
+      "range": [
+        2484,
+        2486
+      ],
+      "source_text": "if",
+      "line": 60,
+      "column": 15,
+      "context": "value = if"
+    },
+    "next_action": "The assignment-RHS If (RHSIf) is the selected next bounded parser-gap preparation, based on this unchanged DecimalInt64 source key remaining Unsupported and zero parse/projection status transitions across the 123 shared H391 keys. A proposed first slice is a nested If as a complete arm under a direct-self nominal method owner. Grammar remains PROPOSED; no implementation or Pin admission is established, and this selection is not a claim of whole-bootstrap sufficiency."
+  },
+  "reserved_frontier": {
+    "name": "DecimalInt64 assignment-RHS If (RHSIf) parser gap",
+    "status": "PROPOSED",
+    "selected_for_next_bounded_preparation": true,
+    "selection_basis": "The unchanged DecimalInt64 source remains Unsupported at value = if [2484,2486), while all 123 exact shared H391 source keys show zero parse/projection status transitions.",
+    "proposed_first_slice": "A nested If as a complete arm under a direct-self nominal method owner.",
+    "witness_ref": "selected_witness",
+    "implementation_or_pin_admission_claim": false,
+    "implementation_or_runtime_claim": false
+  },
+  "evidence_decay": {
+    "named_source_snapshot_head": "a1ebed912d7483f1dfe771e0ffd220c641617581",
+    "documentation_only_descendants": "May cite this as a measurement of the exact named source HEAD. Documentation-only commits do not refresh or relabel the source snapshot as a later HEAD.",
+    "decays_on": "Changes to bound source/tool bytes, source roster, v4 schema bindings, census plan/manifest/closure, operation input snapshots or outputs, capture index/member artifacts, or offline review inputs/report invalidate the corresponding current-source claim.",
+    "refresh": "For a new source snapshot, repeat the bounded clean-HEAD census and sequential view/capture/strict-replay chain in a fresh reviewed operation slot, then rerun source-keyed comparisons and independent review.",
+    "failure_policy": "Keep the measurement bound to its original HEAD; downgrade any claim that presents changed source/tool/schema/input bytes as covered until refreshed. Do not promote parser, parity, runtime, or bootstrap claims."
+  },
+  "root_review_certificate": {
+    "path": "/private/tmp/adamas-v2-current-v4-census-documentation-a1ebed9-20261010-01/root-review-certificate.json",
+    "status": "ROOT_ACCEPTED_WITHIN_SCOPE",
+    "verdict": "ROBUST",
+    "repository_promotion_note": "Private review attachment indexed here. This packet embeds the concise durable acceptance summary; no fourth repository artifact is proposed.",
+    "bytes": 14429,
+    "sha256": "1d99d297f4e18847cddc026007e68469064880860cb90c081df515a8e1edb695"
+  },
+  "source_keyed_offline_review": {
+    "execution_record": {
+      "path": "/private/tmp/adamas-v2-current-v4-offline-review-a1ebed9-20261010-01/execution-01/execution-record.json",
+      "bytes": 1957,
+      "sha256": "dcda99e5bffcd3733079c7b7e86c8481935ee29ecf7eccc8f7e5ece7b630952a"
+    },
+    "stdout_report": {
+      "path": "/private/tmp/adamas-v2-current-v4-offline-review-a1ebed9-20261010-01/execution-01/stdout.raw",
+      "bytes": 863688,
+      "sha256": "a2ae144c5dcb67ac194fb5d0ef54fed3f2afde64e7545bd33bda3ff7846aed0b"
+    },
+    "stderr": {
+      "path": "/private/tmp/adamas-v2-current-v4-offline-review-a1ebed9-20261010-01/execution-01/stderr.raw",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "reviewer_script_sha256": "ec3739579857a70a40043ae5aaf2bcac10095d933661dba11322054b43e77005",
+    "base_reviewer_sha256": "7cfe9200b9019b8a08bead88bdf8875bdc90ab8d1bccbc1897cf3d1c6b65523b",
+    "exit_code": 0,
+    "elapsed_seconds": 2.54793,
+    "timed_out": false,
+    "output_limit_exceeded": false,
+    "drain_incomplete": false,
+    "report_scope": "offline source-keyed census, publication, parse/projection, source-span and status comparisons; no Pin AST parity, semantics, native runtime, or S1 claim",
+    "current_issue_count": 113,
+    "h391_comparison_summary": {
+      "exact_shared_source_keys": 123,
+      "current_only_keys": 11,
+      "h391_only_keys": 7,
+      "same_path_changed_source_keys": 7,
+      "parse_status_change_count": 0,
+      "projection_status_change_count": 0,
+      "first_issue_change_count": 1
+    },
+    "independently_accepted_by_root": true
+  },
+  "reviewed_comparisons_and_lineage": {
+    "source_keyed_offline_first_issue_recomputation": "OBSERVED_AND_ROOT_ACCEPTED; report and execution receipt hashes are attached in source_keyed_offline_review.",
+    "source_key_status_comparison": {
+      "status": "OBSERVED_ROOT_ACCEPTED_WITHIN_SCOPE",
+      "historical_packet": ".landmark/evidence/current-v4-corpus-391d0ee.json",
+      "historical_packet_sha256": "062a71b3da6023f517236b87eb639a96ea934fecf539831aa29314e1def6c620",
+      "offline_report_sha256": "a2ae144c5dcb67ac194fb5d0ef54fed3f2afde64e7545bd33bda3ff7846aed0b",
+      "exact_shared_path_bytes_sha256_keys": 123,
+      "parse_status_transitions": [
+        {
+          "count": 20,
+          "current": "Complete",
+          "h391": "Complete"
+        },
+        {
+          "count": 103,
+          "current": "Unsupported",
+          "h391": "Unsupported"
+        }
+      ],
+      "projection_status_transitions": [
+        {
+          "count": 20,
+          "current": "Complete",
+          "h391": "Complete"
+        },
+        {
+          "count": 103,
+          "current": "NotAttempted",
+          "h391": "NotAttempted"
+        }
+      ],
+      "first_issue_change_count": 1,
+      "note": "Root independently rehashed both manifests/indexes and all H391/current artifacts. One unchanged DecimalInt64 source key changed its first issue from brace [1892,1893) to assignment-RHS if [2484,2486), while remaining Unsupported/NotAttempted. The current syntax_tree.cr comma issue is changed-source evolution. This is not AST or semantic compatibility.",
+      "comparison_name": "source_key_status_comparison",
+      "comparison_scope": "Exact path + byte-count + SHA source keys and parse/projection statuses; edge behavior was not compared.",
+      "cohort_reconciliation": {
+        "shared_exact_source_keys": {
+          "count": 123,
+          "parse_status_counts": {
+            "Complete": 20,
+            "Unsupported": 103
+          },
+          "projection_status_counts": {
+            "Complete": 20,
+            "NotAttempted": 103
+          }
+        },
+        "h391_only_source_keys": {
+          "count": 7,
+          "parse_status_counts": {
+            "Complete": 2,
+            "Unsupported": 5
+          },
+          "projection_status_counts": {
+            "Complete": 2,
+            "NotAttempted": 5
+          }
+        },
+        "current_only_source_keys": {
+          "count": 11,
+          "parse_status_counts": {
+            "Complete": 1,
+            "Unsupported": 10
+          },
+          "projection_status_counts": {
+            "Complete": 1,
+            "NotAttempted": 10
+          },
+          "composition": {
+            "changed_path_versions": 7,
+            "new_paths": 4
+          }
+        },
+        "interpretation": "The H391-to-current aggregate changes from 22 Complete / 108 Unsupported to 21 Complete / 113 Unsupported arise in changed/new source cohorts. All 123 shared exact keys retain their parse and projection statuses, so the comparison shows no Complete loss on an unchanged key. The changed syntax_tree.cr comma issue is an Unsupported changed-source observation. This is source-key status evidence, not a semantic or global regression verdict."
+      }
+    },
+    "separate_prefix_not_reconciliation": {
+      "status": "ROOT_INDEPENDENTLY_RECONCILED",
+      "anchor_path": "/private/tmp/adamas-v2-post-prefix-not-source-census-20261009-01/source-census/static-local-manifest-prefix-not.json",
+      "anchor_sha256": "27c53e86dc7058e63497772fc590937e3696ff0dcf241fd2457e66c6a665e02a",
+      "note": "This is a distinct PrefixNot raw-manifest comparison, not H391. Root independently reconciled the anchor bytes/hash, source paths and keys, counts, and serialized-row counters.",
+      "current_manifest_sha256": "1f0d100be942b0bedf9c3e8114867e665b4bba71bc86681c1de65fa6009c9092",
+      "source_path_changes": {
+        "added": 11,
+        "changed": 23,
+        "removed": 0
+      },
+      "source_bytes_delta": 170073,
+      "edge_count_delta": {
+        "local": 11,
+        "external": 3
+      },
+      "source_key_counts": {
+        "prefix_not_only": 23,
+        "current_only": 34
+      },
+      "serialized_row_counter": {
+        "intersection": 8,
+        "prefix_not_only": 165,
+        "current_only": 179
+      },
+      "serialized_row_identity_note": "Rows include serialized source line and order. Counter intersection/deltas do not assert logical-edge identity or semantic equivalence."
+    }
+  },
+  "root_review_acceptance": {
+    "status": "ROOT_ACCEPTED_WITHIN_SCOPE",
+    "verdict": "ROBUST",
+    "reviewer": "root",
+    "named_source_head": "a1ebed912d7483f1dfe771e0ffd220c641617581",
+    "checks": [
+      "134 live tracked member source files rehashed against manifest path, byte count, and SHA; 1,437,275 source bytes; no source symlinks.",
+      "Census, view, capture, strict replay, and offline review retained stable exact inputs and clean named HEAD; no timeout, cap, or drain failure.",
+      "All 134 artifacts published; replay parse statuses: 21 Complete / 113 Unsupported; projections: 21 Complete / 113 NotAttempted.",
+      "H391 exact source-key comparison: 123 shared path/byte-count/SHA keys, zero parse/projection transitions; one unchanged DecimalInt64 first-issue move while remaining Unsupported/NotAttempted.",
+      "Separate PrefixNot raw-manifest reconciliation: 11 added / 23 changed / 0 removed source paths; serialized-row counter comparison is recorded separately and is not logical-edge identity.",
+      "Aggregate H391/current totals reconcile by source cohort: shared 123 keys = 20 Complete/Complete + 103 Unsupported/NotAttempted; H391-only 7 = 2 + 5; current-only 11 = 1 + 10 (7 changed path versions, 4 new paths). No unchanged key lost Complete; changed/new-source totals are not a global or semantic regression result."
+    ],
+    "claim_limits": "Inventory/publication/status and named source-key comparisons only; no whole-source Pin AST parity, all-source parser support, semantics, native/runtime, full Crystal/stdlib closure, or S1/bootstrap."
+  },
+  "suite_scope": {
+    "status": "SEPARATE_FEATURE_EVIDENCE_NOT_CENSUS_EVIDENCE",
+    "feature": "receiver-brace postfix control syntax slice",
+    "examples": 1569,
+    "result": "PASS; zero failures, errors, or pending examples",
+    "suite": "Full Adamas v2 repository spec roster; not the upstream Crystal or stdlib spec suite.",
+    "pinned_crystal_version": "1.21.1",
+    "command": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal spec",
+    "cwd": "/Users/sergey/Projects/Adamas/adamas_v2",
+    "input_count": 2859,
+    "input_snapshot_sha256": "8620a951f24ebc1018a9e36a98deb1ad815ade2d16285c915f602ed5a5a9dbfd",
+    "record_path": "/private/tmp/adamas-v2-receiver-brace-integrated-review-20261010-01/execution-03/record.json",
+    "record_bytes": 1351134,
+    "record_sha256": "9d4f90c511c5592c0f863b0c64ac8e5ec5d39558b5cde3705813043baf13d5e6",
+    "record_step": "full-crystal-spec",
+    "scope_note": "This is evidence for the receiver-brace/elsif feature slice at the tested worktree snapshot based on the named committed HEAD. The base commit alone does not contain the feature implementation. It is not upstream Crystal/stdlib compatibility, current-v4 corpus-wide parser support, or whole-source Pin AST parity.",
+    "argv": [
+      "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "spec"
+    ],
+    "roster_selection": "No individual spec paths are supplied; the command runs the full repository spec roster discovered from the repository-root working directory.",
+    "tested_worktree_base_head": "ac9ec98bce5c814591c80ec25453dae79f907ea6"
+  }
+}
