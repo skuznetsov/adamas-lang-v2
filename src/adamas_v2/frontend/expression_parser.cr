@@ -18,6 +18,7 @@ module AdamasV2
     @arithmetic : NominalArithmeticParser
     @block_parameter_parser : BlockParameterParser
     @assignment_brace_call_blocks : AssignmentBraceCallBlockParser
+    @receiver_brace_postfix_controls : ReceiverBracePostfixControlParser
     @proc_literals : ProcLiteralParser
 
     def initialize(@session : ParseSession)
@@ -35,6 +36,7 @@ module AdamasV2
       @shorthand_blocks = ShorthandBlockParser.new(@session)
       @block_parameter_parser = BlockParameterParser.new(@session)
       @assignment_brace_call_blocks = AssignmentBraceCallBlockParser.new(@session, @block_parameter_parser)
+      @receiver_brace_postfix_controls = ReceiverBracePostfixControlParser.new(@session)
       @proc_literals = ProcLiteralParser.new(@session, @types, ->(body_context : StatementContext) { parse(body_context) })
       @arithmetic = NominalArithmeticParser.new(
         @session,
@@ -136,13 +138,21 @@ module AdamasV2
       statements : StatementContinuation,
       allow_call_block : Bool,
     ) : NodeRef
-      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil
-      if token = @session.current_token
-        if token.kind.bang?
-          not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block) }
+      @session.with_brace_call_block_tokens do
+        not_operand_finisher : Proc(NodeRef, NodeRef)? = nil
+        if token = @session.current_token
+          if token.kind.bang?
+            not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block) }
+          end
+        end
+        expression = parse(context, nil, not_operand_finisher)
+        braced = @receiver_brace_postfix_controls.attach(expression, context, allow_call_block) { |body_context| parse(body_context) }
+        if braced != expression
+          braced
+        else
+          attach_call_block(expression, statements, allow_call_block)
         end
       end
-      attach_call_block(parse(context, nil, not_operand_finisher), statements, allow_call_block)
     end
 
     # Delegate the separately scoped assignment-root brace route to its

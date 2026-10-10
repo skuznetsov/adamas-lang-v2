@@ -27,8 +27,8 @@ MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
 
 EXPECTED_SOURCE_BINDINGS = {
     'src/adamas_v2/frontend/syntax_node.cr': '501a68041e520f77588c1a1348846ccd1b8366761fdfff2b44b8eb116cc23c79',
-    'src/adamas_v2/frontend/syntax_tree.cr': '0fb826e746f17d200c561600b3a98133caaf154aa41ef7b714b1f476a16d1699',
-    'src/adamas_v2/frontend/syntax_tree_validator.cr': 'caf07727429a97113a3af2866aa39d15223d1d40d72ee6f8b4640cf914551148',
+    'src/adamas_v2/frontend/syntax_tree.cr': '67303bc4d8d8e348ed1a8e4cf9ac0315030d3c18d94281515df58732783cbfe9',
+    'src/adamas_v2/frontend/syntax_tree_validator.cr': '12e3ba323ac775198b34b043d9400ac769a70dde95c34020cbc0dadfb856509d',
     'src/adamas_v2/frontend/node_ref.cr': '82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8',
     'src/adamas_v2/frontend/source_span.cr': 'b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad',
     'src/adamas_v2/frontend/raw_byte_range.cr': '416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1',
@@ -37,12 +37,12 @@ EXPECTED_SOURCE_BINDINGS = {
     'src/adamas_v2/frontend/parser.cr': '2a27817de806ffc66073655e531afd2e4ad563d6f8ceacb19206a93030610740',
     'src/adamas_v2/frontend/source_span_syntax_payloads.cr': '87866307d6151203e13feeb6d991d6928d3d14f0b44bff92955cbee5c14b531b',
     'src/adamas_v2/frontend/block_parameter_metadata.cr': '6c29e417cfd79db1efa03325766eead9baddf1f14b07e5ad1476eb05cfffd1ff',
-    'src/adamas_v2/frontend/parenthesized_brace_call_block_owner_validator.cr': '3699beec8598b89893b5444ce691c81b8ac1258188a41d7e64036db9f0753e4d',
-    'src/adamas_v2/frontend/expression_parser.cr': '062be26a664b7a25da9b2c9f1cd02576566bff795b957e5c3c86ca207aaa948f',
-    'src/adamas_v2.cr': 'c4cd84136e40ffd0b8729fec11719557d097d5502802a020e20f23cd466829b1',
+    'src/adamas_v2/frontend/parenthesized_brace_call_block_owner_validator.cr': '1c2621f485b2f081e6cbea31f2c79d36b38c56a312d00cd1cdbb94bddcb487e4',
+    'src/adamas_v2/frontend/expression_parser.cr': 'e5a72154d178c45d1c05fecbabe3c1ab97960d47e7aa40332df805a1e541dd82',
+    'src/adamas_v2.cr': '8d69487399fc6ee23218f66d43f243ffe142236b2aca6b9946dd081d296f1b24',
     'src/adamas_v2/frontend/assignment_brace_call_block_parser.cr': 'c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb',
     'src/adamas_v2/frontend/parse_session.cr': '408ad82382eed684a75032aabd90b35d1829eeb3b99ac5ce33129c6c8221b4b2',
-    'src/adamas_v2/frontend/syntax_node_expression_validator.cr': '1b76d53c64d6fd042e1ac43cb7a8233d1520e8c5974127e0e64ab587d15c329e',
+    'src/adamas_v2/frontend/syntax_node_expression_validator.cr': 'b6eca9bcdffccd88ad49764aa2950ec2dbbb6f3e5db3f2941dae4b4b7aa28c31',
     'src/adamas_v2/frontend/block_parameter_parser.cr': '9084f14681a9d10d3d644b385e49f90b58ea20453cb9bca64a7a4e94f3772fce',
     'src/adamas_v2/frontend/lex_scan_candidate.cr': '9edc97fff035427c99bcdc2c47524bbeadea7e85d63fd2eb5126f2b8dec573df',
     'src/adamas_v2/frontend/token_cursor.cr': 'dda7c1199b448a7116bceea8a96127b33ba66a53aee27cd716faeb0455801c74',
@@ -58,7 +58,11 @@ EXPECTED_SOURCE_BINDINGS = {
     'src/adamas_v2/frontend/syntax_node_shape_input.cr': 'f6c3900825d1c881b1c3e893097fdfa3d167a627dfedae6c91a19134d85ac43c',
     'src/adamas_v2/frontend/if_chain_ownership_validator.cr': '6cabb7fb6a7794945d5aab63cda8f88e57b8fb19bc264c4c1daf2161b26c92e5',
     'src/adamas_v2/frontend/if_chain_source_index.cr': '7b1dafe86a773788d3817c6fb4375ed8c7154ab409431c4f7d74347e2a189b77',
-    'src/adamas_v2/native/scalar_lowering.cr': 'c56d99596f26a3e944bbe42aa9485c7796a7faba993a2fc769fcc5b0c01c3d7e',
+    'src/adamas_v2/frontend/receiver_brace_postfix_control_body_validator.cr': 'c5357e6f187e4e98f4659001f154825c938d4daf9ed7b67dac52d46cbcae268b',
+    'src/adamas_v2/frontend/receiver_brace_postfix_control_owner_validator.cr': 'a3bcd68eb83f74b38b190bad2cbc15cc53ed2d61bda9b0e1a04c05c1dda2e38b',
+    'src/adamas_v2/frontend/receiver_brace_postfix_control_parser.cr': 'a901a1c0f617c2a6b9fc5ad8761b8b3c5a3df81cff8192d973ef4207067e7731',
+    'src/adamas_v2/frontend/receiver_brace_postfix_control_source_index.cr': '484d3d5b121788f6db626762b414695e1ee91e79ac7624aa57baf969360a3138',
+    'src/adamas_v2/native/scalar_lowering.cr': '72d62f1e76fd9b3c5ee735668ddcd24eb2d3c6e3ac97b0dcbf317c1169ca8c12',
 }
 
 

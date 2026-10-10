@@ -1,0 +1,192 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "receiver-brace-postfix-control",
+  "title": "Receiver brace callbacks in postfix if/unless conditions",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded receiver-brace postfix-control slice passed its 18/18 integrated gate on the feature worktree, and root independently reviewed the retained artifacts and schema bindings as ROBUST within the stated scope.",
+    "scope": "Three retained source-bound Pin full-AST fixture pairs, candidate serialization/projection, source-authenticated ownership and strict current-v4 transport guards, explicit native refusal, and the listed regression controls on the bound feature snapshot. The tested worktree was based on HEAD ac9ec98bce5c814591c80ec25453dae79f907ea6; this is not a clean-HEAD source-corpus run.",
+    "not_claimed": [
+      "No general curly-block grammar or block runtime semantics.",
+      "No native lowering or execution of CallWithBlock/Block; the native path remains fail-closed.",
+      "Three selected Pin comparisons do not establish whole-source AST parity or full Crystal/stdlib compatibility.",
+      "Synthetic caller-bound v4 envelopes are transport tests, not verifier-produced corpus provenance.",
+      "No full-source closure, S1 stage, S0-to-S3 bootstrap completion, type checking, or LSP readiness is claimed.",
+      "The assignment-RHS If at the DecimalInt64 witness is a measured next parser stop only; it has no accepted SDD, implementation, or new parity claim."
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Root independently reviewed execution 03, all retained streams and live input identities, the three Pin comparisons, strict-wire controls, and current schema bindings. ROBUST applies only to the bounded syntax, selected projection, ownership, transport, preservation, and fail-closed refusal scope.",
+    "falsifier": "A source-preserving owner, span, delimiter, parameter, body, or receiver mutation accepted by the strict family guard; a mismatch in one of the three retained Pin full-AST pairs; legacy/v4 regression; or a failure in the root's independent source-binding/schema review.",
+    "limitation": "The synthetic caller-bound envelope remains transport-test evidence, not verifier-produced corpus provenance. No whole-source parity, fresh corpus census, runtime, native lowering, general Crystal compatibility, or bootstrap conclusion follows."
+  },
+  "lineage": {
+    "tested_worktree_base_head": "ac9ec98bce5c814591c80ec25453dae79f907ea6",
+    "tested_tree_kind": "feature worktree with implementation and tests present; the Git HEAD itself remained at the base revision during the run",
+    "input_snapshot_sha256": "8620a951f24ebc1018a9e36a98deb1ad815ade2d16285c915f602ed5a5a9dbfd",
+    "input_count": 2859,
+    "inputs_stable": true,
+    "status_stable": true,
+    "head_stable": true,
+      "post_run_documentation_note": "The final_design_documents entries identify separately reviewed post-run replacements. Their test-time hashes are listed under test_time_design_documents and remain in the executed 2,859-input snapshot. Executable, source, test, and tool inputs were unchanged after execution; documentation inputs changed, so not all gate inputs remained identical.",
+    "integrated_wrapper": {
+      "path": "/private/tmp/adamas-v2-receiver-brace-integrated-review-20261010-01/run_integrated_03.py",
+      "sha256": "3d35d25586bf37dcfadbe259615b3de0d8dc5c8794153009f905d819d0566737"
+    },
+    "integrated_record": {
+      "path": "/private/tmp/adamas-v2-receiver-brace-integrated-review-20261010-01/execution-03/record.json",
+      "bytes": 1351134,
+      "sha256": "9d4f90c511c5592c0f863b0c64ac8e5ec5d39558b5cde3705813043baf13d5e6",
+      "status": "PASS",
+      "elapsed_seconds": 215.209243,
+      "steps_passed": 18,
+      "steps_total": 18,
+      "retained_stream_bytes": 17289,
+      "retained_stream_cap_bytes": 12582912
+    },
+    "root_review": {
+      "path": "/private/tmp/adamas-v2-receiver-brace-postfix-root-review-20261010-01.json",
+      "bytes": 211594,
+      "sha256": "e23ed14061ab75a9390f298634a9f667e775f63c72c53edb55122eb5b2c7a14f",
+      "status": "ROBUST within the bounded claim scope"
+    },
+    "prior_attempts": [
+      {
+        "path": "/private/tmp/adamas-v2-receiver-brace-integrated-review-20261010-01/execution-01/record.json",
+        "sha256": "f288420e9cb06f4eb7683ea315810132a260f35b370417e6d2dfde82940a774f",
+        "status": "FAIL",
+        "first_failure": "Step 04: missing source_span_block_projection forwarder for receiver_brace_fact."
+      },
+      {
+        "path": "/private/tmp/adamas-v2-receiver-brace-integrated-review-20261010-01/execution-02/record.json",
+        "sha256": "1823819ce294eea7c7f250d86d28e289e75f1305f72196bf67a2fe34c7960cd9",
+        "status": "FAIL",
+        "first_failure": "Step 05: candidate serializer input lacked the required source envelope."
+      }
+    ],
+    "test_time_design_documents": [
+      {
+        "path": "docs/RECEIVER_BRACE_POSTFIX_CONTROL_SDD.md",
+        "sha256": "9531b4cec10f98f92431b87b4175835a36fe1cbbd2328fe48bb323e8ff85dfc0"
+      },
+      {
+        "path": "docs/RECEIVER_BRACE_POSTFIX_CONTROL_IMPLEMENTATION_PLAN.md",
+        "sha256": "00772371225bad0272e8acc9e9be03732f9cc2821965b649be0711c52be5d3a3"
+      }
+    ],
+    "supporting_owner_review": {
+      "path": "/private/tmp/adamas-v2-postfix-brace-var-source-root-review-20261010-01.json",
+      "sha256": "1e2b967c4cc776a02ccf73030fa2b1f11fa6b9491e8e441f8e006b1a4197faa9",
+      "scope": "Two preserved-span immutable Var-name mutants and the focused owner/format input binding only."
+    },
+    "final_design_documents": [
+      {
+        "path": "docs/RECEIVER_BRACE_POSTFIX_CONTROL_SDD.md",
+        "sha256": "04be52c54b43e2edc2f8c8a7bd71f25cce2c853d402c3d3b18bd0453abe93c33"
+      },
+      {
+        "path": "docs/RECEIVER_BRACE_POSTFIX_CONTROL_IMPLEMENTATION_PLAN.md",
+        "sha256": "2ab7531315fc3e6d29a1b8f237e4afc6ff83a614d7b78a934780904c0458f7c9"
+      }
+    ]
+  },
+  "verification": {
+        "definition_of_done": {
+            "command": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B -S /private/tmp/adamas-v2-receiver-brace-integrated-review-20261010-01/run_integrated_03.py",
+            "arguments": "none",
+            "working_directory": "/Users/sergey/Projects/Adamas/adamas_v2",
+            "expected_signal": "18 of 18 bounded steps pass with stable input snapshot; this repository's full public Adamas v2 spec roster, run with pinned Crystal 1.21.1, reports zero failures, errors, and pending examples. This is not the upstream Crystal compiler/stdlib full suite.",
+            "observed_result_ref": "lineage.integrated_record"
+        },
+    "integrated_steps": [
+      "changed-crystal-format",
+      "elsif-focused-specs",
+      "receiver-brace-focused-specs",
+      "five-pin-full-ast-projection-and-strict-wire",
+      "receiver-brace-unless-candidate-wire",
+      "receiver-brace-if-candidate-wire",
+      "receiver-brace-decimal-candidate-wire",
+      "receiver-brace-pin-projection-and-strict-wire",
+      "current-v4-synthetic-run-reader-controls",
+      "case-control-preservation-spec",
+      "old-parenthesized-direct-brace-and-do-end-preservation-spec",
+      "legacy-v1-v3-closure-controls",
+      "unary-not-projection-regression",
+      "method-while-projection-regression",
+      "break-next-projection-regression",
+      "floor-division-projection-regression",
+      "full-ast-capture-contract",
+      "full-crystal-spec"
+    ],
+    "full_crystal_spec": {
+      "examples": 1569,
+      "failures": 0,
+      "errors": 0,
+            "pending": 0,
+            "suite_scope": "This is the repository's full public Adamas v2 spec roster executed with pinned Crystal 1.21.1, not the upstream Crystal compiler/stdlib full suite."
+    },
+    "focused_spec_results": {
+      "receiver_brace": 20,
+      "elsif": 29
+    },
+    "pin_projection": {
+      "fixture_pairs": 3,
+      "pin_nodes": 69,
+      "candidate_references": 93,
+      "all_equal": true
+    },
+    "strict_wire": {
+      "public_mutations_rejected": 49,
+      "synthetic_shorthand_control_nodes": 22
+    },
+    "scanner_decoys": {
+      "distinct_patterns": 6,
+      "repetitions_per_pattern": 3,
+      "checks": 18
+    },
+    "case_preservation": {
+      "complete": 11,
+      "unsupported": 13,
+      "rejected": 2
+    },
+    "legacy_and_reader_controls": "Integrated v1-v3 closure controls and current-v4 synthetic run-reader controls passed. Root independently verified all 37 live source bindings, unchanged v1-v3 bytes, and unchanged current-v4 non-coverage keys, domains, profiles, and caps.",
+    "fixture_bindings": [
+      {
+        "source": "spec/frontend/fixtures/parser_source_span_full_file/receiver_brace_postfix_unless.cr",
+        "bytes": 147,
+        "sha256": "4a9848d1e537d29337a5591e862150c705cb6cfdb0803d2f3c9ae0dda13cc100",
+        "pin_json_sha256": "a6c442f480ce21f9f95b0f134478091bbd065f96f352b4f7c4093b5000a4ac62"
+      },
+      {
+        "source": "spec/frontend/fixtures/parser_source_span_full_file/receiver_brace_postfix_if.cr",
+        "bytes": 139,
+        "sha256": "3a48960a7a62919730b56d3a37684dbd4891ff9133bb926e3332800e70b649e8",
+        "pin_json_sha256": "a4f7b0c107e7e1cbe79a54a14eb4ff148b345c456f8207f36bd9192bf6df6745"
+      },
+      {
+        "source": "spec/frontend/fixtures/parser_source_span_full_file/receiver_brace_decimal_i64_inspect.cr",
+        "bytes": 362,
+        "sha256": "5257d0378d656917a564e554cc17761d2919fe924f38de59b5dc029fefcee315",
+        "pin_json_sha256": "ac416a53777c6c76d914d857f01b7106f676a3365fcce76d320d4d7cf054f3ef"
+      }
+    ],
+    "capture_label_note": "Reserved labels 80-82 were not executed; checked-in JSON files reuse previously successful source-bound Pin captures."
+  },
+  "schema_scope": {
+    "v1_v3": "Root independently verified v1-v3 schema bytes remain identical; integrated legacy controls passed.",
+    "current_v4": "Root independently verified 37 source bindings; the nine top-level keys, six enum domains, profiles, and all non-coverage fields/caps remain unchanged.",
+    "final_independent_audit": "Passed; see the root certificate bound in lineage.root_review."
+  },
+  "next_frontier": {
+    "status": "PROPOSED",
+      "observation": "A separate historical whole-file DecimalInt64 candidate probe remained Unsupported at the assignment-RHS If in `value = if negative`, bytes [2484,2486). The retained record is /private/tmp/adamas-v2-decimal-int64-current-candidate-probe-20261010-02/execution-01/record.json (SHA-256 aeb3f7a682d23c6358b25afe7a7cd6b5759ceec85638b05ea3ad48ad8b6d7e3a). The earlier brace stop advanced in that candidate-only probe; neither observation is a fresh corpus result, Pin parity, or repository-wide coverage result.",
+      "next_preparation": "The next step is a fresh clean-HEAD source census, followed by selection of the current bootstrap blocker. Assignment-RHS If remains a parked PROPOSED candidate only; no implementation, accepted SDD, or admission is included in this packet."
+  },
+  "decay": {
+    "event": "Any change to the source fixtures, parser/owner/body guard, wire validator, projection normalizer, source-binding schema, checker, or test roster invalidates the integrated snapshot.",
+      "refresh": "Prepare a new exclusive no-clobber wrapper/output run, review its current input bindings and limits, run the bounded gates, and obtain a fresh independent root artifact/schema review. The recorded execution-03 output path is already consumed and must not be reused.",
+    "failure_policy": "Reopen this claim as IN_PROGRESS or VULNERABLE; preserve failed records and do not substitute unexecuted labels or synthetic envelopes for captured evidence."
+  }
+}

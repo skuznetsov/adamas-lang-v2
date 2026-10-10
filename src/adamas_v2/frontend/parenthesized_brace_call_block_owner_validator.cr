@@ -29,7 +29,9 @@ module AdamasV2
       parent_index : Array(Int32),
     ) : Nil
       unless brace_block?(block) && call.kind.call? && call.call_form == CallForm::ParenthesizedDirect &&
-             call.children.size == 1 && wrapper.kind.call_with_block? && wrapper.children.size == 2 &&
+             call.children.size == 1 && block.children.size == 1 &&
+             @nodes[block.children.first.index.to_i32]?.try(&.kind.call?) == true &&
+             wrapper.kind.call_with_block? && wrapper.children.size == 2 &&
              wrapper.children.first == call.ref && wrapper.children.last == block.ref
         raise ArgumentError.new("brace CallWithBlock requires one ordered-argument ParenthesizedDirect Call")
       end

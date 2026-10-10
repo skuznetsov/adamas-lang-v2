@@ -15,7 +15,7 @@ module AdamasV2
       @validated_receiver_generic_roots = Set(Int32).new
     end
 
-    def validate! : Set(NodeRef)
+    def validate! : Tuple(Set(NodeRef), Set(NodeRef))
       # The dedup set is scoped to this validation pass. Clear it before any
       # checks so a reused validator cannot carry owner success across passes.
       @validated_receiver_generic_roots.clear
@@ -125,13 +125,25 @@ module AdamasV2
       TypedLocalDeclarationOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       validate_class_variable_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)
       IndexWriteOwnershipValidator.new(@nodes, parent_index).validate_ownership!
-      IfChainOwnershipValidator.new(
+      if_chain_members = IfChainOwnershipValidator.new(
         @revision,
         @nodes,
         @root,
         @if_chain_source_index.not_nil!,
         visibility_receiver_method_owner_facts
       ).validate_ownership!(parent_index)
+
+      receiver_brace_members = ReceiverBracePostfixControlOwnerValidator.new(
+        @revision,
+        @nodes,
+        @root,
+        ReceiverBracePostfixControlSourceIndex.new(@revision),
+        @if_chain_source_index.not_nil!,
+        if_chain_members,
+        visibility_receiver_method_owner_facts
+      ).validate_ownership!(parent_index)
+
+      {if_chain_members, receiver_brace_members}
     end
 
     private def validate_call_block_ownership!(
@@ -161,6 +173,8 @@ module AdamasV2
         call = @nodes[call_ref.index.to_i32]
         block = @nodes[node.children.last.index.to_i32]
         if brace_owner_validator.brace_block?(block)
+          next if postfix_receiver_brace_condition?(call_block_index, parent_index)
+
           brace_owner_validator.validate!(node, call, block, call_block_index, parent_index)
           next
         end
@@ -199,6 +213,21 @@ module AdamasV2
           raise ArgumentError.new("implicit CallWithBlock requires a receiver-free nominal MethodDef owner")
         end
       end
+    end
+
+    private def postfix_receiver_brace_condition?(call_block_index : Int32, parent_index : Array(Int32)) : Bool
+      call_block = @nodes[call_block_index]?
+      return false unless call_block && call_block.kind.call_with_block? && call_block.children.size == 2
+      call = @nodes[call_block.children.first.index.to_i32]?
+      return false unless call && call.kind.call? && call.call_form == CallForm::Receiver && call.children.size == 1
+
+      parent = parent_index[call_block_index]?
+      return false unless parent && parent >= 0
+      control = @nodes[parent]?
+      return false unless control && (control.kind.if? || control.kind.unless?) && control.end_span.nil? &&
+                          control.children.size == 3 && control.children.first? == call_block.ref
+
+      true
     end
 
     private def validate_parameter_default_ownership!(parent_index : Array(Int32)) : Nil

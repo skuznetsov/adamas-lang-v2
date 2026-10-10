@@ -19,8 +19,8 @@ values, the existing prefix-control body statements, and direct postfix
 `if`/`unless` condition slots, including the postfix condition on `return`.
 Condition-block bodies retain the existing expression-only rule. Prefix
 conditions, operands, call arguments, arbitrary expression wrappers,
-top-level blocks, curly blocks, receiver shorthand, and disabled attachment
-slots remain outside this slice. Specialized instance-variable and
+top-level blocks, general curly blocks, receiver shorthand, and disabled attachment
+slots remain outside this `do ... end` slice. The separate postfix-condition brace form is specified in the [receiver-brace postfix-control SDD](RECEIVER_BRACE_POSTFIX_CONTROL_SDD.md) and indexed by its [evidence packet](../.landmark/evidence/receiver-brace-postfix-control.json); it is not general parameterized brace-block support. Specialized instance-variable and
 class-variable assignments in expression-only condition bodies remain
 tree-free `Unsupported`.
 

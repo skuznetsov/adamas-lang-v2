@@ -3,8 +3,7 @@
 **Status: VERIFIED at the bounded syntax, projection, preservation, and
 fail-closed consumer scope below.** The complete Crystal parser, whole-source
 AST projection, block runtime semantics, native lowering, and full Crystal
-compatibility remain open. This slice does not admit block parameters, curly
-blocks, declaration grammar, runtime capture/effects, or S0→S1→S2→S3.
+compatibility remain open. This SDD covers the historical `do ... end` attachment route; it does not admit general curly-block grammar, declaration grammar, runtime capture/effects, or S0→S1→S2→S3. A separate bounded slice admits a source-authenticated receiver-call brace block only as the complete condition of postfix `if`/`unless` in a nominal method statement route ([SDD](RECEIVER_BRACE_POSTFIX_CONTROL_SDD.md), [evidence](../.landmark/evidence/receiver-brace-postfix-control.json)). That route does not add block runtime semantics or general curly-block support.
 
 ## Evidence and boundary
 
@@ -156,7 +155,7 @@ failed parses publish no tree.
 
 ## Exclusions and diagnostics
 
-The route excludes `do |params|`, curly blocks, `&block`, multiple blocks,
+The route excludes `do |params|`, general curly blocks (apart from the separately specified postfix-condition form linked above), `&block`, multiple blocks,
 direct/implicit calls, explicit-argument receiver-call roots represented by
 `CallForm::ReceiverParenthesized`, command-call arguments, blocks outside
 ordinary method bodies, condition/operand attachment, operator/non-receiver

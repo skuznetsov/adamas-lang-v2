@@ -230,6 +230,43 @@ def _elsif_chain_projection_module() -> Any:
     return module
 
 
+def _receiver_brace_control_module() -> Any:
+    """Load the unconditional source-authenticated postfix-brace guard."""
+    module_name = "_adamas_source_span_receiver_brace_control_validation"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("source_closure_candidate_tree") / "receiver_brace_control_validation.py"
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the receiver-brace source validation helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
+def _require_receiver_brace_control_selector(
+    *, profile: str, def_field_schema: str, ast_field_schema: str,
+    block_parameter_schema: str | None, block_ast_schema: str | None,
+) -> None:
+    if (
+        profile != "source-span"
+        or def_field_schema != "call-block-full-ast-v1"
+        or ast_field_schema != "generic-types-v2"
+        or block_parameter_schema != "call-block-params-v1"
+        or block_ast_schema != "source-span-full-ast-block-v1"
+    ):
+        raise ProjectionError(
+            "source-authenticated postfix receiver-brace control requires the complete "
+            "source-span call-block-params-v1 full-AST selector tuple"
+        )
+
+
 def _floor_division_projection_module() -> Any:
     module_name = "_adamas_source_span_floor_division_projection"
     module = sys.modules.get(module_name)
@@ -1308,6 +1345,7 @@ def _project_call_with_block(
     context: str,
     *,
     postfix_parent: dict[str, Any] | None = None,
+    receiver_brace_fact: Any | None = None,
 ) -> Projected:
     """Load the optional, focused helper only when this syntax kind is used."""
     module_name = "_adamas_source_span_block_projection"
@@ -1327,6 +1365,7 @@ def _project_call_with_block(
     try:
         return module.project_call_with_block(
             projector, raw, context, postfix_parent=postfix_parent,
+            receiver_brace_fact=receiver_brace_fact,
         )
     except module.ProjectionError as error:
         raise ProjectionError(str(error)) from error
@@ -2473,6 +2512,7 @@ class SourceSpanProjector:
         self.floor_division_schema = floor_division_schema
         self._break_next_projection_plan: Any | None = None
         self._elsif_chain_projection_plan: dict[int, Any] | None = None
+        self._receiver_brace_control_projection_plan: Any | None = None
         self.profile = profile
         self._visibility_multiline_signature_plan: Any | None = None
         self.visibility_receiver_method_schema = visibility_receiver_method_schema
@@ -4470,11 +4510,22 @@ class SourceSpanProjector:
         case_control_scope: bool = False,
         nominal_if_else_statement: bool = False,
         postfix_parent: dict[str, Any] | None = None,
+        receiver_brace_fact: Any | None = None,
         empty_hash_assignment: dict[str, Any] | None = None,
         while_statement_scope: bool = False,
     ) -> Projected:
         if not isinstance(raw, dict):
             raise ProjectionError("candidate node must be an object")
+        if self._active_projection_root is None:
+            receiver_brace_module = _receiver_brace_control_module()
+            try:
+                has_receiver_brace_control = receiver_brace_module.source_has_receiver_brace_control(self.source)
+            except receiver_brace_module.ReceiverBraceControlError as error:
+                raise ProjectionError(str(error)) from error
+            if has_receiver_brace_control:
+                raise ProjectionError(
+                    "source-authenticated postfix receiver-brace control requires complete-root projection"
+                )
         raw_ref = raw.get("ref")
         if (
             self.case_control_schema == "case-when-control-full-ast-v1"
@@ -5440,8 +5491,21 @@ class SourceSpanProjector:
                 children=edges,
             )
         if kind == "CallWithBlock":
+            mapped_receiver_brace_fact = None
+            if self._receiver_brace_control_projection_plan is not None:
+                helper = _receiver_brace_control_module()
+                mapped_receiver_brace_fact = helper.fact_for_wrapper(
+                    self._receiver_brace_control_projection_plan, raw,
+                )
+            if mapped_receiver_brace_fact is not receiver_brace_fact:
+                raise ProjectionError("CallWithBlock receiver-brace fact is outside its exact condition parent")
+            if receiver_brace_fact is not None and postfix_parent is None:
+                raise ProjectionError(
+                    "source-authenticated receiver-brace CallWithBlock must remain the direct postfix condition"
+                )
             return _project_call_with_block(
                 self, raw, context, postfix_parent=postfix_parent,
+                receiver_brace_fact=receiver_brace_fact,
             )
         if kind == "NilPredicate":
             is_a_predicate_receiver = (
@@ -5788,6 +5852,12 @@ class SourceSpanProjector:
             )
             condition_context = "expression"
             condition_parent = None
+            receiver_brace_fact = None
+            if self._receiver_brace_control_projection_plan is not None:
+                helper = _receiver_brace_control_module()
+                receiver_brace_fact = helper.fact_for_control(
+                    self._receiver_brace_control_projection_plan, raw,
+                )
             is_a_predicate_condition = (
                 self._is_a_predicate_route == "is-a"
                 and self.profile == _IS_A_PREDICATE_PROFILE
@@ -5822,6 +5892,12 @@ class SourceSpanProjector:
             ):
                 condition_context = "method-call-block-condition"
                 condition_parent = raw
+            if receiver_brace_fact is not None:
+                if (condition_parent is not raw or self._child_kind(children[0]) != "CallWithBlock" or
+                        receiver_brace_fact.keyword.lower() != kind.lower()):
+                    raise ProjectionError(
+                        "source-authenticated receiver-brace condition is outside its exact direct postfix slot"
+                    )
             if elsif_chain_fact is not None:
                 if elsif_chain_fact.linked_node_index is not None or elsif_chain_fact.explicit_else:
                     else_child = lambda: self.emit(
@@ -5880,6 +5956,7 @@ class SourceSpanProjector:
                             children[0],
                             context=condition_context,
                             postfix_parent=condition_parent,
+                            receiver_brace_fact=receiver_brace_fact,
                         ),
                     ),
                     (
@@ -6281,9 +6358,31 @@ class SourceSpanProjector:
         self._direct_self_is_a_owner_plan = None
         self._break_next_projection_plan = None
         self._elsif_chain_projection_plan = None
+        self._receiver_brace_control_projection_plan = None
         self._method_keyword_separator_markers_projected = 0
         self._active_projection_root = root
         try:
+            receiver_brace_module = _receiver_brace_control_module()
+            try:
+                receiver_brace_facts = receiver_brace_module.discover_source_facts(self.source)
+            except receiver_brace_module.ReceiverBraceControlError as error:
+                raise ProjectionError(str(error)) from error
+            if receiver_brace_facts:
+                _require_receiver_brace_control_selector(
+                    profile=self.profile,
+                    def_field_schema=self.def_field_schema,
+                    ast_field_schema=self.ast_field_schema,
+                    block_parameter_schema=self.block_parameter_schema,
+                    block_ast_schema=self.block_ast_schema,
+                )
+                try:
+                    self._receiver_brace_control_projection_plan = (
+                        receiver_brace_module.build_receiver_brace_control_plan(
+                            self.source, root, self,
+                        )
+                    )
+                except receiver_brace_module.ReceiverBraceControlError as error:
+                    raise ProjectionError(str(error)) from error
             if self.elsif_chain_schema == "if-elsif-chain-v1":
                 chain_module = _elsif_chain_projection_module()
                 try:
@@ -6365,6 +6464,7 @@ class SourceSpanProjector:
             self._direct_self_is_a_owner_plan = None
             self._break_next_projection_plan = None
             self._elsif_chain_projection_plan = None
+            self._receiver_brace_control_projection_plan = None
             self._method_keyword_separator_markers_projected = 0
             self._active_projection_root = None
 
@@ -7183,6 +7283,19 @@ def compare_files(
         raise ProjectionError("fixture source SHA does not match its declared digest")
     if fixture["pin"].get("commit") != "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef" or fixture["pin"].get("parse_mode") != "Normal":
         raise ProjectionError("fixture pin lineage does not match the admitted S0 oracle")
+    receiver_brace_module = _receiver_brace_control_module()
+    try:
+        has_receiver_brace_control = receiver_brace_module.source_has_receiver_brace_control(source)
+    except receiver_brace_module.ReceiverBraceControlError as error:
+        raise ProjectionError(str(error)) from error
+    if has_receiver_brace_control:
+        _require_receiver_brace_control_selector(
+            profile=profile if profile is not None else fixture.get("profile"),
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            block_parameter_schema=block_parameter_schema,
+            block_ast_schema=block_ast_schema,
+        )
     if elsif_chain_schema is None:
         chain_module = _elsif_chain_projection_module()
         validation_module = chain_module._validation_module()

@@ -305,8 +305,12 @@ def project_call_with_block(
     context: str,
     *,
     postfix_parent: dict[str, Any] | None = None,
+    receiver_brace_fact: Any | None = None,
 ):
     """Project one admitted candidate CallWithBlock to Crystal::Call + Block."""
+    if (receiver_brace_fact is not None and
+            getattr(projector, "block_parameter_schema", None) != "call-block-params-v1"):
+        _fail("receiver-brace CallWithBlock requires the explicit call-block-params-v1 selector")
     if getattr(projector, "block_parameter_schema", False):
         import importlib.util
         import sys
@@ -329,6 +333,7 @@ def project_call_with_block(
         try:
             return module.project_call_with_block(
                 projector, raw, context, postfix_parent=postfix_parent,
+                receiver_brace_fact=receiver_brace_fact,
             )
         except module.BlockParameterProjectionError as error:
             raise ProjectionError(str(error)) from error

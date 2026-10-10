@@ -99,6 +99,17 @@ module AdamasV2
         end
       end
 
+      roots.each do |ref|
+        selected = syntax_tree.resolve(ref)
+        if syntax_tree.receiver_brace_postfix_control_member?(ref)
+          fail_lowering(
+            NativeDiagnosticCode::UnsupportedSyntax,
+            "postfix receiver brace conditions are outside the native scalar slice",
+            selected.span
+          )
+        end
+      end
+
       parameters.each do |parameter|
         parameter.name_span.validate_for!(@revision)
         if @local_slots.has_key?(parameter.name)
@@ -452,6 +463,13 @@ module AdamasV2
     end
 
     private def lower_if(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
+      if syntax_tree.receiver_brace_postfix_control_member?(syntax_node.ref)
+        fail_lowering(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "postfix receiver brace conditions are outside the native scalar slice",
+          syntax_node.span
+        )
+      end
       if syntax_tree.if_chain_member?(syntax_node.ref)
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "if/elsif chains are outside the native scalar slice", syntax_node.span)
       end

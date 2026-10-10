@@ -92,6 +92,9 @@ def _validate_parameter_header(
     projector: Any,
     block: dict[str, Any],
     body_start: int,
+    *,
+    receiver_brace_fact: Any | None = None,
+    body_end: int | None = None,
 ) -> list[dict[str, Any]]:
     parameters = block.get("block_parameters")
     header_value = block.get("header_span")
@@ -99,6 +102,43 @@ def _validate_parameter_header(
         _fail("call-block-params-v1 Block requires an ordered block_parameters list")
     block_span = _span(projector, block)
     end_span = _span(projector, block, "end_span")
+    if receiver_brace_fact is not None:
+        fact = receiver_brace_fact
+        if (
+            len(parameters) != 1
+            or block_span != (fact.brace_start_byte, fact.brace_end_byte)
+            or end_span != (fact.brace_end_byte - 1, fact.brace_end_byte)
+            or not isinstance(header_value, list)
+            or len(header_value) != 2
+            or tuple(header_value) != (fact.header_start_byte, fact.header_end_byte)
+            or body_end is None
+            or (body_start, body_end) != (fact.body_start_byte, fact.body_end_byte)
+        ):
+            _fail("receiver-brace Block must match its source-authenticated brace/header/body ranges")
+        parameter = parameters[0]
+        expected_name_span = [fact.parameter_start_byte, fact.parameter_end_byte]
+        if (
+            not isinstance(parameter, dict)
+            or set(parameter) != {"name", "name_span"}
+            or parameter.get("name") != fact.parameter_name
+            or parameter.get("name_span") != expected_name_span
+            or projector.source[fact.parameter_start_byte:fact.parameter_end_byte]
+            != fact.parameter_name.encode("utf-8")
+        ):
+            _fail("receiver-brace Block must retain its exact source-authenticated parameter")
+        if (
+            any(byte not in (0x20, 0x09) for byte in projector.source[block_span[0] + 1:fact.header_start_byte])
+            or projector.source[fact.header_start_byte:fact.header_start_byte + 1] != b"|"
+            or projector.source[fact.header_end_byte - 1:fact.header_end_byte] != b"|"
+            or any(byte not in (0x20, 0x09) for byte in projector.source[fact.header_end_byte:body_start])
+            or any(byte not in (0x20, 0x09) for byte in projector.source[body_end:end_span[0]])
+            or b"\n" in projector.source[block_span[0]:block_span[1]]
+            or b"\r" in projector.source[block_span[0]:block_span[1]]
+        ):
+            _fail("receiver-brace Block header, body, and closing brace must share one horizontal source line")
+        if projector.source[block_span[0]:block_span[0] + 1] != b"{":
+            _fail("receiver-brace Block must begin at its authored opening brace")
+        return [{"name": fact.parameter_name, "name_span": expected_name_span}]
     do_end = block_span[0] + 2
     if (block_span[1] <= do_end or projector.source[block_span[0]:do_end] != b"do" or
             not _load_legacy_helper()._keyword_boundary(projector.source, do_end)):
@@ -208,6 +248,7 @@ def project_call_with_block(
     context: str,
     *,
     postfix_parent: dict[str, Any] | None = None,
+    receiver_brace_fact: Any | None = None,
 ):
     """Project an exact receiver CallWithBlock, inserting authored Vars first."""
     if (not getattr(projector, "block_parameter_schema", False) or
@@ -239,10 +280,18 @@ def project_call_with_block(
     block_children = _children(projector, block)
     if not block_children:
         _fail("Block body must contain at least one measured statement")
+    if receiver_brace_fact is not None and len(block_children) != 1:
+        _fail("receiver-brace Block must contain exactly one supported body expression")
     body_spans = [_span(projector, body) for body in block_children]
     body_start = body_spans[0][0]
     body_end = body_spans[-1][1]
-    parameters = _validate_parameter_header(projector, block, body_start)
+    parameters = _validate_parameter_header(
+        projector,
+        block,
+        body_start,
+        receiver_brace_fact=receiver_brace_fact,
+        body_end=body_end,
+    )
 
     legacy_block = {key: value for key, value in block.items() if key not in {"block_parameters", "header_span"}}
     if (set(raw) != legacy._CALL_BLOCK_FIELDS or not legacy._valid_flags(raw) or
@@ -262,7 +311,14 @@ def project_call_with_block(
     # emit each body node in its existing expression grammar.
     block_span = _span(projector, block)
     end_span = _span(projector, block, "end_span")
-    if (block_span[0] >= block_span[1] or end_span[0] >= end_span[1] or
+    if receiver_brace_fact is not None:
+        if (
+            block_span != (receiver_brace_fact.brace_start_byte, receiver_brace_fact.brace_end_byte)
+            or end_span != (receiver_brace_fact.brace_end_byte - 1, receiver_brace_fact.brace_end_byte)
+            or projector.source[end_span[0]:end_span[1]] != b"}"
+        ):
+            _fail("receiver-brace Block must own its source-authenticated opening and matched closing brace")
+    elif (block_span[0] >= block_span[1] or end_span[0] >= end_span[1] or
             end_span[1] != block_span[1] or projector.source[end_span[0]:end_span[1]] != b"end" or
             not legacy._keyword_boundary(projector.source, end_span[1]) or
             projector.source[block_span[0]:block_span[0] + 2] != b"do"):
@@ -274,8 +330,9 @@ def project_call_with_block(
         if projector._skip_syntax_trivia(previous_end, child_start) != child_start:
             _fail("Block body children must be separated only by syntax trivia")
         previous_end = child_end
-    if not legacy._trivia_ends_at(projector, body_end, end_span[0]):
-        _fail("Block body must be separated from its closing end by complete syntax trivia")
+    if receiver_brace_fact is None:
+        if not legacy._trivia_ends_at(projector, body_end, end_span[0]):
+            _fail("Block body must be separated from its closing end by complete syntax trivia")
 
     receiver_span = _span(projector, receiver)
     wrapper_span = _span(projector, raw)
