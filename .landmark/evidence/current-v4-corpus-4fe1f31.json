@@ -1,0 +1,289 @@
+{
+  "schema": "adamas-v2-current-v4-corpus-evidence/v1",
+  "status": "VERIFIED",
+  "scope": "Static v2 literal local-require census, verified view, bounded v4 candidate-wire capture, strict replay, and source-keyed first-issue recomputation at the named clean committed HEAD.",
+  "head": "4fe1f31fb00decea780e3ebd50ab2ba6df8b541a",
+  "pin": {
+    "version": "1.21.1",
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794"
+  },
+  "source_census": {
+    "schema": "adamas-v2-static-literal-local-require-closure/v2",
+    "package": "/private/tmp/adamas-v2-current-v4-source-census-4fe1f31fb00decea780e3ebd50ab2ba6df8b541a-02",
+    "plan": {
+      "path": "census-preflight/plan.json",
+      "bytes": 39312,
+      "sha256": "8b5f923f7a0c4aaa0a115e2660cd0db24aff26e84c40fbda6e5812f1034d4c7a"
+    },
+    "record": {
+      "path": "census-run/record.json",
+      "bytes": 10744,
+      "sha256": "a375c398fc21944259f1936dd1701366bbc6227e4246828237c705ef85e28865"
+    },
+    "manifest": {
+      "path": "static-local-manifest.json",
+      "bytes": 86245,
+      "sha256": "cbec91836e288530290ed3ca403740c9fdf49e311b62707d68968b87e0e25360"
+    },
+    "root_binding": {
+      "path": "source-census-root-binding.json",
+      "bytes": 24394,
+      "sha256": "764075627fb930da7a5c69b3f3dad06440d8a1bb2cbb2110d9f9c671948fb289"
+    },
+    "input_snapshot": {
+      "count": 154,
+      "sha256": "1b8ef3dad075e3d1d6da636f2879c5de8cb9eda0a70e686880a89ffb8d952fe5"
+    },
+    "profile_limits": {
+      "profile": "v2",
+      "source_members": 256,
+      "census_inputs": 320
+    },
+    "counts": {
+      "source_members": 128,
+      "source_bytes": 1342533,
+      "local_edges": 159,
+      "external_edges": 19,
+      "external_names": 5,
+      "total_edges": 178,
+      "unresolved": 0,
+      "cycles": 0,
+      "unreachable": 0
+    },
+    "manifest_sha256": "cbec91836e288530290ed3ca403740c9fdf49e311b62707d68968b87e0e25360",
+    "closure_sha256": "49b0c3ec344e18af243d8d8058e87371c0f80e3347cbea2fa0d804eee34de667",
+    "interpretation": "Static literal local-require inventory at the recorded profile; not macro-expanded/conditional closure, parser acceptance, Pin parity, or bootstrap."
+  },
+  "operations": [
+    {
+      "stage": "verified-view",
+      "label": "owner-static-candidate-v4-view-20261010-02",
+      "record": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-02/record.json",
+        "bytes": 2076784,
+        "sha256": "9b3b02c7ad1073c43a01fe51502110ca016da6a5ba735c4eb8a6c5be8e7bae75"
+      },
+      "head_before": "4fe1f31fb00decea780e3ebd50ab2ba6df8b541a",
+      "head_after": "4fe1f31fb00decea780e3ebd50ab2ba6df8b541a",
+      "input_snapshot": {
+        "count": 4144,
+        "sha256": "c9ebecef7417163650ea81ad47dcdb9e29a615b7e0f5e4509914f472bbf0f73b",
+        "stable": true
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.49778070766478777,
+      "timeout_seconds": 108,
+      "whole_timeout_seconds": 120,
+      "child_timeout_max_seconds": 115,
+      "post_reserve_seconds": 5,
+      "output_cap_bytes": 1048576,
+      "timed_out": false,
+      "output_limit_exceeded": false,
+      "stdout": {
+        "bytes": 225,
+        "sha256": "54c16620650fc2eba22c9484cfd816b13a1df65545068c40c9bfce362407e58b"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "output": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-02/verified-view.json",
+        "bytes": 64391,
+        "sha256": "26bec27515706eae0e23458145ce34ea5a8960295800e83d0801989a33c85296",
+        "members": 128
+      }
+    },
+    {
+      "stage": "candidate-capture",
+      "label": "owner-static-candidate-v4-full-capture-20261010-02",
+      "record": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-02/record.json",
+        "bytes": 2121684,
+        "sha256": "656def670795ca60216d0771bd0fa5b019814ee95cc049526621b138e235510a"
+      },
+      "head_before": "4fe1f31fb00decea780e3ebd50ab2ba6df8b541a",
+      "head_after": "4fe1f31fb00decea780e3ebd50ab2ba6df8b541a",
+      "input_snapshot": {
+        "count": 4155,
+        "sha256": "1b00ed12f5a7b22e9856d5504ea90fad31faa9fa0a802eac76c514223ab45fcf",
+        "stable": true
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 4.564236749894917,
+      "timeout_seconds": 102,
+      "whole_timeout_seconds": 120,
+      "child_timeout_max_seconds": 115,
+      "post_reserve_seconds": 5,
+      "output_cap_bytes": 1048576,
+      "timed_out": false,
+      "output_limit_exceeded": false,
+      "stdout": {
+        "bytes": 258,
+        "sha256": "257990611633ccf1c693c20c5bab8c527ce773c535ff6051e5d90cb34b8f8335"
+      },
+      "stderr": {
+        "bytes": 184,
+        "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      "output": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-02/candidate-run/run-index.json",
+        "bytes": 50107,
+        "sha256": "6285a7e921d25242e40f75020f47499016bf5bdc8488ac93a0ed6ad45e692e09",
+        "published_members": 128
+      },
+      "argv_constraint": "Fixed capture argv omitted --member-order.",
+      "stderr_note": "The retained 184-byte stderr is the known linker-directory warning."
+    },
+    {
+      "stage": "strict-run-replay",
+      "label": "owner-static-candidate-v4-run-replay-20261010-02",
+      "record": {
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-run-replay-20261010-02/record.json",
+        "bytes": 2168151,
+        "sha256": "97e59e93ca739cbd60869d474eecc2cd4daaa87d2d8fc322e97bd49d4d322d72"
+      },
+      "head_before": "4fe1f31fb00decea780e3ebd50ab2ba6df8b541a",
+      "head_after": "4fe1f31fb00decea780e3ebd50ab2ba6df8b541a",
+      "input_snapshot": {
+        "count": 4289,
+        "sha256": "e90aa35e2abef0c3cdf2456dda0c7771826bfb43f29455853b87971050ae745c",
+        "stable": true
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.6252560000866652,
+      "timeout_seconds": 93,
+      "whole_timeout_seconds": 120,
+      "child_timeout_max_seconds": 115,
+      "post_reserve_seconds": 5,
+      "output_cap_bytes": 1048576,
+      "timed_out": false,
+      "output_limit_exceeded": false,
+      "stdout": {
+        "bytes": 732,
+        "sha256": "5690d61f54e097122cd94bcc3eb28bdca8e50ee3bd2d07ba703693999f058d5a"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "output": null,
+      "replay_summary": {
+        "published_members": 128,
+        "parse": {
+          "Complete": 21,
+          "Unsupported": 107
+        },
+        "projection": {
+          "Complete": 21,
+          "NotAttempted": 107
+        },
+        "projection_failed": 0,
+        "schema_sha256": "bc684944fb2c7493785d76ee70d4348d84908666f215e742c08783441c142375"
+      }
+    }
+  ],
+  "source_keyed_diagnostics": {
+    "root_review": {
+      "path": "/private/tmp/adamas-v2-current-v4-root-review-4fe1f31-20261010-01.json",
+      "bytes": 124943,
+      "sha256": "4607de1ee8a959609bd270e55c399eb029ea39f9389ac38d146f32ca4532f8d1"
+    },
+    "derived_frontier_index": {
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-4fe1f31fb00decea780e3ebd50ab2ba6df8b541a-02/review-packet/frontier-diagnostics.json",
+      "bytes": 101621,
+      "sha256": "a25f1e617094a7e0776a38ee9c10b432caa0eb680f7d80e9b389ccdac76f5081"
+    },
+    "recipe_update_receipts": {
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-4fe1f31fb00decea780e3ebd50ab2ba6df8b541a-02/review-packet/recipe-update-receipts.json",
+      "bytes": 8016,
+      "sha256": "d0e0472b7c206ea02bb1f015f9eaae83c14db67281638c8c7893308883415ce3"
+    },
+    "result": "Root independently rehashed the 128 live sources/member artifacts and recomputed all 107 first issues; all are parse UnsupportedSyntax and there are zero projection failures. Seven unchanged Break/Next witnesses moved to later first barriers and remain Unsupported."
+  },
+  "tool_bindings": [
+    {
+      "path": "tools/candidate/current_v4_candidate_operations.py",
+      "bytes": 71445,
+      "sha256": "8e077376792a36815a738e9542144f9554212acf37d32c62a190e3c4a15c09e5"
+    },
+    {
+      "path": "tools/candidate/current_v4_census_validation.py",
+      "bytes": 47034,
+      "sha256": "d1f7d0498b24fba226bc404cfc0bfbcf1713e1a997c39155439d3b6bf9c12e84"
+    },
+    {
+      "path": "tools/candidate/owner_static_method_gate.py",
+      "bytes": 47800,
+      "sha256": "d7b99d59b88d93c291aabd540268a2e32a6d611e88075caf7a4b5289a6570ae5"
+    },
+    {
+      "path": "tools/candidate/compare_source_closure.py",
+      "bytes": 75332,
+      "sha256": "07f7f697bec94e9a07910ab92bfee84a8e4ad872c1cda01d2c0ca75e647a860b"
+    },
+    {
+      "path": "tools/candidate/source_closure_candidate_tree.cr",
+      "bytes": 5288,
+      "sha256": "3becd379bcbe4d4752c2205fff00335eaf3d8b4aa793dfa08277013dc2b16462"
+    },
+    {
+      "path": "tools/candidate/source_closure_candidate_tree/prepare_verified_view.py",
+      "bytes": 9402,
+      "sha256": "57449867be9f85cfaafafd9ab32ee34aa7a61738b7e5e07089934b85fadba156"
+    },
+    {
+      "path": "tools/candidate/check_source_closure_candidate_run_v4.py",
+      "bytes": 10948,
+      "sha256": "11ed7aaa232ff3fe44c74a0e3b82ada713aa59009ccd8cba25f055f84ce5695c"
+    },
+    {
+      "path": "tools/candidate/source_closure_candidate_schema.py",
+      "bytes": 20898,
+      "sha256": "eb2c22699817046d9f1c5a2a5079825dd20746e133e0dfbeeb0d1a16ce20c89e"
+    },
+    {
+      "path": "tools/candidate/source_closure_candidate_schema_v4.json",
+      "bytes": 18421,
+      "sha256": "bc684944fb2c7493785d76ee70d4348d84908666f215e742c08783441c142375"
+    },
+    {
+      "path": "tools/candidate/source_closure_candidate_tree/wire.py",
+      "bytes": 49666,
+      "sha256": "c713bf544758b573f34e91cde2fdcf87a0cd695743d13d523f373024af3518dc"
+    },
+    {
+      "path": "tools/candidate/source_closure_manifest.py",
+      "bytes": 15531,
+      "sha256": "4e197738ff57bb8bfde902c887ccd60a963ef0a69ee29e75f787a59b42d51eea"
+    }
+  ],
+  "historical_context": [
+    {
+      "packet": ".landmark/evidence/current-v4-corpus-d0313.json",
+      "sha256": "f0828c60cc29d4806b595468aa4387b927953ec4b3a423ee99bff82293c1c7a8",
+      "members": 126,
+      "note": "Earlier authenticated run at its own HEAD; preserved unchanged."
+    },
+    {
+      "packet": ".landmark/evidence/current-v4-corpus-9e62e.json",
+      "sha256": "e24389f0a86b88892b2c689ee77ec773332c31da2601c79d51d6d4552eb8af8e",
+      "members": 127,
+      "note": "Later authenticated run at its own HEAD; preserved unchanged."
+    }
+  ],
+  "adversary_review": {
+    "verdict": "ROBUST",
+    "scope": "Root independently validated census, view, capture, replay, all 128 source/member artifacts, and the 107 source-keyed first issues at H4fe.",
+    "limits": "Static source inventory/publication/strict replay and first-issue extraction only; no claim that Unsupported members are accepted, and no whole-source Pin AST parity, typechecking, semantic correctness, runtime/native execution, full Crystal compatibility, or bootstrap."
+  },
+  "claim_limits": [
+    "Replay Complete means the expected publication set and index passed strict structural validation; it does not mean each member parsed or projected.",
+    "The manifest covers static literal local requires only; conditional and macro-expanded dependency closure is not claimed.",
+    "Parse Complete/Unsupported and projection Complete/NotAttempted are status counts, not AST equality or language-compatibility results.",
+    "No semantic analysis, typechecking, native execution, whole-source Pin parity, or S1/S2/S3 bootstrap result is established."
+  ],
+  "decay": "Executions are bound to clean committed HEAD 4fe1f31fb00decea780e3ebd50ab2ba6df8b541a with separate census, view, capture, and replay snapshots. Later source or tool changes do not erase this result but require a fresh chain before a later current-corpus claim. Documentation-only changes do not invalidate the recorded execution.",
+  "next_frontier": "The proposed `//` lexer continuation remains unimplemented. The tail-only seam was refuted: earlier atom/postfix lookahead can demand `/` before the operator tail. The root-reviewed proposal in /private/tmp/adamas-v2-floor-division-lexer-context-20261010-01/LEXER_CONTEXT_DESIGN-05.md (SHA-256 3f333c05004de04d706e2aae37f0ce3b94e74863f1ab07f7926e7210ddfd573b) uses a non-demanding raw peek/yield at completed-LHS continuation sites, then scoped re-scan/consume in the product tail and restores before the RHS. It remains PROPOSED pending nested-context proof and focused tests; it is not an ambient term-wide grant. No `//` admission or whole-source parser completion is claimed."
+}
