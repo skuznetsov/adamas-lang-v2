@@ -170,7 +170,7 @@ module AdamasV2
         reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected token #{token.value}")
       end
 
-      if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless", "return")
+      if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless", "while", "return")
         return @control_flow.parse_statement(
           token,
           context,

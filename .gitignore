@@ -89,6 +89,8 @@ __pycache__/
 !/docs/CASE_WHEN_IMPLEMENTATION_PLAN.md
 !/docs/PROC_LITERAL_SDD.md
 !/docs/PROC_LITERAL_IMPLEMENTATION_PLAN.md
+!/docs/METHOD_WHILE_SDD.md
+!/docs/METHOD_WHILE_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/proc-literal-syntax.json
 !/.landmark/evidence/nil-predicate-syntax.json
 !/.landmark/evidence/nilable-cast-syntax.json
@@ -136,6 +138,7 @@ __pycache__/
 !/docs/CURRENT_V4_OPERATIONS_SDD.md
 !/docs/CURRENT_V4_OPERATIONS_IMPLEMENTATION_PLAN.md
 !/.landmark/evidence/current-v4-local-tooling.json
+!/.landmark/evidence/method-while.json
 !/tools/candidate/current_v4_candidate_operations.py
 !/tools/candidate/current_v4_census_validation.py
 !/tools/candidate/check_source_closure_candidate_run_v4.py

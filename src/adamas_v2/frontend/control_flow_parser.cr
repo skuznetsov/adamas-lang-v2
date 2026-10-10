@@ -9,9 +9,11 @@ module AdamasV2
 
     @session : ParseSession
     @case_control_states : Array(CaseControlState)
+    @while_depth : Int32
 
     def initialize(@session : ParseSession)
       @case_control_states = [] of CaseControlState
+      @while_depth = 0
     end
 
     def note_case_statement! : Nil
@@ -30,6 +32,9 @@ module AdamasV2
       unless context.method_body?
         @session.unsupported(keyword.span, "method control form is outside its admitted context")
       end
+      if keyword.value == "while" && @session.in_call_block_scope?
+        @session.unsupported(keyword.span, "while is outside the method control slice inside call-block bodies")
+      end
 
       if keyword.kind.keyword?
         case keyword.value
@@ -37,7 +42,12 @@ module AdamasV2
           return parse_block(keyword, slot, if_conditions, statements)
         when "unless"
           return parse_block(keyword, slot, expressions, statements)
+        when "while"
+          return parse_while(keyword, expressions, statements)
         when "return"
+          if @while_depth > 0
+            @session.unsupported(keyword.span, "return inside a while loop is outside the method control slice")
+          end
           return parse_return(keyword, context, expressions, postfix_conditions)
         when "elsif"
           @session.unsupported(keyword.span, "elsif is outside the SourceSpan control slice")
@@ -163,6 +173,40 @@ module AdamasV2
         ensure
           @case_control_states.pop if case_state
         end
+      end
+    end
+
+    private def parse_while(
+      keyword : ParseToken,
+      expressions : ExpressionContinuation,
+      statements : StatementContinuation,
+    ) : NodeRef
+      @session.consume_item
+      @session.with_nesting(keyword.span, "while") do
+        condition = expressions.call(StatementContext::MethodBody)
+        unless consume_separators
+          item = @session.current_item
+          @session.unsupported(item ? item.span : @session.eof_span, "while condition must be followed by a control separator")
+        end
+
+        @while_depth += 1
+        body = begin
+          parse_body(["end"], statements, nil, StatementSlot::ControlBody)
+        ensure
+          @while_depth -= 1
+        end
+        ending = consume_end!("while")
+        complete_span = @session.source_span(keyword.span.start_byte, ending.span.end_byte)
+        if body.empty?
+          @session.unsupported(complete_span, "empty while bodies are outside the method control slice")
+        end
+
+        body_ref = body_node(body, ending.span.start_byte)
+        @session.append(
+          SyntaxNodeKind::While,
+          complete_span,
+          children: [condition, body_ref]
+        )
       end
     end
 

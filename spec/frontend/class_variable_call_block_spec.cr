@@ -420,24 +420,67 @@ describe "class-variable compound assignment in receiver-call blocks" do
     end
   end
 
-  it "keeps method while statements outside the admitted control grammar" do
+  it "parses bounded method while statements with nested control and local updates" do
     method_headers = [
       "def run : Int32",
       "private def run : Int32",
       "protected def run : Int32",
     ]
     method_headers.each_with_index do |method_header, method_index|
-      source = "class LoopOwner\n  #{method_header}\n    while true\n      1\n    end\n  end\nend\n"
-      result = class_variable_call_block_parse(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "method while position #{method_index}"
-      result.tree.should be_nil
-      result.root.should be_nil
-      issue = result.issue.not_nil!
-      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      while_start = source.index("while").not_nil!
-      issue.range.start_byte.should eq(while_start)
-      issue.range.end_byte.should eq(while_start + "while".bytesize)
+      source = "class LoopOwner\n  #{method_header}\n    i = 0\n    total = 0\n    while i < 3\n      if i < 2\n        total = total + i\n      end\n      i = i + 1\n    end\n    total\n  end\nend\n"
+      result = class_variable_call_block_complete!(source, "method while position #{method_index}")
+      tree = result.tree.not_nil!
+      loop_node = tree.nodes.find(&.kind.while?).not_nil!
+      loop_node.children.size.should eq(2)
+      loop_node.span.start_byte.should eq(source.index("while i").not_nil!.to_i64)
+      class_variable_call_block_text(result.revision, loop_node.span).should eq(
+        "while i < 3\n      if i < 2\n        total = total + i\n      end\n      i = i + 1\n    end"
+      )
+      tree.resolve(loop_node.children[0]).kind.call?.should be_true
+      body = tree.resolve(loop_node.children[1])
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+      body.children.size.should eq(2)
+      tree.resolve(body.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::If)
+      tree.resolve(body.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+      tree.nodes.each { |node| node.span.validate_for!(result.revision) }
     end
+
+    tail_source = "class LoopOwner\n  def run\n    while false\n      1\n    end\n  end\nend\n"
+    tail_result = class_variable_call_block_complete!(tail_source, "method-tail while remains NoValue")
+    tail_tree = tail_result.tree.not_nil!
+    method = tail_tree.nodes.find(&.kind.method_def?).not_nil!
+    method_body = tail_tree.resolve(method.children.last)
+    method_body.children.size.should eq(1)
+    tail_tree.resolve(method_body.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::While)
+  end
+
+  it "restores the method return path after a while body" do
+    source = "class LoopOwner\n  def run : Int32\n    i = 0\n    while i < 1\n      i = i + 1\n    end\n    return i\n  end\nend\n"
+    result = class_variable_call_block_complete!(source, "return after method while")
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    body = tree.resolve(method.children.last)
+    body.children.size.should eq(1)
+    expressions = tree.resolve(body.children.first)
+    expressions.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    expressions.children.size.should eq(3)
+    tree.resolve(expressions.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::While)
+    tree.resolve(expressions.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::Return)
+  end
+
+  it "keeps method loop exits and rescue outside the bounded while slice" do
+    {"break", "next", "rescue", "return 1"}.each do |statement|
+      source = "class LoopOwner\n  def run : Int32\n    while true\n      #{statement}\n    end\n    1\n  end\nend\n"
+      class_variable_call_block_unsupported!(source, "while body #{statement}")
+    end
+
+    nested_return = "class LoopOwner\n  def run : Int32\n    while true\n      if true\n        return 1\n      end\n    end\n    2\n  end\nend\n"
+    class_variable_call_block_unsupported!(nested_return, "return nested inside method while")
+  end
+
+  it "keeps empty method while bodies outside the bounded slice" do
+    source = "class LoopOwner\n  def run\n    while false\n    end\n  end\nend\n"
+    class_variable_call_block_unsupported!(source, "empty method while body")
   end
 
   it "preserves Var classification for a local with the same spelling as the implicit call" do

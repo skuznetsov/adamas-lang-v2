@@ -1,0 +1,172 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "method-while",
+  "title": "Bounded method-body while syntax and selected consumers",
+  "claim": {
+    "level": "VERIFIED",
+    "verdict": "ROBUST_WITHIN_SCOPED_CLAIM",
+    "statement": "Method-statement while parsing, callback and transfer refusals, three selected full Pin AST comparisons, and the existing owner-static Int32 consumer corridor passed the recorded DoD.",
+    "scope": "Ordinary method statement positions after newline or semicolon, existing nested method-control contexts, exact selected AST fixtures, and four owner-static native examples plus one fail-closed value-tail refusal. This does not establish general method code generation, whole-source parity, or bootstrap."
+  },
+  "source_state": {
+    "recorded_base_head": "d8948c2f7bea8395f9b0944e0d2e168612b4749a",
+    "feature_bytes": "Working-tree source and test bytes were consumed; the records do not assert a clean worktree or a clean-HEAD run.",
+    "per_operation_inputs": "Each operation receipt contains its own stable 2,671-input snapshot, and the seven behavioral input rosters match. Root later compared live behavioral bindings while explicitly excluding closure-only .gitignore and the SDD/plan prose. Do not treat the runs as one shared snapshot or imply the final closure prose hashes were consumed by those operations.",
+    "live_compiler_source_count": 126
+  },
+  "verification": {
+    "driver": {
+      "path": "/private/tmp/method-while-root-dod-20261009/run_dod.py",
+      "sha256": "1882c4917a3e8733ecbd31882edec4ebff4fe12d8e15de76f49f3805f66b8230"
+    },
+    "gates": [
+      {
+        "id": "focused-parser-native",
+        "status": "PASS",
+        "record": "/private/tmp/method-while-root-dod-20261009/records/focus.json",
+        "sha256": "6236f0b46f754c4c297efbc24816f83886cd7a9092f071957108987100546198",
+        "result": "194 examples; 0 failures, errors, or pending."
+      },
+      {
+        "id": "selected-pin-projection",
+        "status": "PASS",
+        "record": "/private/tmp/method-while-root-dod-20261009/records/projection.json",
+        "sha256": "07d75f688016d113a27dd85cc18d98f35af2b6dac11bff957ecc5f02ec3ece08",
+        "result": "Three exact full-AST pairs / 55 Pin nodes; three mutation controls and nine scope refusals passed."
+      },
+      {
+        "id": "preserved-nominal-if-regression",
+        "status": "PASS",
+        "record": "/private/tmp/method-while-root-dod-20261009/records/regressions.json",
+        "sha256": "41000ea6339c693e737edb467b367a2992a6f99fed6de66b07ffe520da87ae77",
+        "result": "Pass."
+      },
+      {
+        "id": "diff-check",
+        "status": "PASS",
+        "record": "/private/tmp/method-while-root-dod-20261009/records/diff.json",
+        "sha256": "275889f0cef869b13abc519f34cd6b033ce9d52689f3dc26de571791da4fca42",
+        "result": "git diff --check passed."
+      },
+      {
+        "id": "full-suite",
+        "status": "PASS",
+        "record": "/private/tmp/method-while-root-dod-20261009/records/full.json",
+        "sha256": "6d7081301722e2e1cd2e70e7d99eadc6034e68c8afa1ea8460a6a84529ac9f2c",
+        "result": "1,461 examples; 0 failures, errors, or pending."
+      },
+      {
+        "id": "format",
+        "status": "PASS",
+        "record": "/private/tmp/method-while-root-format-20261010/records/format.json",
+        "sha256": "80d6478f43898f9acbef6abcbad91f18492780ca298fa93be80a1134d1c9acbf",
+        "driver": "/private/tmp/method-while-root-format-20261010/run_dod.py",
+        "driver_sha256": "802074fdc313ba033f00ab0a82138f073b005d3336cbf1343652b636935010e6",
+        "result": "Exact formatter roster passed. The byte-exact same-line-semicolon source fixture was excluded from formatter inputs and remained bound to full Pin comparison."
+      },
+      {
+        "id": "public-boundary-probe",
+        "status": "PASS",
+        "record": "/private/tmp/method-while-root-boundary-20261010/records/boundary.json",
+        "sha256": "882e0da53c3efea5e53fbe168abea71177e4599cfc087d2f71c2835faf589d1c",
+        "driver": "/private/tmp/method-while-root-boundary-20261010/run_dod.py",
+        "driver_sha256": "66debe509efae882b0b6dd2fbed4f8505d24c938374190e7cf4dfd8694a83d44",
+        "probe": "/private/tmp/method-while-root-boundary-probe-v2.cr",
+        "probe_sha256": "42746e73d2a2f8055365fc2ce4fe00114d9bf84e3f7dd3baa469e1b37a856d04",
+        "result": "12 expected public status/tree-root rows: nine Unsupported, one malformed Rejected, and two Complete controls."
+      }
+    ],
+    "harness_corrections": [
+      {
+        "id": "initial-format-scope",
+        "record": "/private/tmp/method-while-root-dod-20261009/records/format.json",
+        "record_sha256": "c12fa7efc7152a4dac63a3576b51ace810da4839753dfb3a16b9f8e945b724fd",
+        "result": "The initial formatter attempt included the byte-exact same-line-semicolon fixture. The fixture was removed only from formatter inputs; production bytes were unchanged and the fixture remained Pin-compared."
+      },
+      {
+        "id": "initial-boundary-require",
+        "record": "/private/tmp/method-while-root-dod-20261009/records/boundary.json",
+        "record_sha256": "437f19ebce5618d6f8b442bbf4eb4eab5aaf3dd442e1c66caf372cce7f2c0d1b",
+        "result": "The initial probe failed to compile because its absolute require path did not resolve; no behavioral rows ran. Only the private probe require path was corrected before the 12-row run."
+      }
+    ]
+  },
+  "pin_ast": {
+    "identity": {
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794"
+    },
+    "while_shape": "Pinned Crystal::While has no own fields; ordered cond/body edges; exact source byte span and inherited metadata defaults.",
+    "candidate_wire_shape": "The existing v4 generic SyntaxNodeKind::While carries ordered child references [condition, body], with no named condition/body fields.",
+    "fixtures": [
+      {
+        "name": "finite",
+        "source": "spec/frontend/fixtures/parser_source_span_full_file/method_while_finite.cr",
+        "source_sha256": "c396a0395b069866818569ea21633e3e6de9fea497f70479edb807514fb7e942",
+        "pin_ast": "spec/frontend/fixtures/parser_source_span_full_file/method_while_finite.json",
+        "pin_ast_sha256": "cd4a1e962a6d755dcd9f7b08f820eb0197007ab3d3a691604d5e0ae725da45b8",
+        "pin_nodes": 17,
+        "candidate_nodes": 21,
+        "pin_record": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261009-12/record.json",
+        "pin_record_sha256": "a1e67d176f3986104b05bea72f7461d3bacc3044741031473cf9867f8a6fba14"
+      },
+      {
+        "name": "nested-method-control",
+        "source": "spec/frontend/fixtures/parser_source_span_full_file/method_while_nested.cr",
+        "source_sha256": "e05bceabb0bb34f1f4b3defb9523c46b3c5d395b99ceb6662838d81406e07916",
+        "pin_ast": "spec/frontend/fixtures/parser_source_span_full_file/method_while_nested.json",
+        "pin_ast_sha256": "3cb8ac9415e706d4e22fb2fd77a81323ae3a17fe554efe68652bc40baa85e6bb",
+        "pin_nodes": 30,
+        "candidate_nodes": 34,
+        "pin_record": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261009-11/record.json",
+        "pin_record_sha256": "52262b406eb2400481b37ca2298c61fe1fa689a8b411f2ac7706074913fae938"
+      },
+      {
+        "name": "same-line-semicolon-body",
+        "source": "spec/frontend/fixtures/parser_source_span_full_file/method_while_semicolon.cr",
+        "source_sha256": "27806552fe31213f15da801bab5f7a20a0464c016aff725108f6a4e7ba082dba",
+        "pin_ast": "spec/frontend/fixtures/parser_source_span_full_file/method_while_semicolon.json",
+        "pin_ast_sha256": "b83f3398c0027bfb02a4ed5309f8835ba40d5c48e0ce6f703eb6f5dde1195a45",
+        "pin_nodes": 8,
+        "candidate_nodes": 12,
+        "pin_record": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261009-13/record.json",
+        "pin_record_sha256": "1097981aa562f73c1f39278fe1965b63d740097b18dac00b9153c506fcdd2410"
+      }
+    ]
+  },
+  "native_consumer": {
+    "scope": "Existing owner-static Int32 path only; Bool conditions and Int32 locals/results are the measured native probe corridor, not a claim about the parser's full condition grammar.",
+    "positive_stdout": ["VALUE 3\n", "VALUE 2\n", "VALUE 7\n", "VALUE 6\n"],
+    "refusal": "A value-required method tail ending in While is refused with InvalidType: nominal static method body must have Int32 type; no executable or output is published."
+  },
+  "adversary": {
+    "verdict": "ROBUST_WITHIN_SCOPED_CLAIM",
+    "coverage": "Three AST mutation controls; nine projection scope refusals; 12 parser boundary rows; callback ancestry, loop-transfer and post-loop return controls; existing nominal-if preservation; four positive owner-static executions and one value-tail refusal.",
+    "residual": "No general method code generation, locals first introduced inside control-flow bodies, loop exit/return execution, whole-Crystal compatibility, whole-corpus AST parity, LSP, performance, or bootstrap coverage."
+  },
+  "source_bindings": [
+    {"path": "src/adamas_v2/frontend/parser.cr", "sha256": "4b0df98de3cfb5694e0cd66c80fb10e09b3dfb43e6a8c5efb1900833e1efa571"},
+    {"path": "src/adamas_v2/frontend/control_flow_parser.cr", "sha256": "5233e418955b454b907f66e64cc769104dc2866a714af9c2f8c0b2adcc9da516"},
+    {"path": "tools/oracle/source_span_full_ast.cr", "sha256": "ec97c2cc9c057e6fcd6ed883828a8421086a7d80ce6ef1ce2a0da40df5071698"},
+    {"path": "tools/candidate/source_span_pin_normalizer.py", "sha256": "c0c5bc92bcf3808db17f4393b884b4812b1143791ff85f18922b9439707b870b"},
+    {"path": "tools/candidate/source_span_while_projection.py", "sha256": "eaeb1972c7bb965df7ab23291711ac16e0c181f805349475c1c8bb49236a8812"},
+    {"path": "spec/frontend/check_method_while_projection.py", "sha256": "e84dab52c07587a9797656478191b322e4cb6497028f34f4b951eb532e3fcf6e"},
+    {"path": "spec/frontend/method_while_spec.cr", "sha256": "7c65538f314fc7303ab57a02ff51dd6f3657a7f8d23061f1ae0329b7f444c0a2"},
+    {"path": "spec/native/method_while_native_spec.cr", "sha256": "baa7c4202e7e3861dfa786ae4a438b5766cbda3867361ff812717357f1794472"},
+    {"path": "spec/frontend/parser_slice_spec.cr", "sha256": "e6e47195752657caddd95e0b257c9f330f0b02aae4a185f4cd5fab3644b2597d"},
+    {"path": "spec/frontend/class_variable_call_block_spec.cr", "sha256": "2f89b301cfefcd1b1dd9f76e59ec159628a4e1a8992b27e8afb35332891c53bf"},
+    {"path": "spec/native/native_slice_spec.cr", "sha256": "b8a81e1f3ad50d5ad9044ff180568c42924b9e026f09c92c60cce494df70a27d"},
+    {"path": "spec/native/owner_static_method_spec.cr", "sha256": "718dd2975446152827735312c94f625155f494f76fdd60c3232961cbda321bf9"}
+  ],
+  "frontier": {
+    "historical_corpus": "The earlier 126-member current-v4 census at HEAD d0313ae15895becf80128f3e252468d51fcf781b predates this feature. It remains a historical result and is not current-corpus evidence for the Method-While bytes.",
+    "next": "The _i64 suffix frontier is PROPOSED only. A later current-corpus claim requires a fresh census/view/capture/replay chain after the relevant source/tool change."
+  },
+  "decay": {
+    "trigger": "A change to any bound parser, control-flow parser, normalizer, emitter, fixture, checker, Pin identity, toolchain, or gate input changes the evidence applicable to later bytes.",
+    "refresh": "Rerun the affected scoped DoD; refresh the current-v4 corpus chain before asserting later current-corpus counts.",
+    "interpretation": "This packet indexes recorded evidence; the operation records and retained fixture bytes carry the actual observations."
+  }
+}

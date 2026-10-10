@@ -147,6 +147,25 @@ def _ternary_expression_module() -> Any:
     return module
 
 
+def _while_projection_module() -> Any:
+    module_name = "_adamas_source_span_while_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("source_span_while_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the method While projection helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
 def _validate_ternary_expression_profile(
     *,
     profile: str,
@@ -3081,6 +3100,7 @@ class SourceSpanProjector:
         visibility_receiver_class_variable_scope: bool = False,
         empty_typed_hash_method_owner: bool = False,
         empty_typed_array_method_owner: bool = False,
+        while_statement_scope: bool = False,
     ) -> Projected:
         self._claim_ref(body)
         children = self._children(body)
@@ -3120,6 +3140,7 @@ class SourceSpanProjector:
                         context=authored_statement_context,
                         case_control_scope=case_control_scope,
                         nominal_if_else_statement=nominal_if_else_scope,
+                        while_statement_scope=while_statement_scope,
                     )
                     for child in nested
                 )
@@ -3136,6 +3157,7 @@ class SourceSpanProjector:
                         context=authored_context,
                         case_control_scope=case_control_scope,
                         nominal_if_else_statement=nominal_if_else_scope,
+                        while_statement_scope=while_statement_scope,
                     )
                 )
                 authored_count = 1
@@ -3903,6 +3925,7 @@ class SourceSpanProjector:
                 ),
                 empty_typed_hash_method_owner=empty_typed_hash_method_owner,
                 empty_typed_array_method_owner=empty_typed_array_method_owner,
+                while_statement_scope=True,
             ),
         ))
         return self._make(
@@ -4125,6 +4148,7 @@ class SourceSpanProjector:
         nominal_if_else_statement: bool = False,
         postfix_parent: dict[str, Any] | None = None,
         empty_hash_assignment: dict[str, Any] | None = None,
+        while_statement_scope: bool = False,
     ) -> Projected:
         if not isinstance(raw, dict):
             raise ProjectionError("candidate node must be an object")
@@ -4265,6 +4289,15 @@ class SourceSpanProjector:
                         child,
                         context="method-statement",
                         case_control_scope=True,
+                    )
+                    for child in children
+                ])
+            if while_statement_scope:
+                return self._expressions([
+                    lambda child=child: self.emit(
+                        child,
+                        context="expression",
+                        while_statement_scope=True,
                     )
                     for child in children
                 ])
@@ -5347,6 +5380,19 @@ class SourceSpanProjector:
                     ("value", lambda: self.emit(children[1], context="expression")),
                 ],
             )
+        if kind == "While":
+            module = _while_projection_module()
+            try:
+                return module.project_while(
+                    self,
+                    raw,
+                    children,
+                    span,
+                    context=context,
+                    while_statement_scope=while_statement_scope,
+                )
+            except module.WhileProjectionError as error:
+                raise ProjectionError(str(error)) from error
         if kind in {"If", "Unless"}:
             if len(children) != 3:
                 raise ProjectionError(f"{kind} requires condition, then, and absent-else slots")
@@ -5446,11 +5492,16 @@ class SourceSpanProjector:
                             children[1],
                             context="method-statement" if case_control_path else "expression",
                             case_control_scope=case_control_path,
+                            while_statement_scope=while_statement_scope,
                         ),
                     ),
                     (
                         "else",
-                        lambda: self.emit(children[2], context="expression")
+                        lambda: self.emit(
+                            children[2],
+                            context="expression",
+                            while_statement_scope=while_statement_scope,
+                        )
                         if (
                             nominal_if_else_path
                             or nominal_unless_else_path

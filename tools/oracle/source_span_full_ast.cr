@@ -193,6 +193,11 @@ private def source_span_pin_emit_node(
         when Crystal::Unless
           json.field "else_location" { source_span_pin_emit_location(json, source, node.else_location) }
         when Crystal::Return
+        when Crystal::While
+          unless node.doc.nil? && node.name_size == 0 &&
+                 node.visibility == Crystal::Visibility::Public && node.name_location.nil?
+            raise "unsupported While inherited metadata"
+          end
         when Crystal::ProcLiteral
           unless node.doc.nil? && node.name_size == 0 &&
                  node.visibility == Crystal::Visibility::Public && node.name_location.nil?
@@ -369,6 +374,9 @@ private def source_span_pin_emit_node(
           source_span_pin_emit_child(json, "cond", node.cond, source, counter)
           source_span_pin_emit_child(json, "then", node.then, source, counter)
           source_span_pin_emit_child(json, "else", node.else, source, counter)
+        when Crystal::While
+          source_span_pin_emit_child(json, "cond", node.cond, source, counter)
+          source_span_pin_emit_child(json, "body", node.body, source, counter)
         when Crystal::Return
           if exp = node.exp
             source_span_pin_emit_child(json, "exp", exp, source, counter)
