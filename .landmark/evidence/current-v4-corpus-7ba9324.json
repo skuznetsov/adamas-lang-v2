@@ -1,0 +1,233 @@
+{
+  "capture_warning": "The 184-byte capture stderr is the recorded ld64.lld warning about a missing Pin lib/crystal search directory. Capture exits 0 and publishes all 128 artifacts; view/replay stderr is empty.",
+  "decay": "The result is evidence for H7ba. Later source, schema, tool, or Pin-input changes require a fresh chain before making a claim about that later current corpus; the named-H execution remains historical. Documentation-only edits do not require recapture.",
+  "head": "7ba9324d74a6599d4d6e240a63c83484e6bf9644",
+  "historical_lineage": {
+    "earlier_packets": [
+      ".landmark/evidence/current-v4-corpus-d0313.json",
+      ".landmark/evidence/current-v4-corpus-9e62e.json",
+      ".landmark/evidence/current-v4-corpus-4fe1f31.json"
+    ],
+    "interpretation": "Those named-HEAD runs remain historical. At H4fe the unchanged Decimal UInt64 source first stopped at // [1717,2746); at H7ba it stops at elsif [2386,2391). This is barrier movement, not whole-file parser completion."
+  },
+  "limits": [
+    "No whole-source Pin AST parity.",
+    "No language semantics or typechecking.",
+    "No runtime or full Crystal/stdlib compatibility.",
+    "No bootstrap or S1 result."
+  ],
+  "next_frontier": "PROPOSED: investigate the current elsif barrier with source-authentic pinned comparisons before any parser admission. No fresh code/census claim is implied.",
+  "operations": [
+    {
+      "child": {
+        "child_timeout_seconds": 109,
+        "elapsed_seconds": 0.5647349576465786,
+        "exit_code": 0,
+        "output_limit_exceeded": false,
+        "timed_out": false,
+        "total_output_bytes_observed": 225,
+        "whole_timeout": false
+      },
+      "head": "7ba9324d74a6599d4d6e240a63c83484e6bf9644",
+      "input_snapshot": {
+        "count": 4156,
+        "sha256": "6000e425f890f8724c77b1e82eca22dcc304f2f2f252c5637fd0ccf94884f983",
+        "stable": true
+      },
+      "label": "owner-static-candidate-v4-view-20261010-03",
+      "published_output": {
+        "bytes": 64391,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-03/verified-view.json",
+        "sha256": "ad4e25c98d5330cd7dda6e87b71b5c5cd34422834ebf6980f0a54ddab093d9ad"
+      },
+      "record": {
+        "bytes": 2082655,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-03/record.json",
+        "sha256": "b5d3c28cd64b0c385ccd2f0b2ed0a38268cf45991a5c1a5b9565dc3f5e17c5da"
+      },
+      "stage": "verified-view",
+      "streams": {
+        "stderr": {
+          "bytes": 0,
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-03/stderr.raw",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 225,
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-view-20261010-03/stdout.raw",
+          "sha256": "1999783d2cac7e333f5bff8d89492f8651e33c609ca4ca5728c0592b610af0ff"
+        }
+      }
+    },
+    {
+      "argv_note": "Fixed full-capture command omitted --member-order.",
+      "child": {
+        "child_timeout_seconds": 100,
+        "elapsed_seconds": 5.940053666010499,
+        "exit_code": 0,
+        "output_limit_exceeded": false,
+        "timed_out": false,
+        "total_output_bytes_observed": 442,
+        "whole_timeout": false
+      },
+      "head": "7ba9324d74a6599d4d6e240a63c83484e6bf9644",
+      "input_snapshot": {
+        "count": 4168,
+        "sha256": "745e861e64d0a4114ca8a9ad32cea185b3ecd0432f683c3cd7ea7ff2b1c6377e",
+        "stable": true
+      },
+      "label": "owner-static-candidate-v4-full-capture-20261010-03",
+      "published_output": {
+        "bytes": 50107,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-03/candidate-run/run-index.json",
+        "sha256": "364e5a427ed8d684bcd8e13b767a7bf2be232f2f7e79a06f8cc6387846a906f2"
+      },
+      "record": {
+        "bytes": 2128054,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-03/record.json",
+        "sha256": "c76f73a78b24a1a5bf5ad5fad59f8a544ba95aa34ad2bb3cda3067c8669b74c3"
+      },
+      "stage": "candidate-capture",
+      "streams": {
+        "stderr": {
+          "bytes": 184,
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-03/stderr.raw",
+          "sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+        },
+        "stdout": {
+          "bytes": 258,
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-full-capture-20261010-03/stdout.raw",
+          "sha256": "8e4dd6e4dc346d23f116a2570b82b3ce69b6e18ed671f053e2c13e4291beede4"
+        }
+      }
+    },
+    {
+      "child": {
+        "child_timeout_seconds": 90,
+        "elapsed_seconds": 0.7023260002024472,
+        "exit_code": 0,
+        "output_limit_exceeded": false,
+        "timed_out": false,
+        "total_output_bytes_observed": 732,
+        "whole_timeout": false
+      },
+      "head": "7ba9324d74a6599d4d6e240a63c83484e6bf9644",
+      "input_snapshot": {
+        "count": 4302,
+        "sha256": "88de30965876258aea06a6aa1d0087fb7ed2c50e334d6dad5f621fdecd09db0b",
+        "stable": true
+      },
+      "label": "owner-static-candidate-v4-run-replay-20261010-03",
+      "record": {
+        "bytes": 2174521,
+        "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-run-replay-20261010-03/record.json",
+        "sha256": "93d6a8419b6e1f02bc717f883d538f3cd8f6da67c3853ec098eed55998adfccf"
+      },
+      "stage": "strict-run-replay",
+      "streams": {
+        "stderr": {
+          "bytes": 0,
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-run-replay-20261010-03/stderr.raw",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 732,
+          "path": ".cache/oracle/verification/owner-static-method/test-gate/runs/owner-static-candidate-v4-run-replay-20261010-03/stdout.raw",
+          "sha256": "c4f7ccff91f194bc5f65ecc2b353652f3ccd159812a09b16c16d12f23f387884"
+        }
+      }
+    }
+  ],
+  "pin": {
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+    "version": "1.21.1"
+  },
+  "replay_summary": {
+    "all_artifacts_published": true,
+    "manifest_view_identity": "Root independently verified manifest.verified_view() equals the published view; strict replay and all published member artifacts were recomputed.",
+    "parse": {
+      "Complete": 21,
+      "Unsupported": 107
+    },
+    "projection": {
+      "Complete": 21,
+      "NotAttempted": 107
+    },
+    "projection_failed": 0,
+    "published_members": 128
+  },
+  "schema": "adamas-v2-current-v4-corpus-evidence/v1",
+  "scope": "Static v2 literal local-require census, verified view, current-v4 candidate-wire publication, strict replay, and source-keyed first-issue extraction at the named clean HEAD only.",
+  "source_census": {
+    "closure_sha256": "d8073c8fd4373d20a1f7eb63a807a097d3f918932078b25076089d79f90c04e9",
+    "counts": {
+      "cycle_back_edges": 0,
+      "external_edges": 19,
+      "external_names": 5,
+      "local_edges": 159,
+      "members": 128,
+      "source_bytes": 1348897,
+      "unresolved_inputs": 0
+    },
+    "input_snapshot": {
+      "count": 154,
+      "sha256": "edc7fc52b7a85e0ba50b1df500be28b35677e5b88f3f4748bb60400056249234"
+    },
+    "manifest": {
+      "bytes": 86245,
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-7ba9324d74a6599d4d6e240a63c83484e6bf9644-01/static-local-manifest.json",
+      "sha256": "df594413be8fd322e02997f9ab60faa66e885d446649d8a6bc52958ef0aa1d06"
+    },
+    "manifest_sha256": "df594413be8fd322e02997f9ab60faa66e885d446649d8a6bc52958ef0aa1d06",
+    "package": "/private/tmp/adamas-v2-current-v4-source-census-7ba9324d74a6599d4d6e240a63c83484e6bf9644-01",
+    "plan": {
+      "bytes": 39312,
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-7ba9324d74a6599d4d6e240a63c83484e6bf9644-01/census-preflight/plan.json",
+      "sha256": "05c24f656e6dcc44dd3cc1caea89ac9dd66c8045283db129deeeac3828de2f55"
+    },
+    "profile_limits": {
+      "census_inputs": 320,
+      "profile": "v2",
+      "source_members": 256
+    },
+    "record": {
+      "bytes": 11878,
+      "path": "/private/tmp/adamas-v2-current-v4-source-census-7ba9324d74a6599d4d6e240a63c83484e6bf9644-01/census-run/record.json",
+      "sha256": "cd3496e741c5f8bddde6e95a7aba53f281664654670e6c1d4add5d7c88f5630a"
+    },
+    "schema": "adamas-v2-static-literal-local-require-closure/v2"
+  },
+  "source_keyed_diagnostics": {
+    "all_first_issues": "UnsupportedSyntax",
+    "break_next_witnesses": "The seven unchanged Break/Next witnesses’ movement to later first barriers was measured at H4fe and is preserved as historical context at H7ba; they remain Unsupported. H7ba does not claim fresh movement for these witnesses or whole-file parser completion.",
+    "decimal_uint64_first_issue": {
+      "artifact_sha256": "1f89df79b771b4c84ece1d74d2c590324374655d02473d620161adb1f5ec7f4f",
+      "column": 9,
+      "issue": {
+        "code": "UnsupportedSyntax",
+        "message": "elsif is outside the SourceSpan control slice",
+        "range": {
+          "end_byte": 2391,
+          "revision_ref": "r0",
+          "start_byte": 2386,
+          "type": "SourceSpan"
+        }
+      },
+      "line": 62,
+      "path": "src/adamas_v2/frontend/decimal_uint64_literal.cr",
+      "source_prefix_at_issue": "elsif",
+      "source_sha256": "db080963a95038f0cb4980574431bdb118c29b16264437c667c2e72a6feb906c"
+    },
+    "projection_failures": 0,
+    "recomputed_first_issues": 107,
+    "root_review": {
+      "bytes": 207672,
+      "path": "/private/tmp/adamas-v2-current-v4-root-review-7ba9324-20261010-01.json",
+      "sha256": "a808d42794a1888627d1ad60004fbb490e9bceb86765cb3938cbe7708556e2ce"
+    },
+    "scope": "Clean committed static inventory, verifier-produced view, full 128-member publication, strict replay, and source-keyed first-issue extraction only. No whole-source Pin AST parity, semantics, execution, compatibility, or bootstrap.",
+    "verdict": "ROBUST_WITHIN_SCOPED_CLAIM"
+  },
+  "status": "VERIFIED"
+}
