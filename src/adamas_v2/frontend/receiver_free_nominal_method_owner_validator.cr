@@ -33,6 +33,48 @@ module AdamasV2
       owner.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) && owner.children.last? == body.ref
     end
 
+    # Case admission also needs reverse coverage for a visibility modifier in
+    # source when a candidate graph omits the corresponding wrapper. Keep this
+    # stricter check local to Case; other consumers retain valid?'s existing
+    # receiver-free nominal ownership rules.
+    def valid_for_case?(method_index : Int32, parent_index : Array(Int32), allow_visibility_wrapper : Bool) : Bool
+      return false unless valid?(method_index, parent_index, allow_visibility_wrapper)
+
+      method = @nodes[method_index]
+      member_index = method_index
+      method_parent = parent_index[method_index]?
+      return false unless method_parent
+      if method_parent >= 0 && @nodes[method_parent].kind.visibility_modifier?
+        member_index = method_parent
+      end
+
+      body_index = parent_index[member_index]?
+      return false unless body_index && body_index >= 0
+      body = @nodes[body_index]
+      owner_index = parent_index[body_index]?
+      return false unless owner_index && owner_index >= 0
+      owner = @nodes[owner_index]
+
+      member = @nodes[member_index]
+      member_position = body.children.index(member.ref)
+      return false unless member_position
+
+      prefix_start = if member_position > 0
+                       previous_ref = body.children[member_position - 1]
+                       @nodes[previous_ref.index.to_i32].span.end_byte
+                     else
+                       header_end = owner.children.size - 1
+                       return false if header_end <= 0
+                       header_children = owner.children[0...header_end]
+                       header_ref = header_children.last?
+                       return false unless header_ref
+                       @nodes[header_ref.index.to_i32].span.end_byte
+                     end
+
+      prefix_start <= member.span.start_byte &&
+        @layout.skip_complete_control_separators(prefix_start, member.span.start_byte) == member.span.start_byte
+    end
+
     private def valid_visibility_wrapper?(wrapper : SyntaxNode, method : SyntaxNode) : Bool
       visibility = wrapper.visibility
       return false unless wrapper.kind.visibility_modifier? && wrapper.children.size == 1 &&

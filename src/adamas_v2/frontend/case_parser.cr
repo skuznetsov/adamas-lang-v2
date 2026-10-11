@@ -18,6 +18,8 @@ module AdamasV2
       arm_slot = StatementSlot::CaseArmBody
       if origin_slot.in?(StatementSlot::DirectSelfCaseMethodBody, StatementSlot::DirectSelfCaseArmBody)
         arm_slot = StatementSlot::DirectSelfCaseArmBody
+      elsif origin_slot.in?(StatementSlot::DirectVisibilityMethodBody, StatementSlot::VisibilityCaseArmBody)
+        arm_slot = StatementSlot::VisibilityCaseArmBody
       end
       @session.with_nesting(keyword.span, "case") do
         @session.consume_item

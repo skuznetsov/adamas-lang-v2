@@ -336,10 +336,23 @@ module AdamasV2
         raise ArgumentError.new("Case MethodBody must belong to a receiver-free nominal MethodDef")
       end
       method = nodes[method_index]
+      owner_member_index = method_index
       if method.kind.method_def? && method.children.size == 2 &&
          nodes[method.children.first.index.to_i32].kind.method_signature? &&
          method.children.last == nodes[method_body_index].ref
-        # Preserve the existing receiver-free route unchanged.
+        method_parent_index = parent_index[method_index]
+        visibility_wrapper = method_parent_index >= 0 && nodes[method_parent_index].kind.visibility_modifier?
+        unless ReceiverFreeNominalMethodOwnerValidator.new(nodes, @layout).valid_for_case?(
+                 method_index, parent_index, visibility_wrapper
+               )
+          raise ArgumentError.new("Case requires a source-authenticated receiver-free nominal method")
+        end
+        if visibility_wrapper
+          if control_ancestor
+            raise ArgumentError.new("visibility-wrapped Case cannot inherit a nested Case grant through If/Unless")
+          end
+          owner_member_index = method_parent_index
+        end
       elsif method.kind.method_def? && method.children.size == 3 &&
             nodes[method.children[0].index.to_i32].kind.method_self_receiver? &&
             nodes[method.children[1].index.to_i32].kind.method_signature? &&
@@ -353,7 +366,7 @@ module AdamasV2
       else
         raise ArgumentError.new("Case MethodBody must belong to an admitted nominal MethodDef")
       end
-      nominal_body_index = parent_index[method_index]
+      nominal_body_index = parent_index[owner_member_index]
       unless nominal_body_index >= 0 && nodes[nominal_body_index].kind.nominal_body?
         raise ArgumentError.new("Case MethodDef must be a direct NominalBody member")
       end

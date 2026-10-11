@@ -106,9 +106,9 @@ def run():
                 or len(syntax_kinds) != 76
                 or syntax_kinds[-1] != "NamedArgument"
                 or doc.get("coverage", {}).get("enum_domains") != doc.get("enum_domains")
-                or len(module.EXPECTED_SOURCE_BINDINGS) != 45
+                or len(module.EXPECTED_SOURCE_BINDINGS) != 47
                 or not isinstance(source_paths, list)
-                or len(source_paths) != 45
+                or len(source_paths) != 47
                 or set(source_paths) != set(module.EXPECTED_SOURCE_BINDINGS)
             ):
                 result["failures"].append({"case": "positive", "reason": "identity, closed domain, or exact map digest mismatch"})

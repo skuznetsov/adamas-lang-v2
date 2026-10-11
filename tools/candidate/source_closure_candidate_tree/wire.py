@@ -551,6 +551,7 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any]) -
     _validate_elsif_chain_family(nodes, child_slots, spans, source_bytes)
     _validate_receiver_brace_control_family(nodes, child_slots, spans, source_bytes)
     _validate_named_call_arguments_family(nodes, child_slots, spans, source_bytes)
+    _validate_case_visibility_family(nodes, child_slots, spans, source_bytes)
 
 
 def _validate_proc_literal_family(nodes, child_slots, spans, source_bytes):
@@ -717,6 +718,34 @@ def _validate_named_call_arguments_family(nodes, child_slots, spans, source_byte
         raise
     except Exception as exc:
         raise CandidateWireError(f"Named call argument transport is invalid: {exc}") from exc
+
+
+def _validate_case_visibility_family(nodes, child_slots, spans, source_bytes):
+    # This guard is unconditional. Source-authored visibility Cases cannot be
+    # hidden by omitting or retagging every candidate Case node.
+    helper_path = Path(__file__).with_name("case_when_visibility_validation.py")
+    module_name = "_adamas_candidate_case_when_visibility_validation"
+    module = sys.modules.get(module_name)
+    if module is None:
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise CandidateWireError("The fixed Case-visibility source validator cannot be loaded")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(module_name, None)
+            raise
+    validate = getattr(module, "validate_case_visibility_wire", None)
+    if not callable(validate):
+        raise CandidateWireError("The fixed Case-visibility source validator has no entry point")
+    try:
+        validate(nodes, child_slots, spans, source_bytes)
+    except CandidateWireError:
+        raise
+    except Exception as exc:
+        raise CandidateWireError(f"Case visibility transport is invalid: {exc}") from exc
 
 
 def _validate_method_keyword_separator(node: dict[str, Any], span: dict[str, Any],

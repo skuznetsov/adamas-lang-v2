@@ -1,27 +1,28 @@
 # adamas_v2
 
-Adamas v2 is an experimental compiler project targeting Crystal 1.21.1. Its current implementation includes bounded frontend syntax, a one-unit nominal index, a bounded project-scoped nominal inventory and path query, and an executable native scalar subset. General semantic resolution, full Crystal language and standard-library compatibility, and `S0 → S1 → S2 → S3` bootstrap remain open. See the [implemented feature inventory](FEATURES.md) for capability levels and evidence scopes, and the [Frontier SDD](docs/FRONTIER_SDD.md) for the project goal and active frontier.
+Adamas v2 is an experimental compiler project targeting Crystal 1.21.1. Its current implementation includes bounded frontend syntax, a one-unit nominal index, a bounded project-scoped nominal inventory and path query, and an executable native scalar subset. General semantic resolution, complete Crystal and standard-library compatibility, and the `S0 → S1 → S2 → S3` bootstrap remain open. See [FEATURES.md](FEATURES.md) for admitted capability and evidence scopes, and [BOOTSTRAP_SDD.md](docs/BOOTSTRAP_SDD.md) for the ordered implementation frontier.
 
 ## Installation
 
-TODO: Write installation instructions here
+Use Crystal 1.21.1 and install the project's Shards dependencies with `shards install`.
 
 ## Usage
 
-TODO: Write usage instructions here
+This is a compiler development project, not a general-purpose Crystal compiler. Check [FEATURES.md](FEATURES.md) before relying on a syntax or runtime capability; behavior outside the recorded slices remains unsupported or unverified.
 
 ## Development
 
-TODO: Write development instructions here
+Run the suite with `crystal spec` or target a spec file with `crystal spec path/to/spec.cr`. Check formatting for changed Crystal files with `crystal tool format --check path/to/file.cr`.
+
+The current development goal remains full Crystal 1.21.1 compatibility and bootstrap. Follow the ordered source-closure and semantic frontiers in [BOOTSTRAP_SDD.md](docs/BOOTSTRAP_SDD.md); the bounded Case visibility work and its verification are recorded in the [Case visibility evidence packet](.landmark/evidence/case-when-visibility-method.json).
 
 ## Contributing
 
-1. Fork it (<https://github.com/your-github-user/adamas_v2/fork>)
-2. Create your feature branch (`git checkout -b my-new-feature`)
-3. Commit your changes (`git commit -am 'Add some feature'`)
-4. Push to the branch (`git push origin my-new-feature`)
-5. Create a new Pull Request
+1. Fork the repository.
+2. Create a feature branch (`git checkout -b my-new-feature`).
+3. Commit the change with its relevant tests and documentation.
+4. Push the branch and open a pull request.
 
 ## Contributors
 
-- [Sergey Kuznetsov](https://github.com/your-github-user) - creator and maintainer
+- Sergey Kuznetsov - creator and maintainer

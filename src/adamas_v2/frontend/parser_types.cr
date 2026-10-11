@@ -20,6 +20,7 @@ module AdamasV2
     CaseArmBody
     DirectSelfCaseMethodBody
     DirectSelfCaseArmBody
+    VisibilityCaseArmBody
   end
 
   # One statement-local permission to select an indexed write instead of an

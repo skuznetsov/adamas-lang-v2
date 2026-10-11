@@ -1,0 +1,830 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "case-when-visibility-method",
+  "title": "Case syntax and source ownership in visibility-wrapped receiver-free methods",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The visibility-wrapped receiver-free Case syntax and source-owner/wire guards pass the frozen six-step Regression05 gate at the recorded precommit HEAD and exact input snapshot. This is bounded syntax/ownership/wire verification only; it does not close Case semantics, general Crystal compatibility, or the bootstrap goal.",
+    "scope": [
+      "one authenticated private or protected wrapper around a receiver-free MethodDef directly in the final ClassDef/ModuleDef NominalBody",
+      "ordinary subject-bearing Case as a direct method-body statement, a following sibling outside the Case span, and direct nested Cases in ordered WhenBody/ElseArm statement lists",
+      "source-authenticated opener, nominal Path spelling/geometry, owner-name binding, and Pin Unicode 17 Lu/Lt constant-prefix controls",
+      "Regression05: nine-path Crystal format check; frozen 133-file suite with 1,647 examples, 0 failures/errors/pending; and four Python V5 loader/named-call/Case-wire/owner-identity controls, all exit 0",
+      "root physical pre/post audit of 3,043 frozen bindings across prepared/before/after sets (9,129 rows, 101,922,468 bytes), unchanged at canonical snapshot SHA-256 4ef4800b1de822b32104b6b7e7c33ef284e223b53c89a59ca4eac2a0c07fd16f"
+    ],
+    "not_claimed": [
+      "Pin AST parity or source-closure VerifiedView/CaptureRunner provenance for the held fixture artifact",
+      "Case evaluation, pattern matching, equality, exhaustiveness, lowering, native execution, or runtime semantics",
+      "Case beneath If/Unless, visibility-wrapped def self, receiver-qualified/call-block methods, case/in, whole-source compatibility, or complete Crystal/stdlib compatibility",
+      "S0-to-S1-to-S2-to-S3 bootstrap; no S1 stage or receipt exists"
+    ]
+  },
+  "source_state": {
+    "capture_kind": "Frozen Regression05 invocation input state. Hashes below identify the bound public code, spec, fixture, tool, map, and ignored SDD/Unicode note inputs; post-run reporting edits are separate metadata and are not represented as part of this tested snapshot.",
+    "head": "3bf40eb672da661a3e56a4a962e43237c6ab51ee",
+    "active_v5_map_sha256": "717e30be4005a7896417068b84155377207712639ef373b76107b6ad85304bc7",
+    "active_v5_map_note": "Regression05 bound schema version 5 with 76 syntax kinds and 47 source bindings; map and source anchors were exercised by the frozen loader/wire controls.",
+    "pin": {
+      "compiler": "Crystal 1.21.1",
+      "binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "production_inputs": [
+      {
+        "path": "src/adamas_v2/frontend/parser_types.cr",
+        "sha256": "f1a027cb7dd1107466440727a895267fe692254fc28cb479e2e514709e15b186"
+      },
+      {
+        "path": "src/adamas_v2/frontend/parser.cr",
+        "sha256": "9262304a6729a2ff641700b9b540d296bac35dcc601b8a78b416088434266ed2"
+      },
+      {
+        "path": "src/adamas_v2/frontend/case_parser.cr",
+        "sha256": "dc82930c0293ea33b8c0a98d37c31db6439be075359c9ed3dd4f8d33f04d7abf"
+      },
+      {
+        "path": "src/adamas_v2/frontend/receiver_free_nominal_method_owner_validator.cr",
+        "sha256": "6d08912eaed2ff28a8e3378e6c381229e9edaf0135e864d7d45b4db09e281ac8"
+      },
+      {
+        "path": "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+        "sha256": "e2f11fc903bdd53254089ba278f3d338349451c4f3c66b6b222fbc16914b5391"
+      }
+    ],
+    "spec_and_fixture_inputs": [
+      {
+        "path": "spec/frontend/case_when_visibility_method_spec.cr",
+        "sha256": "13add5f0c76065b7884b84054bec4efc03559fd062870ca28cd0f50e656c984b"
+      },
+      {
+        "path": "spec/frontend/case_when_control_ownership_spec.cr",
+        "sha256": "6211129e3885879cd83dbd0a30171fd50156f9d3489ae6a0dc62482544b2795e"
+      },
+      {
+        "path": "spec/frontend/case_when_spec.cr",
+        "sha256": "86de8f79f5cea811beb8abbd6c552b3a2a1a919be9f2a14f8f35246ff80e00ee"
+      },
+      {
+        "path": "spec/frontend/receiver_parenthesized_call_block_spec.cr",
+        "sha256": "ab4ed3209cfe667209adffcf1ac145a549ffdfc2a7ec2ef5c5685fde0dbf4a97"
+      },
+      {
+        "path": "spec/frontend/check_candidate_schema_v5_loader.py",
+        "sha256": "b2b12683e560dd4a4b1e1f00f0a5c599c55781e0a12a243f1cfb4a729092cd9b"
+      },
+      {
+        "path": "spec/frontend/check_source_closure_named_call_arguments_projection.py",
+        "sha256": "8bab17b4bdcc58950212a334e291a3d97a0368e90917b44fe2025a5bf4ac783c"
+      },
+      {
+        "path": "spec/frontend/check_case_when_visibility_wire.py",
+        "sha256": "5d1a42fd364bc57808c6be3d1e4ce3e440229a4eb2926ca1e163591afd210b77"
+      },
+      {
+        "path": "spec/frontend/check_case_owner_identity_wire.py",
+        "sha256": "0ce86413bc0a22a90c82fddbde38613112f1c5eccc60819aa069435bf3a3237d"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_case_when_visibility/candidate-schema-v5-map-717e30.json",
+        "sha256": "717e30be4005a7896417068b84155377207712639ef373b76107b6ad85304bc7"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_case_when_visibility/producer_result.json",
+        "sha256": "06f2bad662297cb9a8be50454564f19c011998883fcf2e7de55c039f48740932"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_case_when_visibility/visibility_candidate.json",
+        "sha256": "264994e74fcb61fa32bcb62dca415120f5b43f5cedffadb2ce3522ef459c7440"
+      },
+      {
+        "path": "spec/frontend/fixtures/parser_source_span_case_when_visibility/visibility_wrapped_receiver_free.cr",
+        "sha256": "6d7589f063d475831371e4a8c589e06064f61ad00e46fe28da8d75c2714e4cb6"
+      }
+    ],
+    "design_input": {
+      "path": "docs/CASE_WHEN_VISIBILITY_SDD.md",
+      "sha256": "eeab75f90e8e15f5fc75d57e77208c332a6085530e28d287410518e77b4827bd",
+      "relationship": "Ignored SDD bytes were bound by the Regression05 frozen snapshot; this packet is a post-run reporting revision."
+    },
+    "working_tree_hashes": {
+      "src/adamas_v2/frontend/parser_types.cr": "f1a027cb7dd1107466440727a895267fe692254fc28cb479e2e514709e15b186",
+      "src/adamas_v2/frontend/parser.cr": "9262304a6729a2ff641700b9b540d296bac35dcc601b8a78b416088434266ed2",
+      "src/adamas_v2/frontend/case_parser.cr": "dc82930c0293ea33b8c0a98d37c31db6439be075359c9ed3dd4f8d33f04d7abf",
+      "src/adamas_v2/frontend/receiver_free_nominal_method_owner_validator.cr": "6d08912eaed2ff28a8e3378e6c381229e9edaf0135e864d7d45b4db09e281ac8",
+      "src/adamas_v2/frontend/case_when_ownership_validator.cr": "e2f11fc903bdd53254089ba278f3d338349451c4f3c66b6b222fbc16914b5391",
+      "tools/candidate/source_closure_candidate_schema_v5.py": "eeee40e6ecb131006af2074146d9e098403adc26314ae41b901fe5cc2ae8d18d",
+      "tools/candidate/source_closure_candidate_schema_v5.json": "717e30be4005a7896417068b84155377207712639ef373b76107b6ad85304bc7",
+      "tools/candidate/source_closure_candidate_tree/wire.py": "13b1a3cd990332c5ad70a7070bd8931992e9343b47323155cfdde33f57ce1f79",
+      "tools/candidate/source_closure_candidate_tree/case_when_visibility_validation.py": "8ad851a9fef16a12dd024299868e1f6bed9eb63646d4471204de6a0aac604000",
+      "tools/candidate/source_closure_candidate_tree/constant_path_unicode_prefix.py": "2cd79a4bde58ecf8373090c3ac5407356064f2f1cdf93ebaa51ddf0ef4e5a704",
+      "tools/candidate/generate_constant_path_unicode_prefix.py": "ea1fb6d02a91289648f44c68442fe0e884021cbeea3dd72595c06afa8c42419c",
+      "tools/candidate/licenses/crystal/Apache-2.0.txt": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
+      "tools/candidate/licenses/crystal/Swift-exception.txt": "3fd829e25ba4b34da7bfcb6dfb201e7bda8379b55b1ec37bbd425907f07f4311",
+      "tools/candidate/licenses/crystal/NOTICE.md": "56185a131ad911e7e025864ebe42e2f3ed3ca37cd4ac14823796b079a184a0c6",
+      "spec/frontend/case_when_visibility_method_spec.cr": "13add5f0c76065b7884b84054bec4efc03559fd062870ca28cd0f50e656c984b",
+      "spec/frontend/case_when_control_ownership_spec.cr": "6211129e3885879cd83dbd0a30171fd50156f9d3489ae6a0dc62482544b2795e",
+      "spec/frontend/case_when_spec.cr": "86de8f79f5cea811beb8abbd6c552b3a2a1a919be9f2a14f8f35246ff80e00ee",
+      "spec/frontend/receiver_parenthesized_call_block_spec.cr": "ab4ed3209cfe667209adffcf1ac145a549ffdfc2a7ec2ef5c5685fde0dbf4a97",
+      "spec/frontend/check_candidate_schema_v5_loader.py": "b2b12683e560dd4a4b1e1f00f0a5c599c55781e0a12a243f1cfb4a729092cd9b",
+      "spec/frontend/check_source_closure_named_call_arguments_projection.py": "8bab17b4bdcc58950212a334e291a3d97a0368e90917b44fe2025a5bf4ac783c",
+      "spec/frontend/check_case_when_visibility_wire.py": "5d1a42fd364bc57808c6be3d1e4ce3e440229a4eb2926ca1e163591afd210b77",
+      "spec/frontend/check_case_owner_identity_wire.py": "0ce86413bc0a22a90c82fddbde38613112f1c5eccc60819aa069435bf3a3237d",
+      "spec/frontend/fixtures/parser_source_span_case_when_visibility/candidate-schema-v5-map-717e30.json": "717e30be4005a7896417068b84155377207712639ef373b76107b6ad85304bc7",
+      "spec/frontend/fixtures/parser_source_span_case_when_visibility/producer_result.json": "06f2bad662297cb9a8be50454564f19c011998883fcf2e7de55c039f48740932",
+      "spec/frontend/fixtures/parser_source_span_case_when_visibility/visibility_candidate.json": "264994e74fcb61fa32bcb62dca415120f5b43f5cedffadb2ce3522ef459c7440",
+      "spec/frontend/fixtures/parser_source_span_case_when_visibility/visibility_wrapped_receiver_free.cr": "6d7589f063d475831371e4a8c589e06064f61ad00e46fe28da8d75c2714e4cb6",
+      "docs/CASE_WHEN_VISIBILITY_SDD.md": "eeab75f90e8e15f5fc75d57e77208c332a6085530e28d287410518e77b4827bd",
+      "docs/CONSTANT_PATH_UNICODE_PREFIX.md": "c0874d8fb7230972857e943efe1abce2bea221b45ced51a908e3fcddecadf8bd"
+    }
+  },
+  "contract": {
+    "admitted": [
+      "ordinary subject-bearing Case with nonempty ordered When arms and optional nonempty final Else, only in the direct receiver-free visibility-method body and direct arm statement lists",
+      "direct nested Case statements in WhenBody/ElseArm, preserving exact source-owned arm ordering and following sibling boundaries"
+    ],
+    "rejected_or_guard_only": [
+      "Case below If/Unless, including inside a visibility-origin arm; ordinary If/Unless in an arm remains admitted when it contains no Case",
+      "top-level, receiver-qualified, call-block, visibility-wrapped def self, case/in, pattern, empty-arm, and unsupported statement/value slots",
+      "native lowering remains fail-closed for Case"
+    ],
+    "ownership": "The Case-only owner route authenticates the visibility wrapper and requires the source prefix from the previous nominal member (or final nominal-header child) to the actual method/wrapper to contain only complete control separators. Generic receiver-free method-owner validation is unchanged. The nominal owner identity must bind the exact source `class`/`module` opener and full Path geometry/spelling: absolute marker, every segment name/span, separators, and enclosing path span are checked against source bytes without normalization. Existing abstract-prefix trivia and pinned-Crystal-accepted qualified, absolute, and Unicode forms must remain intact; the Unicode guard follows Crystal Lu/Lt behavior rather than Python `str.isupper`."
+  },
+  "verification": {
+    "focused_red": {
+      "result_path": "/private/tmp/adamas-v2-case-visibility-focused-20261011-03/execution-01/result.json",
+      "result_sha256": "9f8b9f03f4ed514369283562e56460a9bfdb9fa2fa8ced24ba0cb530b188694a",
+      "examples": 5,
+      "failures": 1,
+      "errors": 0,
+      "pending": 0,
+      "signal": "The sole intended failure was that a topology-valid candidate omitting the source-authored private/protected wrapper was accepted before the Case-only source-prefix guard."
+    },
+    "focused_green": {
+      "result_path": "/private/tmp/adamas-v2-case-visibility-focused-20261011-04/execution-01/result.json",
+      "result_sha256": "6303c93f099a3bbabdfc22ac654b392150bf8c74e1c20f56a74c9ab6f01dc971",
+      "snapshot_payload_sha256": "26a81c245f6ffb9712d4be2451a83db48a9a91683a3620e958b875f7b9fe08c5",
+      "examples": 5,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0,
+      "signal": "All three wrapper-omission controls, including prior-member omission, were rejected by the sealed tree owner guard."
+    },
+    "format": {
+      "status": "PASS",
+      "paths": 6,
+      "bytes_changed": 0,
+      "scope": "The five Crystal production files plus the focused Crystal spec; formatting only."
+    },
+    "held_producer": {
+      "result_sha256": "2ffec03a627aad3675c68864b988d1a0da0b3ee07699f7656f1e06d5bad53b63",
+      "artifact_sha256": "264994e74fcb61fa32bcb62dca415120f5b43f5cedffadb2ce3522ef459c7440",
+      "candidate_nodes": 50,
+      "source_fixture": "spec/frontend/fixtures/parser_source_span_case_when_visibility/visibility_wrapped_receiver_free.cr",
+      "provenance": "Actual Adamas Parser + MemberSerializer output with held fixture identity; not a VerifiedView or CaptureRunner capture and not Pin parity."
+    },
+    "helper_only_red": {
+      "result_sha256": "7ab1afce1c28d6b883359cce2084cfbd7cd49bc3f0ef9d6e55c93c440f4840ad",
+      "stable_inputs": 178,
+      "signal": "Strict wire validation accepted the authentic held donor, then the old helper accepted flattened source If/Unless ancestry in two controls. This is not a pass for the revised helper or unconditional wire guard.",
+      "superseded_attempt": {
+        "result_sha256": "85715bb3fbd86c1bd7a97c4f65926a68cddf237da2ddb4cd6ab0850b22ed2e5c",
+        "signal": "Earlier helper GREEN attempt failed its zero-ancestry positive zip case; helper06 addresses the strict-zip boundary. Retain as a failed/superseded receipt, not as evidence against current helper behavior."
+      }
+    },
+    "pending": [],
+    "excluded_attempts": [
+      "Focused execution 02 is invalid because its synthetic arena violated required postorder/root-final topology.",
+      "Producer execution 01 stopped at setup because the pinned Crystal API lacks File.read_bytes; the succeeding producer result above is the valid artifact lineage.",
+      "Owner falsifier package01 was PREPARED_ONLY and never executed; static review caught an incorrect private import/supervisor digest, so it is excluded from behavioral evidence.",
+      "Owner-guard private package01 was not executed: static review found that Python str.isupper admits Unicode Nl (including the Roman-numeral control), while pinned Crystal 1.21.1 accepts Lu/Lt. It is excluded from behavioral evidence. The later private package02 uses an exact Pin Unicode 17 Lu/Lt table and titlecase/Roman controls; it remains unexecuted and is not public integration evidence."
+    ],
+    "current_epoch": {
+      "status": "REGRESSION05_PASS; ROOT_PRE_POST_AUDIT_PASS",
+      "regression04_bound_case_spec_sha256": "0abe3af402d6a3fe5e3ac2102d4604c91ddc7e11f4ded3cd4b84d2b16381762f",
+      "regression04_bound_portable_checker_sha256": "5d1a42fd364bc57808c6be3d1e4ce3e440229a4eb2926ca1e163591afd210b77",
+      "active_map_schema_version": 5,
+      "active_map_syntax_kind_count": 76,
+      "active_map_source_binding_count": 47,
+      "regression05_driver_path": "/private/tmp/adamas-v2-case-visibility-root-regression-20261011-05/root_regression05.py",
+      "regression05_driver_sha256": "1dd29b8bb0b8258ebac5543ba2be323334af4bd51ec299dfafb5a1dbe8fa78ba",
+      "regression05_roster_sha256": "23c29bba7ae2218d8d34db27d273b15b5cfccb4e4c0a7058360908ec3e38379f",
+      "regression05_snapshot_sha256": "4ef4800b1de822b32104b6b7e7c33ef284e223b53c89a59ca4eac2a0c07fd16f",
+      "regression05_binding_count": 3043,
+      "regression05_binding_bytes": 101922468,
+      "regression05_bound_case_spec_sha256": "86de8f79f5cea811beb8abbd6c552b3a2a1a919be9f2a14f8f35246ff80e00ee",
+      "regression05_bound_sdd_sha256": "eeab75f90e8e15f5fc75d57e77208c332a6085530e28d287410518e77b4827bd",
+      "regression04_bound_public_case_checker_sha256": "5d1a42fd364bc57808c6be3d1e4ce3e440229a4eb2926ca1e163591afd210b77",
+      "regression04_bound_public_owner_helper_sha256": "8ad851a9fef16a12dd024299868e1f6bed9eb63646d4471204de6a0aac604000",
+      "regression04_bound_focused_spec_sha256": "13add5f0c76065b7884b84054bec4efc03559fd062870ca28cd0f50e656c984b",
+      "regression04_bound_owner_checker_sha256": "0ce86413bc0a22a90c82fddbde38613112f1c5eccc60819aa069435bf3a3237d",
+      "regression05_physical_preaudit_status": "PASS_FOR_PREPARED_INPUT_STABILITY_BEFORE_RUN",
+      "regression05_physical_postaudit_status": "PASS_FOR_ALL_PREPARED_BEFORE_AFTER_BINDINGS_AND_CLEANUP",
+      "regression05_bound_public_case_checker_sha256": "5d1a42fd364bc57808c6be3d1e4ce3e440229a4eb2926ca1e163591afd210b77",
+      "regression05_bound_public_owner_helper_sha256": "8ad851a9fef16a12dd024299868e1f6bed9eb63646d4471204de6a0aac604000",
+      "regression05_bound_focused_spec_sha256": "13add5f0c76065b7884b84054bec4efc03559fd062870ca28cd0f50e656c984b",
+      "regression05_bound_owner_checker_sha256": "0ce86413bc0a22a90c82fddbde38613112f1c5eccc60819aa069435bf3a3237d"
+    },
+    "strict_wire_green03": {
+      "result_path": "/private/tmp/adamas-v2-case-visibility-wire-gate-20261011-03/execution-01/result.json",
+      "result_sha256": "787cbc272b23fc43d9ead8f83b3bdcc55fc319c6c6a1e4e5b2b805843a6e6016",
+      "stdout_sha256": "0b824c30502f4b18fc661e6cd112609b951ce41da4f11f81a7209514834d95c8",
+      "checker_sha256": "1422c575a96419d87c6fca0f3106b0f0fc921b326716ac17d974befdb5c13bd1",
+      "helper_sha256": "aa687f18f917bd856bf6a8a01209e92b0111c83172af77f37f54edbbd285e2dd",
+      "input_count": 187,
+      "input_bytes": 13161075,
+      "inputs_stable": true,
+      "signal": "PASS for one authentic held Parser+MemberSerializer artifact and two flattened If/Unless controls through source-ancestry refusal. The checker was a private copy; no current checked-in checker, Pin parity, or CaptureRunner provenance is established.",
+      "invocation_state": {
+        "precommit_head": "3bf40eb672da661a3e56a4a962e43237c6ab51ee",
+        "input_snapshot_sha256": "21f7758ac30500c09b1a1b08e294148c28a55dbce55160793a12f4f5c72b631b",
+        "input_count": 187,
+        "input_bytes": 13161075,
+        "helper_sha256": "aa687f18f917bd856bf6a8a01209e92b0111c83172af77f37f54edbbd285e2dd",
+        "checker_sha256": "1422c575a96419d87c6fca0f3106b0f0fc921b326716ac17d974befdb5c13bd1",
+        "runner_sha256": "46c38b8fd6cb7f3c395a15c7ce05c01f44e203859dacac46bb5a2771ebadb9c9",
+        "case_sdd_sha256": null,
+        "note": "The receipt is scoped to these invocation inputs; no equivalence to later documentation revisions is asserted."
+      }
+    },
+    "owner_identity_public_wire_red": {
+      "result_path": "/private/tmp/adamas-v2-case-visibility-owner-falsifier-20261011-02/execution-01/result.json",
+      "result_sha256": "c0da02007117e6a25a366c3d2c815162eb5198902ebff2e3714617092ac2b8e8",
+      "probe_status": "RED_OBSERVED",
+      "claim_scope": "one same-source, same-topology PathSegment.name mutation against the held Case visibility candidate through the checked-in public checker, helper, and integrated V5 wire",
+      "mutation": {
+        "node_kind": "PathSegment",
+        "field": "name",
+        "original": "VisibilityCaseProbe",
+        "replacement": "ForgedOwnerIdentity",
+        "source_unchanged": true,
+        "geometry_unchanged": true,
+        "topology_unchanged": true
+      },
+      "candidate_provenance": "Held actual Adamas Parser + MemberSerializer candidate; mutation was synthetic after production, not Parser output, Pin parity, CaptureRunner, or VerifiedView.",
+      "held_artifact_sha256": "264994e74fcb61fa32bcb62dca415120f5b43f5cedffadb2ce3522ef459c7440",
+      "source_sha256": "6d7589f063d475831371e4a8c589e06064f61ad00e46fe28da8d75c2714e4cb6",
+      "historical_schema_map_sha256": "717e30be4005a7896417068b84155377207712639ef373b76107b6ad85304bc7",
+      "public_checker_sha256": "ae51e9f3da58c92afe7053bd3d746a74ca87c495f31654f01b518eae32931eaf",
+      "integrated_wire_sha256": "13b1a3cd990332c5ad70a7070bd8931992e9343b47323155cfdde33f57ce1f79",
+      "helper_sha256": "aa687f18f917bd856bf6a8a01209e92b0111c83172af77f37f54edbbd285e2dd",
+      "input_snapshot": {
+        "binding_count": 35,
+        "input_bytes": 7605868,
+        "canonical_sha256": "c0552220d5599e34d0f86903e87795f709b542bcfffba43cd9f19fe900c6e649",
+        "inputs_stable": true
+      },
+      "process": {
+        "harness_status": "PASS (probe completed; this does not mean the falsifier passed)",
+        "exit_code": 0,
+        "stdout_bytes": 873,
+        "stdout_sha256": "d0aea5e221f9f2b13522b54e923b6d2ed5653c3f87526a9006b26ac03f29ceac",
+        "stderr_bytes": 0,
+        "elapsed_seconds": 0.229017,
+        "process_group_id": 22341,
+        "process_group_absent_after_cleanup": true
+      },
+      "signal": "The checked-in public checker and owner helper accepted the synthetic renamed PathSegment; wire_status was wire-accepted and helper_status was helper-accepted. This refutes owner-name binding for the tested path only.",
+      "resolution": "Superseded within the tested slice by the Regression05 case-owner-identity-wire-controls step, which passed current source, Unicode, ancestry, and full-wire refusal controls for the synthetic rename."
+    },
+    "unicode_prefix_root_observations": {
+      "evidence_class": "Supplementary root tool-output observations; not a separately persisted or frozen gate receipt.",
+      "pin": {
+        "crystal_version": "1.21.1",
+        "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+        "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+        "unicode_version": "17.0.0"
+      },
+      "pinned_inputs": {
+        "src/compiler/crystal/syntax/lexer.cr": "613421a39cd73bb47d251e9b3fff98768d5e3a9be0977a1c3b802385e5cf144d",
+        "src/unicode/unicode.cr": "9fec8d7f4133318a99292f5ee9adf215d611a12532858754801111def2404606",
+        "src/unicode/data.cr": "240abca769cc02e085542ef77c50d4de83409fc161737dac34a6f4a799b4bd13",
+        "scripts/generate_unicode_data.cr": "aa58d625b27e13bd12c440c2a3636559c2f04d3ba47d6bf8ed41300d05339a92"
+      },
+      "repository_artifacts": {
+        "tools/candidate/generate_constant_path_unicode_prefix.py": "ea1fb6d02a91289648f44c68442fe0e884021cbeea3dd72595c06afa8c42419c",
+        "tools/candidate/source_closure_candidate_tree/constant_path_unicode_prefix.py": "2cd79a4bde58ecf8373090c3ac5407356064f2f1cdf93ebaa51ddf0ef4e5a704",
+        "docs/CONSTANT_PATH_UNICODE_PREFIX.md": "c0874d8fb7230972857e943efe1abce2bea221b45ced51a908e3fcddecadf8bd"
+      },
+      "root_observations": [
+        "The public pin-bound generator was run over exact Pin unicode.cr and data.cr inputs; its output was byte-equal to the final public module.",
+        "An independent parse of the Pin put rows expanded Lu/Lt membership and matched the audited module predicate over all 1,114,112 codepoints; the tables contain 152 Lu rows and 7 Lt rows, with 1,917 members total.",
+        "A syntax-tree comparison found the final public module body equivalent to the independently audited pre-relocation module, ignoring only the docstring and comments."
+      ],
+      "reproduction_command": "python3 tools/candidate/generate_constant_path_unicode_prefix.py --unicode-cr .cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src/unicode/unicode.cr --data-cr .cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src/unicode/data.cr --output tools/candidate/source_closure_candidate_tree/constant_path_unicode_prefix.py",
+      "scope_limit": "Supports only provenance and table membership for the Lu/Lt constant-path first-codepoint predicate. This observation does not establish parser behavior, owner-wire refusal, source authenticity, full Unicode-data correctness, or a separately captured verified gate."
+    },
+    "root_regression03": {
+      "result_path": "/private/tmp/adamas-v2-case-visibility-root-regression-20261011-03/execution-01/result.json",
+      "result_sha256": "f709227e85a84e24c65707c9308dd00711e09c2a3702c8bd9afc63dec2d33788",
+      "runner_path": "/private/tmp/adamas-v2-case-visibility-root-regression-20261011-03/root_regression03.py",
+      "runner_sha256": "2fa8137d22ce2b3c962f38b7118c3b57e3ed23ea1a0daeca41970cdbabf58593",
+      "roster_path": "/private/tmp/adamas-v2-case-visibility-root-regression-20261011-03/spec-roster.json",
+      "roster_sha256": "23c29bba7ae2218d8d34db27d273b15b5cfccb4e4c0a7058360908ec3e38379f",
+      "prepared_bindings_sha256": "eb5d332bc164971e11b8cd561ea042a4d6b1aa8ea921231bfe22b22fe010e777",
+      "status": "FAIL",
+      "failure": {
+        "message": "full-case-visibility-regression returned EXIT_FAILURE/1, expected PASS/0",
+        "type": "GateError"
+      },
+      "precommit_head": "3bf40eb672da661a3e56a4a962e43237c6ab51ee",
+      "binding_count": 3043,
+      "binding_bytes": 101919449,
+      "snapshot_sha256": "8dd94a34b246c5855a72af844f73af7b67db13de82b89bb546037e31e0af4504",
+      "after_sha256": "8dd94a34b246c5855a72af844f73af7b67db13de82b89bb546037e31e0af4504",
+      "before_after_equal": true,
+      "post_audit": {
+        "status": "PASS_FOR_SNAPSHOT_STABILITY_ONLY",
+        "basis": "Root physically read all 3,043 prepared, before, and after binding rows (9,129 entries total); exact bytes, links, resolved targets, and hashes were stable.",
+        "canonical_sha256": "8dd94a34b246c5855a72af844f73af7b67db13de82b89bb546037e31e0af4504",
+        "process_groups_absent_after_cleanup": true,
+        "scope_limit": "This validates the failed run input/result stability, not a passing regression or any step not reached."
+      },
+      "completed_steps": [
+        {
+          "name": "case-visibility-format",
+          "status": "PASS",
+          "exit_code": 0,
+          "elapsed_seconds": 0.0871,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_id": 26169,
+          "process_group_absent_after_cleanup": true,
+          "scope": "Crystal format --check on the original six-path set; PASS."
+        },
+        {
+          "name": "full-case-visibility-regression",
+          "status": "EXIT_FAILURE",
+          "exit_code": 1,
+          "elapsed_seconds": 82.869646,
+          "stdout_bytes": 9240,
+          "stdout_sha256": "1aa95199e9ec3aadaca49f978b836635d6facc32d723024a9fb24cc0ab0230a8",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_id": 26170,
+          "process_group_absent_after_cleanup": true,
+          "suite_result": "1647 examples, 3 failures, 0 errors, 0 pending.",
+          "failures": [
+            {
+              "path": "spec/frontend/case_when_control_ownership_spec.cr",
+              "line": 369,
+              "example": "Case control ownership validation rejects source-backed wrong-owner graphs only after their refs and unique parents are built",
+              "cause": "Expected earlier source-auth diagnostic; actual diagnostic changed for Case under a visibility-wrapped MethodDef."
+            },
+            {
+              "path": "spec/frontend/case_when_spec.cr",
+              "line": 833,
+              "example": "Case statement slot guards keeps Cases in private and protected method wrappers tree-free Unsupported",
+              "cause": "Old Unsupported expectation; current parser returned Complete."
+            },
+            {
+              "path": "spec/frontend/receiver_parenthesized_call_block_spec.cr",
+              "line": 297,
+              "example": "parenthesized receiver call-attached do blocks advances the four source-key-bound old do frontiers without claiming completion",
+              "cause": "Stale source-byte/hash/do-offset metadata for src/adamas_v2/frontend/case_parser.cr."
+            }
+          ]
+        }
+      ],
+      "not_reached": [
+        "v5-loader-falsifiers",
+        "named-call-wire-controls",
+        "case-visibility-wire-controls",
+        "case-owner-identity-wire-controls"
+      ],
+      "signal": "Clean stable failure at the full Crystal suite; format passed. No timeout, output cap, reader error, or supervisor error. The four Python checks were not started after the suite returned nonzero.",
+      "input_only_physical_audit": {
+        "status": "PASS_FOR_INPUT_AND_RESULT_STABILITY_ONLY",
+        "physical_rows_read": 9129,
+        "source_sets": [
+          "prepared",
+          "before",
+          "after"
+        ],
+        "bindings_per_set": 3043,
+        "binding_bytes": 101919449,
+        "canonical_sha256": "8dd94a34b246c5855a72af844f73af7b67db13de82b89bb546037e31e0af4504",
+        "exact_bytes_links_resolved_targets_and_hashes_stable": true,
+        "process_groups_absent_after_cleanup": true,
+        "scope_limit": "Regression03 remains FAIL. This audit establishes input/result stability only and does not validate unreached Python steps."
+      }
+    },
+    "post_regression03_spec_repairs": {
+      "status": "ROOT_REVIEWED_AND_BOUND_BY_REGRESSION04_PREPARE; REGRESSION04_EXPOSED_ONE_INCORRECT_TREE_SHAPE_EXPECTATION",
+      "behavioral_evidence": "These repairs update test expectations/source-key metadata only. Regression04 passed the nine-path formatter and exercised the assertions, but one new positive assertion expected an Expressions wrapper where the single-statement MethodBody returns Case directly. That is a test-shape error, not evidence that parser/owner behavior regressed.",
+      "files": [
+        {
+          "path": "spec/frontend/case_when_control_ownership_spec.cr",
+          "sha256": "6211129e3885879cd83dbd0a30171fd50156f9d3489ae6a0dc62482544b2795e",
+          "change": "Updates four malformed-owner-graph expectations to the current source-authenticated receiver-free nominal method diagnostic."
+        },
+        {
+          "path": "spec/frontend/case_when_spec.cr",
+          "sha256": "0abe3af402d6a3fe5e3ac2102d4604c91ddc7e11f4ded3cd4b84d2b16381762f",
+          "change": "Replaces the obsolete private/protected Case Unsupported expectation with positive wrapper, method, body, Case-ownership, and span assertions for both modifiers."
+        },
+        {
+          "path": "spec/frontend/receiver_parenthesized_call_block_spec.cr",
+          "sha256": "ab4ed3209cfe667209adffcf1ac145a549ffdfc2a7ec2ef5c5685fde0dbf4a97",
+          "change": "Refreshes the Case parser source-key record to 11,231 bytes / SHA-256 dc82930c0293ea33b8c0a98d37c31db6439be075359c9ed3dd4f8d33f04d7abf and do span [969,971), replacing 11,066 bytes / SHA-256 355e0929360cd5c9699cc81d3620ebfe58dd6c26dc678dd17adb5906294af4e4 and [804,806)."
+        }
+      ],
+      "regression03_relation": "These post-run files were not the bytes consumed by regression03; the failed regression03 receipt remains immutable."
+    },
+    "root_regression04": {
+      "status": "FAIL",
+      "result_path": "/private/tmp/adamas-v2-case-visibility-root-regression-20261011-04/execution-01/result.json",
+      "result_sha256": "a1e43a8c8cda2b540ea0702225339d28ccd02eef8ffac0bfb0b08eb9aa87ab03",
+      "result_bytes": 15829,
+      "runner_path": "/private/tmp/adamas-v2-case-visibility-root-regression-20261011-04/root_regression04.py",
+      "runner_sha256": "1dd29b8bb0b8258ebac5543ba2be323334af4bd51ec299dfafb5a1dbe8fa78ba",
+      "roster_path": "/private/tmp/adamas-v2-case-visibility-root-regression-20261011-04/spec-roster.json",
+      "roster_sha256": "23c29bba7ae2218d8d34db27d273b15b5cfccb4e4c0a7058360908ec3e38379f",
+      "precommit_head": "3bf40eb672da661a3e56a4a962e43237c6ab51ee",
+      "binding_count": 3043,
+      "binding_bytes": 101922582,
+      "snapshot_sha256": "ce474a7d068ff9a59ca712b6e7fe8b0e2c1c7d65cc36a764903c8472f4cd91f5",
+      "after_sha256": "ce474a7d068ff9a59ca712b6e7fe8b0e2c1c7d65cc36a764903c8472f4cd91f5",
+      "before_after_equal": true,
+      "failure": {
+        "message": "full-case-visibility-regression returned EXIT_FAILURE/1, expected PASS/0",
+        "type": "GateError"
+      },
+      "format_step": {
+        "name": "case-visibility-format",
+        "status": "PASS",
+        "exit_code": 0,
+        "elapsed_seconds": 0.099757,
+        "stdout_bytes": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_id": 92242,
+        "process_group_absent_after_cleanup": true,
+        "format_path_count": 9,
+        "scope": "Pinned Crystal format --check for the five Case production files and four Case-related spec paths."
+      },
+      "full_spec_step": {
+        "name": "full-case-visibility-regression",
+        "status": "EXIT_FAILURE",
+        "exit_code": 1,
+        "elapsed_seconds": 76.484071,
+        "stdout_bytes": 8220,
+        "stdout_sha256": "92ed42efaf650b0370a3708529a5753b34dc4c4ee47daafef474c4a12ee2eae4",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_id": 92272,
+        "process_group_absent_after_cleanup": true,
+        "suite_result": "1647 examples, 1 failure, 0 errors, 0 pending.",
+        "sole_failure": {
+          "path": "spec/frontend/case_when_spec.cr",
+          "line": 663,
+          "expected": "AdamasV2::SyntaxNodeKind::Expressions",
+          "actual": "AdamasV2::SyntaxNodeKind::Case",
+          "example": "Case statement slot guards preserves source-authenticated private and protected Case method ownership",
+          "interpretation": "The one-statement MethodBody flattens directly to Case, so the test expected a wrapper absent from the actual shape. This is an assertion/tree-shape mismatch, not evidence of a production parser regression."
+        }
+      },
+      "not_reached": [
+        "v5-loader-falsifiers",
+        "named-call-wire-controls",
+        "case-visibility-wire-controls",
+        "case-owner-identity-wire-controls"
+      ],
+      "signal": "Clean stable failure after format PASS. Four Python steps did not start. No timeout, output cap, reader error, supervisor error, or cleanup leak was reported.",
+      "physical_preaudit": {
+        "status": "PASS_FOR_PREPARED_INPUT_STABILITY_BEFORE_RUN",
+        "binding_count": 3043,
+        "binding_bytes": 101922582,
+        "canonical_sha256": "ce474a7d068ff9a59ca712b6e7fe8b0e2c1c7d65cc36a764903c8472f4cd91f5",
+        "basis": "Root pre-audited all prepared bindings and confirmed fresh cache/execution prefixes were absent before execution.",
+        "scope_limit": "Preparation and pre-audit alone are not a passing regression."
+      },
+      "physical_postaudit": {
+        "status": "PASS_FOR_INPUT_RESULT_STABILITY_ONLY",
+        "physical_rows_read": 9129,
+        "source_sets": [
+          "prepared",
+          "before",
+          "after"
+        ],
+        "bindings_per_set": 3043,
+        "binding_bytes": 101922582,
+        "canonical_sha256": "ce474a7d068ff9a59ca712b6e7fe8b0e2c1c7d65cc36a764903c8472f4cd91f5",
+        "exact_bytes_links_resolved_targets_and_hashes_stable": true,
+        "process_groups_absent_after_cleanup": true,
+        "basis": "Root reported a successful physical audit of all prepared/before/after rows after the run; the raw gate result is linked separately.",
+        "scope_limit": "This audit establishes input/result stability only. Regression04 remains FAIL and the four Python steps were not reached."
+      },
+      "child_cache_prefixes_absent": true,
+      "driver_cache_prefix_absent": true,
+      "status_note": "Regression04 is a failed gate, not a partial pass; the only suite failure is the incorrect one-statement tree-shape expectation."
+    },
+    "root_regression05_prepare": {
+      "status": "PREPARE_PHASE_COMPLETED; RUN_RESULT_RECORDED_SEPARATELY",
+      "runner_path": "/private/tmp/adamas-v2-case-visibility-root-regression-20261011-05/root_regression05.py",
+      "runner_sha256": "1dd29b8bb0b8258ebac5543ba2be323334af4bd51ec299dfafb5a1dbe8fa78ba",
+      "roster_path": "/private/tmp/adamas-v2-case-visibility-root-regression-20261011-05/spec-roster.json",
+      "roster_sha256": "23c29bba7ae2218d8d34db27d273b15b5cfccb4e4c0a7058360908ec3e38379f",
+      "roster_count": 133,
+      "expected_examples": 1647,
+      "format_path_count": 9,
+      "binding_count": 3043,
+      "binding_bytes": 101922468,
+      "snapshot_sha256": "4ef4800b1de822b32104b6b7e7c33ef284e223b53c89a59ca4eac2a0c07fd16f",
+      "bound_repair": {
+        "path": "spec/frontend/case_when_spec.cr",
+        "sha256": "86de8f79f5cea811beb8abbd6c552b3a2a1a919be9f2a14f8f35246ff80e00ee",
+        "change": "Corrects the positive tree assertion to reflect the parser’s one-statement MethodBody shape: Case is the direct node, without an Expressions wrapper."
+      },
+      "driver_relation": "Byte-identical adapter of root-reviewed regression04 driver; new package directory supplies fresh cache/execution destinations.",
+      "physical_preaudit": {
+        "status": "PASS_FOR_PREPARED_INPUT_STABILITY_BEFORE_RUN",
+        "binding_count": 3043,
+        "binding_bytes": 101922468,
+        "canonical_sha256": "4ef4800b1de822b32104b6b7e7c33ef284e223b53c89a59ca4eac2a0c07fd16f",
+        "basis": "Root physically audited all prepared binding rows and verified driver/roster identities and freshness before execution.",
+        "scope_limit": "This pre-audit validates frozen inputs only; no behavioral step has passed on regression05 yet."
+      },
+      "execution_status": "PASS",
+      "scope_limit": "This object records the prepare and pre-audit phase only; the completed six-step run and post-audit are recorded in verification.root_regression05.",
+      "execution_session_id": 6818,
+      "result_path": "/private/tmp/adamas-v2-case-visibility-root-regression-20261011-05/execution-01/result.json",
+      "result_sha256": "08ee0d1859ae05369e7e97086ee6a89ee20341a932496e61968abd48aafe5570"
+    },
+    "root_regression05": {
+      "status": "PASS",
+      "result_path": "/private/tmp/adamas-v2-case-visibility-root-regression-20261011-05/execution-01/result.json",
+      "result_sha256": "08ee0d1859ae05369e7e97086ee6a89ee20341a932496e61968abd48aafe5570",
+      "runner_path": "/private/tmp/adamas-v2-case-visibility-root-regression-20261011-05/root_regression05.py",
+      "runner_sha256": "1dd29b8bb0b8258ebac5543ba2be323334af4bd51ec299dfafb5a1dbe8fa78ba",
+      "roster_path": "/private/tmp/adamas-v2-case-visibility-root-regression-20261011-05/spec-roster.json",
+      "roster_sha256": "23c29bba7ae2218d8d34db27d273b15b5cfccb4e4c0a7058360908ec3e38379f",
+      "roster_count": 133,
+      "expected_examples": 1647,
+      "format_path_count": 9,
+      "precommit_head": "3bf40eb672da661a3e56a4a962e43237c6ab51ee",
+      "binding_count": 3043,
+      "binding_bytes": 101922468,
+      "snapshot_sha256": "4ef4800b1de822b32104b6b7e7c33ef284e223b53c89a59ca4eac2a0c07fd16f",
+      "before_after_equal": true,
+      "child_cache_prefixes_absent": true,
+      "driver_cache_prefix_absent": true,
+      "suite_result": "1,647 examples, 0 failures, 0 errors, 0 pending",
+      "steps": [
+        {
+          "name": "case-visibility-format",
+          "status": "PASS",
+          "exit_code": 0,
+          "elapsed_seconds": 0.098937,
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_id": 32427,
+          "process_group_absent_after_cleanup": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": [],
+          "supervisor_exception": null,
+          "supervisor_signal": null
+        },
+        {
+          "name": "full-case-visibility-regression",
+          "status": "PASS",
+          "exit_code": 0,
+          "elapsed_seconds": 78.272497,
+          "stdout_bytes": 7695,
+          "stdout_sha256": "1d057e4f1b43b8a41c53a0561f935386cd28aaff1e9a2e5207136b005fedf1a5",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_id": 32429,
+          "process_group_absent_after_cleanup": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": [],
+          "supervisor_exception": null,
+          "supervisor_signal": null
+        },
+        {
+          "name": "v5-loader-falsifiers",
+          "status": "PASS",
+          "exit_code": 0,
+          "elapsed_seconds": 0.763036,
+          "stdout_bytes": 376,
+          "stdout_sha256": "92517b9f8bbbb883be6e874f5f486f372ba08defc204f3626c032355ee119062",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_id": 35155,
+          "process_group_absent_after_cleanup": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": [],
+          "supervisor_exception": null,
+          "supervisor_signal": null
+        },
+        {
+          "name": "named-call-wire-controls",
+          "status": "PASS",
+          "exit_code": 0,
+          "elapsed_seconds": 0.499966,
+          "stdout_bytes": 58,
+          "stdout_sha256": "7ec4ad16ffc7d97ea43497c697f020fa4a561448bad3c98cf8d8315b3b1e7dad",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_id": 35157,
+          "process_group_absent_after_cleanup": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": [],
+          "supervisor_exception": null,
+          "supervisor_signal": null
+        },
+        {
+          "name": "case-visibility-wire-controls",
+          "status": "PASS",
+          "exit_code": 0,
+          "elapsed_seconds": 0.269073,
+          "stdout_bytes": 571,
+          "stdout_sha256": "0b824c30502f4b18fc661e6cd112609b951ce41da4f11f81a7209514834d95c8",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_id": 35188,
+          "process_group_absent_after_cleanup": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": [],
+          "supervisor_exception": null,
+          "supervisor_signal": null
+        },
+        {
+          "name": "case-owner-identity-wire-controls",
+          "status": "PASS",
+          "exit_code": 0,
+          "elapsed_seconds": 0.263457,
+          "stdout_bytes": 446,
+          "stdout_sha256": "3d19198ee5a0e66b07fb686c06d610b4f44b1f2aed69f2b006b4fc691b972afc",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_id": 35194,
+          "process_group_absent_after_cleanup": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": [],
+          "supervisor_exception": null,
+          "supervisor_signal": null
+        }
+      ],
+      "physical_postaudit": {
+        "status": "PASS",
+        "audit_sha256": "b8236b5d5e5b4dff8f6270a90cc3580804c1d4fbea6423d370f4285581fb3967",
+        "physical_rows_read": 9129,
+        "source_sets": [
+          "prepared",
+          "before",
+          "after"
+        ],
+        "bindings_per_set": 3043,
+        "binding_bytes": 101922468,
+        "canonical_sha256": "4ef4800b1de822b32104b6b7e7c33ef284e223b53c89a59ca4eac2a0c07fd16f",
+        "exact_bytes_links_resolved_targets_and_hashes_stable": true,
+        "process_groups_absent_after_cleanup": true,
+        "scope_limit": "Root physical audit of frozen invocation inputs and process cleanup; it does not establish Pin AST parity, Case runtime semantics, or S1/bootstrap closure."
+      },
+      "owner_falsifier_resolution": "The current owner-identity step passed its full-wire/source/Unicode/ancestry controls, including refusal of the previously accepted synthetic PathSegment.name mutation. The historical mutation remains synthetic and is not evidence that Parser emitted the forged node."
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Regression05 syntax, ownership, source binding, current integrated V5 wire, and the frozen 133-file regression gate only.",
+    "strongest_measured_falsifier": "The historical synthetic same-source/same-geometry PathSegment.name rename was accepted by the earlier public checker/helper/wire; Regression05 current owner-identity controls passed and refused the mutation.",
+    "residual_risk": "This gate does not establish Pin AST parity, source-authentic CaptureRunner/VerifiedView provenance, Case evaluation/lowering/runtime semantics, whole-source Crystal 1.21.1 or stdlib compatibility, or any S1/S2/S3 bootstrap stage."
+  },
+  "residual_risk_and_refresh": {
+    "open": [
+      "Pin AST parity and full-source parser coverage remain unmeasured for this Case slice.",
+      "Case evaluation, lowering, native execution, and runtime semantics remain outside the implementation.",
+      "Full Crystal/stdlib compatibility and the S0-to-S1-to-S2-to-S3 bootstrap remain open; no S1 exists."
+    ],
+    "refresh_when": "Refresh the relevant focused and strict-wire gates after any bound executable code, checker, fixture, source map, runtime, roster, or runner byte changes. Source links, report wording, and documentation digests may be reviewed as metadata without claiming a behavioral rerun."
+  },
+  "links": {
+    "sdd": "docs/CASE_WHEN_VISIBILITY_SDD.md",
+    "features_inventory": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "fixture": "spec/frontend/fixtures/parser_source_span_case_when_visibility/visibility_wrapped_receiver_free.cr"
+  },
+  "packet_validation": {
+    "status": "PRIVATE_POST_RUN_METADATA_UPDATED; STRUCTURAL_VALIDATION_NOT_RERUN",
+    "limits": "This packet indexes the raw Regression05 result and root physical audit; the packet itself is not proof. Its metadata was edited after the behavioral run and must be structurally checked before public promotion."
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "src/adamas_v2/frontend/case_parser.cr",
+      "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/parser_types.cr",
+      "src/adamas_v2/frontend/receiver_free_nominal_method_owner_validator.cr",
+      "tools/candidate/source_closure_candidate_schema_v5.json",
+      "tools/candidate/source_closure_candidate_schema_v5.py",
+      "tools/candidate/source_closure_candidate_tree/wire.py",
+      "tools/candidate/source_closure_candidate_tree/case_when_visibility_validation.py",
+      "spec/frontend/check_candidate_schema_v5_loader.py",
+      "spec/frontend/check_source_closure_named_call_arguments_projection.py",
+      "spec/frontend/check_case_when_visibility_wire.py",
+      "spec/frontend/case_when_visibility_method_spec.cr",
+      "spec/frontend/fixtures/parser_source_span_case_when_visibility/candidate-schema-v5-map-717e30.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_visibility/producer_result.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_visibility/visibility_candidate.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_visibility/visibility_wrapped_receiver_free.cr",
+      "docs/CASE_WHEN_VISIBILITY_SDD.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/case-when-visibility-method.json",
+      "tools/candidate/source_closure_candidate_tree/constant_path_unicode_prefix.py",
+      "tools/candidate/generate_constant_path_unicode_prefix.py",
+      "tools/candidate/licenses/crystal/Apache-2.0.txt",
+      "tools/candidate/licenses/crystal/Swift-exception.txt",
+      "tools/candidate/licenses/crystal/NOTICE.md",
+      "docs/CONSTANT_PATH_UNICODE_PREFIX.md",
+      "spec/frontend/check_case_owner_identity_wire.py",
+      "README.md",
+      "spec/frontend/case_when_control_ownership_spec.cr",
+      "spec/frontend/case_when_spec.cr",
+      "spec/frontend/receiver_parenthesized_call_block_spec.cr"
+    ],
+    "excluded_from_scope": [
+      "spec/frontend/fixtures/enum_def_pin_normalization/candidate-schema-v5-epoch-2.json",
+      "spec/frontend/fixtures/enum_def_pin_normalization/candidate-v5.json",
+      "spec/frontend/fixtures/enum_def_pin_normalization/pin-full-ast.json",
+      "spec/frontend/fixtures/enum_def_pin_normalization/source.cr",
+      "Enum SDD and unrelated Enum work"
+    ],
+    "note": "Regression05 and the root physical post-audit passed for the frozen invocation state described in verification.root_regression05. These paths are candidate atomic scope only; this packet does not stage or commit them. Exclude all four files under spec/frontend/fixtures/enum_def_pin_normalization/ and any Enum SDD.",
+    "changed_paths": [
+      "src/adamas_v2/frontend/parser_types.cr",
+      "src/adamas_v2/frontend/parser.cr",
+      "src/adamas_v2/frontend/case_parser.cr",
+      "src/adamas_v2/frontend/receiver_free_nominal_method_owner_validator.cr",
+      "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+      "tools/candidate/source_closure_candidate_schema_v5.py",
+      "tools/candidate/source_closure_candidate_schema_v5.json",
+      "tools/candidate/source_closure_candidate_tree/wire.py",
+      "tools/candidate/source_closure_candidate_tree/case_when_visibility_validation.py",
+      "tools/candidate/source_closure_candidate_tree/constant_path_unicode_prefix.py",
+      "tools/candidate/generate_constant_path_unicode_prefix.py",
+      "tools/candidate/licenses/crystal/Apache-2.0.txt",
+      "tools/candidate/licenses/crystal/Swift-exception.txt",
+      "tools/candidate/licenses/crystal/NOTICE.md",
+      "spec/frontend/check_candidate_schema_v5_loader.py",
+      "spec/frontend/check_source_closure_named_call_arguments_projection.py",
+      "spec/frontend/check_case_when_visibility_wire.py",
+      "spec/frontend/check_case_owner_identity_wire.py",
+      "spec/frontend/case_when_visibility_method_spec.cr",
+      "spec/frontend/case_when_control_ownership_spec.cr",
+      "spec/frontend/case_when_spec.cr",
+      "spec/frontend/receiver_parenthesized_call_block_spec.cr",
+      "spec/frontend/fixtures/parser_source_span_case_when_visibility/candidate-schema-v5-map-717e30.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_visibility/producer_result.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_visibility/visibility_candidate.json",
+      "spec/frontend/fixtures/parser_source_span_case_when_visibility/visibility_wrapped_receiver_free.cr",
+      "docs/CASE_WHEN_VISIBILITY_SDD.md",
+      "docs/CONSTANT_PATH_UNICODE_PREFIX.md",
+      "README.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/case-when-visibility-method.json"
+    ]
+  },
+  "continuity": {
+    "active_goal": "Full Crystal 1.21.1 compatibility and S0-to-S1-to-S2-to-S3 bootstrap remain open; no S1 stage or receipt exists.",
+    "return_pointer": "After the Case atomic commit, proceed through the frozen Enum gate and atomic commit, then run the Alias RED at the new HEAD; return to the ordered BOOTSTRAP_SDD frontier for the full S1 goal.",
+    "next_falsifier": "For this Case claim, any change to bound code/checker/fixture/map/runtime/roster/runner bytes requires the corresponding fresh gate. The next project frontier is the Enum gate; preserve separate Case, Enum, and Alias evidence scopes.",
+    "scoped_authority": "Private metadata drafting only. Root retains authority for public copying, staging, and committing.",
+    "decay_trigger": "Any production/helper/checker/spec/fixture/map/runtime/roster/driver byte change invalidates the relevant run lineage; source-link and reporting metadata edits require review but do not imply a behavioral rerun."
+  },
+  "documentation_epoch_policy": {
+    "post_run_reporting_files": [
+      "CASE_WHEN_VISIBILITY_SDD.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/case-when-visibility-method.json",
+      "README.md"
+    ],
+    "refresh_behavioral_evidence_on_byte_change_to": [
+      "production code",
+      "checker",
+      "fixture",
+      "source map",
+      "runtime",
+      "roster"
+    ],
+    "metadata_only_review_without_rerun": [
+      "source links",
+      "report wording",
+      "documentation digests",
+      "README content and links"
+    ],
+    "rule": "Regression05 receipts remain bound to their exact frozen invocation state and the bound SDD hash. This packet, FEATURES, LANDMARKS, and README are post-run reporting metadata; their edits do not alter or extend the run claim. Do not assert all-files digest equality across these metadata edits."
+  },
+  "next_falsifier": "Resume the ordered full Crystal 1.21.1 bootstrap frontier after the Case atomic commit, frozen Enum gate/commit, and Alias RED at the new HEAD; any Case behavioral claim refresh is triggered by a change to its bound code/checker/fixture/map/runtime/roster/runner bytes."
+}

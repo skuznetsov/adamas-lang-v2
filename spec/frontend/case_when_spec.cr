@@ -612,7 +612,7 @@ describe "Case statement slot guards" do
     expect_case_unsupported_keyword(source, "case")
   end
 
-  it "keeps Cases in private and protected method wrappers tree-free Unsupported" do
+  it "preserves source-authenticated private and protected Case method ownership" do
     ["private", "protected"].each do |visibility|
       source = <<-CRYSTAL
         class Box
@@ -624,7 +624,62 @@ describe "Case statement slot guards" do
           end
         end
         CRYSTAL
-      expect_case_unsupported_keyword(source, "case")
+
+      result = parse_case_when_public_red(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      parents = Array(Int32).new(tree.nodes.size, -1)
+      tree.nodes.each_with_index do |parent, parent_index|
+        parent.children.each do |child|
+          parents[child.index.to_i32] = parent_index.to_i32
+        end
+      end
+
+      wrappers = tree.nodes.select(&.kind.visibility_modifier?)
+      wrappers.size.should eq(1)
+      wrapper = wrappers.first
+      expected_visibility = if visibility == "private"
+                              AdamasV2::DeclarationVisibility::Private
+                            else
+                              AdamasV2::DeclarationVisibility::Protected
+                            end
+      wrapper.visibility.should eq(expected_visibility)
+      wrapper.span.start_byte.should eq(source.index("#{visibility} def f").not_nil!.to_i64)
+      wrapper.children.size.should eq(1)
+
+      method = tree.resolve(wrapper.children.first)
+      method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+      parents[method.ref.index.to_i32].should eq(wrapper.ref.index.to_i32)
+      method.span.start_byte.should eq(source.index("def f").not_nil!.to_i64)
+      method.span.end_byte.should eq(wrapper.span.end_byte)
+      method.children.size.should eq(2)
+      tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+
+      method_body = tree.resolve(method.children.last)
+      method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+      parents[method_body.ref.index.to_i32].should eq(method.ref.index.to_i32)
+      method_body.children.size.should eq(1)
+      case_node = tree.resolve(method_body.children.first)
+      case_node.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+      tree.nodes.count(&.kind.case?).should eq(1)
+      parents[case_node.ref.index.to_i32].should eq(method_body.ref.index.to_i32)
+      method_body.span.start_byte.should eq(case_node.span.start_byte)
+      method_body.span.end_byte.should eq(case_node.span.end_byte)
+      case_node.span.start_byte.should eq(source.index("case 1").not_nil!.to_i64)
+      ending = case_node.end_span.not_nil!
+      case_when_source_slice(source, ending).should eq("end")
+      case_node.span.end_byte.should eq(ending.end_byte)
+
+      nominal_body_index = parents[wrapper.ref.index.to_i32]
+      nominal_body_index.should be >= 0
+      nominal_body = tree.nodes[nominal_body_index]
+      nominal_body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+      nominal_body.children.should eq([wrapper.ref])
+      owner_index = parents[nominal_body_index]
+      owner_index.should be >= 0
+      owner = tree.nodes[owner_index]
+      owner.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+      owner.children.last.should eq(nominal_body.ref)
     end
   end
 

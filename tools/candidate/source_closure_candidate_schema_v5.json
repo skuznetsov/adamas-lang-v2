@@ -305,14 +305,14 @@
       "sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f"
     },
     {
-      "lines": "1-524",
+      "lines": "1-525",
       "path": "src/adamas_v2/frontend/parser_types.cr",
-      "sha256": "2eb62407562f81db90bac6bbdf8dbf87bb0fe48a89ced2b15fb67e6a746f269b"
+      "sha256": "f1a027cb7dd1107466440727a895267fe692254fc28cb479e2e514709e15b186"
     },
     {
-      "lines": "1-1482",
+      "lines": "1-1483",
       "path": "src/adamas_v2/frontend/parser.cr",
-      "sha256": "c85c8cb52b0c0645d37f3008ee05c0fb82b86677919fe450f99e5f47c370ce5c"
+      "sha256": "9262304a6729a2ff641700b9b540d296bac35dcc601b8a78b416088434266ed2"
     },
     {
       "lines": "1-19",
@@ -335,7 +335,7 @@
       "sha256": "b4da00ee79e531ee3a23895a847eec46706595e6031e81ee81db596c78d93992"
     },
     {
-      "lines": "1-131",
+      "lines": "1-132",
       "path": "src/adamas_v2.cr",
       "sha256": "dc16f1f3d6ca9a4ebc7591bed32697f3206231b4917a83b63e283bfc1ef1f227"
     },
@@ -400,9 +400,19 @@
       "sha256": "90df463e14b473e7c5b04eab923f2ce591da51d72f7f0e7686096cd16baf4367"
     },
     {
-      "lines": "1-465",
+      "lines": "1-303",
+      "path": "src/adamas_v2/frontend/case_parser.cr",
+      "sha256": "dc82930c0293ea33b8c0a98d37c31db6439be075359c9ed3dd4f8d33f04d7abf"
+    },
+    {
+      "lines": "1-478",
       "path": "src/adamas_v2/frontend/case_when_ownership_validator.cr",
-      "sha256": "264916fdc87f2a0a1bcd9b9ab83da62a7e1c055d2b811d52d1b24b6ddc2e30a6"
+      "sha256": "e2f11fc903bdd53254089ba278f3d338349451c4f3c66b6b222fbc16914b5391"
+    },
+    {
+      "lines": "1-94",
+      "path": "src/adamas_v2/frontend/receiver_free_nominal_method_owner_validator.cr",
+      "sha256": "6d08912eaed2ff28a8e3378e6c381229e9edaf0135e864d7d45b4db09e281ac8"
     },
     {
       "lines": "1-529",
@@ -663,7 +673,12 @@
       "syntax_tree.cr:5-27",
       "syntax_tree_validator.cr:18-21,31-63,65-91,93-112",
       "source_span.cr:1-35",
-      "node_ref.cr:79-86"
+      "node_ref.cr:79-86",
+      "parser.cr:187-207",
+      "parser_types.cr:10-24",
+      "case_parser.cr:4-71",
+      "case_when_ownership_validator.cr:328-379",
+      "receiver_free_nominal_method_owner_validator.cr:36-76"
     ],
     "edge_rule": "Children are ordered refs; serialize the precise list without sorting/deduplication. Every ref is range/owner validated before table access.",
     "exact_object_check": "tree.revision.same?(parse_result.revision), matching revision identity/unit/source hash, tree.arena_id bound to that revision, tree.root and all tree.nodes refs owned by that exact arena",

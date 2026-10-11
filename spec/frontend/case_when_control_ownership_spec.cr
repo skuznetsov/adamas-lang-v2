@@ -314,22 +314,22 @@ private def case_when_control_owner_mutation_graphs : Array(Tuple(String, CaseWh
   mutations << {
     "Case under a visibility-wrapped MethodDef",
     case_when_control_owner_visibility_method(tree),
-    "Case MethodDef must be a direct NominalBody member",
+    "Case requires a source-authenticated receiver-free nominal method",
   }
   mutations << {
     "Case under a FunctionBody method owner",
     case_when_control_owner_function_method(tree),
-    "Case MethodDef must be a direct NominalBody member",
+    "Case requires a source-authenticated receiver-free nominal method",
   }
   mutations << {
     "Case under a CallWithBlock method transplant",
     case_when_control_owner_call_block_method(tree),
-    "Case MethodDef must be a direct NominalBody member",
+    "Case requires a source-authenticated receiver-free nominal method",
   }
   mutations << {
     "Case under a top-level ClassDef method transplant",
     case_when_control_owner_top_level_method(tree),
-    "Case MethodDef must be a direct NominalBody member",
+    "Case requires a source-authenticated receiver-free nominal method",
   }
   mutations << {
     "Detached Case subtree",
