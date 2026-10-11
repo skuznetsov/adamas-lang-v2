@@ -1,0 +1,174 @@
+{
+  "schema": "adamas-v2-begin-rescue-wire-guard-evidence/v1",
+  "status": "VERIFIED",
+  "claim": "Fail-closed public V5 direct-decoder refusal for caller-added BeginRescue, RescueArm, and RescueTypeList names, preserving the held TypeAlias positive and passing the declared Alias wire and projection regressions.",
+  "tested_source_state": {
+    "base_head": "b300d2a4190810db6089c9b3c182327c33824df4",
+    "working_tree_bindings": [
+      {
+        "path": "tools/candidate/source_closure_candidate_tree/wire.py",
+        "bytes": 66020,
+        "sha256": "0c9cc916959069d44f21868f81a82262253f1ff36f3e81b7a4edaef90804ff05"
+      },
+      {
+        "path": "spec/frontend/check_begin_rescue_wire_guard.py",
+        "bytes": 7704,
+        "sha256": "5bd389467fd1d709a0fb5700be5ce42720a6529bfb58aefbd4717813a796e1dc"
+      },
+      {
+        "path": "spec/frontend/check_type_alias_wire.py",
+        "bytes": 12153,
+        "sha256": "10e24f6f7ec0f216e2d53a7a66d3ab34ed19773b47219db95a912c54d71cf301"
+      },
+      {
+        "path": "spec/frontend/check_type_alias_pin_projection.py",
+        "bytes": 74463,
+        "sha256": "b8631c17e616afe820feeec16792b8bbef38a4acf32c88de68fd72b20cb7bb06"
+      },
+      {
+        "path": "spec/frontend/fixtures/begin_rescue_wire_guard/held_type_alias_source.cr",
+        "bytes": 60,
+        "sha256": "ce25b94fbd255dcf21246a862bf4ee542b3c016e72b02b50ac68902302b7eb00"
+      },
+      {
+        "path": "spec/frontend/fixtures/begin_rescue_wire_guard/held_type_alias_candidate.json",
+        "bytes": 4714,
+        "sha256": "0753d03e33d8581b1e451d649e602afcf7bca74945613c35f265eb72dad93890"
+      },
+      {
+        "path": "spec/frontend/fixtures/begin_rescue_wire_guard/held_v5_schema_map.json",
+        "bytes": 24509,
+        "sha256": "5dd920ed94c7058239c7e492e13817dec7eea538f20b101917574aae652f3f13"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+        "bytes": 24509,
+        "sha256": "5dd920ed94c7058239c7e492e13817dec7eea538f20b101917574aae652f3f13"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/type_mapping.py",
+        "bytes": 8242,
+        "sha256": "c444c128598e9d91e65be8fabb13d2872fe46581213f3ada75409c4efcd2650b"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/constructor_mapping.py",
+        "bytes": 28035,
+        "sha256": "74b8943e47185781b291d6de9995f017192bee703c3b52189df7687b31d2ab14"
+      }
+    ],
+    "runtime": {
+      "path": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+      "version": "3.12.2 | packaged by conda-forge",
+      "sha256": "9465eecde4815c4147a8760199cf4f88ff99f53a6cae3a0230e4310190e79896"
+    },
+    "execution_boundary": "Three separate Python children from the repository root; no Crystal compiler/test run in this Python-only wire guard slice."
+  },
+  "verification": {
+    "public_baseline_red": {
+      "outcome": "Expected falsifier: unchanged public decoder accepted the first caller-added retag, BeginRescue; the adapted guard assertion exited 1 before later retags.",
+      "exit_code": 1,
+      "stdout_path": "/private/tmp/adamas-v2-begin-rescue-public-guard-evidence-20261011-01/red/stdout.bin",
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_path": "/private/tmp/adamas-v2-begin-rescue-public-guard-evidence-20261011-01/red/stderr.bin",
+      "stderr_bytes": 571,
+      "stderr_sha256": "1cd06c78d5b4bb94c5bbfe7b0ca0628131d076e842794723e58eefe51ecc19ac",
+      "stderr_signal": "AssertionError: guard refusal was absent or imprecise for BeginRescue: accepted",
+      "argv": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-I",
+        "-B",
+        "-S",
+        "spec/frontend/check_begin_rescue_wire_guard.py"
+      ],
+      "wire_sha256_before_guard": "7a5430b464ba24bc118661d5409d95325bf380512a5449ebcada81e4a42fc480"
+    },
+    "green_checks": [
+      {
+        "name": "begin-rescue-wire-guard",
+        "argv": [
+          "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+          "-I",
+          "-B",
+          "-S",
+          "spec/frontend/check_begin_rescue_wire_guard.py"
+        ],
+        "cwd": ".",
+        "exit_code": 0,
+        "stdout_path": "/private/tmp/adamas-v2-begin-rescue-public-guard-evidence-20261011-01/green/guard/stdout.bin",
+        "stdout_bytes": 611,
+        "stdout_sha256": "963d59a206fbef8f5e2e2066bcbc454f8c71dd7206c437db8db09483f664b393",
+        "stderr_path": "/private/tmp/adamas-v2-begin-rescue-public-guard-evidence-20261011-01/green/guard/stderr.bin",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "signal": "held TypeAlias accepted; all three caller-domain names refused with the exact guard message"
+      },
+      {
+        "name": "type-alias-wire",
+        "argv": [
+          "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+          "-I",
+          "-B",
+          "-S",
+          "spec/frontend/check_type_alias_wire.py"
+        ],
+        "cwd": ".",
+        "exit_code": 0,
+        "stdout_path": "/private/tmp/adamas-v2-begin-rescue-public-guard-evidence-20261011-01/green/alias-wire/stdout.bin",
+        "stdout_bytes": 73,
+        "stdout_sha256": "674e2123134fc829e774d6a5771c478ce60145ed1159bce3632ad736f9f82f34",
+        "stderr_path": "/private/tmp/adamas-v2-begin-rescue-public-guard-evidence-20261011-01/green/alias-wire/stderr.bin",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "signal": "2 admitted TypeAlias forms; 11 source/shape/owner refusals"
+      },
+      {
+        "name": "type-alias-pin-projection",
+        "argv": [
+          "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+          "-I",
+          "-B",
+          "-S",
+          "spec/frontend/check_type_alias_pin_projection.py"
+        ],
+        "cwd": ".",
+        "exit_code": 0,
+        "stdout_path": "/private/tmp/adamas-v2-begin-rescue-public-guard-evidence-20261011-01/green/alias-projection/stdout.bin",
+        "stdout_bytes": 141,
+        "stdout_sha256": "d6dc6a3ca7d05b9db36b6f89bbdb76b6f12973165ef5bc3e7603560cb318c93f",
+        "stderr_path": "/private/tmp/adamas-v2-begin-rescue-public-guard-evidence-20261011-01/green/alias-projection/stderr.bin",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "signal": "2 captured fixtures; 5 source-owned helper controls; Pin 1.21.1; V5 map 5dd920ed94c7058239c7e492e13817dec7eea538f20b101917574aae652f3f13"
+      }
+    ],
+    "root_adversary_audit": {
+      "result": "ROBUST",
+      "scope": "Direct decoder refusal of the three caller-domain names, held TypeAlias positive, plus the declared TypeAlias wire and two-fixture projection regressions.",
+      "raw_streams_and_receipts_independently_re_read": true,
+      "standalone_audit_artifact": "No separate audit file/hash was supplied; this is a root audit observation, not an indexed raw receipt.",
+      "post_run_binding_check": {
+        "result": "PASS",
+        "scope": "The five public guard implementation/fixture bindings (wire, checker, held map, candidate artifact, source member) were rechecked unchanged after the three checks.",
+        "broad_physical_snapshot_claimed": false
+      }
+    }
+  },
+  "boundaries": {
+    "not_established": [
+      "Begin/Rescue parser admission or Pin parity",
+      "new V5 schema or serializer admission",
+      "owner/source-span validation for Begin/Rescue",
+      "exception semantics or runtime behavior",
+      "full Crystal compatibility or S0 to S1 to S2 to S3 bootstrap"
+    ],
+    "next_parser_prerequisite": "escaped Char literal Char '\\0'; prior Begin/Rescue source attempt stopped at byte 222 before constructing a Begin node",
+    "refresh_if": [
+      "public wire validator/loader or relevant Alias normalizer/comparator/SourceIndex changes",
+      "guard checker, held fixture, schema/map, or either Alias checker changes",
+      "Python runtime or execution environment changes materially",
+      "the three-check roster or caller-domain contract changes"
+    ]
+  },
+  "packet_note": "Curated index to raw execution streams; packet metadata was written after the runs and is not itself verification."
+}

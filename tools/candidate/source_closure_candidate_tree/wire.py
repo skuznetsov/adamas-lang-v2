@@ -544,6 +544,13 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any]) -
             child_start, child_end = spans[child_slot]
             if child_start < parent_start or child_end > parent_end:
                 raise CandidateWireError("tree child span is outside its parent span")
+    # A caller may extend its schema domain with Begin/Rescue kind names, but
+    # this wire profile does not transport them.
+    # Keep the decoder fail-closed until their source-authenticated family
+    # validator and serializer are implemented together.
+    begin_rescue_kinds = {"BeginRescue", "RescueArm", "RescueTypeList"}
+    if any(node["kind"] in begin_rescue_kinds for node in nodes):
+        raise CandidateWireError("Begin/Rescue transport is guard-only in this V5 wire profile")
     _validate_proc_literal_family(nodes, child_slots, spans, source_bytes)
     _validate_loop_transfer_family(nodes, child_slots, spans, source_bytes)
     _validate_floor_division_family(nodes, child_slots, spans, source_bytes)
