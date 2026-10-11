@@ -1,0 +1,107 @@
+{
+  "schema": "adamas-v2-type-alias-pin-projection-fixtures/v1",
+  "capture": {
+    "head": "9377730246908376880fceaed66859fd7c299a81",
+    "pin": {
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "schema_sha256": "feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d",
+      "schema_map": "tools/oracle/pin_full_ast_projection/schema-v1.json",
+      "checker": "tools/oracle/check_source_closure_full_ast_pin.py",
+      "checker_sha256": "3890bd62c482e7da91d385ff145d8f4fabf85a52a01a31f0eba70ce4a61c700e",
+      "capture_source": "tools/oracle/source_closure_full_ast_pin.cr",
+      "capture_source_sha256": "01c80268bfdb9f6a1c56b50a4f64f809da96e12046d4b2961dd8ee77074e22f6"
+    },
+    "candidate": {
+      "schema_id": "adamas-v2-candidate-syntax-graph/v5",
+      "schema_map": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "schema_sha256": "5dd920ed94c7058239c7e492e13817dec7eea538f20b101917574aae652f3f13",
+      "wire": "tools/candidate/source_closure_candidate_tree/wire.py",
+      "wire_sha256": "7a5430b464ba24bc118661d5409d95325bf380512a5449ebcada81e4a42fc480"
+    },
+    "candidate_adapter": {
+      "sha256": "35ed26ad1caa907a11ef1b8ae70ba7b0612beb0dac606d00d7234ea5c35d0022",
+      "origin": "local capture04 candidate adapter, hash as recorded in prepared capture metadata"
+    },
+    "local_capture": {
+      "capture_result_sha256": "ab133a2690eefd0eb0afc3c60b224b0d0d7b9545e7afd76c38b241092d6c1237",
+      "capture_result_status": "captured_only_no_mapping_claim",
+      "prepared_state_sha256": "34f7e6caf13e07c668a21c431e507e91c293f70b082f18ca0c13ef5685412be4",
+      "prepared_state_status": "prepared_only_no_child_run",
+      "prepared_snapshot_sha256": "c1b059b49c14ee0f68800401f73126fb38c92ff6ccac7390fa54691bc6bd40c0",
+      "prepared_binding_count": 5211,
+      "prepared_binding_bytes": 133737622,
+      "capture_driver_sha256": "4c93dd32d5458225e0b804460f1ff0bee7ad72dbe306864b19f0ac29bdb6e52b",
+      "capture_adapter_sha256": "35ed26ad1caa907a11ef1b8ae70ba7b0612beb0dac606d00d7234ea5c35d0022",
+      "capture_runner_sha256": "11e622b288dc94a6401cc13d75a1d5cb9c45ebbb08d861c35d89e57ac200e0c9",
+      "child_count": 4,
+      "artifact_count": 4,
+      "input_snapshot_unchanged": true,
+      "identity_scope": "The checker reconstructs the frozen isolated-alias-fixture local-adapter identity from each source path and byte hash. This identity is not a CaptureRunner identity or VerifiedView certification.",
+      "capture_runner_identity": false,
+      "verified_view_certification": false
+    }
+  },
+  "fixtures": [
+    {
+      "stem": "path_alias",
+      "source": {
+        "fixture_path": "spec/frontend/fixtures/type_alias_pin_projection/path_alias.cr",
+        "bytes": 60,
+        "sha256": "ce25b94fbd255dcf21246a862bf4ee542b3c016e72b02b50ac68902302b7eb00",
+        "path": "spec/frontend/fixtures/type_alias_pin_projection/path_alias.cr"
+      },
+      "artifacts": {
+        "pin": {
+          "path": "spec/frontend/fixtures/type_alias_pin_projection/path_alias.pin-full-ast.json",
+          "bytes": 5479,
+          "sha256": "6fe2737f92a39ba8f65b767f53a556af147f1c48100e8a5275ab1de5b102ef4c"
+        },
+        "candidate": {
+          "path": "spec/frontend/fixtures/type_alias_pin_projection/path_alias.candidate-v5.json",
+          "bytes": 4714,
+          "sha256": "0753d03e33d8581b1e451d649e602afcf7bca74945613c35f265eb72dad93890"
+        }
+      },
+      "alias_name": "SimplePath",
+      "rhs_kind": "Path",
+      "rhs_names": [
+        [
+          "LocalRequireTarget"
+        ]
+      ]
+    },
+    {
+      "stem": "path_union_alias",
+      "source": {
+        "fixture_path": "spec/frontend/fixtures/type_alias_pin_projection/path_union_alias.cr",
+        "bytes": 98,
+        "sha256": "9b4560b3a92943245658b2dad18b9b256546540090b0b8ec8c9eb34953ad5cad",
+        "path": "spec/frontend/fixtures/type_alias_pin_projection/path_union_alias.cr"
+      },
+      "artifacts": {
+        "pin": {
+          "path": "spec/frontend/fixtures/type_alias_pin_projection/path_union_alias.pin-full-ast.json",
+          "bytes": 7409,
+          "sha256": "b2b86ad90e9289c63db2a61909674a0dfa3d224d68393cae1ce4b8dabd866934"
+        },
+        "candidate": {
+          "path": "spec/frontend/fixtures/type_alias_pin_projection/path_union_alias.candidate-v5.json",
+          "bytes": 5887,
+          "sha256": "e99a86d569b3e247a4bf18e1cd7b8cd976c9e9bd436db805697518e6151e563b"
+        }
+      },
+      "alias_name": "LocalRequirePathResult",
+      "rhs_kind": "UnionType",
+      "rhs_names": [
+        [
+          "LocalRequireTarget"
+        ],
+        [
+          "LocalRequirePathFailure"
+        ]
+      ]
+    }
+  ]
+}

@@ -572,7 +572,7 @@ def _map_node(ctx: _Context, ref: Any) -> _PinObject:
         result = _family("call_mapping").map_node(ctx, ref, _MappingAPI(ctx))
     elif kind in {"NumberLiteral", "ReadInstanceVar", "ExpressionsParen"}:
         result = _family("expression_mapping").map_node(ctx, ref, _MappingAPI(ctx))
-    elif kind in {"SelfType", "TypeDeclaration"}:
+    elif kind in {"SelfType", "TypeDeclaration", "TypeAlias", "UnionType"}:
         result = _family("type_mapping").map_node(ctx, ref, _MappingAPI(ctx))
     else:
         raise MappingUnsupported(

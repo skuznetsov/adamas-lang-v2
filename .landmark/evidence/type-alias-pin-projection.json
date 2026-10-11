@@ -1,0 +1,240 @@
+{
+  "adversary_verdict": {
+    "open_outside_scope": "Broader Alias forms and Pin parity, name resolution, alias semantics, lowering/runtime, full Crystal compatibility, and S0\u2192S1\u2192S2\u2192S3 bootstrap.",
+    "result": "ROBUST",
+    "scope": "Both captured fixtures, complete-member and selected-Alias equality, complete semantic-role accounting, current V5 wire validation, and the declared wire/helper-only falsifiers."
+  },
+  "boundaries": {
+    "next_frontiers": [
+      "private BeginRescue slice",
+      "open V5 epoch bridge"
+    ],
+    "not_established": [
+      "other Alias names/contexts or Union shapes",
+      "whole-repository Pin parity",
+      "general name/type resolution",
+      "Alias runtime semantics or lowering",
+      "full Crystal compatibility",
+      "Crystal parser rerun",
+      "S1 bootstrap or completion of S0\u2192S1\u2192S2\u2192S3"
+    ],
+    "refresh_if": [
+      "any bound implementation, validator, comparator, SourceIndex, schema/loader, or constructor-mapping dependency changes",
+      "fixture or capture-manifest bytes change",
+      "V5 schema/wire or Pin schema changes",
+      "Python runtime or execution environment changes materially",
+      "the seven-child regression roster changes"
+    ]
+  },
+  "claim": "Selected Python normalization of two exact direct-ModuleDef TypeAlias fixtures: one Path RHS and one ordered flat two-Path Union RHS.",
+  "historical_lineage": {
+    "capture04": {
+      "artifact_identity_scope": "Authentic Pin and parser-candidate bytes captured with a local adapter; not CaptureRunner/VerifiedView provenance.",
+      "path": "/private/tmp/adamas-v2-alias-pin-frontier-20261011-04/execution-01/capture-result.json",
+      "sha256": "ab133a2690eefd0eb0afc3c60b224b0d0d7b9545e7afd76c38b241092d6c1237",
+      "status": "captured_only_no_mapping_claim"
+    },
+    "green05_setup_failure": {
+      "outcome": "Checker setup failed before mapping because nested JSON arrays had not been normalized to tuples; not a product result. Corrected before run06.",
+      "path": "/private/tmp/adamas-v2-alias-mapper-draft-20261011-05/execution-01/result.json",
+      "sha256": "514dad1a579a057c89e6155b7a6a6e36692ef9b5762d78d98248dae0cf11f0c9",
+      "stderr_bytes": 1355,
+      "stderr_sha256": "e4b223e1393dc1d041fe6cdfec8e53b49fed9c7af13bc320938b3fba8102d35f"
+    },
+    "mapper_red": {
+      "outcome": "Both complete candidate graphs were refused tree-free with ConstructorMappingNotImplemented at TypeAlias.kind; this is the pre-mapping falsifier.",
+      "path": "/private/tmp/adamas-v2-alias-pin-mapper-tests-20261011-02/execution-01/result.json",
+      "sha256": "4df8b0f2cc6b6c7c6d0c430a19fcf826531f5063a4ea898c36282b9c33a31b79"
+    }
+  },
+  "packet_note": "This curated packet indexes scoped receipts; its metadata was written after the tested run and was not part of that run input snapshot.",
+  "schema": "adamas-v2-type-alias-pin-projection-evidence/v1",
+  "status": "VERIFIED",
+  "tested_source_state": {
+    "base_head": "9377730246908376880fceaed66859fd7c299a81",
+    "pin": {
+      "candidate_map_sha256": "5dd920ed94c7058239c7e492e13817dec7eea538f20b101917574aae652f3f13",
+      "capture_status": "captured_only_no_mapping_claim",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "identity_boundary": "Frozen local-adapter artifact identity; not CaptureRunner identity or VerifiedView certification.",
+      "local_candidate_adapter_sha256": "35ed26ad1caa907a11ef1b8ae70ba7b0612beb0dac606d00d7234ea5c35d0022",
+      "schema_sha256": "feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "version": "1.21.1"
+    },
+    "working_tree_paths": [
+      {
+        "bytes": 8242,
+        "path": "tools/candidate/source_closure_ast_comparison/type_mapping.py",
+        "sha256": "c444c128598e9d91e65be8fabb13d2872fe46581213f3ada75409c4efcd2650b"
+      },
+      {
+        "bytes": 28035,
+        "path": "tools/candidate/source_closure_ast_comparison/constructor_mapping.py",
+        "sha256": "74b8943e47185781b291d6de9995f017192bee703c3b52189df7687b31d2ab14"
+      },
+      {
+        "bytes": 74463,
+        "path": "spec/frontend/check_type_alias_pin_projection.py",
+        "sha256": "b8631c17e616afe820feeec16792b8bbef38a4acf32c88de68fd72b20cb7bb06"
+      },
+      {
+        "bytes": 4787,
+        "path": "spec/frontend/fixtures/type_alias_pin_projection/capture-manifest.json",
+        "sha256": "7c71c2946c98bf909a6fbbc227e70d993a54e1cb90d1cf79a6f7bfcf1d398e07"
+      },
+      {
+        "bytes": 60,
+        "path": "spec/frontend/fixtures/type_alias_pin_projection/path_alias.cr",
+        "sha256": "ce25b94fbd255dcf21246a862bf4ee542b3c016e72b02b50ac68902302b7eb00"
+      },
+      {
+        "bytes": 4714,
+        "path": "spec/frontend/fixtures/type_alias_pin_projection/path_alias.candidate-v5.json",
+        "sha256": "0753d03e33d8581b1e451d649e602afcf7bca74945613c35f265eb72dad93890"
+      },
+      {
+        "bytes": 5479,
+        "path": "spec/frontend/fixtures/type_alias_pin_projection/path_alias.pin-full-ast.json",
+        "sha256": "6fe2737f92a39ba8f65b767f53a556af147f1c48100e8a5275ab1de5b102ef4c"
+      },
+      {
+        "bytes": 98,
+        "path": "spec/frontend/fixtures/type_alias_pin_projection/path_union_alias.cr",
+        "sha256": "9b4560b3a92943245658b2dad18b9b256546540090b0b8ec8c9eb34953ad5cad"
+      },
+      {
+        "bytes": 5887,
+        "path": "spec/frontend/fixtures/type_alias_pin_projection/path_union_alias.candidate-v5.json",
+        "sha256": "e99a86d569b3e247a4bf18e1cd7b8cd976c9e9bd436db805697518e6151e563b"
+      },
+      {
+        "bytes": 7409,
+        "path": "spec/frontend/fixtures/type_alias_pin_projection/path_union_alias.pin-full-ast.json",
+        "sha256": "b2b86ad90e9289c63db2a61909674a0dfa3d224d68393cae1ce4b8dabd866934"
+      },
+      {
+        "bytes": 24509,
+        "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+        "sha256": "5dd920ed94c7058239c7e492e13817dec7eea538f20b101917574aae652f3f13"
+      },
+      {
+        "bytes": 65526,
+        "path": "tools/candidate/source_closure_candidate_tree/wire.py",
+        "sha256": "7a5430b464ba24bc118661d5409d95325bf380512a5449ebcada81e4a42fc480"
+      }
+    ]
+  },
+  "verification": {
+    "aggregate_result": {
+      "all_stderr_empty": true,
+      "all_steps_exit_zero": true,
+      "bytes": 17860,
+      "path": "/private/tmp/adamas-v2-alias-mapper-draft-20261011-06/execution-01/result.json",
+      "sha256": "79bab6cdd1131112b99a6692b6ce4a70aaab19022c5103bb4143b30a9c82b061",
+      "status": "PASS"
+    },
+    "independent_root_audit": {
+      "artifact_reference": "Root audit was independently reported for this run; no separate audit file/hash was supplied.",
+      "checks": [
+        "prepared/before/after physical bindings and hashes",
+        "raw result and step receipts/streams",
+        "owned process groups absent",
+        "Python cache prefixes absent"
+      ],
+      "content_bytes": 75858557,
+      "physical_files_checked": 2808,
+      "physical_rows_checked": 2982,
+      "result": "PASS"
+    },
+    "input_snapshot": {
+      "after_snapshot_sha256": "1519f36357ad221ee9d70205d3d17494edddf810fa391fe35174a69ee06b3b4d",
+      "before_snapshot_sha256": "1519f36357ad221ee9d70205d3d17494edddf810fa391fe35174a69ee06b3b4d",
+      "binding_rows": 2982,
+      "content_bytes": 75858557,
+      "prepared_before_after_byte_equal": true,
+      "prepared_snapshot_sha256": "1519f36357ad221ee9d70205d3d17494edddf810fa391fe35174a69ee06b3b4d",
+      "prepared_state_file_sha256": "3e6f6b4bde9ffe5599429b1cf1b8646f862acfa1f9c8bc9226eff9de203d1928",
+      "rows_sha256": "b3a8b8b57cc44d248616c2c794d1b2920b8f52f827420920902bd760fb3ea82b"
+    },
+    "runner": {
+      "path": "/private/tmp/adamas-v2-alias-mapper-draft-20261011-06/alias_pin_projection_green.py",
+      "python": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+      "python_version": "3.12.2 | packaged by conda-forge",
+      "sha256": "e127d2cc08167a0081cae11855d3e8302b1985d2bd36e63c8aafe41c3d80af80",
+      "step_count": 7
+    },
+    "steps": [
+      {
+        "command": "spec/frontend/check_type_alias_pin_projection.py --mode supported",
+        "exit_code": 0,
+        "name": "alias-pin-projection",
+        "status": "PASS",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 141,
+        "stdout_sha256": "d6dc6a3ca7d05b9db36b6f89bbdb76b6f12973165ef5bc3e7603560cb318c93f"
+      },
+      {
+        "command": "spec/frontend/check_source_closure_ast_comparison.py",
+        "exit_code": 0,
+        "name": "ast-comparator",
+        "status": "PASS",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 58,
+        "stdout_sha256": "5f2b6b7c3a4e786828cda2b6d4aa4c875213408941efa0d427f7d1b8a2aaece4"
+      },
+      {
+        "command": "spec/frontend/check_enum_def_pin_normalization.py",
+        "exit_code": 0,
+        "name": "enum-pin-normalization",
+        "status": "PASS",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 388,
+        "stdout_sha256": "72fb0ac01812e85dd08046e22e6a85749f9bbda58cb357960b11ff30955af00a"
+      },
+      {
+        "command": "spec/frontend/check_source_closure_named_call_arguments_projection.py",
+        "exit_code": 0,
+        "name": "named-call-projection",
+        "status": "PASS",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 58,
+        "stdout_sha256": "7ec4ad16ffc7d97ea43497c697f020fa4a561448bad3c98cf8d8315b3b1e7dad"
+      },
+      {
+        "command": "spec/frontend/check_named_call_modifier_source_index.py",
+        "exit_code": 0,
+        "name": "named-call-modifier-index",
+        "status": "PASS",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 115,
+        "stdout_sha256": "691f94e1031eddb97846cd5f4f3c6f818ee81e499b99dfa213839bb2955e44a8"
+      },
+      {
+        "command": "spec/frontend/check_type_alias_wire.py",
+        "exit_code": 0,
+        "name": "type-alias-wire",
+        "status": "PASS",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 73,
+        "stdout_sha256": "674e2123134fc829e774d6a5771c478ce60145ed1159bce3632ad736f9f82f34"
+      },
+      {
+        "command": "spec/frontend/check_candidate_schema_v5_loader.py --repo-root . --implementation-root .",
+        "exit_code": 0,
+        "name": "v5-loader",
+        "status": "PASS",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 376,
+        "stdout_sha256": "27c3e3e5f56c1400861aca19bf9a2dbfa4715aef23898ecee64ccb021978ee73"
+      }
+    ]
+  }
+}
