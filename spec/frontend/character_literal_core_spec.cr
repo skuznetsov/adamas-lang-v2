@@ -17,6 +17,7 @@ private def character_literal_core_complete!(
   source : String,
   label : String,
   expected_scalar : String = "!",
+  expected_source : String? = nil,
 ) : {AdamasV2::SourceRevision, AdamasV2::SyntaxTree, AdamasV2::SyntaxNode}
   revision, result = character_literal_core_parse(source, label)
   result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
@@ -39,8 +40,10 @@ private def character_literal_core_complete!(
   literal.end_span.should be_nil
   literal.header_span.should be_nil
   literal.block_parameters.should be_empty
-  character_literal_core_text(revision, literal.span).should eq("'#{expected_scalar}'")
-  literal.span.end_byte.should eq(literal.span.start_byte + expected_scalar.bytesize.to_i64 + 2_i64)
+  source_spelling = expected_source || "'#{expected_scalar}'"
+  character_literal_core_text(revision, literal.span).should eq(source_spelling)
+  literal.span.start_byte.should eq(source.index(source_spelling).not_nil!.to_i64)
+  literal.span.end_byte.should eq(literal.span.start_byte + source_spelling.bytesize.to_i64)
   {revision, tree, literal}
 end
 
@@ -128,6 +131,132 @@ describe "raw CharLiteral parser owners" do
     character_literal_core_complete!("'π'\n", "top-level-multibyte-scalar", "π")
   end
 
+  it "decodes all eleven simple Char escapes with exact quote-inclusive source spans" do
+    escapes = [
+      {0x5c_u8, 0x5c},
+      {0x27_u8, 0x27},
+      {0x61_u8, 0x07},
+      {0x62_u8, 0x08},
+      {0x65_u8, 0x1b},
+      {0x66_u8, 0x0c},
+      {0x6e_u8, 0x0a},
+      {0x72_u8, 0x0d},
+      {0x74_u8, 0x09},
+      {0x76_u8, 0x0b},
+      {0x30_u8, 0x00},
+    ]
+
+    escapes.each_with_index do |(escape_byte, decoded_codepoint), index|
+      escaped_source = String.new(Bytes[0x27_u8, 0x5c_u8, escape_byte, 0x27_u8])
+      decoded_value = String.new(Bytes[decoded_codepoint.to_u8])
+      revision, _tree, literal = character_literal_core_complete!(
+        "#{escaped_source}\n",
+        "simple-escape-#{index}",
+        decoded_value,
+        escaped_source
+      )
+
+      literal.value.not_nil!.to_slice.to_a.should eq([decoded_codepoint.to_u8])
+      literal.value.not_nil!.each_char.map(&.ord).to_a.should eq([decoded_codepoint])
+      literal.span.start_byte.should eq(0_i64)
+      literal.span.end_byte.should eq(escaped_source.bytesize.to_i64)
+      character_literal_core_text(revision, literal.span).should eq(escaped_source)
+    end
+  end
+
+  it "keeps escaped Char consumption valid in prefix-not and named-value source indexes" do
+    escaped_nul = String.new(Bytes[0x27_u8, 0x5c_u8, 0x30_u8, 0x27_u8])
+    not_source = "!#{escaped_nul}\n"
+    _not_revision, not_result = character_literal_core_parse(not_source, "escaped-nul-prefix-not")
+    not_result.status.should eq(AdamasV2::ParseStatus::Complete), not_result.issue.try(&.message)
+    not_tree = not_result.tree.not_nil!
+    not_node = not_tree.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::Not }.not_nil!
+    not_node.children.size.should eq(1)
+    not_operand = not_tree.resolve(not_node.children.first)
+    not_operand.kind.should eq(AdamasV2::SyntaxNodeKind::CharLiteral)
+    not_operand.value.not_nil!.to_slice.to_a.should eq([0x00_u8])
+    not_operand.span.start_byte.should eq(1_i64)
+    not_operand.span.end_byte.should eq(5_i64)
+
+    named_source = "class EscapedCharNamedContext\n  def run\n    consume(value: #{escaped_nul})\n  end\nend\n"
+    _named_revision, named_result = character_literal_core_parse(named_source, "escaped-nul-named-value")
+    named_result.status.should eq(AdamasV2::ParseStatus::Complete), named_result.issue.try(&.message)
+    named_tree = named_result.tree.not_nil!
+    named_value = named_tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::NamedArgument && node.name == "value"
+    end.not_nil!
+    named_value.children.size.should eq(1)
+    named_char = named_tree.resolve(named_value.children.first)
+    named_char.kind.should eq(AdamasV2::SyntaxNodeKind::CharLiteral)
+    named_char.value.not_nil!.to_slice.to_a.should eq([0x00_u8])
+    named_char.span.start_byte.should eq(named_source.index(escaped_nul).not_nil!.to_i64)
+    named_char.span.end_byte.should eq(named_char.span.start_byte + escaped_nul.bytesize.to_i64)
+  end
+
+  it "keeps escaped apostrophes within admitted IfChain and assignment-RHS source indexes" do
+    escaped_apostrophe = String.new(Bytes[0x27_u8, 0x5c_u8, 0x27_u8, 0x27_u8])
+    if_source = <<-CRYSTAL
+      class EscapedApostropheIfChainProbe
+        def choose(flag : Bool) : Char
+          if flag
+            #{escaped_apostrophe}
+          elsif !flag
+            'x'
+          else
+            'y'
+          end
+        end
+      end
+      CRYSTAL
+    if_revision, if_result = character_literal_core_parse(if_source, "escaped-apostrophe-if-chain")
+    if_result.status.should eq(AdamasV2::ParseStatus::Complete), if_result.issue.try(&.message)
+    if_tree = if_result.tree.not_nil!
+    root_if = if_tree.nodes.find do |node|
+      next false unless node.kind.if?
+      span = node.span
+      String.new(if_revision.bytes[span.start_byte.to_i...span.end_byte.to_i]).starts_with?("if flag")
+    end.not_nil!
+    root_if.children.size.should eq(3)
+    if_tree.if_chain_member?(root_if.ref).should be_true
+    elsif_if = if_tree.resolve(root_if.children[2])
+    elsif_if.kind.if?.should be_true
+    if_tree.if_chain_member?(elsif_if.ref).should be_true
+    apostrophe = if_tree.nodes.find do |node|
+      node.kind.char_literal? && node.value == "'"
+    end.not_nil!
+    if_revision.bytes[apostrophe.span.start_byte.to_i...apostrophe.span.end_byte.to_i].to_a.should eq([
+      0x27_u8, 0x5c_u8, 0x27_u8, 0x27_u8,
+    ])
+
+    assignment_source = <<-CRYSTAL
+      class EscapedApostropheAssignmentRhsProbe
+        def self.value_for(flag : Bool) : Char
+          value = if flag
+            #{escaped_apostrophe}
+          else
+            'x'
+          end
+          value
+        end
+      end
+      CRYSTAL
+    assignment_revision, assignment_result = character_literal_core_parse(assignment_source, "escaped-apostrophe-assignment-rhs")
+    assignment_result.status.should eq(AdamasV2::ParseStatus::Complete), assignment_result.issue.try(&.message)
+    assignment_tree = assignment_result.tree.not_nil!
+    assignment = assignment_tree.nodes.find do |node|
+      next false unless node.kind.assign? && node.children.size == 2
+      assignment_tree.resolve(node.children[1]).kind.if?
+    end.not_nil!
+    rhs_if = assignment_tree.resolve(assignment.children[1])
+    assignment_tree.assignment_rhs_if_member?(rhs_if.ref).should be_true
+    assigned_apostrophe = assignment_tree.nodes.find do |node|
+      node.kind.char_literal? && node.value == "'"
+    end.not_nil!
+    assignment_revision.bytes[
+      assigned_apostrophe.span.start_byte.to_i...assigned_apostrophe.span.end_byte.to_i,
+    ].to_a.should eq([0x27_u8, 0x5c_u8, 0x27_u8, 0x27_u8])
+  end
+
   it "keeps Char in malformed grammar slots Rejected and publishes no tree" do
     sources = [
       {"require-path", "require '!'\n"},
@@ -144,19 +273,61 @@ describe "raw CharLiteral parser owners" do
     end
   end
 
-  it "keeps deferred escaped Char expressions tree-free Unsupported" do
-    escaped = String.new(Bytes[0x27_u8, 0x5c_u8, 0x6e_u8, 0x27_u8])
-    source = "class EscapedCharOwner\n  def run\n    consume(#{escaped})\n  end\nend\n"
-    revision, result = character_literal_core_parse(source, "escaped-expression")
+  it "keeps deferred Unicode Char expressions tree-free Unsupported" do
+    escaped_sources = [
+      {"unicode-four-digit", String.new(Bytes[0x27_u8, 0x5c_u8, 0x75_u8, 0x30_u8, 0x30_u8, 0x34_u8, 0x31_u8, 0x27_u8])},
+      {"unicode-braced", String.new(Bytes[0x27_u8, 0x5c_u8, 0x75_u8, 0x7b_u8, 0x34_u8, 0x31_u8, 0x7d_u8, 0x27_u8])},
+    ]
+
+    escaped_sources.each do |label, escaped|
+      source = "class EscapedCharOwner\n  def run\n    consume(#{escaped})\n  end\nend\n"
+      revision, result = character_literal_core_parse(source, label)
+
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
+      result.tree.should be_nil, label
+      result.root.should be_nil, label
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
+      span = issue.range.as(AdamasV2::SourceSpan)
+      span.validate_for!(revision)
+      span.start_byte.should eq(source.index(escaped).not_nil!.to_i64)
+    end
+  end
+
+  it "keeps deferred Unicode Char Unsupported in an admitted named-call value" do
+    escaped = String.new(Bytes[
+      0x27_u8, 0x5c_u8, 0x75_u8, 0x30_u8, 0x30_u8, 0x34_u8, 0x31_u8, 0x27_u8,
+    ])
+    source = "class EscapedUnicodeNamedValueProbe\n  def run\n    consume(value: #{escaped})\n  end\nend\n"
+    revision, result = character_literal_core_parse(source, "unicode-escape-named-value")
 
     result.status.should eq(AdamasV2::ParseStatus::Unsupported)
     result.tree.should be_nil
     result.root.should be_nil
     issue = result.issue.not_nil!
     issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    span = issue.range.as(AdamasV2::SourceSpan)
-    span.validate_for!(revision)
-    span.start_byte.should eq(source.index("'\\n'").not_nil!.to_i64)
+    range = issue.range.as(AdamasV2::SourceSpan)
+    range.validate_for!(revision)
+    range.start_byte.should eq(source.index(escaped).not_nil!.to_i64)
+  end
+
+  it "rejects malformed simple escapes and keeps the whole parse tree-free" do
+    malformed = [
+      {"unknown-x", String.new(Bytes[0x27_u8, 0x5c_u8, 0x78_u8, 0x27_u8])},
+      {"invalid-one", String.new(Bytes[0x27_u8, 0x5c_u8, 0x31_u8, 0x27_u8])},
+      {"missing-simple-close", String.new(Bytes[0x27_u8, 0x5c_u8, 0x30_u8])},
+      {"extra-scalar", String.new(Bytes[0x27_u8, 0x5c_u8, 0x30_u8, 0x78_u8, 0x27_u8])},
+      {"missing-escaped-apostrophe-close", String.new(Bytes[0x27_u8, 0x5c_u8, 0x27_u8])},
+      {"extra-scalar-after-escaped-apostrophe", String.new(Bytes[0x27_u8, 0x5c_u8, 0x27_u8, 0x78_u8, 0x27_u8])},
+    ]
+
+    malformed.each do |label, escaped|
+      _revision, result = character_literal_core_parse("#{escaped}\n", label)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), label
+      result.tree.should be_nil, label
+      result.root.should be_nil, label
+      result.issue.should_not be_nil, label
+    end
   end
 
   it "preserves the existing fail-closed IsAPredicate source corridor" do
@@ -219,6 +390,28 @@ describe "raw CharLiteral parser owners" do
       "StringLiteral requires a source-matching plain quoted value and no children/name"
     ) do
       character_literal_core_replace(tree, string_kind_on_character_source)
+    end
+  end
+
+  it "rejects escaped Char value and truncated source-span forgeries" do
+    escaped_nul = String.new(Bytes[0x27_u8, 0x5c_u8, 0x30_u8, 0x27_u8])
+    source = "class EscapedCharShapeProbe\n  def run\n    consume(#{escaped_nul}, \"!\")\n  end\nend\n"
+    revision, tree, literal = character_literal_core_complete!(
+      source,
+      "escaped-nul-shape-forgeries",
+      String.new(Bytes[0x00_u8]),
+      escaped_nul
+    )
+    wrong_value = character_literal_core_clone(literal, value: "?")
+    truncated_span = AdamasV2::SourceSpan.new(
+      revision,
+      literal.span.start_byte,
+      literal.span.end_byte - 1_i64
+    )
+
+    expect_raises(ArgumentError) { character_literal_core_replace(tree, wrong_value) }
+    expect_raises(ArgumentError) do
+      character_literal_core_replace(tree, character_literal_core_clone(literal, span: truncated_span))
     end
   end
 end

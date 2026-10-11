@@ -361,9 +361,14 @@
       "sha256": "9084f14681a9d10d3d644b385e49f90b58ea20453cb9bca64a7a4e94f3772fce"
     },
     {
-      "lines": "1-319",
+      "lines": "1-356",
       "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
-      "sha256": "9edc97fff035427c99bcdc2c47524bbeadea7e85d63fd2eb5126f2b8dec573df"
+      "sha256": "63acc1d506573298cecaed9e3807c067087896ef6579dc136b884bfdc9374f1c"
+    },
+    {
+      "lines": "1-23",
+      "path": "src/adamas_v2/frontend/character_literal_shape_validator.cr",
+      "sha256": "8bde03bb9419d616bb3245968f90e4dd875d0d6d794450b43a8859499fea8e03"
     },
     {
       "lines": "1-256",
@@ -438,7 +443,7 @@
     {
       "lines": "1-506",
       "path": "src/adamas_v2/frontend/if_chain_source_index.cr",
-      "sha256": "7b1dafe86a773788d3817c6fb4375ed8c7154ab409431c4f7d74347e2a189b77"
+      "sha256": "25ef026f9f149ae0e1626b18d2cb99ee7601cb592e4042a9313d923d1346fb21"
     },
     {
       "lines": "1-50",
@@ -478,7 +483,7 @@
     {
       "lines": "1-908",
       "path": "src/adamas_v2/frontend/assignment_rhs_if_source_index.cr",
-      "sha256": "aab4d79c7c5e79385b0c38c736ad90e2d88096ca72981f22e9ecf5f1c06baff7"
+      "sha256": "4c2c5faed79cc28c50d702c2c911e97548b34ed54adba85594b1cf0a3b1f45d8"
     },
     {
       "lines": "1-546",
@@ -501,9 +506,9 @@
       "sha256": "ea6ecb733482120115d8570e661e7bb7f9e6ee89e6c9e2755bfd09c0cb6b1446"
     },
     {
-      "lines": "1-913",
+      "lines": "1-917",
       "path": "src/adamas_v2/frontend/named_call_arguments_source_index.cr",
-      "sha256": "28ea233c1c21e66eb28f3004a51f611570d9a55a069e9902f84b9d8eb859205c"
+      "sha256": "66ea839b9d5ab72bfbf2bdcf3b5732f1538c29a3de4968db7b1e84fd8c35227d"
     },
     {
       "lines": "1-605",

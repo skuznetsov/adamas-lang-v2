@@ -78,7 +78,7 @@ module AdamasV2
     DecimalInt64OutOfRange
   end
 
-  private struct RawCharacterLiteralLexeme
+  private struct CharacterLiteralLexeme
     getter value : String
     getter finish_byte : Int32
 
@@ -87,40 +87,77 @@ module AdamasV2
   end
 
   # Shared source classifier for the scanner and the public immutable-item
-  # validator. It recognizes one raw Unicode scalar and never decodes escapes.
+  # validator. It decodes one raw scalar or one admitted simple Char escape,
+  # while keeping the source finish byte independent from the decoded value.
   private module CharacterLiteralSourceShape
     def self.deferred_escape?(bytes : Bytes, start_byte : Int32) : Bool
-      start_byte >= 0 && start_byte + 1 < bytes.size &&
-        bytes[start_byte] == 0x27_u8 && bytes[start_byte + 1] == 0x5c_u8
+      start_byte >= 0 && start_byte + 2 < bytes.size &&
+        bytes[start_byte] == 0x27_u8 && bytes[start_byte + 1] == 0x5c_u8 &&
+        bytes[start_byte + 2] == 0x75_u8
     end
 
-    def self.read(bytes : Bytes, start_byte : Int32) : RawCharacterLiteralLexeme?
+    def self.read(bytes : Bytes, start_byte : Int32) : CharacterLiteralLexeme?
       return nil if start_byte < 0 || start_byte >= bytes.size || bytes[start_byte] != 0x27_u8
 
       scalar_start = start_byte + 1
       return nil if scalar_start >= bytes.size
       first = bytes[scalar_start]
-      return nil if first.in?(0x00_u8, 0x27_u8, 0x5c_u8)
+
+      if first == 0x5c_u8
+        escape_byte = scalar_start + 1
+        return nil if escape_byte >= bytes.size
+        decoded_byte = decoded_simple_escape(bytes[escape_byte])
+        return nil unless decoded_byte
+
+        quote_byte = escape_byte + 1
+        return nil unless quote_byte < bytes.size && bytes[quote_byte] == 0x27_u8
+
+        return CharacterLiteralLexeme.new(String.new(Bytes[decoded_byte]), quote_byte + 1)
+      end
+
+      return nil if first.in?(0x00_u8, 0x27_u8)
 
       width = scalar_width(first)
       scalar_end = scalar_start + width
       return nil unless scalar_end < bytes.size && bytes[scalar_end] == 0x27_u8
 
-      RawCharacterLiteralLexeme.new(String.new(bytes[scalar_start...scalar_end]), scalar_end + 1)
+      CharacterLiteralLexeme.new(String.new(bytes[scalar_start...scalar_end]), scalar_end + 1)
     end
 
-    # A malformed character construct consumes through its first later quote,
-    # or through EOF when no closing quote exists. This keeps its diagnostic
-    # source-bounded while allowing the rest of the lexed stream to continue.
+    # A malformed character construct consumes through its first unescaped
+    # quote, or through EOF when no closing quote exists. This keeps its
+    # diagnostic source-bounded without mistaking an escaped apostrophe for
+    # the closing delimiter.
     def self.malformed_finish_byte(bytes : Bytes, start_byte : Int32) : Int32
       cursor = start_byte + 1
       while cursor < bytes.size
-        if bytes[cursor] == 0x27_u8
+        if bytes[cursor] == 0x5c_u8
+          cursor += 1
+          cursor += scalar_width(bytes[cursor]) if cursor < bytes.size
+        elsif bytes[cursor] == 0x27_u8
           return cursor + 1
+        else
+          cursor += scalar_width(bytes[cursor])
         end
-        cursor += scalar_width(bytes[cursor])
       end
       bytes.size
+    end
+
+    private def self.decoded_simple_escape(byte : UInt8) : UInt8?
+      case byte
+      when 0x5c_u8 then 0x5c_u8 # \\
+      when 0x27_u8 then 0x27_u8 # \'
+      when 0x61_u8 then 0x07_u8 # \a
+      when 0x62_u8 then 0x08_u8 # \b
+      when 0x65_u8 then 0x1b_u8 # \e
+      when 0x66_u8 then 0x0c_u8 # \f
+      when 0x6e_u8 then 0x0a_u8 # \n
+      when 0x72_u8 then 0x0d_u8 # \r
+      when 0x74_u8 then 0x09_u8 # \t
+      when 0x76_u8 then 0x0b_u8 # \v
+      when 0x30_u8 then 0x00_u8 # \0
+      else              nil
+      end
     end
 
     private def self.scalar_width(first : UInt8) : Int32

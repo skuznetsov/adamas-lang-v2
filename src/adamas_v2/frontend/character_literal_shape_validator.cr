@@ -1,5 +1,5 @@
 module AdamasV2
-  # Authenticates one raw character leaf against its source bytes. Owner
+  # Authenticates one decoded Char leaf against its source bytes. Owner
   # placement remains the responsibility of each parent validator.
   private class CharacterLiteralShapeValidator
     def initialize(@revision : SourceRevision)
@@ -16,7 +16,7 @@ module AdamasV2
              node.integer_literal.nil? && node.call_form.nil? && node.name_span.nil? &&
              !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
              node.end_span.nil? && node.header_span.nil? && node.block_parameters.empty?
-        raise ArgumentError.new("CharLiteral requires one raw source-matching scalar, exact quote-inclusive span, no children, and no unrelated metadata")
+        raise ArgumentError.new("CharLiteral requires one source-matching scalar, exact quote-inclusive span, no children, and no unrelated metadata")
       end
     end
   end

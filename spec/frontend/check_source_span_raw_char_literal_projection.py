@@ -120,6 +120,10 @@ def test_raw_scalar_binding() -> None:
     expect_projection_error("noninteger span bound", lambda: projection.codepoint_for_raw_source(b"'!'", (0, 3.0), "!"))
     expect_projection_error("non-tuple span", lambda: projection.codepoint_for_raw_source(b"'!'", [0, 3], "!"))
     expect_projection_error("NUL", lambda: projection.codepoint_for_raw_source(b"'\0'", (0, 3), "\0"))
+    expect_projection_error(
+        "escaped NUL spelling",
+        lambda: projection.codepoint_for_raw_source(b"'\\0'", (0, 4), "\0"),
+    )
     expect_projection_error("line feed projection", lambda: projection.codepoint_for_raw_source(b"'\n'", (0, 3), "\n"))
     expect_projection_error("carriage return projection", lambda: projection.codepoint_for_raw_source(b"'\r'", (0, 3), "\r"))
     expect_projection_error("escaped spelling", lambda: projection.codepoint_for_raw_source(b"'\\n'", (0, 4), "\n"))

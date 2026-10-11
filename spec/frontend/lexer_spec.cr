@@ -109,14 +109,48 @@ describe AdamasV2::Lexer do
     end
   end
 
-  it "keeps character escapes outside the raw scalar slice as unsupported syntax" do
+  it "decodes all eleven simple character escapes with exact source bytes" do
+    escapes = [
+      {0x5c_u8, 0x5c},
+      {0x27_u8, 0x27},
+      {0x61_u8, 0x07},
+      {0x62_u8, 0x08},
+      {0x65_u8, 0x1b},
+      {0x66_u8, 0x0c},
+      {0x6e_u8, 0x0a},
+      {0x72_u8, 0x0d},
+      {0x74_u8, 0x09},
+      {0x76_u8, 0x0b},
+      {0x30_u8, 0x00},
+    ]
+
+    escapes.each_with_index do |(escape_byte, decoded_codepoint), index|
+      source_bytes = Bytes[0x27_u8, 0x5c_u8, escape_byte, 0x27_u8]
+      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://character-escape/#{index}", "root")
+      revision = AdamasV2::SourceRevision.capture(unit, source_bytes)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::Complete), "escape byte #{escape_byte}"
+      result.items.size.should eq(1), "escape byte #{escape_byte}"
+      token = result.items.first.as(AdamasV2::LexToken)
+      token.kind.should eq(AdamasV2::LexTokenKind::CharLiteral)
+      token.value.to_slice.to_a.should eq([decoded_codepoint.to_u8]), "escape byte #{escape_byte}"
+      token.value.each_char.map(&.ord).to_a.should eq([decoded_codepoint]), "escape byte #{escape_byte}"
+      token.span.start_byte.should eq(0_i64)
+      token.span.end_byte.should eq(source_bytes.size.to_i64)
+      token.raw_bytes(revision).should eq(source_bytes)
+      result.reconstruct(revision).should eq(source_bytes)
+    end
+  end
+
+  it "keeps deferred Unicode character escapes outside the simple slice as unsupported syntax" do
     escaped_sources = [
-      String.new(Bytes[0x27_u8, 0x5c_u8, 0x6e_u8, 0x27_u8]),
-      String.new(Bytes[0x27_u8, 0x5c_u8, 0x27_u8, 0x27_u8]),
+      String.new(Bytes[0x27_u8, 0x5c_u8, 0x75_u8, 0x30_u8, 0x30_u8, 0x34_u8, 0x31_u8, 0x27_u8]),
+      String.new(Bytes[0x27_u8, 0x5c_u8, 0x75_u8, 0x7b_u8, 0x34_u8, 0x31_u8, 0x7d_u8, 0x27_u8]),
     ]
 
     escaped_sources.each_with_index do |source, index|
-      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://character-escape/#{index}", "root")
+      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://character-unicode-escape/#{index}", "root")
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
       result = AdamasV2::Lexer.new(revision).lex
 
@@ -124,6 +158,35 @@ describe AdamasV2::Lexer do
       result.items.last.should be_a(AdamasV2::LexUnsupported)
       result.items.last.as(AdamasV2::LexUnsupported).kind.should eq(AdamasV2::LexUnsupportedKind::Syntax)
       result.items.any?(&.is_a?(AdamasV2::LexError)).should be_false
+      result.reconstruct(revision).should eq(source.to_slice)
+    end
+  end
+
+  it "rejects malformed simple character escape spellings without losing source coverage" do
+    malformed_sources = [
+      String.new(Bytes[0x27_u8, 0x5c_u8, 0x78_u8, 0x27_u8]),
+      String.new(Bytes[0x27_u8, 0x5c_u8, 0x31_u8, 0x27_u8]),
+      String.new(Bytes[0x27_u8, 0x5c_u8, 0x30_u8]),
+      String.new(Bytes[0x27_u8, 0x5c_u8, 0x30_u8, 0x78_u8, 0x27_u8]),
+      String.new(Bytes[0x27_u8, 0x5c_u8, 0x27_u8]),
+      String.new(Bytes[0x27_u8, 0x5c_u8, 0x27_u8, 0x78_u8, 0x27_u8]),
+    ]
+
+    malformed_sources.each_with_index do |source, index|
+      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://malformed-character-escape/#{index}", "root")
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::LexicalError)
+      errors = result.items.select(&.is_a?(AdamasV2::LexError))
+      errors.size.should eq(1), "malformed source #{index}"
+      error = errors.first.as(AdamasV2::LexError)
+      error.diagnostic.code.should eq(AdamasV2::LexDiagnosticCode::MalformedCharacterLiteral)
+      error.span.start_byte.should eq(0_i64)
+      error.span.end_byte.should eq(source.bytesize.to_i64), "malformed source #{index}"
+      error.diagnostic.offending_range.start_byte.should eq(0_i64)
+      error.diagnostic.offending_range.end_byte.should eq(1_i64)
+      result.items.any?(&.is_a?(AdamasV2::LexToken)).should be_false
       result.reconstruct(revision).should eq(source.to_slice)
     end
   end

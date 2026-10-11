@@ -1,0 +1,233 @@
+{
+  "schema": "adamas-v2-escaped-char-literal-syntax/v1",
+  "status": "VERIFIED",
+  "claim": {
+    "scope": "Bounded escaped Char lexing, source/value/span validation, selected parser source-index corridors, refusal controls, the current V5 epoch checks, and the integrated Crystal regression suite.",
+    "adversary_verdict": "ROBUST within the declared scope.",
+    "not_claimed": [
+      "Unicode character escapes",
+      "Escaped-Char Pin AST parity",
+      "Char typing, runtime semantics, or native lowering",
+      "Begin/Rescue parser admission",
+      "General Crystal compatibility or S0-to-S3 bootstrap completion",
+      "Authenticated VerifiedView/CaptureRunner provenance from the held Alias fixtures"
+    ]
+  },
+  "source_state": {
+    "base_head": "d0f93083ee3c6c8caa7912495dc7f1479894fd32",
+    "tested_state": "Explicitly bound feature worktree with uncommitted source, tests, V5 map/loader, and checker changes; not a clean committed HEAD.",
+    "current_v5_map": {
+      "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "sha256": "60472bce8ee28db19525ea3a18576f509314d6df3071b30d9f96d5f2a20a9ab8",
+      "source_count": 55,
+      "kind_count": 77
+    },
+    "source_bindings": {
+      "spec/frontend/character_literal_core_spec.cr": "3f18e9a795c9efc2beb0659a7b624c271a1354ca552ea72c6f2c1afec3a968e4",
+      "spec/frontend/check_begin_rescue_wire_guard.py": "5bd389467fd1d709a0fb5700be5ce42720a6529bfb58aefbd4717813a796e1dc",
+      "spec/frontend/check_candidate_schema_v5_loader.py": "4b441031d5b6d8e8d627ab15f2d06524b1a3257079b56631b2f8e15701e6a40d",
+      "spec/frontend/check_source_closure_named_call_arguments_projection.py": "159928c6620fefc910c3d19c2c72b22a59612f17e25e8465e32ec79e054905f3",
+      "spec/frontend/check_source_span_raw_char_literal_projection.py": "82b0d568f89dc44195503715add372f2be61475c2f5674225eefe229b67f3104",
+      "spec/frontend/check_type_alias_epoch_bridge.py": "5cbca17dd21f7c81b51bcf63f5047b65b004f27c7d1d6a0525fdcf7085d89ec3",
+      "spec/frontend/check_type_alias_pin_projection.py": "f22f3eda2a26617929fac185eaa8f1094fedc039d1b33827641d5480ae802a6c",
+      "spec/frontend/check_type_alias_wire.py": "10e24f6f7ec0f216e2d53a7a66d3ab34ed19773b47219db95a912c54d71cf301",
+      "spec/frontend/lexer_spec.cr": "13123e8abd2d6a44f71a09786fe095614778aea8d9b1af73eee48fe48d2dcb37",
+      "src/adamas_v2/frontend/assignment_rhs_if_source_index.cr": "4c2c5faed79cc28c50d702c2c911e97548b34ed54adba85594b1cf0a3b1f45d8",
+      "src/adamas_v2/frontend/character_literal_shape_validator.cr": "8bde03bb9419d616bb3245968f90e4dd875d0d6d794450b43a8859499fea8e03",
+      "src/adamas_v2/frontend/if_chain_source_index.cr": "25ef026f9f149ae0e1626b18d2cb99ee7601cb592e4042a9313d923d1346fb21",
+      "src/adamas_v2/frontend/lex_scan_candidate.cr": "63acc1d506573298cecaed9e3807c067087896ef6579dc136b884bfdc9374f1c",
+      "src/adamas_v2/frontend/named_call_arguments_source_index.cr": "66ea839b9d5ab72bfbf2bdcf3b5732f1538c29a3de4968db7b1e84fd8c35227d",
+      "tools/candidate/source_closure_candidate_schema_v5.py": "de061a8e56fd8595cf168be8a43a70a9c0671794d81f22af9cd96be2c3fca506"
+    },
+    "fresh_alias_capture": {
+      "capture_classification": "CAPTURE_ONLY",
+      "result_path": "/private/tmp/adamas-v2-alias-pin-frontier-20261011-05/execution-01/capture-result.json",
+      "result_sha256": "d5435ccedd7983f018019872cd78eba6e0f2297f581fbce83e7c43f86f1daf22",
+      "manifest_path": "spec/frontend/fixtures/type_alias_pin_projection_live/capture-manifest.json",
+      "manifest_sha256": "62fbfbde5eeba2c20f9b074f7f29abc391124649feb429236c3b1d0f791107b9",
+      "note": "The capture receipt records artifact capture only. The later current-V5 Python gate separately checks the two captured Alias fixtures against Pin; the capture itself is not a projection-equality result."
+    }
+  },
+  "contract": {
+    "admitted_simple_escapes": [
+      {
+        "source_spelling": "\\\\",
+        "decoded_codepoint": "U+005C"
+      },
+      {
+        "source_spelling": "\\'",
+        "decoded_codepoint": "U+0027"
+      },
+      {
+        "source_spelling": "\\a",
+        "decoded_codepoint": "U+0007"
+      },
+      {
+        "source_spelling": "\\b",
+        "decoded_codepoint": "U+0008"
+      },
+      {
+        "source_spelling": "\\e",
+        "decoded_codepoint": "U+001B"
+      },
+      {
+        "source_spelling": "\\f",
+        "decoded_codepoint": "U+000C"
+      },
+      {
+        "source_spelling": "\\n",
+        "decoded_codepoint": "U+000A"
+      },
+      {
+        "source_spelling": "\\r",
+        "decoded_codepoint": "U+000D"
+      },
+      {
+        "source_spelling": "\\t",
+        "decoded_codepoint": "U+0009"
+      },
+      {
+        "source_spelling": "\\v",
+        "decoded_codepoint": "U+000B"
+      },
+      {
+        "source_spelling": "\\0",
+        "decoded_codepoint": "U+0000"
+      }
+    ],
+    "source_shape": "Accepted CharLiteral values and quote-inclusive spans are checked against exact source bytes. Wrong-value and truncated-span mutations are rejected.",
+    "malformed_scope": "Six explicit malformed escaped forms: one MalformedCharacterLiteral at the opening quote, exactly one LexError, no Char token/tree, and a span ending at the tested source EOF with complete reconstruction.",
+    "selected_source_index_contexts": [
+      "Escaped NUL under prefix-not",
+      "Escaped NUL in a named-call value",
+      "Escaped apostrophe in an admitted IfChain",
+      "Escaped apostrophe in an assignment RHS"
+    ],
+    "rejected_or_open": [
+      "Four-digit and braced Unicode Char escapes remain Unsupported without a parse tree.",
+      "General String escapes and octal Char escapes are outside this slice.",
+      "The raw-only Char projection refuses escaped spellings; no escaped-Char Pin equality was tested."
+    ]
+  },
+  "historical_red": {
+    "classification": "EXPECTED_LANGUAGE_RED",
+    "head": "d0f93083ee3c6c8caa7912495dc7f1479894fd32",
+    "result_path": "/private/tmp/adamas-v2-escaped-char-frontier-20261011-04/execution-01/result.json",
+    "result_sha256": "2342ab9a101d8675680c2e68f7a6824ae2a089c7fb53691a078a5faef0a8a81c",
+    "input_binding_count": 5211,
+    "input_binding_bytes": 133408621,
+    "input_snapshot_sha256": "17fe83ac29f907f2db728d9c0e249d79c3a8fb1798a08f492158f57c336cc62c",
+    "observation": "Escaped NUL parse status Unsupported, issue UnsupportedSyntax, no tree, source span [43,59); raw ASCII and raw multibyte controls were Complete with source-matching spans.",
+    "raw_child_exit_code": 1,
+    "raw_stderr_bytes": 0,
+    "raw_stdout_bytes": 881,
+    "raw_stdout_sha256": "205d431c2e319404662d9291fe17dc64a1247a69bab2f4ec57b4faa734378411",
+    "note": "This is a historical source-language RED and is not a failure of the later focused or full-suite gates."
+  },
+  "verification": {
+    "focused_gate": {
+      "status": "PASS",
+      "result_path": "/private/tmp/adamas-v2-char-focused-tests-20261011-01/execution-char-01/execution-result.json",
+      "result_sha256": "3f51a4bcbc813e13b82dd30e0f790784f4563ee968aaca67d932f2741ceb55b6",
+      "prepared_sha256": "a4b52e06c49d64da669ce9eed9defb5448eb17fb077d8aba763ac0af88f0576b",
+      "binding_count": 5210,
+      "binding_bytes": 133391956,
+      "before_after_snapshot_sha256": "81519e8c146d6d3b56e596225425d382cbe75461dd9e7b360d910ad2b0ffc847",
+      "checks": {
+        "format": "PASS, seven exact Crystal paths, stdout and stderr empty.",
+        "focused_specs": "PASS, 42 examples, 0 failures, 0 errors, 0 pending.",
+        "historical_red_replay": "PASS, 3 examples, 0 failures, 0 errors, 0 pending; escaped NUL Complete at [43,47), decoded byte 0, source match; raw controls Complete.",
+        "raw_only_projection": "PASS; escaped Char remains refused."
+      }
+    },
+    "current_v5_epoch_gate": {
+      "status": "PASS",
+      "result_path": "/private/tmp/adamas-v2-char-epoch-tests-20261011-03/execution-01/result.json",
+      "result_sha256": "30fbfd7ac5df4b3ecf87b4e1f674af06ba614a23e76e7bcbf1bbe10f3d633278",
+      "prepared_sha256": "8037b4791dcf8478583e46fa4bad6706509ddd489db886522e023411bc0fd386",
+      "binding_count": 3136,
+      "binding_bytes": 76697571,
+      "snapshot_sha256": "d26ba1be8609312d6e3edd8cdd33a89a0838481edf21f4072afae7eba45f6350",
+      "spec_roster_count": 135,
+      "fixture_file_count": 601,
+      "python_runtime": "Python 3.12 isolated children using -I -B -S and a unique fresh -X pycache_prefix per child.",
+      "checks": [
+        {
+          "name": "V5 loader source binding",
+          "status": "PASS",
+          "signal": "1 positive, 35 typed refusals, 0 unexpected",
+          "stdout_sha256": "0451f1b3739c52a668dc69528a742181f065c4c9f58e0aabf4c92c7e1b47ee2e"
+        },
+        {
+          "name": "selected TypeAlias projection",
+          "status": "PASS",
+          "signal": "2 captured fixtures checked against Pin ASTs, plus 5 helper-only source controls; the capture-only receipt is separate.",
+          "stdout_sha256": "7395802748c31288d1eb51bc151dc0ad5693ce553ec57567be1ce2f8d6190f1b"
+        },
+        {
+          "name": "historical TypeAlias epoch bridge",
+          "status": "PASS",
+          "signal": "2 historical fixtures; active-route mismatch checked; no graph builds",
+          "stdout_sha256": "14113378ef134722697ac1abc5d6509f97682d7c989821600f8bb589ac0624f7"
+        },
+        {
+          "name": "named-call projection",
+          "status": "PASS",
+          "stdout_sha256": "7ec4ad16ffc7d97ea43497c697f020fa4a561448bad3c98cf8d8315b3b1e7dad"
+        },
+        {
+          "name": "TypeAlias wire",
+          "status": "PASS",
+          "signal": "2 admitted, 11 refused",
+          "stdout_sha256": "674e2123134fc829e774d6a5771c478ce60145ed1159bce3632ad736f9f82f34"
+        },
+        {
+          "name": "Begin/Rescue wire guard",
+          "status": "PASS",
+          "signal": "3 new names refused by direct decoder",
+          "stdout_sha256": "963d59a206fbef8f5e2e2066bcbc454f8c71dd7206c437db8db09483f664b393"
+        },
+        {
+          "name": "raw Char projection",
+          "status": "PASS",
+          "signal": "raw-only projection still refuses escaped Char",
+          "stdout_sha256": "c4d11308f2502ac046189a68ffb5bc3141b586b71d1884e776cdc67f3de1acba"
+        }
+      ],
+      "root_audit": "Root independently audited all 3,136 prepared/before/after physical bindings and the seven raw stdout/stderr streams; all expected process groups and Python cache prefixes were absent."
+    },
+    "full_crystal_gate": {
+      "status": "PASS",
+      "result_path": "/private/tmp/adamas-v2-char-full-regression-20261011-02/execution-01/execution-result.json",
+      "result_sha256": "96fdda1715822293edcdad02738d6fe683efa2734aa92fd05d84b459c63ec260",
+      "receipt_sha256": "8ddb4b53740c718fc715a3c5f55cba237de08ddc648bb64760bcec36b178f9bf",
+      "prepared_sha256": "9530b3da8bb43ca879562d1a71bbeb7b520f1e3802a000e3d1b6b95d4a527e0e",
+      "binding_count": 5219,
+      "binding_bytes": 133553153,
+      "snapshot_sha256": "7445893df19fb98a2bc63e8bdf649d5779b8e9f627d724e1cac582ef87ab9ca3",
+      "format_paths": 9,
+      "spec_files": 135,
+      "examples": 1670,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0,
+      "format_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "format_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "full_stdout_bytes": 7718,
+      "full_stdout_sha256": "50fe91390541cc6d64b3092f2c4f88095f0b5642502e076f3fb08d9af966ae9b",
+      "full_stderr_bytes": 0,
+      "full_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "root_post_audit": "Root independently matched the after-run state to the prepared snapshot and physically verified all 5,219 bindings plus receipts and raw streams."
+    }
+  },
+  "historical_harness_attempts": [
+    "An earlier Python epoch attempt stopped during runner setup before test children because of a JSON tuple/list comparison; the later Python03 gate passed.",
+    "An earlier Crystal full-gate preparation stopped before snapshot/capture because the environment omitted an explicit developer-directory/temp binding; the later Crystal02 gate passed."
+  ],
+  "refresh_triggers": [
+    "Escaped-character scanner, shape validator, selected source-index consumer, relevant test/fixture, pinned runtime, or test runner binding changes invalidate the corresponding focused result.",
+    "V5 map, schema/loader, constructor/validator/comparator dependency, current checker, fixture manifest, runtime, or runner change requires a fresh current-epoch gate.",
+    "Integrated Crystal source, spec, fixture, tool, or roster change requires a fresh format/full-suite gate."
+  ],
+  "rollback": "One atomic source/map/loader/checker/fresh-fixture/docs change. Roll back to a coherent prior code and map epoch while retaining immutable historical receipts and fixture roots."
+}

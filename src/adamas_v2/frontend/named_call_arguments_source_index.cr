@@ -779,6 +779,10 @@ module AdamasV2
 
     private def skip_character(bytes : Bytes, start : Int64) : Int64
       if start <= Int32::MAX.to_i64
+        if CharacterLiteralSourceShape.deferred_escape?(bytes, start.to_i32)
+          @complete = false
+          return bytes.size.to_i64
+        end
         if literal = CharacterLiteralSourceShape.read(bytes, start.to_i32)
           return literal.finish_byte.to_i64
         end

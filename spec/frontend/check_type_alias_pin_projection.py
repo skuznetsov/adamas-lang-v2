@@ -26,12 +26,12 @@ if not ((ROOT / "shard.yml").is_file() and
         (ROOT / "tools/candidate/source_closure_ast_comparison/normalize.py").is_file()):
     raise RuntimeError("checker must be copied to spec/frontend in the repository")
 
-FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures/type_alias_pin_projection"
+FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures/type_alias_pin_projection_live"
+FIXTURE_RELATIVE_ROOT = "spec/frontend/fixtures/type_alias_pin_projection_live"
+FIXTURE_LOGICAL_ROOT = "spec/frontend/fixtures/type_alias_pin_projection"
 MANIFEST_PATH = FIXTURE_ROOT / "capture-manifest.json"
-EXPECTED_MANIFEST_SHA256 = "7c71c2946c98bf909a6fbbc227e70d993a54e1cb90d1cf79a6f7bfcf1d398e07"
-EXPECTED_HEAD = "9377730246908376880fceaed66859fd7c299a81"
+EXPECTED_MANIFEST_SHA256 = "62fbfbde5eeba2c20f9b074f7f29abc391124649feb429236c3b1d0f791107b9"  # Frozen capture05 fixture manifest.
 V5_ID = "adamas-v2-candidate-syntax-graph/v5"
-EXPECTED_V5_MAP_SHA256 = "5dd920ed94c7058239c7e492e13817dec7eea538f20b101917574aae652f3f13"
 PIN_IDENTITY = {
     "version": "1.21.1",
     "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
@@ -39,7 +39,6 @@ PIN_IDENTITY = {
 }
 PIN_SCHEMA_SHA256 = "feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d"
 PIN_CHECKER_PATH = ROOT / "tools/oracle/check_source_closure_full_ast_pin.py"
-V5_MAP_PATH = ROOT / "tools/candidate/source_closure_candidate_schema_v5.json"
 V5_WIRE_PATH = ROOT / "tools/candidate/source_closure_candidate_tree/wire.py"
 MAX_JSON_BYTES = 16 * 1024 * 1024
 
@@ -122,18 +121,24 @@ def _repo_file(relative_path: str, *, expected_sha256: str, label: str) -> bytes
     return read_regular(path, expected_sha256=expected_sha256, label=label)
 
 
-def load_bindings() -> dict[str, Any]:
+def load_bindings(current_map_sha256: str) -> dict[str, Any]:
+    require(type(current_map_sha256) is str and re.fullmatch(r"[0-9a-f]{64}", current_map_sha256) is not None,
+            "authoritative loader digest is malformed")
+    require(type(EXPECTED_MANIFEST_SHA256) is str and
+            re.fullmatch(r"[0-9a-f]{64}", EXPECTED_MANIFEST_SHA256) is not None,
+            "fresh TypeAlias capture manifest digest is not finalized")
     raw = read_regular(MANIFEST_PATH, expected_sha256=EXPECTED_MANIFEST_SHA256,
-                       label="frozen TypeAlias fixture manifest")
-    value = strict_json(raw, "frozen TypeAlias fixture manifest")
+                       label="fresh current-epoch TypeAlias fixture manifest")
+    value = strict_json(raw, "fresh current-epoch TypeAlias fixture manifest")
     require(type(value) is dict and set(value) == {"schema", "capture", "fixtures"} and
             value.get("schema") == "adamas-v2-type-alias-pin-projection-fixtures/v1",
-            "frozen TypeAlias fixture manifest has an unsupported closed shape")
+            "fresh TypeAlias fixture manifest has an unsupported closed shape")
     capture = value["capture"]
     require(type(capture) is dict and set(capture) == {
         "head", "pin", "candidate", "candidate_adapter", "local_capture",
     }, "fixture capture lineage has an unexpected shape")
-    require(capture["head"] == EXPECTED_HEAD, "fixture source-state HEAD differs from captured artifacts")
+    require(type(capture["head"]) is str and re.fullmatch(r"[0-9a-f]{40}", capture["head"]) is not None,
+            "fresh fixture source-state HEAD is malformed")
     require(capture["pin"] == {
         "version": PIN_IDENTITY["version"], "commit": PIN_IDENTITY["commit"],
         "tree": PIN_IDENTITY["tree"], "schema_sha256": PIN_SCHEMA_SHA256,
@@ -143,48 +148,76 @@ def load_bindings() -> dict[str, Any]:
         "capture_source": "tools/oracle/source_closure_full_ast_pin.cr",
         "capture_source_sha256": "01c80268bfdb9f6a1c56b50a4f64f809da96e12046d4b2961dd8ee77074e22f6",
     }, "Pin source/schema/checker lineage changed")
-    require(capture["candidate"] == {
-        "schema_id": V5_ID,
-        "schema_map": "tools/candidate/source_closure_candidate_schema_v5.json",
-        "schema_sha256": EXPECTED_V5_MAP_SHA256,
-        "wire": "tools/candidate/source_closure_candidate_tree/wire.py",
-        "wire_sha256": "7a5430b464ba24bc118661d5409d95325bf380512a5449ebcada81e4a42fc480",
-    }, "candidate V5 map/wire lineage changed")
+    candidate = capture["candidate"]
+    require(type(candidate) is dict and set(candidate) == {
+        "schema_id", "schema_map", "schema_sha256", "wire", "wire_sha256",
+    } and candidate.get("schema_id") == V5_ID and
+        candidate.get("schema_map") == "tools/candidate/source_closure_candidate_schema_v5.json" and
+        candidate.get("schema_sha256") == current_map_sha256 and
+        candidate.get("wire") == "tools/candidate/source_closure_candidate_tree/wire.py" and
+        type(candidate.get("wire_sha256")) is str and
+        re.fullmatch(r"[0-9a-f]{64}", candidate["wire_sha256"]) is not None,
+        "fresh candidate capture is not bound to the loader-authenticated V5 map and current wire")
     adapter = capture["candidate_adapter"]
     require(type(adapter) is dict and set(adapter) == {"sha256", "origin"} and
-            adapter.get("sha256") == "35ed26ad1caa907a11ef1b8ae70ba7b0612beb0dac606d00d7234ea5c35d0022" and
-            adapter.get("origin") == "local capture04 candidate adapter, hash as recorded in prepared capture metadata",
-            "local candidate-adapter lineage changed")
+            type(adapter.get("sha256")) is str and re.fullmatch(r"[0-9a-f]{64}", adapter["sha256"]) is not None and
+            type(adapter.get("origin")) is str and bool(adapter["origin"]),
+            "fresh local candidate-adapter lineage is malformed")
     local = capture["local_capture"]
     require(type(local) is dict and set(local) == {
         "capture_result_sha256", "capture_result_status", "prepared_state_sha256",
         "prepared_state_status", "prepared_snapshot_sha256", "prepared_binding_count",
         "prepared_binding_bytes", "capture_driver_sha256", "capture_adapter_sha256",
         "capture_runner_sha256", "child_count", "artifact_count", "input_snapshot_unchanged",
-        "identity_scope", "capture_runner_identity", "verified_view_certification",
+        "identity_scope", "capture_runner_identity", "verified_view_certification", "child_stream_receipts",
     }, "local capture evidence has an unexpected shape")
-    require(local == {
-        "capture_result_sha256": "ab133a2690eefd0eb0afc3c60b224b0d0d7b9545e7afd76c38b241092d6c1237",
-        "capture_result_status": "captured_only_no_mapping_claim",
-        "prepared_state_sha256": "34f7e6caf13e07c668a21c431e507e91c293f70b082f18ca0c13ef5685412be4",
-        "prepared_state_status": "prepared_only_no_child_run",
-        "prepared_snapshot_sha256": "c1b059b49c14ee0f68800401f73126fb38c92ff6ccac7390fa54691bc6bd40c0",
-        "prepared_binding_count": 5211,
-        "prepared_binding_bytes": 133737622,
-        "capture_driver_sha256": "4c93dd32d5458225e0b804460f1ff0bee7ad72dbe306864b19f0ac29bdb6e52b",
-        "capture_adapter_sha256": "35ed26ad1caa907a11ef1b8ae70ba7b0612beb0dac606d00d7234ea5c35d0022",
-        "capture_runner_sha256": "11e622b288dc94a6401cc13d75a1d5cb9c45ebbb08d861c35d89e57ac200e0c9",
-        "child_count": 4,
-        "artifact_count": 4,
-        "input_snapshot_unchanged": True,
-        "identity_scope": "The checker reconstructs the frozen isolated-alias-fixture local-adapter identity from each source path and byte hash. This identity is not a CaptureRunner identity or VerifiedView certification.",
-        "capture_runner_identity": False,
-        "verified_view_certification": False,
-    }, "capture receipt/prepared-snapshot provenance changed")
+    for field in ("capture_result_sha256", "prepared_state_sha256", "prepared_snapshot_sha256",
+                  "capture_driver_sha256", "capture_adapter_sha256", "capture_runner_sha256"):
+        require(type(local[field]) is str and re.fullmatch(r"[0-9a-f]{64}", local[field]) is not None,
+                f"fresh local capture {field} is malformed")
+    require(local["capture_result_status"] == "captured_only_no_mapping_claim" and
+            local["prepared_state_status"] == "prepared_only_no_child_run" and
+            type(local["prepared_binding_count"]) is int and local["prepared_binding_count"] > 0 and
+            type(local["prepared_binding_bytes"]) is int and local["prepared_binding_bytes"] > 0 and
+            local["child_count"] == 4 and local["artifact_count"] == 4 and
+            local["input_snapshot_unchanged"] is True and
+            local["identity_scope"] == (
+                "The checker reconstructs the frozen isolated-alias-fixture local-adapter identity from each source path and byte hash. "
+                "This identity is not a CaptureRunner identity or VerifiedView certification."
+            ) and local["capture_runner_identity"] is False and
+            local["verified_view_certification"] is False,
+            "fresh local capture scope or bounded receipt fields changed")
+    receipts = local["child_stream_receipts"]
+    expected_names = ["pin-path_alias", "candidate-path_alias",
+                      "pin-path_union_alias", "candidate-path_union_alias"]
+    require(type(receipts) is list and len(receipts) == len(expected_names),
+            "fresh local capture stream receipt count differs")
+    for receipt, name in zip(receipts, expected_names):
+        require(type(receipt) is dict and set(receipt) == {
+            "name", "exit_code", "status", "timed_out", "streams_complete",
+            "process_group_absent_after_cleanup", "stdout", "stderr",
+        } and receipt["name"] == name and receipt["exit_code"] == 0 and
+            receipt["status"] == "PASS" and receipt["timed_out"] is False and
+            receipt["streams_complete"] is True and
+            receipt["process_group_absent_after_cleanup"] is True,
+            f"fresh capture step receipt is not a completed bounded pass: {name}")
+        for channel in ("stdout", "stderr"):
+            stream = receipt[channel]
+            require(type(stream) is dict and set(stream) == {"bytes", "sha256"} and
+                type(stream["bytes"]) is int and stream["bytes"] >= 0 and
+                type(stream["sha256"]) is str and
+                re.fullmatch(r"[0-9a-f]{64}", stream["sha256"]) is not None,
+                f"fresh capture {channel} receipt is malformed: {name}")
+        require(receipt["stdout"]["bytes"] > 0 and receipt["stderr"]["bytes"] == 0 and
+            receipt["stderr"]["sha256"] ==
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            f"fresh capture stream outcome differs from the audited receipt: {name}")
     fixtures = value["fixtures"]
     require(type(fixtures) is list and [row.get("stem") for row in fixtures if type(row) is dict] ==
-            ["path_alias", "path_union_alias"], "fixture roster/order differs from the exact captured pair")
+            ["path_alias", "path_union_alias"], "fixture roster/order differs from the exact fresh capture pair")
     enriched: list[dict[str, Any]] = []
+    logical_prefix = FIXTURE_LOGICAL_ROOT + "/"
+    physical_prefix = FIXTURE_RELATIVE_ROOT + "/"
     for fixture in fixtures:
         require(type(fixture) is dict and set(fixture) == {
             "stem", "source", "artifacts", "alias_name", "rhs_kind", "rhs_names",
@@ -204,12 +237,10 @@ def load_bindings() -> dict[str, Any]:
         }, "fixture source binding has an unexpected shape")
         logical_path = source_meta["path"]
         fixture_path = source_meta["fixture_path"]
-        require(type(logical_path) is str and logical_path.startswith(
-                "spec/frontend/fixtures/type_alias_pin_projection/"),
+        require(type(logical_path) is str and logical_path.startswith(logical_prefix),
                 "fixture source logical path changed")
-        require(type(fixture_path) is str and fixture_path.startswith(
-                "spec/frontend/fixtures/type_alias_pin_projection/"),
-                "fixture source artifact path changed")
+        require(type(fixture_path) is str and fixture_path.startswith(physical_prefix),
+                "fixture source file is not stored in the fresh live-epoch directory")
         source = _repo_file(fixture_path, expected_sha256=source_meta["sha256"],
                             label=f"{fixture['stem']} source fixture")
         require(len(source) == source_meta["bytes"], f"{fixture['stem']} source length differs from its binding")
@@ -217,17 +248,15 @@ def load_bindings() -> dict[str, Any]:
         require(type(artifacts) is dict and set(artifacts) == {"pin", "candidate"},
                 f"{fixture['stem']} artifact pair is incomplete")
         expected_names = {
-            "pin": f"spec/frontend/fixtures/type_alias_pin_projection/{fixture['stem']}.pin-full-ast.json",
-            "candidate": f"spec/frontend/fixtures/type_alias_pin_projection/{fixture['stem']}.candidate-v5.json",
+            "pin": f"{physical_prefix}{fixture['stem']}.pin-full-ast.json",
+            "candidate": f"{physical_prefix}{fixture['stem']}.candidate-v5.json",
         }
         for kind, artifact in artifacts.items():
             require(type(artifact) is dict and set(artifact) == {"path", "bytes", "sha256"},
                     f"{fixture['stem']} {kind} artifact binding has an unexpected shape")
             require(artifact["path"] == expected_names[kind],
-                    f"{fixture['stem']} {kind} artifact does not use its fixed repository fixture path")
+                    f"{fixture['stem']} {kind} artifact does not use its fixed live-epoch path")
         row = dict(fixture)
-        # JSON arrays are lists, while the graph walk below produces ordered
-        # tuples. Normalize only after validating the exact nested JSON shape.
         row["rhs_names"] = tuple(tuple(path_names) for path_names in raw_rhs_names)
         row.update({"logical_path": logical_path, "bytes": source_meta["bytes"],
                     "sha256": source_meta["sha256"], "source": source})
@@ -514,7 +543,9 @@ def _capture_identity(fixture: dict[str, Any], head: str, map_sha256: str) -> di
 
 def load_artifacts(bindings: dict[str, Any], fixture: dict[str, Any],
                    pin_checker: Any, pin_schema: dict[str, Any], pin_effective: Any,
-                   candidate_wire: Any, candidate_schema: dict[str, Any], map_raw: bytes) -> dict[str, Any]:
+                   candidate_wire: Any, candidate_schema: dict[str, Any], map_raw: bytes,
+                   current_map_sha256: str) -> dict[str, Any]:
+    require(sha256(map_raw) == current_map_sha256, "loader digest differs from the current map bytes")
     loaded: dict[str, Any] = {"fixture": fixture, "source": fixture["source"]}
     for kind in ("pin", "candidate"):
         binding = fixture["artifacts"][kind]
@@ -537,7 +568,9 @@ def load_artifacts(bindings: dict[str, Any], fixture: dict[str, Any],
             loaded["pin_raw"], loaded["pin_doc"] = raw, document
         else:
             expected_member = {"order": 0, "path": fixture["logical_path"], "bytes": fixture["bytes"], "sha256": fixture["sha256"]}
-            capture = _capture_identity(fixture, bindings["capture"]["head"], EXPECTED_V5_MAP_SHA256)
+            capture = _capture_identity(fixture, bindings["capture"]["head"], current_map_sha256)
+            require(document.get("capture", {}).get("schema_sha256") == current_map_sha256,
+                    "fresh candidate artifact capture digest differs from the loader-bound current V5 map")
             try:
                 validated = candidate_wire.validate_artifact_bytes(
                     raw, expected_sha256=binding["sha256"], expected_member=expected_member,
@@ -553,7 +586,9 @@ def load_artifacts(bindings: dict[str, Any], fixture: dict[str, Any],
     return loaded
 
 def normalize(document: dict[str, Any], raw: bytes, source: bytes, fixture: dict[str, Any],
-              candidate_schema: dict[str, Any], map_raw: bytes, route: Any, pin_schema: dict[str, Any]) -> Any:
+              candidate_schema: dict[str, Any], map_raw: bytes, route: Any, pin_schema: dict[str, Any],
+              current_map_sha256: str) -> Any:
+    require(sha256(map_raw) == current_map_sha256, "loader digest differs from the current map bytes")
     from tools.candidate.source_closure_ast_comparison import normalize as normalize_module
     return normalize_module.normalize_member(
         raw,
@@ -565,7 +600,7 @@ def normalize(document: dict[str, Any], raw: bytes, source: bytes, fixture: dict
         pin_schema=pin_schema,
         candidate_schema_id=V5_ID,
         candidate_route=route,
-        candidate_schema_sha256=sha256(map_raw),
+        candidate_schema_sha256=current_map_sha256,
         candidate_schema_bytes=map_raw,
     )
 
@@ -599,7 +634,8 @@ def _assert_component_generated_provenance(context: Any, subtree: set[Any], pin_
 
 
 def check_red(loaded: dict[str, Any], bindings: dict[str, Any], candidate_schema: dict[str, Any],
-              map_raw: bytes, route: Any, pin_schema: dict[str, Any]) -> None:
+              map_raw: bytes, route: Any, pin_schema: dict[str, Any],
+              current_map_sha256: str) -> None:
     from tools.candidate.source_closure_ast_comparison.compare import Equal, compare_graphs
     from tools.candidate.source_closure_ast_comparison import normalize as normalize_module
     fixture, source = loaded["fixture"], loaded["source"]
@@ -610,7 +646,7 @@ def check_red(loaded: dict[str, Any], bindings: dict[str, Any], candidate_schema
     alias_ref, _ = _candidate_inventory(loaded["candidate_doc"], source, fixture, graph)
     result = normalize(
         loaded["candidate_doc"], loaded["candidate_raw"], source, fixture,
-        candidate_schema, map_raw, route, pin_schema,
+        candidate_schema, map_raw, route, pin_schema, current_map_sha256,
     )
     expected_path = f"tree.nodes[a0:{alias_ref.slot}].kind"
     require(result.candidate_parse_status == "Complete" and result.candidate_projection_status == "Complete",
@@ -623,7 +659,8 @@ def check_red(loaded: dict[str, Any], bindings: dict[str, Any], candidate_schema
 
 def check_supported(loaded: dict[str, Any], bindings: dict[str, Any], candidate_schema: dict[str, Any],
                     map_raw: bytes, route: Any, pin_schema: dict[str, Any], candidate_wire: Any,
-                    pin_checker: Any, pin_effective: dict[str, list[dict[str, Any]]]) -> None:
+                    pin_checker: Any, pin_effective: dict[str, list[dict[str, Any]]],
+                    current_map_sha256: str) -> None:
     from tools.candidate.source_closure_ast_comparison.compare import Equal, Mismatch, compare_graphs
     from tools.candidate.source_closure_ast_comparison import normalize as normalize_module
     fixture, source = loaded["fixture"], loaded["source"]
@@ -664,7 +701,8 @@ def check_supported(loaded: dict[str, Any], bindings: dict[str, Any], candidate_
 
     # Whole-member normalization is an independent result, not inferred from
     # selected component equality.
-    full = normalize(candidate_doc, candidate_raw, source, fixture, candidate_schema, map_raw, route, pin_schema)
+    full = normalize(candidate_doc, candidate_raw, source, fixture, candidate_schema, map_raw, route, pin_schema,
+                     current_map_sha256)
     require(full.normalization_status == "Complete" and full.tree is not None,
             f"whole-member normalization did not complete: {full.issue}")
     require(full.candidate_parse_status == "Complete" and full.candidate_projection_status == "Complete",
@@ -679,7 +717,7 @@ def check_supported(loaded: dict[str, Any], bindings: dict[str, Any], candidate_
 
     _wire_attack_controls(
         loaded, candidate_schema, map_raw, route, pin_schema, candidate_wire,
-        pin_tree, fixture, alias_ref, graph,
+        pin_tree, fixture, alias_ref, graph, current_map_sha256,
     )
     _helper_only_mapper_controls(graph, alias_ref, source, fixture, pin_schema)
 
@@ -739,7 +777,8 @@ def _pin_getter_counterfactuals(pin_checker: Any, pin_schema: dict[str, Any],
 def _wire_rejects_or_mismatches(mutated: dict[str, Any], label: str, loaded: dict[str, Any],
                                 fixture: dict[str, Any], candidate_schema: dict[str, Any],
                                 map_raw: bytes, route: Any, pin_schema: dict[str, Any],
-                                candidate_wire: Any, pin_tree: dict[str, Any]) -> str:
+                                candidate_wire: Any, pin_tree: dict[str, Any],
+                                current_map_sha256: str) -> str:
     from tools.candidate.source_closure_ast_comparison.compare import Equal, Mismatch, compare_graphs
 
     raw = json.dumps(mutated, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -747,12 +786,13 @@ def _wire_rejects_or_mismatches(mutated: dict[str, Any], label: str, loaded: dic
         validated = candidate_wire.validate_artifact_bytes(
             raw, expected_sha256=sha256(raw),
             expected_member={"order": 0, "path": fixture["logical_path"], "bytes": fixture["bytes"], "sha256": fixture["sha256"]},
-            capture=_capture_identity(fixture, loaded["candidate_doc"]["capture"]["head"], sha256(map_raw)),
+            capture=_capture_identity(fixture, loaded["candidate_doc"]["capture"]["head"], current_map_sha256),
             schema=candidate_schema, source_bytes=loaded["source"], candidate_schema_id=V5_ID,
         )
     except candidate_wire.CandidateWireError:
         return "wire-refused"
-    result = normalize(validated, raw, loaded["source"], fixture, candidate_schema, map_raw, route, pin_schema)
+    result = normalize(validated, raw, loaded["source"], fixture, candidate_schema, map_raw, route, pin_schema,
+                       current_map_sha256)
     if result.normalization_status in {"Unsupported", "Rejected"}:
         require(result.tree is None, f"{label}: refusal leaked a partial normalized tree")
         return "mapper-refused"
@@ -766,7 +806,8 @@ def _wire_rejects_or_mismatches(mutated: dict[str, Any], label: str, loaded: dic
 
 def _wire_attack_controls(loaded: dict[str, Any], candidate_schema: dict[str, Any], map_raw: bytes,
                           route: Any, pin_schema: dict[str, Any], candidate_wire: Any,
-                          pin_tree: dict[str, Any], fixture: dict[str, Any], alias_ref: Any, graph: Any) -> None:
+                          pin_tree: dict[str, Any], fixture: dict[str, Any], alias_ref: Any, graph: Any,
+                          current_map_sha256: str) -> None:
     document = loaded["candidate_doc"]
     nodes = document["tree"]["nodes"]
     alias = nodes[alias_ref.slot]
@@ -777,7 +818,7 @@ def _wire_attack_controls(loaded: dict[str, Any], candidate_schema: dict[str, An
         change(changed)
         outcomes[label] = _wire_rejects_or_mismatches(
             changed, label, loaded, fixture, candidate_schema, map_raw, route, pin_schema,
-            candidate_wire, pin_tree,
+            candidate_wire, pin_tree, current_map_sha256,
         )
 
     def wrong_owner(changed: dict[str, Any]) -> None:
@@ -857,7 +898,7 @@ def _wire_attack_controls(loaded: dict[str, Any], candidate_schema: dict[str, An
     omitted = _compact_candidate(omitted)
     outcomes["omitted_source_alias"] = _wire_rejects_or_mismatches(
         omitted, "omitted_source_alias", loaded, fixture, candidate_schema,
-        map_raw, route, pin_schema, candidate_wire, pin_tree,
+        map_raw, route, pin_schema, candidate_wire, pin_tree, current_map_sha256,
     )
     expected_controls = {
         "wrong_nominal_owner", "swapped_alias_name_value_slots", "same_width_alias_name",
@@ -1320,34 +1361,43 @@ def _source_owned_helper_mapping_controls(pin_schema: dict[str, Any]) -> None:
 
 
 def run(mode: str) -> None:
-    bindings = load_bindings()
+    from tools.candidate.source_closure_candidate_schema_route import select_candidate_schema
+    from tools.candidate import source_closure_candidate_schema_v5 as schema_v5
+
+    route = select_candidate_schema(V5_ID)
+    require(route.schema_id == V5_ID and route.version == 5 and
+            route.map_path == "tools/candidate/source_closure_candidate_schema_v5.json",
+            "active candidate schema route differs from V5")
+    map_path = ROOT / route.map_path
+    candidate_schema, current_map_sha256 = schema_v5.load_verified_schema_binding(ROOT, map_path)
+    map_raw = read_regular(map_path, expected_sha256=current_map_sha256,
+                           label="authoritative loader-bound V5 schema map")
+    require(sha256(map_raw) == current_map_sha256 and strict_json(map_raw, "authoritative V5 schema map") == candidate_schema,
+            "current V5 map bytes differ from the authoritative loader result")
+    bindings = load_bindings(current_map_sha256)
+
     pin_checker = load_module(PIN_CHECKER_PATH, "alias_pin_full_ast_checker")
     pin_schema, pin_schema_bytes = pin_checker.read_schema()
     require(sha256(pin_schema_bytes) == PIN_SCHEMA_SHA256, "public Pin schema bytes differ from the pinned capture schema")
     pin_checker.SCHEMA = pin_schema
     pin_effective = pin_checker.effective_fields(pin_schema)
+    candidate_wire_raw = read_regular(V5_WIRE_PATH,
+                                      expected_sha256=bindings["capture"]["candidate"]["wire_sha256"],
+                                      label="fresh capture-bound candidate wire")
     candidate_wire = load_module(V5_WIRE_PATH, "alias_candidate_v5_wire")
-    map_raw = read_regular(V5_MAP_PATH, expected_sha256=EXPECTED_V5_MAP_SHA256, label="public V5 schema map")
-    candidate_schema = strict_json(map_raw, "public V5 schema map")
-    require(type(candidate_schema) is dict and candidate_schema.get("schema_id") == V5_ID and candidate_schema.get("version") == 5,
-            "public V5 map identity/version changed")
-    from tools.candidate.source_closure_candidate_schema_route import select_candidate_schema
-    route = select_candidate_schema(V5_ID)
-    require(route.schema_id == V5_ID and route.version == 5 and route.map_path == "tools/candidate/source_closure_candidate_schema_v5.json",
-            "active candidate schema route differs from V5")
 
     fixtures = bindings["fixtures"]
     for fixture in fixtures:
         captured = load_artifacts(bindings, fixture, pin_checker, pin_schema, pin_effective,
-                                  candidate_wire, candidate_schema, map_raw)
+                                  candidate_wire, candidate_schema, map_raw, current_map_sha256)
         if mode == "red":
-            check_red(captured, bindings, candidate_schema, map_raw, route, pin_schema)
+            check_red(captured, bindings, candidate_schema, map_raw, route, pin_schema, current_map_sha256)
         else:
             check_supported(captured, bindings, candidate_schema, map_raw, route, pin_schema,
-                            candidate_wire, pin_checker, pin_effective)
+                            candidate_wire, pin_checker, pin_effective, current_map_sha256)
     _source_owned_helper_mapping_controls(pin_schema)
-    print(f"PASS mode={mode} fixtures={len(fixtures)} source-owned-helper-controls=5 Pin=1.21.1 V5={sha256(map_raw)}")
-
+    print(f"PASS mode={mode} fixtures={len(fixtures)} source-owned-helper-controls=5 "
+          f"Pin=1.21.1 V5-loader-sha256={current_map_sha256}")
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)

@@ -801,7 +801,7 @@ module AdamasV2
       CharacterLiteralSourceShape.malformed_finish_byte(bytes, start.to_i32).to_i64
     end
 
-    private def character_literal(bytes : Bytes, start : Int64) : RawCharacterLiteralLexeme?
+    private def character_literal(bytes : Bytes, start : Int64) : CharacterLiteralLexeme?
       return nil if start > Int32::MAX.to_i64
       return nil if CharacterLiteralSourceShape.deferred_escape?(bytes, start.to_i32)
       CharacterLiteralSourceShape.read(bytes, start.to_i32)
