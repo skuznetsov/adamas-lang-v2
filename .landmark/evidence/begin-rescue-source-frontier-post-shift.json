@@ -1,0 +1,192 @@
+{
+  "artifact": "begin-rescue-source-frontier-post-shift",
+  "status": "VERIFIED",
+  "claim": "Verified only as a measurement of the post-shift source-frontier classification at the bound clean HEAD: the unchanged four fixtures did not establish controls or Begin support.",
+  "tested_state": {
+    "repository_head": "8aeffc9837959e6cb9c486e9de905e0955b6e4c1",
+    "worktree_state": "clean during the measured probe, as verified by the reviewed run",
+    "source_inventory": {
+      "count": 145,
+      "sha256": "2b24f1d0b46af393d18c5147f74c4e57b12b094090821bacf59cdc2c70f4d79e",
+      "role": "inventory only; not a full-source parser test"
+    },
+    "frontend_spec_inventory": {
+      "count": 100,
+      "sha256": "04535035603c37797defc509b866ecb18573a0ba8439d19ab0b81a0ca7e2d31e",
+      "role": "inventory only; the child ran four fixture examples, not these 100 specs"
+    },
+    "fixture_package": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-07",
+    "immutable_fixture_spec": {
+      "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-07/begin_rescue_source_red_spec.cr",
+      "sha256": "cdea41e74f5752af5f6879ae9078ac54a6f32fbeec374926afd489fae252913f"
+    },
+    "fixtures": [
+      {
+        "case": "assignment_control",
+        "logical_path": "spec/frontend/fixtures/begin_rescue_source/call_block_assignment_control.cr",
+        "fixture_path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-07/fixtures/call_block_assignment_control.cr",
+        "source_bytes": 1533,
+        "source_sha256": "72047f87072c5efa741be68c9857fa74f68b750592191b1b5e198e0b01eeebc3",
+        "status": "Unsupported",
+        "issue_code": "UnsupportedSyntax",
+        "issue_message": "named call arguments in attached block bodies are outside the parser slice",
+        "range": [
+          688,
+          703
+        ],
+        "tree_present": false
+      },
+      {
+        "case": "method_control",
+        "logical_path": "spec/frontend/fixtures/begin_rescue_source/method_body_begin_control.cr",
+        "fixture_path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-07/fixtures/method_body_begin_control.cr",
+        "source_bytes": 1533,
+        "source_sha256": "72047f87072c5efa741be68c9857fa74f68b750592191b1b5e198e0b01eeebc3",
+        "status": "Unsupported",
+        "issue_code": "UnsupportedSyntax",
+        "issue_message": "named call arguments in attached block bodies are outside the parser slice",
+        "range": [
+          688,
+          703
+        ],
+        "tree_present": false
+      },
+      {
+        "case": "assignment_positive",
+        "logical_path": "spec/frontend/fixtures/begin_rescue_source/call_block_assignment_positive.cr",
+        "fixture_path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-07/fixtures/call_block_assignment_positive.cr",
+        "source_bytes": 1808,
+        "source_sha256": "26eb838a6ab07d932f8708f9023643d9f2bebc60df3b7532a4266d6a8064f73e",
+        "status": "Unsupported",
+        "issue_code": "UnsupportedSyntax",
+        "issue_message": "keyword expression is outside the method expression slice",
+        "range": [
+          661,
+          666
+        ],
+        "target_begin_span": [
+          661,
+          666
+        ],
+        "tree_present": false
+      },
+      {
+        "case": "method_positive",
+        "logical_path": "spec/frontend/fixtures/begin_rescue_source/method_body_begin_positive.cr",
+        "fixture_path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-07/fixtures/method_body_begin_positive.cr",
+        "source_bytes": 1796,
+        "source_sha256": "4fb2b583a413408024b5d9b6d88f8ccebda35492cd8c951ff2bd7f5014fcea75",
+        "status": "Unsupported",
+        "issue_code": "UnsupportedSyntax",
+        "issue_message": "named call arguments in attached block bodies are outside the parser slice",
+        "range": [
+          688,
+          703
+        ],
+        "target_begin_span": [
+          1215,
+          1220
+        ],
+        "tree_present": false
+      }
+    ],
+    "v5_map": {
+      "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "coverage_sources": 55,
+      "syntax_node_kinds": 77,
+      "sha256": "5f1a5f943dc35b4fa77f866763415e5f6e026a1b06354032f9f8b8e5870a31a3"
+    }
+  },
+  "execution": {
+    "classification": "CONTROLS_NOT_ESTABLISHED",
+    "result": {
+      "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-11/execution-01/result.json",
+      "sha256": "6414cd67579e9fd05fdcd300b1c5182d6905b97d14ce68cc51e0d6568d969fc3",
+      "status": "CONTROLS_NOT_ESTABLISHED",
+      "exit_code": 1
+    },
+    "step_receipt": {
+      "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-11/execution-01/process/begin-rescue-source-red/step-result.json",
+      "sha256": "84e643f076e06d31392d51bb996e09becb5ed4eee9469fedbead9515366f716e",
+      "status": "EXIT_FAILURE",
+      "exit_code": 1
+    },
+    "child": {
+      "name": "begin-rescue-source-red",
+      "argv": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "spec",
+        "--error-trace",
+        "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-07/begin_rescue_source_red_spec.cr"
+      ],
+      "cwd": "/Users/sergey/Projects/Adamas/adamas_v2",
+      "timeout_seconds": 180,
+      "combined_output_cap_bytes": 1048576,
+      "exit_code": 1,
+      "examples": 4,
+      "failures": 4,
+      "errors": 0,
+      "pending": 0,
+      "timed_out": false,
+      "output_cap_exceeded": false,
+      "reader_errors": [],
+      "process_group_absent_after_cleanup": true,
+      "stdout": {
+        "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-11/execution-01/process/begin-rescue-source-red/stdout.bin",
+        "bytes": 5820,
+        "sha256": "ceb4722246517296bf427e08d2bb42cc5d73d2077384038204be95eb3a661eac"
+      },
+      "stderr": {
+        "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-11/execution-01/process/begin-rescue-source-red/stderr.bin",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "source_snapshot": {
+      "binding_count": 5237,
+      "binding_bytes": 134035416,
+      "canonical_binding_snapshot_sha256": "fccb6b83f3df957d471465d6be04b7ca574b86b22b5b2f630769cf8e4777bae2",
+      "prepared_state": {
+        "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-11/prepared-state.json",
+        "sha256": "00b87472450f8e319d4ce27646602455ccc971843432846edb6a6a295c647093"
+      },
+      "before_state": {
+        "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-11/execution-01/before-state.json",
+        "sha256": "00b87472450f8e319d4ce27646602455ccc971843432846edb6a6a295c647093"
+      },
+      "after_state": {
+        "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-11/execution-01/after-state.json",
+        "sha256": "00b87472450f8e319d4ce27646602455ccc971843432846edb6a6a295c647093"
+      },
+      "prepared_before_after_equal": true,
+      "driver_cache_prefix_absent": true,
+      "crystal_cache": "The driver bytecode-cache prefix was absent. The private Crystal compiler cache remains in its execution environment; no claim is made that all caches are absent."
+    },
+    "runner": {
+      "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-11/begin_rescue_falsifier_driver.py",
+      "sha256": "9ee75292a007aa35e8cb267bd0e284091c76eaaeed11bfd9981919ad729f885f",
+      "contract_path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-11/falsifier-contract.md",
+      "contract_sha256": "79d90952a664b9f9ee3c3a01915e6557cfcad95e24c5671a41ffe7b50c82e375",
+      "input_bindings_path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-11/input-bindings.json",
+      "input_bindings_sha256": "3a5538a07eabcce1df029b1f80ea68632ee85fef49041758d9f67650ade521e0"
+    },
+    "root_audit": {
+      "status": "PASS",
+      "scope": "Root independently reread all 5,237 physical bindings, including stat/content/symlink fields and complete-tree coverage; checked raw result, receipt, streams, argv, exit, caps, owned process-group absence and driver-cache-prefix absence; prepared/before/after state documents matched. This is a bounded measured inventory, not a continuous filesystem lease.",
+      "reported_signal": "ROOT_BEGIN11_ACTUAL_AUDIT_PASS",
+      "separate_audit_receipt": "none supplied"
+    }
+  },
+  "interpretation": {
+    "measured": "Both controls and method positive stop tree-free at the named-call attached-block boundary [688,703). The assignment positive stops at its Begin token [661,666) with a keyword-expression refusal.",
+    "classification": "The run is CONTROLS_NOT_ESTABLISHED because neither control completed. It is not an expected Begin-specific RED and establishes no Begin parser capability.",
+    "next_frontier": "Admit the source-owned named-call form inside attached-block bodies, then rerun these unchanged fixture bytes. Interpret Begin only if both controls complete and both positives reach their target Begin spans.",
+    "historical_predecessor": ".landmark/evidence/begin-rescue-source-frontier-post-char.json"
+  },
+  "limits": [
+    "The four source fixtures are not the 100-file frontend spec inventory or the 145-file source inventory.",
+    "No Begin/Rescue parser admission, candidate-tree ownership, serializer or V5 schema admission, Pin parity, exception semantics/runtime, full Crystal compatibility, or S1-bootstrap progress is established.",
+    "The direct V5 decoder refusal remains a separate verified guard and does not establish source support."
+  ],
+  "refresh_trigger": "Refresh after changes to any bound parser/frontend source, these fixture or spec bytes, runner/contract/bindings, source/spec inventory, V5 map/loader, runtime, or measured toolchain inputs; rerun an independently audited unchanged-fixture probe and preserve its raw receipt and streams."
+}
