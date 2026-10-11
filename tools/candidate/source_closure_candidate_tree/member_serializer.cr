@@ -77,6 +77,22 @@ module CandidateSourceClosureTree
   end
 
   class MemberSerializer
+    # These are wire domains, not reflections of the currently compiled
+    # parser enum. In particular, v4 must remain closed after the live parser
+    # grows new kinds.
+    V4_SYNTAX_NODE_KINDS = %w(
+      Nop Expressions ExpressionsParen NumberLiteral Var Call CallWithBlock Block Assign OpAssign
+      ClassVariable BoolLiteral If While FunctionDef FunctionSignature Parameter TypeName FunctionBody
+      StringLiteral Require Path PathSegment TypeParameterList TypeParameter NominalBody EnumBody EnumMember
+      ModuleDef ClassDef EnumDef VisibilityModifier InstanceVariable ReadInstanceVar TypeDeclaration
+      TypedLocalDeclaration MethodDef MethodSignature MethodParameter InstanceVariableParameter MethodBody
+      Unless Or Return MethodSelfReceiver SelfType And Ternary NilableType NilLiteral ParameterDefault
+      NilPredicate NilableCast ShorthandBlock ImplicitBlockReceiver GenericType Case WhenArm WhenHeader
+      WhenBody ElseArm UnionType GroupedType Not HashLiteral ArrayLiteral IsAPredicate CharLiteral
+      MethodKeywordSeparator ProcLiteral ProcLiteralArrow ProcLiteralParameter ProcLiteralBody Break Next
+    )
+    V5_SYNTAX_NODE_KINDS = V4_SYNTAX_NODE_KINDS + ["NamedArgument"]
+
     def initialize(@capture : CaptureIdentity, @member : Member, @revision : AdamasV2::SourceRevision)
     end
 
@@ -95,6 +111,7 @@ module CandidateSourceClosureTree
 
     private def serialize_complete(result : AdamasV2::ParseResult, tree : AdamasV2::SyntaxTree) : SerializedMember
       begin
+        validate_selected_version_kind_domain!(tree)
         view = validate_tree!(tree, result.revision)
         bytes = encode(result, view, "Complete", nil)
         SerializedMember.new(bytes, result.status.to_s, "Complete")
@@ -107,6 +124,24 @@ module CandidateSourceClosureTree
       rescue ex : ArgumentError | IndexError
         bytes = encode(result, nil, "Rejected", {"InvalidCandidateTree", ex.message || "candidate syntax tree failed ownership validation"})
         SerializedMember.new(bytes, result.status.to_s, "Rejected")
+      end
+    end
+
+    # Check every node against the exact selected wire domain before TreeView
+    # construction. The v4 set is deliberately frozen instead of being
+    # derived from AdamasV2::SyntaxNodeKind, whose live enum is allowed to
+    # grow for v5.
+    private def validate_selected_version_kind_domain!(tree : AdamasV2::SyntaxTree) : Nil
+      allowed_kinds = case @capture.schema_identity.candidate_schema_version
+                      when 4
+                        V4_SYNTAX_NODE_KINDS
+                      when 5
+                        V5_SYNTAX_NODE_KINDS
+                      else
+                        raise ProjectionRejected.new("selected candidate schema has no frozen SyntaxNodeKind domain")
+                      end
+      if tree.nodes.any? { |node| !allowed_kinds.includes?(node.kind.to_s) }
+        raise ProjectionRejected.new("syntax tree contains a SyntaxNodeKind outside the selected candidate schema domain")
       end
     end
 

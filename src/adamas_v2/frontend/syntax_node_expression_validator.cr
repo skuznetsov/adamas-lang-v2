@@ -738,7 +738,11 @@ module AdamasV2
       trailing_comma = @layout.skip_horizontal_only(cursor, close_byte)
       return false unless trailing_comma && trailing_comma < close_byte && @revision.byte_at(trailing_comma) == ','.ord.to_u8
 
-      @layout.skip_horizontal_only(trailing_comma + 1, close_byte) == close_byte
+      if children.last.kind.named_argument?
+        @layout.skip_complete_syntax_trivia(trailing_comma + 1, close_byte) == close_byte
+      else
+        @layout.skip_horizontal_only(trailing_comma + 1, close_byte) == close_byte
+      end
     end
 
     private def valid_binary_call_layout?(operator : String, left_span : SourceSpan, right_span : SourceSpan) : Bool

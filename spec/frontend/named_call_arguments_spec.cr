@@ -1,0 +1,266 @@
+require "../spec_helper"
+
+private def named_call_arguments_parse(source : String, label : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("named-call-arguments-spec", "mem://named-call-arguments/#{label}", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def named_call_arguments_text(result : AdamasV2::ParseResult, span : AdamasV2::SourceSpan) : String
+  String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def named_call_arguments_nodes(tree : AdamasV2::SyntaxTree) : Array(AdamasV2::SyntaxNode)
+  tree.nodes.select { |node| node.kind.to_s == "NamedArgument" }
+end
+
+private def named_call_arguments_named(tree : AdamasV2::SyntaxTree, name : String) : AdamasV2::SyntaxNode
+  named_call_arguments_nodes(tree).find { |node| node.name == name }.not_nil!
+end
+
+private def named_call_arguments_call(
+  tree : AdamasV2::SyntaxTree,
+  name : String,
+  form : AdamasV2::CallForm,
+) : AdamasV2::SyntaxNode
+  tree.nodes.find do |node|
+    node.kind.call? && node.name == name && node.call_form == form
+  end.not_nil!
+end
+
+private def named_call_arguments_assert_pin_span(
+  result : AdamasV2::ParseResult,
+  node : AdamasV2::SyntaxNode,
+  expected_name : String,
+  expected_start : Int64,
+  expected_end : Int64,
+) : Nil
+  tree = result.tree.not_nil!
+  node.kind.to_s.should eq("NamedArgument")
+  node.name.should eq(expected_name)
+  node.span.start_byte.should eq(expected_start)
+  node.span.end_byte.should eq(expected_end)
+  key_span = node.name_span.not_nil!
+  key_span.start_byte.should eq(expected_start)
+  key_span.end_byte.should eq(expected_start + expected_name.bytesize.to_i64)
+  named_call_arguments_text(result, key_span).should eq(expected_name)
+  node.children.size.should eq(1)
+  value = tree.resolve(node.children.first)
+  value.span.end_byte.should eq(expected_end)
+  named_call_arguments_text(result, node.span).starts_with?(expected_name).should be_true
+end
+
+private def named_call_arguments_assert_unsupported(
+  source : String,
+  offending_spelling : String,
+  label : String,
+) : Nil
+  result = named_call_arguments_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+  result.tree.should be_nil
+  result.root.should be_nil
+  issue = result.issue.not_nil!
+  issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+  span = issue.range.as(AdamasV2::SourceSpan)
+  named_call_arguments_text(result, span).should eq(offending_spelling), issue.message
+end
+
+# Source-index-only colon discriminator, intentionally not a parser-positive:
+# `key : Int32` is a type annotation, `{key: key}` is a hash decoy, and the
+# two actual named entries are `value:` on the first Call and `key:` on the
+# second Call. The ownership spec must assert each key's nearest Call; it must
+# not claim that this hash-bearing source is admitted by the parser slice.
+
+describe "parenthesized named call arguments" do
+  it "owns direct-call keys through their values and preserves Pin byte locations" do
+    source = File.read("#{__DIR__}/fixtures/parser_source_span_full_file/named_call_arguments_direct.cr")
+    result = named_call_arguments_parse(source, "direct-fixture")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    decode = named_call_arguments_call(tree, "decode", AdamasV2::CallForm::ParenthesizedDirect)
+
+    # The immutable Pin fixture records zero-based inclusive end locations.
+    # These candidate ranges convert those ends to half-open byte spans.
+    decode.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq([
+      "StringLiteral", "NamedArgument", "NamedArgument", "NamedArgument",
+    ])
+    named_call_arguments_nodes(tree).size.should eq(4)
+    named_call_arguments_assert_pin_span(result, named_call_arguments_named(tree, "enabled"), "enabled", 83_i64, 104_i64)
+    named_call_arguments_assert_pin_span(result, named_call_arguments_named(tree, "retries"), "retries", 112_i64, 122_i64)
+    named_call_arguments_assert_pin_span(result, named_call_arguments_named(tree, "nested"), "nested", 130_i64, 160_i64)
+    named_call_arguments_assert_pin_span(result, named_call_arguments_named(tree, "quoted"), "quoted", 147_i64, 159_i64)
+
+    nested = named_call_arguments_named(tree, "nested")
+    decorate = tree.resolve(nested.children.first)
+    decorate.kind.to_s.should eq("Call")
+    decorate.name.should eq("decorate")
+    decorate.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["NamedArgument"])
+    tree.resolve(decode.children.last).children.first.should eq(decorate.ref)
+    # This committed direct fixture deliberately has a trailing comma after
+    # the final named entry; Pin's whole-AST capture preserves it.
+    source.includes?("nested: decorate(quoted: \"ok\"),\n    )").should be_true
+  end
+
+  it "owns receiver-call keys at their nearest nested Call and keeps positional order" do
+    source = File.read("#{__DIR__}/fixtures/parser_source_span_full_file/named_call_arguments_receiver.cr")
+    result = named_call_arguments_parse(source, "receiver-fixture")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    configure = named_call_arguments_call(tree, "configure", AdamasV2::CallForm::ReceiverParenthesized)
+
+    configure.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq([
+      "Var", "StringLiteral", "NamedArgument", "NamedArgument",
+    ])
+    named_call_arguments_nodes(tree).size.should eq(3)
+    named_call_arguments_assert_pin_span(result, named_call_arguments_named(tree, "mode"), "mode", 99_i64, 131_i64)
+    named_call_arguments_assert_pin_span(result, named_call_arguments_named(tree, "enabled"), "enabled", 117_i64, 130_i64)
+    named_call_arguments_assert_pin_span(result, named_call_arguments_named(tree, "attempts"), "attempts", 133_i64, 144_i64)
+
+    mode = named_call_arguments_named(tree, "mode")
+    nested = tree.resolve(mode.children.first)
+    nested.kind.to_s.should eq("Call")
+    nested.name.should eq("mode")
+    nested.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    nested.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Var", "NamedArgument"])
+    tree.resolve(nested.children.last).name.should eq("enabled")
+    tree.resolve(configure.children[2]).children.first.should eq(nested.ref)
+  end
+
+  it "refuses duplicate keys and positional arguments after the named section at their source token" do
+    duplicate = <<-CRYSTAL
+      class NamedDuplicateKeyProbe
+        def invoke
+          decode(key: 1, key: 2)
+        end
+      end
+      CRYSTAL
+    named_call_arguments_assert_unsupported(duplicate, "key", "duplicate-key")
+
+    positional_after_named = <<-CRYSTAL
+      class NamedPositionalOrderProbe
+        def invoke
+          decode(key: 1, 2)
+        end
+      end
+      CRYSTAL
+    named_call_arguments_assert_unsupported(positional_after_named, "2", "positional-after-named")
+  end
+
+  it "parses an existing ternary expression as a named value" do
+    source = <<-CRYSTAL
+      class NamedTernaryValueProbe
+        def invoke(flag)
+          decode(key: flag ? 1 : 2)
+        end
+      end
+      CRYSTAL
+    result = named_call_arguments_parse(source, "ternary-value")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    decode = named_call_arguments_call(tree, "decode", AdamasV2::CallForm::ParenthesizedDirect)
+    decode.children.size.should eq(1)
+    named = tree.resolve(decode.children.first)
+    named.kind.should eq(AdamasV2::SyntaxNodeKind::NamedArgument)
+    named.children.size.should eq(1)
+    tree.resolve(named.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Ternary)
+  end
+
+  it "keeps existing positional-only direct and receiver calls unchanged" do
+    source = <<-CRYSTAL
+      class NamedPositionalCompatibilityProbe
+        def invoke
+          decode("payload", 3)
+          target = Config
+          target.configure("fast", 3)
+        end
+      end
+      CRYSTAL
+    result = named_call_arguments_parse(source, "positional-compatibility")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    decode = named_call_arguments_call(tree, "decode", AdamasV2::CallForm::ParenthesizedDirect)
+    decode.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["StringLiteral", "NumberLiteral"])
+    configure = named_call_arguments_call(tree, "configure", AdamasV2::CallForm::ReceiverParenthesized)
+    configure.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Var", "StringLiteral", "NumberLiteral"])
+    named_call_arguments_nodes(tree).should be_empty
+  end
+end
+
+module AdamasV2
+  describe "named-call label token context" do
+    it "peeks without committing, scopes only the key colon, then restores value scanning" do
+      source = "label: flag ? left : right"
+      revision = SourceRevision.capture(
+        SourceUnitKey.new("named-call-token-scope", "mem://named-call-token-scope/ternary", "root"),
+        source.to_slice
+      )
+      cursor = TokenCursor.new(revision)
+
+      key = cursor.current_token.not_nil!
+      key.kind.identifier?.should be_true
+      key.value.should eq("label")
+      key.span.start_byte.should eq(0_i64)
+      key.span.end_byte.should eq(5_i64)
+      checkpoint = cursor.committed_checkpoint
+
+      colon_hint = cursor.peek_after_ignored(1).as(ParseUnsupported)
+      colon_hint.span.start_byte.should eq(5_i64)
+      colon_hint.span.end_byte.should eq(revision.byte_size)
+      cursor.committed_checkpoint.same?(checkpoint).should be_true
+
+      cursor.with_decision(LexScanDecision::TypeColon) do
+        rescanned_key = cursor.current_token.not_nil!
+        rescanned_key.same_occurrence?(key).should be_true
+        cursor.advance_raw(1)
+
+        key_colon = cursor.current_token.not_nil!
+        key_colon.kind.should eq(LexTokenKind::Colon)
+        key_colon.span.start_byte.should eq(5_i64)
+        key_colon.span.end_byte.should eq(6_i64)
+        cursor.advance_raw(1)
+      end
+
+      cursor.decision.should eq(LexScanDecision::Legacy)
+      cursor.committed_checkpoint.position.should eq(6)
+      cursor.context.ternary_delimiters_enabled?.should be_false
+
+      cursor.with_ternary_delimiters do
+        cursor.context.ternary_delimiters_enabled?.should be_true
+        cursor.current_token.not_nil!.value.should eq("flag")
+        cursor.advance_raw(1)
+        cursor.current_token.not_nil!.kind.should eq(LexTokenKind::Question)
+        cursor.advance_raw(1)
+        cursor.current_token.not_nil!.value.should eq("left")
+        cursor.advance_raw(1)
+        value_colon = cursor.current_token.not_nil!
+        value_colon.kind.should eq(LexTokenKind::Colon)
+        value_colon.span.start_byte.should eq(19_i64)
+        cursor.advance_raw(1)
+        cursor.current_token.not_nil!.value.should eq("right")
+        cursor.advance_raw(1)
+      end
+
+      cursor.decision.should eq(LexScanDecision::Legacy)
+      cursor.context.ternary_delimiters_enabled?.should be_false
+
+      double_colon_revision = SourceRevision.capture(
+        SourceUnitKey.new("named-call-token-scope", "mem://named-call-token-scope/double-colon", "root"),
+        "label::value".to_slice
+      )
+      double_colon_cursor = TokenCursor.new(double_colon_revision)
+      double_colon_cursor.current_token.not_nil!.value.should eq("label")
+      double_colon_hint = double_colon_cursor.peek_after_ignored(1).as(ParseToken)
+      double_colon_hint.kind.should eq(LexTokenKind::DoubleColon)
+      double_colon_hint.span.start_byte.should eq(5_i64)
+      double_colon_hint.span.end_byte.should eq(7_i64)
+
+      double_colon_cursor.with_decision(LexScanDecision::TypeColon) do
+        double_colon_cursor.current_token.not_nil!.value.should eq("label")
+        double_colon_cursor.advance_raw(1)
+        double_colon_cursor.current_token.not_nil!.kind.should eq(LexTokenKind::DoubleColon)
+      end
+    end
+  end
+end

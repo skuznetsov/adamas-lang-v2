@@ -1,0 +1,226 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "named-call-arguments-source-syntax",
+  "title": "Parenthesized named-call argument source syntax and v5 wire domain",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded parenthesized named-call syntax, source ownership checks, final-v5 NamedArgument domain, and fail-closed controls passed their recorded gates.",
+    "scope": "ExpressionParser parenthesized direct-call and receiver-call argument routes inside receiver-free nominal method bodies, including nested calls through supported expression slots; independent source-byte ownership and ordering; final-v5 serialization/domain; native-lowering refusal; bounded synthetic wire falsifiers; and separate v5-loader/live-v4 source-drift controls.",
+    "not_claimed": [
+      "A current source-closure census, verified view, or capture of the changed source tree.",
+      "Source-bound candidate-to-Pin AST parity for a named call.",
+      "Named-call binding, overload resolution, native execution, or runtime semantics.",
+      "Root direct calls, TopLevelPathReceiverCallParser, command-style calls, constant/string keys, attached blocks, or general Crystal compatibility.",
+      "Full Crystal/stdlib coverage, corpus-wide parity, or S1/bootstrap sufficiency."
+    ]
+  },
+  "tested_source_state": {
+    "base_head": "86d52a97c813d6b60787b5a676ab69bd2622c0dd",
+    "binding_note": "The implementation was tested from working-tree bytes based on this HEAD. Gate head-before/head-after fields remained equal, but this packet does not claim a clean committed source corpus.",
+    "full_crystal_input_snapshot": {
+      "inputs": 3006,
+      "bytes": 100924504,
+      "sha256": "081f2be7982f50fd6473a4fe31ec8f4ee27bfb8f1145f4cb064a3402668a1491"
+    },
+    "post_gate_crystal_byte_equivalence": {
+      "receipt": "/private/tmp/adamas-v2-named-call-source-precommit-root-audit-20261011-01.json",
+      "receipt_sha256": "c35071048626a179877124a559736fe0ea1b88a58df751940fe8365ea67d18ae",
+      "scope": "Root independently matched all 394 current src/spec .cr files to the full-suite snapshot. The audit covered 2,121 Crystal/compiler bindings and 52,626,642 bytes; Python projection and schema-map state have separate gate epochs.",
+      "subset_sha256": "8c77fab16a0d79e0db2dd036b0f27c151ee41a51a5fe40ec22820eaf5d2ad186"
+    }
+  },
+  "implementation_scope": {
+    "syntax_and_ownership": "Only parenthesized direct/receiver calls through ExpressionParser method-body routes are admitted. The independent source index and owner/shape validators bind each NamedArgument to its nearest eligible Call, exact key/value spans, source order, one value child, and a final named suffix. Duplicate keys, positional-after-named, omitted/retagged/reparented entries, unsupported value shapes, and unsupported call ownership fail closed.",
+    "schema_domain": {
+      "v4_syntax_node_kinds": 75,
+      "v5_syntax_node_kinds": 76,
+      "v5_appended_kind": "NamedArgument",
+      "v4_map_sha256": "22b88288b10fff4341b90a8999c1db0920601b8092aa1382443ff6a3790f1ae7",
+      "v5_map_sha256": "3decf5dd51ac75d0ab4875d2839756c78b752e2773fb2df2e41168537f41b84b",
+      "wire_behavior": "The source-derived named-call family guard is unconditional. The unchanged v4 map refuses the changed live syntax-node source binding."
+    },
+    "native_behavior": "Scalar lowering has an explicit refusal for a Call containing NamedArgument; this syntax slice does not lower or execute named calls.",
+    "implementation_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/named_call_argument_parser.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/named_call_arguments_source_index.cr",
+      "src/adamas_v2/frontend/named_call_argument_shape_validator.cr",
+      "src/adamas_v2/frontend/named_call_arguments_owner_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree.cr",
+      "src/adamas_v2/native/scalar_lowering.cr",
+      "spec/frontend/named_call_arguments_spec.cr",
+      "spec/frontend/named_call_arguments_ownership_spec.cr",
+      "spec/frontend/candidate_schema_v5_named_argument_domain_spec.cr",
+      "spec/frontend/check_candidate_schema_v5_loader.py",
+      "spec/frontend/check_source_span_named_call_arguments_projection.py",
+      "spec/native/named_call_arguments_refusal_spec.cr",
+      "tools/candidate/source_closure_candidate_tree/member_serializer.cr",
+      "tools/candidate/source_closure_candidate_tree/named_call_arguments_validation.py",
+      "tools/candidate/source_closure_candidate_tree/wire.py",
+      "tools/candidate/source_closure_candidate_schema_v5.json",
+      "tools/candidate/source_closure_candidate_schema_v5.py"
+    ]
+  },
+  "gates": {
+    "focused_crystal": {
+      "status": "PASS",
+      "result": "/private/tmp/adamas-v2-named-call-arguments-focused-gate-20261010-01/execution-10/result.json",
+      "result_sha256": "b838c369bc4f5a2b396d8c2219620c1edc9d11661b1f09253d5f0a6343c3abc7",
+      "adapter_sha256": "b4a0c007a2a98944fb65587d33578c9d71074bbeddf19fbf9ed77fa0f151e146",
+      "summary": {
+        "examples": 41,
+        "failures": 0,
+        "errors": 0,
+        "pending": 0
+      },
+      "input_snapshot": {
+        "inputs": 2983,
+        "bytes": 100604500,
+        "sha256": "aa6cbabecc9ec34f771d5d3ae75057037862fd481903374687d24a20c5beada3"
+      }
+    },
+    "full_crystal_and_format": {
+      "status": "PASS",
+      "result": "/private/tmp/adamas-v2-named-call-arguments-final-crystal-gate-20261010-02/execution-05/result.json",
+      "result_sha256": "46f3707429eb176467f983e0235716f1069a7da1a9837c9c0047b6839a4c1b00",
+      "adapter_sha256": "a204a50e53422d8e479f4ce8c81c6325d7a76015f2e6f0c27bab3fbd7bb72233",
+      "head_before": "86d52a97c813d6b60787b5a676ab69bd2622c0dd",
+      "head_after": "86d52a97c813d6b60787b5a676ab69bd2622c0dd",
+      "format_paths": 17,
+      "summary": {
+        "specs": 129,
+        "examples": 1619,
+        "failures": 0,
+        "errors": 0,
+        "pending": 0
+      },
+      "inputs_stable": true,
+      "root_audit": "Root audited the result, streams, and input snapshot. The full suite and exact 17-path format check passed."
+    },
+    "synthetic_wire_guard": {
+      "status": "PASS",
+      "scope": "Synthetic source-byte guard controls only; not an authenticated live capture or Pin AST parity.",
+      "result": "/private/tmp/adamas-v2-named-call-arguments-wire-guard-gate-20261011-01/execution-08/result.json",
+      "result_sha256": "668e6c07425bde0e4c4dbad16e5e5032944f326a535b97abf992805974e440b3",
+      "adapter_sha256": "2472e6a86528ec2436417e7a3fc871cbc60f5085ea4453baaabb58736bc1cabd",
+      "checker_sha256": "bffd77ecc8f7f6e97975f1f58338ced1d6581870deb0c3393a19771b6d9a8171",
+      "guard_sha256": "4f9205f6f1a6b0890040ab9a5581e115080ac546b47979356693d4f027ae8751",
+      "wire_sha256": "91588af11ff30cffdd7350704f83aef87cc6281c7a778c998041d5138c067641",
+      "expected_stdout": "PASS: named-call source-byte guard falsifiers (synthetic guard-only controls)",
+      "observed_streams": {
+        "stdout_bytes": 78,
+        "stdout_sha256": "100ef0ac89dfddc9aaf36449f3941981cf16e5fd516c8234bc3a47064085182a",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "elapsed_seconds": 0.057585,
+        "inputs_stable": true,
+        "process_group_absent_after_cleanup": true
+      },
+      "input_snapshot": {
+        "inputs": 2863,
+        "bytes": 78140404,
+        "sha256": "31b9e62ad3194bcfc8084ad8b8ddf512957eb1944fea7b95256ec2659703a8af"
+      },
+      "prior_successful_receipt": {
+        "result": "/private/tmp/adamas-v2-named-call-arguments-wire-guard-gate-20261010-05/execution-07/result.json",
+        "result_sha256": "e6737b22a98b8e5168c39f9942a867997c7d6f83b65eae1040a3e7dbdd98c801",
+        "guard_sha256": "fa6679358e26deb7749814292dcd22837e1a1f062e829242a8d2dea84b0c4fa5",
+        "input_snapshot": {
+          "inputs": 2862,
+          "bytes": 78089120,
+          "sha256": "2c94bbf7248f391b62604d48ae1d9f44a5705e72d6a625bce02bbe1d3e70c3f8"
+        },
+        "historical_note": "Retained as the passing result for the pre-trivia guard bytes; v8 rechecked the current guard after removal of one extra terminal LF. Root independently confirmed the Python AST is identical and the adapter differs from v7 only in package, execution destination, and guard pin."
+      },
+      "trivia_refresh": {
+        "byte_delta": "One terminal LF removed; file now ends in exactly one LF.",
+        "ast_delta": "None; root independently confirmed Python AST identity.",
+        "scope": "Refreshes only the synthetic wire-guard claim for the changed guard bytes; the independent Crystal, loader, and schema-map gate epochs remain separately scoped."
+      }
+    },
+    "v5_loader_and_live_v4_refusal": {
+      "status": "PASS",
+      "result": "/private/tmp/adamas-v2-named-call-v5-loader-final-gate-20261010-01/execution-01/result.json",
+      "result_sha256": "e799800e88d6a77c91a651c39b7ea2e201cb6f01a74c554efab481dfa98b619d",
+      "input_snapshot": {
+        "inputs": 2865,
+        "bytes": 74410692,
+        "sha256": "77581f5843e8a98cd9f570414970c22c123846f9fc07f4b337614fa717c0522d"
+      },
+      "v5_loader_controls": {
+        "positive_bindings": 1,
+        "typed_refusals": 35,
+        "unexpected_or_accepted": 0,
+        "loader_sha256": "028beaa7a1ba99e408569f6cab99b9ae1c8213790c65182c88659e6a8ba3fd5b",
+        "v5_map_sha256": "3decf5dd51ac75d0ab4875d2839756c78b752e2773fb2df2e41168537f41b84b",
+        "checker_sha256": "3eed2b4bd49e078b93dbb5f441e2755b5d15d6fdfaf6b717274a45efafa139e8"
+      },
+      "live_v4_control": {
+        "status": "PASS_STRICT_LIVE_V4_SOURCE_DRIFT_REFUSAL",
+        "error_type": "CandidateSchemaError",
+        "first_drift_path": "src/adamas_v2/frontend/syntax_node.cr",
+        "v4_map_sha256": "22b88288b10fff4341b90a8999c1db0920601b8092aa1382443ff6a3790f1ae7"
+      }
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Root reviewed parser ownership, fail-closed native/schema-domain behavior, and the bounded synthetic wire falsifiers only. The v5 loader and live-v4 source-drift results are separately verified gates."
+  },
+  "failure_lineage": [
+    {
+      "execution": "full_crystal_execution_03",
+      "result": "/private/tmp/adamas-v2-named-call-arguments-final-crystal-gate-20261010-02/execution-03/result.json",
+      "result_sha256": "bb92666cc3532e0d74597351cb7ab4210c22483e5bedb4a82309a94c5aca8127",
+      "observed": "The public suite reached 1,618 examples with one error in the existing zero-arity/same-line method-definition parser spec (parser_slice_spec.cr:627).",
+      "refuted_route": "Treating the newline/semicolon body-start scan as complete evidence that an inline method has no body marked a previously supported same-line definition source index incomplete.",
+      "final_pivot": "Keep the newline/semicolon route first and unchanged; add only the closed same-line typed-method shell ending at a standalone non-member end, including the immediate-end empty-body case."
+    },
+    {
+      "execution": "focused_crystal_execution_09",
+      "result": "/private/tmp/adamas-v2-named-call-arguments-focused-gate-20261010-01/execution-09/result.json",
+      "result_sha256": "933b669aaf5b6a1ed12712ba7c7a4dffb419058be6e3360a5e3de36640504a8b",
+      "observed": "The focused suite reached 41 examples with one source-index control failure: the same-line empty root method was not complete because the post-type cursor equaled the immediate end token.",
+      "refuted_route": "The post-type `>= closer_index` check rejected cursor equality before the inline empty-body case could be recognized.",
+      "final_pivot": "Change only that post-path comparison from `>=` to `>`; retain the stricter earlier header/type-segment bounds. The fresh focused execution-10 and full execution-05 gates then passed."
+    },
+    {
+      "execution": "synthetic_wire_execution_05_import_failure",
+      "result": "/private/tmp/adamas-v2-named-call-arguments-wire-guard-gate-20261010-03/execution-05/result.json",
+      "result_sha256": "f39c2fb7a4b996fc28b310d938f7f042e5ae546ee9512f6e588f31d931264837",
+      "observed": "The bounded checker stopped before assertions with NameError because the new inline-header helper called re.fullmatch without importing re.",
+      "refuted_route": "The checker was not executable after adding the bounded method-header recognition helper.",
+      "final_pivot": "Add the missing standard-library import, then rerun under a fresh gate; the next execution exposed the separate empty-body boundary comparison below."
+    },
+    {
+      "execution": "synthetic_wire_execution_06_empty_body_boundary",
+      "result": "/private/tmp/adamas-v2-named-call-arguments-wire-guard-gate-20261010-04/execution-06/result.json",
+      "result_sha256": "f913d29fc89b5bb040a00ee305a548d3b909e651c66d4070d4cd2d2fba808813",
+      "observed": "The synthetic checker raised a typed boundary ValueError for the existing same-line empty root method `def empty() : Int32 end`.",
+      "refuted_route": "The post-type-path check rejected cursor == closer_index before the immediate-end empty-body case could be recognized.",
+      "final_pivot": "Change only that post-path comparison from `>=` to `>`; retain the stricter earlier header/type-segment bounds. The fresh focused execution-10 and full execution-05 gates then passed."
+    }
+  ],
+  "decay": {
+    "trigger": "A byte change to a bound parser/source-index/owner/shape validator, serializer or schema map, Python source/wire guard, relevant spec/checker, pinned compiler/toolchain, or recorded gate input reopens only the claims that depend on that surface; independently bound gate results remain scoped to their own snapshots.",
+    "refresh": "Rerun the affected focused, format/full-suite, wire, or loader gate and reauthenticate its exact input snapshot. A guard-only trivia edit refreshes only the synthetic wire-guard claim, as recorded by v8; it does not carry the Crystal, loader, or map receipts to new bytes. A current-source claim additionally requires a fresh clean committed source manifest/view/capture; candidate-to-Pin parity requires its own fresh capture and comparison gate.",
+    "failure_policy": "Retain superseded receipts as historical lineage. Downgrade only the affected claim to IN_PROGRESS until its relevant gate is refreshed; do not transfer a pass across changed source, schema, toolchain, or input bytes."
+  },
+  "pending": [
+    "Fresh current-source manifest census, verified view, and capture after the source implementation is committed at a clean HEAD.",
+    "Named-call candidate-to-Pin full-AST parity through the active and legacy projection routes.",
+    "Named-call binding/runtime semantics, full Crystal/stdlib compatibility, and S1/bootstrap."
+  ],
+  "related_evidence": {
+    "pin_only_oracle_packet": ".landmark/evidence/named-call-arguments-oracle.json",
+    "historical_phase1_v4_v5_packet": ".landmark/evidence/candidate-schema-v5-phase1.json",
+    "current_sdd": "docs/NAMED_CALL_ARGUMENTS_SDD.md",
+    "current_plan": "docs/NAMED_CALL_ARGUMENTS_IMPLEMENTATION_PLAN.md"
+  }
+}

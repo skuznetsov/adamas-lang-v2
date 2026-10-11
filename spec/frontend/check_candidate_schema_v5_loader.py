@@ -93,11 +93,23 @@ def run():
         try:
             doc, raw = module.load_verified_schema_binding(base_repo.resolve(strict=True))
             map_bytes = base_map.read_bytes()
+            syntax_kinds = doc.get("enum_domains", {}).get("SyntaxNodeKind")
+            source_rows = doc.get("coverage_sources")
+            source_paths = [row.get("path") for row in source_rows] if isinstance(source_rows, list) else None
             if (
                 doc.get("schema_id") != module.SCHEMA_ID
+                or type(doc.get("version")) is not int
                 or doc.get("version") != 5
                 or raw != digest(map_bytes)
-                or "NamedArgument" in doc["enum_domains"]["SyntaxNodeKind"]
+                or syntax_kinds != module.EXPECTED_ENUM_DOMAINS["SyntaxNodeKind"]
+                or not isinstance(syntax_kinds, list)
+                or len(syntax_kinds) != 76
+                or syntax_kinds[-1] != "NamedArgument"
+                or doc.get("coverage", {}).get("enum_domains") != doc.get("enum_domains")
+                or len(module.EXPECTED_SOURCE_BINDINGS) != 45
+                or not isinstance(source_paths, list)
+                or len(source_paths) != 45
+                or set(source_paths) != set(module.EXPECTED_SOURCE_BINDINGS)
             ):
                 result["failures"].append({"case": "positive", "reason": "identity, closed domain, or exact map digest mismatch"})
             else:

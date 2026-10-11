@@ -129,110 +129,111 @@
         "ProcLiteralParameter",
         "ProcLiteralBody",
         "Break",
-        "Next"
+        "Next",
+        "NamedArgument"
       ]
     },
     "getter_inventory": [
       {
-        "citation": "syntax_node.cr:97",
+        "citation": "syntax_node.cr:104",
         "crystal_type": "SyntaxNodeKind",
         "encoding": "closed enum spelling string",
         "nullability": "required",
         "wire_name": "kind"
       },
       {
-        "citation": "syntax_node.cr:98; source_span.cr:1-35",
+        "citation": "syntax_node.cr:105; source_span.cr:1-35",
         "crystal_type": "SourceSpan",
         "encoding": "{revision_ref,start_byte,end_byte}; half-open Int64 byte offsets",
         "nullability": "required",
         "wire_name": "span"
       },
       {
-        "citation": "syntax_node.cr:99",
+        "citation": "syntax_node.cr:106",
         "crystal_type": "String?",
         "encoding": "UTF-8 JSON string or explicit null",
         "nullability": "nullable",
         "wire_name": "name"
       },
       {
-        "citation": "syntax_node.cr:100",
+        "citation": "syntax_node.cr:107",
         "crystal_type": "String?",
         "encoding": "UTF-8 JSON string or explicit null",
         "nullability": "nullable",
         "wire_name": "value"
       },
       {
-        "citation": "syntax_node.cr:101",
+        "citation": "syntax_node.cr:108",
         "crystal_type": "CallForm?",
         "encoding": "closed enum spelling string or explicit null",
         "nullability": "nullable",
         "wire_name": "call_form"
       },
       {
-        "citation": "syntax_node.cr:102",
+        "citation": "syntax_node.cr:109",
         "crystal_type": "SourceSpan?",
         "encoding": "span object or explicit null",
         "nullability": "nullable",
         "wire_name": "name_span"
       },
       {
-        "citation": "syntax_node.cr:103",
+        "citation": "syntax_node.cr:110",
         "crystal_type": "Bool",
         "encoding": "JSON boolean, including false",
         "nullability": "required",
         "wire_name": "path_is_absolute"
       },
       {
-        "citation": "syntax_node.cr:104",
+        "citation": "syntax_node.cr:111",
         "crystal_type": "Bool",
         "encoding": "JSON boolean, including false",
         "nullability": "required",
         "wire_name": "is_struct"
       },
       {
-        "citation": "syntax_node.cr:105",
+        "citation": "syntax_node.cr:112",
         "crystal_type": "Bool",
         "encoding": "JSON boolean, including false",
         "nullability": "required",
         "wire_name": "is_abstract"
       },
       {
-        "citation": "syntax_node.cr:106",
+        "citation": "syntax_node.cr:113",
         "crystal_type": "DeclarationVisibility?",
         "encoding": "closed enum spelling string or explicit null",
         "nullability": "nullable",
         "wire_name": "visibility"
       },
       {
-        "citation": "syntax_node.cr:107",
+        "citation": "syntax_node.cr:114",
         "crystal_type": "SourceSpan?",
         "encoding": "span object or explicit null",
         "nullability": "nullable",
         "wire_name": "end_span"
       },
       {
-        "citation": "syntax_node.cr:108; source_span_syntax_payloads.cr:2-18",
+        "citation": "syntax_node.cr:115; source_span_syntax_payloads.cr:2-18",
         "crystal_type": "IntegerLiteralPayload?",
         "encoding": "object {kind,raw_spelling,value:{type,decimal}} or explicit null",
         "nullability": "nullable",
         "wire_name": "integer_literal"
       },
       {
-        "citation": "syntax_node.cr:109",
+        "citation": "syntax_node.cr:116",
         "crystal_type": "SourceSpan?",
         "encoding": "span object or explicit null",
         "nullability": "nullable",
         "wire_name": "header_span"
       },
       {
-        "citation": "syntax_node.cr:111,138-140",
+        "citation": "syntax_node.cr:118,139,145-147",
         "crystal_type": "Array(NodeRef)",
         "encoding": "ordered array of arena-qualified refs; empty remains []",
         "nullability": "required",
         "wire_name": "children"
       },
       {
-        "citation": "syntax_node.cr:112,142-143; block_parameter_metadata.cr:4-16",
+        "citation": "syntax_node.cr:119,140-142,149-151; block_parameter_metadata.cr:4-16",
         "crystal_type": "Array(BlockParameterMetadata)",
         "encoding": "ordered array of {name,name_span}; empty remains []",
         "nullability": "required",
@@ -259,7 +260,7 @@
     "source_range_contract": "All SourceSpan and RawByteRange values carry row-local revision_ref r0 and exact half-open byte offsets. Validate each against the exact SourceRevision before reading offsets. No line/column conversion occurs in this raw candidate wire.",
     "syntax_node_semantic_facts": 15,
     "transport_identity": {
-      "citation": "syntax_node.cr:96; node_ref.cr:55-87; syntax_tree.cr:5-27; syntax_tree_validator.cr:18-21,31-45",
+      "citation": "syntax_node.cr:103; node_ref.cr:55-87; syntax_tree.cr:7-34; syntax_tree_validator.cr:18-45",
       "crystal_type": "NodeRef",
       "encoding": "{arena_ref:'a0',slot:int64}",
       "identity_contract": "Artifact-local label a0 is a name for the already-authenticated exact SyntaxTree.arena_id. Before serialization require the node ref owner and every edge owner to equal that arena and every index to validate. Labels are not global/stable arena IDs.",
@@ -269,19 +270,19 @@
   },
   "coverage_sources": [
     {
-      "lines": "1-156",
+      "lines": "1-157",
       "path": "src/adamas_v2/frontend/syntax_node.cr",
-      "sha256": "501a68041e520f77588c1a1348846ccd1b8366761fdfff2b44b8eb116cc23c79"
+      "sha256": "f7f80792af1967400ffcdc2a4008c7ba9aad3f21a131e8b0d386582b9ea6f292"
     },
     {
+      "lines": "1-56",
       "path": "src/adamas_v2/frontend/syntax_tree.cr",
-      "lines": "1-50",
-      "sha256": "f3a84210730735733ccdf876425bbef5800eb9acd88bbf82fc3200c078c29108"
+      "sha256": "bf82107abf8223435259f0be2797d9dc0cbcd21d038205e69baaf3696bab04ef"
     },
     {
+      "lines": "1-706",
       "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
-      "lines": "1-699",
-      "sha256": "6fc7931d3fa3c3c216865efa42e26307dda12d2f8989dc4b2bd2780aacf4ff7f"
+      "sha256": "1d1456893d8da737bd80340d2d196cea3718c40b7bd1f0c0a657d47157d43dad"
     },
     {
       "lines": "1-89",
@@ -304,13 +305,13 @@
       "sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f"
     },
     {
-      "path": "src/adamas_v2/frontend/parser_types.cr",
       "lines": "1-524",
+      "path": "src/adamas_v2/frontend/parser_types.cr",
       "sha256": "2eb62407562f81db90bac6bbdf8dbf87bb0fe48a89ced2b15fb67e6a746f269b"
     },
     {
-      "path": "src/adamas_v2/frontend/parser.cr",
       "lines": "1-1482",
+      "path": "src/adamas_v2/frontend/parser.cr",
       "sha256": "c85c8cb52b0c0645d37f3008ee05c0fb82b86677919fe450f99e5f47c370ce5c"
     },
     {
@@ -329,14 +330,14 @@
       "sha256": "1c2621f485b2f081e6cbea31f2c79d36b38c56a312d00cd1cdbb94bddcb487e4"
     },
     {
-      "lines": "1-975",
+      "lines": "1-995",
       "path": "src/adamas_v2/frontend/expression_parser.cr",
-      "sha256": "e5a72154d178c45d1c05fecbabe3c1ab97960d47e7aa40332df805a1e541dd82"
+      "sha256": "b4da00ee79e531ee3a23895a847eec46706595e6031e81ee81db596c78d93992"
     },
     {
+      "lines": "1-131",
       "path": "src/adamas_v2.cr",
-      "lines": "1-127",
-      "sha256": "7c6a28a970422bf2a776a985cc6e263f23ed0bc5d9b9d80ef4910ab3d67a50d9"
+      "sha256": "e98cff4e4b090eb25159132ce02c68db9801363538c408b5f8530f901e678b5b"
     },
     {
       "lines": "1-94",
@@ -344,14 +345,14 @@
       "sha256": "c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb"
     },
     {
-      "path": "src/adamas_v2/frontend/parse_session.cr",
       "lines": "1-587",
+      "path": "src/adamas_v2/frontend/parse_session.cr",
       "sha256": "28240bf70f398b9df56b333e5587e1f19bba427ebda33012d58f8d638f962a59"
     },
     {
-      "lines": "1-789",
+      "lines": "1-793",
       "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
-      "sha256": "b6eca9bcdffccd88ad49764aa2950ec2dbbb6f3e5db3f2941dae4b4b7aa28c31"
+      "sha256": "5bdd6a315a883e9205b794f3427fc7e4c9b8a1215aba6a8b4152d815d7ec5cac"
     },
     {
       "lines": "1-78",
@@ -374,9 +375,9 @@
       "sha256": "0fc6a815239d37bc4b6076b86b9fba86d077425f013b7f2400d232db5a22d721"
     },
     {
-      "lines": "1-59",
+      "lines": "1-63",
       "path": "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
-      "sha256": "ce434c079482b62e372ec7b6fe3ef093735c95ce6a2f23923e50186d7e61c0cc"
+      "sha256": "13fb1c6367abac011de4264050c5b3ef7382149010b6175a68f36489282a7d9c"
     },
     {
       "lines": "1-344",
@@ -449,29 +450,49 @@
       "sha256": "484d3d5b121788f6db626762b414695e1ee91e79ac7624aa57baf969360a3138"
     },
     {
-      "lines": "1-582",
+      "lines": "1-589",
       "path": "src/adamas_v2/native/scalar_lowering.cr",
-      "sha256": "72d62f1e76fd9b3c5ee735668ddcd24eb2d3c6e3ac97b0dcbf317c1169ca8c12"
+      "sha256": "46bb45c2d5f053e3d7bcf7f4c4ced14d03574ce496b98d022e6c3e8429985fe0"
     },
     {
-      "path": "src/adamas_v2/frontend/assignment_rhs_if_expression_parser.cr",
       "lines": "1-114",
+      "path": "src/adamas_v2/frontend/assignment_rhs_if_expression_parser.cr",
       "sha256": "0862840e24fda7cfb11f80d6935ed7cae7e9126249515c037221f47cfeaf84f7"
     },
     {
-      "path": "src/adamas_v2/frontend/assignment_rhs_if_owner_validator.cr",
       "lines": "1-528",
+      "path": "src/adamas_v2/frontend/assignment_rhs_if_owner_validator.cr",
       "sha256": "98fa43db92bce755885606558112a78c14e2ef3dafca390409d0f6a55204d006"
     },
     {
-      "path": "src/adamas_v2/frontend/assignment_rhs_if_source_index.cr",
       "lines": "1-908",
+      "path": "src/adamas_v2/frontend/assignment_rhs_if_source_index.cr",
       "sha256": "aab4d79c7c5e79385b0c38c736ad90e2d88096ca72981f22e9ecf5f1c06baff7"
     },
     {
-      "path": "src/adamas_v2/frontend/method_parser.cr",
       "lines": "1-546",
+      "path": "src/adamas_v2/frontend/method_parser.cr",
       "sha256": "544d50c0e383598f2fc3be6e3dee9a07db8896713d414e18dc38724dbdb13938"
+    },
+    {
+      "lines": "1-120",
+      "path": "src/adamas_v2/frontend/named_call_argument_parser.cr",
+      "sha256": "ca2bce27f6a93ba7a564d7719f47952441d23ad4ac94d82450cfbf2d44f89643"
+    },
+    {
+      "lines": "1-75",
+      "path": "src/adamas_v2/frontend/named_call_argument_shape_validator.cr",
+      "sha256": "678f9e55d38b795113325c57c122e122a5e0050cc04dd2fe2497eb776d4112ff"
+    },
+    {
+      "lines": "1-330",
+      "path": "src/adamas_v2/frontend/named_call_arguments_owner_validator.cr",
+      "sha256": "ea6ecb733482120115d8570e661e7bb7f9e6ee89e6c9e2755bfd09c0cb6b1446"
+    },
+    {
+      "lines": "1-912",
+      "path": "src/adamas_v2/frontend/named_call_arguments_source_index.cr",
+      "sha256": "cf906910a81b5d490dd98d32d0812d6ed85fcacb0902dff4b70f2b1adfc05f01"
     }
   ],
   "enum_domains": {
@@ -593,7 +614,8 @@
       "ProcLiteralParameter",
       "ProcLiteralBody",
       "Break",
-      "Next"
+      "Next",
+      "NamedArgument"
     ]
   },
   "parse_result": {

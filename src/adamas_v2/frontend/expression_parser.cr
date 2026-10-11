@@ -628,6 +628,7 @@ module AdamasV2
     ) : Tuple(Array(NodeRef), ParseToken, Bool)
       @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '(' before arguments") unless opening.kind.left_paren?
       @session.consume_item
+      named_argument_parser = NamedCallArgumentParser.new(@session)
       @session.with_nesting(opening.span, "call arguments") do
         skip_argument_layout
         arguments = [] of NodeRef
@@ -647,10 +648,10 @@ module AdamasV2
                 @session.unsupported(item ? item.span : @session.eof_span, "shorthand block must be the sole receiver-call argument")
               end
             else
-              parse_regular_arguments(arguments, context)
+              parse_regular_arguments(arguments, context, named_argument_parser)
             end
           else
-            parse_regular_arguments(arguments, context)
+            parse_regular_arguments(arguments, context, named_argument_parser)
           end
         end
 
@@ -662,7 +663,11 @@ module AdamasV2
       end
     end
 
-    private def parse_regular_arguments(arguments : Array(NodeRef), context : StatementContext) : Nil
+    private def parse_regular_arguments(
+      arguments : Array(NodeRef),
+      context : StatementContext,
+      named_argument_parser : NamedCallArgumentParser,
+    ) : Nil
       loop do
         if token = @session.current_token
           if token.kind.comma? || token.kind.right_paren?
@@ -671,10 +676,21 @@ module AdamasV2
           if @shorthand_blocks.marker_at_argument_start?
             @session.unsupported(token.span, "receiver shorthand is outside an authorized receiver-call argument slot")
           end
+          if named_argument_parser.named_argument_ahead?
+            arguments << named_argument_parser.parse do
+              @session.with_receiver_shorthand_suppressed { parse(context) }
+            end
+          else
+            if named_argument_parser.saw_named_arguments?
+              @session.unsupported(token.span, "positional argument cannot follow a named call argument")
+            end
+            positional_argument = @session.with_receiver_shorthand_suppressed { parse(context) }
+            named_argument_parser.record_positional_argument!
+            arguments << positional_argument
+          end
         else
           @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
         end
-        arguments << @session.with_receiver_shorthand_suppressed { parse(context) }
         @session.skip_horizontal_and_comments
         item = @session.current_item
         case item
@@ -683,7 +699,11 @@ module AdamasV2
             @session.consume_item
             skip_argument_layout
             if @session.current_token.try(&.kind.right_paren?)
-              @session.unsupported(@session.current_token.not_nil!.span, "trailing call comma is outside the SourceSpan slice")
+              if named_argument_parser.last_argument_named?
+                break
+              else
+                @session.unsupported(@session.current_token.not_nil!.span, "trailing call comma is outside the SourceSpan slice")
+              end
             end
           elsif item.kind.right_paren?
             break

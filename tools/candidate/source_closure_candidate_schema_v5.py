@@ -22,9 +22,9 @@ MAX_SOURCE_BYTES_EACH = 64 * 1024
 MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
 
 EXPECTED_SOURCE_BINDINGS = {
-    'src/adamas_v2/frontend/syntax_node.cr': '501a68041e520f77588c1a1348846ccd1b8366761fdfff2b44b8eb116cc23c79',
-    'src/adamas_v2/frontend/syntax_tree.cr': 'f3a84210730735733ccdf876425bbef5800eb9acd88bbf82fc3200c078c29108',
-    'src/adamas_v2/frontend/syntax_tree_validator.cr': '6fc7931d3fa3c3c216865efa42e26307dda12d2f8989dc4b2bd2780aacf4ff7f',
+    'src/adamas_v2/frontend/syntax_node.cr': 'f7f80792af1967400ffcdc2a4008c7ba9aad3f21a131e8b0d386582b9ea6f292',
+    'src/adamas_v2/frontend/syntax_tree.cr': 'bf82107abf8223435259f0be2797d9dc0cbcd21d038205e69baaf3696bab04ef',
+    'src/adamas_v2/frontend/syntax_tree_validator.cr': '1d1456893d8da737bd80340d2d196cea3718c40b7bd1f0c0a657d47157d43dad',
     'src/adamas_v2/frontend/node_ref.cr': '82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8',
     'src/adamas_v2/frontend/source_span.cr': 'b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad',
     'src/adamas_v2/frontend/raw_byte_range.cr': '416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1',
@@ -34,16 +34,16 @@ EXPECTED_SOURCE_BINDINGS = {
     'src/adamas_v2/frontend/source_span_syntax_payloads.cr': '87866307d6151203e13feeb6d991d6928d3d14f0b44bff92955cbee5c14b531b',
     'src/adamas_v2/frontend/block_parameter_metadata.cr': '6c29e417cfd79db1efa03325766eead9baddf1f14b07e5ad1476eb05cfffd1ff',
     'src/adamas_v2/frontend/parenthesized_brace_call_block_owner_validator.cr': '1c2621f485b2f081e6cbea31f2c79d36b38c56a312d00cd1cdbb94bddcb487e4',
-    'src/adamas_v2/frontend/expression_parser.cr': 'e5a72154d178c45d1c05fecbabe3c1ab97960d47e7aa40332df805a1e541dd82',
-    'src/adamas_v2.cr': '7c6a28a970422bf2a776a985cc6e263f23ed0bc5d9b9d80ef4910ab3d67a50d9',
+    'src/adamas_v2/frontend/expression_parser.cr': 'b4da00ee79e531ee3a23895a847eec46706595e6031e81ee81db596c78d93992',
+    'src/adamas_v2.cr': 'e98cff4e4b090eb25159132ce02c68db9801363538c408b5f8530f901e678b5b',
     'src/adamas_v2/frontend/assignment_brace_call_block_parser.cr': 'c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb',
     'src/adamas_v2/frontend/parse_session.cr': '28240bf70f398b9df56b333e5587e1f19bba427ebda33012d58f8d638f962a59',
-    'src/adamas_v2/frontend/syntax_node_expression_validator.cr': 'b6eca9bcdffccd88ad49764aa2950ec2dbbb6f3e5db3f2941dae4b4b7aa28c31',
+    'src/adamas_v2/frontend/syntax_node_expression_validator.cr': '5bdd6a315a883e9205b794f3427fc7e4c9b8a1215aba6a8b4152d815d7ec5cac',
     'src/adamas_v2/frontend/block_parameter_parser.cr': '9084f14681a9d10d3d644b385e49f90b58ea20453cb9bca64a7a4e94f3772fce',
     'src/adamas_v2/frontend/lex_scan_candidate.cr': '9edc97fff035427c99bcdc2c47524bbeadea7e85d63fd2eb5126f2b8dec573df',
     'src/adamas_v2/frontend/token_cursor.cr': 'dda7c1199b448a7116bceea8a96127b33ba66a53aee27cd716faeb0455801c74',
     'src/adamas_v2/frontend/lex_scan_engine.cr': '0fc6a815239d37bc4b6076b86b9fba86d077425f013b7f2400d232db5a22d721',
-    'src/adamas_v2/frontend/syntax_node_shape_validator.cr': 'ce434c079482b62e372ec7b6fe3ef093735c95ce6a2f23923e50186d7e61c0cc',
+    'src/adamas_v2/frontend/syntax_node_shape_validator.cr': '13fb1c6367abac011de4264050c5b3ef7382149010b6175a68f36489282a7d9c',
     'src/adamas_v2/frontend/proc_literal_parser.cr': '87992dca09f3f40230ea3fe426adc8dca66d5516bf1448c4cec367274ac7111e',
     'src/adamas_v2/frontend/proc_literal_shape_validator.cr': '5fb04b99e2f4c77239b947cf40b976f77cb6575acbc218b5128e0089f6846955',
     'src/adamas_v2/frontend/proc_literal_ownership_validator.cr': 'c362f88dd4307b6690bd4eabe7c38df2f36a812c451ff9a9bed16f12516b0e50',
@@ -58,11 +58,15 @@ EXPECTED_SOURCE_BINDINGS = {
     'src/adamas_v2/frontend/receiver_brace_postfix_control_owner_validator.cr': 'a3bcd68eb83f74b38b190bad2cbc15cc53ed2d61bda9b0e1a04c05c1dda2e38b',
     'src/adamas_v2/frontend/receiver_brace_postfix_control_parser.cr': 'a901a1c0f617c2a6b9fc5ad8761b8b3c5a3df81cff8192d973ef4207067e7731',
     'src/adamas_v2/frontend/receiver_brace_postfix_control_source_index.cr': '484d3d5b121788f6db626762b414695e1ee91e79ac7624aa57baf969360a3138',
+    'src/adamas_v2/native/scalar_lowering.cr': '46bb45c2d5f053e3d7bcf7f4c4ced14d03574ce496b98d022e6c3e8429985fe0',
     'src/adamas_v2/frontend/assignment_rhs_if_expression_parser.cr': '0862840e24fda7cfb11f80d6935ed7cae7e9126249515c037221f47cfeaf84f7',
     'src/adamas_v2/frontend/assignment_rhs_if_owner_validator.cr': '98fa43db92bce755885606558112a78c14e2ef3dafca390409d0f6a55204d006',
     'src/adamas_v2/frontend/assignment_rhs_if_source_index.cr': 'aab4d79c7c5e79385b0c38c736ad90e2d88096ca72981f22e9ecf5f1c06baff7',
     'src/adamas_v2/frontend/method_parser.cr': '544d50c0e383598f2fc3be6e3dee9a07db8896713d414e18dc38724dbdb13938',
-    'src/adamas_v2/native/scalar_lowering.cr': '72d62f1e76fd9b3c5ee735668ddcd24eb2d3c6e3ac97b0dcbf317c1169ca8c12',
+    'src/adamas_v2/frontend/named_call_argument_parser.cr': 'ca2bce27f6a93ba7a564d7719f47952441d23ad4ac94d82450cfbf2d44f89643',
+    'src/adamas_v2/frontend/named_call_argument_shape_validator.cr': '678f9e55d38b795113325c57c122e122a5e0050cc04dd2fe2497eb776d4112ff',
+    'src/adamas_v2/frontend/named_call_arguments_owner_validator.cr': 'ea6ecb733482120115d8570e661e7bb7f9e6ee89e6c9e2755bfd09c0cb6b1446',
+    'src/adamas_v2/frontend/named_call_arguments_source_index.cr': 'cf906910a81b5d490dd98d32d0812d6ed85fcacb0902dff4b70f2b1adfc05f01',
 }
 
 
@@ -167,7 +171,8 @@ EXPECTED_ENUM_DOMAINS = {'CallForm': ['Operator',
                     'ProcLiteralParameter',
                     'ProcLiteralBody',
                     'Break',
-                    'Next']}
+                    'Next',
+                    'NamedArgument']}
 
 
 class CandidateSchemaV5Error(ValueError):

@@ -15,7 +15,7 @@ module AdamasV2
       @validated_receiver_generic_roots = Set(Int32).new
     end
 
-    def validate! : Tuple(Set(NodeRef), Set(NodeRef), Set(NodeRef))
+    def validate! : Tuple(Set(NodeRef), Set(NodeRef), Set(NodeRef), Set(NodeRef))
       # The dedup set is scoped to this validation pass. Clear it before any
       # checks so a reused validator cannot carry owner success across passes.
       @validated_receiver_generic_roots.clear
@@ -103,6 +103,13 @@ module AdamasV2
         @shape_validator.not_nil!.validate!(SyntaxNodeShapeInput.new(@revision, node, children, members, assignments, parameters, source_member))
       end
 
+      named_call_argument_members = NamedCallArgumentsOwnerValidator.new(
+        @revision,
+        @nodes,
+        @root,
+        NamedCallArgumentsSourceIndex.new(@revision)
+      ).validate_ownership!(parent_index)
+
       MethodKeywordSeparatorOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       ProcLiteralOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
 
@@ -150,7 +157,7 @@ module AdamasV2
         AssignmentRhsIfSourceIndex.new(@revision)
       ).validate_ownership!(parent_index)
 
-      {if_chain_members, receiver_brace_members, assignment_rhs_if_members}
+      {if_chain_members, receiver_brace_members, assignment_rhs_if_members, named_call_argument_members}
     end
 
     private def validate_call_block_ownership!(

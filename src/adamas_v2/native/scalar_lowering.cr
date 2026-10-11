@@ -229,6 +229,13 @@ module AdamasV2
     end
 
     private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
+      if syntax_node.children.any? { |child| syntax_tree.resolve(child).kind.named_argument? }
+        fail_lowering(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "named call arguments are outside the native scalar lowering slice",
+          syntax_node.span
+        )
+      end
       name = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "call node has no name", syntax_node.span)
       form = syntax_node.call_form || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "call node has no call form", syntax_node.span)
       if form.operator? && name.in?("+", "-", "*")

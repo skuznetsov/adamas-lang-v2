@@ -75,6 +75,7 @@ module AdamasV2
     ProcLiteralBody
     Break
     Next
+    NamedArgument
   end
 
   enum CallForm
