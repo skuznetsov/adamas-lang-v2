@@ -1,0 +1,171 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "named-call-member6-pin-probe",
+  "title": "Historical current-V5 member-6 Pin normalization probe",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "For the historical current-V5 member-6 candidate, parsing and projection completed, a fresh Pin full-root artifact was emitted for the same source bytes, and active normalization returned a typed EnumDef mapper refusal; full-root comparison was NotAttempted.",
+    "scope": "This verifies only the authenticated publication/status of decimal_uint64_literal.cr in the 141-member source epoch at production HEAD 1bf1b5756c856e49a1f6de9eeb2bb924284879db and the typed normalization result at probe tooling HEAD c2ac9a66b9414a7930d55049a16857d89244b44f. The source-capture and member probe are separate operations. No equality is established.",
+    "not_claimed": [
+      "Candidate-to-Pin AST parity for member 6; normalization produced no tree and comparison was NotAttempted.",
+      "Current-after-ProductCompiler source closure or current workspace status; the 141-member roster is historical at the stated production HEAD.",
+      "All-member Pin parity, parser compatibility beyond recorded Complete statuses, runtime semantics, full Crystal/stdlib coverage, or S1/bootstrap sufficiency."
+    ]
+  },
+  "tested_source_state": {
+    "source_production_head": "1bf1b5756c856e49a1f6de9eeb2bb924284879db",
+    "probe_tooling_head": "c2ac9a66b9414a7930d55049a16857d89244b44f",
+    "binding_note": "The whole-roster Candidate CaptureRunner produced the member-6 candidate at the source-production HEAD. A later, separate probe consumed that exact candidate and source with the pinned Pin emitter and active normalizer at the probe-tooling HEAD. Do not retag either epoch to the current repository HEAD.",
+    "candidate_schema": {
+      "id": "adamas-v2-candidate-syntax-graph/v5",
+      "version": 5,
+      "raw_map_sha256": "97d41def3a620d5186d126547199564e530c442238a3506e7905076d110bb18c",
+      "named_call_arguments_selector": "named-call-arguments-v1"
+    },
+    "probe_input_snapshot": {
+      "input_count": 4448,
+      "input_bytes": 180846847,
+      "payload_sha256": "a1f23bbeb13496a43742375479daa53e1d344056a3cc87dcbfd78e50706dcf5e",
+      "stable_before_after": true,
+      "root_audit_rehashed_all_inputs": true
+    }
+  },
+  "historical_roster_context": {
+    "source_head": "1bf1b5756c856e49a1f6de9eeb2bb924284879db",
+    "source_members": 141,
+    "source_bytes": 1562417,
+    "edges": 199,
+    "capture_status": "Complete",
+    "published_members": 141,
+    "wire_validation": "PASS",
+    "parse_status_counts": {
+      "Complete": 22,
+      "Unsupported": 119
+    },
+    "projection_status_counts": {
+      "Complete": 22,
+      "NotAttempted": 119
+    },
+    "run_index_sha256": "978669c49ad12dfd5d91261e5c607e488d33c7f629ab9984d0b03f271b8482c3",
+    "capture_result": {
+      "path": "/private/tmp/adamas-v2-named-call-whole-roster-capture-20261011-03/execution-03/result.json",
+      "sha256": "bfea199c72a7d016f6bb021ec8b847c9f9be06c5d82754f8d68d479d71e25859"
+    },
+    "root_audit": {
+      "path": "/private/tmp/adamas-v2-named-call-whole-roster-capture-20261011-03/root-post-capture-audit.json",
+      "sha256": "c50235a90695e552eb66231b98469748d51206767dd87467dc9b5adea3c39fde"
+    },
+    "status_boundary": "This is the roster classification at the named historical source HEAD, not an assertion about later source additions or modifications."
+  },
+  "member_probe": {
+    "source_member": {
+      "order": 6,
+      "path": "src/adamas_v2/frontend/decimal_uint64_literal.cr",
+      "bytes": 2746,
+      "sha256": "db080963a95038f0cb4980574431bdb118c29b16264437c667c2e72a6feb906c"
+    },
+    "candidate_artifact": {
+      "bytes": 128681,
+      "sha256": "125b9ced22373a508582b856655e35c6762b28f2d66aea7b1bcbf4599bf3a5a3",
+      "published_in_run_index": true
+    },
+    "pin_artifact": {
+      "bytes": 263519,
+      "sha256": "bf9345363b7261df49dc1f4de3ab8874ddbaece34c51cd503feef146ac527452",
+      "root_object_count": 280,
+      "same_source_bytes": true
+    },
+    "candidate_parse_status": "Complete",
+    "candidate_projection_status": "Complete",
+    "normalization_status": "Unsupported",
+    "classification": "NormalizationRefusal",
+    "candidate_tree_present": false,
+    "normalization_issue": {
+      "code": "ConstructorMappingNotImplemented",
+      "path": "tree.nodes[a0:9].kind",
+      "reason": "no constructor-owned Pin mapping is admitted yet for candidate kind 'EnumDef'"
+    },
+    "comparison": "NotAttempted"
+  },
+  "probe_evidence": {
+    "result": {
+      "path": "/private/tmp/adamas-v2-named-call-member6-pin-probe-20261011-02/execution-01/result.json",
+      "sha256": "b90c575152d68ee8c97ac06ee49363e2b94c481be636a6627f3b799ff9096f75"
+    },
+    "root_audit": {
+      "path": "/private/tmp/adamas-v2-named-call-member6-pin-probe-20261011-02/root-post-pin-audit.json",
+      "sha256": "1ae3f232c5585138983211ada13e48defe412b1583e5b4181fa1ba14a79179ef",
+      "status": "CONFIRMED_TYPED_NORMALIZATION_REFUSAL",
+      "adversary": "ROBUST_FOR_MAPPER_FRONTIER_ONLY",
+      "process_groups_absent": true
+    },
+    "steps": [
+      {
+        "name": "fresh-pinned-crystal-full-root-decimal-uint64-literal",
+        "status": "PASS",
+        "exit_code": 0,
+        "timeout_seconds": 180,
+        "combined_output_cap_bytes": 1048576,
+        "stdout_bytes": 545,
+        "stdout_sha256": "f64eef382d848dbfa230e98bdeef0dc850e5693c5cd308cb5dd4e1a0d0392c31",
+        "stderr_bytes": 0,
+        "streams_complete": true,
+        "timed_out": false,
+        "output_cap_exceeded": false,
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "name": "authenticated-v5-normalization-and-full-root-pin-comparison",
+        "status": "PASS",
+        "exit_code": 0,
+        "timeout_seconds": 60,
+        "combined_output_cap_bytes": 1048576,
+        "stdout_bytes": 938,
+        "stdout_sha256": "791c04e47cee44abc81b257932262b18058ccbecd9206897f5bff2a0c41076a5",
+        "stderr_bytes": 0,
+        "streams_complete": true,
+        "timed_out": false,
+        "output_cap_exceeded": false,
+        "process_group_absent_after_cleanup": true,
+        "result_note": "The process successfully classified the refusal; despite the step name, no tree comparison was attempted."
+      }
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The exact member-6 candidate was found in the audited historical run index, its source and artifacts were byte-bound, and the normalizer returned the expected typed EnumDef refusal with no tree. The Pin artifact exists, but equality was not evaluated.",
+    "strongest_counterexample": "Treating the successful probe process exit or emitted Pin artifact as AST parity would overstate the evidence; the recorded comparison status is NotAttempted.",
+    "refresh_trigger": "Any change to the member source, V5 map, candidate artifact, normalization code, Pin toolchain, or bound probe inputs reopens this classification."
+  },
+  "pending": [
+    "A separate mapper repair and fresh authenticated normalization are required before this member can be compared to Pin.",
+    "The historical 119 Unsupported/NotAttempted roster members have no complete candidate tree for comparison; any all-roster Pin claim requires separate evidence."
+  ],
+  "decay": {
+    "refresh": "Rebuild the authenticated source view/candidate when source or map bytes change, then rerun the affected normalization and Pin comparison gates against freshly bound artifacts.",
+    "failure_policy": "Keep this member classified as a typed refusal and comparison NotAttempted until a fresh run produces a Complete tree and an explicit Equal result; retain all failed attempts as history."
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "src/adamas_v2/frontend/decimal_uint64_literal.cr",
+      "tools/candidate/source_closure_candidate_schema_v5.json",
+      "tools/candidate/source_closure_candidate_tree/",
+      "tools/candidate/source_closure_ast_comparison/",
+      ".landmark/evidence/current-v5-corpus-1bf1b57.json",
+      ".landmark/evidence/named-call-member6-pin-probe.json",
+      "FEATURES.md",
+      "LANDMARKS.md"
+    ],
+    "changed_paths": [
+      ".landmark/evidence/named-call-member6-pin-probe.json",
+      "FEATURES.md",
+      "LANDMARKS.md"
+    ]
+  },
+  "related_evidence": {
+    "historical_current_v5_roster": ".landmark/evidence/current-v5-corpus-1bf1b57.json",
+    "named_call_projection": ".landmark/evidence/named-call-arguments-projection.json",
+    "named_call_source_syntax": ".landmark/evidence/named-call-arguments-source-syntax.json"
+  }
+}
