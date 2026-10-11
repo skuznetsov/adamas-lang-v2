@@ -9,6 +9,7 @@ from typing import Any
 _METHOD_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*[?!]?\Z")
 _METHOD_OPERATOR_NAMES = frozenset({"=="})
 _PARAMETER_NAME = re.compile(r"[a-z_][A-Za-z0-9_]*\Z")
+_ENUM_CONSTANT = re.compile(rb"[A-Z][A-Za-z0-9_]*\Z")
 
 
 def _fail(api: Any, ref: Any, code: str, field: str, reason: str) -> None:
@@ -146,6 +147,202 @@ def _source_trivia_without_ast_effects(value: bytes) -> bool:
             return False
         cursor = line_end
     return True
+
+
+def _enum_source_inventory(api: Any, ref: Any, path_ref: Any, body_ref: Any) -> tuple[str, list[tuple[str, int, int]], int, int]:
+    """Read the closed bare-member Enum form directly from bound source bytes."""
+    start, end = api.span(ref)
+    source = api.source
+    line_start = source.rfind(b"\n", 0, start) + 1
+    indent = source[line_start:start]
+    if indent != b"  ":
+        _fail(api, ref, "UnsupportedEnumIndent", "span", "only a direct two-space nominal-body Enum header is admitted")
+
+    header_end = source.find(b"\n", start)
+    if header_end < 0:
+        _fail(api, ref, "MalformedEnumHeader", "span", "Enum header must end with LF")
+    header = source[start:header_end]
+    prefix = b"enum "
+    if not header.startswith(prefix):
+        _fail(api, ref, "UnsupportedEnumHeader", "span", "only a bare `enum Name` header is admitted")
+    name_bytes = header[len(prefix):]
+    if not _ENUM_CONSTANT.fullmatch(name_bytes):
+        _fail(api, ref, "UnsupportedEnumName", "span", "Enum name must be one ASCII constant identifier without a base type or suffix")
+    try:
+        name = name_bytes.decode("ascii", "strict")
+    except UnicodeError:
+        _fail(api, ref, "UnsupportedEnumName", "span", "Enum name must be ASCII")
+
+    name_start = start + len(prefix)
+    if api.span(path_ref) != (name_start, name_start + len(name_bytes)):
+        _fail(api, ref, "EnumNameSourceMismatch", "children", "Enum name Path must own the exact source identifier after `enum `")
+    path_node = api.node(path_ref)
+    path_children = api.children(path_ref)
+    if (
+        path_node["kind"] != "Path"
+        or path_node["path_is_absolute"] is not False
+        or len(path_children) != 1
+        or api.node(path_children[0])["kind"] != "PathSegment"
+        or api.node(path_children[0])["name"] != name
+        or api.span(path_children[0]) != api.span(path_ref)
+    ):
+        _fail(api, ref, "UnsupportedEnumNamePath", "children", "Enum name must be one non-absolute source-matched PathSegment")
+
+    members: list[tuple[str, int, int]] = []
+    seen_names: set[str] = set()
+    cursor = header_end + 1
+    member_indent = indent + b"  "
+    close_start: int | None = None
+    close_end: int | None = None
+    while cursor < len(source):
+        newline = source.find(b"\n", cursor)
+        line_end = len(source) if newline < 0 else newline
+        line = source[cursor:line_end]
+        full_line_end = line_end + (1 if newline >= 0 else 0)
+        if line == indent + b"end":
+            close_start, close_end = cursor + len(indent), cursor + len(indent) + 3
+            if close_end != end or newline < 0:
+                _fail(api, ref, "EnumEndSourceMismatch", "end_span", "Enum span must end at its exact source closing `end`")
+            break
+        if line == b"":
+            if newline < 0:
+                _fail(api, ref, "MalformedEnumBody", "span", "unterminated blank line inside Enum body")
+            cursor = full_line_end
+            continue
+        if not line.startswith(member_indent):
+            _fail(api, ref, "UnsupportedEnumMemberSyntax", "children", "Enum body admits only bare constant member lines and blank lines")
+        member_bytes = line[len(member_indent):]
+        if not _ENUM_CONSTANT.fullmatch(member_bytes) or newline < 0:
+            _fail(api, ref, "UnsupportedEnumMemberSyntax", "children", "Enum members must be bare ASCII constant identifiers on LF-terminated lines")
+        try:
+            member_name = member_bytes.decode("ascii", "strict")
+        except UnicodeError:
+            _fail(api, ref, "UnsupportedEnumMemberName", "children", "Enum member names must be ASCII")
+        if member_name in seen_names:
+            _fail(api, ref, "DuplicateEnumMember", "children", "duplicate bare Enum member names are outside the admitted mapping")
+        seen_names.add(member_name)
+        member_start = cursor + len(member_indent)
+        members.append((member_name, member_start, member_start + len(member_bytes)))
+        cursor = full_line_end
+
+    if close_start is None or close_end is None:
+        _fail(api, ref, "UnownedDefinitionEnd", "end_span", "Enum body has no exact source closing `end`")
+    if close_end != end or api.span(ref) != (start, close_end):
+        _fail(api, ref, "EnumSpanMismatch", "span", "Enum span must cover its exact header through closing `end`")
+    if not members:
+        _fail(api, ref, "EmptyEnumNotAdmitted", "children", "the admitted Enum mapping requires at least one bare member")
+
+    member_refs = api.children(body_ref)
+    if len(member_refs) != len(members):
+        _fail(api, ref, "EnumMemberInventoryMismatch", "children", "EnumBody must contain every source-authored bare member exactly once")
+    for member_ref, (member_name, member_start, member_end) in zip(member_refs, members, strict=True):
+        member = api.node(member_ref)
+        api.neutral(member_ref, except_fields=("name",))
+        if (
+            member["kind"] != "EnumMember"
+            or member["name"] != member_name
+            or api.span(member_ref) != (member_start, member_end)
+            or api.source[member_start:member_end] != member_name.encode("ascii")
+            or api.children(member_ref)
+        ):
+            _fail(api, member_ref, "EnumMemberSourceMismatch", "span", "each EnumMember must exactly own its ordered bare source token with no children")
+    expected_body_span = (members[0][1], members[-1][2])
+    if api.span(body_ref) != expected_body_span:
+        _fail(api, body_ref, "EnumBodySpanMismatch", "span", "EnumBody span must equal the first through last authored member token")
+    return name, members, close_start, close_end
+
+
+def _map_enum_member(ctx: Any, ref: Any, api: Any) -> Any:
+    node = api.node(ref)
+    api.neutral(ref, except_fields=("name",))
+    enum_body = api.parent(ref)
+    enum_ref = api.parent(enum_body) if enum_body is not None else None
+    root_body = api.parent(enum_ref) if enum_ref is not None else None
+    root_module = api.parent(root_body) if root_body is not None else None
+    if (
+        enum_body is None
+        or api.node(enum_body)["kind"] != "EnumBody"
+        or enum_ref is None
+        or api.node(enum_ref)["kind"] != "EnumDef"
+        or root_body is None
+        or api.node(root_body)["kind"] != "NominalBody"
+        or root_module is None
+        or root_module != ctx.graph.root
+        or api.node(root_module)["kind"] != "ModuleDef"
+        or api.parent(root_body) != root_module
+        or api.last_child(root_module) != root_body
+    ):
+        _fail(api, ref, "UnsupportedEnumMemberOwner", "children", "EnumMember must belong to an EnumDef under the final NominalBody of the root ModuleDef")
+    name = node["name"]
+    if type(name) is not str or not _ENUM_CONSTANT.fullmatch(name.encode("ascii", "ignore")) or not name.isascii():
+        _fail(api, ref, "UnsupportedEnumMemberName", "name", "Enum member must be one ASCII constant identifier")
+    start, end = api.span(ref)
+    if end <= start or api.source[start:end] != name.encode("ascii") or api.children(ref):
+        _fail(api, ref, "EnumMemberSourceMismatch", "span", "Enum member span must own the exact bare identifier with no children")
+    return api.object(ref, "Arg", {
+        **api.base_values(ref, location_start=start, location_end=start, name_size=len(name)),
+        "name": name,
+        "external_name": name,
+        "default_value": None,
+        "restriction": None,
+        "parsed_annotations": None,
+    })
+
+
+def _map_enum_def(ctx: Any, ref: Any, api: Any) -> Any:
+    node = api.node(ref)
+    api.neutral(ref, except_fields=("end_span",))
+    if type(node.get("end_span")) is not dict:
+        _fail(api, ref, "UnownedDefinitionEnd", "end_span", "EnumDef must carry an exact closed source end span")
+    children = api.children(ref)
+    if len(children) != 2 or api.node(children[0])["kind"] != "Path" or api.node(children[1])["kind"] != "EnumBody":
+        _fail(api, ref, "MalformedEnumDefinition", "children", "EnumDef must own exactly one name Path and one EnumBody")
+    path_ref, body_ref = children
+
+    body_owner = api.parent(ref)
+    root_module = api.parent(body_owner) if body_owner is not None else None
+    if (
+        body_owner is None
+        or api.node(body_owner)["kind"] != "NominalBody"
+        or root_module is None
+        or root_module != ctx.graph.root
+        or api.node(root_module)["kind"] != "ModuleDef"
+        or api.parent(body_owner) != root_module
+        or api.last_child(root_module) != body_owner
+    ):
+        _fail(api, ref, "UnsupportedEnumOwner", "children", "EnumDef must be an ordered direct member of the final NominalBody under the root ModuleDef")
+    root_children = api.children(root_module)
+    if len(root_children) != 2 or api.node(root_children[0])["kind"] != "Path" or root_children[1] != body_owner:
+        _fail(api, ref, "UnsupportedEnumOwner", "children", "root ModuleDef must directly own its final NominalBody")
+
+    name, inventory, close_start, close_end = _enum_source_inventory(api, ref, path_ref, body_ref)
+    end_span = node["end_span"]
+    if (
+        type(end_span) is not dict
+        or set(end_span) != {"revision_ref", "start_byte", "end_byte"}
+        or end_span.get("revision_ref") != "r0"
+        or type(end_span.get("start_byte")) is not int
+        or type(end_span.get("end_byte")) is not int
+        or (end_span["start_byte"], end_span["end_byte"]) != (close_start, close_end)
+    ):
+        _fail(api, ref, "UnownedDefinitionEnd", "end_span", "EnumDef end_span must own the exact source `end` token")
+    _closed_end(api, ref)
+
+    # Validate source inventory before constructing any Pin objects. The path
+    # and each member are mapped only after every authored token is accounted.
+    name_path = api.map_node(path_ref)
+    mapped_members = [api.map_node(member_ref) for member_ref in api.children(body_ref)]
+    api.neutral(body_ref)
+    api.consume(body_ref)
+    if len(mapped_members) != len(inventory):
+        _fail(api, ref, "EnumMemberInventoryMismatch", "children", "mapped Enum members differ from the independently derived source inventory")
+
+    return api.object(ref, "EnumDef", {
+        **api.base_values(ref, location_start=api.span(ref)[0], location_end=close_end - 1),
+        "name": name_path,
+        "members": api.sequence("Array(ASTNode)", mapped_members),
+        "base_type": None,
+    })
 
 
 def _map_nominal(ctx: Any, ref: Any, api: Any) -> Any:
@@ -599,6 +796,10 @@ def map_node(ctx: Any, ref: Any, api: Any) -> Any:
         return _visibility_modifier(ctx, ref, api)
     if kind in {"ClassDef", "ModuleDef"}:
         return _map_nominal(ctx, ref, api)
+    if kind == "EnumDef":
+        return _map_enum_def(ctx, ref, api)
+    if kind == "EnumMember":
+        return _map_enum_member(ctx, ref, api)
     if kind == "MethodDef":
         return _method(ctx, ref, api)
     if kind == "MethodSelfReceiver":

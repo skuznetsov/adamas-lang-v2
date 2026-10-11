@@ -1,0 +1,178 @@
+{
+  "claim": "The public current-v5 mapper passed the bounded authenticated EnumDef component comparison and its declared source-profile, owner, location, role-accounting, and refusal controls.",
+  "decay": "Reopen this bounded claim if any tested mapper, checker, fixture, source, Pin schema, runtime/toolchain, or captured input changes. The invocation bound the pre-update packet bytes; this metadata revision is a post-run summary and was not itself executed.",
+  "fixtures": {
+    "candidate-schema-v5-epoch-2.json": "97d41def3a620d5186d126547199564e530c442238a3506e7905076d110bb18c",
+    "candidate-v5.json": "125b9ced22373a508582b856655e35c6762b28f2d66aea7b1bcbf4599bf3a5a3",
+    "pin-full-ast.json": "bf9345363b7261df49dc1f4de3ab8874ddbaece34c51cd503feef146ac527452",
+    "source.cr": "db080963a95038f0cb4980574431bdb118c29b16264437c667c2e72a6feb906c"
+  },
+  "lineage": [
+    {
+      "id": "red-01",
+      "kind": "valid mapper RED",
+      "observation": "Strictly authenticated historical candidate refused tree-free at EnumDef.",
+      "result": "/private/tmp/adamas-v2-enum-normalization-red-gate-20261011-01/execution-01/result.json",
+      "sha256": "57742ee56ddb407a03d0634b343c27ec381afb22f748be95866e4a4db37bc556",
+      "status": "PASS_EXPECTED_RED"
+    },
+    {
+      "id": "green-01",
+      "kind": "invalid harness setup",
+      "observation": "Pruned synthetic positive failed strict wire because source-owned If/elsif nodes were omitted; not mapper evidence.",
+      "result": "/private/tmp/adamas-v2-enum-normalization-green-gate-20261011-01/execution-01/result.json",
+      "sha256": "9fd0f8ded2ab40f659e8f174dc024f90fb0785cc6fb2d6215cfb6bf608d44202",
+      "status": "FAIL_SETUP"
+    },
+    {
+      "id": "green-02",
+      "kind": "real mapper mismatch",
+      "observation": "Reached mapping; first Arg end_location was column 16 instead of Pin token-start column 5.",
+      "result": "/private/tmp/adamas-v2-enum-normalization-green-gate-20261011-02/execution-01/result.json",
+      "sha256": "e67f894394017e8e6e55b06c8fda7c79b44525384538510b65ec3d587b331a9a",
+      "status": "FAIL_COMPARISON"
+    },
+    {
+      "id": "green-03",
+      "kind": "checker role-expectation defect",
+      "observation": "Component comparison advanced; checker selected parent-owned incoming edge roles by target ref.",
+      "result": "/private/tmp/adamas-v2-enum-normalization-green-gate-20261011-03/execution-01/result.json",
+      "sha256": "cd5fa5574efa6aab93d77e229aa22751377bfe3aad5127ecd81e8728fcff2cb4",
+      "status": "FAIL_CHECKER"
+    },
+    {
+      "checker_sha256": "d7216c01e00fc7f6cbdf6f4499a26e7c711e97e1b5dd62c22569d412b36fd32f",
+      "elapsed_seconds": 0.436806,
+      "id": "green-04",
+      "input_bytes": 59297552,
+      "input_count": 1720,
+      "input_sha256": "9580029601618a15ae2e32e4193c890590a9c77a01976cddb44384aff8586b6f",
+      "input_snapshot_sha256": "d4ed1cfd0387666a8134fc0ebe28a370e74730a74301e9fedb9a456a0d9da5ac",
+      "kind": "private component gate",
+      "observation": "Private checker loaded the private mapper draft into normalize._mapping. Component/role/source/profile controls passed; this does not verify production module integration.",
+      "process_group_absent": true,
+      "result": "/private/tmp/adamas-v2-enum-normalization-green-gate-20261011-04/execution-01/result.json",
+      "runner_sha256": "1d5935b5aa0f3f8763762558a777992d1012d18a14b2d331538bb914c0dd5f19",
+      "sha256": "b32e00c137c2424e8ea79d87c2c15fd67c02419a3baaa4d20e189a479d4928fe",
+      "status": "PASS_COMPONENT_GREEN_PRIVATE_MAPPER",
+      "stderr_bytes": 0,
+      "stdout_sha256": "72fb0ac01812e85dd08046e22e6a85749f9bbda58cb357960b11ff30955af00a"
+    },
+    {
+      "id": "public-01",
+      "kind": "public mapper integration gate",
+      "observation": "The fresh public checker imported the live mapper and passed the authenticated EnumDef component comparison and declared controls; this is the public integration epoch, distinct from private GREEN04.",
+      "result": "/private/tmp/adamas-v2-enum-normalization-public-draft-20261011-02/execution-01/result.json",
+      "sha256": "2a1ad0395329323612f4fe6e8c415f1f774bd2397a68dadb01c012be505f6938",
+      "status": "PASS_PUBLIC_INTEGRATION",
+      "input_count": 1723,
+      "input_bytes": 59488529,
+      "input_sha256": "e11905549cddfc45cf64c55a73afbd7b1083912df47d868e980f64ccafbd9130",
+      "input_snapshot_sha256": "5ab37eaf7f4ea5a5cbe08be0a97f529d67d2546412a7da140ea905b718113dd4",
+      "runner_sha256": "b2b88a009ca08aa9935bc5f5a806a9b568fefda940d126b8136ed49b3549f5bb",
+      "checker_sha256": "4ae861e1ac5fad4877b7ca493f8d2fc88d76fda6ec483198d32a92c82266f474",
+      "stdout_bytes": 388,
+      "stdout_sha256": "72fb0ac01812e85dd08046e22e6a85749f9bbda58cb357960b11ff30955af00a",
+      "stderr_bytes": 0,
+      "exit_code": 0,
+      "process_group_absent": true
+    }
+  ],
+  "portable_public_draft": {
+    "checker_sha256": "4ae861e1ac5fad4877b7ca493f8d2fc88d76fda6ec483198d32a92c82266f474",
+    "design_docs": {
+      "plan_sha256": "11a24a00ab6c9affc30737ceb4bc17034a55c3070d76c4ff0ccfe1126dc35be8",
+      "sdd_sha256": "c9f7363882cfdc95692d906963346bae623cca3d5e87d7135a22807a0a941823"
+    },
+    "integration_note": "Checker imports the live repository normalizer and does not install a private mapper. The patch restores the existing _adamas_source_closure_ cache family.",
+    "mapper_constructor_draft_sha256": "41e4a99782f5745d64ab6c834bbd398fe382a3f541295851d15a6db9dc916559",
+    "mapper_definition_draft_sha256": "37bb57e4f083882ea9f75bc072e8e1cf4cce4651693f1f5108c6706e96d34be6",
+    "patch_sha256": "79fa31558bf70c6fadb6f458b0d5b5a03da9fd8515bc9f173d35229634cc8c38",
+    "status": "PASS_PUBLIC_INTEGRATION"
+  },
+  "schema": "adamas.enum-def-component-evidence/v1",
+  "scope": {
+    "admitted": "Bare ASCII EnumDef/member profile as a structural direct child of the final NominalBody under root ModuleDef; authenticated full graph; exact EnumDef subtree comparison with source/profile/owner, Arg-member/end-location, and node-owned role-count controls.",
+    "candidate_bytes": 2746,
+    "candidate_member_order": 6,
+    "candidate_schema_id": "adamas-v2-candidate-syntax-graph/v5",
+    "historical_raw_map_sha256": "97d41def3a620d5186d126547199564e530c442238a3506e7905076d110bb18c",
+    "member": "src/adamas_v2/frontend/decimal_uint64_literal.cr",
+    "not_claimed": [
+      "full-member normalization or whole-file parity",
+      "whole EnumDef omission detection",
+      "general source-authenticated ModuleDef shell",
+      "Enum semantic validation, lowering, or runtime behavior",
+      "general Crystal compatibility",
+      "compiler bootstrap or S1"
+    ],
+    "pin": {
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "schema_map_sha256": "feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "version": "1.21.1"
+    },
+    "source_sha256": "db080963a95038f0cb4980574431bdb118c29b16264437c667c2e72a6feb906c"
+  },
+  "status": "VERIFIED_BOUNDED",
+  "verification_next": "Run the fresh Alias RED at the new HEAD, then return to the ordered Crystal 1.21.1 → S1 → S2 → S3 bootstrap frontier. Full-member normalization and whole-EnumDef omission remain separately open.",
+  "claim_level": "VERIFIED",
+  "tested_source_hashes": {
+    "tools/candidate/source_closure_ast_comparison/constructor_mapping.py": "41e4a99782f5745d64ab6c834bbd398fe382a3f541295851d15a6db9dc916559",
+    "tools/candidate/source_closure_ast_comparison/definition_mapping.py": "37bb57e4f083882ea9f75bc072e8e1cf4cce4651693f1f5108c6706e96d34be6",
+    "spec/frontend/check_enum_def_pin_normalization.py": "4ae861e1ac5fad4877b7ca493f8d2fc88d76fda6ec483198d32a92c82266f474",
+    "spec/frontend/fixtures/enum_def_pin_normalization/candidate-schema-v5-epoch-2.json": "97d41def3a620d5186d126547199564e530c442238a3506e7905076d110bb18c",
+    "spec/frontend/fixtures/enum_def_pin_normalization/candidate-v5.json": "125b9ced22373a508582b856655e35c6762b28f2d66aea7b1bcbf4599bf3a5a3",
+    "spec/frontend/fixtures/enum_def_pin_normalization/pin-full-ast.json": "bf9345363b7261df49dc1f4de3ab8874ddbaece34c51cd503feef146ac527452",
+    "spec/frontend/fixtures/enum_def_pin_normalization/source.cr": "db080963a95038f0cb4980574431bdb118c29b16264437c667c2e72a6feb906c",
+    "docs/ENUM_DEF_PIN_NORMALIZATION_SDD.md": "c9f7363882cfdc95692d906963346bae623cca3d5e87d7135a22807a0a941823",
+    "docs/ENUM_DEF_PIN_NORMALIZATION_IMPLEMENTATION_PLAN.md": "11a24a00ab6c9affc30737ceb4bc17034a55c3070d76c4ff0ccfe1126dc35be8",
+    "pre-run .landmark/evidence/enum-def-pin-normalization.json": "431ff82f211d7077e230771aec355bc74b328c586a7d80e774211e7cf4c4ecef"
+  },
+  "verification": {
+    "current_epoch": {
+      "status": "PASS_PUBLIC_INTEGRATION",
+      "head_before": "a6fa092c5febe7aa6c9ee374cd8173bc148426a9",
+      "head_after": "a6fa092c5febe7aa6c9ee374cd8173bc148426a9",
+      "runner_sha256": "b2b88a009ca08aa9935bc5f5a806a9b568fefda940d126b8136ed49b3549f5bb",
+      "checker_sha256": "4ae861e1ac5fad4877b7ca493f8d2fc88d76fda6ec483198d32a92c82266f474",
+      "result_path": "/private/tmp/adamas-v2-enum-normalization-public-draft-20261011-02/execution-01/result.json",
+      "result_sha256": "2a1ad0395329323612f4fe6e8c415f1f774bd2397a68dadb01c012be505f6938",
+      "elapsed_seconds": 0.512998,
+      "exit_code": 0,
+      "stdout_bytes": 388,
+      "stdout_sha256": "72fb0ac01812e85dd08046e22e6a85749f9bbda58cb357960b11ff30955af00a",
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "timeout_seconds": 20,
+      "combined_output_cap_bytes": 1048576,
+      "process_group_id": 2367,
+      "process_group_absent_after_cleanup": true,
+      "bytecode_cache_prefix_absent": true,
+      "snapshot": {
+        "input_count": 1723,
+        "input_bytes": 59488529,
+        "canonical_rows_sha256": "e11905549cddfc45cf64c55a73afbd7b1083912df47d868e980f64ccafbd9130",
+        "snapshot_sha256": "5ab37eaf7f4ea5a5cbe08be0a97f529d67d2546412a7da140ea905b718113dd4",
+        "inputs_stable": true,
+        "pre_run_public_packet_sha256": "431ff82f211d7077e230771aec355bc74b328c586a7d80e774211e7cf4c4ecef",
+        "this_metadata_revision_in_snapshot": false
+      }
+    },
+    "root_physical_audit": {
+      "status": "PASS",
+      "script_path": "/private/tmp/adamas-v2-enum-normalization-public-audit-20261011-01/enum_public_audit.py",
+      "script_sha256": "84d67c63dad2d968d2d3469f61ec7606ab06187e8e61e84ce505eb53ebcdad4e",
+      "snapshots_checked": [
+        "prepared",
+        "before",
+        "after"
+      ],
+      "physical_rows_checked": 5169,
+      "rows_per_snapshot": 1723,
+      "raw_receipts_verified": true,
+      "bindings_stable": true,
+      "cache_prefix_absent": true
+    }
+  }
+}
