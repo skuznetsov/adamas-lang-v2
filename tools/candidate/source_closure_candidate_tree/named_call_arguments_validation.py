@@ -530,6 +530,9 @@ class _SourceIndex:
                 b";", b"then", b"else", b"elsif", b"begin", b"do", b"(", b"[",
                 b"{", b",", b"=", b"=>", b"return", b"yield", b"&&", b"||", b"?"):
             return True
+        if self.tokens[index].text in (b"if", b"unless") and previous.text in (
+                b"break", b"next", b"true", b"false", b"nil", b"self"):
+            return False
         return not self._token_can_end_expression(previous)
 
     def _method_body_end(self, body_start):

@@ -490,9 +490,9 @@
       "sha256": "ea6ecb733482120115d8570e661e7bb7f9e6ee89e6c9e2755bfd09c0cb6b1446"
     },
     {
-      "lines": "1-912",
+      "lines": "1-913",
       "path": "src/adamas_v2/frontend/named_call_arguments_source_index.cr",
-      "sha256": "cf906910a81b5d490dd98d32d0812d6ed85fcacb0902dff4b70f2b1adfc05f01"
+      "sha256": "28ea233c1c21e66eb28f3004a51f611570d9a55a069e9902f84b9d8eb859205c"
     }
   ],
   "enum_domains": {

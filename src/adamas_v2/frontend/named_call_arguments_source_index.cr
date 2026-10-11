@@ -440,6 +440,7 @@ module AdamasV2
       previous = @tokens[index - 1]?.try(&.text)
       return true unless previous
       return true if @tokens[index].line_before || previous.in?(";", "then", "else", "elsif", "begin", "do", "(", "[", "{", ",", "=", "=>", "return", "yield", "&&", "||", "?")
+      return false if @tokens[index].text.in?("if", "unless") && previous.in?("break", "next", "true", "false", "nil", "self")
       !token_can_end_expression?(@tokens[index - 1])
     end
 

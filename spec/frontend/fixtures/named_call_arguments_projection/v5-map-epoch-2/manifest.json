@@ -1,0 +1,85 @@
+{
+  "schema": "adamas-v2-named-call-projection-fixture-manifest/v1",
+  "epoch": "v5-map-epoch-2",
+  "claim_scope": "Fresh Parser/MemberSerializer candidate artifacts for these two held fixture members, validated under the resealed V5 wire/route/selector and compared Equal as complete full-root Pin graphs. This records working-tree fixture transport provenance only; it does not claim a clean commit, source-closure VerifiedView, CaptureRunner provenance, full-roster parity, or S1 closure.",
+  "provenance": {
+    "repository_head": "e0bae8444b29ae836c1b2613215f62808323c4c3",
+    "source_state": "working-tree bytes; repository was dirty during capture; source identities are bound below",
+    "candidate_schema": {
+      "id": "adamas-v2-candidate-syntax-graph/v5",
+      "version": 5,
+      "map_path": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "map_raw_sha256": "97d41def3a620d5186d126547199564e530c442238a3506e7905076d110bb18c",
+      "loader_path": "tools/candidate/source_closure_candidate_schema_v5.py",
+      "loader_sha256": "efb35adc2cc31a71f7598619598af047f55abfc94e39de85f79ea2f5f10aee78"
+    },
+    "fixture_producer": {
+      "runner_path": "/private/tmp/adamas-v2-named-call-fixture-map-epoch-20261011-01/fixture_parity_gate_runner_v6.py",
+      "runner_sha256": "4c4952e3480f0e59c400959200ae47a1e862bc1871691ce8b28a256d2d5228dc",
+      "producer_path": "/private/tmp/adamas-v2-named-call-fixture-map-epoch-20261011-01/fixture_producer_v4.cr",
+      "producer_sha256": "597a21579796613a2236d3cf90a44e38026b78136dc306881b22e858d463a20c",
+      "execution_result_sha256": "214cb281fa099428d6703dfedf60d7a47118a5191437cb2578abde58c9a6f9e2"
+    },
+    "pin_and_verifier": {
+      "pin_emitter": "tools/oracle/source_closure_full_ast_pin.cr",
+      "verifier_path": "/private/tmp/adamas-v2-named-call-fixture-map-epoch-20261011-01/verify_fixture_artifacts_v2.py",
+      "verifier_sha256": "608958e20736ef56eb772835575f2c3ba7b54ac869515ccaf461efaa1f69c999",
+      "root_post_capture_audit_path": "/private/tmp/adamas-v2-named-call-fixture-map-epoch-20261011-01/root-post-fixture-audit.json",
+      "root_post_capture_audit_sha256": "2910dbb2661b5d1eb62730d02a6722f96bb52982c402c8a2deb4e6babae3cfa7"
+    },
+    "prepared_input_snapshot": {
+      "payload_sha256": "14288698f35a03050da48bbe182962a5694652eefae359ebd9399afa9d2544d1",
+      "envelope_raw_sha256": "66919634f616a3b70b3ebabf5e272d016f23fa07b49858577a80437d3d1c4136",
+      "input_count": 3005,
+      "input_bytes": 101158823
+    }
+  },
+  "members": [
+    {
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_direct.cr",
+        "bytes": 178,
+        "sha256": "2ec06ef72052974cc64e8fa350626660cb0721a529ee8e6fe33990423102fccf"
+      },
+      "candidate": {
+        "path": "candidate-direct-v5.json",
+        "bytes": 8353,
+        "sha256": "b380f7bd7fa4826650d78e260720f2651bf17aaf989e2422d751b4c93d6da148"
+      },
+      "pin": {
+        "path": "pin-direct-full-root.json",
+        "bytes": 15009,
+        "sha256": "e482ca123acbceddea32e0fec3ff6348333fe0cf4ef498cd7fc620ebe647109c"
+      },
+      "candidate_parse": "Complete",
+      "candidate_projection": "Complete",
+      "normalization": "Complete",
+      "comparison": "Equal",
+      "pin_object_count": 13,
+      "equal_object_pairs": 13
+    },
+    {
+      "source": {
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_receiver.cr",
+        "bytes": 156,
+        "sha256": "5bb08f9ee71d5b87bb913de29bf5e10ab77c6111dbae5b1efbdfccce017bfb8c"
+      },
+      "candidate": {
+        "path": "candidate-receiver-v5.json",
+        "bytes": 10179,
+        "sha256": "a855578428df9ca8481b3a53c20a4b9bafe51051b28eafdba6ca4731d6283f21"
+      },
+      "pin": {
+        "path": "pin-receiver-full-root.json",
+        "bytes": 18764,
+        "sha256": "5643c0c8445e3f495ef60e0084624223ff7d1c121e52b3baf1b13758a761dec0"
+      },
+      "candidate_parse": "Complete",
+      "candidate_projection": "Complete",
+      "normalization": "Complete",
+      "comparison": "Equal",
+      "pin_object_count": 17,
+      "equal_object_pairs": 17
+    }
+  ]
+}

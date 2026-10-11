@@ -66,7 +66,7 @@ EXPECTED_SOURCE_BINDINGS = {
     'src/adamas_v2/frontend/named_call_argument_parser.cr': 'ca2bce27f6a93ba7a564d7719f47952441d23ad4ac94d82450cfbf2d44f89643',
     'src/adamas_v2/frontend/named_call_argument_shape_validator.cr': '678f9e55d38b795113325c57c122e122a5e0050cc04dd2fe2497eb776d4112ff',
     'src/adamas_v2/frontend/named_call_arguments_owner_validator.cr': 'ea6ecb733482120115d8570e661e7bb7f9e6ee89e6c9e2755bfd09c0cb6b1446',
-    'src/adamas_v2/frontend/named_call_arguments_source_index.cr': 'cf906910a81b5d490dd98d32d0812d6ed85fcacb0902dff4b70f2b1adfc05f01',
+    'src/adamas_v2/frontend/named_call_arguments_source_index.cr': '28ea233c1c21e66eb28f3004a51f611570d9a55a069e9902f84b9d8eb859205c',
 }
 
 
