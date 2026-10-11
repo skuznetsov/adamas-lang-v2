@@ -24,12 +24,14 @@ SELECTOR = "named-call-arguments-v1"
 V4_ID = "adamas-v2-candidate-syntax-graph/v4"
 V5_ID = "adamas-v2-candidate-syntax-graph/v5"
 # These immutable base artifacts remain available only for stale-map authority
-# controls. Positive projection coverage binds the fresh map-epoch-2 capture.
+# controls. Positive projection coverage binds the historical map-epoch-2 capture.
 EXPECTED_CANDIDATE_SHA256 = (
     "c5f60e5f772a41456117014e539124e1271123fa1d23a0b4a1cdd1cc1bbf4af4",
     "1a4a3351acdfda2f5def2716306369e97abcdcb99a9c99dfbefcd5e59adce399",
 )
 EXPECTED_OLD_V5_SCHEMA_SHA256 = "3decf5dd51ac75d0ab4875d2839756c78b752e2773fb2df2e41168537f41b84b"
+EXPECTED_EPOCH2_V5_SCHEMA_SHA256 = "97d41def3a620d5186d126547199564e530c442238a3506e7905076d110bb18c"
+EXPECTED_LIVE_V5_SCHEMA_SHA256 = "b9339b56eccc750ba3db8d533a8c54a24df6314d94fa88a9348708c4a3910569"
 EPOCH2_CANDIDATE_NAMES = (
     "candidate-direct-v5.json",
     "candidate-receiver-v5.json",
@@ -50,6 +52,7 @@ EXPECTED_SOURCE_SHA256 = (
 )
 PROJECTION_FIXTURE_DIR = ROOT / "spec/frontend/fixtures/named_call_arguments_projection"
 EPOCH2_FIXTURE_DIR = PROJECTION_FIXTURE_DIR / "v5-map-epoch-2"
+EPOCH2_SCHEMA_PATH = EPOCH2_FIXTURE_DIR / "candidate-schema-v5.json"
 V4_CANDIDATE_PATH = PROJECTION_FIXTURE_DIR / "candidate-v4-positional-nominal-index-000093.json"
 EXPECTED_V4_CANDIDATE_SHA256 = "6b506a68abc2ff30085603e6d1526aa1adc8f549608738c2d4aa8a47238986a0"
 EXPECTED_V4_SCHEMA_SHA256 = "22b88288b10fff4341b90a8999c1db0920601b8092aa1382443ff6a3790f1ae7"
@@ -1268,7 +1271,7 @@ def check_fixture(
     require(len(source) == member["bytes"] and sha256(source) == member["sha256"],
             f"held candidate {ordinal} member binding differs from source bytes")
     require(document["capture"]["schema_sha256"] == schema_sha256,
-            "held capture map digest differs from the current loader binding")
+            "held capture map digest differs from its historical map binding")
     require(pin_doc["source"]["path"] == member["path"] and pin_doc["source"]["sha256"] == member["sha256"],
             "held Pin artifact source identity differs from candidate member")
     fixture_raw, fixture = read_json(FIXTURE_DIR / f"{stem}.json")
@@ -1304,11 +1307,11 @@ def old_v5_map_epoch_controls(
     schema: dict[str, Any], schema_sha256: str, schema_bytes: bytes, route: Any,
     pin_schema: dict[str, Any],
 ) -> None:
-    """Reject immutable epoch-1 candidates under the freshly bound epoch-2 route."""
-    require(schema_sha256 != EXPECTED_OLD_V5_SCHEMA_SHA256,
-            "stale-map control requires a distinct freshly resealed V5 raw map")
+    """Keep both historical capture epochs separate from the live map binding."""
+    require(schema_sha256 not in (EXPECTED_OLD_V5_SCHEMA_SHA256, EXPECTED_EPOCH2_V5_SCHEMA_SHA256),
+            "stale-map controls require a live V5 raw map distinct from both held epochs")
     for ordinal, positive in enumerate(positive_rows):
-        fresh_document, _fresh_artifact_bytes, fresh_source, _pin_doc, _pin_bytes, _expected_tree, _locations = positive
+        epoch2_document, epoch2_artifact_bytes, epoch2_source, _pin_doc, _pin_bytes, _expected_tree, _locations = positive
         old_name = ("candidate-direct-v5.json", "candidate-receiver-v5.json")[ordinal]
         old_path = PROJECTION_FIXTURE_DIR / old_name
         old_bytes, old_document = read_json(old_path)
@@ -1319,20 +1322,20 @@ def old_v5_map_epoch_controls(
         require(old_document["capture"].get("schema_sha256") == EXPECTED_OLD_V5_SCHEMA_SHA256,
                 f"epoch-1 candidate {ordinal} no longer carries its original V5 map digest")
         old_member = old_document["member"]
-        fresh_member = fresh_document["member"]
+        epoch2_member = epoch2_document["member"]
         require((old_member["path"], old_member["bytes"], old_member["sha256"])
-                == (fresh_member["path"], fresh_member["bytes"], fresh_member["sha256"]),
+                == (epoch2_member["path"], epoch2_member["bytes"], epoch2_member["sha256"]),
                 f"epoch-1 and epoch-2 candidate {ordinal} no longer bind the same source member")
-        require(len(fresh_source) == old_member["bytes"] and sha256(fresh_source) == old_member["sha256"],
+        require(len(epoch2_source) == old_member["bytes"] and sha256(epoch2_source) == old_member["sha256"],
                 f"epoch-1 stale-map control {ordinal} lacks the exact bound source bytes")
-        require(fresh_document["capture"].get("schema_sha256") == schema_sha256,
-                f"epoch-2 candidate {ordinal} capture does not bind the fresh V5 map")
-        require(fresh_document["capture"] != old_document["capture"],
-                f"epoch-2 candidate {ordinal} did not carry a distinct fresh capture identity")
+        require(epoch2_document["capture"].get("schema_sha256") == EXPECTED_EPOCH2_V5_SCHEMA_SHA256,
+                f"epoch-2 candidate {ordinal} capture lost its historical V5 map digest")
+        require(epoch2_document["capture"] != old_document["capture"],
+                f"epoch-2 candidate {ordinal} did not carry its distinct historical capture identity")
 
         original_old_capture = copy.deepcopy(old_document["capture"])
         stale_authority = active_normalize(
-            old_document, old_bytes, fresh_source, schema, schema_sha256, schema_bytes, route, pin_schema,
+            old_document, old_bytes, epoch2_source, schema, schema_sha256, schema_bytes, route, pin_schema,
             selector=SELECTOR,
         )
         assert_refusal(
@@ -1341,12 +1344,23 @@ def old_v5_map_epoch_controls(
         require(old_document["capture"] == original_old_capture,
                 f"epoch-1 capture identity {ordinal} was mutated by stale-map normalization")
 
-        # Bind the new caller capture to the unchanged old artifact bytes. This
+        original_epoch2_capture = copy.deepcopy(epoch2_document["capture"])
+        stale_epoch2_authority = active_normalize(
+            epoch2_document, epoch2_artifact_bytes, epoch2_source,
+            schema, schema_sha256, schema_bytes, route, pin_schema, selector=SELECTOR,
+        )
+        assert_refusal(
+            stale_epoch2_authority, "Rejected", "CandidateSchemaRouteMismatch", "$candidate_schema",
+        )
+        require(epoch2_document["capture"] == original_epoch2_capture,
+                f"epoch-2 capture identity {ordinal} was mutated by live-map stale normalization")
+
+        # Bind the epoch-2 capture to unchanged epoch-1 artifact bytes. This
         # crosses the earlier wire boundary and must fail before parse/projection.
         crossed_epoch = active_normalize(
-            old_document, old_bytes, fresh_source, schema, schema_sha256, schema_bytes, route, pin_schema,
+            old_document, old_bytes, epoch2_source, schema, schema_sha256, schema_bytes, route, pin_schema,
             selector=SELECTOR,
-            capture_override=fresh_document["capture"],
+            capture_override=epoch2_document["capture"],
         )
         assert_wire_rejection(crossed_epoch, "CandidateArtifactInvalid", "$artifact")
         require(crossed_epoch.candidate_parse_status is None
@@ -1359,9 +1373,19 @@ def main() -> None:
     schema_bytes = (ROOT / route.map_path).read_bytes()
     schema, schema_sha256 = v5_schema.load_verified_schema_binding(ROOT, ROOT / route.map_path)
     require(sha256(schema_bytes) == schema_sha256, "raw V5 map bytes differ from loader-returned digest")
-    require(schema_sha256 != EXPECTED_OLD_V5_SCHEMA_SHA256,
-            "map-epoch-2 checker is still bound to the immutable epoch-1 V5 raw map")
+    require(schema_sha256 == EXPECTED_LIVE_V5_SCHEMA_SHA256,
+            "live V5 loader digest differs from the reviewed current map binding")
+    require(schema_sha256 not in (EXPECTED_OLD_V5_SCHEMA_SHA256, EXPECTED_EPOCH2_V5_SCHEMA_SHA256),
+            "live V5 loader map must differ from both historical fixture epochs")
     require(len(schema_bytes) <= named_api.MAX_SCHEMA_BYTES, "current V5 map exceeds the active authority cap")
+    epoch2_schema_bytes, epoch2_schema = read_json(EPOCH2_SCHEMA_PATH)
+    require(sha256(epoch2_schema_bytes) == EXPECTED_EPOCH2_V5_SCHEMA_SHA256,
+            "historical epoch-2 map fixture differs from the committed V5 source map")
+    require(epoch2_schema.get("schema_id") == V5_ID and type(epoch2_schema.get("version")) is int
+            and epoch2_schema["version"] == 5,
+            "historical epoch-2 map fixture does not carry the exact V5 identity")
+    require(len(epoch2_schema_bytes) <= named_api.MAX_SCHEMA_BYTES,
+            "historical epoch-2 map exceeds the active authority cap")
     require(all(type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value) is not None
                 for value in EXPECTED_EPOCH2_CANDIDATE_SHA256),
             "epoch-2 candidate digests are malformed")
@@ -1377,7 +1401,8 @@ def main() -> None:
     rows = []
     for ordinal, stem in enumerate(FIXTURE_STEMS):
         rows.append(check_fixture(
-            ordinal, stem, route, schema, schema_sha256, schema_bytes, pin_schema, comparator,
+            ordinal, stem, route, epoch2_schema, EXPECTED_EPOCH2_V5_SCHEMA_SHA256,
+            epoch2_schema_bytes, pin_schema, comparator,
         ))
     old_v5_map_epoch_controls(rows, schema, schema_sha256, schema_bytes, route, pin_schema)
 

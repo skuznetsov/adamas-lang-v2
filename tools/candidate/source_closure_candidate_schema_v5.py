@@ -35,7 +35,7 @@ EXPECTED_SOURCE_BINDINGS = {
     'src/adamas_v2/frontend/block_parameter_metadata.cr': '6c29e417cfd79db1efa03325766eead9baddf1f14b07e5ad1476eb05cfffd1ff',
     'src/adamas_v2/frontend/parenthesized_brace_call_block_owner_validator.cr': '1c2621f485b2f081e6cbea31f2c79d36b38c56a312d00cd1cdbb94bddcb487e4',
     'src/adamas_v2/frontend/expression_parser.cr': 'b4da00ee79e531ee3a23895a847eec46706595e6031e81ee81db596c78d93992',
-    'src/adamas_v2.cr': 'e98cff4e4b090eb25159132ce02c68db9801363538c408b5f8530f901e678b5b',
+    'src/adamas_v2.cr': 'dc16f1f3d6ca9a4ebc7591bed32697f3206231b4917a83b63e283bfc1ef1f227',
     'src/adamas_v2/frontend/assignment_brace_call_block_parser.cr': 'c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb',
     'src/adamas_v2/frontend/parse_session.cr': '28240bf70f398b9df56b333e5587e1f19bba427ebda33012d58f8d638f962a59',
     'src/adamas_v2/frontend/syntax_node_expression_validator.cr': '5bdd6a315a883e9205b794f3427fc7e4c9b8a1215aba6a8b4152d815d7ec5cac',

@@ -1,0 +1,131 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "product-compiler-cli",
+  "title": "Bounded ProductCompiler command path",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The ProductCompiler command path is verified for one fixed-manifest two-unit debug compile and silent execution, one checked-overflow trap witness, and three typed refusal controls.",
+    "scope": "Only the exact source and fixture bindings in the cited audited runs, the repository toolchain manifest tools/native/toolchain-manifest.json, target aarch64-apple-darwin25.6.0, debug mode, and the named CLI controls. The successful executable is built with harness=false. The overflow witness confirms the emitted trap branch and observed SIGTRAP for that input; it does not establish general numeric correctness. The fixed-manifest PATH-shim check is scoped to the repository manifest and known tool paths, not arbitrary user manifests or executable contents.",
+    "not_claimed": [
+      "A general-purpose or release-mode multi-unit CLI, arbitrary project initialization or cycle semantics, or general runtime behavior.",
+      "Safety properties for arbitrary toolchain manifests or arbitrary executable internals.",
+      "General numerical correctness from the single overflow witness or silent process exit.",
+      "Full Crystal or standard-library compatibility, Pin parity, S1/S2/S3, or bootstrap closure."
+    ]
+  },
+  "tested_source_state": {
+    "repository_head": "c2ac9a66b9414a7930d55049a16857d89244b44f",
+    "note": "The initial CLI gate verified this base repository/tooling HEAD together with the uncommitted product implementation delta authenticated by the source bindings and input snapshot below. The committed base alone did not contain this implementation. Its preserved built binary was consumed by the continuation; the continuation did not rebuild or rerun completed controls. The checker repair has its separate later audited input epoch.",
+    "source_bindings": {
+      "src/adamas_v2/compiler/product_compiler.cr": "94f8f9ba1ea212a176e67068e07e295c055c1bb46001b0eb1967690d953f0047",
+      "src/adamas_v2/cli/compile_command.cr": "f1678c442fd3b26e7ff8fc2bb9794c9781191b2529dd9ad43f3daf9b32150d86",
+      "bin/adamas-v2.cr": "af5eb05be6f3a536b3b9c5365983655607be4280d6c55b71551244af356023f4",
+      "src/adamas_v2.cr": "dc16f1f3d6ca9a4ebc7591bed32697f3206231b4917a83b63e283bfc1ef1f227",
+      "shard.yml": "8a9e662433c131f4f06a2bb687f1f28e7a84063cacaeeab4b4ec47e449460030",
+      "spec/compiler/product_compiler_spec.cr": "669b5305eb5a3e0d7a0d85faf4614acf87c7befbb0c805e9fe2484105701a236",
+      "spec/cli/compile_command_spec.cr": "ceb07a18b5badec5767b5daf32444da2cd52e91f4205afbbd05e9aff5bcd1d11"
+    },
+    "initial_cli_snapshot": {
+      "input_count": 1975,
+      "sha256": "dea61f2c7bef4a5cda8d666a512b25febcbaa0de319548ad70a9b90b6d6c3d1e",
+      "root_audit_sha256": "848f020e99ae76da7f092e695051554ff3b5a31002adb47d1215d18e7cb551da"
+    },
+    "continuation_snapshot": {
+      "input_count": 2007,
+      "input_bytes": 94598934,
+      "sha256": "aa830bda48c355707a7960308f6536ff447f008ea46c7a10e83a8251246f5693",
+      "root_audit_sha256": "b53bf35c169ff199507ec5460f1f295c0db5be8fc674bb2a02378ca9f4b2d1c9"
+    },
+    "built_binary_sha256": "3d60275353e2c2f39ec7ebf54ebfce6302ecfd4d516ea9cf7c52734377a6bedb"
+  },
+  "verification": [
+    {
+      "name": "Adamas v2 regression and V5 loader",
+      "result": "/private/tmp/adamas-v2-product-compiler-root-regression-20261011-01/root-post-regression-audit.json",
+      "result_sha256": "1d097fcda165f5ebff62aa071dc5cfee1103e4cf8e547153a1ad765771b50a03",
+      "suite_result_sha256": "e25554c9736fa12913d9dc4b7b28f6068ed2a37fa12c891ee24f684bb1d9cf5b",
+      "status": "PASS_FOR_CRYSTAL_AND_V5_LOADER_CHILDREN",
+      "aggregate_status": "FAIL",
+      "aggregate_failure": "The separate named-call checker still expected its historical capture map to equal the live map. Its immutable-map repair was verified in the later checker record below.",
+      "spec_files": 132,
+      "examples": 1641,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0,
+      "v5_loader_positive": 1,
+      "v5_loader_typed_refusals": 35,
+      "snapshot_sha256": "22698b4f5ef63e1601f357aa3a86fc37d71170571909d5c5c011c87dfc397493"
+    },
+    {
+      "name": "Product CLI initial gate",
+      "result": "/private/tmp/adamas-v2-product-compiler-cli-gate-20261011-02/execution-02/result.json",
+      "result_sha256": "dd17d4c08dd8193144d6e8763646d74af7570342f5200bfbce7bf49cc4ab9017",
+      "root_audit": "/private/tmp/adamas-v2-product-compiler-cli-gate-20261011-02/root-post-e2e-audit.json",
+      "root_audit_sha256": "848f020e99ae76da7f092e695051554ff3b5a31002adb47d1215d18e7cb551da",
+      "aggregate_status": "FAIL",
+      "aggregate_failure": "The check expected UnsupportedSyntax for puts(1); the unchanged resolver returned UnresolvedImplicitCall.",
+      "audited_children": [
+        "build of the real CLI",
+        "PATH shim positive control (exit 97)",
+        "two-unit debug compile and silent executable success (exit 0, empty stdout/stderr)",
+        "checked-overflow compile with reachable emitted trap branch and observed SIGTRAP (exit -5)",
+        "root-owned puts(1) refusal with UnresolvedImplicitCall, root byte range [0,7), null executable, and no published output (exit 1)"
+      ],
+      "binary_sha256": "3d60275353e2c2f39ec7ebf54ebfce6302ecfd4d516ea9cf7c52734377a6bedb",
+      "source_not_recompiled_during_continuation": true
+    },
+    {
+      "name": "Product CLI refusal continuation",
+      "result": "/private/tmp/adamas-v2-product-compiler-cli-gate-20261011-03/execution-03/result.json",
+      "result_sha256": "28232db9ecd0d0a757c8bdb667e9d6cf6999417b47b883e73360b48af4e4e6ae",
+      "root_audit": "/private/tmp/adamas-v2-product-compiler-cli-gate-20261011-03/root-post-continuation-audit.json",
+      "root_audit_sha256": "b53bf35c169ff199507ec5460f1f295c0db5be8fc674bb2a02378ca9f4b2d1c9",
+      "aggregate_status": "FAIL",
+      "aggregate_failure": "The check expected the message 'project root is unavailable'; the entrypoint returned 'project root is missing or is not a directory'.",
+      "audited_children": [
+        {
+          "case": "dependency-owned unresolved implicit call",
+          "status": "refused",
+          "exit_code": 1,
+          "code": "UnresolvedImplicitCall",
+          "message": "no captured top-level free function named puts",
+          "source": "lib/unsupported.cr",
+          "dependency_span": [28, 35],
+          "executable_path": null
+        },
+        {
+          "case": "missing project root",
+          "status": "refused",
+          "exit_code": 1,
+          "code": "ProjectRootUnavailable",
+          "message": "project root is missing or is not a directory",
+          "location": null,
+          "output_directory_created": false
+        }
+      ],
+      "shim_log_unchanged": true,
+      "completed_controls_rerun": false
+    },
+    {
+      "name": "Named-call historical-map checker",
+      "root_audit": "/private/tmp/adamas-v2-named-call-projection-gate-20261011-02/root-post-checker-audit.json",
+      "root_audit_sha256": "97b427c28e39092b93e62bc4d643b3e93ab9835d984d842fb452f80d036949fa",
+      "status": "PASS",
+      "scope": "Historical held positives validated with their immutable epoch-2 map; the live map rejected both old fixture epochs. This is not a new live capture or Pin execution.",
+      "historical_map_sha256": "97d41def3a620d5186d126547199564e530c442238a3506e7905076d110bb18c",
+      "checker_sha256": "f909be6ee04d6634de981248dab7522b78192a6fa78f2575df2bc54fed577106"
+    }
+  ],
+  "adversary": {
+    "verdict": "ROBUST_FOR_AUDITED_CHILD_CONTROLS",
+    "qualification": "Both original CLI aggregate failures are preserved because their test oracles expected the wrong diagnostic values. The original regression aggregate also remains FAIL for its stale historical-map checker; only the later checker input epoch passed. Root independently authenticated the successful and refusal child receipts, raw streams, fixed-manifest bindings, and process cleanup. The child evidence supports only the bounded behaviors stated above; it does not convert failed aggregates to PASS."
+  },
+  "residual_risk_and_decay": {
+    "open": [
+      "Broader project and dependency semantics, multi-unit runtime behavior beyond the exact fixture, arbitrary manifest/tool behavior, complete CLI coverage, and broader numeric semantics.",
+      "Full Crystal and standard-library compatibility, native named-call execution, and S1/bootstrap."
+    ],
+    "decay_trigger": "Changes to ProductCompiler/CompileCommand/native backend behavior, the fixed toolchain manifest or tools, the tested fixtures, or the bound source snapshot invalidate this evidence and require the affected bounded gate to be refreshed."
+  }
+}

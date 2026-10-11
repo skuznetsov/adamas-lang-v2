@@ -6,7 +6,7 @@ authors:
 
 targets:
   adamas_v2:
-    main: src/adamas_v2.cr
+    main: bin/adamas-v2.cr
 
 crystal: '>= 1.21.0'
 

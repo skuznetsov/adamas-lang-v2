@@ -1,0 +1,329 @@
+require "spec"
+require "json"
+require "../../src/adamas_v2"
+require "../../src/adamas_v2/cli/compile_command"
+
+private def product_cli_test_snapshot(label : String) : AdamasV2::ParsedSourceSnapshot
+  key = AdamasV2::SourceUnitKey.new(
+    "product-cli-spec-#{label}",
+    "mem://product-cli/#{label}/main.cr",
+    "product-cli-root-#{label}"
+  )
+  revision = AdamasV2::SourceRevision.capture(key, "def answer() : Int32\n  42\nend\n".to_slice)
+  parse = AdamasV2::Parser.new(revision, AdamasV2::ParseBudget.new(128, 20_000, 256)).parse
+  parse.status.should eq(AdamasV2::ParseStatus::Complete), parse.issue.try(&.message)
+  captured = AdamasV2::CapturedUnit.new("/virtual/product-cli/#{label}/main.cr", revision, 0_u64)
+  units = {} of AdamasV2::SourceUnitKey => AdamasV2::CapturedUnit
+  units[key] = captured
+  parses = {} of AdamasV2::SourceUnitKey => AdamasV2::ParseResult
+  parses[key] = parse
+  sources = AdamasV2::ProjectSourceSnapshot.new(
+    key,
+    units,
+    ([] of AdamasV2::LocalRequireEdge),
+    AdamasV2::SourceClosureStatus::CapturedForLocalProfile,
+    AdamasV2::SourceCaptureStatus::Stable
+  )
+  AdamasV2::ParsedSourceSnapshot.new(
+    sources,
+    parses,
+    ([] of AdamasV2::CompileDiagnostic),
+    AdamasV2::CompileReadiness::ReadyForSemanticPhase
+  )
+end
+
+private class ProductCliCallbackProbe
+  getter calls : Int32
+  getter last_options : AdamasV2::CompileCommandOptions?
+
+  @response : AdamasV2::ProductCompileResult
+
+  def initialize(@response : AdamasV2::ProductCompileResult)
+    @calls = 0
+    @last_options = nil
+  end
+
+  def invoke(options : AdamasV2::CompileCommandOptions) : AdamasV2::ProductCompileResult
+    @calls += 1
+    @last_options = options
+    @response
+  end
+end
+
+private class ProductCliProjectRootFailureProbe
+  def invoke(options : AdamasV2::CompileCommandOptions) : AdamasV2::ProductCompileResult
+    raise AdamasV2::ProjectRootUnavailable.new("project root is missing or is not a directory")
+  end
+end
+
+private def product_cli_valid_arguments : Array(String)
+  [
+    "--project-root", "/private/tmp/product-project",
+    "--source", "main.cr",
+    "--output-dir", "/private/tmp/product-output",
+    "--toolchain-manifest", "/private/tmp/product-toolchain.json",
+    "--target", "aarch64-apple-darwin25.6.0",
+  ]
+end
+
+private def product_cli_command(probe : ProductCliCallbackProbe) : AdamasV2::CompileCommand
+  AdamasV2::CompileCommand.new(
+    compile: ->(options : AdamasV2::CompileCommandOptions) { probe.invoke(options) }
+  )
+end
+
+private def product_cli_root_failure_command : AdamasV2::CompileCommand
+  probe = ProductCliProjectRootFailureProbe.new
+  AdamasV2::CompileCommand.new(
+    compile: ->(options : AdamasV2::CompileCommandOptions) { probe.invoke(options) }
+  )
+end
+
+describe AdamasV2::CompileCommand do
+  it "forwards validated options and serializes a compiled result as one JSON line" do
+    snapshot = product_cli_test_snapshot("compiled")
+    executable = "/private/tmp/product-output/program"
+    probe = ProductCliCallbackProbe.new(AdamasV2::ProductCompileResult.new(
+      snapshot,
+      AdamasV2::NativeCompileResult.new(executable, nil)
+    ))
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+
+    exit_code = product_cli_command(probe).run(
+      product_cli_valid_arguments + ["--mode", "release"],
+      stdout,
+      stderr
+    )
+
+    exit_code.should eq(0)
+    stderr.to_s.should eq("")
+    stdout.to_s.lines.size.should eq(1)
+    response = JSON.parse(stdout.to_s)
+    response["schema_version"].as_i.should eq(1)
+    response["status"].as_s.should eq("compiled")
+    response["executable_path"].as_s.should eq(executable)
+    response["diagnostics"].as_a.should be_empty
+
+    options = probe.last_options.not_nil!
+    options.project_root.should eq("/private/tmp/product-project")
+    options.source.should eq("main.cr")
+    options.output_directory.should eq("/private/tmp/product-output")
+    options.toolchain_manifest.should eq("/private/tmp/product-toolchain.json")
+    options.target.should eq("aarch64-apple-darwin25.6.0")
+    options.mode.should eq("release")
+    probe.calls.should eq(1)
+  end
+
+  it "accepts an option-looking source path when explicitly relative" do
+    snapshot = product_cli_test_snapshot("option-looking-source")
+    probe = ProductCliCallbackProbe.new(AdamasV2::ProductCompileResult.new(
+      snapshot,
+      AdamasV2::NativeCompileResult.new("/private/tmp/product-output/program", nil)
+    ))
+    arguments = product_cli_valid_arguments
+    arguments[3] = "./--help"
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+
+    exit_code = product_cli_command(probe).run(arguments, stdout, stderr)
+
+    exit_code.should eq(0)
+    stderr.to_s.should eq("")
+    JSON.parse(stdout.to_s)["status"].as_s.should eq("compiled")
+    probe.last_options.not_nil!.source.should eq("./--help")
+    probe.calls.should eq(1)
+  end
+
+  it "rejects malformed arguments before invoking the compile callback" do
+    snapshot = product_cli_test_snapshot("usage")
+    probe = ProductCliCallbackProbe.new(AdamasV2::ProductCompileResult.new(
+      snapshot,
+      AdamasV2::NativeCompileResult.new("/private/tmp/product-output/program", nil)
+    ))
+    command = product_cli_command(probe)
+    valid = product_cli_valid_arguments
+    duplicate = valid + ["--source", "other.cr"]
+    invalid_mode = valid + ["--mode", "profile"]
+    source_help_value = valid.dup
+    source_help_value[3] = "--help"
+    source_mode_value = valid.dup
+    source_mode_value[3] = "--mode"
+    missing = valid[0...-2]
+    cases = [
+      ["--unknown"],
+      ["positional.cr"],
+      duplicate,
+      invalid_mode,
+      source_help_value,
+      source_mode_value,
+      missing,
+      ["--source"],
+      ["--source", ""],
+      ["--source", "bad\0path.cr"],
+      ["--help", "main.cr"],
+      ["--help", "--source"],
+    ]
+
+    cases.each do |arguments|
+      stdout = IO::Memory.new
+      stderr = IO::Memory.new
+      command.run(arguments, stdout, stderr).should eq(2), "accepted arguments: #{arguments.inspect}"
+      stderr.to_s.should eq("")
+      stdout.to_s.lines.size.should eq(1)
+      response = JSON.parse(stdout.to_s)
+      response["schema_version"].as_i.should eq(1)
+      response["status"].as_s.should eq("usage_error")
+      response["diagnostics"].as_a.first["code"].as_s.should eq("InvalidArguments")
+    end
+    probe.calls.should eq(0)
+  end
+
+  it "prints standalone help without invoking compilation or emitting JSON" do
+    snapshot = product_cli_test_snapshot("help")
+    probe = ProductCliCallbackProbe.new(AdamasV2::ProductCompileResult.new(
+      snapshot,
+      AdamasV2::NativeCompileResult.new("/private/tmp/product-output/program", nil)
+    ))
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+
+    exit_code = product_cli_command(probe).run(["--help"], stdout, stderr)
+
+    exit_code.should eq(0)
+    stdout.to_s.should contain("--project-root")
+    stdout.to_s.starts_with?("{").should be_false
+    stderr.to_s.should eq("")
+    probe.calls.should eq(0)
+  end
+
+  it "serializes a typed project-root construction failure without inventing a source location" do
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+
+    exit_code = product_cli_root_failure_command.run(product_cli_valid_arguments, stdout, stderr)
+
+    exit_code.should eq(1)
+    stderr.to_s.should eq("")
+    stdout.to_s.lines.size.should eq(1)
+    response = JSON.parse(stdout.to_s)
+    response["schema_version"].as_i.should eq(1)
+    response["status"].as_s.should eq("refused")
+    response["executable_path"].as_nil.should be_nil
+    diagnostic = response["diagnostics"].as_a.first
+    diagnostic["phase"].as_s.should eq("invocation")
+    diagnostic["code"].as_s.should eq("ProjectRootUnavailable")
+    diagnostic["location"].as_nil.should be_nil
+  end
+
+  it "serializes native codes and only maps ranges to their owning captured revision" do
+    snapshot = product_cli_test_snapshot("diagnostics")
+    captured = snapshot.sources.units.values.first
+    owned_span = AdamasV2::SourceSpan.new(captured.revision, 0_i64, 3_i64)
+    refusal = AdamasV2::ProductCompileResult.new(
+      snapshot,
+      AdamasV2::NativeCompileResult.new(nil, AdamasV2::NativeDiagnostic.new(
+        AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
+        "construct is outside the native subset",
+        owned_span
+      ))
+    )
+    probe = ProductCliCallbackProbe.new(refusal)
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+
+    exit_code = product_cli_command(probe).run(product_cli_valid_arguments, stdout, stderr)
+
+    exit_code.should eq(1)
+    stderr.to_s.should eq("")
+    stdout.to_s.lines.size.should eq(1)
+    response = JSON.parse(stdout.to_s)
+    response["schema_version"].as_i.should eq(1)
+    response["status"].as_s.should eq("refused")
+    response["executable_path"].as_nil.should be_nil
+    diagnostic = response["diagnostics"].as_a.first
+    diagnostic["code"].as_s.should eq("UnsupportedSyntax")
+    diagnostic["message"].as_s.should eq("construct is outside the native subset")
+    diagnostic["location"]["path"].as_s.should eq(captured.canonical_absolute_path)
+    diagnostic["location"]["start_byte"].as_i.should eq(0)
+    diagnostic["location"]["end_byte"].as_i.should eq(3)
+    probe.calls.should eq(1)
+
+    foreign_key = AdamasV2::SourceUnitKey.new("foreign", "mem://foreign/main.cr", "foreign")
+    foreign_revision = AdamasV2::SourceRevision.capture(foreign_key, "foreign".to_slice)
+    foreign_span = AdamasV2::SourceSpan.new(foreign_revision, 0_i64, 2_i64)
+    foreign_result = AdamasV2::ProductCompileResult.new(
+      snapshot,
+      AdamasV2::NativeCompileResult.new(nil, AdamasV2::NativeDiagnostic.new(
+        AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
+        "foreign range must not be attributed to the root",
+        foreign_span
+      ))
+    )
+    foreign_probe = ProductCliCallbackProbe.new(foreign_result)
+    foreign_stdout = IO::Memory.new
+    foreign_stderr = IO::Memory.new
+    product_cli_command(foreign_probe).run(product_cli_valid_arguments, foreign_stdout, foreign_stderr).should eq(1)
+    foreign_diagnostic = JSON.parse(foreign_stdout.to_s)["diagnostics"].as_a.first
+    foreign_diagnostic["location"].as_nil.should be_nil
+
+    root_key = snapshot.sources.root
+    root_revision = AdamasV2::SourceRevision.capture(
+      root_key,
+      "require \"./helper\"\ndef answer() : Int32\n  42\nend\n".to_slice
+    )
+    root_unit = AdamasV2::CapturedUnit.new("/virtual/product-cli/diagnostics/main.cr", root_revision, 0_u64)
+    root_parse = AdamasV2::Parser.new(root_revision, AdamasV2::ParseBudget.new(128, 20_000, 256)).parse
+    root_parse.status.should eq(AdamasV2::ParseStatus::Complete), root_parse.issue.try(&.message)
+
+    dependency_key = AdamasV2::SourceUnitKey.new("dependency", "mem://dependency/helper.cr", "dependency")
+    dependency_revision = AdamasV2::SourceRevision.capture(dependency_key, "def helper\n  7\nend\n".to_slice)
+    dependency = AdamasV2::CapturedUnit.new("/virtual/product-cli/diagnostics/helper.cr", dependency_revision, 1_u64)
+    dependency_units = {} of AdamasV2::SourceUnitKey => AdamasV2::CapturedUnit
+    dependency_units[root_key] = root_unit
+    dependency_units[dependency_key] = dependency
+    dependency_parses = {} of AdamasV2::SourceUnitKey => AdamasV2::ParseResult
+    dependency_parses[root_key] = root_parse
+    dependency_parses[dependency_key] = AdamasV2::Parser.new(
+      dependency_revision,
+      AdamasV2::ParseBudget.new(128, 20_000, 256)
+    ).parse
+    require_edge = AdamasV2::LocalRequireEdge.new(
+      root_key,
+      root_revision,
+      "./helper",
+      AdamasV2::SourceSpan.new(root_revision, 8_i64, 18_i64),
+      0_u64,
+      dependency_key,
+      AdamasV2::LocalRequireResolution::Resolved
+    )
+    dependency_sources = AdamasV2::ProjectSourceSnapshot.new(
+      root_key,
+      dependency_units,
+      [require_edge],
+      AdamasV2::SourceClosureStatus::CapturedForLocalProfile,
+      AdamasV2::SourceCaptureStatus::Stable
+    )
+    dependency_snapshot = AdamasV2::ParsedSourceSnapshot.new(
+      dependency_sources,
+      dependency_parses,
+      snapshot.diagnostics,
+      snapshot.readiness
+    )
+    dependency_span = AdamasV2::SourceSpan.new(dependency_revision, 4_i64, 10_i64)
+    dependency_result = AdamasV2::ProductCompileResult.new(
+      dependency_snapshot,
+      AdamasV2::NativeCompileResult.new(nil, AdamasV2::NativeDiagnostic.new(
+        AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
+        "dependency range must retain its captured owner",
+        dependency_span
+      ))
+    )
+    dependency_probe = ProductCliCallbackProbe.new(dependency_result)
+    dependency_stdout = IO::Memory.new
+    dependency_stderr = IO::Memory.new
+    product_cli_command(dependency_probe).run(product_cli_valid_arguments, dependency_stdout, dependency_stderr).should eq(1)
+    dependency_diagnostic = JSON.parse(dependency_stdout.to_s)["diagnostics"].as_a.first
+    dependency_diagnostic["location"]["path"].as_s.should eq(dependency.canonical_absolute_path)
+  end
+end

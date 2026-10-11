@@ -189,9 +189,13 @@ examples; the final dynamic full06
 passed 79 specs / 1,233 examples and format07 passed the exact seven-path
 check at their recorded stable bindings. The [B3 packet](.landmark/evidence/project-native-emission.json)
 binds source/fixture hashes, receipts, the four expected same-policy process
-denials, and historical failure lineage. This is not a multi-unit CLI,
-release-mode runtime, general require initialization/cycle semantics, broad
-graph execution, full Crystal compatibility, or `S1`.
+denials, and historical failure lineage. This internal API is not itself a
+multi-unit CLI. A separate ProductCompiler command path is **VERIFIED only**
+for the fixed-manifest two-unit debug compile/silent-run witness, one checked
+overflow trap witness, and typed refusal controls in the [Product CLI packet](.landmark/evidence/product-compiler-cli.json).
+Neither result establishes release-mode runtime, general require
+initialization/cycle semantics, broad graph execution, full Crystal
+compatibility, or `S1`.
 
 A separate bounded native slice executes source-owned methods called through
 explicit fresh class owners: each owner has one direct public zero-argument

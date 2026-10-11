@@ -237,8 +237,11 @@ names; it does not establish whole-source AST parity. The project-scoped nominal
 budget, legacy-preservation, and recorded-suite scope** ([SDD](docs/PROJECT_NOMINAL_SDD.md),
 [plan](docs/PROJECT_NOMINAL_IMPLEMENTATION_PLAN.md),
 [evidence packet](.landmark/evidence/project-nominal-index.json)). It does not
-add project-wide name/type resolution. A product CLI, full Crystal
-compatibility, and S1 remain open.
+add project-wide name/type resolution. Separately, the ProductCompiler command
+path is **VERIFIED only** for its exact fixed-manifest two-unit debug witness,
+checked-overflow trap, and typed refusal controls ([evidence packet](.landmark/evidence/product-compiler-cli.json)).
+General-purpose CLI/project semantics, full Crystal compatibility, and S1
+remain open.
 
 The bounded typed first-order function slice is **VERIFIED** on the manifested profile ([evidence](.landmark/evidence/scalar-functions.json)); the comparison-chain predecessor remains admitted at its separate bounded scope ([evidence](.landmark/evidence/comparison-normalization.json)). Function support is limited to top-level definitions with explicit Int32/Bool parameters and results, direct parenthesized calls, and the admitted scalar/control grammar. The comparison implementation follows the pinned receiver-spine rewrite, checks every operand and edge statically, preserves pair order and lazy evaluation, rereads plain variable middles, materializes other supported middles according to source kind, and keeps parentheses opaque to spine collection. Neither result establishes overload or general Crystal semantics.
 
