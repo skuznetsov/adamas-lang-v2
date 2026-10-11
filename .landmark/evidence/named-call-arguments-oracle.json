@@ -1,0 +1,346 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "named-call-arguments-oracle",
+  "title": "Bounded named-argument Pin-oracle foundation",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Five selected pinned Crystal captures, two repeatable six-case emitter runs, gate02 check-only formatting, and the dynamically enumerated Adamas v2 public spec suite passed within the recorded bounded oracle/preservation scope.",
+    "scope": "Pinned Crystal 1.21.1 emitter output for five named-argument fixtures plus one positional-only control; two reusable full-AST regression runs (114 nodes each); formatter check on exactly five paths; and the 124-spec/1,594-example Adamas v2 public suite. Root audited the complete streams, exact child argv, and 3,255 stable input bindings as ROBUST for this scope only. This does not verify Adamas named-argument parser admission, v5, candidate projection, or named-argument native/runtime behavior.",
+    "not_claimed": [
+      "Candidate parser admission or candidate-to-Pin AST parity.",
+      "The v5 schema/version bridge or live v4 source-binding behavior.",
+      "Native lowering behavior, named-argument binding, or runtime semantics.",
+      "Full Crystal/stdlib compatibility, corpus-wide parity, all-six fixture formatting, or S1/bootstrap."
+    ]
+  },
+  "pin": {
+    "version": "1.21.1",
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+    "parser_sha256": "547b3bf3e290716bd69938572bf02ad1534b4e2bd28701570fd0e547f5bde0b8",
+    "ast_sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912"
+  },
+  "baseline_head": "04b2235e7960b293d090252e2546f606e3014f57",
+  "tested_capture_inputs": {
+    "tested_dirty_emitter": {
+      "path": "tools/oracle/source_span_full_ast.cr",
+      "bytes": 21004,
+      "sha256": "8084f7df9e7991d5374faaecb61d41859dfbd595f8cc1ee4449f6a54890e3e21",
+      "worktree_state": "These tested bytes were dirty over baseline_head."
+    },
+    "capture_tool": {
+      "path": "tools/candidate/capture_source_span_fixture.py",
+      "bytes": 19636,
+      "sha256": "b3d955a040ee7950034a07bdbf5af148853478f4fd7767757d23132b7f2d189d",
+      "live_file_hash_verified": true
+    },
+    "live_file_hashes_verified": true
+  },
+  "observed": {
+    "successful_captures": 5,
+    "stable_input_count_per_capture": 20,
+    "pin_node_counts": [13, 17, 6, 6, 6],
+    "total_pin_nodes": 48,
+    "named_argument_node_counts": [4, 3, 1, 1, 1],
+    "total_named_argument_nodes": 10,
+    "named_argument_shape": {
+      "fields": ["name"],
+      "name_location": null,
+      "children": ["value"],
+      "location": "key start through value end"
+    },
+    "integrity": "For every run, the listed .cr source fixture SHA-256 matches the stable input snapshot and the source_sha256 embedded in its captured .json AST. The .json AST fixture has its own separately listed byte length and SHA-256. Raw streams are complete.",
+    "captures": [
+      {
+        "label": "source-span-full-file-pin-20261010-08",
+        "exit_code": 0,
+        "terminal_status": "PASS",
+        "inputs_stable": true,
+        "stable_input_count": 20,
+        "raw_streams_complete": true,
+        "source_fixture": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_direct.cr",
+        "source_bytes": 178,
+        "source_sha256": "2ec06ef72052974cc64e8fa350626660cb0721a529ee8e6fe33990423102fccf",
+        "captured_ast_fixture": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_direct.json",
+        "captured_ast_bytes": 14976,
+        "captured_ast_sha256": "74f8e6c1cf355e2f20d81f1ef08ab5f61e73e84eb3da4eb423513784e54e71e5",
+        "pin_node_count": 13,
+        "named_argument_count": 4,
+        "record": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261010-08/record.json",
+        "record_sha256": "709856ae430e2c0bab42d014fb16b8867430e84498c6312331b2372c471a66a0",
+        "stdout_bytes": 5041,
+        "stdout_sha256": "814d3a9c8c2e928ee8f52238d944e259b03a8f2ef134992e521c10b8a62b0aa9",
+        "stderr_bytes": 184,
+        "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      {
+        "label": "source-span-full-file-pin-20261010-09",
+        "exit_code": 0,
+        "terminal_status": "PASS",
+        "inputs_stable": true,
+        "stable_input_count": 20,
+        "raw_streams_complete": true,
+        "source_fixture": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_receiver.cr",
+        "source_bytes": 156,
+        "source_sha256": "5bb08f9ee71d5b87bb913de29bf5e10ab77c6111dbae5b1efbdfccce017bfb8c",
+        "captured_ast_fixture": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_receiver.json",
+        "captured_ast_bytes": 20817,
+        "captured_ast_sha256": "bf06b0644b629cde254eeb78c98b8ad0c0b94b5cb4055e126e8560cf1bb08dbd",
+        "pin_node_count": 17,
+        "named_argument_count": 3,
+        "record": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261010-09/record.json",
+        "record_sha256": "68ef36a6ed999250cc5c005e553d3cd96ad14a8d2b7139c2b06bfac02c0bcc0f",
+        "stdout_bytes": 6198,
+        "stdout_sha256": "8a6887f92accb5f0a9595834299c91ad0a8ff2e066c784493864dcc7949b055d",
+        "stderr_bytes": 184,
+        "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      {
+        "label": "source-span-full-file-pin-20261010-10",
+        "exit_code": 0,
+        "terminal_status": "PASS",
+        "inputs_stable": true,
+        "stable_input_count": 20,
+        "raw_streams_complete": true,
+        "source_fixture": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_constant_key.cr",
+        "source_bytes": 76,
+        "source_sha256": "26d273bedffa071ad7a8115717d111228d05d31bb5f7e0711da8cdb061dd3bd8",
+        "captured_ast_fixture": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_constant_key.json",
+        "captured_ast_bytes": 6544,
+        "captured_ast_sha256": "894b6f05b183f87d119193e82cf5e1ed0fd4686044254a217c1c763dbb55a41c",
+        "pin_node_count": 6,
+        "named_argument_count": 1,
+        "record": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261010-10/record.json",
+        "record_sha256": "28776acc62bb67ca97ec622832b8cd8625882db3a41d3f1e4f6cb93c50a11d38",
+        "stdout_bytes": 2775,
+        "stdout_sha256": "0f1ea45de85d16978f8f3789c48c7fe140f9b69b786faca3d2944a5f91bf7767",
+        "stderr_bytes": 184,
+        "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      {
+        "label": "source-span-full-file-pin-20261010-11",
+        "exit_code": 0,
+        "terminal_status": "PASS",
+        "inputs_stable": true,
+        "stable_input_count": 20,
+        "raw_streams_complete": true,
+        "source_fixture": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_string_key.cr",
+        "source_bytes": 76,
+        "source_sha256": "061b4cbf41bed3862b50e6c0c909a0b13226ecb79cc5b673c1329b62eaec506d",
+        "captured_ast_fixture": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_string_key.json",
+        "captured_ast_bytes": 6544,
+        "captured_ast_sha256": "d6a7c17f865490793e93a58702c1594f66bcb6904396288c70dae7d35f96fe09",
+        "pin_node_count": 6,
+        "named_argument_count": 1,
+        "record": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261010-11/record.json",
+        "record_sha256": "55d6a295e0cce73ef9d5d994f9c17c5870572ca676eea2655a32a665c24e4640",
+        "stdout_bytes": 2773,
+        "stdout_sha256": "1c5662a1de82f9bd4c6845fdde81775eec671a0e02596212c54982f1cbff41d4",
+        "stderr_bytes": 184,
+        "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      },
+      {
+        "label": "source-span-full-file-pin-20261010-12",
+        "exit_code": 0,
+        "terminal_status": "PASS",
+        "inputs_stable": true,
+        "stable_input_count": 20,
+        "raw_streams_complete": true,
+        "source_fixture": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_command_style.cr",
+        "source_bytes": 76,
+        "source_sha256": "134677647f1175ace6dbaa857e91253b2f57415410f54af6781125efd902a839",
+        "captured_ast_fixture": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_command_style.json",
+        "captured_ast_bytes": 6546,
+        "captured_ast_sha256": "6811def01d68d0838c2323639187ae263a06844ed6a7ac495cb568c60a29a386",
+        "pin_node_count": 6,
+        "named_argument_count": 1,
+        "record": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261010-12/record.json",
+        "record_sha256": "d8ea70a3687f6d7c3b0139c4e7eddacd65cdf25767e99e76d93e7f347c212bfe",
+        "stdout_bytes": 2777,
+        "stdout_sha256": "ecf97a8e73973b897dba6eeab08f13b05313c533f99ab0b56d95c3a11101d09f",
+        "stderr_bytes": 184,
+        "stderr_sha256": "7b0ef3189fcd86dcdd4fc70b3b9e8ef2a1c7117a541c53b17a3ad47d260d2743"
+      }
+    ],
+    "reusable_emitter_regression": {
+      "driver": {
+        "path": "spec/frontend/check_source_span_full_file_pin_named_arguments.py",
+        "bytes": 19250,
+        "sha256": "103c1a86df66266020df7c4d31cc7799ef7ea45a5a3737b8a0e400aed45872f2"
+      },
+      "scope": "Pinned full-AST emitter only; candidate support is not tested.",
+      "run_summary_each": {
+        "status": "PASS",
+        "build_count": 1,
+        "fresh_binary_runs": 6,
+        "whole_ast_equal_cases": 6,
+        "pin_nodes": 114,
+        "inputs_before": 31,
+        "inputs_after": 31,
+        "inputs_stable": true,
+        "all_processes_exit_zero": true,
+        "raw_streams_complete": true,
+        "all_process_limits_respected": true,
+        "five_named_stdout_hashes_match_retained_capture_streams": true
+      },
+      "cases": [
+        "named_call_arguments_direct (13 nodes)",
+        "named_call_arguments_receiver (17 nodes)",
+        "named_call_arguments_constant_key (6 nodes)",
+        "named_call_arguments_string_key (6 nodes)",
+        "named_call_arguments_command_style (6 nodes)",
+        "nominal_index_positional_control (66 nodes; 15 calls; 0 named arguments)"
+      ],
+      "runs": [
+        {
+          "command": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B -S spec/frontend/check_source_span_full_file_pin_named_arguments.py --result /private/tmp/adamas-v2-source-span-named-arguments-regression-repair-01.json",
+          "cwd": "/Users/sergey/Projects/Adamas/adamas_v2",
+          "receipt": "/private/tmp/adamas-v2-source-span-named-arguments-regression-repair-01.json",
+          "receipt_bytes": 23852,
+          "receipt_sha256": "d44bef67ebade2c893bf83bd8f89dac96281e7a72744a22a60d4528056ee93df"
+        },
+        {
+          "command": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B -S spec/frontend/check_source_span_full_file_pin_named_arguments.py",
+          "cwd": "/Users/sergey/Projects/Adamas/adamas_v2",
+          "receipt": "/private/tmp/adamas-v2-source-span-named-arguments-regression-1791675636055213000-65702.json",
+          "receipt_bytes": 23869,
+          "receipt_sha256": "f0ceb80c5e892f2d32de019fee8bcd8cf68766c4a8cb5209c1b227efa89544ad"
+        }
+      ],
+      "repeat_output_path_control": "A duplicate invocation targeting the first receipt path refused before build with exit 1 and left the original receipt unchanged.",
+      "root_adversary_review": "ROBUST only for the reviewed reusable emitter and six full-AST comparison scope."
+    }
+  },
+  "gate02": {
+    "status": "PASS",
+    "root_audit": "ROOT_AUDIT_PASS",
+    "expected_dod_signal": "The five-path formatter argv exits zero with complete streams; the recorded full-suite argv exits zero with 124 specs, 1,594 examples, zero failures/errors/pending; all 3,255 snapshot bindings remain unchanged.",
+    "result": {
+      "path": "/private/tmp/adamas-v2-named-call-arguments-gates-20261010-02/execution-01/result.json",
+      "bytes": 18235,
+      "sha256": "53ddb00a400e8b8e99a3c5ada96a1294ea9a856d7ec868ae4562f9c96ef16217"
+    },
+    "runner": {
+      "path": "/private/tmp/adamas-v2-named-call-arguments-gates-20261010-02/named_call_arguments_gates.py",
+      "bytes": 14008,
+      "sha256": "3d18bb241c657f7f5ab33a045ef3f29e3e2a342cf263fa7bd626b9d482b44923"
+    },
+    "plan": {
+      "path": "/private/tmp/adamas-v2-named-call-arguments-gates-20261010-02/PLAN.md",
+      "bytes": 1743,
+      "sha256": "117e53e84a4c340f105d4eb80c193e1479bff1b2e87353b79a11c65ab1afe703"
+    },
+    "tested_source_state": {
+      "base_head": "04b2235e7960b293d090252e2546f606e3014f57",
+      "final_document_closure": "Docs-only changes followed the source-bound gates."
+    },
+    "input_snapshot": {
+      "path": "/private/tmp/adamas-v2-named-call-arguments-gates-20261010-02/input-snapshot.json",
+      "file_sha256": "6cb94b787eda744489c3003d7df80156052eda413d32f4d2ea020f3f316f9116",
+      "canonical_sha256": "326b62ef5a216dbbcdb2504a1eac233a6507315f02acbe5f0def2a94bc0b51e9",
+      "bindings": 3255,
+      "bytes": 105041109,
+      "pinned_internal_aliases": 21,
+      "stable": true,
+      "root_rehashed_every_binding": true
+    },
+    "check_only_format": {
+      "status": "PASS",
+      "exit_code": 0,
+      "cwd": "/Users/sergey/Projects/Adamas/adamas_v2",
+      "paths": [
+        "tools/oracle/source_span_full_ast.cr",
+        "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_receiver.cr",
+        "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_command_style.cr",
+        "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_constant_key.cr",
+        "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_string_key.cr"
+      ],
+      "exact_argv": [
+        "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+        "tool",
+        "format",
+        "--check",
+        "/Users/sergey/Projects/Adamas/adamas_v2/tools/oracle/source_span_full_ast.cr",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_receiver.cr",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_command_style.cr",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_constant_key.cr",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_string_key.cr"
+      ],
+      "step_result_path": "/private/tmp/adamas-v2-named-call-arguments-gates-20261010-02/execution-01/format-check/process/step-result.json",
+      "step_result_sha256": "8d7dc8d68b9c08fdc3be32ad5d431e3a787d98b11996e51f9ab3f53152ee3301",
+      "streams_complete": true,
+      "stdout_bytes": 0,
+      "stderr_bytes": 0,
+      "timed_out": false,
+      "output_cap_exceeded": false,
+      "process_group_absent_after_cleanup": true,
+      "all_six_attempt": {
+        "gate": "gate01",
+        "status": "FAIL",
+        "interpretation": "The immutable direct fixture's line-break/position/trailing-comma/trivia layout fails formatting; gate02 deliberately excludes it. No all-six formatting claim is made.",
+        "result": {
+          "path": "/private/tmp/adamas-v2-named-call-arguments-gates-20261010-01/execution-01/result.json",
+          "sha256": "1d4686ced6c8af5bffe4780f0abbe331cc2c35953109cb6999fdbf3cb5222d0d"
+        },
+        "format_process": {
+          "step_result_path": "/private/tmp/adamas-v2-named-call-arguments-gates-20261010-01/execution-01/format-check/process/step-result.json",
+          "step_result_sha256": "942abe65ba618b3e767d74648296e559e3e338a05be851e41f91c46ca05dd3cb",
+          "exact_argv_pointer": "/argv",
+          "exit_code": 1,
+          "stderr_path": "/private/tmp/adamas-v2-named-call-arguments-gates-20261010-01/execution-01/format-check/process/stderr.raw",
+          "stderr_bytes": 153,
+          "stderr_sha256": "b8f7e4970514f9a306ae6e2f9efd8f37f4ec9afeb1b87c834b13158d987cbc2c"
+        }
+      }
+    },
+    "full_public_adamas_v2_specs": {
+      "status": "PASS",
+      "exit_code": 0,
+      "cwd": "/Users/sergey/Projects/Adamas/adamas_v2",
+      "specs": 124,
+      "examples": 1594,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0,
+      "exact_argv_record": {
+        "result_path": "/private/tmp/adamas-v2-named-call-arguments-gates-20261010-02/execution-01/result.json",
+        "json_pointer": "/gates/1/argv"
+      },
+      "step_result_path": "/private/tmp/adamas-v2-named-call-arguments-gates-20261010-02/execution-01/full-public-specs/process/step-result.json",
+      "step_result_sha256": "e196937a4f287be255e1a4061a3272b268a1ef1dbae002553dd139a8a792c681",
+      "stdout_bytes": 7642,
+      "stdout_sha256": "7e67fe0dcfac0f2a0f3d9378ef84a82cfc455c91eb58274775edf2204a4e2c6e",
+      "stderr_bytes": 0,
+      "streams_complete": true,
+      "timed_out": false,
+      "output_cap_exceeded": false,
+      "process_group_absent_after_cleanup": true
+    },
+    "wrapper_note": "The private wrapper console reported catching successful SystemExit(0). The wrapper command itself exited zero; the retained gate result and child processes passed. Root inspected the exception branch and actual raw streams; this was not a gate failure."
+  },
+  "failure_lineage": {
+    "label": "source-span-full-file-pin-20261010-03",
+    "status": "FAIL_CLOSED",
+    "exit_code": 1,
+    "failure": "CaptureError: pinned Crystal exited 1; stderr identifies unsupported Call metadata",
+    "record": ".cache/oracle/verification/multiline-call/source-span-full-file-pin/runs/source-span-full-file-pin-20261010-03/record.json",
+    "record_sha256": "2961db48c60d59ae330c627aab8b8ce22219aa17af5c68988d777c51c9a42dbe",
+    "stderr_bytes": 1017,
+    "stderr_sha256": "17742433c391151aeb27ee3e3b1455a7a4887e2e3d96984b6e82e630bf9bb077",
+    "interpretation": "A distinct failed capture before the five later passing captures; not counted as a pass and not discarded from the evidence lineage."
+  },
+  "superseded_provisional_driver_receipt": {
+    "path": "/private/tmp/adamas-v2-source-span-named-arguments-regression-20261010-01.json",
+    "bytes": 40433,
+    "sha256": "ad650107cf09a4c583415a482d48fd4bd301cb775c6d598d7bc47e24dc718f29",
+    "observed_status": "PASS",
+    "evidential_status": "SUPERSEDED_PROVISIONAL",
+    "reason": "The first driver used a one-shot result path and depended on ignored dated capture logs. It remains a superseded provisional observation; the repeatable regression evidence is indexed separately under observed.reusable_emitter_regression."
+  },
+  "remaining_gates": [
+    "The proposed parser and explicit v5 version bridge have not been implemented or tested.",
+    "Candidate-to-Pin projection, native refusal/lowering, named-argument binding/runtime semantics, full Crystal/stdlib compatibility, and S1/bootstrap remain unverified."
+  ],
+  "decay_trigger": "Refresh this packet if the tested emitter, capture tool, regression driver, gate runner, any named-argument source or JSON fixture, pinned Crystal source/build identity, gate snapshot, or any indexed receipt/raw stream changes."
+}

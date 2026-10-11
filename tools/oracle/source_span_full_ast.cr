@@ -160,7 +160,7 @@ private def source_span_pin_emit_node(
           json.field "nil_check", node.nil_check?
         when Crystal::And, Crystal::Or, Crystal::Not
         when Crystal::Call
-          unless node.named_args.nil? && node.block_arg.nil? && node.doc.nil?
+          unless node.block_arg.nil? && node.doc.nil?
             raise "unsupported Call metadata"
           end
           json.field "name", node.name
@@ -171,10 +171,16 @@ private def source_span_pin_emit_node(
           json.field "expansion", node.expansion?
           json.field "args_in_brackets", node.args_in_brackets?
           json.field "has_parentheses", node.has_parentheses?
-          json.field "has_named_args", false
+          json.field "has_named_args", !node.named_args.nil?
           json.field "has_block", !node.block.nil?
           json.field "has_block_arg", false
           json.field "has_doc", false
+        when Crystal::NamedArgument
+          unless node.doc.nil? && node.name_size == 0 &&
+                 node.visibility == Crystal::Visibility::Public && node.name_location.nil?
+            raise "unsupported NamedArgument inherited metadata"
+          end
+          json.field "name", node.name
         when Crystal::Expressions
           json.field "keyword", node.keyword.to_s
         when Crystal::Case
@@ -345,9 +351,16 @@ private def source_span_pin_emit_node(
             source_span_pin_emit_child(json, "obj", object, source, counter)
           end
           node.args.each_with_index { |arg, index| source_span_pin_emit_child(json, "args[#{index}]", arg, source, counter) }
+          if named_args = node.named_args
+            named_args.each_with_index do |arg, index|
+              source_span_pin_emit_child(json, "named_args[#{index}]", arg, source, counter)
+            end
+          end
           if block = node.block
             source_span_pin_emit_child(json, "block", block, source, counter)
           end
+        when Crystal::NamedArgument
+          source_span_pin_emit_child(json, "value", node.value, source, counter)
         when Crystal::Not
           source_span_pin_emit_child(json, "exp", node.exp, source, counter)
         when Crystal::IsA
