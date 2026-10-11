@@ -83,4 +83,3 @@ def load_verified_schema_binding(
     ):
         raise CandidateSchemaRouteError("loaded schema map differs from the exact caller-selected route")
     return schema, schema_sha256
-

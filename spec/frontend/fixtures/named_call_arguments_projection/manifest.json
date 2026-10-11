@@ -1,0 +1,199 @@
+{
+  "artifact_count": 5,
+  "artifacts": [
+    {
+      "artifact_schema": "adamas-v2-candidate-syntax-graph/v5",
+      "bytes": 8353,
+      "candidate": "AdamasV2",
+      "capture_identity": {
+        "candidate_schema_id": "adamas-v2-candidate-syntax-graph/v5",
+        "candidate_schema_version": 5,
+        "closure_sha256": "fb5a765bf57e59147c48fd8bcea04906f78bdeb643f6f13e8e30ecf512e8d052",
+        "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+        "manifest_sha256": "471550b6526f9d018dd9cac3bfba31d4522e4fbc76a7967543b76583336bc15b",
+        "pin": {
+          "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+          "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+          "version": "1.21.1"
+        },
+        "schema_sha256": "3decf5dd51ac75d0ab4875d2839756c78b752e2773fb2df2e41168537f41b84b"
+      },
+      "file": "candidate-direct-v5.json",
+      "origin": {
+        "producer_receipt_head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+        "producer_receipt_sha256": "13e488afda30a20890b78b86dd35e099699a6e889f8bfc0080a2d0465e44d2e8",
+        "producer_receipt_status": "EXPECTED_RED",
+        "scope": "Historical execution-05 fixture Parser/MemberSerializer output and held transport identity; normalization stopped at UnsupportedMethodSignature at that receipt; no source-closure VerifiedView/CaptureRunner provenance or Pin parity claim",
+        "source_artifact_name": "candidate-0.json",
+        "step": "fresh-candidate-parser-and-member-serializer"
+      },
+      "parse_status": "Complete",
+      "projection_status": "Complete",
+      "role": "candidate-v5",
+      "sha256": "c5f60e5f772a41456117014e539124e1271123fa1d23a0b4a1cdd1cc1bbf4af4",
+      "source": {
+        "bytes": 178,
+        "order": 0,
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_direct.cr",
+        "sha256": "2ec06ef72052974cc64e8fa350626660cb0721a529ee8e6fe33990423102fccf"
+      }
+    },
+    {
+      "artifact_schema": "adamas-v2-candidate-syntax-graph/v5",
+      "bytes": 10179,
+      "candidate": "AdamasV2",
+      "capture_identity": {
+        "candidate_schema_id": "adamas-v2-candidate-syntax-graph/v5",
+        "candidate_schema_version": 5,
+        "closure_sha256": "fb5a765bf57e59147c48fd8bcea04906f78bdeb643f6f13e8e30ecf512e8d052",
+        "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+        "manifest_sha256": "471550b6526f9d018dd9cac3bfba31d4522e4fbc76a7967543b76583336bc15b",
+        "pin": {
+          "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+          "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+          "version": "1.21.1"
+        },
+        "schema_sha256": "3decf5dd51ac75d0ab4875d2839756c78b752e2773fb2df2e41168537f41b84b"
+      },
+      "file": "candidate-receiver-v5.json",
+      "origin": {
+        "producer_receipt_head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+        "producer_receipt_sha256": "13e488afda30a20890b78b86dd35e099699a6e889f8bfc0080a2d0465e44d2e8",
+        "producer_receipt_status": "EXPECTED_RED",
+        "scope": "Historical execution-05 fixture Parser/MemberSerializer output and held transport identity; normalization stopped at UnsupportedMethodSignature at that receipt; no source-closure VerifiedView/CaptureRunner provenance or Pin parity claim",
+        "source_artifact_name": "candidate-1.json",
+        "step": "fresh-candidate-parser-and-member-serializer"
+      },
+      "parse_status": "Complete",
+      "projection_status": "Complete",
+      "role": "candidate-v5",
+      "sha256": "1a4a3351acdfda2f5def2716306369e97abcdcb99a9c99dfbefcd5e59adce399",
+      "source": {
+        "bytes": 156,
+        "order": 1,
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_receiver.cr",
+        "sha256": "5bb08f9ee71d5b87bb913de29bf5e10ab77c6111dbae5b1efbdfccce017bfb8c"
+      }
+    },
+    {
+      "artifact_schema": "adamas-pin-full-ast-result-v1",
+      "bytes": 15009,
+      "candidate": null,
+      "capture_identity": null,
+      "file": "pin-direct-full-root.json",
+      "origin": {
+        "producer_receipt_head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+        "producer_receipt_sha256": "13e488afda30a20890b78b86dd35e099699a6e889f8bfc0080a2d0465e44d2e8",
+        "producer_receipt_status": "EXPECTED_RED",
+        "scope": "fresh Pin full-root output for the exact checked-in fixture source; not candidate-production evidence",
+        "source_artifact_name": "pin-0.json",
+        "step": "fresh-pin-full-root-0"
+      },
+      "parse_status": "accepted",
+      "projection_status": "projected",
+      "role": "pin-full-root",
+      "sha256": "e482ca123acbceddea32e0fec3ff6348333fe0cf4ef498cd7fc620ebe647109c",
+      "source": {
+        "bytes": 178,
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_direct.cr",
+        "sha256": "2ec06ef72052974cc64e8fa350626660cb0721a529ee8e6fe33990423102fccf"
+      }
+    },
+    {
+      "artifact_schema": "adamas-pin-full-ast-result-v1",
+      "bytes": 18764,
+      "candidate": null,
+      "capture_identity": null,
+      "file": "pin-receiver-full-root.json",
+      "origin": {
+        "producer_receipt_head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+        "producer_receipt_sha256": "13e488afda30a20890b78b86dd35e099699a6e889f8bfc0080a2d0465e44d2e8",
+        "producer_receipt_status": "EXPECTED_RED",
+        "scope": "fresh Pin full-root output for the exact checked-in fixture source; not candidate-production evidence",
+        "source_artifact_name": "pin-1.json",
+        "step": "fresh-pin-full-root-1"
+      },
+      "parse_status": "accepted",
+      "projection_status": "projected",
+      "role": "pin-full-root",
+      "sha256": "5643c0c8445e3f495ef60e0084624223ff7d1c121e52b3baf1b13758a761dec0",
+      "source": {
+        "bytes": 156,
+        "path": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_receiver.cr",
+        "sha256": "5bb08f9ee71d5b87bb913de29bf5e10ab77c6111dbae5b1efbdfccce017bfb8c"
+      }
+    },
+    {
+      "artifact_schema": "adamas-v2-candidate-syntax-graph/v4",
+      "bytes": 33560,
+      "candidate": "AdamasV2",
+      "capture_identity": {
+        "closure_sha256": "720ec0e2121c05a2cc8db6b8faf90b1ffbed125d6bccdb3bbd99aeb55474f6fd",
+        "head": "08c59f143f0aa9f0c2e49213f2856043444fc0da",
+        "manifest_sha256": "983e820229efb62cdfb12f1f675ce13be93ddd0b7a02d8d345929cd8980d0219",
+        "pin": {
+          "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+          "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+          "version": "1.21.1"
+        },
+        "schema_sha256": "22b88288b10fff4341b90a8999c1db0920601b8092aa1382443ff6a3790f1ae7"
+      },
+      "file": "candidate-v4-positional-nominal-index-000093.json",
+      "origin": {
+        "producer_receipt_head": "08c59f143f0aa9f0c2e49213f2856043444fc0da",
+        "producer_receipt_sha256": "dfc71af2c65544d3e2ec78c479246692498ea9131e9b248805ac794fbf04452a",
+        "producer_receipt_status": "PASS",
+        "scope": "authentic V4 source-closure artifact retained solely as positional/no-selector control; not relabeled as V5",
+        "source_artifact_name": "member-000093.json",
+        "step": "v4-source-closure-capture"
+      },
+      "parse_status": "Complete",
+      "projection_status": "Complete",
+      "role": "candidate-v4",
+      "sha256": "6b506a68abc2ff30085603e6d1526aa1adc8f549608738c2d4aa8a47238986a0",
+      "source": {
+        "bytes": 1091,
+        "order": 93,
+        "path": "src/adamas_v2/semantic/nominal_index.cr",
+        "sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4"
+      }
+    }
+  ],
+  "producer_receipts": {
+    "fresh_fixture_execution05": {
+      "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+      "scope": "fresh exact fixture Parser/MemberSerializer bytes, V5 wire/route/selector validation, and fresh Pin full-root trees; normalization intentionally blocked by current UnsupportedMethodSignature; no source-closure VerifiedView/CaptureRunner provenance or Pin parity claim",
+      "sha256": "13e488afda30a20890b78b86dd35e099699a6e889f8bfc0080a2d0465e44d2e8",
+      "status": "EXPECTED_RED"
+    },
+    "v4_bridge_capture": {
+      "closure_sha256": "720ec0e2121c05a2cc8db6b8faf90b1ffbed125d6bccdb3bbd99aeb55474f6fd",
+      "head": "08c59f143f0aa9f0c2e49213f2856043444fc0da",
+      "manifest_sha256": "983e820229efb62cdfb12f1f675ce13be93ddd0b7a02d8d345929cd8980d0219",
+      "scope": "Original V4 source-bound capture epoch; retained only for authentic V4 positional control.",
+      "sha256": "dfc71af2c65544d3e2ec78c479246692498ea9131e9b248805ac794fbf04452a",
+      "status": "PASS"
+    }
+  },
+  "schema": "adamas-v2-named-call-projection-fixture-package/v1",
+  "scope": "Five byte-identical held immutable artifacts: two V5 fixture candidates, their two full-root Pin outputs, and one authentic historical V4 positional control. The V5 artifacts originate in historical execution-05, where normalization stopped at UnsupportedMethodSignature; they do not establish current normalization or parity.",
+  "source_files": [
+    {
+      "bytes": 178,
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_direct.cr",
+      "sha256": "2ec06ef72052974cc64e8fa350626660cb0721a529ee8e6fe33990423102fccf"
+    },
+    {
+      "bytes": 156,
+      "path": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_receiver.cr",
+      "sha256": "5bb08f9ee71d5b87bb913de29bf5e10ab77c6111dbae5b1efbdfccce017bfb8c"
+    },
+    {
+      "bytes": 1091,
+      "path": "src/adamas_v2/semantic/nominal_index.cr",
+      "sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4"
+    }
+  ],
+  "status": "held-immutable-fixture-package",
+  "total_artifact_bytes": 85865
+}

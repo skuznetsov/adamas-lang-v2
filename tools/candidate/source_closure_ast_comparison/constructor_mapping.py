@@ -45,12 +45,21 @@ class _PinObject:
 
 
 class _Context:
-    def __init__(self, graph: Any, source_bytes: bytes, pin_schema: dict[str, Any], member_path: str, source_index: Any):
+    def __init__(
+        self,
+        graph: Any,
+        source_bytes: bytes,
+        pin_schema: dict[str, Any],
+        member_path: str,
+        source_index: Any,
+        named_call_plan: Any | None = None,
+    ):
         self.graph = graph
         self.source = source_bytes
         self.schema = pin_schema
         self.member_path = member_path
         self.source_index = source_index
+        self.named_call_plan = named_call_plan
         self.generated: list[GeneratedConstructorNode] = []
         self.cache: dict[Any, _PinObject] = {}
         self.consumed_roles: set[Any] = set()
@@ -67,6 +76,14 @@ class _MappingAPI:
 
     def node(self, ref: Any) -> dict[str, Any]:
         return self.ctx.graph.nodes[ref]
+
+    def named_call(self, ref: Any) -> Any | None:
+        plan = self.ctx.named_call_plan
+        return None if plan is None else plan.call_for(ref)
+
+    def named_argument(self, ref: Any) -> Any | None:
+        plan = self.ctx.named_call_plan
+        return None if plan is None else plan.named_for(ref)
 
     def children(self, ref: Any) -> list[Any]:
         return _children(self.ctx, ref)
@@ -547,11 +564,11 @@ def _map_node(ctx: _Context, ref: Any) -> _PinObject:
         )
     elif kind in {"ClassDef", "ModuleDef", "MethodDef", "MethodSelfReceiver", "MethodParameter", "InstanceVariableParameter", "VisibilityModifier"}:
         result = _family("definition_mapping").map_node(ctx, ref, _MappingAPI(ctx))
-    elif kind in {"Require", "StringLiteral", "Var", "InstanceVariable", "Assign"}:
+    elif kind in {"Require", "StringLiteral", "Var", "InstanceVariable", "BoolLiteral", "Assign"}:
         result = _family("leaf_mapping").map_node(ctx, ref, _MappingAPI(ctx))
     elif kind in {"If", "Unless", "Return", "And", "Or"}:
         result = _family("control_mapping").map_node(ctx, ref, _MappingAPI(ctx))
-    elif kind in {"Call", "CallWithBlock", "Block"}:
+    elif kind in {"Call", "CallWithBlock", "Block", "NamedArgument"}:
         result = _family("call_mapping").map_node(ctx, ref, _MappingAPI(ctx))
     elif kind in {"NumberLiteral", "ReadInstanceVar", "ExpressionsParen"}:
         result = _family("expression_mapping").map_node(ctx, ref, _MappingAPI(ctx))
@@ -653,9 +670,12 @@ def _map_authenticated_graph(
     pin_schema: dict[str, Any],
     member_path: str,
     source_index: Any,
+    named_call_plan: Any | None = None,
 ) -> MappingResult:
     """Map the admitted constructor subset or raise a typed, tree-free refusal."""
-    context = _Context(graph, source_bytes, pin_schema, member_path, source_index)
+    context = _Context(
+        graph, source_bytes, pin_schema, member_path, source_index, named_call_plan,
+    )
     try:
         root_node = graph.nodes[graph.root]
         if root_node["kind"] == "Expressions":

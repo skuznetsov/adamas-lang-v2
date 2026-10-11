@@ -460,7 +460,19 @@ def _method(ctx: Any, ref: Any, api: Any) -> Any:
     if not _space_lf(api.source[body_end:end_start], require_line_break=True):
         _fail(api, ref, "UnsupportedMethodBodyTail", "children", "only whitespace and line breaks may separate body from the closing `end`")
 
-    args, return_type, splat_index = _signature(ctx, signature_ref, api)
+    if signature_start == signature_end:
+        if receiver_ref is not None or api.children(signature_ref):
+            _fail(
+                api,
+                signature_ref,
+                "UnsupportedMethodSignature",
+                "span",
+                "an empty signature is admitted only for a receiver-free method with no source-authored parentheses",
+            )
+        api.neutral(signature_ref)
+        args, return_type, splat_index = [], None, None
+    else:
+        args, return_type, splat_index = _signature(ctx, signature_ref, api)
     api.consume(signature_ref)
     api.neutral(body_ref)
     body_children = api.children(body_ref)

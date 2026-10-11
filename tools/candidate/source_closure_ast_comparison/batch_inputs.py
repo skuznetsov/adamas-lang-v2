@@ -27,6 +27,7 @@ EXPECTED_MEMBER_COUNT = 105
 MAX_LINEAGE_BYTES = 64 * 1024
 MAX_CANDIDATE_RECORD_BYTES = 8 * 1024 * 1024
 MAX_CANDIDATE_ARTIFACT_BYTES = 16 * 1024 * 1024
+MAX_CANDIDATE_SCHEMA_BYTES = 256 * 1024
 MAX_SOURCE_BYTES_EACH = 64 * 1024
 MAX_SOURCE_BYTES_TOTAL = 2 * 1024 * 1024
 LINEAGE_V1_SCHEMA = "adamas-v2-source-closure-all105-lineage/v1"
@@ -66,6 +67,7 @@ class BatchInputBinding:
     pin: tuple[str, str, str]
     pin_capture_binding: Any
     candidate_schema_id: str = "adamas-v2-candidate-syntax-graph/v4"
+    named_call_arguments_schema: str | None = None
 
 
 def _sha256(raw: bytes) -> str:
@@ -301,6 +303,35 @@ def _fixed_modules(repo_root: Path, candidate_schema_id: str) -> tuple[ModuleTyp
 
 def _parse_json(wire: ModuleType, raw: bytes, cap: int, label: str) -> Any:
     return wire.parse_json(raw, cap=cap, label=label)
+
+
+def _typed_json_equal(left: Any, right: Any) -> bool:
+    """Compare parsed JSON without Python's bool/int equality overlap."""
+    pending = [(left, right)]
+    seen: set[tuple[int, int]] = set()
+    while pending:
+        actual, expected = pending.pop()
+        if type(actual) is not type(expected):
+            return False
+        if type(actual) is dict:
+            pair = (id(actual), id(expected))
+            if pair in seen:
+                return False
+            seen.add(pair)
+            if set(actual) != set(expected):
+                return False
+            pending.extend((actual[key], expected[key]) for key in actual)
+        elif type(actual) is list:
+            pair = (id(actual), id(expected))
+            if pair in seen:
+                return False
+            seen.add(pair)
+            if len(actual) != len(expected):
+                return False
+            pending.extend(zip(actual, expected, strict=True))
+        elif actual != expected:
+            return False
+    return True
 
 
 def _manifest_keys(rows: ModuleType, verified: Any, label: str) -> tuple[Any, ...]:
@@ -683,6 +714,16 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
         schema_path=schema_path,
         schema_module=schema_module,
     )
+    candidate_schema_bytes = _read_beneath(
+        repo_root, route.map_path, MAX_CANDIDATE_SCHEMA_BYTES, "candidate schema map",
+    )
+    if _sha256(candidate_schema_bytes) != candidate_schema_sha256:
+        raise BatchInputError("candidate schema bytes differ from the verified loader digest")
+    candidate_schema_from_bytes = _parse_json(
+        wire, candidate_schema_bytes, MAX_CANDIDATE_SCHEMA_BYTES, "candidate schema map",
+    )
+    if not _typed_json_equal(candidate_schema_from_bytes, candidate_schema):
+        raise BatchInputError("candidate schema bytes do not encode the verified loader map")
     if binding.pin != historical_verified.pin:
         raise BatchInputError("Pin identity differs from the authenticated historical manifest")
     candidate_view_path = binding.candidate_run_dir / "verified-view.json"
@@ -747,6 +788,7 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
         })
     saved_view = copy.deepcopy(verified_view)
     saved_candidate_schema = copy.deepcopy(candidate_schema)
+    saved_candidate_schema_bytes = bytes(candidate_schema_bytes)
     saved_pin_schema = copy.deepcopy(pin_schema)
 
     def materialize_pair(pair: Any) -> Any:
@@ -809,6 +851,10 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
             pin_schema=copy.deepcopy(saved_pin_schema),
             pin_tree=pin_materialized.tree,
             candidate_schema_id=binding.candidate_schema_id,
+            candidate_route=route,
+            candidate_schema_sha256=candidate_schema_sha256,
+            candidate_schema_bytes=saved_candidate_schema_bytes,
+            named_call_arguments_schema=binding.named_call_arguments_schema,
         )
 
     return rows.BatchInputs(pairs=pairs, materialize_pair=materialize_pair)

@@ -1,0 +1,952 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "named-call-arguments-projection",
+  "title": "Named-call candidate-to-Pin projection and authority phase 2",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded V5 named-call projection slice is verified: the independent selector/route and relocation controls pass; fresh full-root Pin parity is Equal for the direct and receiver named-call fixtures (13 and 17 objects); and the current-V5 nominal_index candidate from the audited Bv4 census epoch normalizes Complete and compares Equal to a fresh Pin tree across all 66 root objects.",
+    "scope": "This claim is limited to the tested V5 selector/route and tamper controls, the two exact held named-call fixture roots, and one positional-only nominal_index member captured from the current 141-member V5 source closure and compared to a fresh pinned-Crystal tree on the same Bv4 candidate artifact/input epoch. The nominal member contains zero NamedArgument nodes. Each gate remains bound to its exact snapshot and artifact hashes.",
+    "not_claimed": [
+      "Whole-roster Candidate CaptureRunner completion, parse/projection classification, or Pin parity across all 141 source members.",
+      "That the nominal_index control exercises named arguments; its captured candidate has zero NamedArgument nodes.",
+      "That the two held fixtures establish general parser compatibility beyond their exact direct and receiver forms.",
+      "Named-call binding/runtime semantics, full Crystal/stdlib compatibility, or S1/bootstrap sufficiency.",
+      "That the relocation gate proves portability beyond its recorded relocated checkout."
+    ]
+  },
+  "tested_source_state": {
+    "base_head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+    "binding_note": "The producer and replay receipts name base HEAD 67c92418b5df80e0296eaa3a9b1d2d0392e8f692; HEAD alone does not identify dirty-tree bytes. Fixture parity execution 10 binds 2,991 inputs (d32306ca83155f44c6c19dd456d068ee95b2bf5ec9172bf21ef54c2a87678a05), and execution 11 is a fresh, root-audited run on its separate 3,003-input snapshot (9931172aab078309900377bd776f2e06e9e0030045f2acd2db4c2e5babc6cdcd). The current-V5 Bv4 source census/VerifiedView/Candidate CaptureRunner binds 2,143 inputs (payload 08c968a926cf4995231b28e33d8135c3539017f4f5cab3a24b774324505aecff; envelope 789439733fc7a6764366c0dc9e5ca66f9fc89e1dd73231ce521b01d64c1b1d76). Nominal Pin comparison execution 03 compares that exact Bv4 candidate artifact on a separate 4,304-binding verification snapshot (payload 1e1f410986135ba8b538323d53c1d9e2598fa2c7ff17c7375691485f90704aa9; envelope 8be621e7c3bde936f2ee54a1cb26d82368faae6f7d569717c00c8ae386cb3534). This is the fresh same-capture-epoch nominal comparison; execution 02 is a distinct historical positional control epoch. Checker and relocation receipts bind their own snapshots. Per-file hashes below are the packet-assembly source inventory, not substitutes for those run snapshots.",
+    "candidate_schema_id": "adamas-v2-candidate-syntax-graph/v5",
+    "candidate_schema_sha256": "3decf5dd51ac75d0ab4875d2839756c78b752e2773fb2df2e41168537f41b84b",
+    "current_projection_production_sha256": [
+      {
+        "path": "tools/candidate/source_span_named_call_arguments_projection.py",
+        "sha256": "683a4ebc1d064eff2721b8696da923a5ecfebd16d9d3ac103060119c061d2da8"
+      },
+      {
+        "path": "tools/candidate/source_span_pin_normalizer.py",
+        "sha256": "4aa2277bff5356eac2bb726fef0bd5a49c89061281041445b9daf51b82b61882"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_schema_route.py",
+        "sha256": "1b6952fbc97162fcf97948ef4679b2ef00c68bac48ff7bd94eda3129ee77217d"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/batch_inputs.py",
+        "sha256": "dea8d3df502bdd5756aeab9f8e7b36de6c91128d156abd662926fffabf5c056a"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/batch_rows.py",
+        "sha256": "b85c9c50a7194c9fa5ff7384db5aac2a130f83601a39881fe1e501b6cf70196b"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/call_mapping.py",
+        "sha256": "450e46c24d874778746f31e72627d17552e25f444e657c60d07af91accfd09f3"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/candidate_graph.py",
+        "sha256": "ca59b1375f4cf67b5fafc8a60aaa06176ca88c191eccf36c3646021e6e32b194"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/compare.py",
+        "sha256": "8557d0b66c6c73a2dcb9bd44651aeec98888ade6cad7aa0e82e4253560e15fd6"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/constructor_mapping.py",
+        "sha256": "0dd1c59cd503ec86166064cd823527e46e035d0f6b27aa8e3f54919e6702579b"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/control_mapping.py",
+        "sha256": "e37cc2d872622e4fa1342947827d08f51a1810a11913bdd1b137a3226ab1aac6"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/definition_mapping.py",
+        "sha256": "6240caa1bf8056d1df832f6f96f1fa3bd92d06192a5758b371caf67c096d8936"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/expression_mapping.py",
+        "sha256": "ccac412d945c7974309fb8bc7ebc0defef95f773521112a31b04a54ea7dcebcd"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/leaf_mapping.py",
+        "sha256": "ef26d7f90e6e00e58d2adae73856ed66ea0b8a2a78ddbcaa87edbfc3267adbbe"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/locations.py",
+        "sha256": "cd4b7ea8c6ea54d00b067346c348b841cf873010a31f25cbd8f36c4f27df4019"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/normalize.py",
+        "sha256": "1a4a929ffad25e79542cc3db3812b044227c9827cdc8a267ff81e6877d1efa8e"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/offline_batch.py",
+        "sha256": "2d0bb0af846f0292941e7ee78739497bc5d3ce74e64aa792f7c137546aff54e5"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/pin_capture.py",
+        "sha256": "e9a90384dccf81e77d3d9ca534dfba8890c5a4e3b686d56fd7d2fbc3d4347b69"
+      },
+      {
+        "path": "tools/candidate/source_closure_ast_comparison/type_mapping.py",
+        "sha256": "ebd5a8beb6030c443e86f0e78d6d2759f0614bfcefff6c00c4bda3c21e506cc7"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_tree/wire.py",
+        "sha256": "91588af11ff30cffdd7350704f83aef87cc6281c7a778c998041d5138c067641"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_tree/named_call_arguments_validation.py",
+        "sha256": "4f9205f6f1a6b0890040ab9a5581e115080ac546b47979356693d4f027ae8751"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_schema_v5.py",
+        "sha256": "028beaa7a1ba99e408569f6cab99b9ae1c8213790c65182c88659e6a8ba3fd5b"
+      },
+      {
+        "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+        "sha256": "3decf5dd51ac75d0ab4875d2839756c78b752e2773fb2df2e41168537f41b84b"
+      }
+    ]
+  },
+  "gates": {
+    "fresh_fixture_signature_boundary": {
+      "status": "EXPECTED_RED",
+      "result": "/private/tmp/adamas-v2-named-call-fixture-v5-20261011-01/execution-05/result.json",
+      "result_sha256": "13e488afda30a20890b78b86dd35e099699a6e889f8bfc0080a2d0465e44d2e8",
+      "input_snapshot_sha256": "13f342bb85f6938b4b6efee82e1c148dcca386729c7e847928e8a312bb75935e",
+      "input_snapshot_stable": true,
+      "observation": "Fresh parser/member-serializer outputs and both Pin full-root captures completed. V5 validation completed, then normalization returned UnsupportedMethodSignature at tree.nodes[a0:2].span for both fixtures; tree was absent and parity was blocked. The zero-width signatures were at bytes 47 and 49 with no children.",
+      "members": [
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_direct.cr",
+          "candidate_artifact_sha256": "c5f60e5f772a41456117014e539124e1271123fa1d23a0b4a1cdd1cc1bbf4af4",
+          "pin_artifact_sha256": "e482ca123acbceddea32e0fec3ff6348333fe0cf4ef498cd7fc620ebe647109c",
+          "pin_object_count": 13
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_receiver.cr",
+          "candidate_artifact_sha256": "1a4a3351acdfda2f5def2716306369e97abcdcb99a9c99dfbefcd5e59adce399",
+          "pin_artifact_sha256": "5643c0c8445e3f495ef60e0084624223ff7d1c121e52b3baf1b13758a761dec0",
+          "pin_object_count": 17
+        }
+      ],
+      "steps": [
+        {
+          "name": "fresh-candidate-parser-and-member-serializer",
+          "status": "PASS",
+          "step_result_sha256": "c8b5f70a67d74029207dcc28927a7812927a94817189e3eb7667061d017aa11c",
+          "exit_code": 0,
+          "stdout_bytes": 1483,
+          "stdout_sha256": "0c3ccee5cc06ad5f0065e78db837e41ef4557b3dd284d23fbf4395dfdff8ccff",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "name": "fresh-pin-full-root-0",
+          "status": "PASS",
+          "step_result_sha256": "130296fabc1e208dd3b6f43659da7c9260e2abe5035364ccddcdb9c8a05e3bae",
+          "exit_code": 0,
+          "stdout_bytes": 549,
+          "stdout_sha256": "819365aae2fb4b47788039f3c1a6b6674eb189994bbf2775e7cbacf17471b9c8",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "name": "fresh-pin-full-root-1",
+          "status": "PASS",
+          "step_result_sha256": "26cecad111e74b958e9bb6192be98cc086f763bbf331aac6e8b3442ce685b73d",
+          "exit_code": 0,
+          "stdout_bytes": 551,
+          "stdout_sha256": "061ca74fab9142d263e8dd0cf0504a2a6323dab1cd1888920c534b227cf260a9",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "name": "v5-wire-route-normalization-and-pin-full-tree-validation",
+          "status": "PASS",
+          "step_result_sha256": "5dcf9aad1ca89e1c21055965fd6cb43eb8f496dbd2f7a967a376d03d0320cb82",
+          "exit_code": 0,
+          "stdout_bytes": 2132,
+          "stdout_sha256": "88ee23d8eac1db3c625a2382de84ccce4d6d56e25947995e163fd079112fd7e9",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        }
+      ]
+    },
+    "replay_07_harness_failure": {
+      "status": "HARNESS_FAILURE",
+      "result": "/private/tmp/adamas-v2-named-call-fixture-v5-20261011-01/execution-07/result.json",
+      "result_sha256": "011f2b1b63fdca5cbf20e391f53e655691b3531d223dd9f92e7f4d98dbfceb12",
+      "step_result": "/private/tmp/adamas-v2-named-call-fixture-v5-20261011-01/execution-07/process/replay-verifier/step-result.json",
+      "step_result_sha256": "097ad2e6ea4cca97604ea0f4cff694b9337c4aaa0e3314acb461d127cbbe7848",
+      "input_snapshot_sha256": "c4255cace3ff7250b908cd874cc7113b9f1f30cf2d8839ac5ecb368fec729160",
+      "input_snapshot_stable": true,
+      "exit_code": 2,
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 100,
+      "stderr_sha256": "aa0f8ec02aa2b99b6b794205a3148b143c7fd2fce3ad605b77982acfdd848ca5",
+      "stderr_observation": "replay verifier refused: ReplayError: original fresh producer terminal record is not canonical JSON",
+      "process_group_absent_after_cleanup": true,
+      "interpretation": "Harness refusal before mapper evaluation; this is not evidence for or against projection behavior."
+    },
+    "replay_09_bool_boundary": {
+      "status": "EXPECTED_NEXT_UNSUPPORTED",
+      "result": "/private/tmp/adamas-v2-named-call-fixture-v5-20261011-01/execution-09/result.json",
+      "result_sha256": "fc7f4bd8bef430274e4dae5dbbf00ce16f4a7b36f9aaa23d7c61bb557972080f",
+      "step_result_sha256": "3a14045be88252274ed3523849a2e2078a24313b9cff093a01c898b5f09cfa47",
+      "repo_runtime_input_snapshot_sha256": "b28a5c1093c9b3093f9a4948bf22fc7d752dc88a41d5fd5a5c9655bb24a05bbe",
+      "stdout_bytes": 4945,
+      "stdout_sha256": "7581b516c17df270bb8e9644d28aff27a99d7731a548a4e46dbc666ab26973d3",
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "process_group_absent_after_cleanup": true,
+      "observation": "After the narrow empty receiver-free MethodSignature mapping repair, both fixture normalizations reached the next unsupported kind: BoolLiteral. Candidate spans were [100,104) (direct, node a0:4) and [126,130) (receiver, node a0:10); the independent Pin values were true at line 6, columns 9–12 and line 4, columns 57–60. This receipt is bound to its recorded pre-Bool production hashes and is not a test of the current Bool mapping edits."
+    },
+    "fresh_fixture_nullable_named_args_boundary": {
+      "status": "EXPECTED_RED",
+      "result": "/private/tmp/adamas-v2-named-call-fixture-v5-20261011-01/execution-06/result.json",
+      "result_sha256": "04a9d80c2afa6be2d2a4b97b40b37e26ec4a2ef78c508bf18b93c4bcb596dbe0",
+      "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+      "input_snapshot": {
+        "bindings": 2991,
+        "sha256": "726d0f355a79138042bdb7d471e20af1230f1be36e91e4a395c9f60cc5e810d0",
+        "inputs_before_json_sha256": "e62a409db8a710a743729561ff18b1fc625e7c149cb26574593504c06f74f96e",
+        "inputs_after_json_sha256": "e62a409db8a710a743729561ff18b1fc625e7c149cb26574593504c06f74f96e",
+        "stable": true
+      },
+      "observation": "Fresh candidate parser/member-serializer output and both Pin full-root emissions completed. V5 normalization then refused at objects[3].named_args with ProjectionUnsupported: malformed ordered sequence. The Pin Call field is declared `Array(NamedArgument)?`; both active call-mapping branches emitted the non-nullable tag `Array(NamedArgument)`. At the execution-06 failure epoch, both call-mapping branches still emitted the non-nullable tag. The subsequent execution-10 fixture parity run exercised the corrected nullable tag and completed normalization plus full-root equality for both fixtures.",
+      "steps": [
+        {
+          "name": "fresh-candidate-parser-and-member-serializer",
+          "status": "PASS",
+          "step_result_sha256": "f4db0e5632fac000621588ba9d7dffc0e0dc51bcd203562689e66bef748187ff",
+          "exit_code": 0,
+          "stdout_bytes": 1483,
+          "stdout_sha256": "f84d8282b201ca0da024409a4d48aeb728471d04320ccf83b0db693ca719c309",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "name": "fresh-pin-full-root-0",
+          "status": "PASS",
+          "step_result_sha256": "017420a49da31eac36a7079f1b21c4723e61006ab95f6547479c4282a3e44d1a",
+          "exit_code": 0,
+          "stdout_bytes": 549,
+          "stdout_sha256": "f5d0024805658408e9ae5095ad4d926cc2b0a672243157750ea56f202ed5f2b3",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "name": "fresh-pin-full-root-1",
+          "status": "PASS",
+          "step_result_sha256": "46dd1329b0bdb63f10da67d7c9022f2ba0a2172b115ccb3883e281cad61e20f1",
+          "exit_code": 0,
+          "stdout_bytes": 551,
+          "stdout_sha256": "1ee837b52e12193382be4a0d33efb59eaf1e4304f4ee326247ca11f957803b11",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "name": "v5-wire-route-normalization-and-pin-full-tree-validation",
+          "status": "EXIT_FAILURE",
+          "step_result_sha256": "cc2b2a0c08adeb971c4df8697c8fa52b0f1398b00266e5123d9b8815537efa3e",
+          "exit_code": 1,
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_bytes": 561,
+          "stderr_sha256": "47ada8077e1fa6a56892cd86d4a939d3cc031bccd7055a6f000b78cbfad1fc3b",
+          "stderr_observation": "RuntimeError: full rooted Pin comparison failed for the direct fixture: ProjectionUnsupported: objects[3].named_args: malformed ordered sequence",
+          "process_group_absent_after_cleanup": true
+        }
+      ],
+      "artifacts": {
+        "candidate_direct_sha256": "c5f60e5f772a41456117014e539124e1271123fa1d23a0b4a1cdd1cc1bbf4af4",
+        "candidate_receiver_sha256": "1a4a3351acdfda2f5def2716306369e97abcdcb99a9c99dfbefcd5e59adce399",
+        "pin_direct_sha256": "e482ca123acbceddea32e0fec3ff6348333fe0cf4ef498cd7fc620ebe647109c",
+        "pin_receiver_sha256": "5643c0c8445e3f495ef60e0084624223ff7d1c121e52b3baf1b13758a761dec0"
+      },
+      "interpretation": "This is a real source-bound mapping red after the prior signature boundary was repaired. It does not verify the current nullable-tag correction or establish parity."
+    },
+    "fresh_named_fixture_full_root_parity": {
+      "status": "PASS_WITHIN_SCOPE",
+      "result": "/private/tmp/adamas-v2-named-call-fixture-v5-20261011-01/execution-10/result.json",
+      "result_sha256": "bbbe3f2141bd41df79058d98d9c1c05d8a8e543117e210c290f1e8f99625778c",
+      "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+      "candidate_schema_id": "adamas-v2-candidate-syntax-graph/v5",
+      "candidate_schema_sha256": "3decf5dd51ac75d0ab4875d2839756c78b752e2773fb2df2e41168537f41b84b",
+      "input_snapshot": {
+        "bindings": 2991,
+        "sha256": "d32306ca83155f44c6c19dd456d068ee95b2bf5ec9172bf21ef54c2a87678a05",
+        "stable": true
+      },
+      "observation": "Fresh candidate parser/member-serializer artifacts and independent Pin full-root artifacts were produced. Both candidates passed parse, projection, normalization, and full-root comparison: direct Equal with 13 object pairs; receiver Equal with 17 object pairs. Root audited the input bindings, step receipts and streams, and absent owned process groups. This is held-fixture parity only; it is not the source-closure nominal probe or a full-roster comparison.",
+      "members": [
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_direct.cr",
+          "candidate_artifact_sha256": "c5f60e5f772a41456117014e539124e1271123fa1d23a0b4a1cdd1cc1bbf4af4",
+          "pin_artifact_sha256": "e482ca123acbceddea32e0fec3ff6348333fe0cf4ef498cd7fc620ebe647109c",
+          "candidate_parse_status": "Complete",
+          "candidate_projection_status": "Complete",
+          "normalization_status": "Complete",
+          "parity": "Equal",
+          "equal_object_pairs": 13
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_receiver.cr",
+          "candidate_artifact_sha256": "1a4a3351acdfda2f5def2716306369e97abcdcb99a9c99dfbefcd5e59adce399",
+          "pin_artifact_sha256": "5643c0c8445e3f495ef60e0084624223ff7d1c121e52b3baf1b13758a761dec0",
+          "candidate_parse_status": "Complete",
+          "candidate_projection_status": "Complete",
+          "normalization_status": "Complete",
+          "parity": "Equal",
+          "equal_object_pairs": 17
+        }
+      ],
+      "steps": {
+        "all_four_passed": true,
+        "streams_complete": true,
+        "stderr_empty": true,
+        "owned_process_groups_absent": true
+      },
+      "interpretation": "Robust for the two recorded fixture trees and exact snapshot; not general or closure-wide parity evidence."
+    },
+    "fresh_current_v5_census_and_nominal_candidate_probe": {
+      "status": "PASS_WITHIN_CAPTURE_SCOPE; SEPARATE_PIN_CONTROL_EPOCH",
+      "result": "/private/tmp/adamas-v2-named-call-current-v5-census-20261011-03/execution-01/result.json",
+      "result_sha256": "0932619a3ec1d7f0415e35fc9490c4c57f520a776d15687aca7d0aa0524db78b",
+      "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+      "input_snapshot": {
+        "bindings": 2143,
+        "file_and_external_bindings": 2122,
+        "focused_helper_aliases": 21,
+        "bytes": 88505997,
+        "canonical_payload_sha256": "a0ff7e96745e308101a4d917bbb7ac61cf29c0e659e59189926b86ec707cd016",
+        "envelope_sha256": "7d58e625f3b7be9c4a1fa50359e1e684d6054a9f7e586211601d75b5ca8241b5",
+        "stable_after_run": true
+      },
+      "source_census": {
+        "status": "PASS",
+        "manifest_sha256": "7b9bc41b0f509136e055c1fbe126958ebc701adc5e6ba2c70436c22f4fec5554",
+        "closure_sha256": "b9f8fcc04868115de8555a24d2d0bf672f9196478af2e1c07e82c1008953a92a",
+        "member_count": 141,
+        "edge_count": 199,
+        "local_edges": 172,
+        "external_edges": 27,
+        "manifest_serialized_bytes": 97223,
+        "source_bytes_across_members": 1562290,
+        "dirty_source_paths": []
+      },
+      "verified_view": {
+        "status": "PASS",
+        "sha256": "5d0e8a240ecf717bd0fdb81bfffe63cb61db582a12208e7339fef12a05a71183",
+        "schema_sha256": "3decf5dd51ac75d0ab4875d2839756c78b752e2773fb2df2e41168537f41b84b"
+      },
+      "nominal_index_probe": {
+        "status": "PASS_CANDIDATE_ONLY",
+        "member_order": 97,
+        "path": "src/adamas_v2/semantic/nominal_index.cr",
+        "source_sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4",
+        "candidate_artifact_sha256": "2c5cfdb723623f3433378599a35402b33c9828f8bbed65f6589355dd0484b276",
+        "parse_status": "Complete",
+        "projection_status": "Complete",
+        "wire_validation": "PASS",
+        "tree_present": true,
+        "named_argument_node_count": 0,
+        "pin_comparison": "PASS_WITHIN_SCOPE; see fresh_current_v5_nominal_index_pin_comparison_execution_02"
+      },
+      "steps": {
+        "fresh_source_census_receipt_sha256": "9628cf4c94800228a3fada677660a4471e75bc69a4807e5ab60bf187fd7f799c",
+        "verified_view_receipt_sha256": "c9f06e9c7acadf3a3af086a0c4331b88a140347c33530f9695499f3ee8b7184a",
+        "candidate_capture_receipt_sha256": "7d0d87a74e65b5ff9c098ea122d2dfd7b6f3296fa39cc70742b3f82a0690f4e1",
+        "all_three_passed": true,
+        "streams_complete": true,
+        "stderr_empty": true,
+        "owned_process_groups_absent": true,
+        "isolated_python_bytecode_cache_prefixes": true
+      },
+      "interpretation": "This historical v3 run is a fresh current-v5 literal/header census, authenticated VerifiedView, and one Candidate CaptureRunner probe invoked by pinned original Crystal. Its nominal_index candidate has a separate positional-only Pin comparison receipt with a different 4,304-binding snapshot; do not combine the two snapshots as one end-to-end gate. The newer Bv4 run is separately bound and has no Pin comparison yet. Neither run establishes full-roster capture or 141-member Pin parity."
+    },
+    "fresh_current_v5_census_v2_cache_drift": {
+      "status": "HARNESS_FAILURE",
+      "result": "/private/tmp/adamas-v2-named-call-current-v5-census-20261011-01/execution-01/failure-result.json",
+      "result_sha256": "526d34d04c40771be30a213a191f945cc2f9494ed8571fa784a73d237ef5e8c6",
+      "input_snapshot_sha256": "3afd479e0f661cbd353ece69c58f7e71d236bc731b1ad4795a5613be81038505",
+      "observed_bindings": 2137,
+      "changed_bindings": 2,
+      "changed_binding_class": "ignored repository-generated Python bytecode files",
+      "unchanged_bindings": 2135,
+      "detail": "protected input snapshot changed during the capture pipeline",
+      "interpretation": "All three child processes succeeded, but the top-level harness rejected two generated .pyc input changes. This is a harness/cache-isolation failure, not evidence for or against candidate mapping. The later v3 run used isolated cache prefixes."
+    },
+    "independent_projection_checker_execution_01_harness_failure": {
+      "status": "HARNESS_FAILURE",
+      "result": "/private/tmp/adamas-v2-named-call-projection-gate-20261011-01/execution-01/result.json",
+      "result_sha256": "9f075f0d94ee5dd1a89ba8bd22c618bcc63b201fa472352492e0aeecf15cb128",
+      "input_snapshot": {
+        "bindings": 2873,
+        "bytes": 78521346,
+        "sha256": "7ef1f8797575d5a32a62266f861dd381a03839305b2541ca5eea6ec1dac5d333",
+        "stable": true
+      },
+      "checker_sha256": "2dd85a9a0b62d5a686f164dc574ac05ac3b717f88af96d499ab21950eef3a080",
+      "wire_sha256": "91588af11ff30cffdd7350704f83aef87cc6281c7a778c998041d5138c067641",
+      "scope": "named-call projection selector and route falsifiers; not live capture or Pin AST parity",
+      "step": {
+        "status": "EXIT_FAILURE",
+        "exit_code": 1,
+        "elapsed_seconds": 0.322051,
+        "stdout_bytes": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_bytes": 860,
+        "stderr_sha256": "44a1ce14d00d6a336d945143ac5b0f2255291a64ed456a0a77f8eff8f0995397",
+        "streams_complete": true,
+        "owned_process_group_absent": true
+      },
+      "cause": "The checker fixture equated document.candidate with the v5 schema ID. The actual producer and wire contract require candidate=\"AdamasV2\" and place the selected wire schema ID in the schema field.",
+      "interpretation": "Root-audited checker harness fixture mismatch; no mapper or wire production regression was established. The independent checker remains pending a corrected fresh run."
+    },
+    "fresh_nominal_index_pin_control_execution_01_harness_failure": {
+      "status": "HARNESS_FAILURE",
+      "result": "/private/tmp/adamas-v2-nominal-pin-control-20261011-01/execution-01/result.json",
+      "result_sha256": "fbe339ef6dab72686cdd546be76622730193c3c8f323fe24fe7efd237188d736",
+      "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+      "input_snapshot": {
+        "bindings": 4304,
+        "sha256": "323daa2c2e9b985d229dcaddc19ea6e8bfdf4d4096302cd058dda142f7bf67c8",
+        "stable": true,
+        "physical_before_after_sha256": "b80f19887fb765e4b7515c42a9912bd7814d93bffd15084310643a122257c6bc"
+      },
+      "pin_emission": {
+        "status": "PASS",
+        "artifact_sha256": "22aa3ee608a8b946babcccadb12de657c81b3c7935835277710502dae0d956f4",
+        "step_result_sha256": "e001b2e7861aec14cc298eefb1a820ab0fe1ef243e8130c4b968187e79a2c0ef",
+        "exit_code": 0,
+        "stdout_bytes": 517,
+        "stdout_sha256": "9bb783df2b4d6f0ff820ec690cd2ac6aedc93161a941cb91cb11b5b670eb65dc",
+        "stderr_bytes": 0,
+        "process_group_absent_after_cleanup": true
+      },
+      "normalization_and_pin_comparison": {
+        "status": "NOT_REACHED",
+        "step_result_sha256": "990256efce076b9d95fea7de2f77008b49aa286d916b78c00c688fa521246f61",
+        "exit_code": 2,
+        "stderr_bytes": 90,
+        "stderr_sha256": "27bbc9b004f363da69850b6ad5ebd0e2afbf89e76fd0683257f2c49ce9e59367",
+        "stderr_observation": "nominal Pin verifier refused: ValueError: not enough values to unpack (expected 3, got 2)",
+        "process_group_absent_after_cleanup": true
+      },
+      "root_audit": {
+        "postbindings_match": true,
+        "persisted_steps_match_top_level_records": true,
+        "streams_complete_and_hash_verified": true,
+        "owned_process_groups_absent": true,
+        "cache_isolation_verified": true
+      },
+      "interpretation": "The fresh pinned Crystal Pin artifact was emitted and the protected inputs remained stable. The private verifier failed while unpacking its inputs, before candidate normalization or Pin comparison; this is a harness failure and gives no production or parity conclusion. Root audit verified the recorded receipts and cleanup."
+    },
+    "fresh_current_v5_nominal_index_pin_comparison_execution_02": {
+      "status": "PASS_WITHIN_SCOPE",
+      "result": "/private/tmp/adamas-v2-nominal-pin-control-20261011-02/execution-02/result.json",
+      "result_sha256": "281f7d14c5258a645ded20e99d02e9a14c9022166718a8abda768ae3943f0b05",
+      "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+      "input_snapshot": {
+        "bindings": 4304,
+        "bytes": 178144100,
+        "canonical_payload_sha256": "68d3d1c0cf78de1483209135feed73bce194afe317d353c7f5ee05f08f9f15f6",
+        "envelope_sha256": "a427085ecd39f1db80cc83f8d54bb013a35ff1fff3640e23d482bb3162aea5b7",
+        "before_after_file_sha256": "b4eaf165f9c87311b63cf4c1e23e7fc2288b443bf154bea845e6854cc0e01528",
+        "stable": true
+      },
+      "source_member": {
+        "order": 97,
+        "path": "src/adamas_v2/semantic/nominal_index.cr",
+        "bytes": 1091,
+        "sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4"
+      },
+      "candidate_artifact_sha256": "2c5cfdb723623f3433378599a35402b33c9828f8bbed65f6589355dd0484b276",
+      "pin_artifact_sha256": "22aa3ee608a8b946babcccadb12de657c81b3c7935835277710502dae0d956f4",
+      "normalization": {
+        "candidate_schema_id": "adamas-v2-candidate-syntax-graph/v5",
+        "named_call_arguments_selector": "named-call-arguments-v1",
+        "normalization_status": "Complete",
+        "comparison": "Equal",
+        "root_object_pairs": 66,
+        "candidate_node_count": 81,
+        "named_argument_node_count": 0,
+        "consumed_source_role_count": 1455,
+        "unconsumed_candidate_role_count": 0,
+        "transport_wrapper_count": 340
+      },
+      "steps": {
+        "pin_step_result_sha256": "5b43cecfb9714cd0516ca3ccb0b1531985d5d696dead44f8a466f63879c45fc3",
+        "pin_elapsed_seconds": 4.142613,
+        "pin_stdout_bytes": 517,
+        "pin_stdout_sha256": "54531d75fba3789a76b83a30176ab1390b7d8d92ecb177a6cb0f0b104f7205e0",
+        "normalization_step_result_sha256": "f3352c16473a22233841baecb179ad2b59daabc60e2e6ba080da680f4211d34b",
+        "normalization_elapsed_seconds": 0.863457,
+        "normalization_stdout_bytes": 1127,
+        "normalization_stdout_sha256": "2a94c6346105e66f25bb3ce1e9dc7793af6cee5d3eb61a48d608287cc8860679",
+        "stderr_empty": true,
+        "owned_process_groups_absent": true,
+        "cache_prefixes_absent_after_cleanup": true
+      },
+      "interpretation": "A fresh pinned Crystal full-root capture for this current-v5 nominal_index source compared Equal to the authenticated candidate normalization over all 66 serialized root-object pairs. This positional-only control contains no NamedArgument nodes; it does not establish the named-call behavior or full 141-member parity."
+    },
+    "independent_projection_checker_execution_02_legacy_adapter_red": {
+      "status": "RED_PRODUCTION_INCOMPATIBILITY",
+      "result": "/private/tmp/adamas-v2-named-call-projection-gate-20261011-01/execution-02/result.json",
+      "result_sha256": "75990a2f8e4dfa6f39a6dd20d6dc436b031da649daec2ce22a144e1a27d1733f",
+      "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+      "input_snapshot": {
+        "bindings": 2873,
+        "bytes": 78521356,
+        "sha256": "7f3eb285eb726fce7aec3eb8d8cb13a38fc752e50e0c98fc7f81b93b6ca1fe59",
+        "stable": true
+      },
+      "checker_sha256": "bc2afe5ba83f66143e858d28d8f027bfa7c683d2ed33449c058a4c49b67a6449",
+      "guard_sha256": "4f9205f6f1a6b0890040ab9a5581e115080ac546b47979356693d4f027ae8751",
+      "wire_sha256": "91588af11ff30cffdd7350704f83aef87cc6281c7a778c998041d5138c067641",
+      "scope": "active and legacy named-call selector/route falsifiers; not live capture or Pin AST parity",
+      "step": {
+        "name": "named-call-projection-selector-and-route-falsifiers",
+        "step_result_sha256": "565095070a139954e5e0665b769defdabab001f76b75b075582391157d02226c",
+        "status": "EXIT_FAILURE",
+        "exit_code": 1,
+        "elapsed_seconds": 0.358374,
+        "stdout_bytes": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_bytes": 2747,
+        "stderr_sha256": "b03b652d85f805ab8c7bfa3ddab09048566b0aa01b862618e2d4d85993a62f9e",
+        "streams_complete": true,
+        "process_group_absent_after_cleanup": true
+      },
+      "observation": "The raw legacy projector received an otherwise valid NamedArgument name_span as a two-item list [83, 90]. It forwarded that raw span unchanged to the wire validator, which requires the authenticated structured span representation and raised ValueError: NamedArgument has no exact key start; the projector surfaced NamedCallOwnershipMismatch at $tree. This is a real legacy projection-path incompatibility, not a harness/oracle mismatch. The approved validation-only adaptation in the shared helper is pending fresh execution.",
+      "interpretation": "The independent checker falsified the current legacy raw projection path within this exact stable-input epoch. It does not negate the separately passing active fixture parity or nominal positional control, and it does not establish a broad parser or Pin parity failure."
+    },
+    "independent_projection_checker_execution_03_legacy_classdef_shape_failure": {
+      "status": "ADAPTER_SHAPE_FAILURE",
+      "result": "/private/tmp/adamas-v2-named-call-projection-gate-20261011-01/execution-03/result.json",
+      "result_sha256": "21aa626206ca0dc5895b528ac237902c5ef0944e1b8d10838048b495e57cb83c",
+      "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+      "input_snapshot": {
+        "bindings": 2873,
+        "bytes": 78532910,
+        "sha256": "5704a32d65f66f0948e7edf2fb6aff7a82b5850d44b69e6fc63d74a7421c936d",
+        "stable": true
+      },
+      "checker_sha256": "948a3fc529b360ddc70ce825a402f87f615888bcc366dd2335e7d7db00dcd9e4",
+      "guard_sha256": "4f9205f6f1a6b0890040ab9a5581e115080ac546b47979356693d4f027ae8751",
+      "wire_sha256": "91588af11ff30cffdd7350704f83aef87cc6281c7a778c998041d5138c067641",
+      "scope": "direct-fixture raw legacy adapter path reached; receiver loop and later active/route cases were not run",
+      "step": {
+        "name": "named-call-projection-selector-and-route-falsifiers",
+        "step_result_sha256": "bd7dd3348c3015bb882f98deab9508b7c2bf59d5a79b8eb717b5f17e0ab511ca",
+        "status": "EXIT_FAILURE",
+        "exit_code": 1,
+        "elapsed_seconds": 0.362927,
+        "stdout_bytes": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_bytes": 1637,
+        "stderr_sha256": "07769b401ebb384b275e0b4495645985c1463afc53ffd0c98057b7ea5d19f344",
+        "streams_complete": true,
+        "process_group_absent_after_cleanup": true
+      },
+      "observation": "The direct fixture raw-plan controls passed through the newly corrected name-span path. The legacy projection adapter then supplied ClassDef with copied wire-neutral fields; the raw full-AST ClassDef mapper requires its exact eight-key metadata shape and rejected the node with `ClassDef carries unrelated metadata in the call-block full-AST schema`. The receiver-loop and later active/route controls did not run. This records a narrow adapter-shape failure; it does not establish a broad mapping or selector/route result.",
+      "interpretation": "Root audited all 2,873 bindings, stable before/after inputs, persisted step equality, raw streams, cache isolation, and absent owned process group. The checker is still incomplete; preserve this failure until the per-kind adapter is corrected and a fresh run reaches all planned cases."
+    },
+    "independent_projection_checker_execution_04_synthetic_pass": {
+      "status": "PASS_WITHIN_SCOPE",
+      "result": "/private/tmp/adamas-v2-named-call-projection-gate-20261011-01/execution-04/result.json",
+      "result_sha256": "2bd9a50a4cac3d2ac64a7b88b60a7659398708d5e680d9ea200acf08811379c0",
+      "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+      "input_snapshot": {
+        "bindings": 2880,
+        "bytes": 78661782,
+        "sha256": "047f35aed6627962de7203cb5ca0154c6e2c80a5c59d6055847830a6ed32a8fc",
+        "stable": true
+      },
+      "checker_sha256": "8d07e09caedbb3195d5e05f058f5a080cc6726955cacd93717dd7627dbb559a8",
+      "projection_helper_sha256": "683a4ebc1d064eff2721b8696da923a5ecfebd16d9d3ac103060119c061d2da8",
+      "guard_sha256": "4f9205f6f1a6b0890040ab9a5581e115080ac546b47979356693d4f027ae8751",
+      "wire_sha256": "91588af11ff30cffdd7350704f83aef87cc6281c7a778c998041d5138c067641",
+      "scope": "bounded source/wire/selector and active/legacy route falsifiers; synthetic guard evidence only, not live capture or Pin AST parity",
+      "step": {
+        "name": "named-call-projection-selector-and-route-falsifiers",
+        "status": "PASS",
+        "step_result_sha256": "6918024629abf399ee1d8b04746787963716a053436cdba6e974f9d5820735e6",
+        "exit_code": 0,
+        "stdout_bytes": 58,
+        "stdout_sha256": "7ec4ad16ffc7d97ea43497c697f020fa4a561448bad3c98cf8d8315b3b1e7dad",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "timeout_seconds": 60,
+        "combined_output_cap_bytes": 1048576,
+        "process_group_absent_after_cleanup": true
+      },
+      "root_audit": {
+        "input_bindings_and_before_after_snapshot": "PASS",
+        "persisted_step_receipt_and_raw_streams": "PASS",
+        "owned_process_group_cleanup": "PASS"
+      },
+      "interpretation": "The bounded independent checker reached and passed its synthetic source, wire, selector, and route falsifiers on this exact snapshot. It is not authenticated live-capture evidence and does not establish Pin parity."
+    },
+    "independent_projection_checker_relocation_tamper_execution_01": {
+      "status": "PASS_WITHIN_SCOPE",
+      "result": "/private/tmp/adamas-v2-named-call-projection-relocation-gate-20261011-01/execution-01/result.json",
+      "result_sha256": "3273e25ead903e056918a852ddaabc157832fca06c640408dc6df77837c90cec",
+      "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+      "input_snapshot": {
+        "bindings": 1188,
+        "bytes": 49890766,
+        "sha256": "93d447bebd0becc4b2eae5b253e205dcade75a9adfced30eb5ec067ed67f3f74",
+        "stable": true
+      },
+      "checker_sha256": "8d07e09caedbb3195d5e05f058f5a080cc6726955cacd93717dd7627dbb559a8",
+      "runner_sha256": "35bf51ae6deea321dc3a8030d1c5f73f08ab6d237b43ed4b52f281134208524e",
+      "supervisor_sha256": "5eb15af778966ad69806c638d148ff2a16c7d2a343292e853bc2aab2409b52d4",
+      "relocated_checkout": {
+        "files": 270,
+        "bytes": 4992409,
+        "sha256": "4b23c420b6b99770b28f27872a4138dca99424de20587631a85397430b90df5d"
+      },
+      "observations": {
+        "relocated_checker": "PASS",
+        "tampered_candidate_digest": "REFUSED",
+        "tampered_candidate_sha256": "6f164f8ccc62cd5493c867ddab3097bd54f161c2f1427d447c1fdf8d9dcacfc9",
+        "tamper_stderr_sha256": "31ef1b6b4b302bb36f7c9ad19f671275047a2487fc1ec6511cf1160fe83bb6a6"
+      },
+      "steps": {
+        "pass_receipt_sha256": "5e90318873c1994950d04fb93d718a013e37c6b6493cf1417682bea0bebcffb0",
+        "pass_stdout_bytes": 58,
+        "pass_stdout_sha256": "7ec4ad16ffc7d97ea43497c697f020fa4a561448bad3c98cf8d8315b3b1e7dad",
+        "tamper_receipt_sha256": "0c1349d74ae262ec72d5ab5bcc2bc06128c591384061d2562fe8bbc67f99ddd5",
+        "tamper_exit_code": 1,
+        "process_groups_absent_after_cleanup": true,
+        "cache_prefixes_absent_after_cleanup": true
+      },
+      "root_audit": "PASS",
+      "scope": "relocated checker execution and immutable candidate-digest refusal after a one-byte JSON whitespace change; not general environment portability or Pin parity"
+    },
+    "fresh_current_v5_census_and_nominal_candidate_probe_execution_01_bv4": {
+      "status": "PASS_WITHIN_SCOPE; SAME_EPOCH_PIN_COMPARISON_PASS",
+      "result": "/private/tmp/adamas-v2-named-call-current-v5-census-20261011-04/execution-01/result.json",
+      "result_sha256": "84d89dad1fe77c4aac50967258e522976bf1230a4d87dd8d2161059bcbfd550d",
+      "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+      "input_snapshot": {
+        "bindings": 2143,
+        "file_and_external_bindings": 2122,
+        "focused_helper_aliases": 21,
+        "bytes": 88506840,
+        "canonical_payload_sha256": "08c968a926cf4995231b28e33d8135c3539017f4f5cab3a24b774324505aecff",
+        "envelope_sha256": "789439733fc7a6764366c0dc9e5ca66f9fc89e1dd73231ce521b01d64c1b1d76",
+        "stable_after_run": true
+      },
+      "source_census": {
+        "status": "PASS",
+        "manifest_sha256": "7b9bc41b0f509136e055c1fbe126958ebc701adc5e6ba2c70436c22f4fec5554",
+        "closure_sha256": "b9f8fcc04868115de8555a24d2d0bf672f9196478af2e1c07e82c1008953a92a",
+        "member_count": 141,
+        "edge_count": 199,
+        "local_edges": 172,
+        "external_edges": 27,
+        "manifest_serialized_bytes": 97223,
+        "source_bytes_across_members": 1562290,
+        "dirty_source_paths": []
+      },
+      "verified_view": {
+        "status": "PASS",
+        "sha256": "5d0e8a240ecf717bd0fdb81bfffe63cb61db582a12208e7339fef12a05a71183",
+        "bytes": 73083,
+        "schema_sha256": "3decf5dd51ac75d0ab4875d2839756c78b752e2773fb2df2e41168537f41b84b"
+      },
+      "nominal_index_probe": {
+        "status": "PASS_CANDIDATE_ONLY",
+        "member_order": 97,
+        "path": "src/adamas_v2/semantic/nominal_index.cr",
+        "source_bytes": 1091,
+        "source_sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4",
+        "candidate_artifact_bytes": 33649,
+        "candidate_artifact_sha256": "2c5cfdb723623f3433378599a35402b33c9828f8bbed65f6589355dd0484b276",
+        "parse_status": "Complete",
+        "projection_status": "Complete",
+        "wire_validation": "PASS",
+        "tree_present": true,
+        "named_argument_node_count": 0,
+        "pin_comparison": "PASS on this exact Bv4 capture epoch; see fresh_current_v5_nominal_index_pin_comparison_execution_03."
+      },
+      "steps": {
+        "source_census_receipt_sha256": "e1a8524434260c9b58830d8fe443a6bbf143701a2885dfedc2c867c4f3617978",
+        "source_census_stdout_bytes": 703,
+        "source_census_stdout_sha256": "b1fedd637c31f4839ff1c592fe54b23d986844165d4ec3ebb7571d6418fd3a1f",
+        "verified_view_receipt_sha256": "84eea55b16f0fcd2e3575dafd57e66a0a8a9e17036f5253086617ebee3aac439",
+        "verified_view_stdout_bytes": 225,
+        "verified_view_stdout_sha256": "40fc36ac738341aa8d78eeab5499c2c29f05dd39a23e8445561fee316d4b8dde",
+        "candidate_capture_receipt_sha256": "0201b1ea3be8795f5d4cdb2e82f61ef0772ce3c663575cd5b2db5814c2458801",
+        "candidate_capture_stdout_bytes": 405,
+        "candidate_capture_stdout_sha256": "636350887efbcc6e5565c5b1c00f8439f2f0a80bf0a3ce1c6b10bcf930635238",
+        "all_three_passed": true,
+        "stderr_empty": true,
+        "owned_process_groups_absent": true,
+        "isolated_python_bytecode_cache_prefixes": true
+      },
+      "root_audit": {
+        "all_2143_live_bindings_and_before_after_snapshot": "PASS",
+        "manifest_members_edges_and_source_hashes": "PASS",
+        "verified_view_roster_equality": "PASS",
+        "candidate_capture_receipts_streams_and_cleanup": "PASS"
+      },
+      "interpretation": "The fresh actual source-census producer, prepare_verified_view.py, and pinned original Crystal Candidate CaptureRunner completed for the current V5 141-member source closure. This is one nominal_index candidate probe on the exact Bv4 epoch; the separately recorded execution-03 gate compared this candidate artifact to a fresh Pin tree and found Equal across 66 root objects. The probe has no named arguments, and neither gate establishes whole-roster CaptureRunner completion or 141-member parity."
+    },
+    "fresh_named_fixture_full_root_parity_execution_11": {
+      "status": "PASS_WITHIN_SCOPE",
+      "result": "/private/tmp/adamas-v2-named-call-fixture-v5-20261011-01/execution-11/result.json",
+      "result_sha256": "422fd697644073a2839650165cb422d5e4a5a5c226b15ed15fc134e319d90a57",
+      "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+      "candidate_schema_id": "adamas-v2-candidate-syntax-graph/v5",
+      "candidate_schema_sha256": "3decf5dd51ac75d0ab4875d2839756c78b752e2773fb2df2e41168537f41b84b",
+      "input_snapshot": {
+        "sha256": "9931172aab078309900377bd776f2e06e9e0030045f2acd2db4c2e5babc6cdcd",
+        "stable": true
+      },
+      "members": [
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_direct.cr",
+          "candidate_artifact_sha256": "c5f60e5f772a41456117014e539124e1271123fa1d23a0b4a1cdd1cc1bbf4af4",
+          "pin_artifact_sha256": "e482ca123acbceddea32e0fec3ff6348333fe0cf4ef498cd7fc620ebe647109c",
+          "candidate_parse_status": "Complete",
+          "candidate_projection_status": "Complete",
+          "normalization_status": "Complete",
+          "parity": "Equal",
+          "equal_object_pairs": 13
+        },
+        {
+          "path": "spec/frontend/fixtures/parser_source_span_full_file/named_call_arguments_receiver.cr",
+          "candidate_artifact_sha256": "1a4a3351acdfda2f5def2716306369e97abcdcb99a9c99dfbefcd5e59adce399",
+          "pin_artifact_sha256": "5643c0c8445e3f495ef60e0084624223ff7d1c121e52b3baf1b13758a761dec0",
+          "candidate_parse_status": "Complete",
+          "candidate_projection_status": "Complete",
+          "normalization_status": "Complete",
+          "parity": "Equal",
+          "equal_object_pairs": 17
+        }
+      ],
+      "steps": {
+        "all_four_passed_in_result": true,
+        "streams_complete": true,
+        "stderr_empty": true,
+        "owned_process_groups_absent": true,
+        "root_audit": "PASS_WITHIN_SCOPE"
+      },
+      "interpretation": "Root audited all 3,003 live input bindings and the stable execution-11 snapshot, the four persisted step receipts and streams, and absent owned process groups. Fresh candidate production, both independent Pin full-root captures, and Equal comparisons passed: direct 13 objects and receiver 17 objects. This is held-fixture parity only; it carries no source-closure VerifiedView/CaptureRunner provenance.",
+      "root_audit": {
+        "all_3003_live_input_bindings_and_before_after_snapshot": "PASS",
+        "four_persisted_step_receipts_and_raw_streams": "PASS",
+        "owned_process_groups_absent": true,
+        "direct_full_pin_tree": "Equal; 13 objects",
+        "receiver_full_pin_tree": "Equal; 17 objects",
+        "fresh_artifacts_match_held_fixture_bytes": true
+      }
+    },
+    "fresh_current_v5_nominal_index_pin_comparison_execution_03": {
+      "status": "PASS_WITHIN_SCOPE",
+      "result": "/private/tmp/adamas-v2-nominal-pin-control-20261011-03/execution-03/result.json",
+      "result_sha256": "972b95440b4b46302d5bc2e92c96df8f2ae80984051400b571a649be64c8af37",
+      "head": "67c92418b5df80e0296eaa3a9b1d2d0392e8f692",
+      "input_snapshot": {
+        "bindings": 4304,
+        "bytes": 178146994,
+        "canonical_payload_sha256": "1e1f410986135ba8b538323d53c1d9e2598fa2c7ff17c7375691485f90704aa9",
+        "envelope_sha256": "8be621e7c3bde936f2ee54a1cb26d82368faae6f7d569717c00c8ae386cb3534",
+        "before_after_physical_sha256": "213a397b82e5049b448b0c51a376ed9b1f88490a7644b3f05c90294190616e2c",
+        "stable": true
+      },
+      "source_capture_binding": {
+        "capture_result": "/private/tmp/adamas-v2-named-call-current-v5-census-20261011-04/execution-01/result.json",
+        "capture_result_sha256": "84d89dad1fe77c4aac50967258e522976bf1230a4d87dd8d2161059bcbfd550d",
+        "capture_input_payload_sha256": "08c968a926cf4995231b28e33d8135c3539017f4f5cab3a24b774324505aecff",
+        "capture_input_envelope_sha256": "789439733fc7a6764366c0dc9e5ca66f9fc89e1dd73231ce521b01d64c1b1d76",
+        "member_order": 97,
+        "source_member_path": "src/adamas_v2/semantic/nominal_index.cr",
+        "source_member_sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4",
+        "candidate_artifact_sha256": "2c5cfdb723623f3433378599a35402b33c9828f8bbed65f6589355dd0484b276",
+        "pin_artifact_sha256": "22aa3ee608a8b946babcccadb12de657c81b3c7935835277710502dae0d956f4"
+      },
+      "normalization": {
+        "candidate_schema_id": "adamas-v2-candidate-syntax-graph/v5",
+        "named_call_arguments_selector": "named-call-arguments-v1",
+        "status": "Complete",
+        "comparison": "Equal",
+        "root_object_pairs": 66,
+        "candidate_node_count": 81,
+        "named_argument_node_count": 0,
+        "consumed_source_role_count": 1455,
+        "unconsumed_candidate_role_count": 0,
+        "transport_wrapper_count": 340,
+        "generated_constructor_node_count": 1
+      },
+      "pin_artifact": {
+        "bytes": 63047,
+        "path": "/private/tmp/adamas-v2-nominal-pin-control-20261011-03/execution-03/artifacts/pin-nominal-index.json",
+        "sha256": "22aa3ee608a8b946babcccadb12de657c81b3c7935835277710502dae0d956f4"
+      },
+      "steps": {
+        "pin": {
+          "exit_code": 0,
+          "elapsed_seconds": 4.4913,
+          "stdout_bytes": 517,
+          "stdout_sha256": "e79188390fa8ea4026c0c9789ddc03af3b5891a385592fd353cf8e8a6466c9c4",
+          "stderr_bytes": 0,
+          "process_group_absent_after_cleanup": true
+        },
+        "normalizer_and_comparator": {
+          "exit_code": 0,
+          "elapsed_seconds": 0.865028,
+          "stdout_bytes": 1127,
+          "stdout_sha256": "2a94c6346105e66f25bb3ce1e9dc7793af6cee5d3eb61a48d608287cc8860679",
+          "stderr_bytes": 0,
+          "process_group_absent_after_cleanup": true
+        },
+        "root_audit": {
+          "all_4304_input_bindings_current": "PASS",
+          "before_after_physical_snapshot_equal": "PASS",
+          "persisted_step_receipts_and_raw_streams": "PASS",
+          "owned_process_groups_absent": true,
+          "cache_prefixes_absent_after_cleanup": true,
+          "Bv4_candidate_artifact_matches": "PASS",
+          "normalization_complete_and_equal_over_all_66_root_objects": "PASS"
+        }
+      },
+      "interpretation": "A fresh pinned Crystal full-root capture of current-v5 nominal_index was compared to authenticated active V5 normalization of the candidate artifact produced by the exact Bv4 current-source census/VerifiedView/Candidate CaptureRunner epoch. Normalization completed and compared Equal over all 66 serialized root-object pairs. This is a positional-only control with zero NamedArgument nodes; it proves neither named-call behavior in a source-closure capture nor full-roster CaptureRunner/Pin parity."
+    },
+    "independent_projection_checker_execution_05_whitespace_hygiene_recheck": {
+      "status": "PASS_WITHIN_SCOPE",
+      "result": "/private/tmp/adamas-v2-named-call-checker-hygiene-20261011-01/execution-01/result.json",
+      "result_sha256": "859635f0e57a0038e2693fa774ffe1a8c205ea6a2fb78475130fc3c695030c8d",
+      "checker_sha256": "f300802ba680bfa0cda7dfcf99b9bf57f20b0f95a8db845690d1414b1803763a",
+      "prior_checker_sha256": "8d07e09caedbb3195d5e05f058f5a080cc6726955cacd93717dd7627dbb559a8",
+      "change": {
+        "kind": "delete_one_ASCII_space",
+        "line": 682,
+        "zero_based_byte_offset": 33999,
+        "removed_byte_hex": "20"
+      },
+      "ast_equivalence": {
+        "old_parse": "PASS",
+        "new_parse": "PASS",
+        "ast_dump_include_attributes_equal": true
+      },
+      "scope": "Fresh execution of the portable synthetic selector/route checker after a single trailing-space deletion. This receipt is bound to the new checker bytes; the earlier execution-04 and relocation receipts remain bound to their original checker hash and snapshots.",
+      "runner": {
+        "path": "/private/tmp/adamas-v2-assignment-rhs-if-integrated-20261010-01/integrated_runner.py",
+        "sha256": "5eb15af778966ad69806c638d148ff2a16c7d2a343292e853bc2aab2409b52d4",
+        "argv": [
+          "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+          "-I",
+          "-B",
+          "-S",
+          "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/check_source_closure_named_call_arguments_projection.py"
+        ],
+        "cwd": "/Users/sergey/Projects/Adamas/adamas_v2",
+        "timeout_seconds": 30,
+        "combined_output_cap_bytes": 1048576
+      },
+      "step": {
+        "name": "named-call-projection-portable-checker-hygiene",
+        "status": "PASS",
+        "step_result_sha256": "f4d3cd66ab176e51a4a3a5bb2481b90443e3400141e2fccac64c965947fd7d1d",
+        "exit_code": 0,
+        "stdout_bytes": 58,
+        "stdout_sha256": "7ec4ad16ffc7d97ea43497c697f020fa4a561448bad3c98cf8d8315b3b1e7dad",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "timed_out": false,
+        "output_cap_exceeded": false,
+        "streams_complete": true,
+        "process_group_absent_after_cleanup": true
+      }
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Within the bounded tested surface, selector/route and relocated tamper controls passed; two exact named-call fixture roots compared Equal to fresh full-root Pin captures (13 and 17 objects); and the current-V5 nominal_index candidate from the audited Bv4 source-capture epoch normalized Complete and compared Equal to a fresh Pin tree over 66 root objects. The nominal source member has zero named arguments. No whole-roster result is claimed.",
+    "required_falsifier": "The next broader discriminator is one actual current-V5 141-member Candidate CaptureRunner run with per-member parse/projection first-stop classification, followed by separately scoped Pin parity where capture and normalization succeed. Any change to bound source, mapper, wire, schema-map, checker, or fixture bytes reopens dependent claims under the decay rule."
+  },
+  "pending": [
+    "Whole-roster Candidate CaptureRunner completion and per-member parse/projection first-stop classification across all 141 current-V5 source members.",
+    "Any whole-roster Pin parity claim across the 141-member source closure; the current nominal_index comparison is one positional-only member and has zero NamedArgument nodes.",
+    "Named-call binding/runtime semantics, full Crystal/stdlib compatibility, S1/bootstrap sufficiency, and native/runtime closure."
+  ],
+  "decay": {
+    "trigger": "Any byte change to a listed projection, normalizer, route, mapper, wire, schema-map, or checker input reopens only claims depending on those bytes. Fixture parity, source-census/view/candidate capture, and checker results are separate snapshot epochs; HEAD alone identifies none of their dirty-tree bytes.",
+    "refresh": "Recompute the exact production hash inventory and rerun the affected independent checker and fixture parity gate. A changed source member or source validator requires a fresh source-census/VerifiedView/CaptureRunner operation; nominal Pin comparison and any whole-roster parity require their own explicit gates.",
+    "failure_policy": "If bound bytes or authority facts change or are refuted, reopen only dependent claims as IN_PROGRESS until the affected gates are refreshed; preserve unrelated whole-roster, runtime, and S1 items as separately pending. Retain failed and harness receipts as lineage, and never promote an implementation edit or replay receipt to parity, capture, runtime, or S1 evidence."
+  },
+  "related_evidence": {
+    "source_syntax_packet": ".landmark/evidence/named-call-arguments-source-syntax.json",
+    "sdd": "docs/NAMED_CALL_ARGUMENTS_SDD.md",
+    "implementation_plan": "docs/NAMED_CALL_ARGUMENTS_IMPLEMENTATION_PLAN.md",
+    "private_signature_and_bool_delta": "/private/tmp/adamas-v2-named-call-phase2-review-20261011-01/PROPOSED_BOOL_AND_SIGNATURE_DELTA.md"
+  },
+  "intended_final_inventory": {
+    "status": "PROPOSED_CURRENT_WORKING_TREE_INVENTORY",
+    "scope_note": "Observed current file bytes for the seven portable fixture-package files and the checker/helper used by the bounded gates. This inventory is not evidence of commit inclusion or completion/classification/parity across the 141-member source roster.",
+    "portable_fixture_package_files": [
+      {
+        "path": "spec/frontend/fixtures/named_call_arguments_projection/README.md",
+        "bytes": 1612,
+        "sha256": "538a20e5c27ef27d8abb88493ccb235d2ba04b5fb48c820c535a3252ed9834ec"
+      },
+      {
+        "path": "spec/frontend/fixtures/named_call_arguments_projection/candidate-direct-v5.json",
+        "bytes": 8353,
+        "sha256": "c5f60e5f772a41456117014e539124e1271123fa1d23a0b4a1cdd1cc1bbf4af4"
+      },
+      {
+        "path": "spec/frontend/fixtures/named_call_arguments_projection/candidate-receiver-v5.json",
+        "bytes": 10179,
+        "sha256": "1a4a3351acdfda2f5def2716306369e97abcdcb99a9c99dfbefcd5e59adce399"
+      },
+      {
+        "path": "spec/frontend/fixtures/named_call_arguments_projection/candidate-v4-positional-nominal-index-000093.json",
+        "bytes": 33560,
+        "sha256": "6b506a68abc2ff30085603e6d1526aa1adc8f549608738c2d4aa8a47238986a0"
+      },
+      {
+        "path": "spec/frontend/fixtures/named_call_arguments_projection/manifest.json",
+        "bytes": 9827,
+        "sha256": "88f7408a867e1b7607f3056f2cbaa80167c14733f8bf0fba035af7c0a326f731"
+      },
+      {
+        "path": "spec/frontend/fixtures/named_call_arguments_projection/pin-direct-full-root.json",
+        "bytes": 15009,
+        "sha256": "e482ca123acbceddea32e0fec3ff6348333fe0cf4ef498cd7fc620ebe647109c"
+      },
+      {
+        "path": "spec/frontend/fixtures/named_call_arguments_projection/pin-receiver-full-root.json",
+        "bytes": 18764,
+        "sha256": "5643c0c8445e3f495ef60e0084624223ff7d1c121e52b3baf1b13758a761dec0"
+      }
+    ],
+    "checker": {
+      "path": "spec/frontend/check_source_closure_named_call_arguments_projection.py",
+      "bytes": 66132,
+      "sha256": "f300802ba680bfa0cda7dfcf99b9bf57f20b0f95a8db845690d1414b1803763a"
+    },
+    "projection_helper": {
+      "path": "tools/candidate/source_span_named_call_arguments_projection.py",
+      "bytes": 24119,
+      "sha256": "683a4ebc1d064eff2721b8696da923a5ecfebd16d9d3ac103060119c061d2da8"
+    }
+  }
+}

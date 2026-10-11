@@ -133,7 +133,27 @@ def _map_receiver_call(api: Any, ref: Any) -> Any:
         has_parentheses = True
         end_location = api.location(close)
 
-    mapped_args = [api.map_node(arg) for arg in args]
+    named_call = api.named_call(ref)
+    if named_call is None:
+        mapped_args = [api.map_node(arg) for arg in args]
+        mapped_named_args = None
+    else:
+        source_order = tuple(named_call.positional_refs) + tuple(
+            item.ref for item in named_call.named_arguments
+        )
+        if (
+            form != "ReceiverParenthesized"
+            or tuple(args) != source_order
+            or named_call.receiver_ref != receiver_ref
+            or named_call.name != name
+            or named_call.call_span != (start, end)
+        ):
+            _fail(api, ref, "NamedCallPlanMismatch", "children", "named-call plan differs from the authenticated receiver Call")
+        mapped_args = [api.map_node(arg) for arg in named_call.positional_refs]
+        mapped_named_args = api.sequence(
+            "Array(NamedArgument)?",
+            [api.map_node(item.ref) for item in named_call.named_arguments],
+        )
     return api.object(ref, "Call", {
         **api.base_values(
             ref,
@@ -147,7 +167,7 @@ def _map_receiver_call(api: Any, ref: Any) -> Any:
         "args": api.sequence("Array(ASTNode)", mapped_args),
         "block": None,
         "block_arg": None,
-        "named_args": None,
+        "named_args": mapped_named_args,
         "global": False,
         "expansion": False,
         "args_in_brackets": False,
@@ -234,7 +254,27 @@ def _map_direct_call(api: Any, ref: Any, *, parenthesized: bool) -> Any:
         if end_location is None:
             end_location = api.location(name_end - 1)
 
-    mapped_args = [api.map_node(arg) for arg in args]
+    named_call = api.named_call(ref)
+    if named_call is None:
+        mapped_args = [api.map_node(arg) for arg in args]
+        mapped_named_args = None
+    else:
+        source_order = tuple(named_call.positional_refs) + tuple(
+            item.ref for item in named_call.named_arguments
+        )
+        if (
+            not parenthesized
+            or tuple(args) != source_order
+            or named_call.receiver_ref is not None
+            or named_call.name != name
+            or named_call.call_span != (start, end)
+        ):
+            _fail(api, ref, "NamedCallPlanMismatch", "children", "named-call plan differs from the authenticated direct Call")
+        mapped_args = [api.map_node(arg) for arg in named_call.positional_refs]
+        mapped_named_args = api.sequence(
+            "Array(NamedArgument)?",
+            [api.map_node(item.ref) for item in named_call.named_arguments],
+        )
     return api.object(ref, "Call", {
         **api.base_values(
             ref,
@@ -248,7 +288,7 @@ def _map_direct_call(api: Any, ref: Any, *, parenthesized: bool) -> Any:
         "args": api.sequence("Array(ASTNode)", mapped_args),
         "block": None,
         "block_arg": None,
-        "named_args": None,
+        "named_args": mapped_named_args,
         "global": False,
         "expansion": False,
         "args_in_brackets": False,
@@ -324,6 +364,35 @@ def _map_call(api: Any, ref: Any) -> Any:
     if form == "IndexWrite":
         return _map_index_write(api, ref)
     _fail(api, ref, "UnsupportedCallForm", "call_form", "call form is outside this constructor-owned source slice")
+
+
+def _map_named_argument(api: Any, ref: Any) -> Any:
+    projection = api.named_argument(ref)
+    if projection is None:
+        _fail(api, ref, "UnownedNamedArgument", "kind", "NamedArgument is outside the authenticated named-call plan")
+    node = api.node(ref)
+    api.neutral(ref, except_fields=("name", "name_span"))
+    children = api.children(ref)
+    if (
+        node.get("name") != projection.name
+        or len(children) != 1
+        or children[0] != projection.value_ref
+        or api.span(ref) != projection.full_span
+        or api.span(children[0]) != projection.value_span
+    ):
+        _fail(api, ref, "NamedArgumentPlanMismatch", "children", "NamedArgument shape differs from its authenticated source occurrence")
+    try:
+        expected_key = projection.name.encode("ascii")
+    except UnicodeEncodeError:
+        _fail(api, ref, "UnsupportedNamedArgumentName", "name", "named argument keys must use the admitted ASCII identifier domain")
+    if api.source[projection.key_span[0]:projection.key_span[1]] != expected_key:
+        _fail(api, ref, "NamedArgumentNameSourceMismatch", "name_span", "named argument name differs from its exact source key")
+    value = api.map_node(children[0])
+    return api.object(ref, "NamedArgument", {
+        **api.base_values(ref),
+        "name": projection.name,
+        "value": value,
+    })
 
 
 def _closed_end(api: Any, ref: Any) -> tuple[int, int]:
@@ -440,4 +509,6 @@ def map_node(ctx: Any, ref: Any, api: Any) -> Any:
         return _map_block(api, ref)
     if kind == "CallWithBlock":
         return _map_call_with_block(api, ref)
+    if kind == "NamedArgument":
+        return _map_named_argument(api, ref)
     _fail(api, ref, "ConstructorMappingNotImplemented", "kind", f"no call-family mapping is admitted for {kind!r}")

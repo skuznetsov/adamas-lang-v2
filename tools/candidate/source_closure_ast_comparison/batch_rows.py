@@ -20,6 +20,7 @@ MAX_MATRIX_BYTES = 1 << 20
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 CANDIDATE_SCHEMA_ID_V4 = "adamas-v2-candidate-syntax-graph/v4"
 CANDIDATE_SCHEMA_ID_V5 = "adamas-v2-candidate-syntax-graph/v5"
+NAMED_CALL_ARGUMENTS_SCHEMA = "named-call-arguments-v1"
 
 CandidateCaptureStatus = Literal["Published", "BudgetExceeded", "WriteRejected", "NotAttempted"]
 CandidateParseStatus = Literal["Complete", "Unsupported", "Rejected", "BudgetExceeded"]
@@ -65,6 +66,115 @@ def validate_materialized_candidate_identity(
             raise BatchError("materialized candidate capture differs from its caller-selected identity")
     elif "candidate_schema_id" in candidate_capture or "candidate_schema_version" in candidate_capture:
         raise BatchError("v4 materialized capture cannot carry v5 identity fields")
+
+
+def validate_materialized_candidate_authority(
+    candidate_schema_id: Any,
+    candidate_capture: Any,
+    candidate_schema: Any,
+    candidate_route: Any,
+    candidate_schema_sha256: Any,
+    candidate_schema_bytes: Any,
+) -> None:
+    supplied = (
+        candidate_route is not None,
+        candidate_schema_sha256 is not None,
+        candidate_schema_bytes is not None,
+    )
+    if any(supplied) and not all(supplied):
+        raise BatchError("materialized candidate route authority must be complete or absent")
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V5 and not all(supplied):
+        raise BatchError("v5 materialized pair requires its resolved route and verified raw schema map")
+    if not all(supplied):
+        return
+    expected_route = (
+        CANDIDATE_SCHEMA_ID_V4,
+        4,
+        "tools/candidate/source_closure_candidate_schema_v4.json",
+        CANDIDATE_SCHEMA_ID_V4,
+        "adamas-v2-verified-source-closure-view/v1",
+        "adamas-v2-candidate-syntax-run/v1",
+    ) if candidate_schema_id == CANDIDATE_SCHEMA_ID_V4 else (
+        CANDIDATE_SCHEMA_ID_V5,
+        5,
+        "tools/candidate/source_closure_candidate_schema_v5.json",
+        CANDIDATE_SCHEMA_ID_V5,
+        "adamas-v2-verified-source-closure-view/v2",
+        "adamas-v2-candidate-syntax-run/v2",
+    )
+    try:
+        observed_route = tuple(getattr(candidate_route, name) for name in (
+            "schema_id", "version", "map_path", "wire_schema", "view_schema", "run_schema",
+        ))
+    except (AttributeError, TypeError) as exc:
+        raise BatchError("materialized candidate route authority is incomplete") from exc
+    if len(observed_route) != len(expected_route) or any(
+        type(observed) is not type(expected) or observed != expected
+        for observed, expected in zip(observed_route, expected_route, strict=True)
+    ):
+        raise BatchError("materialized candidate route differs from its fixed schema tuple")
+    if (
+        type(candidate_schema_sha256) is not str
+        or _SHA256.fullmatch(candidate_schema_sha256) is None
+        or candidate_schema_sha256 != candidate_capture.get("schema_sha256")
+        or type(candidate_schema_bytes) is not bytes
+        or len(candidate_schema_bytes) > 256 * 1024
+        or hashlib.sha256(candidate_schema_bytes).hexdigest() != candidate_schema_sha256
+    ):
+        raise BatchError("materialized candidate schema bytes differ from their verified digest")
+    try:
+        def object_pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
+            result: dict[str, Any] = {}
+            for key, value in items:
+                if key in result:
+                    raise ValueError("candidate schema bytes contain a duplicate object key")
+                result[key] = value
+            return result
+
+        def reject_constant(value: str) -> None:
+            raise ValueError(f"candidate schema bytes contain unsupported constant {value}")
+
+        parsed_schema = json.loads(
+            candidate_schema_bytes.decode("utf-8", "strict"),
+            object_pairs_hook=object_pairs,
+            parse_constant=reject_constant,
+            parse_float=lambda _value: (_ for _ in ()).throw(
+                ValueError("candidate schema bytes cannot contain floating-point values")
+            ),
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError) as exc:
+        raise BatchError("materialized candidate schema bytes are not a bounded strict JSON map") from exc
+    if not _typed_json_equal(parsed_schema, candidate_schema):
+        raise BatchError("materialized candidate schema object differs from its verified raw bytes")
+
+
+def _typed_json_equal(left: Any, right: Any) -> bool:
+    """Compare JSON values with exact scalar types and reject cyclic carriers."""
+    pending = [(left, right)]
+    seen: set[tuple[int, int]] = set()
+    while pending:
+        actual, expected = pending.pop()
+        if type(actual) is not type(expected):
+            return False
+        if type(actual) is dict:
+            pair = (id(actual), id(expected))
+            if pair in seen:
+                return False
+            seen.add(pair)
+            if set(actual) != set(expected):
+                return False
+            pending.extend((actual[key], expected[key]) for key in actual)
+        elif type(actual) is list:
+            pair = (id(actual), id(expected))
+            if pair in seen:
+                return False
+            seen.add(pair)
+            if len(actual) != len(expected):
+                return False
+            pending.extend(zip(actual, expected, strict=True))
+        elif actual != expected:
+            return False
+    return True
 
 
 def _is_int(value: Any) -> bool:
@@ -297,12 +407,24 @@ class MaterializedPair:
     pin_schema: dict[str, Any]
     pin_tree: dict[str, Any] | None
     candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4
+    candidate_route: Any = None
+    candidate_schema_sha256: str | None = None
+    candidate_schema_bytes: bytes | None = None
+    named_call_arguments_schema: str | None = None
 
     def __post_init__(self) -> None:
         validate_materialized_candidate_identity(
             self.candidate_schema_id,
             self.candidate_schema,
             self.candidate_capture,
+        )
+        validate_materialized_candidate_authority(
+            self.candidate_schema_id,
+            self.candidate_capture,
+            self.candidate_schema,
+            self.candidate_route,
+            self.candidate_schema_sha256,
+            self.candidate_schema_bytes,
         )
 
 

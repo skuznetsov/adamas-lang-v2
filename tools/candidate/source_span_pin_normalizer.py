@@ -306,6 +306,26 @@ def _floor_division_projection_module() -> Any:
     return module
 
 
+def _named_call_arguments_projection_module() -> Any:
+    """Load the explicit complete-root named-call projection plan helper."""
+    module_name = "_adamas_source_span_named_call_arguments_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("source_span_named_call_arguments_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the named-call source-span projection helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
 def _validate_floor_division_schema_tuple(
     *,
     profile: str | None,
@@ -1969,10 +1989,28 @@ class SourceSpanProjector:
         raw_char_literal_schema: str | None = None,
         method_keyword_separator_schema: str | None = None,
         floor_division_schema: str | None = None,
+        named_call_arguments_schema: str | None = None,
         profile: str = "source-span",
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
+        named_calls = _named_call_arguments_projection_module()
+        constructor_values = locals()
+        try:
+            named_call_arguments_enabled = named_calls.validate_legacy_named_call_arguments_selector(
+                named_call_arguments_schema,
+                profile=profile,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                other_selectors={
+                    name: value
+                    for name, value in constructor_values.items()
+                    if name.endswith("_schema")
+                    and name not in {"named_call_arguments_schema", "def_field_schema", "ast_field_schema"}
+                },
+            )
+        except named_calls.NamedCallProjectionError as error:
+            raise ProjectionError(str(error)) from error
         _validate_floor_division_schema_tuple(
             profile=profile,
             floor_division_schema=floor_division_schema,
@@ -2617,6 +2655,10 @@ class SourceSpanProjector:
         self.method_keyword_separator_schema = method_keyword_separator_schema
         self.loop_transfer_schema = loop_transfer_schema
         self.floor_division_schema = floor_division_schema
+        self.named_call_arguments_schema = (
+            named_call_arguments_schema if named_call_arguments_enabled else None
+        )
+        self._named_call_arguments_projection_plan: Any | None = None
         self._break_next_projection_plan: Any | None = None
         self._elsif_chain_projection_plan: dict[int, Any] | None = None
         self._receiver_brace_control_projection_plan: Any | None = None
@@ -4660,6 +4702,16 @@ class SourceSpanProjector:
             # A direct emitter call has no complete-root source certificate.
             # Clear any stale plan defensively before processing its node.
             self._assignment_rhs_if_projection_plan = None
+            self._named_call_arguments_projection_plan = None
+            named_calls = _named_call_arguments_projection_module()
+            try:
+                source_index = named_calls.discover_source_index(self.source)
+            except named_calls.NamedCallProjectionError as error:
+                raise ProjectionError(str(error)) from error
+            if source_index.occurrences:
+                raise ProjectionError(
+                    "source-owned named-call arguments require a complete-root projection plan"
+                )
             receiver_brace_module = _receiver_brace_control_module()
             try:
                 has_receiver_brace_control = receiver_brace_module.source_has_receiver_brace_control(self.source)
@@ -5465,6 +5517,9 @@ class SourceSpanProjector:
         if kind == "Call":
             call_form = raw.get("call_form")
             name = raw.get("name")
+            named_call_projection = None
+            if self._named_call_arguments_projection_plan is not None:
+                named_call_projection = self._named_call_arguments_projection_plan.call_for(raw)
             if self.unary_not_schema == _UNARY_NOT_SCHEMA and name == "!":
                 raise ProjectionError("Call(name='!') cannot impersonate the source-owned Crystal::Not node")
             if call_form == "IndexWrite" or name == "[]=":
@@ -5528,6 +5583,18 @@ class SourceSpanProjector:
                 raise ProjectionError("receiver Call is missing its receiver")
             receiver = children[0] if has_receiver else None
             arguments = children[1:] if has_receiver else children
+            named_arguments = ()
+            if named_call_projection is not None:
+                if (
+                    call_form != named_call_projection.call_form
+                    or name != named_call_projection.name
+                    or span != named_call_projection.call_span
+                    or receiver is not named_call_projection.receiver_ref
+                ):
+                    raise ProjectionError("named-call plan differs from its source-owned Call")
+                receiver = named_call_projection.receiver_ref
+                arguments = list(named_call_projection.positional_refs)
+                named_arguments = named_call_projection.named_arguments
             getter_owner = context == "nominal-owner-getter"
             getter_declaration_children = (
                 self._children(arguments[0])
@@ -5602,11 +5669,18 @@ class SourceSpanProjector:
                 )
                 for index, arg in enumerate(arguments)
             )
+            edges.extend(
+                (
+                    f"named_args[{index}]",
+                    lambda item=item: self.emit(item.ref, context="expression"),
+                )
+                for index, item in enumerate(named_arguments)
+            )
             fields = {
                 "name": name, "has_obj": has_receiver, "visibility": "Public", "global": False,
                 "expansion": False, "args_in_brackets": False,
                 "has_parentheses": call_form in {"ParenthesizedDirect", "ReceiverParenthesized"},
-                "has_named_args": False, "has_block": False, "has_block_arg": False, "has_doc": False,
+                "has_named_args": bool(named_arguments), "has_block": False, "has_block_arg": False, "has_doc": False,
             }
             if self.uses_full_ast_fields and (
                 self.union_type_schema != "union-type-v1"
@@ -5632,6 +5706,29 @@ class SourceSpanProjector:
                 fields,
                 name_span=name_span,
                 children=edges,
+            )
+        if kind == "NamedArgument":
+            plan = self._named_call_arguments_projection_plan
+            projection = None if plan is None else plan.named_for(raw)
+            if projection is None:
+                raise ProjectionError("NamedArgument is outside the complete-root source-owned projection plan")
+            name = raw.get("name")
+            name_span = self._span(raw, "name_span")
+            children = self._children(raw)
+            if (
+                name != projection.name
+                or name_span != projection.key_span
+                or span != projection.full_span
+                or len(children) != 1
+                or children[0] is not projection.value_ref
+                or self._span(children[0]) != projection.value_span
+            ):
+                raise ProjectionError("NamedArgument differs from its exact source-owned key/value occurrence")
+            return self._make(
+                "Crystal::NamedArgument",
+                span,
+                {"name": projection.name},
+                children=[("value", lambda: self.emit(children[0], context="expression"))],
             )
         if kind == "CallWithBlock":
             mapped_receiver_brace_fact = None
@@ -6579,9 +6676,27 @@ class SourceSpanProjector:
         self._elsif_chain_projection_plan = None
         self._receiver_brace_control_projection_plan = None
         self._assignment_rhs_if_projection_plan = None
+        self._named_call_arguments_projection_plan = None
         self._method_keyword_separator_markers_projected = 0
         self._active_projection_root = root
         try:
+            named_calls = _named_call_arguments_projection_module()
+            try:
+                if self.named_call_arguments_schema is None:
+                    source_index = named_calls.discover_source_index(self.source)
+                    if source_index.occurrences:
+                        raise named_calls.NamedCallProjectionError(
+                            "NamedCallSelectorRequired",
+                            "$selector",
+                            "source-owned parenthesized named-call arguments require their explicit selector",
+                        )
+                else:
+                    self._named_call_arguments_projection_plan = named_calls.build_raw_named_call_plan(
+                        self.source,
+                        root,
+                    )
+            except named_calls.NamedCallProjectionError as error:
+                raise ProjectionError(f"{error.code} at {error.path}: {error.reason}") from error
             if self.assignment_rhs_if_schema == "assignment-rhs-if-v1":
                 assignment_module = _assignment_rhs_if_projection_module()
                 try:
@@ -6676,6 +6791,17 @@ class SourceSpanProjector:
             ):
                 self._visibility_multiline_signature_plan = _build_visibility_multiline_signature_plan(self, root)
             result = self._project_complete_root(root)
+            named_call_plan = self._named_call_arguments_projection_plan
+            if named_call_plan is not None:
+                expected_refs = {
+                    item.ref.get("ref") for item in named_call_plan.calls
+                } | {
+                    item.ref.get("ref") for item in named_call_plan.named_arguments
+                }
+                if any(type(ref) is not int or ref not in self.seen_refs for ref in expected_refs):
+                    raise ProjectionError(
+                        "named-call candidate refs were not all emitted by the complete-root projection"
+                    )
             if (
                 self.method_keyword_separator_schema == "method-keyword-separator-v1"
                 and self._method_keyword_separator_markers_projected != 1
@@ -6694,6 +6820,7 @@ class SourceSpanProjector:
             self._elsif_chain_projection_plan = None
             self._receiver_brace_control_projection_plan = None
             self._assignment_rhs_if_projection_plan = None
+            self._named_call_arguments_projection_plan = None
             self._method_keyword_separator_markers_projected = 0
             self._active_projection_root = None
 
@@ -6863,6 +6990,7 @@ def compare_files(
     visibility_multiline_signature_schema: str | None = None,
     index_write_schema: str | None = None,
     floor_division_schema: str | None = None,
+    named_call_arguments_schema: str | None = None,
 ) -> dict[str, Any]:
     assignment_rhs_if_route = False
     if assignment_rhs_if_schema is not None:
@@ -7631,6 +7759,26 @@ def compare_files(
         raise ProjectionError("the projection applies only to a real Complete candidate tree")
     if row["tree"].get("source_sha256") != fixture["source_sha256"]:
         raise ProjectionError("candidate tree source identity differs from the frozen fixture")
+    projector_profile = (
+        hash_profile if hash_route is not None else
+        profile if array_route is not None or is_a_route is not None or ternary_route is not None else fixture.get("profile", "source-span")
+    )
+    named_calls = _named_call_arguments_projection_module()
+    try:
+        named_calls.validate_legacy_named_call_arguments_selector(
+            named_call_arguments_schema,
+            profile="source-span" if projector_profile is None else projector_profile,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            other_selectors={
+                name: value
+                for name, value in locals().items()
+                if name.endswith("_schema")
+                and name not in {"named_call_arguments_schema", "def_field_schema", "ast_field_schema"}
+            },
+        )
+    except named_calls.NamedCallProjectionError as error:
+        raise ProjectionError(str(error)) from error
     projector = SourceSpanProjector(
         source,
         def_field_schema=def_field_schema,
@@ -7666,11 +7814,9 @@ def compare_files(
         method_keyword_separator_schema=method_keyword_separator_schema,
         loop_transfer_schema=loop_transfer_schema,
         floor_division_schema=floor_division_schema,
+        named_call_arguments_schema=named_call_arguments_schema,
         assignment_rhs_if_schema=assignment_rhs_if_schema,
-        profile=(
-            hash_profile if hash_route is not None else
-            profile if array_route is not None or is_a_route is not None or ternary_route is not None else fixture.get("profile", "source-span")
-        ),
+        profile=projector_profile,
     )
     result = projector.project(row["tree"]["root"])
     expected_candidate_nodes = row["tree"].get("node_count")

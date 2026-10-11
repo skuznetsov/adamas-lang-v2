@@ -128,6 +128,14 @@ def _authenticated_materialized_pair(
         materialized.candidate_schema,
         materialized.candidate_capture,
     )
+    _rows.validate_materialized_candidate_authority(
+        materialized.candidate_schema_id,
+        materialized.candidate_capture,
+        materialized.candidate_schema,
+        materialized.candidate_route,
+        materialized.candidate_schema_sha256,
+        materialized.candidate_schema_bytes,
+    )
     pin_tree = materialized.pin_tree
     if pair.pin.tree_available:
         if type(pin_tree) is not dict:
@@ -173,6 +181,10 @@ def _process_pair(
             source_bytes=materialized.source_bytes,
             pin_schema=materialized.pin_schema,
             candidate_schema_id=materialized.candidate_schema_id,
+            named_call_arguments_schema=materialized.named_call_arguments_schema,
+            candidate_route=materialized.candidate_route,
+            candidate_schema_sha256=materialized.candidate_schema_sha256,
+            candidate_schema_bytes=materialized.candidate_schema_bytes,
         )
         for field, expected in (
             ("candidate_parse_status", pair.candidate.parse_status),

@@ -76,6 +76,23 @@ def _map_string(api: Any, ref: Any) -> Any:
     })
 
 
+def _map_bool(api: Any, ref: Any) -> Any:
+    node = api.node(ref)
+    api.neutral(ref, except_fields=("value",))
+    _no_children(api, ref)
+    spelling = node["value"]
+    if type(spelling) is not str or spelling not in {"true", "false"}:
+        _fail(api, ref, "UnsupportedBoolLiteral", "value", "only exact `true` and `false` spellings are admitted")
+    start, end = api.span(ref)
+    encoded = spelling.encode("ascii")
+    if end - start != len(encoded) or api.source[start:end] != encoded:
+        _fail(api, ref, "BoolLiteralSourceMismatch", "span", "boolean span must own its exact source spelling")
+    return api.object(ref, "BoolLiteral", {
+        **api.base_values(ref),
+        "value": spelling == "true",
+    })
+
+
 def _map_require(api: Any, ref: Any) -> Any:
     node = api.node(ref)
     api.neutral(ref, except_fields=("value",))
@@ -175,6 +192,8 @@ def map_node(ctx: Any, ref: Any, api: Any) -> Any:
         return _map_identifier(api, ref)
     if kind == "InstanceVariable":
         return _map_instance_variable(api, ref)
+    if kind == "BoolLiteral":
+        return _map_bool(api, ref)
     if kind == "StringLiteral":
         return _map_string(api, ref)
     if kind == "Require":

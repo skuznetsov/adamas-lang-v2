@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 NormalizationStatus = Literal["Complete", "Unsupported", "NotAttempted", "Rejected"]
 CANDIDATE_SCHEMA_ID_V4 = "adamas-v2-candidate-syntax-graph/v4"
+CANDIDATE_SCHEMA_ID_V5 = "adamas-v2-candidate-syntax-graph/v5"
 
 
 @dataclass(frozen=True)
@@ -90,6 +91,10 @@ _mapping = _load_file_module(
 _wire = _load_file_module(
     "_adamas_source_closure_candidate_wire", _CANDIDATE_DIR / "wire.py"
 )
+_named_calls = _load_file_module(
+    "_adamas_source_span_named_call_projection",
+    _MODULE_DIR.parent / "source_span_named_call_arguments_projection.py",
+)
 
 
 def _wire_issue(value: Any, path: str) -> NormalizationIssue | None:
@@ -132,6 +137,10 @@ def normalize_member(
     source_bytes: bytes,
     pin_schema: dict[str, Any],
     candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4,
+    named_call_arguments_schema: str | None = None,
+    candidate_route: Any = None,
+    candidate_schema_sha256: str | None = None,
+    candidate_schema_bytes: bytes | None = None,
 ) -> NormalizationResult:
     """Authenticate a candidate member, then normalize only admitted roles.
 
@@ -188,6 +197,129 @@ def normalize_member(
             provenance=provenance,
         )
 
+    if named_call_arguments_schema is not None and (
+        type(named_call_arguments_schema) is not str
+        or named_call_arguments_schema != _named_calls.NAMED_CALL_ARGUMENTS_SCHEMA
+    ):
+        return NormalizationResult(
+            candidate_parse_status=parse["status"],
+            candidate_parse_issue=parse_issue,
+            candidate_projection_status=projection["status"],
+            candidate_projection_issue=projection_issue,
+            normalization_status="Unsupported",
+            tree=None,
+            issue=NormalizationIssue(
+                "UnsupportedNamedCallSelector",
+                "$selector",
+                "named-call projection selector is not in the fixed active selector domain",
+            ),
+            provenance=provenance,
+        )
+
+    has_route_authority = any(value is not None for value in (
+        candidate_route, candidate_schema_sha256, candidate_schema_bytes,
+    ))
+    named_call_plan = None
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V5:
+        try:
+            _named_calls.validate_active_named_call_arguments_route(
+                selector=named_call_arguments_schema,
+                candidate_schema_id=candidate_schema_id,
+                candidate_route=candidate_route,
+                candidate_schema=candidate_schema,
+                candidate_schema_sha256=candidate_schema_sha256,
+                candidate_schema_bytes=candidate_schema_bytes,
+                capture=capture,
+            )
+            source_index = _named_calls.discover_source_index(source_bytes)
+        except _named_calls.NamedCallProjectionError as exc:
+            status = "Rejected" if exc.code == "CandidateSchemaRouteMismatch" else "Unsupported"
+            return NormalizationResult(
+                candidate_parse_status=parse["status"],
+                candidate_parse_issue=parse_issue,
+                candidate_projection_status=projection["status"],
+                candidate_projection_issue=projection_issue,
+                normalization_status=status,
+                tree=None,
+                issue=NormalizationIssue(exc.code, exc.path, exc.reason),
+                provenance=provenance,
+            )
+        if named_call_arguments_schema is None and source_index.occurrences:
+            return NormalizationResult(
+                candidate_parse_status=parse["status"],
+                candidate_parse_issue=parse_issue,
+                candidate_projection_status=projection["status"],
+                candidate_projection_issue=projection_issue,
+                normalization_status="Unsupported",
+                tree=None,
+                issue=NormalizationIssue(
+                    "NamedCallSelectorRequired",
+                    "$selector",
+                    "source-owned parenthesized named-call arguments require their explicit V5 selector",
+                ),
+                provenance=provenance,
+            )
+    elif named_call_arguments_schema is not None:
+        if has_route_authority:
+            try:
+                _named_calls.validate_active_named_call_arguments_route(
+                    selector=named_call_arguments_schema,
+                    candidate_schema_id=candidate_schema_id,
+                    candidate_route=candidate_route,
+                    candidate_schema=candidate_schema,
+                    candidate_schema_sha256=candidate_schema_sha256,
+                    candidate_schema_bytes=candidate_schema_bytes,
+                    capture=capture,
+                )
+            except _named_calls.NamedCallProjectionError as exc:
+                return NormalizationResult(
+                    candidate_parse_status=parse["status"],
+                    candidate_parse_issue=parse_issue,
+                    candidate_projection_status=projection["status"],
+                    candidate_projection_issue=projection_issue,
+                    normalization_status="Rejected",
+                    tree=None,
+                    issue=NormalizationIssue(exc.code, exc.path, exc.reason),
+                    provenance=provenance,
+                )
+        return NormalizationResult(
+            candidate_parse_status=parse["status"],
+            candidate_parse_issue=parse_issue,
+            candidate_projection_status=projection["status"],
+            candidate_projection_issue=projection_issue,
+            normalization_status="Unsupported",
+            tree=None,
+            issue=NormalizationIssue(
+                "NamedCallSchemaUnsupported",
+                "$candidate_schema",
+                "named-call AST mapping requires the authenticated V5 candidate schema",
+            ),
+            provenance=provenance,
+        )
+    elif has_route_authority:
+        try:
+            _named_calls.validate_active_named_call_arguments_route(
+                selector=None,
+                candidate_schema_id=candidate_schema_id,
+                candidate_route=candidate_route,
+                candidate_schema=candidate_schema,
+                candidate_schema_sha256=candidate_schema_sha256,
+                candidate_schema_bytes=candidate_schema_bytes,
+                capture=capture,
+            )
+        except _named_calls.NamedCallProjectionError as exc:
+            status = "Rejected" if exc.code == "CandidateSchemaRouteMismatch" else "Unsupported"
+            return NormalizationResult(
+                candidate_parse_status=parse["status"],
+                candidate_parse_issue=parse_issue,
+                candidate_projection_status=projection["status"],
+                candidate_projection_issue=projection_issue,
+                normalization_status=status,
+                tree=None,
+                issue=NormalizationIssue(exc.code, exc.path, exc.reason),
+                provenance=provenance,
+            )
+
     try:
         graph = _graph.build_candidate_graph(document, candidate_schema)
     except _graph.CandidateGraphError as exc:
@@ -201,6 +333,21 @@ def normalize_member(
             issue=NormalizationIssue(exc.code, exc.path, exc.reason),
             provenance=provenance,
         )
+
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V5:
+        try:
+            named_call_plan = _named_calls.build_authenticated_named_call_plan(source_bytes, graph)
+        except _named_calls.NamedCallProjectionError as exc:
+            return NormalizationResult(
+                candidate_parse_status=parse["status"],
+                candidate_parse_issue=parse_issue,
+                candidate_projection_status=projection["status"],
+                candidate_projection_issue=projection_issue,
+                normalization_status="Rejected",
+                tree=None,
+                issue=NormalizationIssue(exc.code, exc.path, exc.reason),
+                provenance=provenance,
+            )
 
     provenance = NormalizationProvenance(
         artifact_sha256=expected_artifact_sha256,
@@ -232,6 +379,7 @@ def normalize_member(
             pin_schema,
             expected_member["path"],
             source_index,
+            named_call_plan,
         )
     except _mapping.MappingUnsupported as exc:
         consumed = set(exc.consumed_source_roles)
