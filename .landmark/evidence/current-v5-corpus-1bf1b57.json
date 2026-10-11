@@ -1,0 +1,168 @@
+{
+ "packet_type": "landmark-evidence-packet",
+ "schema_version": "1.0",
+ "packet_id": "current-v5-corpus-1bf1b57",
+ "title": "Current-v5 whole-roster capture and status classification",
+ "claim": {
+  "level": "VERIFIED",
+  "statement": "At clean committed HEAD 1bf1b5756c856e49a1f6de9eeb2bb924284879db, the fresh current-v5 literal/header closure was authenticated, its VerifiedView prepared, and the pinned original Crystal Candidate CaptureRunner published and wire-validated all 141 roster rows.",
+  "scope": "This is an inventory, publication, and parse/projection-status measurement for the exact source, v5 map, toolchain, runner, and input snapshot below. It does not promote Unsupported rows to parser support.",
+  "not_claimed": [
+   "Pin AST parity across the roster; the 119 Unsupported rows have no complete parse tree to compare.",
+   "All-source grammar support, semantic or native closure, runtime behavior, full Crystal/stdlib compatibility, LSP, or S1/bootstrap.",
+   "A readiness percentage or a capability inferred from publication count."
+  ]
+ },
+ "tested_source_state": {
+  "base_head": "1bf1b5756c856e49a1f6de9eeb2bb924284879db",
+  "repository_status_at_capture": "clean",
+  "candidate_schema_route": {
+   "id": "adamas-v2-candidate-syntax-graph/v5",
+   "version": 5,
+   "map_path": "tools/candidate/source_closure_candidate_schema_v5.json",
+   "map_sha256": "97d41def3a620d5186d126547199564e530c442238a3506e7905076d110bb18c"
+  },
+  "pinned_crystal": {
+   "version": "1.21.1",
+   "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+   "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794"
+  },
+  "input_binding": {
+   "snapshot_path": "/private/tmp/adamas-v2-named-call-whole-roster-capture-20261011-03/input-snapshot-v3.json",
+   "physical_inputs_rehashed": 2143,
+   "bytes": 88515351,
+   "payload_sha256": "3cfb9d1f73e8f30fd929dbd7419b734e760f444e95b48ae373300a686098c05e",
+   "envelope_sha256": "071aea7d918c58b950353dc1e6dd7fda16772fa42fbcac61f3697abaf9c8723a",
+   "before_after_equal": true
+  },
+  "tools": {
+   "capture_runner_sha256": "60ab3c98cf97fd07ef568b7d0037c3936f71aa640e50e28f0999e36d6d72aefc",
+   "source_census_producer_sha256": "f9ede73255ec9e0e40c0473711909f7bff0abd4a178bf0ccf665971ce1c0fbab",
+   "verified_view_tool_sha256": "3d6b4f2e2ec7eb4432daf246a9cf0c74d75e5f3288f36fc4fc332e88055c5bf4",
+   "capture_entrypoint_sha256": "41d3fee4296261fd4c8a253fac3b80a786ff85844b76a4a4240abf9c6c5c0c9c"
+  }
+ },
+ "measurement": {
+  "manifest": {
+   "path": "/private/tmp/adamas-v2-named-call-whole-roster-capture-20261011-03/source-census/static-local-manifest.json",
+   "sha256": "48b14a6bf0b71bd60e5e446f2636da3dd177ef9eab33a7d6fa166b0ae4e87bd3",
+   "serialized_bytes": 97223,
+   "closure_sha256": "2e3a377e0a231b700ca9a2523e1122e57c61999daef6c3fd68914945f80e2533",
+   "members": 141,
+   "source_bytes": 1562417,
+   "edges": {
+    "local": 172,
+    "external": 27
+   },
+   "unresolved_inputs": 0
+  },
+  "verified_view": {
+   "path": "/private/tmp/adamas-v2-named-call-whole-roster-capture-20261011-03/execution-03/view/verified-view.json",
+   "sha256": "f0c60d942d87c55fdb2a07f8cf2ed8440362b15e6f93d24c9f22292c17a82369",
+   "bytes": 73083
+  },
+  "capture": {
+   "status": "Complete",
+   "wire_validation": "PASS",
+   "published": 141,
+   "not_attempted": 0,
+   "artifact_bytes": 2626074,
+   "index_path": "/private/tmp/adamas-v2-named-call-whole-roster-capture-20261011-03/execution-03/candidate-output/run-index.json",
+   "index_sha256": "978669c49ad12dfd5d91261e5c607e488d33c7f629ab9984d0b03f271b8482c3",
+   "parse_status_counts": {
+    "Complete": 22,
+    "Unsupported": 119
+   },
+   "projection_status_counts": {
+    "Complete": 22,
+    "NotAttempted": 119
+   },
+   "earliest_non_complete": {
+    "order": 8,
+    "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+    "parse_status": "Unsupported",
+    "issue": "UnsupportedSyntax: source suffix is outside the parser slice",
+    "span_bytes": [
+     2338,
+     9644
+    ],
+    "projection_status": "NotAttempted"
+   }
+  }
+ },
+ "gates": {
+  "source_census": {
+   "receipt": "/private/tmp/adamas-v2-named-call-whole-roster-capture-20261011-03/execution-03/step-01-source-census/step-result.json",
+   "status": "PASS",
+   "timeout_seconds": 60
+  },
+  "verified_view": {
+   "receipt": "/private/tmp/adamas-v2-named-call-whole-roster-capture-20261011-03/execution-03/step-02-prepare-verified-view/step-result.json",
+   "status": "PASS",
+   "timeout_seconds": 60
+  },
+  "candidate_capture": {
+   "receipt": "/private/tmp/adamas-v2-named-call-whole-roster-capture-20261011-03/execution-03/step-03-candidate-roster-capture/step-result.json",
+   "status": "PASS",
+   "timeout_seconds": 180
+  },
+  "run_result": {
+   "path": "/private/tmp/adamas-v2-named-call-whole-roster-capture-20261011-03/execution-03/result.json",
+   "sha256": "bfea199c72a7d016f6bb021ec8b847c9f9be06c5d82754f8d68d479d71e25859"
+  },
+  "root_audit": {
+   "path": "/private/tmp/adamas-v2-named-call-whole-roster-capture-20261011-03/root-post-capture-audit.json",
+   "sha256": "c50235a90695e552eb66231b98469748d51206767dd87467dc9b5adea3c39fde"
+  },
+  "expected_signal": "All three receipt-bound commands PASS; clean source HEAD and input snapshot remain stable; VerifiedView authenticates the manifest; capture index reports Complete, 141 Published, zero NotAttempted, and strict v5 wire validation PASS."
+ },
+ "adversary": {
+  "verdict": "ROBUST",
+  "scope": "Authenticated 141-member publication/status classification only.",
+  "checks": [
+   "Independent source walk matched the manifest.",
+   "All 2143 physical input bindings were rehashed; before/after inputs matched.",
+   "All child receipts, raw streams, and process-group cleanup were audited.",
+   "A deliberately wrong capture-index digest was refused."
+  ]
+ },
+ "next_frontier": "Compare available Complete trees against Pin and investigate the 119 parser Unsupported rows. Whole-roster AST parity requires complete compatible trees; this packet does not claim it.",
+ "decay_and_rollback": {
+  "decay_trigger": "Any change to the bound HEAD/source members, v5 map, manifest/view/capture tooling, pinned Crystal bytes, or authenticated input set makes this only a historical measurement; rerun census, view, capture, and independent validation for a new current claim.",
+  "failure_policy": "On a binding or strict-validation mismatch, reopen this claim and retain only the last independently matched receipt scope.",
+  "rollback": "Revert these three documentation/evidence paths atomically; retain prior source-syntax, projection, and loop-transfer evidence packets."
+ },
+ "boundaries": {
+  "allowed_paths": [
+   "FEATURES.md",
+   "LANDMARKS.md",
+   ".landmark/evidence/current-v5-corpus-1bf1b57.json"
+  ],
+  "changed_paths": [
+   "FEATURES.md",
+   "LANDMARKS.md",
+   ".landmark/evidence/current-v5-corpus-1bf1b57.json"
+  ]
+ },
+ "commands": [
+  {
+   "step": "census",
+   "entrypoint": "source-census/discover_static_local_closure.py",
+   "receipt": "/private/tmp/adamas-v2-named-call-whole-roster-capture-20261011-03/execution-03/step-01-source-census/step-result.json",
+   "argv_recorded_in_receipt": true
+  },
+  {
+   "step": "verified view",
+   "entrypoint": "tools/candidate/source_closure_candidate_tree/prepare_verified_view.py",
+   "receipt": "/private/tmp/adamas-v2-named-call-whole-roster-capture-20261011-03/execution-03/step-02-prepare-verified-view/step-result.json",
+   "argv_recorded_in_receipt": true
+  },
+  {
+   "step": "whole-roster capture",
+   "entrypoint": "pinned Crystal 1.21.1 running tools/candidate/source_closure_candidate_tree.cr",
+   "receipt": "/private/tmp/adamas-v2-named-call-whole-roster-capture-20261011-03/execution-03/step-03-candidate-roster-capture/step-result.json",
+   "argv_recorded_in_receipt": true
+  }
+ ],
+ "falsifier": "Refute this classification if any bound source/input hash changes, the verified view or run index fails strict current-v5 validation, any roster row is omitted or reordered, or the independent source walk disagrees; the audited wrong-index-digest control must refuse."
+}
