@@ -1,0 +1,231 @@
+{
+  "artifact": "begin-rescue-source-frontier-post-char",
+  "claim": "The post-Char Begin/Rescue source-frontier attempt did not establish its matched controls and did not reach either Begin construct. No Begin parser admission is established.",
+  "inputs": {
+    "fixture_roster": {
+      "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-07/fixture-roster.json",
+      "sha256": "fca96165a165add490f69a5a85661abc9f39c24f0ea22a5e832257748f2fe0d3"
+    },
+    "fixtures": [
+      {
+        "bytes": 1533,
+        "case": "assignment_control",
+        "issue_code": "UnsupportedSyntax",
+        "logical_path": "spec/frontend/fixtures/begin_rescue_source/call_block_assignment_control.cr",
+        "private_fixture_path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-07/fixtures/call_block_assignment_control.cr",
+        "range": [
+          537,
+          1533
+        ],
+        "sha256": "72047f87072c5efa741be68c9857fa74f68b750592191b1b5e198e0b01eeebc3",
+        "status": "Unsupported",
+        "tree_present": false
+      },
+      {
+        "bytes": 1533,
+        "case": "method_control",
+        "issue_code": "UnsupportedSyntax",
+        "logical_path": "spec/frontend/fixtures/begin_rescue_source/method_body_begin_control.cr",
+        "private_fixture_path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-07/fixtures/method_body_begin_control.cr",
+        "range": [
+          537,
+          1533
+        ],
+        "sha256": "72047f87072c5efa741be68c9857fa74f68b750592191b1b5e198e0b01eeebc3",
+        "status": "Unsupported",
+        "tree_present": false
+      },
+      {
+        "bytes": 1808,
+        "case": "assignment_positive",
+        "issue_code": "UnsupportedSyntax",
+        "logical_path": "spec/frontend/fixtures/begin_rescue_source/call_block_assignment_positive.cr",
+        "private_fixture_path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-07/fixtures/call_block_assignment_positive.cr",
+        "range": [
+          537,
+          1808
+        ],
+        "sha256": "26eb838a6ab07d932f8708f9023643d9f2bebc60df3b7532a4266d6a8064f73e",
+        "status": "Unsupported",
+        "tree_present": false
+      },
+      {
+        "bytes": 1796,
+        "case": "method_positive",
+        "issue_code": "UnsupportedSyntax",
+        "logical_path": "spec/frontend/fixtures/begin_rescue_source/method_body_begin_positive.cr",
+        "private_fixture_path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-07/fixtures/method_body_begin_positive.cr",
+        "range": [
+          537,
+          1796
+        ],
+        "sha256": "4fb2b583a413408024b5d9b6d88f8ccebda35492cd8c951ff2bd7f5014fcea75",
+        "status": "Unsupported",
+        "tree_present": false
+      }
+    ],
+    "immutable_fixture_statement": "These are the four package-07 fixture bytes observed by the run; this proposal does not edit or regenerate them.",
+    "private_fixture_package": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-07"
+  },
+  "next_frontier": "Resolve binary `<<` operator-call syntax, then rerun the unchanged four package-07 fixtures. Require both controls to complete and both positives to reach their target Begin spans before interpreting any Begin-specific result.",
+  "observation": {
+    "begin_target_spans": {
+      "assignment_positive": [
+        661,
+        666
+      ],
+      "method_positive": [
+        1215,
+        1220
+      ]
+    },
+    "fixture_observations": [
+      {
+        "case": "assignment_control",
+        "logical_path": "spec/frontend/fixtures/begin_rescue_source/call_block_assignment_control.cr",
+        "range": [
+          537,
+          1533
+        ],
+        "source_bytes": 1533,
+        "source_sha256": "72047f87072c5efa741be68c9857fa74f68b750592191b1b5e198e0b01eeebc3",
+        "status": "Unsupported",
+        "tree_present": false
+      },
+      {
+        "case": "method_control",
+        "logical_path": "spec/frontend/fixtures/begin_rescue_source/method_body_begin_control.cr",
+        "range": [
+          537,
+          1533
+        ],
+        "source_bytes": 1533,
+        "source_sha256": "72047f87072c5efa741be68c9857fa74f68b750592191b1b5e198e0b01eeebc3",
+        "status": "Unsupported",
+        "tree_present": false
+      },
+      {
+        "case": "assignment_positive",
+        "logical_path": "spec/frontend/fixtures/begin_rescue_source/call_block_assignment_positive.cr",
+        "range": [
+          537,
+          1808
+        ],
+        "source_bytes": 1808,
+        "source_sha256": "26eb838a6ab07d932f8708f9023643d9f2bebc60df3b7532a4266d6a8064f73e",
+        "status": "Unsupported",
+        "tree_present": false
+      },
+      {
+        "case": "method_positive",
+        "logical_path": "spec/frontend/fixtures/begin_rescue_source/method_body_begin_positive.cr",
+        "range": [
+          537,
+          1796
+        ],
+        "source_bytes": 1796,
+        "source_sha256": "4fb2b583a413408024b5d9b6d88f8ccebda35492cd8c951ff2bd7f5014fcea75",
+        "status": "Unsupported",
+        "tree_present": false
+      }
+    ],
+    "interpretation": "Every positive and control was rejected before its target Begin span. The matched controls therefore did not establish a baseline; this result is not a Begin parser RED and does not validate Begin ownership or body grammar.",
+    "shared_first_unsupported": {
+      "issue_code": "UnsupportedSyntax",
+      "issue_message": "source suffix is outside the parser slice",
+      "range_end": "EOF for each fixture; exact byte length is listed per fixture",
+      "range_start": 537,
+      "range_starts_at": "the `<<` token; `components` is the preceding receiver",
+      "source_expression_line": "components << path_value",
+      "source_slice_prefix_at_range_start": "<< path_value\n      components.each_with_index do",
+      "status": "Unsupported",
+      "tree_present": false
+    }
+  },
+  "refresh_trigger": "Refresh this evidence before relying on it after any change to the bound parser/frontend implementation, specs or fixture bytes, test/driver/tooling, source roster, V5 schema/map/loader, pinned Crystal runtime, or relevant SDK/environment inputs; rerun a newly reviewed source-frontier gate and preserve its raw receipts.",
+  "run": {
+    "actual_child_examples": {
+      "errors": 0,
+      "failures": 4,
+      "pending": 0,
+      "total": 4
+    },
+    "classification": "CONTROLS_NOT_ESTABLISHED",
+    "process": {
+      "driver_cache_prefix_absent": true,
+      "output_cap_exceeded": false,
+      "pid": 77705,
+      "process_group_absent_after_cleanup": true,
+      "process_group_id": 77705,
+      "reader_errors": [],
+      "start_error": null,
+      "timed_out": false
+    },
+    "result": {
+      "exit_code": 1,
+      "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-09/execution-01/result.json",
+      "sha256": "b8b0b42eeda514629d1e9322259c563b5991b01627c1bda9ec16607daef49203",
+      "status": "CONTROLS_NOT_ESTABLISHED"
+    },
+    "signal": "matched Complete control failed: assignment_control",
+    "streams": {
+      "stderr": {
+        "bytes": 0,
+        "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-09/execution-01/process/begin-rescue-source-red/stderr.bin",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 10276,
+        "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-09/execution-01/process/begin-rescue-source-red/stdout.bin",
+        "sha256": "310b4af859ae7fcac5302cb8f57a335bdfced7a4d32b36dd9cdc57e8540b3d11"
+      }
+    },
+    "step_receipt": {
+      "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-09/execution-01/process/begin-rescue-source-red/step-result.json",
+      "sha256": "26f3f7b4b3c7b056ca4ecb144ca3c8bf41b3d57d145e6c33f0e46357fe4c072c",
+      "status": "EXIT_FAILURE",
+      "exit_code": 1
+    },
+    "driver_sha256": "5856076fef523a23af7d98c081079c976e699865f59ca76c5ab6d816a9043e5a"
+  },
+  "scope_limits": [
+    "No Begin/Rescue grammar or owner-slot behavior was reached.",
+    "No parser, candidate-tree, serializer, V5-map, Pin-parity, exception-runtime, or bootstrap capability is established by this probe.",
+    "The separate Begin/Rescue direct-wire guard retains its own bounded historical verification.",
+    "The binding snapshot is not an immutable live filesystem lease or proof of continuous stability outside the measured before/after window."
+  ],
+  "snapshot": {
+    "after_state": {
+      "document_sha256": "68f6a47370a65e3ae0ff362a600185431c32b93d16cf51320e7ac6e2fb2ee3cf",
+      "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-09/execution-01/after-state.json"
+    },
+    "before_state": {
+      "document_sha256": "68f6a47370a65e3ae0ff362a600185431c32b93d16cf51320e7ac6e2fb2ee3cf",
+      "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-09/execution-01/before-state.json"
+    },
+    "binding_bytes": 133906967,
+    "binding_count": 5225,
+    "canonical_binding_snapshot_sha256": "d395f35c892b0066ec01fc9c05757c4520ef2dabb5d350a9edafd13ab5292b8b",
+    "prepared_state": {
+      "document_sha256": "68f6a47370a65e3ae0ff362a600185431c32b93d16cf51320e7ac6e2fb2ee3cf",
+      "path": "/private/tmp/adamas-v2-begin-rescue-source-frontier-20261011-09/prepared-state.json"
+    },
+    "root_post_audit": "PASS as reported by root: all 5,225 physical bindings were reread; prepared/before/after state documents and live collected state matched; owned process group and driver cache prefix were absent. No separate audit receipt path was supplied."
+  },
+  "status": "IN_PROGRESS",
+  "tested_state": {
+    "candidate_map": {
+      "coverage_source_count": 55,
+      "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "sha256": "60472bce8ee28db19525ea3a18576f509314d6df3071b30d9f96d5f2a20a9ab8",
+      "syntax_node_kind_count": 77
+    },
+    "repository_head": "1df86bc685a335b73ed6e240af7483c16afc42eb",
+    "source_roster_count": 145,
+    "source_roster_sha256": "c1c19f291f019e0710059ac5bb21e2e273d2ac6f039dd7bdd9e2f7370dfd7943",
+    "spec_roster_count": 97,
+    "spec_roster_sha256": "65d427a2a35d3ebe384bbe65765b9170b114133d50e8e7a6b77a00652f794834",
+    "worktree_state": "clean at the measured HEAD, as reported by the reviewed run",
+    "spec_roster_role": "inventory only; the source-frontier child executed 4 fixture examples, not the 97 discovered spec files."
+  }
+}
