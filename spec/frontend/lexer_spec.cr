@@ -399,8 +399,30 @@ describe AdamasV2::Lexer do
     AdamasV2::Lexer.new(expression_colon).lex.status.should eq(AdamasV2::LexStatus::UnsupportedContext)
   end
 
+  it "recognizes the bounded horizontal left-shift token with exact byte spans" do
+    source = "a<<b; c\t<<\td; 1 << -2"
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://left-shift-token", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::Complete)
+    shifts = result.items.select(AdamasV2::LexToken).select(&.kind.shift_left?)
+    shifts.map { |token| {token.value, token.span.start_byte, token.span.end_byte} }.should eq([
+      {"<<", 1_i64, 3_i64},
+      {"<<", 8_i64, 10_i64},
+      {"<<", 16_i64, 18_i64},
+    ])
+    negative = result.items.select(AdamasV2::LexToken).last(3)
+    negative.map { |token| {token.kind.to_s, token.value} }.should eq([
+      {"IntegerLiteral", "1"},
+      {"ShiftLeft", "<<"},
+      {"IntegerLiteral", "-2"},
+    ])
+    result.reconstruct(revision).should eq(source.to_slice)
+  end
+
   it "keeps longer and compound operator spellings opaque and unsupported" do
-    ["===", "<=>", "<<", "+=", "-=", "*=", "/=", "**", "=>", "++", "--"].each do |operator|
+    ["===", "<=>", "<<=", "<<<", "<<-", "+=", "-=", "*=", "/=", "**", "=>", "++", "--"].each do |operator|
       source = "1#{operator}2"
       unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://unsupported-operator", "root")
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)

@@ -533,6 +533,8 @@ module AdamasV2
                          {"==", LexTokenKind::EqualEqual}
                        elsif matches_ascii?(start, "!=")
                          {"!=", LexTokenKind::NotEqual}
+                       elsif matches_ascii?(start, "<<")
+                         {"<<", LexTokenKind::ShiftLeft}
                        elsif matches_ascii?(start, "||")
                          {"||", LexTokenKind::Or}
                        elsif matches_ascii?(start, "&&")
@@ -561,7 +563,8 @@ module AdamasV2
 
     private def unsupported_operator_at?(position : Int32) : Bool
       matches_ascii?(position, "===") || matches_ascii?(position, "!==") ||
-        matches_ascii?(position, "<=>") || matches_ascii?(position, "<<") ||
+        matches_ascii?(position, "<=>") || matches_ascii?(position, "<<=") ||
+        matches_ascii?(position, "<<<") || matches_ascii?(position, "<<-") ||
         matches_ascii?(position, ">>") || matches_ascii?(position, "=>") ||
         matches_ascii?(position, "=~") || matches_ascii?(position, "!~") ||
         matches_ascii?(position, "+=") || matches_ascii?(position, "-=") ||

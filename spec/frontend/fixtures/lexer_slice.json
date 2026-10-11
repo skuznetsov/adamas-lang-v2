@@ -3295,17 +3295,17 @@
       ]
     },
     {
-      "name": "longest_shift_left_guard",
+      "name": "longest_shift_left_token",
       "source": "<<",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "eof": [
         2,
         2
       ],
       "items": [
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
+          "kind": "token",
+          "token": "ShiftLeft",
           "text": "<<",
           "range": [
             0,

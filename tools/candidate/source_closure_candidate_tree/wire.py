@@ -3,7 +3,7 @@
 This module checks the closed transport schema, source/revision/arena labels,
 range bounds, allocation refs, reachability, one-parent topology, containment,
 and bounded source-authenticated MethodKeywordSeparator, ProcLiteral-family,
-Break/Next, and V5 TypeAlias wire shapes. These checks cover their closed
+Break/Next, V5 TypeAlias, and ordinary left-shift wire shapes. These checks cover their closed
 transport topology and source corridors; they do not re-run parser ownership
 semantics, type checking, normalization, or AST parity.
 """
@@ -560,6 +560,7 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any]) -
     _validate_named_call_arguments_family(nodes, child_slots, spans, source_bytes)
     _validate_case_visibility_family(nodes, child_slots, spans, source_bytes)
     _validate_type_alias_family(nodes, child_slots, spans, source_bytes)
+    _validate_left_shift_family(nodes, child_slots, spans, source_bytes)
 
 
 def _validate_proc_literal_family(nodes, child_slots, spans, source_bytes):
@@ -784,6 +785,36 @@ def _validate_type_alias_family(nodes, child_slots, spans, source_bytes):
         raise
     except Exception as exc:
         raise CandidateWireError(f"TypeAlias transport is invalid: {exc}") from exc
+
+
+def _validate_left_shift_family(nodes, child_slots, spans, source_bytes):
+    # This guard is unconditional. Authored ordinary infix << tokens must not
+    # disappear when a candidate omits or retags their Call/Operator nodes.
+    helper_path = Path(__file__).with_name("left_shift_wire_validation.py")
+    module_name = "_adamas_candidate_left_shift_wire_validation"
+    module = sys.modules.get(module_name)
+    if module is None:
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise CandidateWireError("The fixed left-shift source validator cannot be loaded")
+        module = importlib.util.module_from_spec(spec)
+        # The helper uses dataclasses, which consult sys.modules while its
+        # annotations are being evaluated. Register before executing it.
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(module_name, None)
+            raise
+    validate = getattr(module, "validate_left_shift_wire", None)
+    if not callable(validate):
+        raise CandidateWireError("The fixed left-shift source validator has no entry point")
+    try:
+        validate(nodes, child_slots, spans, source_bytes)
+    except CandidateWireError:
+        raise
+    except Exception as exc:
+        raise CandidateWireError(f"left-shift transport is invalid: {exc}") from exc
 
 
 def _validate_method_keyword_separator(node: dict[str, Any], span: dict[str, Any],

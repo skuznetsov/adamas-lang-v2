@@ -281,7 +281,7 @@ module AdamasV2
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
           end
           if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
-               LexTokenKind::Or, LexTokenKind::And, LexTokenKind::BitwiseAnd,
+               LexTokenKind::Or, LexTokenKind::And, LexTokenKind::BitwiseAnd, LexTokenKind::ShiftLeft,
                LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less,
                LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
@@ -331,9 +331,26 @@ module AdamasV2
       grant : IndexWriteStatementGrant? = nil,
       not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
     ) : NodeRef
-      expression = @arithmetic.parse(context, grant, not_operand_finisher)
+      expression = parse_shift_left(context, grant, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.bitwise_and?
+        reject_shorthand_operator!(expression, operator)
+        @session.consume_item
+        ensure_operand_after!(operator)
+        right = @session.with_receiver_shorthand_suppressed { parse_shift_left(context) }
+        expression = append_operator_call(operator, expression, right)
+      end
+      expression
+    end
+
+    private def parse_shift_left(
+      context : StatementContext,
+      grant : IndexWriteStatementGrant? = nil,
+      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+    ) : NodeRef
+      expression = @arithmetic.parse(context, grant, not_operand_finisher)
+      while operator = @session.current_token
+        break unless operator.kind.shift_left?
         reject_shorthand_operator!(expression, operator)
         @session.consume_item
         ensure_operand_after!(operator)
@@ -834,7 +851,7 @@ module AdamasV2
           @session.unsupported(item.span, "line continuation after #{operator.value} is outside the SourceSpan slice")
         end
         if token = item.as?(ParseToken)
-          if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon, LexTokenKind::Or, LexTokenKind::BitwiseAnd,
+          if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon, LexTokenKind::Or, LexTokenKind::BitwiseAnd, LexTokenKind::ShiftLeft,
                LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
           end

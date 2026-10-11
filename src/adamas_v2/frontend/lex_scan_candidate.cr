@@ -50,6 +50,7 @@ module AdamasV2
     FatArrow
     ProcArrow
     FloorDivision
+    ShiftLeft
   end
 
   enum TriviaKind

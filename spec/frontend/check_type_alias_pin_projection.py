@@ -30,7 +30,7 @@ FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures/type_alias_pin_projec
 FIXTURE_RELATIVE_ROOT = "spec/frontend/fixtures/type_alias_pin_projection_live"
 FIXTURE_LOGICAL_ROOT = "spec/frontend/fixtures/type_alias_pin_projection"
 MANIFEST_PATH = FIXTURE_ROOT / "capture-manifest.json"
-EXPECTED_MANIFEST_SHA256 = "62fbfbde5eeba2c20f9b074f7f29abc391124649feb429236c3b1d0f791107b9"  # Frozen capture05 fixture manifest.
+EXPECTED_MANIFEST_SHA256 = "5781ef682006879ad5740e8acbf220a3010faef0662018dd59965040b68737a1"  # Fresh capture06 fixture manifest.
 V5_ID = "adamas-v2-candidate-syntax-graph/v5"
 PIN_IDENTITY = {
     "version": "1.21.1",

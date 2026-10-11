@@ -1,7 +1,7 @@
 {
   "schema": "adamas-v2-type-alias-pin-projection-fixtures/v1",
   "capture": {
-    "head": "d0f93083ee3c6c8caa7912495dc7f1479894fd32",
+    "head": "db2a8eaeceb8eb81cf4e88ebbafe40a4549974da",
     "pin": {
       "version": "1.21.1",
       "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
@@ -16,24 +16,24 @@
     "candidate": {
       "schema_id": "adamas-v2-candidate-syntax-graph/v5",
       "schema_map": "tools/candidate/source_closure_candidate_schema_v5.json",
-      "schema_sha256": "60472bce8ee28db19525ea3a18576f509314d6df3071b30d9f96d5f2a20a9ab8",
+      "schema_sha256": "5f1a5f943dc35b4fa77f866763415e5f6e026a1b06354032f9f8b8e5870a31a3",
       "wire": "tools/candidate/source_closure_candidate_tree/wire.py",
-      "wire_sha256": "0c9cc916959069d44f21868f81a82262253f1ff36f3e81b7a4edaef90804ff05"
+      "wire_sha256": "fc810bc3459c3371621370d50f9a85196be8ed482577472785d215aafe5c0dac"
     },
     "candidate_adapter": {
-      "sha256": "66ee1bc44dbd1a54926a86a4eeb7d26e580742b9459058825ec1ca3fed174e87",
-      "origin": "private capture05 local pin_candidate_adapter.cr; one-off MemberSerializer artifact production, not a persistent capture service"
+      "sha256": "b2f8809b03bd2ce577e69a16d59b55b8d5e5adfb297ca477aa1e3f24392a7310",
+      "origin": "private capture06 pin_candidate_adapter.cr; one-off MemberSerializer artifact production, not a persistent capture service"
     },
     "local_capture": {
-      "capture_result_sha256": "d5435ccedd7983f018019872cd78eba6e0f2297f581fbce83e7c43f86f1daf22",
+      "capture_result_sha256": "ed1ac23f7848547cb6b7d29fea2c6dbf4fd26be959a3a4dfe06ed853bf8cbef7",
       "capture_result_status": "captured_only_no_mapping_claim",
-      "prepared_state_sha256": "9a37c00996b4c9fee6f300adce133a002ca584af4abbf7fe2a8fb05653da5505",
+      "prepared_state_sha256": "2222335c0f79df10f08ef94de7bac200465b0a7f75e7eadf5f41ad92e9c993a8",
       "prepared_state_status": "prepared_only_no_child_run",
-      "prepared_snapshot_sha256": "e797f8ef424be572ba61776e341eccc29b703874da9220d5d76d2e49719569ab",
-      "prepared_binding_count": 5226,
-      "prepared_binding_bytes": 133913183,
-      "capture_driver_sha256": "97fdfabe1685b5de00c19d9033155dec61bd6dbd45f5826dba750414dff71fa7",
-      "capture_adapter_sha256": "66ee1bc44dbd1a54926a86a4eeb7d26e580742b9459058825ec1ca3fed174e87",
+      "prepared_snapshot_sha256": "c1dbb0a3eee8ade9b436bdb5c814a1c02b55b8b43d3c64e97cf5249140593731",
+      "prepared_binding_count": 5248,
+      "prepared_binding_bytes": 134077118,
+      "capture_driver_sha256": "31a2688ce4a8eebc49c28dbd171571d579e55e76786779499c70221cf32280c4",
+      "capture_adapter_sha256": "b2f8809b03bd2ce577e69a16d59b55b8d5e5adfb297ca477aa1e3f24392a7310",
       "capture_runner_sha256": "11e622b288dc94a6401cc13d75a1d5cb9c45ebbb08d861c35d89e57ac200e0c9",
       "child_count": 4,
       "artifact_count": 4,
@@ -51,7 +51,7 @@
           "process_group_absent_after_cleanup": true,
           "stdout": {
             "bytes": 523,
-            "sha256": "6cba22b956a93ce7c21b75bc70db4d2e66aaf5e25c1a53ab4a4f58f8514c1e1d"
+            "sha256": "332e15683ad567de60dea5db79a2d2d46fd6b61f25621fdced7398dbc0680b57"
           },
           "stderr": {
             "bytes": 0,
@@ -67,7 +67,7 @@
           "process_group_absent_after_cleanup": true,
           "stdout": {
             "bytes": 898,
-            "sha256": "1d63f06ba632391aa3179ab105a10310965e312eefc68a223025216afbb5ca90"
+            "sha256": "a90b2f80954afc92113e7f4bf8aa2f5b9c96a5011a4367e04114d78c21bb3c0d"
           },
           "stderr": {
             "bytes": 0,
@@ -83,7 +83,7 @@
           "process_group_absent_after_cleanup": true,
           "stdout": {
             "bytes": 535,
-            "sha256": "f4ee0d3f981c19b08c1e393ae73d3ac634ec6106d8e9aac9a5681604be4e4804"
+            "sha256": "f7dc506bf7707beec631fffcd75dae55e9e7fcd2e3a09df5f7a60adacfe649bb"
           },
           "stderr": {
             "bytes": 0,
@@ -99,7 +99,7 @@
           "process_group_absent_after_cleanup": true,
           "stdout": {
             "bytes": 910,
-            "sha256": "d4c4653c9d9714f7d8a7064fe9163400b9b3f833af62c5323f9880d9607f09ce"
+            "sha256": "185ab059f0c628a34274870a7dc6567544fa1c9cd14f0794657473916ae6f7e9"
           },
           "stderr": {
             "bytes": 0,
@@ -127,7 +127,7 @@
         "candidate": {
           "path": "spec/frontend/fixtures/type_alias_pin_projection_live/path_alias.candidate-v5.json",
           "bytes": 4714,
-          "sha256": "32e640bd382481640396b979c9d6e319d8324256c24c0c6a0e70302fbcaeaf44"
+          "sha256": "c6b40a631c54e65202c1880a0ccffb881e620fdb95f1200cea3cfccfef207a44"
         }
       },
       "alias_name": "SimplePath",
@@ -155,7 +155,7 @@
         "candidate": {
           "path": "spec/frontend/fixtures/type_alias_pin_projection_live/path_union_alias.candidate-v5.json",
           "bytes": 5887,
-          "sha256": "1e016ce3ccbe38f1d155ea2404ae1465f13700a40da94ea1f57100e43c772988"
+          "sha256": "5ec130fd6456c1d66142a440f51075180dfa1f59c38e71d7b364c54f0b6bd558"
         }
       },
       "alias_name": "LocalRequirePathResult",
