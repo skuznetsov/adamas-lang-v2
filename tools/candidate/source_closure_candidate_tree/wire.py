@@ -21,8 +21,13 @@ from typing import Any
 
 
 WIRE_SCHEMA = "adamas-v2-candidate-syntax-graph/v4"
+WIRE_SCHEMA_V5 = "adamas-v2-candidate-syntax-graph/v5"
 RUN_SCHEMA = "adamas-v2-candidate-syntax-run/v1"
+RUN_SCHEMA_V5 = "adamas-v2-candidate-syntax-run/v2"
 VIEW_SCHEMA = "adamas-v2-verified-source-closure-view/v1"
+VIEW_SCHEMA_V5 = "adamas-v2-verified-source-closure-view/v2"
+CANDIDATE_SCHEMA_ID_V4 = WIRE_SCHEMA
+CANDIDATE_SCHEMA_ID_V5 = WIRE_SCHEMA_V5
 MAX_JSON_DEPTH = 64
 MAX_VIEW_BYTES = 128 * 1024
 MAX_MEMBERS = 256
@@ -42,6 +47,30 @@ DECIMAL = re.compile(r"(?:0|-[1-9][0-9]*|[1-9][0-9]*)\Z")
 
 class CandidateWireError(ValueError):
     """An artifact violates its schema, binding, topology, or hard cap."""
+
+
+def _candidate_contract(candidate_schema_id: str) -> tuple[int, str, str, str]:
+    if type(candidate_schema_id) is not str:
+        raise CandidateWireError("candidate schema selector must be exact text")
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V4:
+        return 4, WIRE_SCHEMA, VIEW_SCHEMA, RUN_SCHEMA
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V5:
+        return 5, WIRE_SCHEMA_V5, VIEW_SCHEMA_V5, RUN_SCHEMA_V5
+    raise CandidateWireError("candidate schema selector is unsupported")
+
+
+def _candidate_schema_map(schema: Any, candidate_schema_id: str) -> tuple[int, str, str, str]:
+    contract = _candidate_contract(candidate_schema_id)
+    version = contract[0]
+    if (
+        type(schema) is not dict
+        or type(schema.get("schema_id")) is not str
+        or schema.get("schema_id") != candidate_schema_id
+        or type(schema.get("version")) is not int
+        or schema.get("version") != version
+    ):
+        raise CandidateWireError("candidate schema map differs from the caller-selected identity")
+    return contract
 
 
 def sha256(raw: bytes) -> str:
@@ -157,8 +186,20 @@ def _validate_pin(value: Any, expected: dict[str, str] | None = None) -> dict[st
 
 
 def _capture_identity(value: Any, *, manifest_sha256: str, closure_sha256: str, head: str,
-                      pin: dict[str, str], schema_sha256: str) -> dict[str, Any]:
-    capture = _object(value, {"manifest_sha256", "closure_sha256", "head", "pin", "schema_sha256"}, "capture identity")
+                      pin: dict[str, str], schema_sha256: str,
+                      candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4) -> dict[str, Any]:
+    version, _, _, _ = _candidate_contract(candidate_schema_id)
+    keys = {"manifest_sha256", "closure_sha256", "head", "pin", "schema_sha256"}
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V5:
+        keys |= {"candidate_schema_id", "candidate_schema_version"}
+    capture = _object(value, keys, "capture identity")
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V5 and (
+        type(capture["candidate_schema_id"]) is not str
+        or capture["candidate_schema_id"] != candidate_schema_id
+        or type(capture["candidate_schema_version"]) is not int
+        or capture["candidate_schema_version"] != version
+    ):
+        raise CandidateWireError("capture candidate schema identity differs from the caller-selected route")
     if _digest(capture["manifest_sha256"], "capture manifest digest") != manifest_sha256:
         raise CandidateWireError("capture manifest digest differs from caller-bound input")
     if _digest(capture["closure_sha256"], "capture closure digest") != closure_sha256:
@@ -171,26 +212,65 @@ def _capture_identity(value: Any, *, manifest_sha256: str, closure_sha256: str, 
     return capture
 
 
+def _validate_expected_capture(value: Any, *, candidate_schema_id: str) -> dict[str, Any]:
+    """Validate the caller's complete expected capture identity for one route."""
+    _candidate_contract(candidate_schema_id)
+    keys = {"manifest_sha256", "closure_sha256", "head", "pin", "schema_sha256"}
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V5:
+        keys |= {"candidate_schema_id", "candidate_schema_version"}
+    capture = _object(value, keys, "caller-bound capture identity")
+    pin = _validate_pin(capture["pin"])
+    return _capture_identity(
+        capture,
+        manifest_sha256=capture["manifest_sha256"],
+        closure_sha256=capture["closure_sha256"],
+        head=capture["head"],
+        pin=pin,
+        schema_sha256=capture["schema_sha256"],
+        candidate_schema_id=candidate_schema_id,
+    )
+
+
 def validate_verified_view(raw: bytes, *, expected_sha256: str, expected_manifest_sha256: str,
                            expected_closure_sha256: str, expected_head: str,
-                           expected_pin: dict[str, str], expected_schema_sha256: str) -> dict[str, Any]:
+                           expected_pin: dict[str, str], expected_schema_sha256: str,
+                           candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4) -> dict[str, Any]:
     """Validate the sealed handoff emitted by the manifest verifier helper."""
     if sha256(raw) != expected_sha256:
         raise CandidateWireError("verified source view bytes differ from caller-bound digest")
     wrapper = parse_json(raw, cap=MAX_VIEW_BYTES, label="verified source view")
-    wrapper = _object(wrapper, {
+    _, _, selected_view_schema, _ = _candidate_contract(candidate_schema_id)
+    wrapper_keys = {
         "schema", "manifest_sha256", "closure_sha256", "head", "pin", "schema_sha256",
         "source_unit_key_policy", "view",
-    }, "verified source view")
-    if wrapper["schema"] != VIEW_SCHEMA:
+    }
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V5:
+        wrapper_keys |= {"candidate_schema_id", "candidate_schema_version"}
+    wrapper = _object(wrapper, wrapper_keys, "verified source view")
+    if wrapper["schema"] != selected_view_schema:
         raise CandidateWireError("verified source view schema is unsupported")
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V5 and (
+        type(wrapper["candidate_schema_id"]) is not str
+        or wrapper["candidate_schema_id"] != candidate_schema_id
+        or type(wrapper["candidate_schema_version"]) is not int
+        or wrapper["candidate_schema_version"] != 5
+    ):
+        raise CandidateWireError("verified view candidate schema identity differs from the caller-selected route")
+    capture_fields = ("manifest_sha256", "closure_sha256", "head", "pin", "schema_sha256")
+    capture_value = {key: wrapper[key] for key in capture_fields}
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V5:
+        capture_value.update({
+            "candidate_schema_id": wrapper["candidate_schema_id"],
+            "candidate_schema_version": wrapper["candidate_schema_version"],
+        })
     capture = _capture_identity(
-        {key: wrapper[key] for key in ("manifest_sha256", "closure_sha256", "head", "pin", "schema_sha256")},
+        capture_value,
         manifest_sha256=expected_manifest_sha256,
         closure_sha256=expected_closure_sha256,
         head=expected_head,
         pin=expected_pin,
         schema_sha256=expected_schema_sha256,
+        candidate_schema_id=candidate_schema_id,
     )
     policy = _object(wrapper["source_unit_key_policy"], {
         "workspace_id", "uri_template", "resolution_root_template", "envelope_fields",
@@ -636,31 +716,28 @@ def _validate_method_keyword_separator(node: dict[str, Any], span: dict[str, Any
 
 def validate_artifact_bytes(raw: bytes, *, expected_sha256: str, expected_member: dict[str, Any],
                             capture: dict[str, Any], schema: dict[str, Any], source_bytes: bytes,
-                            cap: int = MAX_ARTIFACT_BYTES_EACH) -> dict[str, Any]:
+                            cap: int = MAX_ARTIFACT_BYTES_EACH,
+                            candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4) -> dict[str, Any]:
     if type(cap) is not int or cap <= 0 or type(raw) is not bytes or len(raw) > cap:
         raise CandidateWireError(f"candidate member artifact exceeds {cap} byte cap")
     if sha256(raw) != expected_sha256:
         raise CandidateWireError("candidate member artifact digest mismatch")
-    if (
-        type(schema) is not dict
-        or schema.get("schema_id") != WIRE_SCHEMA
-        or type(schema.get("version")) is not int
-        or schema.get("version") != 4
-    ):
-        raise CandidateWireError("candidate schema map is not the current v4 identity")
+    _, selected_wire_schema, _, _ = _candidate_schema_map(schema, candidate_schema_id)
+    expected_capture = _validate_expected_capture(capture, candidate_schema_id=candidate_schema_id)
     document = parse_json(raw, cap=cap, label="candidate member artifact")
     document = _object(document, {"schema", "candidate", "capture", "member", "source_unit", "parse", "projection", "tree"}, "candidate member artifact")
-    if type(document["schema"]) is not str or document["schema"] != WIRE_SCHEMA or type(document["candidate"]) is not str or document["candidate"] != "AdamasV2":
+    if type(document["schema"]) is not str or document["schema"] != selected_wire_schema or type(document["candidate"]) is not str or document["candidate"] != "AdamasV2":
         raise CandidateWireError("candidate wire identity is unsupported")
     if type(source_bytes) is not bytes or len(source_bytes) != expected_member["bytes"] or sha256(source_bytes) != expected_member["sha256"]:
         raise CandidateWireError("authenticated member bytes differ from the verified source roster")
     _capture_identity(
         document["capture"],
-        manifest_sha256=capture["manifest_sha256"],
-        closure_sha256=capture["closure_sha256"],
-        head=capture["head"],
-        pin=capture["pin"],
-        schema_sha256=capture["schema_sha256"],
+        manifest_sha256=expected_capture["manifest_sha256"],
+        closure_sha256=expected_capture["closure_sha256"],
+        head=expected_capture["head"],
+        pin=expected_capture["pin"],
+        schema_sha256=expected_capture["schema_sha256"],
+        candidate_schema_id=candidate_schema_id,
     )
     member = _object(document["member"], {"order", "path", "bytes", "sha256"}, "candidate member")
     normalized_member = {
@@ -857,7 +934,8 @@ def _directory_names(directory_fd: int) -> set[str]:
 
 def validate_run_directory(run_dir: Path, *, expected_index_sha256: str,
                            verified_view: dict[str, Any], schema: dict[str, Any],
-                           repo_root: Path) -> dict[str, Any]:
+                           repo_root: Path,
+                           candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4) -> dict[str, Any]:
     """Replay a no-clobber capture directory against the exact verified roster."""
     run_fd = _open_absolute_directory(run_dir, "candidate run")
     try:
@@ -867,6 +945,7 @@ def validate_run_directory(run_dir: Path, *, expected_index_sha256: str,
             verified_view=verified_view,
             schema=schema,
             repo_root=repo_root,
+            candidate_schema_id=candidate_schema_id,
         )
     finally:
         os.close(run_fd)
@@ -874,7 +953,32 @@ def validate_run_directory(run_dir: Path, *, expected_index_sha256: str,
 
 def _validate_run_directory_fd(run_fd: int, *, expected_index_sha256: str,
                                 verified_view: dict[str, Any], schema: dict[str, Any],
-                                repo_root: Path) -> dict[str, Any]:
+                                repo_root: Path,
+                                candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4) -> dict[str, Any]:
+    version, _, selected_view_schema, selected_run_schema = _candidate_schema_map(schema, candidate_schema_id)
+    if type(verified_view) is not dict:
+        raise CandidateWireError("verified view is not an object")
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V5:
+        if (
+            type(verified_view.get("schema")) is not str
+            or verified_view.get("schema") != selected_view_schema
+        ):
+            raise CandidateWireError("verified view differs from the caller-selected candidate schema route")
+    elif "schema" in verified_view and (
+        type(verified_view["schema"]) is not str
+        or verified_view["schema"] != selected_view_schema
+    ):
+        raise CandidateWireError("verified view differs from the caller-selected candidate schema route")
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V5:
+        if (
+            type(verified_view.get("candidate_schema_id")) is not str
+            or verified_view.get("candidate_schema_id") != candidate_schema_id
+            or type(verified_view.get("candidate_schema_version")) is not int
+            or verified_view.get("candidate_schema_version") != version
+        ):
+            raise CandidateWireError("verified view identity differs from the caller-selected candidate schema route")
+    elif "candidate_schema_id" in verified_view or "candidate_schema_version" in verified_view:
+        raise CandidateWireError("v4 verified view cannot carry v5 identity fields")
     view = verified_view["view"]
     capture = {
         "manifest_sha256": verified_view["manifest_sha256"],
@@ -883,14 +987,27 @@ def _validate_run_directory_fd(run_fd: int, *, expected_index_sha256: str,
         "pin": verified_view["pin"],
         "schema_sha256": verified_view["schema_sha256"],
     }
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V5:
+        capture.update({
+            "candidate_schema_id": verified_view["candidate_schema_id"],
+            "candidate_schema_version": verified_view["candidate_schema_version"],
+        })
     index_raw = _read_regular_at(run_fd, "run-index.json", MAX_RUN_INDEX_BYTES, "candidate run index")
     if _digest(expected_index_sha256, "expected run-index digest") != sha256(index_raw):
         raise CandidateWireError("run-index bytes differ from caller-bound digest")
     index = parse_json(index_raw, cap=MAX_RUN_INDEX_BYTES, label="candidate run index")
     index = _object(index, {"schema", "capture", "status", "member_count", "members", "stop"}, "candidate run index")
-    if index["schema"] != RUN_SCHEMA:
+    if index["schema"] != selected_run_schema:
         raise CandidateWireError("candidate run index schema is unsupported")
-    _capture_identity(index["capture"], **capture)
+    _capture_identity(
+        index["capture"],
+        manifest_sha256=capture["manifest_sha256"],
+        closure_sha256=capture["closure_sha256"],
+        head=capture["head"],
+        pin=capture["pin"],
+        schema_sha256=capture["schema_sha256"],
+        candidate_schema_id=candidate_schema_id,
+    )
     if type(index["status"]) is not str or index["status"] not in {"Complete", "BudgetExceeded", "WriteRejected"}:
         raise CandidateWireError("candidate run index has an unknown terminal status")
     roster = view["members"]
@@ -961,6 +1078,7 @@ def _validate_run_directory_fd(run_fd: int, *, expected_index_sha256: str,
             capture=capture,
             schema=schema,
             source_bytes=_read_source_beneath(repo_root, source["path"], MAX_SOURCE_BYTES_EACH),
+            candidate_schema_id=candidate_schema_id,
         )
         if row["parse_status"] != document["parse"]["status"] or row["projection_status"] != document["projection"]["status"]:
             raise CandidateWireError("run index status differs from member artifact")

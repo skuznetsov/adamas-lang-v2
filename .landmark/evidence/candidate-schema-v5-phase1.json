@@ -1,0 +1,529 @@
+{
+  "schema": "adamas-v2-candidate-schema-v5-phase1-evidence/v1",
+  "status": "VERIFIED",
+  "base_head": "08c59f143f0aa9f0c2e49213f2856043444fc0da",
+  "phase1": {
+    "scope": "Explicit schema identity and transport bridge on the unchanged grammar and enum source state.",
+    "v4_id": "adamas-v2-candidate-syntax-graph/v4",
+    "v4_map": {
+      "path": "tools/candidate/source_closure_candidate_schema_v4.json",
+      "sha256": "22b88288b10fff4341b90a8999c1db0920601b8092aa1382443ff6a3790f1ae7"
+    },
+    "v5_id": "adamas-v2-candidate-syntax-graph/v5",
+    "v5_map": {
+      "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "sha256": "5a5f39da787de15f5c5ee813320a128a9f4ee9eb8dfde7682e9db4308fdd5224",
+      "disposition": "Phase 1 provisional and disposable before any grammar/domain change"
+    },
+    "frozen_contract": {
+      "v1_v4_loaders_and_maps_unchanged": true,
+      "v4_bound_source_rows": 41,
+      "closed_enum_domain_count": 6,
+      "syntax_node_kind_count": 75,
+      "protected_tree_and_family_validator_functions_byte_identical": 7,
+      "named_argument_kind_present": false,
+      "grammar_changed": false,
+      "v4_bound_source_bytes": 615759,
+      "frozen_v1_v4_contract_files_checked": 5
+    },
+    "selection": "Omitted selectors stay strict v4. V5 is caller-selected explicitly; artifact/view/run metadata never selects or falls back.",
+    "parity_gate": {
+      "status": "PASS",
+      "scope": "One source-authenticated old-form member under explicit v4 and v5; same candidate tree and full Pin AST/location payload, plus bounded identity, selector, and source-family refusal controls. This is not named-argument parser support or historical replay.",
+      "checker": "spec/frontend/check_candidate_schema_v5_bridge.py",
+      "checker_sha256": "25b9b4df834ae5db701cbbc7ab6409376cc7f572876f19b988e48c745179c87e",
+      "result": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-07/result.json",
+      "result_bytes": 151909,
+      "result_sha256": "b5068700bf01581f529c89304ecbb0be22cf46938742e5986fb4c1fd820d174e",
+      "step_record": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-07/checker-step/step-result.json",
+      "step_record_bytes": 2358,
+      "step_record_sha256": "53dd1dc5c51691a75b3d3da217edf3d114085d515bf6d188c0aa25554af51ef0",
+      "execution": {
+        "status": "PASS",
+        "exit_code": 0,
+        "elapsed_seconds": 0.707748,
+        "timeout_seconds": 120,
+        "combined_output_cap_bytes": 1048576,
+        "timed_out": false,
+        "output_cap_exceeded": false,
+        "process_group_absent_after_cleanup": true,
+        "stdout_bytes": 5695,
+        "stdout_sha256": "5cc8af1411a7f97b430ae23c7fb6a3e045346ebeb8256a7410ab4ff9330b9627",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "tested_member": {
+        "base_head": "08c59f143f0aa9f0c2e49213f2856043444fc0da",
+        "order": 93,
+        "path": "src/adamas_v2/semantic/nominal_index.cr",
+        "bytes": 1091,
+        "sha256": "1d270964860d45772a268a222b824770156f5bdc998ba59256b336e8ea94aea4",
+        "parse_and_projection": "Complete under v4 and v5",
+        "candidate_references_per_version": 81,
+        "candidate_reference_ids": "dense 0 through 80",
+        "pin_projected_nodes_per_version": 66,
+        "full_pin_ast_and_locations": "equal between v4 and v5"
+      },
+      "controls": {
+        "unknown_schema_id": 2,
+        "artifact_route_crossing": 2,
+        "cross_selector": 2,
+        "unknown_kind": "refused in both closed domains",
+        "source_family_counterfeit": "Separate malformed inputs refused by public wire validation and legacy comparison under both v4 and v5; neither is wire-authenticated or Pin-parity evidence."
+      },
+      "input_snapshot": {
+        "bindings": 234,
+        "bytes": 10919758,
+        "candidate_python_paths": 82,
+        "source_members": 137,
+        "stable": true,
+        "head_before_after": "08c59f143f0aa9f0c2e49213f2856043444fc0da",
+        "root_audit": "ROOT_AUDIT_PASS; exact argv, all input bindings, raw streams, and cleanup were independently checked."
+      },
+      "root_adversary_verdict": "ROBUST within the declared bounded v4/v5 bridge, refusal-control, and one-member old-form parity scope.",
+      "prior_attempts": "STOPPED_FAIL gate02 through gate06 and repaired attempts remain in failure_lineage; gate01 capture attempt01 was a real capture child failure after prepare passed, while gate06 initial adapter stopped pre-supervisor with no child.",
+      "argv": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-I",
+        "-B",
+        "-S",
+        "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/check_candidate_schema_v5_bridge.py",
+        "--repo-root",
+        "/Users/sergey/Projects/Adamas/adamas_v2",
+        "--manifest",
+        "/private/tmp/adamas-v2-v5-bridge-baseline-20261010-01/source-census/static-local-manifest.json",
+        "--manifest-sha256",
+        "983e820229efb62cdfb12f1f675ce13be93ddd0b7a02d8d345929cd8980d0219",
+        "--closure-sha256",
+        "720ec0e2121c05a2cc8db6b8faf90b1ffbed125d6bccdb3bbd99aeb55474f6fd",
+        "--head",
+        "08c59f143f0aa9f0c2e49213f2856043444fc0da",
+        "--pin-version",
+        "1.21.1",
+        "--pin-commit",
+        "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+        "--pin-tree",
+        "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+        "--v4-view",
+        "/private/tmp/adamas-v2-v5-bridge-captures-20261010-02/v4/verified-view.json",
+        "--v4-view-sha256",
+        "4e39504b71fd9cf58a2c4ef246a055072550469313b1a57ecc0f88b147fc0258",
+        "--v4-artifact",
+        "/private/tmp/adamas-v2-v5-bridge-captures-20261010-02/v4/candidate-run/member-000093.json",
+        "--v4-artifact-sha256",
+        "6b506a68abc2ff30085603e6d1526aa1adc8f549608738c2d4aa8a47238986a0",
+        "--v5-view",
+        "/private/tmp/adamas-v2-v5-bridge-captures-20261010-02/v5/verified-view.json",
+        "--v5-view-sha256",
+        "747c06825752ff0e82906147c673561cfe43c2954b75af8017b5aef084af85c8",
+        "--v5-artifact",
+        "/private/tmp/adamas-v2-v5-bridge-captures-20261010-02/v5/candidate-run/member-000093.json",
+        "--v5-artifact-sha256",
+        "71437a47c033eadf83d2e1e92182d485dae1d7e9978013e0cecf0671b0f5d837"
+      ],
+      "protected_state": {
+        "frozen_v1_v4_contract_files": 5,
+        "v4_bound_source_rows": 41,
+        "v4_bound_source_bytes": 615759,
+        "closed_enum_domains": 6,
+        "syntax_node_kind_count": 75,
+        "protected_tree_and_family_validator_functions_byte_identical": 7,
+        "root_audit": "Unchanged in the gate07/root frozen-state checks."
+      }
+    }
+  },
+  "evidence": [
+    {
+      "id": "v5_loader_controls",
+      "status": "PASS",
+      "record": "/private/tmp/adamas-v2-v5-repo-integration-20261010-01/execution-02/check_candidate_schema_v5_loader/process/step-result.json",
+      "stdout_sha256": "ca457c33db8bd5f076470a78621c20e580ae79aa660379e817f88d72fe674406",
+      "signal": "One positive v5 binding and 35 typed refusal controls; this step passed although that integration attempt later stopped at the tree wrapper guard."
+    },
+    {
+      "id": "v5_route_controls_final",
+      "status": "PASS",
+      "record": "/private/tmp/adamas-v2-v5-v4-view-route-repair-20261010-01/execution-01/check_candidate_schema_v5_routes/process/step-result.json",
+      "stdout_sha256": "7bd355e9ab645447dfb7bda185b7cc43309a9aff08f89439de99ed7aa5a55611",
+      "signal": "29 transport, selector, wrapper, capture-identity, mutable metadata, and normalizer-forwarding controls; synthetic transport evidence only."
+    },
+    {
+      "id": "v4_tree_route_and_run_reader_repair",
+      "status": "PASS",
+      "result": "/private/tmp/adamas-v2-v5-v4-view-route-repair-20261010-01/execution-01/result.json",
+      "result_sha256": "501617417445d8f5ebce0ff48566cecb83fcb2918f1b3fd3202ebc7d2c4734f7",
+      "checks": [
+        {
+          "name": "check_source_closure_candidate_tree",
+          "record": "/private/tmp/adamas-v2-v5-v4-view-route-repair-20261010-01/execution-01/check_source_closure_candidate_tree/process/step-result.json",
+          "stdout_sha256": "c11b6619d05a01d8d106e31411fb5317f0f77876236e5ff37d4ec836e4331fd0"
+        },
+        {
+          "name": "check_candidate_schema_v5_routes",
+          "record": "/private/tmp/adamas-v2-v5-v4-view-route-repair-20261010-01/execution-01/check_candidate_schema_v5_routes/process/step-result.json",
+          "stdout_sha256": "7bd355e9ab645447dfb7bda185b7cc43309a9aff08f89439de99ed7aa5a55611"
+        },
+        {
+          "name": "check_source_closure_candidate_run_v4",
+          "record": "/private/tmp/adamas-v2-v5-v4-view-route-repair-20261010-01/execution-01/check_source_closure_candidate_run_v4/process/step-result.json",
+          "stdout_sha256": "909bacd5032dccd2d2ec9b874b02629a4a7e1dcdeb01e8c9e76a5b90387d7cc4"
+        }
+      ],
+      "root_audit": "PASS; raw streams, input hashes, and seven protected functions were independently checked."
+    },
+    {
+      "id": "post_integration_ast_comparison",
+      "status": "PASS",
+      "result": "/private/tmp/adamas-v2-v5-repo-integration-20261010-01/execution-03/result.json",
+      "result_sha256": "5485049b16b312ee283a80a034a95719492d399eb0cd473e128921cbb4e6d5b8",
+      "record": "/private/tmp/adamas-v2-v5-repo-integration-20261010-01/execution-03/check_source_closure_ast_comparison/process/step-result.json",
+      "stdout_sha256": "5f2b6b7c3a4e786828cda2b6d4aa4c875213408941efa0d427f7d1b8a2aaece4"
+    },
+    {
+      "id": "pre_integration_python_baseline",
+      "status": "PASS",
+      "result": "/private/tmp/adamas-v2-v5-python-baseline-20261010-02/result.json",
+      "result_sha256": "62a6ba8a533a547dec0073de2232eced76467226accba4a9782c0d29635dd7a5",
+      "signal": "Tree, run-v4, and AST-comparison gates passed at base HEAD on the same 143 inputs."
+    },
+    {
+      "id": "crystal_identity_format_and_public_suite",
+      "status": "PASS",
+      "result": "/private/tmp/adamas-v2-v5-crystal-gates-20261010-01/execution-02/result.json",
+      "result_sha256": "2fbfb03eb6c915375192bd268c13105f3d25e243d3fbc1b4b3edc1f892a45a3f",
+      "focused_spec": "3 examples, 0 failures, 0 errors, 0 pending",
+      "format": "Exact six-path check passed: main tree source, model, capture runner, member serializer, schema_identity.cr, and focused bridge spec.",
+      "public_suite": "125 dynamically enumerated spec files; 1,597 examples; 0 failures, 0 errors, 0 pending.",
+      "roster_sha256": "08eaf9436e479d48d90f6d33248ecb794732242fc8d4fac2888d64e4de7dd83e",
+      "input_snapshot": {
+        "rows": 1160,
+        "bytes": 68212970,
+        "before_after_sha256": "a2b3a7360bd03f28b728a51796a5a711b62fb0cbe9c1d5ed68d150c519ccffda",
+        "scope": "Runner-enumerated repository src/, spec/, and tools/ inputs plus recorded runtime paths; not a complete stdlib or SDK snapshot."
+      },
+      "six_path_hashes": {
+        "spec/frontend/candidate_schema_v5_bridge_spec.cr": "b1cf0d5e9fe865764068170c7499562e41aa3c47d3064b8d4274cc1c1870cce9",
+        "tools/candidate/source_closure_candidate_tree.cr": "41d3fee4296261fd4c8a253fac3b80a786ff85844b76a4a4240abf9c6c5c0c9c",
+        "tools/candidate/source_closure_candidate_tree/capture_runner.cr": "d2c23053cb558a3f9c42f2d90e8475dd2ccf9d230eb028c614e2a361abe80c2c",
+        "tools/candidate/source_closure_candidate_tree/member_serializer.cr": "34ec708015016222051e109c3c687f96245c13f8614590e2fa437f068210a798",
+        "tools/candidate/source_closure_candidate_tree/model.cr": "b6d078e03c138b72910d8685dd6b0e98fda749864b9081099a13e08826ead9bb",
+        "tools/candidate/source_closure_candidate_tree/schema_identity.cr": "14d68214f89caffee4c6fea2dc77c1b6dc3da277dae2814de862fec436d9358e"
+      },
+      "root_audit": "PASS; all raw streams, exact argv, dynamic roster, 1,160 snapshot rows, and final source hashes independently rechecked."
+    },
+    {
+      "id": "source_bound_v4_v5_capture_pair",
+      "status": "PASS_CAPTURE_ONLY",
+      "result": "/private/tmp/adamas-v2-v5-bridge-captures-20261010-02/capture-result.json",
+      "result_sha256": "dfc71af2c65544d3e2ec78c479246692498ea9131e9b248805ac794fbf04452a",
+      "root_audit": "CAPTURE_ROOT_AUDIT_PASS; exact two-hunk adapter diff, four command argv/raw streams/step records, 1,847 snapshot rows, and pair outputs were independently audited.",
+      "signal": "Capture-only receipt: explicit v4 and v5 captures of one unchanged Complete member at base HEAD 08c59f143f0aa9f0c2e49213f2856043444fc0da had the same source, parse/projection status, and 81-reference candidate tree. Full Pin AST/location equality was established later by gate07; this capture receipt itself does not claim that comparison.",
+      "prepare_steps": [
+        {
+          "name": "v4_prepare",
+          "record": "/private/tmp/adamas-v2-v5-bridge-captures-20261010-02/01-v4-prepare/step-result.json",
+          "sha256": "2a40c91188dcebb2ed9167b7a4008a5f3b85673cf5f1bd6c1a6758c34b3b4ea5"
+        },
+        {
+          "name": "v5_prepare",
+          "record": "/private/tmp/adamas-v2-v5-bridge-captures-20261010-02/03-v5-prepare/step-result.json",
+          "sha256": "3d141278ad752c29156e0198cdb915392714106958e70d83e6103b88a111c054"
+        }
+      ],
+      "capture_steps": [
+        {
+          "name": "v4_capture",
+          "record": "/private/tmp/adamas-v2-v5-bridge-captures-20261010-02/02-v4-capture/step-result.json",
+          "sha256": "c05ea53632aa5ab13f88dd69e319c4265ba2e2e4a9e778e49b8735cae527da8c"
+        },
+        {
+          "name": "v5_capture",
+          "record": "/private/tmp/adamas-v2-v5-bridge-captures-20261010-02/04-v5-capture/step-result.json",
+          "sha256": "a7e39afffbed0b3ddf6a83d7213b4e90240724ac2cad65cdda6a890151b79dd6"
+        }
+      ]
+    },
+    {
+      "id": "source_bound_v4_v5_full_tree_and_pin_gate07",
+      "status": "PASS_ROOT_AUDIT_ROBUST_SCOPED",
+      "result": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-07/result.json",
+      "result_bytes": 151909,
+      "result_sha256": "b5068700bf01581f529c89304ecbb0be22cf46938742e5986fb4c1fd820d174e",
+      "checker": "spec/frontend/check_candidate_schema_v5_bridge.py",
+      "checker_sha256": "25b9b4df834ae5db701cbbc7ab6409376cc7f572876f19b988e48c745179c87e",
+      "step_record": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-07/checker-step/step-result.json",
+      "step_record_sha256": "53dd1dc5c51691a75b3d3da217edf3d114085d515bf6d188c0aa25554af51ef0",
+      "stdout_bytes": 5695,
+      "stdout_sha256": "5cc8af1411a7f97b430ae23c7fb6a3e045346ebeb8256a7410ab4ff9330b9627",
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signal": "At base HEAD 08c59f143f0aa9f0c2e49213f2856043444fc0da, explicit v4/v5 captures of nominal_index.cr had the same Complete parse/projection, 81-node/reference candidate tree, and complete 66-node Pin AST/location payload. Unknown-ID, route-crossing, cross-selector, unknown-kind, and separate wire/comparator source-family refusal controls passed.",
+      "input_snapshot": {
+        "bindings": 234,
+        "bytes": 10919758,
+        "stable": true,
+        "candidate_python_paths": 82,
+        "source_members": 137
+      },
+      "root_audit": "PASS; raw streams, argv, source/input hashes, process limits, cleanup, and protected v1-v4/validator/source state checked.",
+      "verdict": "ROBUST within the declared bridge and single old-form parity scope; no named parser/runtime or historical-replay claim."
+    }
+  ],
+  "failure_lineage": [
+    {
+      "id": "initial_v4_view_wrapper_guard_failure",
+      "status": "STOPPED_FAIL",
+      "result": "/private/tmp/adamas-v2-v5-repo-integration-20261010-01/execution-02/result.json",
+      "result_sha256": "1d722461db6c4106d018770c5d406173f095a09809678f556d35452cc126cbca",
+      "tree_step_record": "/private/tmp/adamas-v2-v5-repo-integration-20261010-01/execution-02/check_source_closure_candidate_tree/process/step-result.json",
+      "tree_stderr_sha256": "b2dfb2dac3bea341bb3ba694167d127ea827455751f26d6279dc878162f11970",
+      "cause": "The frozen v4 run-reader test supplied its legacy view without a wrapper schema; the newly shared route check rejected it before the compatibility repair."
+    },
+    {
+      "id": "capture_attempt_01_missing_fresh_output_directory",
+      "status": "STOPPED_FAIL",
+      "result": "/private/tmp/adamas-v2-v5-bridge-captures-20261010-01/capture-result.json",
+      "result_sha256": "3cc3ee1825ad79db2bdab1b204eea9e767455f82e49620a63a42d6b142b817ab",
+      "cause": "The private harness did not create the fresh output directory. The v4 prepare child passed, then the v4 capture child actually ran and exited 2 after 5.184598 seconds; its 93-byte stderr reported that it could not open the candidate capture output without following links. The harness-only output-directory correction preceded passing attempt 02; this was not a production failure.",
+      "children": [
+        {
+          "name": "v4_prepare",
+          "status": "PASS",
+          "record": "/private/tmp/adamas-v2-v5-bridge-captures-20261010-01/01-v4-prepare/step-result.json",
+          "record_sha256": "71758928af6d6b5abeca79c853a74c04ecbce262bf7ff12db7eba25f28b740ea",
+          "exit_code": 0
+        },
+        {
+          "name": "v4_capture",
+          "status": "EXIT_FAILURE",
+          "record": "/private/tmp/adamas-v2-v5-bridge-captures-20261010-01/02-v4-capture/step-result.json",
+          "record_sha256": "907c736113c264d6cc9d6bcc6feda8572d71fe52a23b592ce36b46ad92184939",
+          "exit_code": 2,
+          "elapsed_seconds": 5.184598,
+          "stderr_path": "/private/tmp/adamas-v2-v5-bridge-captures-20261010-01/02-v4-capture/stderr.raw",
+          "stderr_bytes": 93,
+          "stderr_sha256": "049800360be1d7d701d9a179789b24195311ad8a5f80c73a99f1df8af6a2fbd6"
+        }
+      ]
+    },
+    {
+      "id": "gate02_checker_pin_fixture_reader_mismatch",
+      "status": "STOPPED_FAIL",
+      "result": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-02/result.json",
+      "result_bytes": 100239,
+      "result_sha256": "ef6f8f41b4f3f49049b295da24fcf87bcdb1ce7c090286c9f24ac72c97bb240e",
+      "checker": "spec/frontend/check_candidate_schema_v5_bridge.py",
+      "checker_sha256": "a91cda85c2189f294c89f4aa93a724e533f2066252b5680e9e3e381e7c833354",
+      "step_record": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-02/checker-step/step-result.json",
+      "step_record_sha256": "36486145154381849f5c37dfaa7a04fbe7f4a01a8cef9211f2f9ad0771749ef7",
+      "exit_code": 2,
+      "elapsed_seconds": 0.586763,
+      "stdout": {
+        "path": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-02/checker-step/stdout.raw",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "path": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-02/checker-step/stderr.raw",
+        "bytes": 96,
+        "sha256": "8b068a33346435ae9256b5bdb70c6294b9508a55daeddcc22cd385af857857d8",
+        "text": "candidate schema v5 bridge check refused: Pin fixture source binding differs from nominal_index"
+      },
+      "root_audit": "164 input bindings totaling 9,235,519 bytes were stable; complete streams, exit, cap, timeout, and process cleanup were checked.",
+      "cause": "The checker reader assumed nonexistent Pin fixture fields source_bytes and pin.version/tree. The actual fixture uses source and source_sha256, with Pin metadata commit, compiler_sha256, node_count, parse_mode, projection_sha256, and ast. It stopped before comparisons; B is preparing a checker-only reader correction, with no production, capture, or fixture changes.",
+      "claim_effect": "This attempt did not establish the v4/v5 candidate-tree/Pin parity result; gate07 later supplies the audited comparison."
+    },
+    {
+      "id": "gate03_guard_fixture_profile_mismatch",
+      "status": "STOPPED_FAIL",
+      "result": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-03/result.json",
+      "result_bytes": 143100,
+      "result_sha256": "a6bdfe2075e8772accf9b52befc12e6c6724a02b5144e4da574e2db71676e72d",
+      "runner": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-03/run_gate.py",
+      "runner_bytes": 12718,
+      "runner_sha256": "b35e351db1d600103e5c16a19ab7a6d045f413846484cd96a2c7055decdd1ab6",
+      "checker": "spec/frontend/check_candidate_schema_v5_bridge.py",
+      "checker_sha256": "80195cece2a3a6b02ebed0d1ddcb45f3f7411082706b1dc25b01f5838d324fb0",
+      "step_record": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-03/checker-step/step-result.json",
+      "step_record_bytes": 2362,
+      "step_record_sha256": "55882eb31f5440d92ceb7e0c88a9a6822753f4a521cb4a2f42e7ee973af76de2",
+      "exit_code": 2,
+      "elapsed_seconds": 0.668986,
+      "stdout": {
+        "path": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-03/checker-step/stdout.raw",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "path": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-03/checker-step/stderr.raw",
+        "bytes": 108,
+        "sha256": "5b01ae99b8ebf8338cccf7ceadc20d60c2127bc07c1cad442725e46b50621611",
+        "text": "candidate schema v5 bridge check refused: guard-only family fixture is not the existing source-span profile"
+      },
+      "root_audit": "234 input bindings totaling 10,915,562 bytes were stable before/after at HEAD 08c59f143f0aa9f0c2e49213f2856043444fc0da; the bound roster includes all 82 regular tools/candidate/**/*.py paths. Raw streams, argv, cap, timeout, and process cleanup were checked.",
+      "cause": "The checker rejected a guard-only family fixture because its profile is not the existing source-span profile. No candidate-tree or Pin comparisons ran. B is checking the remaining fixed-fixture/normalizer assumptions and preparing a checker-only Pin adapter repair.",
+      "claim_effect": "This attempt did not establish the v4/v5 candidate-tree/Pin parity result; gate07 later supplies the audited comparison."
+    },
+    {
+      "id": "gate04_family_wire_refusal_preempts_comparator",
+      "status": "STOPPED_FAIL",
+      "result": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-04/result.json",
+      "result_bytes": 143103,
+      "result_sha256": "89d2aba4fd38afa7d976e33167fac36a6e35d7e6499b38c6525a4658a01db8b8",
+      "adapter": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-04/run_gate.py",
+      "adapter_sha256": "97fadda2fbac424bf3b493e7e6d85dbf4333782043bc5fb0a6f33a35a6100908",
+      "checker": "spec/frontend/check_candidate_schema_v5_bridge.py",
+      "checker_sha256": "6580e771ced2ad2fd8df5fa9c8f28e3ec368d36c6277b613318fb3168b8e49e3",
+      "step_record": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-04/checker-step/step-result.json",
+      "step_record_bytes": 2365,
+      "step_record_sha256": "c96f6dce705ba95368272fbe2347bc8d8cf12fd5e587535efcb1fb084a79cd7c",
+      "exit_code": 2,
+      "elapsed_seconds": 0.643614,
+      "stdout": {
+        "path": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-04/checker-step/stdout.raw",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "path": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-04/checker-step/stderr.raw",
+        "bytes": 138,
+        "sha256": "59e0551c516a2f74eecaf20a9ad156f8687dfaad2c991613e905fb64022d727d",
+        "text": "candidate schema v5 bridge check refused: If/elsif transport is invalid: source-authored If/elsif keyword has no unique candidate If node"
+      },
+      "root_audit": "All 234 regular-file bindings totaling 10,918,231 bytes, including the exact 82-path tools/candidate Python roster, were stable at HEAD 08c59f143f0aa9f0c2e49213f2856043444fc0da. Raw streams, argv, result/step hashes, cap, timeout, and cleanup were checked.",
+      "cause": "The family counterfeit was refused by the public wire's source-family guard before the legacy comparator ran. That wire cannot be described as wire-authenticated or structurally validated; the checker must assert this public wire refusal separately from the comparator's independent source-guard refusal for a structurally admissible but source-inconsistent old-form tree. The correction remains checker-only.",
+      "claim_effect": "This attempt did not establish the v4/v5 candidate-tree/Pin parity result; gate07 later supplies the audited comparison."
+    },
+    {
+      "id": "gate05_legacy_comparator_wrong_guard_selector",
+      "status": "STOPPED_FAIL",
+      "result": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-05/result.json",
+      "result_bytes": 143111,
+      "result_sha256": "6c3eae2a769c0f39e791d5d0ab97273128271929e9d9975411b5b1ddeb239ea0",
+      "adapter": "/private/tmp/adamas-v2-v5-bridge-gate-adapter-20261010-05/run_gate.py",
+      "adapter_sha256": "958178e1cb57ef7d05be4acae5605617a81bd8ab2acf699baa0b6dec250b6b23",
+      "checker": "spec/frontend/check_candidate_schema_v5_bridge.py",
+      "checker_sha256": "0f6f3c03e90bfecb76ed326ae4fc688926352bbef835ff9226c103359e3fafda",
+      "step_record": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-05/checker-step/step-result.json",
+      "step_record_bytes": 2365,
+      "step_record_sha256": "ae36ed18a6bbebda132ca7bb8ec755ffb1c63a61c761ab26b2264bbd580ec65d",
+      "exit_code": 2,
+      "elapsed_seconds": 0.657199,
+      "stdout": {
+        "path": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-05/checker-step/stdout.raw",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "path": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-05/checker-step/stderr.raw",
+        "bytes": 145,
+        "sha256": "a65340d51d2c5474174af37d48340b4bbbfa1b16d40dc220c73a9a80679bde73",
+        "text": "candidate schema v5 bridge check refused: legacy comparator counterfeit hit the wrong guard: Crystal::Not requires the unary-not-v1 AST selector"
+      },
+      "root_audit": "All 234 bindings totaling 10,919,528 bytes were rehashed; the 82-path Python roster, 137-member census, HEAD 08c59f143f0aa9f0c2e49213f2856043444fc0da, argv, streams, and process cleanup were checked.",
+      "cause": "The legacy comparator negative reached the unary-not family guard because the test tree omitted the required unary-not-v1 selector. It therefore did not test the intended source-guard refusal. The checker correction adds the selector; no production guards or Crystal files changed.",
+      "claim_effect": "This attempt did not establish the v4/v5 candidate-tree/Pin parity result; gate07 later supplies the audited comparison."
+    },
+    {
+      "id": "gate06_legacy_comparator_missing_ast_field_selector",
+      "status": "STOPPED_FAIL",
+      "result": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-06/result.json",
+      "result_bytes": 143111,
+      "result_sha256": "d4da29909ca4ccdfaf73deb865553cb211b581906a87abb2426101c5f6ccd9f7",
+      "adapter": "/private/tmp/adamas-v2-v5-bridge-gate-adapter-20261010-06/run_gate.py",
+      "adapter_sha256": "27e102d1668d0f61ec035e353c68627a54b431110dfc25a0f26f389a51e71a37",
+      "checker": "spec/frontend/check_candidate_schema_v5_bridge.py",
+      "checker_sha256": "305d33a671dd0fc583f9549a4481d8ba5a1b6888b7f560c70b95186138abdd78",
+      "step_record": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-06/checker-step/step-result.json",
+      "step_record_bytes": 2365,
+      "step_record_sha256": "fea4122de51e24c4664b5789824079c6b99c1a8e5a62140fb45460063a10460c",
+      "exit_code": 2,
+      "elapsed_seconds": 0.694481,
+      "stdout": {
+        "path": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-06/checker-step/stdout.raw",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "path": "/private/tmp/adamas-v2-v5-bridge-gate-20261010-06/checker-step/stderr.raw",
+        "bytes": 159,
+        "sha256": "1e00eafa0927199220770f581dc8bc6b3776999ce828cfc675b6b10c2c4a0dcd",
+        "text": "candidate schema v5 bridge check refused: legacy comparator counterfeit hit the wrong guard: candidate wire must declare ast_field_schema call-block-params-v1"
+      },
+      "root_audit": "234 bindings totaling 10,919,706 bytes were stable; 82 candidate Python paths and 137 members matched; HEAD 08c59f143f0aa9f0c2e49213f2856043444fc0da and exact argv/streams/resources were checked.",
+      "cause": "The legacy comparator negative again stopped at an earlier wire guard because the candidate wire omitted `ast_field_schema: call-block-params-v1`; the intended source-guard refusal was not reached. B is auditing the full negative-comparator path before another retry. The initial adapter invocation lacked the private package directory and failed before the supervisor, producing no result and no child; after creating the exclusive directory, the same adapter ran exactly one checker child. Do not count that preflight as a child attempt.",
+      "claim_effect": "This attempt did not establish the v4/v5 candidate-tree/Pin parity result; gate07 later supplies the audited comparison."
+    }
+  ],
+  "claim_boundary": {
+    "phase1_bridge": "VERIFIED only for explicit v4/v5 routing and identity guards, bounded compatibility/refusal controls, and one source-authenticated old-form pair with 81 candidate references and equal complete 66-node Pin AST/location payloads at base HEAD 08c59f143f0aa9f0c2e49213f2856043444fc0da.",
+    "synthetic_route_refusals": "Observed only; not production capture or Pin evidence.",
+    "named_argument_parser": "PROPOSED; no parser admission or final v5 named-argument domain is implemented.",
+    "native_or_runtime_semantics": "Not established for named arguments.",
+    "historical_replay": "Unresolved and excluded; source/declaration equality alone is not production provenance."
+  },
+  "refresh_trigger": "Any change to a tested source, schema/map, checker, fixture, runtime input, or gate command invalidates the affected result; rerun the affected bounded checks and source-bound comparison before carrying this Phase 1 claim forward. Phase 2 source/domain edits dispose of this provisional v5 map and its captures.",
+  "consumer_classification": {
+    "status": "READ_ONLY_CLASSIFIED",
+    "source": {
+      "path": "/private/tmp/adamas-v5-phase2-consumer-classification-20261010-02.md",
+      "sha256": "2cbf828555112baaa8bfa32615257bd2d412534a9586a16d9014d1107eecf822"
+    },
+    "rules": [
+      "A live v4 loader dependency does not prove that a retained/synthetic artifact has source-closure provenance.",
+      "After source drift, a strict v4 loader may refuse before a projection control executes; keep that refusal separate from explicit-v5 fixture controls.",
+      "No authenticated frozen v4 source-state package was identified for the assignment, receiver, or Proc fixtures. Never retag retained bytes or synthetic envelopes.",
+      "Historical fixed-capture normalizer HEAD 30c6020… and fixed-corpus all105 HEAD 70c91b…/candidate_schema_v1 are excluded; provenance and replay remain unresolved."
+    ],
+    "consumers": [
+      {
+        "path": "spec/frontend/check_current_static_profile_v2_capacity.py",
+        "live_binding": "live v4; actual closure/capacity gate",
+        "artifact_class": "source-closure/capacity",
+        "phase2": "keep strict v4 refusal; explicit v5 requires fresh manifest/view/capture"
+      },
+      {
+        "path": "spec/frontend/check_source_span_assignment_rhs_if_projection.py",
+        "live_binding": "live v4 around assignment 1090",
+        "artifact_class": "synthetic v4 envelope plus retained Pin fixtures; no closure provenance",
+        "phase2": "preserve separate v4 refusal and route ongoing controls explicitly through v5 or authenticated frozen v4 package; none identified"
+      },
+      {
+        "path": "spec/frontend/check_receiver_brace_postfix_control_wire.py",
+        "live_binding": "live v4 around 861 and 1103",
+        "artifact_class": "synthetic v4 envelope plus retained Pin fixtures; no closure provenance",
+        "phase2": "preserve separate v4 refusal and route ongoing controls explicitly through v5 or authenticated frozen v4 package; none identified"
+      },
+      {
+        "path": "spec/frontend/check_source_closure_candidate_tree_v4.py",
+        "live_binding": "live v4 reader around 342",
+        "artifact_class": "retained Proc serializer artifact/source in synthetic envelope; closure membership and parser parity excluded",
+        "phase2": "preserve strict v4 refusal; no retagging; new positive requires authenticated frozen v4 package or fresh v5 artifact through explicit v5 reader"
+      },
+      {
+        "path": "spec/frontend/check_source_closure_candidate_ast_normalizer.py",
+        "live_binding": "fixed Oct. 8 capture/index at HEAD 30c6020…",
+        "artifact_class": "historical fixed capture; provenance/replay unresolved",
+        "phase2": "exclude from automatic migration or retagging"
+      },
+      {
+        "path": "spec/frontend/check_source_closure_candidate_ast_all105.py",
+        "live_binding": "fixed corpus at HEAD 70c91b…; candidate_schema_v1",
+        "artifact_class": "historical fixed corpus; provenance/replay unresolved",
+        "phase2": "exclude; neither v4-only nor automatically migrated"
+      },
+      {
+        "path": "spec/frontend/check_candidate_schema_v5_routes.py",
+        "live_binding": "explicit v5 selector",
+        "artifact_class": "synthetic transport/selector/materialized-metadata controls only",
+        "phase2": "route controls only; not source-bound artifact or Pin parity"
+      },
+      {
+        "path": "prepare_verified_view.py; batch_inputs.py; batch_rows.py; offline_batch.py; source_closure_ast_comparison/normalize.py; call_mapping.py",
+        "live_binding": "caller-selected; omitted selector remains v4",
+        "artifact_class": "selected binding authenticates payload; does not make synthetic input source-authentic",
+        "phase2": "migrate classified post-change live callers explicitly to final v5; keep batch_rows I/O-free and do not infer version"
+      }
+    ]
+  }
+}

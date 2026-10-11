@@ -258,7 +258,7 @@ module CandidateSourceClosureTree
     end
 
     private def emit_header(json : JSON::Builder) : Nil
-      json.field "schema", WIRE_SCHEMA
+      json.field "schema", @capture.schema_identity.candidate_schema_id
       json.field "candidate", "AdamasV2"
       json.field "capture" do
         json.object do
@@ -273,6 +273,10 @@ module CandidateSourceClosureTree
             end
           end
           json.field "schema_sha256", @capture.schema_sha256
+          if @capture.schema_identity.versioned_envelope?
+            json.field "candidate_schema_id", @capture.schema_identity.candidate_schema_id
+            json.field "candidate_schema_version", @capture.schema_identity.candidate_schema_version
+          end
         end
       end
       json.field "member" do

@@ -65,6 +65,7 @@ class BatchInputBinding:
     candidate_record_sha256: str
     pin: tuple[str, str, str]
     pin_capture_binding: Any
+    candidate_schema_id: str = "adamas-v2-candidate-syntax-graph/v4"
 
 
 def _sha256(raw: bytes) -> str:
@@ -276,15 +277,26 @@ def _load_module(alias: str, path: Path, *, package_name: str | None = None) -> 
     return module
 
 
-def _fixed_modules(repo_root: Path) -> tuple[ModuleType, ModuleType, ModuleType, ModuleType, ModuleType]:
+def _fixed_modules(repo_root: Path, candidate_schema_id: str) -> tuple[ModuleType, ModuleType, ModuleType, ModuleType, ModuleType, ModuleType, Any]:
     source_root = repo_root / "tools/candidate"
     comparison_root = source_root / "source_closure_ast_comparison"
     rows = _load_module(_ROWS_ALIAS, comparison_root / "batch_rows.py", package_name=_ROWS_PACKAGE)
     manifest = _load_module("_adamas_source_closure_manifest", source_root / "source_closure_manifest.py")
-    candidate_schema = _load_module("_adamas_source_closure_candidate_schema", source_root / "source_closure_candidate_schema.py")
+    route_module = _load_module(
+        "_adamas_source_closure_candidate_schema_route",
+        source_root / "source_closure_candidate_schema_route.py",
+    )
+    route = route_module.select_candidate_schema(candidate_schema_id)
+    if candidate_schema_id == "adamas-v2-candidate-syntax-graph/v4":
+        schema_alias = "_adamas_source_closure_candidate_schema"
+        schema_path = source_root / "source_closure_candidate_schema.py"
+    else:
+        schema_alias = "_adamas_source_closure_candidate_schema_v5"
+        schema_path = source_root / "source_closure_candidate_schema_v5.py"
+    candidate_schema = _load_module(schema_alias, schema_path)
     candidate_wire = _load_module("_adamas_source_closure_candidate_wire", source_root / "source_closure_candidate_tree/wire.py")
     pin_capture = _load_module(_PIN_ALIAS, comparison_root / "pin_capture.py", package_name=_PIN_PACKAGE)
-    return rows, manifest, candidate_schema, candidate_wire, pin_capture
+    return rows, manifest, candidate_schema, candidate_wire, pin_capture, route_module, route
 
 
 def _parse_json(wire: ModuleType, raw: bytes, cap: int, label: str) -> Any:
@@ -509,7 +521,7 @@ def _candidate_issue(rows: ModuleType, issue: Any, source_path: str) -> Any:
 
 def _candidate_rows(rows: ModuleType, wire: ModuleType, index: dict[str, Any],
                     verified_view: dict[str, Any], schema: dict[str, Any], repo_root: Path,
-                    candidate_run_dir: Path) -> tuple[Any, ...]:
+                    candidate_run_dir: Path, candidate_schema_id: str) -> tuple[Any, ...]:
     if index.get("status") != "Complete":
         raise BatchInputError("candidate run is not a complete 105-member capture")
     capture = {
@@ -519,6 +531,11 @@ def _candidate_rows(rows: ModuleType, wire: ModuleType, index: dict[str, Any],
         "pin": copy.deepcopy(verified_view["pin"]),
         "schema_sha256": verified_view["schema_sha256"],
     }
+    if candidate_schema_id == "adamas-v2-candidate-syntax-graph/v5":
+        capture.update({
+            "candidate_schema_id": verified_view["candidate_schema_id"],
+            "candidate_schema_version": verified_view["candidate_schema_version"],
+        })
     manifest_members = verified_view["view"]["members"]
     index_members = index["members"]
     if type(index_members) is not list or len(index_members) != EXPECTED_MEMBER_COUNT:
@@ -545,6 +562,7 @@ def _candidate_rows(rows: ModuleType, wire: ModuleType, index: dict[str, Any],
             capture=capture,
             schema=schema,
             source_bytes=source_bytes,
+            candidate_schema_id=candidate_schema_id,
         )
         parse_status = document["parse"]["status"]
         projection_status = document["projection"]["status"]
@@ -614,7 +632,11 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
     _digest(binding.pin[1], "Pin commit", length=40)
     _digest(binding.pin[2], "Pin tree", length=40)
 
-    rows, manifest_module, schema_module, wire, pin_module = _fixed_modules(repo_root)
+    if type(binding.candidate_schema_id) is not str:
+        raise BatchInputError("candidate schema selector must be exact text")
+    rows, manifest_module, schema_module, wire, pin_module, route_module, route = _fixed_modules(
+        repo_root, binding.candidate_schema_id
+    )
     pin_binding = _check_pin_binding(binding, pin_module)
     if pin_binding.index_sha256 != _digest(pin_binding.index_sha256, "Pin index digest"):
         raise BatchInputError("Pin index digest is malformed")
@@ -654,8 +676,13 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
     _validate_lineage(binding, lineage_raw, wire, current_verified, historical_verified,
                       binding.candidate_index_sha256, pin_binding)
 
-    schema_path = repo_root / "tools/candidate/source_closure_candidate_schema_v4.json"
-    candidate_schema, candidate_schema_sha256 = schema_module.load_verified_schema_binding(repo_root, schema_path)
+    schema_path = repo_root / route.map_path
+    candidate_schema, candidate_schema_sha256 = route_module.load_verified_schema_binding(
+        repo_root,
+        candidate_schema_id=binding.candidate_schema_id,
+        schema_path=schema_path,
+        schema_module=schema_module,
+    )
     if binding.pin != historical_verified.pin:
         raise BatchInputError("Pin identity differs from the authenticated historical manifest")
     candidate_view_path = binding.candidate_run_dir / "verified-view.json"
@@ -668,6 +695,7 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
         expected_head=binding.historical_head,
         expected_pin={"version": binding.pin[0], "commit": binding.pin[1], "tree": binding.pin[2]},
         expected_schema_sha256=candidate_schema_sha256,
+        candidate_schema_id=binding.candidate_schema_id,
     )
     candidate_record_path = binding.candidate_run_dir / "record.json"
     candidate_record_raw = _read_absolute_regular(candidate_record_path, MAX_CANDIDATE_RECORD_BYTES, "candidate full-run record")
@@ -680,6 +708,7 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
         verified_view=verified_view,
         schema=candidate_schema,
         repo_root=repo_root,
+        candidate_schema_id=binding.candidate_schema_id,
     )
     candidate_rows = _candidate_rows(
         rows,
@@ -689,6 +718,7 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
         candidate_schema,
         repo_root,
         binding.candidate_run_dir,
+        binding.candidate_schema_id,
     )
 
     pin_schema_raw = _read_absolute_regular(pin_binding.pin_schema_path, 1024 * 1024, "Pin schema")
@@ -710,6 +740,11 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
         "pin": copy.deepcopy(verified_view["pin"]),
         "schema_sha256": verified_view["schema_sha256"],
     }
+    if binding.candidate_schema_id == "adamas-v2-candidate-syntax-graph/v5":
+        capture_metadata.update({
+            "candidate_schema_id": verified_view["candidate_schema_id"],
+            "candidate_schema_version": verified_view["candidate_schema_version"],
+        })
     saved_view = copy.deepcopy(verified_view)
     saved_candidate_schema = copy.deepcopy(candidate_schema)
     saved_pin_schema = copy.deepcopy(pin_schema)
@@ -740,6 +775,7 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
             expected_head=binding.historical_head,
             expected_pin={"version": binding.pin[0], "commit": binding.pin[1], "tree": binding.pin[2]},
             expected_schema_sha256=candidate_schema_sha256,
+            candidate_schema_id=binding.candidate_schema_id,
         )
         if current_view != saved_view:
             raise BatchInputError("candidate verified view changed after matrix authentication")
@@ -750,6 +786,7 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
             capture=copy.deepcopy(capture_metadata),
             schema=copy.deepcopy(saved_candidate_schema),
             source_bytes=current_raw,
+            candidate_schema_id=binding.candidate_schema_id,
         )
         if (
             candidate_document["parse"]["status"] != pair.candidate.parse_status
@@ -771,6 +808,7 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
             candidate_schema=copy.deepcopy(saved_candidate_schema),
             pin_schema=copy.deepcopy(saved_pin_schema),
             pin_tree=pin_materialized.tree,
+            candidate_schema_id=binding.candidate_schema_id,
         )
 
     return rows.BatchInputs(pairs=pairs, materialize_pair=materialize_pair)

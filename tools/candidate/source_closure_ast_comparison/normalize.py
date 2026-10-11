@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 
 NormalizationStatus = Literal["Complete", "Unsupported", "NotAttempted", "Rejected"]
+CANDIDATE_SCHEMA_ID_V4 = "adamas-v2-candidate-syntax-graph/v4"
 
 
 @dataclass(frozen=True)
@@ -130,6 +131,7 @@ def normalize_member(
     candidate_schema: dict[str, Any],
     source_bytes: bytes,
     pin_schema: dict[str, Any],
+    candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4,
 ) -> NormalizationResult:
     """Authenticate a candidate member, then normalize only admitted roles.
 
@@ -144,6 +146,7 @@ def normalize_member(
             capture=capture,
             schema=candidate_schema,
             source_bytes=source_bytes,
+            candidate_schema_id=candidate_schema_id,
         )
     except (_wire.CandidateWireError, KeyError, TypeError, ValueError) as exc:
         return _rejected_artifact(f"{type(exc).__name__}: {exc}")

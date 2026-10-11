@@ -247,7 +247,7 @@ module CandidateSourceClosureTree
       output = CappedJSONIO.new(MAX_RUN_INDEX_BYTES)
       JSON.build(output) do |json|
         json.object do
-          json.field "schema", RUN_SCHEMA
+          json.field "schema", @identity.schema_identity.run_schema
           json.field "capture" do
             json.object do
               json.field "manifest_sha256", @identity.manifest_sha256
@@ -261,6 +261,10 @@ module CandidateSourceClosureTree
                 end
               end
               json.field "schema_sha256", @identity.schema_sha256
+              if @identity.schema_identity.versioned_envelope?
+                json.field "candidate_schema_id", @identity.schema_identity.candidate_schema_id
+                json.field "candidate_schema_version", @identity.schema_identity.candidate_schema_version
+              end
             end
           end
           json.field "status", status

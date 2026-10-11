@@ -15,9 +15,14 @@ from typing import Any
 
 MODULES = {
     "manifest": ("tools/candidate/source_closure_manifest.py", 1024 * 1024),
-    "schema": ("tools/candidate/source_closure_candidate_schema.py", 256 * 1024),
+    "schema_v4": ("tools/candidate/source_closure_candidate_schema.py", 256 * 1024),
+    "schema_v5": ("tools/candidate/source_closure_candidate_schema_v5.py", 256 * 1024),
+    "schema_route": ("tools/candidate/source_closure_candidate_schema_route.py", 64 * 1024),
     "wire": ("tools/candidate/source_closure_candidate_tree/wire.py", 1024 * 1024),
 }
+
+CANDIDATE_SCHEMA_ID_V4 = "adamas-v2-candidate-syntax-graph/v4"
+CANDIDATE_SCHEMA_ID_V5 = "adamas-v2-candidate-syntax-graph/v5"
 
 
 class PreparationError(ValueError):
@@ -167,6 +172,11 @@ def main() -> int:
     parser.add_argument("--pin-commit", required=True)
     parser.add_argument("--pin-tree", required=True)
     parser.add_argument("--schema-map", type=Path)
+    parser.add_argument(
+        "--candidate-schema-id",
+        choices=(CANDIDATE_SCHEMA_ID_V4, CANDIDATE_SCHEMA_ID_V5),
+        default=CANDIDATE_SCHEMA_ID_V4,
+    )
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
 
@@ -174,7 +184,10 @@ def main() -> int:
     if root != args.repo_root or not root.is_dir():
         raise PreparationError("repository root must be canonical and absolute")
     manifest = load_module(root, "manifest", "_candidate_tree_manifest")
-    schema_module = load_module(root, "schema", "_candidate_tree_schema")
+    route_module = load_module(root, "schema_route", "_candidate_tree_schema_route")
+    route = route_module.select_candidate_schema(args.candidate_schema_id)
+    schema_role = "schema_v4" if args.candidate_schema_id == CANDIDATE_SCHEMA_ID_V4 else "schema_v5"
+    schema_module = load_module(root, schema_role, "_candidate_tree_schema")
     wire = load_module(root, "wire", "_candidate_tree_wire")
     verified = manifest.load_verified_manifest(
         args.manifest,
@@ -184,11 +197,17 @@ def main() -> int:
         expected_head=args.head,
         expected_pin=(args.pin_version, args.pin_commit, args.pin_tree),
     )
-    schema, schema_sha256 = schema_module.load_verified_schema_binding(root, args.schema_map)
+    schema_path = args.schema_map if args.schema_map is not None else root / route.map_path
+    schema, schema_sha256 = route_module.load_verified_schema_binding(
+        root,
+        candidate_schema_id=args.candidate_schema_id,
+        schema_path=schema_path,
+        schema_module=schema_module,
+    )
     view = verified.verified_view()
     pin = {"version": args.pin_version, "commit": args.pin_commit, "tree": args.pin_tree}
     wrapper: dict[str, Any] = {
-        "schema": wire.VIEW_SCHEMA,
+        "schema": route.view_schema,
         "manifest_sha256": args.manifest_sha256,
         "closure_sha256": args.closure_sha256,
         "head": args.head,
@@ -197,6 +216,9 @@ def main() -> int:
         "source_unit_key_policy": schema["source_unit_key_policy"],
         "view": view,
     }
+    if args.candidate_schema_id == CANDIDATE_SCHEMA_ID_V5:
+        wrapper["candidate_schema_id"] = args.candidate_schema_id
+        wrapper["candidate_schema_version"] = route.version
     raw = wire.canonical_json(wrapper)
     if len(raw) > wire.MAX_VIEW_BYTES:
         raise PreparationError("verified view exceeds its hard byte cap")
@@ -208,6 +230,7 @@ def main() -> int:
         expected_head=args.head,
         expected_pin=pin,
         expected_schema_sha256=schema_sha256,
+        candidate_schema_id=args.candidate_schema_id,
     )
     write_exclusive(args.output, raw, wire.MAX_VIEW_BYTES)
     print(json.dumps({

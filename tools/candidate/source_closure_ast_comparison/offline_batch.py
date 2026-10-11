@@ -123,6 +123,11 @@ def _authenticated_materialized_pair(
     ):
         if type(value) is not dict:
             raise _rows.BatchError(f"materialized {field} must be a validated object")
+    _rows.validate_materialized_candidate_identity(
+        materialized.candidate_schema_id,
+        materialized.candidate_schema,
+        materialized.candidate_capture,
+    )
     pin_tree = materialized.pin_tree
     if pair.pin.tree_available:
         if type(pin_tree) is not dict:
@@ -167,6 +172,7 @@ def _process_pair(
             candidate_schema=materialized.candidate_schema,
             source_bytes=materialized.source_bytes,
             pin_schema=materialized.pin_schema,
+            candidate_schema_id=materialized.candidate_schema_id,
         )
         for field, expected in (
             ("candidate_parse_status", pair.candidate.parse_status),

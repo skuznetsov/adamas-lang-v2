@@ -1,6 +1,7 @@
 require "json"
 require "digest/sha256"
 require "set"
+require "./schema_identity"
 
 module CandidateSourceClosureTree
   WIRE_SCHEMA = "adamas-v2-candidate-syntax-graph/v4"
@@ -37,6 +38,7 @@ module CandidateSourceClosureTree
     getter pin_commit : String
     getter pin_tree : String
     getter schema_sha256 : String
+    getter schema_identity : CandidateSchemaIdentity
 
     def initialize(
       @manifest_sha256 : String,
@@ -46,7 +48,9 @@ module CandidateSourceClosureTree
       @pin_commit : String,
       @pin_tree : String,
       @schema_sha256 : String,
+      candidate_schema_id : String? = nil,
     )
+      @schema_identity = CandidateSchemaIdentity.for_id(candidate_schema_id)
     end
   end
 
@@ -73,8 +77,19 @@ module CandidateSourceClosureTree
       raise InputError.new("verified view differs from its caller-bound digest") unless observed == expected_sha256
 
       document = JSON.parse(String.new(raw)).as_h
-      require_keys(document, %w[schema manifest_sha256 closure_sha256 head pin schema_sha256 source_unit_key_policy view], "verified source view")
-      raise InputError.new("verified view schema is unsupported") unless document["schema"].as_s == VIEW_SCHEMA
+      schema_identity = expected_identity.schema_identity
+      wrapper_keys = %w[schema manifest_sha256 closure_sha256 head pin schema_sha256 source_unit_key_policy view]
+      if schema_identity.versioned_envelope?
+        wrapper_keys.concat(%w[candidate_schema_id candidate_schema_version])
+      end
+      require_keys(document, wrapper_keys, "verified source view")
+      raise InputError.new("verified view schema is unsupported") unless document["schema"].as_s == schema_identity.view_schema
+      if schema_identity.versioned_envelope?
+        unless document["candidate_schema_id"].as_s == schema_identity.candidate_schema_id &&
+               document["candidate_schema_version"].as_i64 == schema_identity.candidate_schema_version.to_i64
+          raise InputError.new("verified view candidate schema identity differs from caller selection")
+        end
+      end
 
       policy = document["source_unit_key_policy"].as_h
       require_keys(policy, %w[workspace_id uri_template resolution_root_template envelope_fields], "SourceUnitKey policy")
@@ -95,6 +110,7 @@ module CandidateSourceClosureTree
         digest(pin["commit"].as_s, "Pin commit", 40),
         digest(pin["tree"].as_s, "Pin tree", 40),
         digest(document["schema_sha256"].as_s, "schema-map digest"),
+        schema_identity.candidate_schema_id,
       )
       unless identity.manifest_sha256 == expected_identity.manifest_sha256 &&
              identity.closure_sha256 == expected_identity.closure_sha256 &&

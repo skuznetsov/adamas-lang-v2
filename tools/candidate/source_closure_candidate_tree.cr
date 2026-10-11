@@ -2,6 +2,7 @@ require "json"
 require "option_parser"
 require "../../src/adamas_v2"
 require "./source_closure_candidate_tree/secure_io"
+require "./source_closure_candidate_tree/schema_identity"
 require "./source_closure_candidate_tree/model"
 require "./source_closure_candidate_tree/member_serializer"
 require "./source_closure_candidate_tree/capture_runner"
@@ -22,6 +23,7 @@ module CandidateSourceClosureTreeCLI
     getter pin_tree : String
     getter schema_sha256 : String
     getter member_order : Int32?
+    getter candidate_schema_id : String?
 
     def initialize(
       @repo_root : String,
@@ -36,29 +38,31 @@ module CandidateSourceClosureTreeCLI
       @pin_tree : String,
       @schema_sha256 : String,
       @member_order : Int32?,
+      @candidate_schema_id : String?,
     )
     end
   end
 
   def run : Int32
     raw_options = {
-      "repo-root" => "",
-      "verified-view" => "",
-      "view-sha256" => "",
-      "output-dir" => "",
+      "repo-root"       => "",
+      "verified-view"   => "",
+      "view-sha256"     => "",
+      "output-dir"      => "",
       "manifest-sha256" => "",
-      "closure-sha256" => "",
-      "head" => "",
-      "pin-version" => "",
-      "pin-commit" => "",
-      "pin-tree" => "",
-      "schema-sha256" => "",
-      "member-order" => "",
+      "closure-sha256"  => "",
+      "head"            => "",
+      "pin-version"     => "",
+      "pin-commit"      => "",
+      "pin-tree"        => "",
+      "schema-sha256"   => "",
+      "member-order"    => "",
     }
+    candidate_schema_id : String? = nil
     help_requested = false
 
     OptionParser.parse do |parser|
-      parser.banner = "Usage: source_closure_candidate_tree --repo-root PATH --verified-view PATH --view-sha256 HEX --output-dir PATH --manifest-sha256 HEX --closure-sha256 HEX --head HEX --pin-version VERSION --pin-commit HEX --pin-tree HEX --schema-sha256 HEX [--member-order N]"
+      parser.banner = "Usage: source_closure_candidate_tree --repo-root PATH --verified-view PATH --view-sha256 HEX --output-dir PATH --manifest-sha256 HEX --closure-sha256 HEX --head HEX --pin-version VERSION --pin-commit HEX --pin-tree HEX --schema-sha256 HEX [--candidate-schema-id ID] [--member-order N]"
       parser.on("--repo-root PATH", "Canonical repository root") { |value| raw_options["repo-root"] = value }
       parser.on("--verified-view PATH", "Caller-sealed manifest view") { |value| raw_options["verified-view"] = value }
       parser.on("--view-sha256 HEX", "Exact verified-view byte digest") { |value| raw_options["view-sha256"] = value }
@@ -70,6 +74,7 @@ module CandidateSourceClosureTreeCLI
       parser.on("--pin-commit HEX", "Expected pinned Crystal commit") { |value| raw_options["pin-commit"] = value }
       parser.on("--pin-tree HEX", "Expected pinned Crystal tree") { |value| raw_options["pin-tree"] = value }
       parser.on("--schema-sha256 HEX", "Expected candidate schema-map digest") { |value| raw_options["schema-sha256"] = value }
+      parser.on("--candidate-schema-id ID", "Explicit closed candidate schema identity (default v4)") { |value| candidate_schema_id = value }
       parser.on("--member-order N", "Capture exactly one verified member as a probe") { |value| raw_options["member-order"] = value }
       parser.on("-h", "--help", "Show usage") do
         puts parser
@@ -105,6 +110,7 @@ module CandidateSourceClosureTreeCLI
       raw_options["pin-tree"],
       raw_options["schema-sha256"],
       member_order,
+      candidate_schema_id,
     )
     identity = CandidateSourceClosureTree::CaptureIdentity.new(
       options.manifest_sha256,
@@ -114,6 +120,7 @@ module CandidateSourceClosureTreeCLI
       options.pin_commit,
       options.pin_tree,
       options.schema_sha256,
+      options.candidate_schema_id,
     )
     view = CandidateSourceClosureTree::VerifiedView.load(options.verified_view, options.view_sha256, identity)
     summary = CandidateSourceClosureTree::CaptureRunner.new(

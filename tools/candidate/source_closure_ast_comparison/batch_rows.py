@@ -18,6 +18,8 @@ from typing import Any, Callable, Literal
 EXPECTED_MEMBER_COUNT = 105
 MAX_MATRIX_BYTES = 1 << 20
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+CANDIDATE_SCHEMA_ID_V4 = "adamas-v2-candidate-syntax-graph/v4"
+CANDIDATE_SCHEMA_ID_V5 = "adamas-v2-candidate-syntax-graph/v5"
 
 CandidateCaptureStatus = Literal["Published", "BudgetExceeded", "WriteRejected", "NotAttempted"]
 CandidateParseStatus = Literal["Complete", "Unsupported", "Rejected", "BudgetExceeded"]
@@ -30,6 +32,39 @@ ComparisonStatus = Literal["Equal", "Mismatch", "ProjectionUnsupported", "NotAtt
 
 class BatchError(ValueError):
     """A matrix invariant or phase transition was invalid."""
+
+
+def validate_materialized_candidate_identity(
+    candidate_schema_id: Any,
+    candidate_schema: Any,
+    candidate_capture: Any,
+) -> None:
+    """Recheck mutable candidate map/capture identity against the selected route."""
+    if type(candidate_schema_id) is not str or candidate_schema_id not in {
+        CANDIDATE_SCHEMA_ID_V4, CANDIDATE_SCHEMA_ID_V5,
+    }:
+        raise BatchError("materialized pair has an unknown caller-selected candidate schema")
+    version = 4 if candidate_schema_id == CANDIDATE_SCHEMA_ID_V4 else 5
+    if (
+        type(candidate_schema) is not dict
+        or type(candidate_schema.get("schema_id")) is not str
+        or candidate_schema.get("schema_id") != candidate_schema_id
+        or type(candidate_schema.get("version")) is not int
+        or candidate_schema.get("version") != version
+    ):
+        raise BatchError("materialized candidate schema differs from its caller-selected identity")
+    if type(candidate_capture) is not dict:
+        raise BatchError("materialized candidate capture must be an object")
+    if candidate_schema_id == CANDIDATE_SCHEMA_ID_V5:
+        if (
+            type(candidate_capture.get("candidate_schema_id")) is not str
+            or candidate_capture.get("candidate_schema_id") != candidate_schema_id
+            or type(candidate_capture.get("candidate_schema_version")) is not int
+            or candidate_capture.get("candidate_schema_version") != version
+        ):
+            raise BatchError("materialized candidate capture differs from its caller-selected identity")
+    elif "candidate_schema_id" in candidate_capture or "candidate_schema_version" in candidate_capture:
+        raise BatchError("v4 materialized capture cannot carry v5 identity fields")
 
 
 def _is_int(value: Any) -> bool:
@@ -261,6 +296,14 @@ class MaterializedPair:
     candidate_schema: dict[str, Any]
     pin_schema: dict[str, Any]
     pin_tree: dict[str, Any] | None
+    candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4
+
+    def __post_init__(self) -> None:
+        validate_materialized_candidate_identity(
+            self.candidate_schema_id,
+            self.candidate_schema,
+            self.candidate_capture,
+        )
 
 
 PairMaterializer = Callable[[AuthenticatedPairRef], MaterializedPair]
