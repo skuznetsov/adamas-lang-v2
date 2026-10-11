@@ -15,7 +15,15 @@ module AdamasV2
       @constants = ConstantMemberParser.new(@session)
     end
 
-    def parse_statement(token : ParseToken, statements : StatementContinuation) : NodeRef
+    def parse_statement(
+      token : ParseToken,
+      statements : StatementContinuation,
+      owner_kind : NominalBodyOwnerKind,
+    ) : NodeRef
+      if token.kind.keyword? && token.value == "alias"
+        return parse_type_alias(token, owner_kind)
+      end
+
       if token.kind.keyword? && token.value == "def"
         return @methods.parse_definition(
           token,
@@ -155,6 +163,43 @@ module AdamasV2
           return nil
         end
       end
+    end
+
+    private def parse_type_alias(keyword : ParseToken, owner_kind : NominalBodyOwnerKind) : NodeRef
+      unless owner_kind.module?
+        @session.unsupported(keyword.span, "type aliases are supported only as direct ModuleDef members")
+      end
+
+      @session.consume_item
+      @session.skip_horizontal_space
+      name = @expressions.parse_path("type alias name")
+      name_node = @session.node_for(name)
+      unless !name_node.path_is_absolute && name_node.children.size == 1
+        @session.unsupported(name_node.span, "type-alias names must be one unqualified Path segment")
+      end
+
+      @session.skip_horizontal_space
+      equals = @session.current_token
+      unless equals && equals.kind.assign?
+        item = @session.current_item
+        @session.unsupported(item ? item.span : @session.eof_span, "type alias requires an exact equals sign")
+      end
+      @session.consume_item
+      @session.skip_horizontal_space
+      value = @expressions.parse_type("module type-alias RHS", TypeParsePosition::ModuleAlias)
+      value_node = @session.node_for(value)
+      valid_value = value_node.kind.path? ||
+                    value_node.kind.union_type? && value_node.children.size >= 2 &&
+                    value_node.children.all? { |arm| @session.node_for(arm).kind.path? }
+      unless valid_value
+        @session.unsupported(value_node.span, "module type-alias RHS must be a Path or flat Path union")
+      end
+
+      @session.append(
+        SyntaxNodeKind::TypeAlias,
+        @session.source_span(keyword.span.start_byte, value_node.span.end_byte),
+        children: [name, value]
+      )
     end
 
     private def parse_instance_variable_declaration(variable : ParseToken) : NodeRef

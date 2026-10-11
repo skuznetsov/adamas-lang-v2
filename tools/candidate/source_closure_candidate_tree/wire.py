@@ -3,9 +3,9 @@
 This module checks the closed transport schema, source/revision/arena labels,
 range bounds, allocation refs, reachability, one-parent topology, containment,
 and bounded source-authenticated MethodKeywordSeparator, ProcLiteral-family,
-and Break/Next wire shapes. Proc checks cover topology and delimiter/layout
-bytes; they do not
-re-run parser ownership semantics, type checking, normalization, or AST parity.
+Break/Next, and V5 TypeAlias wire shapes. These checks cover their closed
+transport topology and source corridors; they do not re-run parser ownership
+semantics, type checking, normalization, or AST parity.
 """
 from __future__ import annotations
 
@@ -552,6 +552,7 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any]) -
     _validate_receiver_brace_control_family(nodes, child_slots, spans, source_bytes)
     _validate_named_call_arguments_family(nodes, child_slots, spans, source_bytes)
     _validate_case_visibility_family(nodes, child_slots, spans, source_bytes)
+    _validate_type_alias_family(nodes, child_slots, spans, source_bytes)
 
 
 def _validate_proc_literal_family(nodes, child_slots, spans, source_bytes):
@@ -746,6 +747,36 @@ def _validate_case_visibility_family(nodes, child_slots, spans, source_bytes):
         raise
     except Exception as exc:
         raise CandidateWireError(f"Case visibility transport is invalid: {exc}") from exc
+
+
+def _validate_type_alias_family(nodes, child_slots, spans, source_bytes):
+    # This validates represented Alias rows only. Exact candidate-to-Pin
+    # normalization remains responsible for detecting omitted declarations.
+    if not any(node.get("kind") == "TypeAlias" for node in nodes):
+        return
+    helper_path = Path(__file__).with_name("type_alias_wire.py")
+    module_name = "_adamas_candidate_type_alias_wire"
+    module = sys.modules.get(module_name)
+    if module is None:
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise CandidateWireError("The fixed TypeAlias wire validator cannot be loaded")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(module_name, None)
+            raise
+    validate = getattr(module, "validate_type_alias_wire", None)
+    if not callable(validate):
+        raise CandidateWireError("The fixed TypeAlias wire validator has no entry point")
+    try:
+        validate(nodes, child_slots, spans, source_bytes)
+    except CandidateWireError:
+        raise
+    except Exception as exc:
+        raise CandidateWireError(f"TypeAlias transport is invalid: {exc}") from exc
 
 
 def _validate_method_keyword_separator(node: dict[str, Any], span: dict[str, Any],

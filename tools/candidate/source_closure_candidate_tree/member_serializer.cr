@@ -91,7 +91,7 @@ module CandidateSourceClosureTree
       WhenBody ElseArm UnionType GroupedType Not HashLiteral ArrayLiteral IsAPredicate CharLiteral
       MethodKeywordSeparator ProcLiteral ProcLiteralArrow ProcLiteralParameter ProcLiteralBody Break Next
     )
-    V5_SYNTAX_NODE_KINDS = V4_SYNTAX_NODE_KINDS + ["NamedArgument"]
+    V5_SYNTAX_NODE_KINDS = V4_SYNTAX_NODE_KINDS + ["NamedArgument", "TypeAlias"]
 
     def initialize(@capture : CaptureIdentity, @member : Member, @revision : AdamasV2::SourceRevision)
     end

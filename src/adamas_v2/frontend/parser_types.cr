@@ -1,4 +1,10 @@
 module AdamasV2
+  private enum NominalBodyOwnerKind
+    Module
+    Class
+    Struct
+  end
+
   private enum StatementContext
     TopLevel
     NominalBody

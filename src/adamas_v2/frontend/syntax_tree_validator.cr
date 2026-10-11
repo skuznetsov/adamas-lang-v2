@@ -103,6 +103,8 @@ module AdamasV2
         @shape_validator.not_nil!.validate!(SyntaxNodeShapeInput.new(@revision, node, children, members, assignments, parameters, source_member))
       end
 
+      TypeAliasOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
+
       named_call_argument_members = NamedCallArgumentsOwnerValidator.new(
         @revision,
         @nodes,

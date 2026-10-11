@@ -114,6 +114,28 @@ module AdamasV2
       cursor == node.span.end_byte
     end
 
+    # TypeAlias is intentionally narrower than Crystal Alias syntax: one
+    # unqualified name Path, a Path/flat-Union value, and exact source roles.
+    def valid_type_alias_layout?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      return false unless children.size == 2
+      name, value = children
+      return false unless node.span.start_byte < name.span.start_byte &&
+                          name.span.end_byte < value.span.start_byte &&
+                          node.span.end_byte == value.span.end_byte &&
+                          keyword_matches_at?(node.span.start_byte, "alias")
+      return false unless name.kind.path? && !name.path_is_absolute && name.children.size == 1
+      return false unless value.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::UnionType)
+
+      keyword_end = node.span.start_byte + "alias".bytesize
+      name_start = skip_horizontal_only(keyword_end, name.span.start_byte)
+      return false unless name_start == name.span.start_byte && name.span.start_byte > keyword_end
+
+      equals = skip_horizontal_only(name.span.end_byte, value.span.start_byte)
+      return false unless equals && equals < value.span.start_byte && @revision.byte_at(equals) == '='.ord.to_u8
+      return false if equals + 1 < @revision.byte_size && @revision.byte_at(equals + 1).in?('='.ord.to_u8, '>'.ord.to_u8)
+      skip_horizontal_only(equals + 1, value.span.start_byte) == value.span.start_byte
+    end
+
     def valid_horizontal_assignment_layout?(span : SourceSpan, target : SourceSpan, value : SourceSpan) : Bool
       return false unless span.start_byte == target.start_byte && span.end_byte == value.end_byte
 

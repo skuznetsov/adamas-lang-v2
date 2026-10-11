@@ -76,6 +76,7 @@ module AdamasV2
     Break
     Next
     NamedArgument
+    TypeAlias
   end
 
   enum CallForm

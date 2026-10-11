@@ -224,7 +224,12 @@ module AdamasV2
                               end_span: terminator.span
                             )
                           else
-                            body, terminator = parse_nominal_body(separated, statements)
+                            body_owner_kind = case declaration_kind
+                                              when "module" then NominalBodyOwnerKind::Module
+                                              when "struct" then NominalBodyOwnerKind::Struct
+                                              else               NominalBodyOwnerKind::Class
+                                              end
+                            body, terminator = parse_nominal_body(separated, statements, body_owner_kind)
                             children << body
                             if declaration_kind == "module"
                               @session.append(
@@ -380,7 +385,11 @@ module AdamasV2
       end
     end
 
-    private def parse_nominal_body(separated : Bool, statements : StatementContinuation) : Tuple(NodeRef, ParseToken)
+    private def parse_nominal_body(
+      separated : Bool,
+      statements : StatementContinuation,
+      owner_kind : NominalBodyOwnerKind,
+    ) : Tuple(NodeRef, ParseToken)
       declarations = [] of NodeRef
       loop do
         item = @session.current_item
@@ -410,7 +419,7 @@ module AdamasV2
           elsif token.kind.keyword? && token.value.in?("private", "protected")
             declarations << parse_visibility_modifier(token, StatementContext::NominalBody, statements)
           else
-            declarations << @members.parse_statement(token, statements)
+            declarations << @members.parse_statement(token, statements, owner_kind)
           end
         else
           @session.unsupported(item.span, "nominal body member syntax is outside the parser slice")

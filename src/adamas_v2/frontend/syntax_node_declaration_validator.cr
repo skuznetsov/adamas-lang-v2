@@ -123,6 +123,12 @@ module AdamasV2
                no_payload && no_call_metadata
           raise ArgumentError.new("TypedLocalDeclaration requires [Var, Path-or-NilableType, initializer] and exact same-line source layout")
         end
+      when .type_alias?
+        unless no_payload && no_call_metadata && children.size == 2 &&
+               children.first.kind.path? && children.last.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::UnionType) &&
+               @layout.valid_type_alias_layout?(node, children)
+          raise ArgumentError.new("TypeAlias requires [one unqualified name Path, Path-or-flat-UnionType value] and exact source layout")
+        end
       when .type_declaration?
         valid_plain = children.size == 2 && children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable) &&
                       type_node?(children.last.kind) && node.span.start_byte == children.first.span.start_byte &&
@@ -201,7 +207,7 @@ module AdamasV2
           return false unless fact && fact.member.ref == child.ref && fact.target.try { |target| target.kind.class_variable? || target.kind.path? }
           assignment_index += 1
         else
-          return false unless child.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable)
+          return false unless child.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::TypeAlias, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable)
         end
       end
       assignment_index == assignments.size

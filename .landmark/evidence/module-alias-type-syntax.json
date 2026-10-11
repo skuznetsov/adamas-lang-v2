@@ -1,0 +1,915 @@
+{
+  "claim": {
+    "level": "VERIFIED",
+    "scope": "Direct-module TypeAlias syntax, complete-tree ownership, current V5 schema/wire, and regression only. Attempt09 ran at base HEAD da9607dbfad27a1545a5ade4d074ccb2d08c9016 with the exact 23 source/spec bytes listed in source_state.working_tree_integration.current_path_hashes.",
+    "statement": "The bounded direct-module TypeAlias parser/ownership and current-V5 transport integration passed the fresh eight-step gate: 15 focused examples, 135 spec files / 1,662 examples (0 failures, 0 errors, 0 pending), format checking on 15 Crystal paths, and five Python guards. Root independently audited raw receipts and physically post-read all 5,198 input bindings. Root adversary verdict: ROBUST within this declared scope. This is not a run at the later metadata or commit state.",
+    "not_claimed": [
+      "Pin AST equality or Alias constructor mapping.",
+      "Complete production-member normalization or whole-source closure.",
+      "Alias resolution, substitution, type checking, lowering, native execution, or runtime behavior.",
+      "Full Crystal 1.21.1 or standard-library compatibility.",
+      "S0 to S1 to S2 to S3 bootstrap completion.",
+      "An immutable live-input window or a fully closed SDK/library boundary."
+    ]
+  },
+  "contract": {
+    "default_deny": [
+      "ClassDef, Struct, Enum, top-level, method, control, or visibility-wrapped ownership.",
+      "Generic, Self, nilable, grouped, proc, or other unmeasured RHS forms; no widening of Default union permission.",
+      "Semantic resolution/substitution/type checking, lowering, runtime, or bootstrap claims."
+    ],
+    "proposed_admitted": [
+      "TypeAlias as a direct member of the final NominalBody under direct ModuleDef ownership.",
+      "Ordered [name Path, value Path|flat UnionType(Path arms)] children; the name is one unqualified Path segment.",
+      "Reuse the existing TypeParser union route under a dedicated typed ModuleAlias permission; preserve shared Path/layout and parser trivia policy.",
+      "Append TypeAlias to current V5 only; keep V4 and prior V5 historical map/fixture bytes unchanged."
+    ],
+    "separate_gates": [
+      "Typed parser admission and complete-tree ModuleDef/NominalBody ownership validation.",
+      "Closed current-V5 serializer/schema/wire and live-map consumer reseal, preserving historical V4/V5 domains.",
+      "Focused Pin capture and constructor mapping as an explicit next frontier, outside this atomic slice.",
+      "Whole-member normalization, source-closure progression, and runtime/bootstrap remain separate."
+    ]
+  },
+  "decay": "Behavioral evidence decays if a bound parser, validator, spec, schema, serializer, map, wire, checker, compiler/runtime/toolchain, or roster byte changes. It records execution at base HEAD da9607dbfad27a1545a5ade4d074ccb2d08c9016 plus the exact 23 dirty source/spec paths, not at a later commit. Metadata/report revisions are post-run and may be independently reviewed without claiming they were executed.",
+  "draft_artifacts": {
+    "private_sdd": "/private/tmp/adamas-v2-alias-v5-integration-20261011-02/metadata-draft/docs/MODULE_ALIAS_TYPE_SDD.md",
+    "private_v5_manifest_sha256": "f18a53bea8e7935305068cdbd1dd52fad5cc6601a1372428fd313b312696149c",
+    "private_v5_review_patch_sha256": "ce7b89451260fa7efbdf56a50023926186359b6816df59da78cf3719662cf45e",
+    "v5_scope": "Nine private schema/wire/serializer/current-checker paths only; historical Case checker and Pin mapper excluded.",
+    "private_plan": "/private/tmp/adamas-v2-alias-v5-integration-20261011-02/metadata-draft/docs/MODULE_ALIAS_TYPE_IMPLEMENTATION_PLAN.md",
+    "atomic_scope": "28 paths: 14 parser/ownership, 9 current-V5 transport, and 5 documentation/evidence paths. Pin capture and constructor mapping are excluded.",
+    "private_plan_sha256": "e0a5c0baf17f4a6c3805bb6c7a888ce035e9e4fd3e18f153ae88bea5cdd7ba04",
+    "private_parser_variant_directory": "/private/tmp/adamas-v2-alias-parser-guard-draft-20261011-02",
+    "private_parser_manifest": "/private/tmp/adamas-v2-alias-parser-guard-draft-20261011-02/alias-parser-validator-manifest.json",
+    "private_parser_manifest_sha256": "b16aedcfb65567ab6edac2ece6f34f2ce618bb72209843e4a5ed596925f8c866",
+    "private_parser_patch": "/private/tmp/adamas-v2-alias-parser-guard-draft-20261011-02/alias-parser-validator.patch",
+    "private_parser_patch_sha256": "6ffcfd50c9fc23414e3b4bbd6d9bf85bebed8e9477cd49a1ba7bff29eeb689eb",
+    "private_focused_syntax_spec_sha256": "69a65f5fe251e3db27b9807daee7b5ddf69fe5b4482b92f83fda18f018db5c62",
+    "private_focused_ownership_spec_sha256": "7ebdbfd61ca5417d11700a2a54decc249af6812b195f7c9c17669c4df517a056",
+    "focused_examples_expected": 15,
+    "full_spec_roster_expected": 135,
+    "full_examples_expected": 1662,
+    "runner_artifact_identity": "Private runner attempt09: /private/tmp/adamas-v2-alias-standalone-tests-20261011-09/standalone_alias_tests.py, SHA-256 8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2. Its only change from the reviewed runner is TMPDIR without a trailing separator.",
+    "private_sdd_sha256": "2b3ba24d15b725d13724bb08b4486eaa4cf4fbd2d198480410a567e8e8cf367a",
+    "runner_sha256": "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2",
+    "public_copy_preconditions": {
+      "docs/MODULE_ALIAS_TYPE_SDD.md": {
+        "expected": "ABSENT"
+      },
+      "docs/MODULE_ALIAS_TYPE_IMPLEMENTATION_PLAN.md": {
+        "expected": "ABSENT"
+      },
+      "FEATURES.md": {
+        "expected_sha256": "8be6a6cfd7989ab9dca95d27debbc65699af2f1ecfc56228a1701d53799c34b6"
+      },
+      "LANDMARKS.md": {
+        "expected_sha256": "75a47fec3309229df028fc1ad8fb298ea362ce235e8ebf6a0bab00a748c7ce8b"
+      },
+      ".landmark/evidence/module-alias-type-syntax.json": {
+        "expected": "ABSENT"
+      }
+    },
+    "private_features_sha256": "006c9390bee65309d7751617b2fc907e73abf5a93f6d7dab75cc390956289b63",
+    "private_landmarks_sha256": "f7cfd52b2697cacc02bae58effac091728cdc7eed0f7008a9404e596bdb3f338"
+  },
+  "next_falsifier": "Before any broader Alias claim, capture completed post-parse Alias nodes from pinned Crystal 1.21.1 for the admitted Path and ordered Path-union forms, then compare selected constructor/source fields. Refresh this gate if any bound executable input changes.",
+  "packet_id": "module-alias-type-syntax",
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "source_state": {
+    "production_witness": {
+      "form": "alias LocalRequirePathResult = LocalRequireTarget | LocalRequirePathFailure",
+      "line": 17,
+      "path": "src/adamas_v2/compiler/local_require_resolver.cr",
+      "sha256": "9af4b2b15444fe1416e7ca427be70aacac2b8e109f09c1d848904d90a6e391c0"
+    },
+    "proposal_base_head": "da9607dbfad27a1545a5ade4d074ccb2d08c9016",
+    "public_worktree_at_draft": "Base HEAD da9607dbfad27a1545a5ade4d074ccb2d08c9016 plus 23 tested dirty Alias source/spec paths (18 modified tracked files and 5 new files). The final five documentation/evidence bytes are post-run metadata and were not executed.",
+    "tested_feature_source_state": "Attempt09 passed at base HEAD da9607dbfad27a1545a5ade4d074ccb2d08c9016 plus the exact 23 dirty Alias production/spec paths listed in current_path_hashes. All eight steps and the root physical post-read passed. The later five documentation/evidence files are metadata and were not in the executed input state.",
+    "working_tree_integration": {
+      "base_head": "da9607dbfad27a1545a5ade4d074ccb2d08c9016",
+      "changed_path_count": 23,
+      "modified_tracked_path_count": 18,
+      "new_path_count": 5,
+      "parser_path_count": 14,
+      "v5_transport_path_count": 9,
+      "parser_manifest": "/private/tmp/adamas-v2-alias-parser-guard-draft-20261011-02/alias-parser-validator-manifest.json",
+      "parser_manifest_sha256": "b16aedcfb65567ab6edac2ece6f34f2ce618bb72209843e4a5ed596925f8c866",
+      "parser_patch_sha256": "6ffcfd50c9fc23414e3b4bbd6d9bf85bebed8e9477cd49a1ba7bff29eeb689eb",
+      "v5_manifest": "/private/tmp/adamas-v2-alias-v5-integration-20261011-02/alias-v5-9-path-manifest.json",
+      "v5_manifest_sha256": "f18a53bea8e7935305068cdbd1dd52fad5cc6601a1372428fd313b312696149c",
+      "v5_patch_sha256": "ce7b89451260fa7efbdf56a50023926186359b6816df59da78cf3719662cf45e",
+      "verification": "Fresh attempt09 passed all eight steps against these exact 23 source/spec bytes: 15 Crystal format paths, 15 focused examples, 135 spec files / 1,662 examples (0/0/0), and five Python guards. Root independently post-read every prepared binding and raw receipt. Scope is syntax, ownership, current-V5 schema/wire, and regression.",
+      "current_v5_map_sha256": "5dd920ed94c7058239c7e492e13817dec7eea538f20b101917574aae652f3f13",
+      "corrected_current_hashes": {
+        "src/adamas_v2/frontend/nominal_declaration_parser.cr": "f0ba1d148a9ffd0869c2918760faa9ac1f44000f84dca4e9dc057de8e31133cb",
+        "src/adamas_v2/frontend/type_composition_ownership_validator.cr": "7700365503d94a925b7c2115137fcc8d9fdf590f6c8b5dd659bc3ba0c96aef33",
+        "src/adamas_v2/frontend/type_alias_ownership_validator.cr": "38b1438fc05296c5628c305d8ea420c9e7181151091b269ac5f9cfcf92c7c68b",
+        "tools/candidate/source_closure_candidate_schema_v5.json": "5dd920ed94c7058239c7e492e13817dec7eea538f20b101917574aae652f3f13",
+        "tools/candidate/source_closure_candidate_schema_v5.py": "32833e28bed50e65d2189d8e8b92a09605f6903ec5680062f0e1f997c00c19ee",
+        "spec/frontend/check_source_closure_named_call_arguments_projection.py": "8503274134e36571f7f096268347ee56a104a6dff213ceb5a065d31c922e762b",
+        "spec/frontend/module_alias_type_syntax_spec.cr": "ea0225393fb94b5f3e79080bc1daa7d4933886f4b9c0beae6548e20e7df6918b",
+        "spec/frontend/module_alias_type_ownership_spec.cr": "bd8a09f9f2a4bbd644a6580eb136ef976862122a6dcfab9a78d964242bf5e2e7"
+      },
+      "current_path_hashes": {
+        "src/adamas_v2.cr": "f9146419c5b43fd643db1a1757d64e3200b0c25cb0b0a29fdc55593c3c0f1003",
+        "src/adamas_v2/frontend/parser_types.cr": "fd8ab5ae68afe70891e6d315e74cc990bf3501d328de292e77639e3be6cddc54",
+        "src/adamas_v2/frontend/syntax_node.cr": "9a590167dcc55299bc86cf0f0d70c42d54354fd17ede19e96364eae7a968e573",
+        "src/adamas_v2/frontend/type_parser.cr": "9f9cdddb922de963de3ba1a0b757a19a482e6d05957014e0f05413e1f90732c7",
+        "src/adamas_v2/frontend/nominal_declaration_parser.cr": "f0ba1d148a9ffd0869c2918760faa9ac1f44000f84dca4e9dc057de8e31133cb",
+        "src/adamas_v2/frontend/nominal_member_parser.cr": "68e15380cc65e9516a4bcc8255992bfa7835e365aebb368a0ee343d6cae5a73d",
+        "src/adamas_v2/frontend/syntax_source_layout.cr": "1a613875f6fa0ac1bef9c93b98c6ffc237efc2608882824627cc11ae0593ae19",
+        "src/adamas_v2/frontend/syntax_node_declaration_validator.cr": "613fd26bf4369c2cebe6d940477c01c2d5425f4ddaf90d669cb5406976179a4d",
+        "src/adamas_v2/frontend/syntax_node_shape_validator.cr": "b0a183c3c452732d8b4db2a0c2a62ec51293459fd93e3d20aed74a86eadebfbc",
+        "src/adamas_v2/frontend/syntax_tree_validator.cr": "ec030c4c3fd528ea96d757f7a047ee5733bc36942063003bb4a3d090c75a85b8",
+        "src/adamas_v2/frontend/type_composition_ownership_validator.cr": "7700365503d94a925b7c2115137fcc8d9fdf590f6c8b5dd659bc3ba0c96aef33",
+        "src/adamas_v2/frontend/type_alias_ownership_validator.cr": "38b1438fc05296c5628c305d8ea420c9e7181151091b269ac5f9cfcf92c7c68b",
+        "spec/frontend/module_alias_type_syntax_spec.cr": "ea0225393fb94b5f3e79080bc1daa7d4933886f4b9c0beae6548e20e7df6918b",
+        "spec/frontend/module_alias_type_ownership_spec.cr": "bd8a09f9f2a4bbd644a6580eb136ef976862122a6dcfab9a78d964242bf5e2e7",
+        "tools/candidate/source_closure_candidate_schema_v5.json": "5dd920ed94c7058239c7e492e13817dec7eea538f20b101917574aae652f3f13",
+        "tools/candidate/source_closure_candidate_schema_v5.py": "32833e28bed50e65d2189d8e8b92a09605f6903ec5680062f0e1f997c00c19ee",
+        "tools/candidate/source_closure_candidate_tree/member_serializer.cr": "542e227ff719091f2c8cdffe404120dd8fffbb989a75b91e3bb04dd82b84a5e4",
+        "tools/candidate/source_closure_candidate_tree/wire.py": "7a5430b464ba24bc118661d5409d95325bf380512a5449ebcada81e4a42fc480",
+        "tools/candidate/source_closure_candidate_tree/type_alias_wire.py": "711d80a813efb837205b9415718b15b11bfc629ff70235cc10720d29fee21213",
+        "spec/frontend/check_candidate_schema_v5_loader.py": "49fd6d61e143f45a5a8d02fbeb92fae00e99a2652e12115395577e0cd9a7dc03",
+        "spec/frontend/candidate_schema_v5_named_argument_domain_spec.cr": "4fdabeadd51cd7e1d42f5e69750132af9ba58465e20b8036526036a5f477ca90",
+        "spec/frontend/check_source_closure_named_call_arguments_projection.py": "8503274134e36571f7f096268347ee56a104a6dff213ceb5a065d31c922e762b",
+        "spec/frontend/check_type_alias_wire.py": "10e24f6f7ec0f216e2d53a7a66d3ab34ed19773b47219db95a912c54d71cf301"
+      }
+    }
+  },
+  "title": "Direct-module TypeAlias with Path-union RHS frontier",
+  "verification": {
+    "bootstrap": "NOT_RUN",
+    "constructor_projection": "NEXT_FRONTIER_NOT_RUN",
+    "focused_red_prepare_only": {
+      "status": "HISTORICAL_STALE_PREPARED_NOT_RUN",
+      "input_count": 2058,
+      "input_bytes": 97018806,
+      "snapshot_path": "/private/tmp/adamas-v2-alias-union-frontier-20261011-01/input-snapshot.json",
+      "snapshot_sha256": "cfd94087d1d2db53c550f5109048398f9b71ca3e3140830a60c74ded80e08240",
+      "interpretation": "Historical prepared binding only; do not reuse after runner/helper changes. It established no parser behavior."
+    },
+    "pin_capture": "NEXT_FRONTIER_NOT_RUN; capture the completed post-parse Alias node because parse_atomic fills Alias keyword start after parse_alias.",
+    "runtime": "NOT_RUN for Alias runtime semantics; compiler/toolchain executed parser/spec regression only.",
+    "v5_integration_execution": "PASS within current V5 schema/wire controls; no full-member normalization or Pin projection.",
+    "focused_red_attempts": [
+      {
+        "attempt": "01",
+        "status": "FAIL_SETUP",
+        "compiler_invoked": false,
+        "failure": "The old runner called focused.read_regular, which the pinned helper does not implement; it stopped before child launch.",
+        "interpretation": "Runner setup failure; no Alias grammar behavior was measured."
+      },
+      {
+        "attempt": "02",
+        "status": "FAIL_SETUP",
+        "compiler_invoked": true,
+        "failure": "The child could not resolve repository spec/spec_helper from the private probe and reported pkg-config unavailable, before reaching Alias grammar assertions.",
+        "result_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-02/execution-red-01/result.json",
+        "result_sha256": "e5041b72cda64da401ec790a155f9c57871657b283fc02b67ecd511d64d9541b",
+        "observed_guard": {
+          "persistent_before_after_bindings_equal": true,
+          "owned_process_group_absent_after_cleanup": true
+        },
+        "interpretation": "Environment/setup failure; process launch and cleanup do not constitute a parser RED."
+      },
+      {
+        "attempt": "fresh03",
+        "status": "FAIL",
+        "compiler_invoked": true,
+        "runner_identity": "standalone_alias_tests.py at public base HEAD da9607dbfad27a1545a5ade4d074ccb2d08c9016; attempt-specific input probe, not parser variant 02",
+        "result_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-03/execution-red-01/result.json",
+        "result_sha256": "698efa35d091bf75d9a4f656968d0e21581e86b91d43344344a116971048c545",
+        "prepared_snapshot_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-03/prepared-red-state.json",
+        "prepared_snapshot_bytes": 3232015,
+        "prepared_snapshot_file_sha256": "72ce1d4afa86635631eaa67e41ea31713713a5f63227b9dd0438c31e5ecd2935",
+        "canonical_snapshot_sha256": "925fd890fda4bf2cfb60a2890bc73d8455d7be2a98b0c24fee0b371520dfb7ea",
+        "input_binding_count": 5191,
+        "input_binding_bytes": 133174287,
+        "stdout": {
+          "path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-03/execution-red-01/process/alias-source-red/stdout.bin",
+          "bytes": 1403,
+          "sha256": "9621a4d0ef5ee9d7c1489016b8787a6a9cfaab2d7135ea27b9538e37374daf84",
+          "observed_counts": {
+            "examples": 3,
+            "failures": 2,
+            "errors": 0,
+            "pending": 0
+          },
+          "observed_failures": [
+            "simple direct-module Alias Path RHS refused: nominal member form is outside the SourceSpan slice",
+            "production-shaped direct-module Alias Path-union RHS refused: nominal member form is outside the SourceSpan slice"
+          ],
+          "denial_control": "The third example passed."
+        },
+        "stderr": {
+          "path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-03/execution-red-01/process/alias-source-red/stderr.bin",
+          "bytes": 348,
+          "sha256": "d896f2a830d3ca8832cc2c960737f05c0911bbf3ed1afbcfe475a1000773cd6b",
+          "classification_note": "Two Xcode warnings about starting the filesystem event stream and DARWIN_USER_CACHE_DIR were emitted; the runner's expected-language-signal classifier rejected stderr and returned FAIL."
+        },
+        "observed_guard": {
+          "inputs_unchanged": true,
+          "owned_process_group_absent_after_cleanup": true,
+          "driver_cache_prefix_absent": true,
+          "timeout_or_output_cap_or_reader_error": false,
+          "before_after_snapshot_files_equal": true
+        },
+        "interpretation": "Observed parser refusals are useful source-level evidence, but runner status FAIL means this is not an accepted RED or green result. No 15-example focused suite, full roster, format gate, Python controls, physical post-audit, or root review ran."
+      },
+      {
+        "attempt": "04",
+        "status": "FAIL_CLASSIFIER",
+        "compiler_invoked": true,
+        "result_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-04/execution-red-01/result.json",
+        "result_sha256": "212642f74942e42034046f14e308bef2ac567fb2de3074187ef1477d7bf3aa7a",
+        "observed_counts": {
+          "examples": 3,
+          "failures": 2,
+          "errors": 0,
+          "pending": 0
+        },
+        "failure": "The private classifier counted failure titles repeated in both the Failures and Failed examples sections.",
+        "interpretation": "Harness classifier defect, not a product result; attempt05 corrected this title-counting defect."
+      },
+      {
+        "attempt": "05",
+        "status": "EXPECTED_RED",
+        "compiler_invoked": true,
+        "runner_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-05/standalone_alias_tests.py",
+        "runner_sha256": "02007871521a55f871b86b3bfffa14e034df5e555d40cdaf85e53916af745ddc",
+        "tested_head": "da9607dbfad27a1545a5ade4d074ccb2d08c9016",
+        "tested_tree": "Clean pre-integration base; this is baseline evidence and does not test the copied 23-path implementation.",
+        "result_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-05/execution-red-01/result.json",
+        "result_sha256": "2761bea80097505e2e8163177af33db0971b5d8cd622021c3cf2cc1636b21b76",
+        "prepared_snapshot_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-05/prepared-red-state.json",
+        "prepared_snapshot_bytes": 3232807,
+        "prepared_snapshot_file_sha256": "aa775d24e87ba86afa5249339ebaef5b0cb3e8c2fdb3cc360a49b2cc2d7822dc",
+        "canonical_snapshot_sha256": "a99426ee1beba8b5b4e63b312243c25c3a06a458082e3c81acff39574a90969f",
+        "input_binding_count": 5193,
+        "input_binding_bytes": 133176150,
+        "stdout": {
+          "path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-05/execution-red-01/process/alias-source-red/stdout.bin",
+          "bytes": 1402,
+          "sha256": "8d43364349a7520ed1532c1c0f9c1eefbb5b0d97a9a0abe18b8dad9fc9c6d298",
+          "observed_counts": {
+            "examples": 3,
+            "failures": 2,
+            "errors": 0,
+            "pending": 0
+          },
+          "observed_failures": [
+            "simple direct-module Alias Path RHS refused: nominal member form is outside the SourceSpan slice",
+            "production-shaped direct-module Alias Path-union RHS refused: nominal member form is outside the SourceSpan slice"
+          ],
+          "denial_control": "Third example passed."
+        },
+        "stderr": {
+          "path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-05/execution-red-01/process/alias-source-red/stderr.bin",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "observed_guard": {
+          "inputs_unchanged": true,
+          "owned_process_group_absent_after_cleanup": true,
+          "driver_cache_prefix_absent": true,
+          "timeout_or_output_cap_or_reader_error": false,
+          "before_after_snapshot_files_equal": true
+        },
+        "interpretation": "Accepted expected RED against clean base HEAD only. It establishes the baseline parser refusal, not behavior of the copied integration."
+      }
+    ],
+    "full_regression_gate": {
+      "status": "PASS_FULL_GATE_ATTEMPT_09; ROOT_PHYSICAL_POSTREAD_PASS",
+      "runner": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/standalone_alias_tests.py",
+      "runner_sha256": "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2",
+      "result_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/execution-full-01/result.json",
+      "result_sha256": "41f29a073032a0b7379ca356de20e034abe9a035baf45ad09d6fdee9482d46df",
+      "input_snapshot_sha256": "c51519a735a89f832ae5194f232d3e305aebe0a85e9c74be6b9a6f1ddce0af88",
+      "input_binding_count": 5198,
+      "input_binding_bytes": 133245955,
+      "before_state_sha256": "5d7862c532817fc82edceed68e5e19e3e313c9ef5ea54b4e9399cc935968bff1",
+      "after_state_sha256": "5d7862c532817fc82edceed68e5e19e3e313c9ef5ea54b4e9399cc935968bff1",
+      "steps_completed": [
+        "alias-format-check",
+        "focused-alias-parser-ownership",
+        "full-135-spec-regression",
+        "v5-loader-controls",
+        "named-call-map-and-wire-controls",
+        "case-visibility-wire-controls",
+        "case-owner-identity-wire-controls",
+        "type-alias-wire-controls"
+      ],
+      "steps_not_started": [],
+      "format_failure_paths": [],
+      "format_stdout": {
+        "path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/execution-full-01/process/alias-format-check/stdout.bin",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "format_stderr": {
+        "path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/execution-full-01/process/alias-format-check/stderr.bin",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "observed_guard": {
+        "persistent_before_after_bindings_equal": true,
+        "owned_process_group_absent_after_cleanup": true,
+        "driver_cache_prefix_absent": true,
+        "timed_out": false,
+        "output_cap_exceeded": false,
+        "reader_errors": []
+      },
+      "expected_focused_examples": 15,
+      "expected_spec_roster": 135,
+      "expected_full_examples": 1662,
+      "expected_scope": "Eight-step gate: exact changed-Crystal formatting, 15-example focused Alias specs, the 135-file/1,662-example full suite, and five Python controls.",
+      "input_guard_scope": "Persistent before/after equality plus root physical post-read of all prepared bindings and raw receipts, owned process-group/cache absence. Not an immutable live-input window or a fully closed SDK/library boundary.",
+      "direct_commands": "From repository root set PIN_ROOT=$PWD/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source and CRYSTAL=$PIN_ROOT/.build/crystal; set CRYSTAL_PATH=$PWD/src:$PIN_ROOT/src:$PIN_ROOT/lib:/ and CRYSTAL_LIBRARY_PATH=/opt/homebrew/lib; point TMPDIR/TMP/TEMP to one fresh temporary directory without a trailing slash. Run format --check on format_paths, focused Crystal specs module_alias_type_syntax_spec.cr and module_alias_type_ownership_spec.cr, confirm the full spec roster remains 135 and run it, then run each recorded Python control with -I -B -S (the V5 loader also gets --repo-root and --implementation-root set to $PWD). The result JSON records the exact eight argv while retained.",
+      "root_review": "PASS. Root independently read all eight raw streams and step receipts, verified recorded argv, hashes and counts, checked all eight owned process groups and Python cache prefixes absent, and physically post-read all 5,198 bindings. No separate audit artifact was emitted.",
+      "attempt05_status": "FAIL_FORMAT_CHECK_ATTEMPT_05",
+      "latest_attempt": {
+        "attempt": "09",
+        "status": "PASS",
+        "result_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/execution-full-01/result.json",
+        "result_sha256": "41f29a073032a0b7379ca356de20e034abe9a035baf45ad09d6fdee9482d46df",
+        "tested_head": "da9607dbfad27a1545a5ade4d074ccb2d08c9016",
+        "input_snapshot_sha256": "c51519a735a89f832ae5194f232d3e305aebe0a85e9c74be6b9a6f1ddce0af88",
+        "input_binding_count": 5198,
+        "input_binding_bytes": 133245955,
+        "focused_examples": 15,
+        "full_spec_files": 135,
+        "full_examples": 1662,
+        "failures": 0,
+        "errors": 0,
+        "pending": 0,
+        "root_physical_postread": "PASS: all 5,198 bindings and raw receipts independently checked.",
+        "steps_completed": [
+          "alias-format-check",
+          "focused-alias-parser-ownership",
+          "full-135-spec-regression",
+          "v5-loader-controls",
+          "named-call-map-and-wire-controls",
+          "case-visibility-wire-controls",
+          "case-owner-identity-wire-controls",
+          "type-alias-wire-controls"
+        ],
+        "steps_not_started": []
+      },
+      "attempt06": {
+        "attempt": "06",
+        "status": "FAIL_FOCUSED_COMPILE",
+        "runner": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-05/standalone_alias_tests.py",
+        "runner_sha256": "02007871521a55f871b86b3bfffa14e034df5e555d40cdaf85e53916af745ddc",
+        "result_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-06/execution-full-01/result.json",
+        "result_sha256": "88e37a9a06b0b283f338ed5c40da5ab85cc62c20504323a6d6e153e9dcee5b92",
+        "input_snapshot_sha256": "a5e57cf83757d18b7a74d1c9abc15c2abffdfd1cd9bf1635d63f5f57844ef10d",
+        "input_binding_count": 5198,
+        "input_binding_bytes": 133245105,
+        "before_state_bytes": 3236863,
+        "before_state_sha256": "37a53d3962b006e5270c30e01998dd093954cb2ea512b34e08a34ab72a3da4cb",
+        "after_state_bytes": 3236863,
+        "after_state_sha256": "37a53d3962b006e5270c30e01998dd093954cb2ea512b34e08a34ab72a3da4cb",
+        "steps_completed": [
+          "alias-format-check"
+        ],
+        "format_step": {
+          "status": "PASS",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "exit_code": 0,
+          "process_group_absent_after_cleanup": true
+        },
+        "failed_step": {
+          "name": "focused-alias-parser-ownership",
+          "status": "EXIT_FAILURE",
+          "exit_code": 1,
+          "examples_executed": 0,
+          "failure": "Compile-time type error at src/adamas_v2/frontend/type_alias_ownership_validator.cr:72: repeated child.name getter remained String | Nil when passed to span_matches?(span, spelling : String).",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-06/execution-full-01/process/focused-alias-parser-ownership/stderr.bin",
+          "stderr_bytes": 3774,
+          "stderr_sha256": "33d7626f59b29ef0920dc5dc4082005453800a0c0784c225031e42b5e0570e5d",
+          "process_group_absent_after_cleanup": true
+        },
+        "steps_not_started": [
+          "full 135-file / 1,662-example suite",
+          "five Python controls"
+        ],
+        "observed_guard": {
+          "inputs_unchanged": true,
+          "owned_process_groups_absent_after_cleanup": true,
+          "driver_cache_prefix_absent": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": []
+        },
+        "interpretation": "The focused Crystal command failed at compile time in the new TypeAlias validator; no focused example ran. This is a source compile failure in the proposed integration, not a behavioral test result. The full suite and Python controls were not started; fresh attempt07 must test the reviewed local narrowing/reseal."
+      },
+      "spec_privacy_correction": {
+        "status": "APPLIED_AND_INCLUDED_IN_PASS_ATTEMPT_09",
+        "manifest_path": "/private/tmp/adamas-v2-alias-spec-privacy-fix-20261011-01/manifest.json",
+        "manifest_sha256": "94eb13ed3c5a913248089b5ad59f301c5200029bc61c4680bfe4f037ede1c10f",
+        "patch_path": "/private/tmp/adamas-v2-alias-spec-privacy-fix-20261011-01/alias-spec-privacy-fix.patch",
+        "patch_sha256": "8920b1c5d5a2e7253320437be272ac43e5821da64d27561f97acac992c8ac1b1",
+        "scope": "Two spec files only: route access to private production layout/ownership helpers through spec-local lexical accessors; production and current-V5/map hashes are unchanged.",
+        "bindings": [
+          {
+            "path": "spec/frontend/module_alias_type_syntax_spec.cr",
+            "pre_sha256": "69a65f5fe251e3db27b9807daee7b5ddf69fe5b4482b92f83fda18f018db5c62",
+            "post_sha256": "ea0225393fb94b5f3e79080bc1daa7d4933886f4b9c0beae6548e20e7df6918b",
+            "post_bytes": 16680,
+            "example_titles_preserved": 9
+          },
+          {
+            "path": "spec/frontend/module_alias_type_ownership_spec.cr",
+            "pre_sha256": "7ebdbfd61ca5417d11700a2a54decc249af6812b195f7c9c17669c4df517a056",
+            "post_sha256": "bd8a09f9f2a4bbd644a6580eb136ef976862122a6dcfab9a78d964242bf5e2e7",
+            "post_bytes": 13017,
+            "example_titles_preserved": 6
+          }
+        ],
+        "verification": "Static diff and example-title/order preservation only; no tests or compiler were run as part of this correction. Attempt08 subsequently compiled and passed all 15 focused examples, while the full suite remains blocked.",
+        "interpretation": "The reviewed two-spec privacy repair is included in the exact 23-path state tested by attempt09. The focused and full suites passed; attempt07 remains a historical compile failure before examples."
+      },
+      "attempt07": {
+        "attempt": "07",
+        "status": "FAIL_FOCUSED_SPEC_COMPILE",
+        "runner": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-05/standalone_alias_tests.py",
+        "runner_sha256": "02007871521a55f871b86b3bfffa14e034df5e555d40cdaf85e53916af745ddc",
+        "result_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-07/execution-full-01/result.json",
+        "result_sha256": "fb7d0082aacc183104716b0bfaabe95b9542081f9d8c392fcdb2a9418969a88b",
+        "tested_head": "da9607dbfad27a1545a5ade4d074ccb2d08c9016",
+        "input_snapshot_sha256": "364f90950bacc69fe84b10821b8a21dca9e55116ca7d099cc6d768935476f5dc",
+        "input_binding_count": 5198,
+        "input_binding_bytes": 133245141,
+        "before_state_bytes": 3236863,
+        "before_state_sha256": "a316aed13f4c96deecfba51d3b8bbf7ae610569aa18ea6b7833d1e42aa41ef0d",
+        "after_state_bytes": 3236863,
+        "after_state_sha256": "a316aed13f4c96deecfba51d3b8bbf7ae610569aa18ea6b7833d1e42aa41ef0d",
+        "steps_completed": [
+          "alias-format-check"
+        ],
+        "format_step": {
+          "status": "PASS",
+          "exit_code": 0,
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        "failed_step": {
+          "name": "focused-alias-parser-ownership",
+          "status": "EXIT_FAILURE",
+          "exit_code": 1,
+          "examples_executed": 0,
+          "failure": "Focused spec compilation stopped on a direct reference to private AdamasV2::SyntaxSourceLayout in the new syntax spec (line 300); static review also found a direct private TypeAliasOwnershipValidator reference in the ownership spec. This is a spec privacy/compilation failure, not a parser behavior result.",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-07/execution-full-01/process/focused-alias-parser-ownership/stderr.bin",
+          "stderr_bytes": 212,
+          "stderr_sha256": "ab5eeb34c98c0a85bbe667284fed04f84ce496e6c2df5043ca7c75e3710df21a",
+          "process_group_absent_after_cleanup": true
+        },
+        "steps_not_started": [
+          "focused Alias examples",
+          "full 135-file / 1,662-example suite",
+          "five Python controls"
+        ],
+        "observed_guard": {
+          "persistent_input_bindings_unchanged": true,
+          "owned_process_groups_absent_after_cleanup": true,
+          "driver_cache_prefix_absent": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": []
+        },
+        "interpretation": "Attempt07 was a historical spec compile failure before examples. The reviewed spec-only privacy repair was later included in attempt09, which passed the focused and full gates."
+      },
+      "tmpdir_cause_probe": {
+        "status": "CHILD_BEHAVIOR_CONFIRMED; INITIAL_WRAPPER_BOOKKEEPING_FAILURE_RECORDED_SEPARATELY",
+        "probe_path": "/private/tmp/adamas-v2-alias-tmpdir-probe-20261011-01/probe.cr",
+        "probe_sha256": "a6d7812064f9246f9b8923f9c59dd23b2149456bb754afc1d0c2a058da0e1d06",
+        "step_receipt_path": "/private/tmp/adamas-v2-alias-tmpdir-probe-20261011-01/execution/step/step-result.json",
+        "step_receipt_sha256": "9ff8a65c01ac43ede23d3eb02586254bdea3e6d5e5f3563214cf38a7b7012ffc",
+        "step_exit_code": 0,
+        "stdout_path": "/private/tmp/adamas-v2-alias-tmpdir-probe-20261011-01/execution/step/stdout.bin",
+        "stdout_bytes": 131,
+        "stdout_sha256": "3cdaa8499eb8be25379553f902ffb32f326ab486e7faf68604ad9b89dd2683ee",
+        "observed_stdout": "TMPDIR_TRAILING_SLASH=true; EXPAND_PRESERVED_TRAILING_SLASH=true; SECURE_IO_TRAILING=REJECTED_CANONICAL; SECURE_IO_CANONICAL=ACCEPTED",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true,
+        "persistent_inputs_equal_before_after": true,
+        "pinned_sources": {
+          "src/file.cr": "4b1bc751679058b65cfe1f87b35b621750084826f7feb47639fe2f5d7b114412",
+          "src/path.cr": "da44928bbf8b4abcd94593be057ba31743aba8b0694c74fb9c55e24b64e7d0f7",
+          "tools/candidate/source_closure_candidate_tree/secure_io.cr": "96469de26f71d0d3c53336096228dc9459779874b20110bf13a1c77aca150e63"
+        },
+        "wrapper_note": "The first wrapper returned 1 after child assertions/checks because summary serialization supplied pre-encoded bytes to a dict-taking helper. Do not treat that wrapper as an aggregate PASS. The child receipt was retained, re-read, and independently verified by verify_probe_receipt.py, which exited 0.",
+        "interpretation": "This bounded Pin probe confirms the trailing-separator cause for the attempt08 SecureIO rejection; it does not verify the Alias integration or its full regression gate."
+      },
+      "attempt09_candidate": {
+        "status": "EXECUTED_PASS; ROOT_PHYSICAL_POSTREAD_PASS",
+        "runner_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/standalone_alias_tests.py",
+        "runner_sha256": "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2",
+        "base_runner_sha256": "02007871521a55f871b86b3bfffa14e034df5e555d40cdaf85e53916af745ddc",
+        "review_manifest_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/runner09-review.json",
+        "review_manifest_sha256": "5c0d046520d759bcbbe7821cc0a731ddd75a86afdb85e1f80dab2f3e9d7ac831",
+        "review_patch_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/runner09-review.patch",
+        "review_patch_sha256": "bc002e0a972792766fe7b5a1681d5cec4bbbdd9e7098f8a7d1b12106e326bf30",
+        "roster_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/base-spec-roster.json",
+        "roster_sha256": "23c29bba7ae2218d8d34db27d273b15b5cfccb4e4c0a7058360908ec3e38379f",
+        "only_change": {
+          "environment_key": "TMPDIR",
+          "before": "str(temporary) + os.sep",
+          "after": "str(temporary)"
+        },
+        "scope": "The reviewed runner changed TMPDIR only; attempt09 passed all eight steps. Scope remains syntax, ownership, current-V5 schema/wire, and regression.",
+        "result_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/execution-full-01/result.json",
+        "result_sha256": "41f29a073032a0b7379ca356de20e034abe9a035baf45ad09d6fdee9482d46df",
+        "snapshot_sha256": "c51519a735a89f832ae5194f232d3e305aebe0a85e9c74be6b9a6f1ddce0af88",
+        "snapshot_bindings": 5198,
+        "snapshot_bytes": 133245955,
+        "root_physical_postread": "PASS; see attempt09 record."
+      },
+      "tested_head": "da9607dbfad27a1545a5ade4d074ccb2d08c9016",
+      "tested_source_scope": "Base HEAD da9607dbfad27a1545a5ade4d074ccb2d08c9016 plus the exact 23 dirty Alias production/spec paths; final docs/evidence bytes were not in the executed state.",
+      "persistent_inputs_unchanged": true,
+      "prepared_before_after_file_bytes": 3236863,
+      "prepared_before_after_file_sha256": "5d7862c532817fc82edceed68e5e19e3e313c9ef5ea54b4e9399cc935968bff1",
+      "steps": [
+        {
+          "name": "alias-format-check",
+          "status": "PASS",
+          "exit_code": 0,
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": []
+        },
+        {
+          "name": "focused-alias-parser-ownership",
+          "status": "PASS",
+          "exit_code": 0,
+          "stdout_bytes": 92,
+          "stdout_sha256": "527c92de14e562a284986c1e5d89ed1f9380e4d20099d31c9d7b4eefbe3a3dd1",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": []
+        },
+        {
+          "name": "full-135-spec-regression",
+          "status": "PASS",
+          "exit_code": 0,
+          "stdout_bytes": 7710,
+          "stdout_sha256": "2ec2a1d0fc25e4970cebdd3b00b8019191d767abe402d5e73531464c03436f5b",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": []
+        },
+        {
+          "name": "v5-loader-controls",
+          "status": "PASS",
+          "exit_code": 0,
+          "stdout_bytes": 376,
+          "stdout_sha256": "27c3e3e5f56c1400861aca19bf9a2dbfa4715aef23898ecee64ccb021978ee73",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": []
+        },
+        {
+          "name": "named-call-map-and-wire-controls",
+          "status": "PASS",
+          "exit_code": 0,
+          "stdout_bytes": 58,
+          "stdout_sha256": "7ec4ad16ffc7d97ea43497c697f020fa4a561448bad3c98cf8d8315b3b1e7dad",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": []
+        },
+        {
+          "name": "case-visibility-wire-controls",
+          "status": "PASS",
+          "exit_code": 0,
+          "stdout_bytes": 571,
+          "stdout_sha256": "0b824c30502f4b18fc661e6cd112609b951ce41da4f11f81a7209514834d95c8",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": []
+        },
+        {
+          "name": "case-owner-identity-wire-controls",
+          "status": "PASS",
+          "exit_code": 0,
+          "stdout_bytes": 446,
+          "stdout_sha256": "3d19198ee5a0e66b07fb686c06d610b4f44b1f2aed69f2b006b4fc691b972afc",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": []
+        },
+        {
+          "name": "type-alias-wire-controls",
+          "status": "PASS",
+          "exit_code": 0,
+          "stdout_bytes": 73,
+          "stdout_sha256": "674e2123134fc829e774d6a5771c478ce60145ed1159bce3632ad736f9f82f34",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": []
+        }
+      ],
+      "format_paths": [
+        "src/adamas_v2.cr",
+        "src/adamas_v2/frontend/parser_types.cr",
+        "src/adamas_v2/frontend/syntax_node.cr",
+        "src/adamas_v2/frontend/type_parser.cr",
+        "src/adamas_v2/frontend/nominal_declaration_parser.cr",
+        "src/adamas_v2/frontend/nominal_member_parser.cr",
+        "src/adamas_v2/frontend/syntax_source_layout.cr",
+        "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+        "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+        "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "src/adamas_v2/frontend/type_composition_ownership_validator.cr",
+        "src/adamas_v2/frontend/type_alias_ownership_validator.cr",
+        "spec/frontend/module_alias_type_syntax_spec.cr",
+        "spec/frontend/module_alias_type_ownership_spec.cr",
+        "tools/candidate/source_closure_candidate_tree/member_serializer.cr"
+      ],
+      "steps_summary": "All eight steps exited 0 with empty stderr; no timeout, output cap, or reader error; process groups and driver cache prefix absent after cleanup.",
+      "python_controls": [
+        {
+          "name": "v5-loader-controls",
+          "outcome": "PASS; 1 positive, 35 typed refusals, 0 unexpected acceptances."
+        },
+        {
+          "name": "named-call-map-and-wire-controls",
+          "outcome": "PASS."
+        },
+        {
+          "name": "case-visibility-wire-controls",
+          "outcome": "PASS."
+        },
+        {
+          "name": "case-owner-identity-wire-controls",
+          "outcome": "PASS."
+        },
+        {
+          "name": "type-alias-wire-controls",
+          "outcome": "PASS."
+        }
+      ],
+      "root_physical_postread_audit": {
+        "status": "PASS; independently performed by root; no separate audit receipt path or digest is asserted.",
+        "binding_count": 5198,
+        "binding_bytes": 133245955,
+        "canonical_snapshot_sha256": "c51519a735a89f832ae5194f232d3e305aebe0a85e9c74be6b9a6f1ddce0af88",
+        "physical_rows": {
+          "files": 4703,
+          "directories": 471,
+          "directory_symlinks": 21,
+          "symlinks": 2,
+          "expected_absences": 1
+        },
+        "scope": "Physical lstat/resolved target/raw symlink target/content-hash post-read for all bindings, plus raw receipt/process-group/cache checks."
+      },
+      "reproduction_environment": "Pinned Crystal checkout .cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source; executable .build/crystal; CRYSTAL_PATH=$PWD/src:$PIN_ROOT/src:$PIN_ROOT/lib:/; CRYSTAL_LIBRARY_PATH=/opt/homebrew/lib; TMPDIR/TMP/TEMP point to the same fresh temporary directory without a trailing slash; use pinned host SDKROOT/DEVELOPER_DIR/CC and isolated Python 3.12.",
+      "historical_attempts": "Attempts 01-08 remain in existing fields and are failures/setup defects, not passes or evidence against final tested bytes.",
+      "attempt09": {
+        "status": "PASS",
+        "runner_sha256": "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2",
+        "review_manifest_sha256": "5c0d046520d759bcbbe7821cc0a731ddd75a86afdb85e1f80dab2f3e9d7ac831",
+        "review_patch_sha256": "bc002e0a972792766fe7b5a1681d5cec4bbbdd9e7098f8a7d1b12106e326bf30",
+        "roster_sha256": "23c29bba7ae2218d8d34db27d273b15b5cfccb4e4c0a7058360908ec3e38379f",
+        "only_runner_change": "TMPDIR path has no trailing separator.",
+        "result_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/execution-full-01/result.json",
+        "result_sha256": "41f29a073032a0b7379ca356de20e034abe9a035baf45ad09d6fdee9482d46df",
+        "snapshot_sha256": "c51519a735a89f832ae5194f232d3e305aebe0a85e9c74be6b9a6f1ddce0af88",
+        "snapshot_bindings": 5198,
+        "snapshot_bytes": 133245955,
+        "prepared_before_after_sha256": "5d7862c532817fc82edceed68e5e19e3e313c9ef5ea54b4e9399cc935968bff1",
+        "prepared_before_after_bytes": 3236863,
+        "focused_counts": {
+          "examples": 15,
+          "failures": 0,
+          "errors": 0,
+          "pending": 0
+        },
+        "full_counts": {
+          "files": 135,
+          "examples": 1662,
+          "failures": 0,
+          "errors": 0,
+          "pending": 0
+        },
+        "root_audit_status": "PASS; independent physical post-read described above."
+      },
+      "historical_attempt08": {
+        "attempt": "08",
+        "status": "FAIL_FULL_SUITE",
+        "runner": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-05/standalone_alias_tests.py",
+        "runner_sha256": "02007871521a55f871b86b3bfffa14e034df5e555d40cdaf85e53916af745ddc",
+        "result_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-08/execution-full-01/result.json",
+        "result_sha256": "eab3b06475fe786d56c2ab31f567c1096025a52c9759e027a62c6b23e4acbccf",
+        "tested_head": "da9607dbfad27a1545a5ade4d074ccb2d08c9016",
+        "input_snapshot_sha256": "93fe6fae7ce774efbbd7383c962c326cd7a6d242864e05acadd1943fc5e5a526",
+        "prepared_before_after_state_sha256": "aec0b7acfcdc9d48a766117b7d0fddb825940ec5fab181438ba416a6030f64fa",
+        "input_binding_count": 5198,
+        "input_binding_bytes": 133245964,
+        "persistent_input_bindings_unchanged": true,
+        "driver_cache_prefix_absent": true,
+        "steps_completed": [
+          "alias-format-check",
+          "focused-alias-parser-ownership"
+        ],
+        "format_step": {
+          "status": "PASS",
+          "exit_code": 0,
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        "focused_step": {
+          "status": "PASS",
+          "exit_code": 0,
+          "examples": 15,
+          "failures": 0,
+          "errors": 0,
+          "pending": 0,
+          "stdout_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-08/execution-full-01/process/focused-alias-parser-ownership/stdout.bin",
+          "stdout_bytes": 92,
+          "stdout_sha256": "4576d4b7942f71653b73adab4890a73459079f5652fd6402595e87476fbccf56",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        "failed_step": {
+          "name": "full-135-spec-regression",
+          "status": "EXIT_FAILURE",
+          "exit_code": 1,
+          "examples": 1662,
+          "failures": 0,
+          "errors": 1,
+          "pending": 0,
+          "stdout_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-08/execution-full-01/process/full-135-spec-regression/stdout.bin",
+          "stdout_bytes": 9913,
+          "stdout_sha256": "e7f1d17cb74a90a2c37e78a9a3c79e3c2f0b44cd208664b0fe976419a3964637",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "failure": "Proc literal v4 candidate serializer wire spec failed at spec/frontend/proc_literal_candidate_wire_spec.cr:263:20 with CandidateSourceClosureTree::InputError: Proc serializer output path is not canonical (SecureIO canonical_components/open_absolute_directory).",
+          "cause_hypothesis": "The runner TMPDIR has a trailing slash; this has not been confirmed as the cause.",
+          "process_group_absent_after_cleanup": true
+        },
+        "steps_not_started": [
+          "five Python controls"
+        ],
+        "observed_guard": {
+          "persistent_input_bindings_unchanged": true,
+          "owned_process_groups_absent_after_cleanup": true,
+          "driver_cache_prefix_absent": true,
+          "timed_out": false,
+          "output_cap_exceeded": false,
+          "reader_errors": []
+        },
+        "interpretation": "Attempt08 passed formatting and all 15 focused Alias examples, then had one SecureIO noncanonical output-path error in the proc-literal fixture. A bounded pinned-source probe confirmed the trailing TMPDIR separator cause; attempt09 removed that separator and passed the full gate and root physical post-read.",
+        "cause_confirmed_by_bounded_probe": "TMPDIR had a trailing separator. On the pinned Crystal source, File.expand_path/Path.expand preserves that final separator and SecureIO rejects the resulting directory as noncanonical; the same directory without the final separator is accepted. This explains attempt08 output-path rejection.",
+        "cause_probe_receipt_path": "/private/tmp/adamas-v2-alias-tmpdir-probe-20261011-01/execution/step/step-result.json",
+        "cause_probe_receipt_sha256": "9ff8a65c01ac43ede23d3eb02586254bdea3e6d5e5f3563214cf38a7b7012ffc"
+      },
+      "historical_attempt05": {
+        "before_state_sha256": "566bab466c5452bdccb07eec514ba3ec1ff26a71cf60c724742ffce19b7eae93",
+        "after_state_sha256": "566bab466c5452bdccb07eec514ba3ec1ff26a71cf60c724742ffce19b7eae93",
+        "format_failure_paths": [
+          "src/adamas_v2/frontend/nominal_declaration_parser.cr",
+          "src/adamas_v2/frontend/type_composition_ownership_validator.cr"
+        ],
+        "format_stdout": {
+          "path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-05/execution-full-01/process/alias-format-check/stdout.bin",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "format_stderr": {
+          "path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-05/execution-full-01/process/alias-format-check/stderr.bin",
+          "bytes": 180,
+          "sha256": "c7a0462a9fc60bfc911789d9b6fefc736e99ccf3484f7a1289c439fd5dbfe33f"
+        },
+        "status": "FAIL_FORMAT_CHECK_ATTEMPT_05",
+        "result_path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-05/execution-full-01/result.json",
+        "result_sha256": "0aa838501dd20fbcf7115414bfff4d2185ee211c027465d02214db5d32bdf1a7",
+        "input_snapshot_sha256": "f1c6ea654f8bc8f3ef2f027f6e3880ab4c106b0bdcfe10b5f58294325ce1bec5"
+      }
+    },
+    "parser_ownership": "VERIFIED: focused 15-example parser/ownership gate and 135-file/1,662-example full regression passed in attempt09; root physical post-read passed. Scope is direct-module Alias syntax and complete-tree owner validation only.",
+    "format_v5_correction": {
+      "status": "APPLIED_AND_INCLUDED_IN_PASS_ATTEMPT_09",
+      "manifest_path": "/private/tmp/adamas-v2-alias-format-repair-20261011-01/format-correction-manifest.json",
+      "manifest_sha256": "c597724aefaa640c7ea2df30718fde37980e39556659185b180acb2b3c8c1b76",
+      "patch_path": "/private/tmp/adamas-v2-alias-format-repair-20261011-01/v5-format-correction.patch",
+      "patch_sha256": "01abd4e481de3a79b43510c1f6468c2d09dd99c45e30f3577200449a1a8da0e7",
+      "formatter": {
+        "status": "PASS",
+        "stdout_bytes": 264,
+        "stdout_sha256": "4adcede6da1a3e87826d4715737f723b61d91127f6d257c0ce4245f31cb320da",
+        "stderr_bytes": 0,
+        "process_group_absent_after_cleanup": true
+      },
+      "changes": [
+        {
+          "path": "src/adamas_v2/frontend/nominal_declaration_parser.cr",
+          "pre_sha256": "6f32e15c28f190f370bd7571160dc314bb67b7b56f816135687e8e3b29f80295",
+          "post_sha256": "f0ba1d148a9ffd0869c2918760faa9ac1f44000f84dca4e9dc057de8e31133cb",
+          "kind": "whitespace_only"
+        },
+        {
+          "path": "src/adamas_v2/frontend/type_composition_ownership_validator.cr",
+          "pre_sha256": "697c2918070135c39dfcf3266b422e6776bbceb57dd55c1fb7fdce26ebd343e2",
+          "post_sha256": "7700365503d94a925b7c2115137fcc8d9fdf590f6c8b5dd659bc3ba0c96aef33",
+          "kind": "whitespace_only"
+        },
+        {
+          "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+          "pre_sha256": "fbf488b88bdbebedcd35a4c912d513a37f7f4edf04d7ed02d354de71a41171e3",
+          "post_sha256": "120815350d5069a36520b20f49861343808b9d3784a3b6f166c286c775739476",
+          "kind": "live_map_reseal"
+        },
+        {
+          "path": "tools/candidate/source_closure_candidate_schema_v5.py",
+          "pre_sha256": "c91b80772cf124a16160545098c025f029d139019a53adb91dd09a51b56b3cb4",
+          "post_sha256": "b2f5e7494ae4d20d5098f7397a4c5da0f470dee31a2ed6152f8c483eb16b7e95",
+          "kind": "current_binding_reseal"
+        },
+        {
+          "path": "spec/frontend/check_source_closure_named_call_arguments_projection.py",
+          "pre_sha256": "b3e2b55e7049beec19e5f09f8d4dc4725a382285237b40304400fcd73384f153",
+          "post_sha256": "f9f4cbafa0f6ebc5aea738aaa2be85eb95f72b02f1d50f57d61094b639d77329",
+          "kind": "current_binding_reseal"
+        }
+      ],
+      "interpretation": "The reviewed formatter/binding correction is included in attempt09, whose 15-path format check passed. Attempt05 remains a historical formatter failure on the pre-correction snapshot."
+    },
+    "nil_narrowing_correction": {
+      "status": "APPLIED_AND_INCLUDED_IN_PASS_ATTEMPT_09",
+      "manifest_path": "/private/tmp/adamas-v2-alias-nil-narrowing-repair-20261011-01/correction-manifest.json",
+      "manifest_sha256": "8f305de11bb3f49fdcc4b04120c1c23670ace9850f7dad9cd2ea8bb9a995be1d",
+      "patch_path": "/private/tmp/adamas-v2-alias-nil-narrowing-repair-20261011-01/integration.patch",
+      "patch_sha256": "d5433cb647d6dd5d1c9f1787c1ac40f694932dac5d8ada870a15fdfa39571463",
+      "scope": "Local child-name nil narrowing in TypeAlias ownership validation and exact current-V5 source-range/map reseal; no owner or RHS admission widening.",
+      "bindings": [
+        {
+          "path": "src/adamas_v2/frontend/type_alias_ownership_validator.cr",
+          "pre_sha256": "dd14a2365b1ba7717fef1c2effd62689e9c71e7af5f0fcf56108275b0ac39859",
+          "post_sha256": "38b1438fc05296c5628c305d8ea420c9e7181151091b269ac5f9cfcf92c7c68b"
+        },
+        {
+          "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+          "pre_sha256": "120815350d5069a36520b20f49861343808b9d3784a3b6f166c286c775739476",
+          "post_sha256": "5dd920ed94c7058239c7e492e13817dec7eea538f20b101917574aae652f3f13"
+        },
+        {
+          "path": "tools/candidate/source_closure_candidate_schema_v5.py",
+          "pre_sha256": "b2f5e7494ae4d20d5098f7397a4c5da0f470dee31a2ed6152f8c483eb16b7e95",
+          "post_sha256": "32833e28bed50e65d2189d8e8b92a09605f6903ec5680062f0e1f997c00c19ee"
+        },
+        {
+          "path": "spec/frontend/check_source_closure_named_call_arguments_projection.py",
+          "pre_sha256": "f9f4cbafa0f6ebc5aea738aaa2be85eb95f72b02f1d50f57d61094b639d77329",
+          "post_sha256": "8503274134e36571f7f096268347ee56a104a6dff213ceb5a065d31c922e762b"
+        }
+      ],
+      "interpretation": "The local child-name nil-narrowing repair and current-V5 source-range/map reseal are included in the attempt09 tested bytes. The 15 focused examples and full gate passed; no owner or RHS admission widening was introduced."
+    }
+  }
+}

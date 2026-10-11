@@ -103,12 +103,12 @@ def run():
                 or raw != digest(map_bytes)
                 or syntax_kinds != module.EXPECTED_ENUM_DOMAINS["SyntaxNodeKind"]
                 or not isinstance(syntax_kinds, list)
-                or len(syntax_kinds) != 76
-                or syntax_kinds[-1] != "NamedArgument"
+                or len(syntax_kinds) != 77
+                or syntax_kinds[-1] != "TypeAlias"
                 or doc.get("coverage", {}).get("enum_domains") != doc.get("enum_domains")
-                or len(module.EXPECTED_SOURCE_BINDINGS) != 47
+                or len(module.EXPECTED_SOURCE_BINDINGS) != 54
                 or not isinstance(source_paths, list)
-                or len(source_paths) != 47
+                or len(source_paths) != 54
                 or set(source_paths) != set(module.EXPECTED_SOURCE_BINDINGS)
             ):
                 result["failures"].append({"case": "positive", "reason": "identity, closed domain, or exact map digest mismatch"})
@@ -163,7 +163,7 @@ def run():
 
         refusal("v4_identity", mutate_doc(set_v4))
         refusal("malformed_schema_id", mutate_doc(lambda doc: doc.__setitem__("schema_id", [])))
-        refusal("named_argument_domain", mutate_doc(lambda doc: (doc["enum_domains"]["SyntaxNodeKind"].append("NamedArgument"), doc["coverage"]["enum_domains"]["SyntaxNodeKind"].append("NamedArgument"))))
+        refusal("type_alias_domain", mutate_doc(lambda doc: (doc["enum_domains"]["SyntaxNodeKind"].append("TypeAlias"), doc["coverage"]["enum_domains"]["SyntaxNodeKind"].append("TypeAlias"))))
         refusal("getter_missing_row", mutate_doc(lambda doc: doc["coverage"]["getter_inventory"].pop()))
         refusal("getter_extra_field", mutate_doc(lambda doc: doc["coverage"]["getter_inventory"][0].__setitem__("slot", 0)))
         refusal("getter_unhashable_wire_name", mutate_doc(lambda doc: doc["coverage"]["getter_inventory"][0].__setitem__("wire_name", [])))

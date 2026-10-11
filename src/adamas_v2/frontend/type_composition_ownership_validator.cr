@@ -88,6 +88,8 @@ module AdamasV2
           validate_instance_variable_parameter_route!(parent, slot, slot_root, parent_index)
         when "MethodParameter"
           validate_nominal_generic_parameter_route!(parent, slot, slot_root, crossed_generic_argument, composition_index, parent_index)
+        when "TypeAlias"
+          validate_type_alias_union_route!(parent, slot, slot_root, crossed_generic_argument, composition_index, parent_index)
         when "TypeDeclaration"
           validate_getter_type_declaration_route!(parent, slot, slot_root, crossed_generic_argument, composition_index, parent_index)
         else
@@ -196,6 +198,27 @@ module AdamasV2
                composition.children.all? { |ref| @nodes[ref.index.to_i32].kind.path? }
           raise ArgumentError.new("direct getter composition permits only a flat Path-arm Union root")
         end
+      end
+    end
+
+    private def validate_type_alias_union_route!(alias_index : Int32, slot : Int32?, type_root_index : Int32,
+                                                 crossed_generic_argument : Bool, composition_index : Int32,
+                                                 parent_index : Array(Int32)) : Nil
+      declaration = @nodes[alias_index]
+      composition = @nodes[composition_index]
+      unless slot == 1 && !crossed_generic_argument && declaration.kind.type_alias? &&
+             declaration.children.size == 2 && declaration.children[1] == composition.ref &&
+             type_root_index == composition_index && composition.kind.union_type? && composition.children.size >= 2 &&
+             composition.children.all? { |ref| @nodes[ref.index.to_i32].kind.path? }
+        raise ArgumentError.new("TypeAlias composition permits only a direct flat Path-arm UnionType value")
+      end
+      body_index = parent_index[alias_index]
+      unless body_index >= 0 && @nodes[body_index].kind.nominal_body? && @nodes[body_index].children.includes?(declaration.ref)
+        raise ArgumentError.new("TypeAlias union must be a direct NominalBody member")
+      end
+      owner_index = parent_index[body_index]
+      unless owner_index >= 0 && @nodes[owner_index].kind.module_def? && @nodes[owner_index].children.last? == @nodes[body_index].ref
+        raise ArgumentError.new("TypeAlias union requires the final NominalBody of a direct ModuleDef")
       end
     end
 

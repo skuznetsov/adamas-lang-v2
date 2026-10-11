@@ -28,7 +28,7 @@ private def named_argument_domain_identity(candidate_schema_id : String? = nil) 
   )
 end
 
-describe "candidate schema v5 NamedArgument producer domain" do
+describe "candidate schema v4/v5 append-only producer domains" do
   it "keeps each serializer domain equal to its selected closed schema map" do
     named_argument_domain_map_kinds("tools/candidate/source_closure_candidate_schema_v4.json").should eq(
       CandidateSourceClosureTree::MemberSerializer::V4_SYNTAX_NODE_KINDS
@@ -38,6 +38,8 @@ describe "candidate schema v5 NamedArgument producer domain" do
     )
     CandidateSourceClosureTree::MemberSerializer::V4_SYNTAX_NODE_KINDS.should_not contain("NamedArgument")
     CandidateSourceClosureTree::MemberSerializer::V5_SYNTAX_NODE_KINDS.should contain("NamedArgument")
+    CandidateSourceClosureTree::MemberSerializer::V4_SYNTAX_NODE_KINDS.should_not contain("TypeAlias")
+    CandidateSourceClosureTree::MemberSerializer::V5_SYNTAX_NODE_KINDS.should contain("TypeAlias")
   end
 
   it "refuses a genuine named parse under held v4 while admitting it only under explicit v5" do

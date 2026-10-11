@@ -14,6 +14,7 @@ module AdamasV2
     ReceiverMethodParameter
     ReceiverMethodResult
     LocalDeclaration
+    ModuleAlias
     GenericArgument
 
     def generic_application_allowed? : Bool
@@ -29,6 +30,7 @@ module AdamasV2
   private enum TypeCompositionPermission
     None
     GetterPathUnion
+    ModuleAliasPathUnion
     Measured
 
     def union_allowed? : Bool
@@ -36,7 +38,11 @@ module AdamasV2
     end
 
     def path_union_only? : Bool
-      self.getter_path_union?
+      self.getter_path_union? || self.module_alias_path_union?
+    end
+
+    def path_union_error_message : String
+      self.module_alias_path_union? ? "module type-alias unions admit Path arms only" : "this getter union admits Path arms only"
     end
 
     def grouping_allowed? : Bool
@@ -166,6 +172,8 @@ module AdamasV2
         TypeCompositionPermission::Measured
       when .nominal_getter?
         TypeCompositionPermission::GetterPathUnion
+      when .module_alias?
+        TypeCompositionPermission::ModuleAliasPathUnion
       when .receiver_method_parameter?, .receiver_method_result?
         TypeCompositionPermission::None
       else
@@ -212,14 +220,14 @@ module AdamasV2
           @session.unsupported(separator.span, "generic types cannot be union arms in this parser slice")
         end
         if composition.path_union_only? && arms.any? { |arm| !arm.path_union_arm }
-          @session.unsupported(separator.span, "this getter union admits Path arms only")
+          @session.unsupported(separator.span, composition.path_union_error_message)
         end
 
         @session.consume_item
         @session.skip_horizontal_and_comments
         arm = parse_suffixed(description, position, composition, false)
         if composition.path_union_only? && !arm.path_union_arm
-          @session.unsupported(separator.span, "this getter union admits Path arms only")
+          @session.unsupported(separator.span, composition.path_union_error_message)
         end
         arms << arm
       end
@@ -270,6 +278,9 @@ module AdamasV2
       loop do
         question = @session.current_token
         break unless question && question.kind.question?
+        if position.module_alias?
+          @session.unsupported(question.span, "nilable module type-alias RHS is outside the parser slice")
+        end
         if position.local_declaration? && nullable_suffix_seen
           @session.unsupported(question.span, "typed local types admit at most one nullable suffix")
         end
