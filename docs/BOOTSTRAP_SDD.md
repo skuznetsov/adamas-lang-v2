@@ -11,6 +11,8 @@ The v2 repository contains the source-revision/span/node-owner foundation ([pack
 
 The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler identity and provenance are indexed in the [oracle packet](../.landmark/evidence/oracle-slice.json). The native slice also records one manifested macOS arm64 target profile ([manifest](../tools/native/toolchain-manifest.json)). These observations establish an available oracle/profile for bounded differentials, not an Adamas stage, publisher-signed toolchain, full platform closure, or bootstrap result. Refresh those identities before starting a stage build.
 
+At source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`, the S0-built product CLI refused its self-source request during Discovery (two `sync/mutex` external-dependency diagnostics and eight budget diagnostics; no product artifact). A separate official V5 full-roster capture published all 150 member artifacts, with 22 parse/projection Complete and 128 Unsupported/NotAttempted; both official child receipts passed and root independently validated the manifest/view/run, while the surrounding adapter remains failed with exit 2 ([scoped evidence](../.landmark/evidence/postmodule-self-source-corpus-v5.json)). Local source discovery exists; pinned-source authority and external require resolution remain proposed. These observations do not establish a `BootstrapManifest` or an Adamas-produced `S1` artifact.
+
 ## Stage vocabulary and invariant inputs
 
 | Name | Producer | Meaning |

@@ -1,0 +1,471 @@
+{
+  "packet_type": "landmark-evidence",
+  "packet_id": "postmodule-self-source-corpus-v5-ff13",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "At clean source HEAD ff13f85354dfb3f990e9619b1a871ebf50ae0e8c, the official V5 full-roster path prepared a VerifiedView from the strict 150-member manifest and published all 150 member artifacts. Parse status was 22 Complete / 128 Unsupported; projection status was 22 Complete / 128 NotAttempted. Root's independent postrun audit returned ROBUST_WITHIN_DECLARED_SCOPE. A separate S0-built product self-source CLI probe at that same source HEAD returned a typed Discovery refusal and published no product artifact. A separate root-audited extracted syntax probe at that source HEAD found variable scalar indexes Complete and exclusive variable-bounded ranges Unsupported, while pinned Crystal accepts the exclusive range.",
+    "scope": "The production capture is bound to census-04; the product CLI probe is a distinct run bound to census-03. The capture proves official V5 manifest/view/run-wire behavior and measured per-member statuses for this exact clean source snapshot. The product probe proves only its observed refusal. Neither establishes Pin AST parity for unsupported members, full language support, recursive stdlib/source closure, BootstrapManifest sufficiency, no-delegation, runtime exception behavior, or S1/S2/S3. The syntax observation is limited to four extracted fixtures and does not establish general index-range grammar or semantics.",
+    "source_state": "Both runs name source HEAD ff13f85354dfb3f990e9619b1a871ebf50ae0e8c. Root independently checked the capture source/tree after-input state and reported no drift."
+  },
+  "boundaries": {
+    "implementation_paths": [],
+    "changed_paths": [
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/BOOTSTRAP_SDD.md",
+      ".landmark/evidence/postmodule-self-source-corpus-v5.json"
+    ],
+    "documentation_and_evidence_paths": [
+      "FEATURES.md",
+      "LANDMARKS.md",
+      "docs/BOOTSTRAP_SDD.md",
+      ".landmark/evidence/postmodule-self-source-corpus-v5.json"
+    ],
+    "other_changes": "The scoped change is documentation and evidence only; the packet makes no implementation-source claim."
+  },
+  "production_capture": {
+    "source_head": "ff13f85354dfb3f990e9619b1a871ebf50ae0e8c",
+    "manifest": {
+      "schema": "adamas-v2-static-literal-local-require-closure/v2",
+      "root": "src/adamas_v2.cr",
+      "path": "/private/tmp/adamas-v2-postmodule-census-prep-20261012-04/static-local-manifest.json",
+      "bytes": 103338,
+      "sha256": "b7ca20a7cedfa837d3242d59d67a96a0a534d87d6a9235b556d2ca4f4d5828b7",
+      "closure_sha256": "abfa2c1f07b4cceb1266854e2d7c28d28f53641669c6949d017af6554b525604",
+      "counts": {
+        "members": 150,
+        "local_edges": 181,
+        "external_edges": 30,
+        "external_names": 5,
+        "source_bytes": 1675399,
+        "unresolved_local_inputs": 0,
+        "cycle_back_edges": 0
+      },
+      "census04_audit": {
+        "path": "/private/tmp/adamas-v2-postmodule-root-census-audit-20261012-02.json",
+        "sha256": "9e6f12cb9e51e6b380f42c5257bfe170358cbf7c636a97a28200840fbb13525c",
+        "verdict": "ROBUST for strict V2 literal-header inventory only",
+        "official_full_reader_passed": true
+      }
+    },
+    "pin": {
+      "compiler": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794"
+    },
+    "candidate_schema": {
+      "id": "adamas-v2-candidate-syntax-graph/v5",
+      "sha256": "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c"
+    },
+    "snapshot": {
+      "path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/input-snapshot-v1.json",
+      "bytes": 2678002,
+      "sha256": "d3f11e5b04df0c9290d236eb7dcbcfe895bcc92755633c8dec0d1bb3778e878f"
+    },
+    "verified_view": {
+      "path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/execution-01/view/verified-view.json",
+      "bytes": 77877,
+      "sha256": "4c3f116977c7527921800d5258ceb88fb654999fa13da8a1503c891614700e86"
+    },
+    "run_index": {
+      "path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/execution-01/candidate-output/run-index.json",
+      "bytes": 58935,
+      "sha256": "9001b5fbc575362f710f3f07e798f0e46880f194d83d41fa72eca19273681815"
+    },
+    "output": {
+      "published_artifacts": 150,
+      "total_artifact_bytes": 2765215,
+      "parse_status": {
+        "Complete": 22,
+        "Unsupported": 128
+      },
+      "projection_status": {
+        "Complete": 22,
+        "NotAttempted": 128
+      }
+    },
+    "first_unsupported": {
+      "order": 8,
+      "source_path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+      "source_sha256": "9267445029329f0a1016651d87576b489060bb8ec63e76daa8a295af551d2709",
+      "artifact_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/execution-01/candidate-output/member-000008.json",
+      "artifact_bytes": 1330,
+      "artifact_sha256": "f6b8f69fc66b11d42298225abcd54b4fa144e9b16f5fe6d47d97028c1cf9a068",
+      "capture_status": "Published",
+      "parse_status": "Unsupported",
+      "projection_status": "NotAttempted",
+      "issue": {
+        "code": "UnsupportedSyntax",
+        "message": "source suffix is outside the parser slice",
+        "span": {
+          "start_byte": 2894,
+          "end_byte": 10903,
+          "convention": "Half-open UTF-8 byte offsets in the captured revision; [2894,10903) reaches EOF of the 10,903-byte source file and includes intervening newlines."
+        }
+      },
+      "relevant_source_anchor": "src/adamas_v2/frontend/lex_scan_candidate.cr:125 — CharacterLiteralLexeme.new(String.new(bytes[scalar_start...scalar_end]), scalar_end + 1)"
+    }
+  },
+  "verification": {
+    "root_audit": {
+      "path": "/private/tmp/adamas-v2-postmodule-root-capture-audit-20261012-01.json",
+      "bytes": 4195,
+      "sha256": "700329306a3b18cc7c2a03e8ff2bb12ff6658a86b925f24d38ac30320918cc01",
+      "verdict": "ROBUST_WITHIN_DECLARED_SCOPE",
+      "checks": [
+        "Root independently executed official load_verified_manifest, validate_verified_view, and validate_run_directory checks against the exact census-04 manifest, VerifiedView, run directory, and child outputs.",
+        "Root checked both exact raw child argv arrays, environment keys/digests, caps, cleanup, streams, and receipt hashes.",
+        "Root rechecked all 150 live source and artifact pins and audited 4,265 physical snapshot input rows / 124,224,920 bytes.",
+        "All seven tree rosters matched; post-input source/tree drift count was zero.",
+        "Official V5 wire validation passed."
+      ],
+      "scope_excludes": [
+        "Outer adapter pass",
+        "Full grammar or Pin AST parity",
+        "Recursive stdlib/source closure",
+        "Runtime exceptions",
+        "S1/S2/S3",
+        "No-delegation proof"
+      ],
+      "snapshot_audit": {
+        "path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/input-snapshot-v1.json",
+        "bytes": 2678002,
+        "sha256": "d3f11e5b04df0c9290d236eb7dcbcfe895bcc92755633c8dec0d1bb3778e878f",
+        "physical_input_rows": 4265,
+        "physical_input_bytes": 124224920,
+        "source_members_rechecked": 150,
+        "all_seven_tree_rosters_equal": true,
+        "after_input_source_tree_drift_count": 0
+      }
+    },
+    "children": [
+      {
+        "name": "official-prepare-verified-view-v5",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/execution-01/step-01-prepare-verified-view/process/step-result.json",
+        "receipt_bytes": 2264,
+        "receipt_sha256": "704d076e036327b665d9ab65b9ec140e650b5a921da1adbc60dcfa631ac41594",
+        "stdout_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/execution-01/step-01-prepare-verified-view/process/stdout.bin",
+        "stdout_bytes": 225,
+        "stdout_sha256": "ac8d8f5f7de61f602e09a7d8a02851daa6dfb62b5169a317977454b20427cf92",
+        "stderr_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/execution-01/step-01-prepare-verified-view/process/stderr.bin",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "argv_sha256": "a143fe8642ec7ffb3ed3211f91835057a549dca56a373ba13114d3df19ff3f16",
+        "argv_hash_method": "SHA-256 of the exact argv array encoded as compact UTF-8 JSON with ensure_ascii=true."
+      },
+      {
+        "name": "official-v5-full-roster-capture-runner",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/execution-01/step-02-capture-runner-full-roster/process/step-result.json",
+        "receipt_bytes": 2411,
+        "receipt_sha256": "e8d9c1a091f92c7aec6326d14daab33f491e3578cf90517a6bd6c37bf3d3bd7e",
+        "stdout_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/execution-01/step-02-capture-runner-full-roster/process/stdout.bin",
+        "stdout_bytes": 258,
+        "stdout_sha256": "b87786b3c65ff52265ba1a78cac77efd203959d14d045d28f7e674e56e056caa",
+        "stderr_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/execution-01/step-02-capture-runner-full-roster/process/stderr.bin",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "argv_sha256": "f255162b83c4da799ac851073b3b85dcf6f320000f77825b560c4f7a8cf99a49",
+        "argv_hash_method": "SHA-256 of the exact argv array encoded as compact UTF-8 JSON with ensure_ascii=true."
+      }
+    ],
+    "outer_adapter": {
+      "invocation_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/run-launch-01/outer-invocation.json",
+      "invocation_bytes": 1118,
+      "invocation_sha256": "706b145b1d28853a481045c5dab430fa22e7bdd04b0bc2a9691ad86b146f75e7",
+      "result_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/run-launch-01/outer-result.json",
+      "result_bytes": 774,
+      "result_sha256": "93f22ff437746db4a3902a5e1131128b1668aad1579feb6499a0eead6d89aa44",
+      "exit_code": 2,
+      "stderr_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/run-launch-01/outer-stderr.bin",
+      "stderr_bytes": 102,
+      "stderr_sha256": "ed6f411b9be6b49071ef39be72ed4f91eb7f136898f104220e7c28c99ab43bb8",
+      "stdout_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/run-launch-01/outer-stdout.bin",
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "failure_result_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/execution-01/failure-result.json",
+      "failure_result_bytes": 5658,
+      "failure_result_sha256": "fba4855e2099a413b71912dcbc79009450247de816d00172163c604ae2d071a3",
+      "disposition": "Preserve the outer exit-2 failure. Its classifier treated the second cache tuple value (Python cache, intentionally None for Crystal) as a missing Crystal cache path; root confirmed the actual CRYSTAL_CACHE_DIR was correctly bound. The official child receipts and outputs remain independently audited; this does not make the outer wrapper PASS."
+    },
+    "definition_of_done": {
+      "executed": true,
+      "command_contract": "The actual raw receipts bind the official V5 VerifiedView preparer invocation followed by the ordinary Crystal full-roster CaptureRunner invocation; the latter used no member-order or probe selection. Exact argv arrays are committed by each receipt SHA-256 and separately summarized by argv_sha256 below.",
+      "expected_signal": "Both supervised official child steps PASS with exit 0; the preparer reports VerifiedViewPublished for 150 members; CaptureRunner reports Complete with 150 Published rows; parse is 22 Complete / 128 Unsupported; projection is 22 Complete / 128 NotAttempted; official root validation passes and the postrun snapshot audit reports zero source/tree drift.",
+      "observed_signal": "All expected child, roster, parse/projection, wire-validation, and input-drift signals were observed in the raw receipts and the independent root audit. The separate outer adapter still failed with exit 2 and remains recorded as failed.",
+      "argv_binding": {
+        "encoding": "SHA-256 over json.dumps(argv, separators=(\",\", \":\"), ensure_ascii=True).encode(\"utf-8\").",
+        "receipts": [
+          {
+            "name": "official-prepare-verified-view-v5",
+            "argv_sha256": "a143fe8642ec7ffb3ed3211f91835057a549dca56a373ba13114d3df19ff3f16",
+            "receipt_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/execution-01/step-01-prepare-verified-view/process/step-result.json",
+            "receipt_sha256": "704d076e036327b665d9ab65b9ec140e650b5a921da1adbc60dcfa631ac41594"
+          },
+          {
+            "name": "official-v5-full-roster-capture-runner",
+            "argv_sha256": "f255162b83c4da799ac851073b3b85dcf6f320000f77825b560c4f7a8cf99a49",
+            "receipt_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-05/execution-01/step-02-capture-runner-full-roster/process/step-result.json",
+            "receipt_sha256": "e8d9c1a091f92c7aec6326d14daab33f491e3578cf90517a6bd6c37bf3d3bd7e"
+          }
+        ]
+      },
+      "root_validation": [
+        "Root independently executed the official load_verified_manifest, validate_verified_view, and validate_run_directory checks against the captured manifest, view, run directory, and exact child outputs.",
+        "Root checked both raw child argv arrays, environment-key/digest records, caps, process cleanup, streams, and receipt digests.",
+        "Root audited the immutable snapshot inventory: 4,265 physical input rows / 124,224,920 bytes; 150 live source/artifact pins; all seven tree rosters equal; zero after-input source/tree drift.",
+        "Official V5 wire validation passed; root verdict was ROBUST_WITHIN_DECLARED_SCOPE."
+      ]
+    },
+    "exclusive_index_range_red": {
+      "source_head": "ff13f85354dfb3f990e9619b1a871ebf50ae0e8c",
+      "claim_scope": "Four extracted syntax fixtures and one pinned Crystal syntax AST observation only.",
+      "supervised_result": {
+        "path": "/private/tmp/adamas-v2-next-syntax-frontier-audit-20261012-01/execution-red-02/scoped-result.json",
+        "bytes": 61817,
+        "sha256": "6ef2e795268cf3693b27701a83b57ce6989230efadf91b272f8bb55056078277",
+        "status": "PASS",
+        "child_exit_code": 0,
+        "duration_seconds": 13.170554,
+        "timeout_seconds": 120,
+        "output_cap_bytes": 1048576,
+        "stderr_bytes": 0,
+        "stdout_bytes": 1704,
+        "stdout_sha256": "6bd0e556a683b2f772a0f42cea07f6dcafbce62ddbc4d73afde41af7b278579a",
+        "child_receipt_path": "/private/tmp/adamas-v2-next-syntax-frontier-audit-20261012-01/execution-red-02/candidate-child/step-result.json",
+        "child_receipt_bytes": 1823,
+        "child_receipt_sha256": "89da7fbadffeb39d0438388883c83a6c9d186eea051510150c2f4b6df42adfb4"
+      },
+      "root_audit": {
+        "path": "/private/tmp/adamas-v2-root-exclusive-index-range-red-audit-20261012-01.json",
+        "bytes": 2391,
+        "sha256": "e9f3bd94dedfeacdca3b376909bae83fe5f983b9f5dfbb2f1e90d4efca20e7f0",
+        "verdict": "ROBUST_WITHIN_FOUR_EXTRACTED_SYNTAX_FIXTURES",
+        "source_bindings_checked": 150,
+        "pre_post_inputs_unchanged": true
+      },
+      "observations": {
+        "scalar_cases": [
+          {
+            "case": "private-scalar",
+            "status": "Complete",
+            "form": "IndexRead(Var, Var)",
+            "source_sha256": "afd668bb491dd3be0c8ad09bce5bae5cb64623fca7f39f1d587469194027c80d"
+          },
+          {
+            "case": "public-scalar",
+            "status": "Complete",
+            "form": "IndexRead(Var, Var)",
+            "source_sha256": "5c8687e409f9a547e6fcf86980690448559f80d29ef8b40f6fda516c56b79850"
+          }
+        ],
+        "range_cases": [
+          {
+            "case": "private-range",
+            "status": "Unsupported",
+            "issue": "UnsupportedSyntax; source suffix outside parser slice; no tree",
+            "span_start_byte": 138,
+            "span_end_byte": 163,
+            "source_sha256": "19c14f4f79c719105ad44990974c676c3e8e2853749574f48f2b4b51b0a60c25"
+          },
+          {
+            "case": "public-range",
+            "status": "Unsupported",
+            "issue": "UnsupportedSyntax; source suffix outside parser slice; no tree",
+            "span_start_byte": 130,
+            "span_end_byte": 155,
+            "source_sha256": "11b207d3d1f9b8e8eedec2dbd0378141d02299a1b9a7f7353ab79bf663123b92"
+          }
+        ],
+        "pinned_crystal": {
+          "accepted": true,
+          "ast": "exclusive RangeLiteral scalar_start...scalar_end as the single argument to `[]`"
+        }
+      }
+    },
+    "first_syntax_harness_failure": {
+      "disposition": "Inconclusive harness compile failure, not grammar evidence; preserve as history and do not green it.",
+      "scoped_result_path": "/private/tmp/adamas-v2-next-syntax-frontier-audit-20261012-01/execution-red-01/scoped-result.json",
+      "scoped_result_bytes": 60280,
+      "scoped_result_sha256": "fc7c0b79ac45b83e335ab80736873eb557c517e8b4a51e7f8a26fd5025511e97",
+      "child_receipt_path": "/private/tmp/adamas-v2-next-syntax-frontier-audit-20261012-01/execution-red-01/candidate-child/step-result.json",
+      "child_receipt_bytes": 1829,
+      "child_receipt_sha256": "6526da69b763a6092c45e641aba128a7e314dbc9b8d1c58300daae66f8dfa30f",
+      "child_exit_code": 1,
+      "stderr_bytes": 228,
+      "stderr_sha256": "d7871dbfebec8f31f737305cdae4707ea24b642e911d79f55f16df2b3832216e",
+      "failure_summary": "Pinned Crystal rejected the harness source at candidate-probe.cr:41: JSON.build was expected to be invoked with a block. The later repaired extracted probe produced the bounded syntax observation above."
+    }
+  },
+  "product_self_source_probe": {
+    "source_head": "ff13f85354dfb3f990e9619b1a871ebf50ae0e8c",
+    "claim": "ROOT ROBUST only for this observed S0-built product CLI typed Discovery refusal; no product artifact, no S1, no no-delegation claim.",
+    "candidate_artifact": {
+      "path": "/private/tmp/adamas-v2-postmodule-product-selfsource-probe-prep-20261012-01/run-01/candidate/adamas-v2",
+      "bytes": 9623848,
+      "sha256": "f4a38bcfa0b0a14639f1f8720a86fe5c7879ede636695a29c457c4e30222e749"
+    },
+    "source_census03": {
+      "path": "/private/tmp/adamas-v2-postmodule-census-prep-20261012-03/static-local-manifest.json",
+      "members": 150,
+      "sha256": "0d5b966e85ffb2d3680f18d04b9db5198809b21cf618001c5c3d1843ffd60424"
+    },
+    "build": {
+      "exit_code": 0,
+      "receipt_path": "/private/tmp/adamas-v2-postmodule-product-selfsource-probe-prep-20261012-01/run-01/steps-build/step-result.json",
+      "receipt_sha256": "1fc8334255335661dd4c61d070297277d8dfa76585ffcd33052ef3ee638871ac"
+    },
+    "invocation": {
+      "exit_code": 1,
+      "receipt_path": "/private/tmp/adamas-v2-postmodule-product-selfsource-probe-prep-20261012-01/run-01/steps-candidate/step-result.json",
+      "receipt_sha256": "c7e4696f60698266e01230d6b22ca6e942111cf3f98679fe89748141ff495a43",
+      "stdout_path": "/private/tmp/adamas-v2-postmodule-product-selfsource-probe-prep-20261012-01/run-01/steps-candidate/stdout.bin",
+      "stdout_bytes": 2181,
+      "stdout_sha256": "8d44810b8eb87b524c56de10e67db027fec5acc04c40f49838e6834113b9c786",
+      "stderr_bytes": 0,
+      "output_artifacts": []
+    },
+    "raw_summary": {
+      "path": "/private/tmp/adamas-v2-postmodule-product-selfsource-probe-prep-20261012-01/run-01/summary.json",
+      "bytes": 7993,
+      "sha256": "9e762246e4ccb8ad1d5e86f7205e2d9102726ae2ac0a41cf578c4c42134fd124"
+    },
+    "root_audit": {
+      "path": "/private/tmp/adamas-v2-postmodule-root-product-probe-audit-20261012-01.json",
+      "bytes": 1082,
+      "sha256": "7ec1d5d2d1a594418358043a33204acae088d7c0be8b127e12bce5526c0f381c",
+      "source_members_rechecked": 150,
+      "verdict": "ROBUST for observed S0-built CLI typed Discovery refusal only"
+    },
+    "observed_response": {
+      "status": "refused",
+      "phase": "Discovery",
+      "schema_version": 1,
+      "diagnostics": {
+        "UnknownExternalDependency": 2,
+        "BudgetExceeded": 8
+      },
+      "unknown_external_dependencies": [
+        "src/adamas_v2/frontend/source_revision.cr: sync/mutex",
+        "src/adamas_v2/frontend/node_ref.cr: sync/mutex"
+      ],
+      "budget_diagnostics": {
+        "source_unit": 7,
+        "require_edge": 1
+      },
+      "product_output_artifacts": [],
+      "crystal_in_candidate_path": false,
+      "absolute_crystal_exec_traced": false
+    }
+  },
+  "lineage": {
+    "historical_141_member_packet": {
+      "path": ".landmark/evidence/current-v5-corpus-1bf1b57.json",
+      "bytes": 8050,
+      "sha256": "37c61e076f31791f7de44e5cf3fffc5afd69e886c9ea8c39fa1a1b4c2f06ec53",
+      "status": "Historical 141-member publication/status epoch at HEAD 1bf1b5756c856e49a1f6de9eeb2bb924284879db; preserve unchanged."
+    },
+    "census02": {
+      "receipt_path": "/private/tmp/adamas-v2-postmodule-census-prep-20261012-02/run-01/process/census/step-result.json",
+      "receipt_sha256": "0e11c072d3608bedd16457ea71093ec9787dc102ae441f8a59af6a22b3c5d2c4",
+      "exit_code": 1,
+      "stderr_path": "/private/tmp/adamas-v2-postmodule-census-prep-20261012-02/run-01/process/census/stderr.bin",
+      "stderr_bytes": 752,
+      "stderr_sha256": "5bb6388e2c1ca09861f98bed0bd583615e6a44af0558dabeea3a85cf762344e0",
+      "cause": "The census-prep prior-manifest reader expected reviewed schema v1 but the historical manifest was schema v2; the child rejected this input before producing an output manifest. This is inventory-tool input/schema rejection, not compiler evidence.",
+      "prior_manifest_path": "/private/tmp/adamas-v2-named-call-current-v5-census-20261011-04/source-census/static-local-manifest.json",
+      "prior_manifest_bytes": 97223,
+      "prior_manifest_sha256": "7b9bc41b0f509136e055c1fbe126958ebc701adc5e6ba2c70436c22f4fec5554",
+      "expected_prior_schema": "adamas-v2-static-literal-local-require-closure/v1",
+      "observed_prior_schema": "adamas-v2-static-literal-local-require-closure/v2",
+      "output_manifest_produced": false
+    },
+    "census03": {
+      "path": "/private/tmp/adamas-v2-postmodule-census-prep-20261012-03/static-local-manifest.json",
+      "sha256": "0d5b966e85ffb2d3680f18d04b9db5198809b21cf618001c5c3d1843ffd60424",
+      "counts": {
+        "members": 150,
+        "local_edges": 181,
+        "external_edges": 30,
+        "external_names": 5,
+        "source_bytes": 1675399,
+        "unresolved_local_inputs": 0,
+        "cycle_back_edges": 0
+      },
+      "use": "The product self-source probe is bound to this census epoch."
+    },
+    "census04": {
+      "path": "/private/tmp/adamas-v2-postmodule-census-prep-20261012-04/static-local-manifest.json",
+      "sha256": "b7ca20a7cedfa837d3242d59d67a96a0a534d87d6a9235b556d2ca4f4d5828b7",
+      "closure_sha256": "abfa2c1f07b4cceb1266854e2d7c28d28f53641669c6949d017af6554b525604",
+      "audit_path": "/private/tmp/adamas-v2-postmodule-root-census-audit-20261012-02.json",
+      "audit_sha256": "9e6f12cb9e51e6b380f42c5257bfe170358cbf7c636a97a28200840fbb13525c",
+      "relation_to_03": "All member, edge, and source rows equal census-03; only one scope.failure_policy phrase differs. Official full-reader and root bounded audit passed. This is a strict static literal/header inventory, not recursive stdlib/source closure or a BootstrapManifest."
+    },
+    "fullroster_prep03": {
+      "plan_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-03/fullroster-capture-plan.md",
+      "plan_sha256": "fea6d664d6aec6a4f6ffdf3647fd1b6eaa69cd6017d61b1fb1eb55dd4b78a69e",
+      "driver_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-03/prepare_capture_under_sup09.py",
+      "driver_bytes": 46189,
+      "driver_sha256": "028a65d799b8cd9699e9902a6e8fd711693284d0070720fdcd72a93ca4e2d1ac",
+      "attempted_execution": true,
+      "stdout_path": "/private/tmp/adamas-v2-postmodule-fullroster-prepare-execution-20261012-01/outer.stdout",
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_path": "/private/tmp/adamas-v2-postmodule-fullroster-prepare-execution-20261012-01/outer.stderr",
+      "stderr_bytes": 121,
+      "stderr_sha256": "c5392d02924bd2bdc040796e4d164fe75293250980852f1ae8321b1b715d9dff",
+      "failure": "postmodule V5 capture refused: ManifestError: manifest scope statement differs from the reviewed literal-header boundary",
+      "preserved_attempt_directory_inventory": [
+        "/private/tmp/adamas-v2-postmodule-fullroster-prepare-execution-20261012-01/outer.stdout",
+        "/private/tmp/adamas-v2-postmodule-fullroster-prepare-execution-20261012-01/outer.stderr"
+      ],
+      "structured_receipt": "No structured step/result receipt is present in the preserved attempt directory; the authentic raw stdout/stderr are retained.",
+      "disposition": "This was an actual pre-snapshot preparation attempt that failed manifest metadata validation. The preserved attempt directory contains only the empty stdout and 121-byte stderr; no snapshot, official child receipt, or capture output was produced. The earlier plan text described inert preparation and is stale as execution status. This is an inventory metadata/tooling failure, not compiler evidence."
+    },
+    "fullroster_prep04": {
+      "plan_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-04/fullroster-capture-plan.md",
+      "plan_sha256": "19108fe9c5e77bf8d0d74e7b4f0930f231d0ba6fbb1a61c4a29eb636c59e8649",
+      "error_path": "/private/tmp/adamas-v2-postmodule-fullroster-capture-sup09-20261012-04-prepare-execution-01/outer.stderr",
+      "error_sha256": "d184c18a768b1534586859ad8d0f31399e295552aa24230fe80942956ab18fc4",
+      "disposition": "Pre-snapshot, pre-child, pre-capture adapter AttributeError because MAX_SOURCE_BYTES_EACH was absent from the main module (canonical constant is under explicit _TYPES); not compiler evidence."
+    },
+    "fullroster_capture05": {
+      "disposition": "The official child receipts and outputs are audited in this packet. Preserve the separate outer adapter exit-2 record above; do not edit or green the original result."
+    }
+  },
+  "next_falsifier": {
+    "status": "OBSERVED_BOUNDED_LEXICAL_GAP",
+    "observed_gap": "At the exact captured source state, variable scalar indexes produce Complete IndexRead nodes, while the tested private and public exclusive-range forms are Unsupported at their suffixes with no tree; pinned Crystal accepts the exclusive RangeLiteral.",
+    "evidence_ref": "verification.exclusive_index_range_red",
+    "next_proposed_implementation": "Admit the ordinary variable-to-variable exclusive index range `Var[Var...Var]` under the exact receiver-method owner, with source-span and ownership guards.",
+    "scope_limit": "Four extracted fixtures only; no full-file parse, full-roster recapture, Pin parity beyond the recorded AST observation, typechecking, runtime, or bootstrap claim."
+  },
+  "residual_risk_and_decay": {
+    "limitations": [
+      "The 128 Unsupported production-capture members have no Complete parse status; their 128 projections are NotAttempted. Publication is not parser support.",
+      "The first Unsupported source suffix and the separate four-fixture index-range probe are bounded grammar observations; the next ordinary variable-to-variable exclusive range is proposed, not implemented.",
+      "The 150-member static census follows literal local headers; its 30 external edges across five names are not recursively closed.",
+      "The product probe is one exact S0-built CLI refusal; absolute Crystal execution was not traced, so no no-delegation claim is made.",
+      "No full Crystal/stdlib compatibility, Pin AST parity for unsupported members, runtime exception semantics, BootstrapManifest, or Adamas-produced S1/S2/S3 result is established."
+    ],
+    "decay_triggers": [
+      "A change to protected source inputs, manifest, candidate schema/map, pinned Crystal/toolchain, runtime/build environment, or capture artifacts invalidates dependent capture claims.",
+      "A change to the S0-built candidate, its source inputs, CLI/toolchain manifests, census-03 binding, or probe command invalidates the product-probe claim."
+    ],
+    "refresh_checks": [
+      "For a new source state, prepare and independently audit a fresh strict manifest, VerifiedView, full-roster V5 capture, and exact raw receipts on clean HEAD.",
+      "For the product self-source probe, rebuild from the verified S0 pin and preserve exact inputs, raw streams, and independent source/receipt audit.",
+      "Freeze a BootstrapManifest only after compiler, stdlib, generated/macro, runtime, target, and build inputs are enumerated and bound."
+    ],
+    "failure_policy": "Keep the outer adapter exit-2 record as failed even though root independently validated the two official child steps. Preserve census-02 and prep adapter failures as tooling/input history, not compiler failures. Do not infer parser support from Published rows or infer product implementation, source closure, no-delegation, or S1 from either measured result. Preserve the initial syntax-harness compile failure as inconclusive infrastructure evidence; the repaired RED is bounded to its four fixtures and does not broaden grammar claims."
+  },
+  "packet_validation": {
+    "role": "Curated evidence index for the scoped documentation/evidence change; raw receipts, artifacts, and independent root audits remain the proof path.",
+    "root_audit": "The completed root audit independently checked the official manifest, VerifiedView, run directory, exact child records, snapshot input inventory, source/artifact pins, and no-drift result as summarized above. A separate root audit also validated the extracted exclusive-index-range RED and all 150 current-source bindings; its ROBUST verdict is limited to four syntax fixtures.",
+    "limits": "Packet structure and references do not promote the claim by themselves. Claims remain bounded to the exact source state, census bindings, official capture, and observed S0 product refusal above."
+  }
+}
