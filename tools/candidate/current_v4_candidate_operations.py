@@ -654,7 +654,7 @@ def _load_modules(repo: Path) -> types.SimpleNamespace:
     return types.SimpleNamespace(manifest=manifest, schema=schema, wire=wire)
 
 
-def _validate_view_bytes(doc: dict[str, Any], repo: Path, path: Path, expected_sha256: str | None = None) -> tuple[bytes, dict[str, Any], types.SimpleNamespace, Any, dict[str, Any]]:
+def _validate_view_bytes(doc: dict[str, Any], repo: Path, path: Path, expected_sha256: str | None = None) -> tuple[bytes, dict[str, Any], types.SimpleNamespace, Any, dict[str, Any], str]:
     modules = _load_modules(repo)
     manifest = modules.manifest.load_verified_manifest(
         Path(doc["manifest_path"]),
@@ -685,7 +685,7 @@ def _validate_view_bytes(doc: dict[str, Any], repo: Path, path: Path, expected_s
         raise PolicyError("verified view differs from the caller-bound source manifest")
     if len(view["view"]["members"]) != doc["member_count"]:
         raise PolicyError("verified view dynamic member count differs from the census context")
-    return raw, view, modules, manifest, schema
+    return raw, view, modules, manifest, schema, schema_sha
 
 
 def _validate_capture_directory(doc: dict[str, Any], repo: Path, run_dir: Path, *, expected_index_sha256: str | None = None) -> tuple[dict[str, Any], types.SimpleNamespace]:
@@ -694,7 +694,7 @@ def _validate_capture_directory(doc: dict[str, Any], repo: Path, run_dir: Path, 
         raise PolicyError("capture context lacks its exact verified-view predecessor")
     view_doc, _view_raw, _view_sha = _context(repo, Stage.VIEW.value, pred["label"])
     view_path = _primary_output_path(Stage.VIEW, _run_dir(repo, pred["label"]))
-    _raw, verified_view, modules, _manifest, schema = _validate_view_bytes(
+    _raw, verified_view, modules, _manifest, schema, schema_sha = _validate_view_bytes(
         view_doc, repo, view_path, expected_sha256=pred["primary_output_sha256"]
     )
     index_path = run_dir / "run-index.json"
@@ -708,6 +708,7 @@ def _validate_capture_directory(doc: dict[str, Any], repo: Path, run_dir: Path, 
         verified_view=verified_view,
         schema=schema,
         repo_root=repo,
+        verified_schema_sha256=schema_sha,
     )
     if index.get("status") != "Complete" or len(index.get("members", [])) != doc["member_count"]:
         raise PolicyError("candidate run is not a complete dynamic-roster capture")

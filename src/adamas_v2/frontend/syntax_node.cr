@@ -77,6 +77,9 @@ module AdamasV2
     Next
     NamedArgument
     TypeAlias
+    BeginRescue
+    RescueArm
+    RescueTypeList
   end
 
   enum CallForm

@@ -1,0 +1,734 @@
+{
+  "schema": "adamas-v2-begin-rescue-bounded-syntax-v5-evidence/v1",
+  "status": "VERIFIED_BOUNDED_SCOPE",
+  "claim": "The bounded Begin/Rescue syntax, source-owner validation, and V5 transport profile are VERIFIED for the frozen source/map/fixture bindings and recorded checks. The final -04 gate passed all 14 steps, and the independent root audit returned ROBUST for this bounded claim. The CaptureRunner positive and identity-refusal tests use a fixture-local synthetic VerifiedView and do not establish prepare_verified_view.py or production-census provenance.",
+  "source_snapshot": {
+    "base_head": "e8728b056f9488323472622920d62ead8f67fa22",
+    "root_freeze_manifest": "/private/tmp/adamas-v2-begin-rescue-root-source-freeze-20261012-01.json",
+    "root_freeze_manifest_sha256": "9d1058b4ad18a902af431ebb5b5a66fb01cbe5899e86db8545079b30ed3e14c9",
+    "frozen_source_file_count": 16,
+    "focused_receipt": "/private/tmp/adamas-v2-begin-rescue-source-owner-20261012-02/run-24/result.json",
+    "focused_receipt_sha256": "8a478e53b3bf43a5a17cc406c2f772d4232a07fb6e97e967a7798a758d0e0ed7",
+    "runner_sha256": "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2",
+    "focused_spec_summary": {
+      "examples": 17,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0
+    },
+    "focused_stdout_sha256": "8a5617fbfb7820ea84db9db2bb629a791b89bcb0ced15551e4e4058404cb8c81",
+    "format_write_and_check": "PASS",
+    "final_gate": {
+      "attempt": "-04",
+      "execution_result_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/execution-result.json",
+      "execution_result_sha256": "89409f32e95c632f70c5ac664a7ca0b8867f67383e66f234173a78022882216b",
+      "driver_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/begin_rescue_final_gate.py",
+      "driver_sha256": "362fb84e3a5c857f9b21c9dac5e97f970a5e52209892f9908b9dfda26adb0a9f",
+      "prepared_state_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/prepared-state.json",
+      "prepared_state_sha256": "f4f561c4740adc840ede1fb3c332d6dff22e8ebb382aa540921c33bab0a806db",
+      "before_snapshot_sha256": "808c50dc32a73295dd12cd940177551c7849c4174d15df4d730569ed54448f68",
+      "after_snapshot_sha256": "808c50dc32a73295dd12cd940177551c7849c4174d15df4d730569ed54448f68",
+      "inputs_unchanged": true,
+      "head": "e8728b056f9488323472622920d62ead8f67fa22",
+      "physical_binding_count": 5366,
+      "physical_binding_bytes": 136009481,
+      "source_pin_count": 108,
+      "frozen_source_file_count": 16,
+      "spec_roster_count": 143,
+      "spec_roster_sha256": "75ec44b6a4719a2e81229448f3a30ed74a00d200174724b6b7d10a2e7d5da069",
+      "focused_examples": 60,
+      "focused_failures_errors_pending": [
+        0,
+        0,
+        0
+      ],
+      "full_examples": 1732,
+      "full_failures_errors_pending": [
+        0,
+        0,
+        0
+      ],
+      "successor_map": {
+        "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+        "raw_sha256": "241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f",
+        "canonical_sha256": "5f6b8afb68bd4d8b37a9cfbf5936fade728f6d010ccd6223a8eba7a207634a14",
+        "kind_count": 80,
+        "binding_count": 61
+      },
+      "predecessor_map_sha256": "48c3f04bfdfcf5722e553a05047212718f75f7ed0fa8b60d238b4702c2cd1a26",
+      "execution_status": "PASS",
+      "failure": null,
+      "steps": [
+        {
+          "index": 1,
+          "name": "changed-code-spec-format-check",
+          "status": "PASS",
+          "exit_code": 0,
+          "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/01-changed-code-spec-format-check/process/step-result.json",
+          "receipt_sha256": "d7fc54a4b30a9c7abb74228ae4d9929dc4c68e9d40c1ebc0212c9528a3bf618e",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "index": 2,
+          "name": "focused-begin-rescue-and-named-call-specs",
+          "status": "PASS",
+          "exit_code": 0,
+          "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/02-focused-begin-rescue-and-named-call-specs/process/step-result.json",
+          "receipt_sha256": "9631c3561e6ae905759c53086029f7b813778fba218757d7f5f057da5541832c",
+          "stdout_bytes": 139,
+          "stdout_sha256": "1edd7f431cbd08ce6d603f8ca05dfadbe0387e965006d4df9a20b6c4f18eb3e6",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "index": 3,
+          "name": "named-call-attached-block-wire",
+          "status": "PASS",
+          "exit_code": 0,
+          "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/03-named-call-attached-block-wire/process/step-result.json",
+          "receipt_sha256": "0c92cf4c963a5ce49caed51615262d80a5c701ca60a0ec0ee017af1c820dea85",
+          "stdout_bytes": 213,
+          "stdout_sha256": "563d793947a9124b551317db31b292558193565cc26495a8389fb199ac52c884",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "index": 4,
+          "name": "named-call-source-projection",
+          "status": "PASS",
+          "exit_code": 0,
+          "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/04-named-call-source-projection/process/step-result.json",
+          "receipt_sha256": "a09b071406f6e73d17f260703961d9a560967db1bacb1b578f0dae92acff780e",
+          "stdout_bytes": 58,
+          "stdout_sha256": "7ec4ad16ffc7d97ea43497c697f020fa4a561448bad3c98cf8d8315b3b1e7dad",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "index": 5,
+          "name": "named-call-source-span-projection",
+          "status": "PASS",
+          "exit_code": 0,
+          "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/05-named-call-source-span-projection/process/step-result.json",
+          "receipt_sha256": "062fac992d17d2f62a32b8cdbb3dda2600492ff1469d179332cff8d5d5759688",
+          "stdout_bytes": 78,
+          "stdout_sha256": "100ef0ac89dfddc9aaf36449f3941981cf16e5fd516c8234bc3a47064085182a",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "index": 6,
+          "name": "v5-loader-source-binding",
+          "status": "PASS",
+          "exit_code": 0,
+          "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/06-v5-loader-source-binding/process/step-result.json",
+          "receipt_sha256": "bc74d232bb94e6f02966c5686a3fec8cbbf8fd722d058e90881b6507ce404c86",
+          "stdout_bytes": 467,
+          "stdout_sha256": "1c833f232629994376fc76f60440766af947dcff002b763e4c4f1f29bb1acd6a",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "index": 7,
+          "name": "type-alias-wire",
+          "status": "PASS",
+          "exit_code": 0,
+          "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/07-type-alias-wire/process/step-result.json",
+          "receipt_sha256": "4a00bff0244923bc857be30c98d061873c1e231ac50f9100fa6ea00ec9f1779b",
+          "stdout_bytes": 73,
+          "stdout_sha256": "674e2123134fc829e774d6a5771c478ce60145ed1159bce3632ad736f9f82f34",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "index": 8,
+          "name": "type-alias-supported-projection",
+          "status": "PASS",
+          "exit_code": 0,
+          "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/08-type-alias-supported-projection/process/step-result.json",
+          "receipt_sha256": "ee68285b489fbe9caccc00b0acd9cf6b519cf4260f92b6ebfa7d626ff0d5f411",
+          "stdout_bytes": 155,
+          "stdout_sha256": "bfb59877a8a5e1a8431b5deb5e469c8ac38570c7264be6028fdf6012b0c4ca57",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "index": 9,
+          "name": "type-alias-historical-epoch-bridge",
+          "status": "PASS",
+          "exit_code": 0,
+          "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/09-type-alias-historical-epoch-bridge/process/step-result.json",
+          "receipt_sha256": "e2ed8168b22b5e1a5c88cea301eff8896032159fbfde28af7ee6285fe665e7ff",
+          "stdout_bytes": 331,
+          "stdout_sha256": "172a3e4c246a6dde2a52d48a92a96106aa41b8c4dbc03e9f8db0f0f2cd2feb46",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "index": 10,
+          "name": "binary-shift-wire-ownership",
+          "status": "PASS",
+          "exit_code": 0,
+          "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/10-binary-shift-wire-ownership/process/step-result.json",
+          "receipt_sha256": "38becbd8110e7709cfce75d9e3cc3f62869f5b8972dc9ce3ed032d67ff0e8450",
+          "stdout_bytes": 254,
+          "stdout_sha256": "61d6348473fc5517be20d7b8130a7cf5ac52c4b50364ff078d832f49c889eac3",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "index": 11,
+          "name": "raw-char-projection",
+          "status": "PASS",
+          "exit_code": 0,
+          "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/11-raw-char-projection/process/step-result.json",
+          "receipt_sha256": "22cad220512427fd1ec623815901705b3f1bcd1d55a357e6e0bae5fdf26ad091",
+          "stdout_bytes": 42,
+          "stdout_sha256": "c4d11308f2502ac046189a68ffb5bc3141b586b71d1884e776cdc67f3de1acba",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "index": 12,
+          "name": "begin-rescue-wire-guard",
+          "status": "PASS",
+          "exit_code": 0,
+          "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/12-begin-rescue-wire-guard/process/step-result.json",
+          "receipt_sha256": "94b52a17210b63c59180330dc0d603e0118f60ea2ea2bd3f1fba1dc66dc76175",
+          "stdout_bytes": 611,
+          "stdout_sha256": "ac31834f3e811dcd18484830aca826069dee1c81e94c4bde95df915f1200e367",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "index": 13,
+          "name": "begin-rescue-successor-wire",
+          "status": "PASS",
+          "exit_code": 0,
+          "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/13-begin-rescue-successor-wire/process/step-result.json",
+          "receipt_sha256": "842c79831a19b21495c9740d0d5b1d4a3b3f1fb63d44e6b59853373ed17e1cb5",
+          "stdout_bytes": 419,
+          "stdout_sha256": "08b5d12bc093134506a57dbad7e328b1bf46e4f188d0e62039c00bbd53016cfc",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        },
+        {
+          "index": 14,
+          "name": "complete-adamas-v2-spec-roster",
+          "status": "PASS",
+          "exit_code": 0,
+          "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/14-complete-adamas-v2-spec-roster/process/step-result.json",
+          "receipt_sha256": "2fdb36102c9b3e47d18dc3060de6d569fe5e4521e1995047b9b2337a63dd3ca5",
+          "stdout_bytes": 7780,
+          "stdout_sha256": "acfc0ab1d13a62f053ff2c7dc10eb642da959dca3795b77fdec1c4f79509342a",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_group_absent_after_cleanup": true
+        }
+      ],
+      "root_audit": {
+        "status": "ROBUST",
+        "scope": "Bounded BeginRescue grammar, source-authenticated owner/tag/wire family invariants, fixture-local synthetic VerifiedView ordinary CaptureRunner positive/refusal tests, and the recorded regression suite.",
+        "audit_basis": "Root coordinator independently matched all 14 receipt hashes, actual stdout/stderr byte counts and hashes, argv/cwd/timeouts, exit codes, stream completeness, absence of timeout/output-cap/start/reader errors, and process-group cleanup; rehashed all 5,366 physical rows including 21 directory symlinks and 2 file symlinks, 108 source pins, 16 source-freeze files, 143 live specs, HEAD, and schema map; before/after source snapshot remained identical.",
+        "reported_by": "Root coordinator in the same-task audit handoff on 2026-10-12; no separate audit artifact path was supplied.",
+        "excluded_claims": [
+          "exception runtime semantics",
+          "full Crystal language support",
+          "native lowering",
+          "Pin AST parity",
+          "production verified-view provenance",
+          "S1/bootstrap"
+        ]
+      }
+    }
+  },
+  "admitted_profile": {
+    "node_kinds": {
+      "BeginRescue": 77,
+      "RescueArm": 78,
+      "RescueTypeList": 79
+    },
+    "owner_routes": [
+      "direct receiver-free MethodBody statement, including the exact visibility-method wrapper",
+      "complete simple local Assign.value directly in an owned receiver-call do/end Block, with CallWithBlock directly in MethodBody or its sole Expressions child"
+    ],
+    "grammar": "one protected ordinary expression or measured Unless(Return), followed by one or more typed rescue arms with required local binding, ordered direct Path alternatives, and one Return body each",
+    "source_closure": "bidirectional inventory of every real lexical begin; comments and non-code literals are inert; incomplete interpolation inventory fails closed",
+    "consumer_bridge": "exact protected Call -> BeginRescue child 0 -> Assign child 1 -> direct Block statement -> CallWithBlock child 1 -> direct nominal MethodBody owner"
+  },
+  "adversarial_evidence": {
+    "nested_rescue_type_list_constructor": {
+      "status": "REPRODUCED_AND_REFUSED_IN_FOCUSED_SOURCE_OWNER_SUITE",
+      "attack": "Place a structurally valid RescueTypeList family tag over a Path-shaped Return value outside RescueArm child 0; family tags nested in protected/Return expressions must not count as admitted arms or type lists.",
+      "receipt": "/private/tmp/adamas-v2-begin-rescue-source-owner-20261012-02/run-24/result.json"
+    }
+  },
+  "transport_epoch": {
+    "wire_envelope": "V5",
+    "predecessor_map_sha256": "48c3f04bfdfcf5722e553a05047212718f75f7ed0fa8b60d238b4702c2cd1a26",
+    "successor_map_path": "tools/candidate/source_closure_candidate_schema_v5.json",
+    "successor_map_sha256": "241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f",
+    "coverage_audit_limit_bytes": 131072,
+    "captured_member_source_limit_bytes": 65536,
+    "limits_are_independent": true,
+    "normal_capture_runner_guard": {
+      "expected": "Reject before emitting any member artifact or run index.",
+      "tested_identities": [
+        "historical 77-kind predecessor map",
+        "all-zero SHA-256",
+        "all-f SHA-256"
+      ],
+      "receipt": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/02-focused-begin-rescue-and-named-call-specs/process/step-result.json",
+      "receipt_sha256": "9631c3561e6ae905759c53086029f7b813778fba218757d7f5f057da5541832c",
+      "status": "PASS_FINAL_GATE_04"
+    },
+    "successor_capture_and_reader": {
+      "status": "PASS_FINAL_GATE_04",
+      "focused_runner_receipt": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/02-focused-begin-rescue-and-named-call-specs/process/step-result.json",
+      "focused_runner_receipt_sha256": "9631c3561e6ae905759c53086029f7b813778fba218757d7f5f057da5541832c",
+      "successor_wire_receipt": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/13-begin-rescue-successor-wire/process/step-result.json",
+      "successor_wire_receipt_sha256": "842c79831a19b21495c9740d0d5b1d4a3b3f1fb63d44e6b59853373ed17e1cb5",
+      "loader_receipt": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/06-v5-loader-source-binding/process/step-result.json",
+      "loader_receipt_sha256": "bc74d232bb94e6f02966c5686a3fec8cbbf8fd722d058e90881b6507ce404c86"
+    },
+    "successor_map_canonical_sha256": "5f6b8afb68bd4d8b37a9cfbf5936fade728f6d010ccd6223a8eba7a207634a14",
+    "successor_map_kind_count": 80,
+    "successor_map_binding_count": 61
+  },
+  "historical_evidence": {
+    "decoder_guard": {
+      "path": ".landmark/evidence/begin-rescue-wire-guard.json",
+      "interpretation": "Historical direct-decoder refusal and declared Alias regression scope only; preserve its VERIFIED label only at that scope."
+    },
+    "named_call_and_begin_red": {
+      "path": ".landmark/evidence/attached-block-named-call-syntax.json",
+      "interpretation": "Historical named-call gate and parser RED snapshot. The 141-file/1,713-example counts and Begin RED ranges are not current parser status or a current full-gate count."
+    },
+    "pin_capture": "Historical Pin-only observations; no candidate Pin AST equality claim."
+  },
+  "not_established": [
+    "Pin AST equality or candidate-to-Pin parity",
+    "exception runtime behavior",
+    "native lowering",
+    "full production-file support or general Crystal compatibility",
+    "S1/bootstrap completion"
+  ],
+  "refresh_trigger": "Refresh after any bound parser, source index, owner hook, schema/map/loader, CaptureRunner, serializer, reader/checker, fixture, roster, or pinned toolchain change.",
+  "current_source_limits": {
+    "parser_source_path": "src/adamas_v2/frontend/parser.cr",
+    "parser_source_bytes": 66121,
+    "captured_member_limit_bytes": 65536,
+    "coverage_audit_limit_bytes": 131072,
+    "independent_limits": true,
+    "interpretation": "The coverage audit does not waive the per-captured-member source cap; parser.cr was not captured as one member."
+  },
+  "supporting_alias_left_shift_refresh": {
+    "scope": "Adjacent regression refresh only; does not close the Begin/Rescue successor epoch or final gate.",
+    "base_head": "e8728b056f9488323472622920d62ead8f67fa22",
+    "raw_map_sha256": "241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f",
+    "canonical_map_sha256": "5f6b8afb68bd4d8b37a9cfbf5936fade728f6d010ccd6223a8eba7a207634a14",
+    "capture_result": {
+      "path": "/private/tmp/adamas-v2-frontier-refresh-20261012-01/capture-result.json",
+      "sha256": "6e02a940d9b1d27308b1db132ca03631c0b7ada9bedc0e3bcdca3809e190a9e7",
+      "status": "captured_only_no_mapping_claim",
+      "children_passed": 5,
+      "children": [
+        "two fresh Pin captures for Alias sources",
+        "two Alias Parser plus MemberSerializer captures",
+        "one left-shift Parser plus MemberSerializer capture"
+      ],
+      "before_after_snapshot_unchanged": true,
+      "identity_boundary": "Candidate artifacts use fixture-local synthetic identities; no VerifiedView or CaptureRunner provenance is claimed.",
+      "alias_manifest_boundary": "Alias local_capture indexes its four Alias rows as a subset of the five-child aggregate; the fifth child is the left-shift candidate capture."
+    },
+    "alias_epoch_09": {
+      "manifest_sha256": "cce1f16e7a118379ee9b8052e7940e2347ba5df798757d93600ebb7106c9c38d",
+      "candidate_artifacts": [
+        {
+          "fixture": "path_alias",
+          "sha256": "c551bbf63100d8185923dac59347ff19715ef1461ee24fa9a03b50a35428f235"
+        },
+        {
+          "fixture": "path_union_alias",
+          "sha256": "82770a034c7a25115ef444f2b01a8f738777d4326527b8f98a92b658bc7a4b66"
+        }
+      ],
+      "fresh_pin_artifacts": [
+        {
+          "fixture": "path_alias",
+          "sha256": "6fe2737f92a39ba8f65b767f53a556af147f1c48100e8a5275ab1de5b102ef4c"
+        },
+        {
+          "fixture": "path_union_alias",
+          "sha256": "b2b86ad90e9289c63db2a61909674a0dfa3d224d68393cae1ce4b8dabd866934"
+        }
+      ]
+    },
+    "left_shift_epoch_241b0f3b": {
+      "manifest_sha256": "a44b2a89bc8a73ccc4c98ec006086fb2b7d9b5540973923ef9d928f873fdc3b3",
+      "candidate_artifact_sha256": "e14033daac4d66650e2b293d60ff7334dde84a0b74a27dabd5d570bb5c276e85"
+    },
+    "checker_run": {
+      "path": "/private/tmp/adamas-v2-frontier-refresh-20261012-01/run-checkers-03/summary.json",
+      "sha256": "ad165faa3f0078cf351cebd386f801411c36df2049b4261b1d9cd392b59f3644",
+      "supervisor_sha256": "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2",
+      "timeout_seconds": 120,
+      "combined_output_cap_bytes": 1048576,
+      "input_bindings_unchanged": true,
+      "checks": [
+        {
+          "name": "type-alias-live-epoch-09",
+          "status": "PASS",
+          "output": "fixtures=2; source-owned-helper-controls=5; Pin 1.21.1; V5 loader raw map 241b0f3b..."
+        },
+        {
+          "name": "left-shift-map-241b0f3b",
+          "status": "PASS",
+          "output": "baseline=1; prune-refused=1; mutations=10; envelope=1; scanner-controls=14"
+        }
+      ]
+    },
+    "preserved_predecessors": [
+      "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_08",
+      "spec/frontend/fixtures/left_shift_source_replay/v5-map-epoch-next"
+    ]
+  },
+  "named_capture_recovery_note": {
+    "status": "ORIGINAL_AGGREGATE_FAIL_RECOVERED_CHILD_RECORD_PRESERVED",
+    "requirement": "Retain the wrapper-level error/status verbatim. Five children passed, but child success does not promote the original aggregate to PASS.",
+    "receipt_path": "/private/tmp/adamas-v2-attached-block-named-call-current-map-epoch-03-20261012-01/execution-01/capture-result-recovered.json",
+    "receipt_sha256": "fe77675b3c6b1ee78cf521fd0d1a71deb95d9d1f1c10aaaaea93f773e1c270bd",
+    "original_status": "FAIL",
+    "original_exit_code": 1,
+    "wrapper_error": "KeyError: source_manifest_sha256 during aggregate result assembly after the five child artifacts were produced; the original invocation did not persist its after-snapshot"
+  },
+  "capture_runner_unit_test": {
+    "status": "PASS_IN_FINAL_GATE_04",
+    "test_file": "spec/frontend/candidate_schema_v5_named_argument_domain_spec.cr",
+    "positive_test_name": "captures the frozen Begin successor fixtures through the ordinary full-roster runner",
+    "runner_call": "CaptureRunner.new(repo_root, output_dir, view).run with no member-order override",
+    "fixture_cases": [
+      "assignment_control",
+      "assignment_positive",
+      "method_control",
+      "method_positive"
+    ],
+    "assertions": [
+      "Complete run index and four Published member artifacts",
+      "exact source, candidate, identity, and artifact digest bindings",
+      "tree equality and exact source spans for all four fixture candidates",
+      "zero Begin-family tags in both controls and family counts [1, 2, 2] in both positives"
+    ],
+    "negative_test": {
+      "path": "same ordinary CaptureRunner path",
+      "identities": [
+        "historical 77-kind predecessor map",
+        "all-zero SHA-256",
+        "all-f SHA-256"
+      ],
+      "expected": "exact BeginRescue guard error before any member artifact or run index is emitted"
+    },
+    "verified_view_provenance": "The test helper builds fixture-local synthetic VerifiedView input and then calls VerifiedView.load with its exact digest. This exercises CaptureRunner, but not prepare_verified_view.py or production-census provenance.",
+    "execution_receipt": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/02-focused-begin-rescue-and-named-call-specs/process/step-result.json",
+    "execution_receipt_sha256": "9631c3561e6ae905759c53086029f7b813778fba218757d7f5f057da5541832c",
+    "observed_focused_result": {
+      "examples": 60,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0,
+      "stdout_sha256": "1edd7f431cbd08ce6d603f8ca05dfadbe0387e965006d4df9a20b6c4f18eb3e6"
+    },
+    "observed_before_failure": [
+      "source and candidate fixture byte/hash checks",
+      "ordinary CaptureRunner.run returned summary Complete with member_count=4 and published_count=4",
+      "expected four member artifacts plus run-index file inventory"
+    ],
+    "not_established_in_attempt_03": [
+      "later run-index identity/status assertions",
+      "per-artifact CaptureRunner tree and span comparisons",
+      "success of the positive unit test",
+      "final combined gate"
+    ],
+    "approved_next_change": "One-line test correction from RUN_SCHEMA to CandidateSchemaIdentity::V5_RUN_SCHEMA.",
+    "corrected_test_source": {
+      "path": "spec/frontend/candidate_schema_v5_named_argument_domain_spec.cr",
+      "sha256": "571201ffbbef7a8fcd13c962d6f2afd3486fbc15c113fc703d792247b1ec8bdf"
+    },
+    "format_check": {
+      "status": "PASS_NO_REWRITE",
+      "receipt_sha256": "cda5df460118b2c1c3e619fd3ffe593a7c1ff4e92a3d30546959044f3cd8b40a",
+      "claim_limit": "Format only; not test or final-gate evidence."
+    },
+    "focused_stdout_sha256": "1edd7f431cbd08ce6d603f8ca05dfadbe0387e965006d4df9a20b6c4f18eb3e6",
+    "observed_positive": [
+      "ordinary CaptureRunner.run with no member-order override returned Complete",
+      "four Published artifacts and a Complete run index",
+      "all identity/source/artifact digest assertions passed",
+      "exact candidate trees and source spans passed",
+      "both controls had zero Begin-family tags and both positives had family counts [1, 2, 2]"
+    ],
+    "observed_negative": [
+      "predecessor, all-zero, and all-f identity cases returned the expected guard before any output entry appeared"
+    ],
+    "attempt_03_history": {
+      "status": "FAIL",
+      "result_sha256": "d0f1b11925764953b159d373048f2109ef30603fe85c88ae573f5bec7c4ae594",
+      "signal": "The focused test reached ordinary CaptureRunner publication and then failed the stale V1-versus-V2 run-index schema expectation; assertions after that point were not established in -03."
+    }
+  },
+  "failure_lineage": [
+    {
+      "attempt": "attached-block named-call capture wrapper",
+      "original_status": "FAIL",
+      "original_exit": 1,
+      "original_wrapper_error": "KeyError: source_manifest_sha256 during aggregate result assembly after the five child artifacts were produced; the original invocation did not persist its after-snapshot",
+      "recovered_record": "/private/tmp/adamas-v2-attached-block-named-call-current-map-epoch-03-20261012-01/execution-01/capture-result-recovered.json",
+      "recovered_record_sha256": "fe77675b3c6b1ee78cf521fd0d1a71deb95d9d1f1c10aaaaea93f773e1c270bd",
+      "interpretation": "Recovered child verification preserves five genuine PASS children and artifacts but does not retcon the original aggregate wrapper failure."
+    },
+    {
+      "attempt": "final gate draft 01",
+      "status": "FAIL",
+      "result": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-01/execution-01/execution-result.json",
+      "result_sha256": "0ead8782b774f19200abc8043081466234322bd844c98a4fadfec2c9d1528b23",
+      "signal": "The first six steps passed, including the 59-example focused run; the seventh failed at the TypeAlias checker because it still expected the historical 77-kind guard shape under the 80-kind successor map (14 steps were planned, 7 executed)."
+    },
+    {
+      "attempt": "final gate draft 02",
+      "status": "FAIL",
+      "result": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-02/execution-01/execution-result.json",
+      "result_sha256": "01434794327c963cf425a03613cdc20f58f0fdb97180b93b5cfb6dec74292c43",
+      "signal": "The first thirteen steps passed; the 143-spec full run had 1,731 examples, 1 failure, 0 errors, and 0 pending, due to the stale header-span diagnostic expectation at elsif_chain_ownership_spec.cr:459."
+    },
+    {
+      "attempt": "final gate draft 03",
+      "status": "FAIL",
+      "result": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-03/execution-01/execution-result.json",
+      "result_sha256": "d0f1b11925764953b159d373048f2109ef30603fe85c88ae573f5bec7c4ae594",
+      "input_snapshot_sha256": "98eb0b540c270eed9b4c87c83711a7677bd0351189e1b4df207496634ab32d6f",
+      "signal": "Format passed; focused 60-example run had 1 failure at the positive CaptureRunner test run-index schema assertion (expected V1, actual V2). CaptureRunner summary was Complete with four published members and expected output inventory. Later identity and artifact comparisons did not run; steps 3-14 were not run."
+    }
+  ],
+  "final_gate": {
+    "status": "PASS_ROOT_AUDITED_ROBUST",
+    "execution_result_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/execution-result.json",
+    "execution_result_sha256": "89409f32e95c632f70c5ac664a7ca0b8867f67383e66f234173a78022882216b",
+    "prepared_state_sha256": "f4f561c4740adc840ede1fb3c332d6dff22e8ebb382aa540921c33bab0a806db",
+    "driver_sha256": "362fb84e3a5c857f9b21c9dac5e97f970a5e52209892f9908b9dfda26adb0a9f",
+    "source_snapshot_before_after_sha256": "808c50dc32a73295dd12cd940177551c7849c4174d15df4d730569ed54448f68",
+    "full_spec_file_count": 143,
+    "full_example_count": 1732,
+    "failures_errors_pending": [
+      0,
+      0,
+      0
+    ],
+    "focused_example_count": 60,
+    "focused_failures_errors_pending": [
+      0,
+      0,
+      0
+    ],
+    "steps": [
+      {
+        "index": 1,
+        "name": "changed-code-spec-format-check",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/01-changed-code-spec-format-check/process/step-result.json",
+        "receipt_sha256": "d7fc54a4b30a9c7abb74228ae4d9929dc4c68e9d40c1ebc0212c9528a3bf618e",
+        "stdout_bytes": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "index": 2,
+        "name": "focused-begin-rescue-and-named-call-specs",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/02-focused-begin-rescue-and-named-call-specs/process/step-result.json",
+        "receipt_sha256": "9631c3561e6ae905759c53086029f7b813778fba218757d7f5f057da5541832c",
+        "stdout_bytes": 139,
+        "stdout_sha256": "1edd7f431cbd08ce6d603f8ca05dfadbe0387e965006d4df9a20b6c4f18eb3e6",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "index": 3,
+        "name": "named-call-attached-block-wire",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/03-named-call-attached-block-wire/process/step-result.json",
+        "receipt_sha256": "0c92cf4c963a5ce49caed51615262d80a5c701ca60a0ec0ee017af1c820dea85",
+        "stdout_bytes": 213,
+        "stdout_sha256": "563d793947a9124b551317db31b292558193565cc26495a8389fb199ac52c884",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "index": 4,
+        "name": "named-call-source-projection",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/04-named-call-source-projection/process/step-result.json",
+        "receipt_sha256": "a09b071406f6e73d17f260703961d9a560967db1bacb1b578f0dae92acff780e",
+        "stdout_bytes": 58,
+        "stdout_sha256": "7ec4ad16ffc7d97ea43497c697f020fa4a561448bad3c98cf8d8315b3b1e7dad",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "index": 5,
+        "name": "named-call-source-span-projection",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/05-named-call-source-span-projection/process/step-result.json",
+        "receipt_sha256": "062fac992d17d2f62a32b8cdbb3dda2600492ff1469d179332cff8d5d5759688",
+        "stdout_bytes": 78,
+        "stdout_sha256": "100ef0ac89dfddc9aaf36449f3941981cf16e5fd516c8234bc3a47064085182a",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "index": 6,
+        "name": "v5-loader-source-binding",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/06-v5-loader-source-binding/process/step-result.json",
+        "receipt_sha256": "bc74d232bb94e6f02966c5686a3fec8cbbf8fd722d058e90881b6507ce404c86",
+        "stdout_bytes": 467,
+        "stdout_sha256": "1c833f232629994376fc76f60440766af947dcff002b763e4c4f1f29bb1acd6a",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "index": 7,
+        "name": "type-alias-wire",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/07-type-alias-wire/process/step-result.json",
+        "receipt_sha256": "4a00bff0244923bc857be30c98d061873c1e231ac50f9100fa6ea00ec9f1779b",
+        "stdout_bytes": 73,
+        "stdout_sha256": "674e2123134fc829e774d6a5771c478ce60145ed1159bce3632ad736f9f82f34",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "index": 8,
+        "name": "type-alias-supported-projection",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/08-type-alias-supported-projection/process/step-result.json",
+        "receipt_sha256": "ee68285b489fbe9caccc00b0acd9cf6b519cf4260f92b6ebfa7d626ff0d5f411",
+        "stdout_bytes": 155,
+        "stdout_sha256": "bfb59877a8a5e1a8431b5deb5e469c8ac38570c7264be6028fdf6012b0c4ca57",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "index": 9,
+        "name": "type-alias-historical-epoch-bridge",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/09-type-alias-historical-epoch-bridge/process/step-result.json",
+        "receipt_sha256": "e2ed8168b22b5e1a5c88cea301eff8896032159fbfde28af7ee6285fe665e7ff",
+        "stdout_bytes": 331,
+        "stdout_sha256": "172a3e4c246a6dde2a52d48a92a96106aa41b8c4dbc03e9f8db0f0f2cd2feb46",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "index": 10,
+        "name": "binary-shift-wire-ownership",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/10-binary-shift-wire-ownership/process/step-result.json",
+        "receipt_sha256": "38becbd8110e7709cfce75d9e3cc3f62869f5b8972dc9ce3ed032d67ff0e8450",
+        "stdout_bytes": 254,
+        "stdout_sha256": "61d6348473fc5517be20d7b8130a7cf5ac52c4b50364ff078d832f49c889eac3",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "index": 11,
+        "name": "raw-char-projection",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/11-raw-char-projection/process/step-result.json",
+        "receipt_sha256": "22cad220512427fd1ec623815901705b3f1bcd1d55a357e6e0bae5fdf26ad091",
+        "stdout_bytes": 42,
+        "stdout_sha256": "c4d11308f2502ac046189a68ffb5bc3141b586b71d1884e776cdc67f3de1acba",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "index": 12,
+        "name": "begin-rescue-wire-guard",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/12-begin-rescue-wire-guard/process/step-result.json",
+        "receipt_sha256": "94b52a17210b63c59180330dc0d603e0118f60ea2ea2bd3f1fba1dc66dc76175",
+        "stdout_bytes": 611,
+        "stdout_sha256": "ac31834f3e811dcd18484830aca826069dee1c81e94c4bde95df915f1200e367",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "index": 13,
+        "name": "begin-rescue-successor-wire",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/13-begin-rescue-successor-wire/process/step-result.json",
+        "receipt_sha256": "842c79831a19b21495c9740d0d5b1d4a3b3f1fb63d44e6b59853373ed17e1cb5",
+        "stdout_bytes": 419,
+        "stdout_sha256": "08b5d12bc093134506a57dbad7e328b1bf46e4f188d0e62039c00bbd53016cfc",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "index": 14,
+        "name": "complete-adamas-v2-spec-roster",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-04/execution-01/14-complete-adamas-v2-spec-roster/process/step-result.json",
+        "receipt_sha256": "2fdb36102c9b3e47d18dc3060de6d569fe5e4521e1995047b9b2337a63dd3ca5",
+        "stdout_bytes": 7780,
+        "stdout_sha256": "acfc0ab1d13a62f053ff2c7dc10eb642da959dca3795b77fdec1c4f79509342a",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "process_group_absent_after_cleanup": true
+      }
+    ],
+    "root_audit": "ROBUST within the bounded claim recorded in source_snapshot.final_gate.root_audit."
+  }
+}

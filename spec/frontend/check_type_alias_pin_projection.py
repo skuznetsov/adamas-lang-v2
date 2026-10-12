@@ -26,11 +26,11 @@ if not ((ROOT / "shard.yml").is_file() and
         (ROOT / "tools/candidate/source_closure_ast_comparison/normalize.py").is_file()):
     raise RuntimeError("checker must be copied to spec/frontend in the repository")
 
-FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures/type_alias_pin_projection_live_epoch_08"
-FIXTURE_RELATIVE_ROOT = "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_08"
+FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures/type_alias_pin_projection_live_epoch_09"
+FIXTURE_RELATIVE_ROOT = "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_09"
 FIXTURE_LOGICAL_ROOT = "spec/frontend/fixtures/type_alias_pin_projection"
 MANIFEST_PATH = FIXTURE_ROOT / "capture-manifest.json"
-EXPECTED_MANIFEST_SHA256 = "e1781326a445678250964fe72ec055786c4c923ea746ca0606464dcf21304435"  # Fresh capture07 fixture manifest.
+EXPECTED_MANIFEST_SHA256 = "cce1f16e7a118379ee9b8052e7940e2347ba5df798757d93600ebb7106c9c38d"  # Fresh current-map capture epoch 09 manifest.
 V5_ID = "adamas-v2-candidate-syntax-graph/v5"
 PIN_IDENTITY = {
     "version": "1.21.1",
@@ -168,22 +168,23 @@ def load_bindings(current_map_sha256: str) -> dict[str, Any]:
         "capture_result_sha256", "capture_result_status", "prepared_state_sha256",
         "prepared_state_status", "prepared_snapshot_sha256", "prepared_binding_count",
         "prepared_binding_bytes", "capture_driver_sha256", "capture_adapter_sha256",
-        "capture_runner_sha256", "child_count", "artifact_count", "input_snapshot_unchanged",
+        "supervisor_sha256", "child_count", "artifact_count", "input_snapshot_unchanged",
         "identity_scope", "capture_runner_identity", "verified_view_certification", "child_stream_receipts",
     }, "local capture evidence has an unexpected shape")
     for field in ("capture_result_sha256", "prepared_state_sha256", "prepared_snapshot_sha256",
-                  "capture_driver_sha256", "capture_adapter_sha256", "capture_runner_sha256"):
+                  "capture_driver_sha256", "capture_adapter_sha256", "supervisor_sha256"):
         require(type(local[field]) is str and re.fullmatch(r"[0-9a-f]{64}", local[field]) is not None,
                 f"fresh local capture {field} is malformed")
     require(local["capture_result_status"] == "captured_only_no_mapping_claim" and
-            local["prepared_state_status"] == "prepared_only_no_child_run" and
+            local["prepared_state_status"] == "source_snapshot_before_children" and
             type(local["prepared_binding_count"]) is int and local["prepared_binding_count"] > 0 and
             type(local["prepared_binding_bytes"]) is int and local["prepared_binding_bytes"] > 0 and
             local["child_count"] == 4 and local["artifact_count"] == 4 and
             local["input_snapshot_unchanged"] is True and
             local["identity_scope"] == (
-                "The checker reconstructs the frozen isolated-alias-fixture local-adapter identity from each source path and byte hash. "
-                "This identity is not a CaptureRunner identity or VerifiedView certification."
+                "The candidate artifacts use a synthetic fixture-local identity reconstructed from each logical source path and byte hash. "
+                "Artifacts were emitted by the public Parser and MemberSerializer under the current map. "
+                "This is not CaptureRunner identity or VerifiedView certification."
             ) and local["capture_runner_identity"] is False and
             local["verified_view_certification"] is False,
             "fresh local capture scope or bounded receipt fields changed")

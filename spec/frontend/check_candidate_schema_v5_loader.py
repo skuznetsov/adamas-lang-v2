@@ -96,6 +96,7 @@ def run():
             syntax_kinds = doc.get("enum_domains", {}).get("SyntaxNodeKind")
             source_rows = doc.get("coverage_sources")
             source_paths = [row.get("path") for row in source_rows] if isinstance(source_rows, list) else None
+            parser_source_bytes = len((base_repo / "src/adamas_v2/frontend/parser.cr").read_bytes())
             if (
                 doc.get("schema_id") != module.SCHEMA_ID
                 or type(doc.get("version")) is not int
@@ -103,19 +104,31 @@ def run():
                 or raw != digest(map_bytes)
                 or syntax_kinds != module.EXPECTED_ENUM_DOMAINS["SyntaxNodeKind"]
                 or not isinstance(syntax_kinds, list)
-                or len(syntax_kinds) != 77
-                or syntax_kinds[-1] != "TypeAlias"
+                or len(syntax_kinds) != 80
+                or syntax_kinds[77:] != ["BeginRescue", "RescueArm", "RescueTypeList"]
                 or doc.get("coverage", {}).get("enum_domains") != doc.get("enum_domains")
-                or len(module.EXPECTED_SOURCE_BINDINGS) != 56
+                or len(module.EXPECTED_SOURCE_BINDINGS) != 61
                 or not isinstance(source_paths, list)
-                or len(source_paths) != 56
+                or len(source_paths) != 61
                 or "src/adamas_v2/frontend/character_literal_shape_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/named_call_arguments_call_block_owner_validator.cr" not in source_paths
+                or "src/adamas_v2/frontend/begin_rescue_ownership_validator.cr" not in source_paths
+                or "src/adamas_v2/frontend/named_call_arguments_interpolation_inventory.cr" not in source_paths
                 or set(source_paths) != set(module.EXPECTED_SOURCE_BINDINGS)
+                or parser_source_bytes <= module.MAX_SOURCE_BYTES_EACH
+                or parser_source_bytes > module.MAX_COVERAGE_SOURCE_BYTES_EACH
+                or doc.get("capture_limits", {}).get("source_bytes_per_member") != module.MAX_SOURCE_BYTES_EACH
             ):
                 result["failures"].append({"case": "positive", "reason": "identity, closed domain, or exact map digest mismatch"})
             else:
-                result["positive"] = {"schema_id": doc["schema_id"], "version": doc["version"], "map_sha256": raw}
+                result["positive"] = {
+                    "schema_id": doc["schema_id"],
+                    "version": doc["version"],
+                    "map_sha256": raw,
+                    "parser_source_bytes": parser_source_bytes,
+                    "coverage_source_cap": module.MAX_COVERAGE_SOURCE_BYTES_EACH,
+                    "captured_member_cap": module.MAX_SOURCE_BYTES_EACH,
+                }
         except Exception as exc:
             result["failures"].append({"case": "positive", "unexpected_type": type(exc).__name__, "message": str(exc)})
 
@@ -228,9 +241,9 @@ def run():
         refusal("nonregular_source", nonregular_source)
 
         def source_over_cap(root, _map_path):
-            target = root / "src/adamas_v2/frontend/syntax_node.cr"
+            target = root / "src/adamas_v2/frontend/parser.cr"
             original = target.read_bytes()
-            target.write_bytes(original + b" " * (module.MAX_SOURCE_BYTES_EACH + 1 - len(original)))
+            target.write_bytes(original + b" " * (module.MAX_COVERAGE_SOURCE_BYTES_EACH + 1 - len(original)))
         refusal("source_over_per_file_cap", source_over_cap)
 
         def aggregate_over_cap(root, map_path):
@@ -238,9 +251,9 @@ def run():
             for row in doc["coverage_sources"]:
                 target = root / row["path"]
                 original = target.read_bytes()
-                if len(original) > module.MAX_SOURCE_BYTES_EACH - 1:
+                if len(original) > module.MAX_COVERAGE_SOURCE_BYTES_EACH - 1:
                     raise RuntimeError("source too large to isolate aggregate-cap falsifier")
-                changed = original + b" " * (module.MAX_SOURCE_BYTES_EACH - 1 - len(original))
+                changed = original + b" " * (module.MAX_COVERAGE_SOURCE_BYTES_EACH - 1 - len(original))
                 target.write_bytes(changed)
                 row["sha256"] = digest(changed)
             write_doc(map_path, doc)
@@ -279,6 +292,9 @@ def run():
     }
     result["summary"] = {
         "positive_calls": 1 if result["positive"] else 0,
+        "parser_source_bytes": result["positive"]["parser_source_bytes"] if result["positive"] else None,
+        "coverage_source_cap": result["positive"]["coverage_source_cap"] if result["positive"] else None,
+        "captured_member_cap": result["positive"]["captured_member_cap"] if result["positive"] else None,
         "typed_refusals": len(result["refusals"]),
         "unexpected_or_accepted": len(result["failures"]),
         "frozen_existing_inputs": result["frozen_existing_inputs"]["identical"],

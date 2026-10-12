@@ -438,6 +438,21 @@ module AdamasV2
     end
 
     def finish(root : NodeRef) : SyntaxTree
+      nodes = nodes_snapshot
+      named_call_source_index = NamedCallArgumentsSourceIndex.new(@revision)
+      begin_rescue_source_index = BeginRescueSourceIndex.new(@revision, named_call_source_index)
+      begin_rescue_owner = BeginRescueOwnershipValidator.new(
+        @revision,
+        nodes,
+        root,
+        begin_rescue_source_index
+      )
+      if offender_span = begin_rescue_owner.first_unadmitted_span?
+        unsupported(offender_span, "Begin/rescue source occurrence is outside the admitted syntax slice")
+      elsif offender = begin_rescue_owner.first_unadmitted
+        unsupported(offender.span, "Begin/rescue is outside an admitted source-owned owner")
+      end
+
       if @has_is_a_predicate
         if offender = IsAPredicateOwnershipValidator.new(@revision, nodes_snapshot, root).first_unadmitted
           unsupported(offender.span, "IsAPredicate is outside an admitted expression/type owner")
@@ -454,10 +469,9 @@ module AdamasV2
         end
       end
       if @has_named_argument
-        source_index = NamedCallArgumentsSourceIndex.new(@revision)
         owner_validator = NamedCallArgumentsCallBlockOwnerValidator.new(
-          nodes_snapshot,
-          source_index,
+          nodes,
+          named_call_source_index,
           SyntaxSourceLayout.new(@revision),
           @revision
         )

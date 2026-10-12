@@ -91,11 +91,25 @@ def _line_break_is_boundary(previous, current):
 
 def _scope_opener(index, token_index):
     token = index.tokens[token_index]
-    if index._member_token(token_index):
+    if index._member_token(token_index) or _symbol_token(index, token_index):
         return False
+    if _definition_name_token(index, token_index):
+        return False  # A keyword-shaped method name, not a block opener.
     if token.text == b"do" or token.text in _SCOPE_ALWAYS_OPENERS:
         return True
     return token.text in _SCOPE_OPENERS and index._control_opener(token_index)
+
+
+def _definition_name_token(index, token_index):
+    return token_index > 0 and index.tokens[token_index - 1].text == b"def"
+
+
+def _symbol_token(index, token_index):
+    return (
+        token_index > 0
+        and index.tokens[token_index - 1].text == b":"
+        and index.tokens[token_index - 1].end == index.tokens[token_index].start
+    )
 
 
 def _scope_pairs(index):
@@ -103,7 +117,9 @@ def _scope_pairs(index):
     stack = []
     pairs = {}
     for token_index, token in enumerate(index.tokens):
-        if token.text == b"end" and not index._member_token(token_index):
+        if (token.text == b"end" and not index._member_token(token_index)
+                and not _symbol_token(index, token_index)
+                and not _definition_name_token(index, token_index)):
             if not stack:
                 raise ValueError("attached-block source has an unowned end token")
             opener = stack.pop()
@@ -780,15 +796,19 @@ def _validate_method_source_owner(index, nodes, child_slots, spans, parents,
 
 def _validate_simple_assignment(index, statement_span, call_span, nodes,
                                 child_slots, spans, assignment_index, call_index,
-                                parents, parent_slots, block_index):
+                                parents, parent_slots, block_index, *, rhs_index=None):
     source = index.source
     assignment = nodes[assignment_index]
     children = child_slots[assignment_index]
+    expected_rhs_index = call_index if rhs_index is None else rhs_index
+    rhs_start = spans[expected_rhs_index][0]
+    if rhs_index is not None and spans[expected_rhs_index][1] != statement_span[1]:
+        raise ValueError("Begin is not the complete source-authenticated Assign.value")
     if (assignment.get("kind") != "Assign" or len(children) != 2
-            or children[1] != call_index or parents[assignment_index] != block_index
+            or children[1] != expected_rhs_index or parents[assignment_index] != block_index
             or parent_slots[assignment_index] < 0
             or spans[assignment_index] != statement_span):
-        raise ValueError("named Call is not the complete RHS of a direct Block Assign")
+        raise ValueError("named Call or Begin is not the complete RHS of a direct Block Assign")
     lhs = nodes[children[0]]
     if lhs.get("kind") != "Var":
         raise ValueError("attached named Call assignment target is not a simple local Var")
@@ -805,12 +825,12 @@ def _validate_simple_assignment(index, statement_span, call_span, nodes,
             or not _neutral(lhs, allowed=("name",))
             or not _neutral(assignment)):
         raise ValueError("attached named Call assignment source target is not authenticated")
-    between = source[lhs_span[1]:call_span[0]]
+    between = source[lhs_span[1]:rhs_start]
     between_tokens = [token for token in index.tokens
-                      if lhs_span[1] <= token.start and token.end <= call_span[0]]
+                      if lhs_span[1] <= token.start and token.end <= rhs_start]
     if (len(between_tokens) != 1 or between_tokens[0].text != b"="
             or not _only_horizontal(source[lhs_span[1]:between_tokens[0].start])
-            or not _only_horizontal(source[between_tokens[0].end:call_span[0]])):
+            or not _only_horizontal(source[between_tokens[0].end:rhs_start])):
         raise ValueError("attached assignment is not one exact simple '=' corridor")
     return lhs_span
 
@@ -994,9 +1014,17 @@ def _validate_source_nominal_owner(index, nodes, child_slots, spans, owner_index
 
 def validate_attached_block_named_call(index, call, call_index, occurrence,
                                        nodes, child_slots, spans, parents,
-                                       parent_slots):
+                                       parent_slots, *, begin_rhs_index=None):
     """Validate source/candidate ownership; return False only outside any do body."""
     source = index.source
+    if begin_rhs_index is not None:
+        if (type(begin_rhs_index) is not int
+                or not 0 <= begin_rhs_index < len(nodes)
+                or call_index != begin_rhs_index
+                or nodes[begin_rhs_index].get("kind") != "BeginRescue"
+                or spans[begin_rhs_index] != (call.start, call.end)
+                or occurrence.key_start != call.start):
+            raise ValueError("Begin assignment bridge does not name one exact BeginRescue RHS")
     scope_pairs = _scope_pairs(index)
     do_pairs = [
         (opener, closer) for opener, closer in scope_pairs.items()
@@ -1038,12 +1066,15 @@ def validate_attached_block_named_call(index, call, call_index, occurrence,
     statement_span = body_ranges[target_stmt]
     statement_node = block_children[target_stmt]
     if statement_span == (call.start, call.end):
+        if begin_rhs_index is not None:
+            raise ValueError("Begin assignment bridge reached a direct Block statement")
         if statement_node != call_index or nodes[statement_node].get("kind") != "Call":
             raise ValueError("direct Block Call child differs from the source named Call")
     else:
         _validate_simple_assignment(
             index, statement_span, (call.start, call.end), nodes, child_slots,
             spans, statement_node, call_index, parents, parent_slots, block_index,
+            rhs_index=begin_rhs_index,
         )
 
     call_block_candidates = [
@@ -1088,5 +1119,6 @@ def validate_attached_block_named_call(index, call, call_index, occurrence,
         index, nodes, child_slots, spans, parents, parent_slots,
         method_body_index, owner_index, scope_pairs,
     )
-    _validate_attached_target_receiver(index, call, call_index, nodes, child_slots, spans)
+    if begin_rhs_index is None:
+        _validate_attached_target_receiver(index, call, call_index, nodes, child_slots, spans)
     return True

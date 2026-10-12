@@ -91,7 +91,10 @@ module CandidateSourceClosureTree
       WhenBody ElseArm UnionType GroupedType Not HashLiteral ArrayLiteral IsAPredicate CharLiteral
       MethodKeywordSeparator ProcLiteral ProcLiteralArrow ProcLiteralParameter ProcLiteralBody Break Next
     )
-    V5_SYNTAX_NODE_KINDS = V4_SYNTAX_NODE_KINDS + ["NamedArgument", "TypeAlias"]
+    V5_SYNTAX_NODE_KINDS                 = V4_SYNTAX_NODE_KINDS + ["NamedArgument", "TypeAlias"]
+    BEGIN_RESCUE_SUCCESSOR_SCHEMA_SHA256 = "241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f".as(String?)
+    BEGIN_RESCUE_GUARD_MESSAGE           = "Begin/Rescue transport is guard-only in this V5 wire profile"
+    BEGIN_RESCUE_SYNTAX_NODE_KINDS       = %w(BeginRescue RescueArm RescueTypeList)
 
     def initialize(@capture : CaptureIdentity, @member : Member, @revision : AdamasV2::SourceRevision)
     end
@@ -101,11 +104,23 @@ module CandidateSourceClosureTree
       if result.status.complete?
         tree = result.tree || raise ProjectionRejected.new("Complete parse omitted its syntax tree")
         raise ProjectionRejected.new("Complete parse unexpectedly retained an issue") if result.issue
+        preflight_begin_rescue_identity!(tree)
         serialize_complete(result, tree)
       else
         raise ProjectionRejected.new("non-Complete parse omitted its issue") unless result.issue
         raise ProjectionRejected.new("non-Complete parse exposed a syntax tree") if result.tree
         serialize_parse_issue(result)
+      end
+    end
+
+    # New family nodes are an epoch boundary, not an ordinary projection
+    # failure. Keep this check outside serialize_complete's typed-Rejected
+    # recovery path so CaptureRunner cannot publish a misleading artifact for
+    # a producer built against the predecessor or an unknown schema identity.
+    private def preflight_begin_rescue_identity!(tree : AdamasV2::SyntaxTree) : Nil
+      has_begin_rescue = tree.nodes.any? { |node| BEGIN_RESCUE_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }
+      if has_begin_rescue && !begin_rescue_successor_identity?
+        raise ProjectionRejected.new(BEGIN_RESCUE_GUARD_MESSAGE)
       end
     end
 
@@ -132,17 +147,30 @@ module CandidateSourceClosureTree
     # derived from AdamasV2::SyntaxNodeKind, whose live enum is allowed to
     # grow for v5.
     private def validate_selected_version_kind_domain!(tree : AdamasV2::SyntaxTree) : Nil
+      has_begin_rescue = tree.nodes.any? { |node| BEGIN_RESCUE_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }
+      begin_rescue_authorized = begin_rescue_successor_identity?
+      if has_begin_rescue && !begin_rescue_authorized
+        raise ProjectionRejected.new(BEGIN_RESCUE_GUARD_MESSAGE)
+      end
       allowed_kinds = case @capture.schema_identity.candidate_schema_version
                       when 4
                         V4_SYNTAX_NODE_KINDS
                       when 5
-                        V5_SYNTAX_NODE_KINDS
+                        begin_rescue_authorized ? V5_SYNTAX_NODE_KINDS + BEGIN_RESCUE_SYNTAX_NODE_KINDS : V5_SYNTAX_NODE_KINDS
                       else
                         raise ProjectionRejected.new("selected candidate schema has no frozen SyntaxNodeKind domain")
                       end
       if tree.nodes.any? { |node| !allowed_kinds.includes?(node.kind.to_s) }
         raise ProjectionRejected.new("syntax tree contains a SyntaxNodeKind outside the selected candidate schema domain")
       end
+    end
+
+    private def begin_rescue_successor_identity? : Bool
+      expected = BEGIN_RESCUE_SUCCESSOR_SCHEMA_SHA256
+      !expected.nil? &&
+        @capture.schema_identity.candidate_schema_id == CandidateSchemaIdentity::V5_ID &&
+        @capture.schema_identity.candidate_schema_version == 5 &&
+        @capture.schema_sha256 == expected
     end
 
     private def serialize_parse_issue(result : AdamasV2::ParseResult) : SerializedMember
@@ -231,6 +259,14 @@ module CandidateSourceClosureTree
         raise ProjectionRejected.new("syntax tree root is foreign or not the final allocation")
       end
       root.validate_for!(arena, count.to_i64)
+
+      # A Complete ParseResult normally carries a SyntaxTree that already
+      # passed the frontend's source/shape/owner validators. Reconstruct only
+      # the newly admitted family before emission so the producer boundary
+      # independently rechecks that proof against this exact revision/arena.
+      if nodes.any? { |node| BEGIN_RESCUE_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }
+        AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+      end
 
       child_slots = Array(Array(Int32)).new(count) { [] of Int32 }
       starts = Array(Int64).new(count, 0_i64)

@@ -161,3 +161,5 @@ __pycache__/
 !/.landmark/evidence/current-v4-corpus-7ba9324.json
 !/docs/ASSIGNMENT_RHS_IF_SDD.md
 !/docs/ASSIGNMENT_RHS_IF_IMPLEMENTATION_PLAN.md
+!/docs/BEGIN_RESCUE_EXPRESSION_SDD.md
+!/docs/BEGIN_RESCUE_EXPRESSION_IMPLEMENTATION_PLAN.md

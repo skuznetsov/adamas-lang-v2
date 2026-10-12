@@ -9,7 +9,7 @@
     "verified_view_bytes": 131072
   },
   "coverage": {
-    "completeness_rule": "Every node record has transport ref plus all 15 semantic/edge facts. Emit every nullable field, false boolean, empty array, and ordered edge explicitly. No kind-specific field elision. MethodKeywordSeparator is a source-authenticated one-byte `*` leaf with no payload or metadata. ProcLiteral transport validates the four-family topology and exact source delimiter/layout bytes. Break/Next transport validates exact keyword boundaries, optional value spans, metadata-free node shape, and authenticated method/loop/callback statement ancestry through one-parent edges. This transport map does not assert normalization or AST equality. TypeAlias transport requires a direct final ModuleDef NominalBody owner and ordered [name Path, value Path|flat Path-arm UnionType] shape with exact source-owned delimiters; it does not prove declaration completeness or Pin AST equality.",
+    "completeness_rule": "Every node record has transport ref plus all 15 semantic/edge facts. Emit every nullable field, false boolean, empty array, and ordered edge explicitly. No kind-specific field elision. MethodKeywordSeparator is a source-authenticated one-byte `*` leaf with no payload or metadata. ProcLiteral transport validates the four-family topology and exact source delimiter/layout bytes. Break/Next transport validates exact keyword boundaries, optional value spans, metadata-free node shape, and authenticated method/loop/callback statement ancestry through one-parent edges. This transport map does not assert normalization or AST equality. TypeAlias transport requires a direct final ModuleDef NominalBody owner and ordered [name Path, value Path|flat Path-arm UnionType] shape with exact source-owned delimiters; it does not prove declaration completeness or Pin AST equality. BeginRescue successor transport admits only exact source-owned BeginRescue/RescueArm/RescueTypeList topology and protected-body/owner proofs under a loader-verified successor epoch; the predecessor V5 wire remains guard-only for this family.",
     "enum_domains": {
       "CallForm": [
         "Operator",
@@ -131,7 +131,10 @@
         "Break",
         "Next",
         "NamedArgument",
-        "TypeAlias"
+        "TypeAlias",
+        "BeginRescue",
+        "RescueArm",
+        "RescueTypeList"
       ]
     },
     "getter_inventory": [
@@ -271,9 +274,9 @@
   },
   "coverage_sources": [
     {
-      "lines": "1-158",
+      "lines": "1-161",
       "path": "src/adamas_v2/frontend/syntax_node.cr",
-      "sha256": "9a590167dcc55299bc86cf0f0d70c42d54354fd17ede19e96364eae7a968e573"
+      "sha256": "30e8c48ad3645b55dd7b962f33f62e00103bde726e2a7a318ff86b43330ea542"
     },
     {
       "lines": "1-56",
@@ -281,9 +284,9 @@
       "sha256": "bf82107abf8223435259f0be2797d9dc0cbcd21d038205e69baaf3696bab04ef"
     },
     {
-      "lines": "1-708",
+      "lines": "1-720",
       "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
-      "sha256": "ec030c4c3fd528ea96d757f7a047ee5733bc36942063003bb4a3d090c75a85b8"
+      "sha256": "a9263f581b462917646bf879bc97a032995e32d7116c2e809792d0da61002691"
     },
     {
       "lines": "1-89",
@@ -306,14 +309,14 @@
       "sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f"
     },
     {
-      "lines": "1-531",
+      "lines": "1-557",
       "path": "src/adamas_v2/frontend/parser_types.cr",
-      "sha256": "fd8ab5ae68afe70891e6d315e74cc990bf3501d328de292e77639e3be6cddc54"
+      "sha256": "585903dc8b4a023bc33246880135e4dae0b84f9e1a970e219bb42f870bc56ed1"
     },
     {
-      "lines": "1-1483",
+      "lines": "1-1605",
       "path": "src/adamas_v2/frontend/parser.cr",
-      "sha256": "9262304a6729a2ff641700b9b540d296bac35dcc601b8a78b416088434266ed2"
+      "sha256": "e63e508fabb097f4414cc6d096da8304423ac1dcfeb0fa837bbcae793bbfd3cc"
     },
     {
       "lines": "1-19",
@@ -336,9 +339,9 @@
       "sha256": "6baa658cbc1e2e90c5834eb9bfb130a29a8512f0e02330bf0950b047eab575f1"
     },
     {
-      "lines": "1-134",
+      "lines": "1-139",
       "path": "src/adamas_v2.cr",
-      "sha256": "795a958ded471e84a04bbb569988bcb6323228542b9391995278833a7f51b159"
+      "sha256": "eb2c58e1d168cd8325db48f1c1f00d61e05ccecb09b62e27d7f5b2b90be3ba19"
     },
     {
       "lines": "1-94",
@@ -346,9 +349,9 @@
       "sha256": "c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb"
     },
     {
-      "lines": "1-602",
+      "lines": "1-616",
       "path": "src/adamas_v2/frontend/parse_session.cr",
-      "sha256": "10a325c096b3e27d1fb9ffc5c1a3a194348f0f8715dfda8c6062c18ac6edaa58"
+      "sha256": "60847ccb870a4940f758dba0e2463f6741ccc7b87ea7adacff47caa80cdc1783"
     },
     {
       "lines": "1-818",
@@ -381,9 +384,9 @@
       "sha256": "77212656da60a83acf110cde684211b503952f55e998c069b206ce69b2c3d135"
     },
     {
-      "lines": "1-63",
+      "lines": "1-67",
       "path": "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
-      "sha256": "b0a183c3c452732d8b4db2a0c2a62ec51293459fd93e3d20aed74a86eadebfbc"
+      "sha256": "45cf62d0c41b89f2566d7ff98e19e94babdb5455dab9aed51a3d8b49d6644dc3"
     },
     {
       "lines": "1-344",
@@ -501,9 +504,9 @@
       "sha256": "678f9e55d38b795113325c57c122e122a5e0050cc04dd2fe2497eb776d4112ff"
     },
     {
-      "lines": "1-238",
+      "lines": "1-277",
       "path": "src/adamas_v2/frontend/named_call_arguments_call_block_owner_validator.cr",
-      "sha256": "7ec783885856eb8b87fe48e22d4c72d0b81807d64f197d93de2c38d3be99e155"
+      "sha256": "8066318174d4c5f4680cd08ae605f1c00dad445afcb9d2cdc4cd3f01ab8761ed"
     },
     {
       "lines": "1-336",
@@ -511,9 +514,9 @@
       "sha256": "d203047529e8c9f25f0867ee4a86c03e6b8c8c8c40e21f6306ce080d3acb0976"
     },
     {
-      "lines": "1-982",
+      "lines": "1-1004",
       "path": "src/adamas_v2/frontend/named_call_arguments_source_index.cr",
-      "sha256": "8705de1a8837d2a4f7191eabc47cc364bfbe9b536c4c4c1141568bfff4fb4676"
+      "sha256": "f1b87ff6e0b2fe1566ea717d7fce7b15d7887f1e6221778401bf094fdef793aa"
     },
     {
       "lines": "1-605",
@@ -549,6 +552,31 @@
       "lines": "1-104",
       "path": "src/adamas_v2/frontend/type_alias_ownership_validator.cr",
       "sha256": "38b1438fc05296c5628c305d8ea420c9e7181151091b269ac5f9cfcf92c7c68b"
+    },
+    {
+      "lines": "1-652",
+      "path": "src/adamas_v2/frontend/begin_rescue_ownership_validator.cr",
+      "sha256": "cbb3c95880098bf323c3ad2964a7bef0253b21b1c463d81f1ca583161aaff897"
+    },
+    {
+      "lines": "1-192",
+      "path": "src/adamas_v2/frontend/begin_rescue_parser.cr",
+      "sha256": "17eef24fc0762af19d1b1c31d5bd9fdd8204aefc887d5819825be266bb7bbdb3"
+    },
+    {
+      "lines": "1-117",
+      "path": "src/adamas_v2/frontend/begin_rescue_shape_validator.cr",
+      "sha256": "f4848af804b9409309c48b67829619137d5bcf4b9a941d37e59afa80279acb4f"
+    },
+    {
+      "lines": "1-78",
+      "path": "src/adamas_v2/frontend/begin_rescue_source_index.cr",
+      "sha256": "260be8e8623f3eced81663ffae68cd900c35125074a2dc9d9f700c326148f892"
+    },
+    {
+      "lines": "1-518",
+      "path": "src/adamas_v2/frontend/named_call_arguments_interpolation_inventory.cr",
+      "sha256": "c5749a9d543d1bdfb744a9273f824c54d471b2053e79a0e8d577e5127dbced5d"
     }
   ],
   "enum_domains": {
@@ -672,7 +700,10 @@
       "Break",
       "Next",
       "NamedArgument",
-      "TypeAlias"
+      "TypeAlias",
+      "BeginRescue",
+      "RescueArm",
+      "RescueTypeList"
     ]
   },
   "parse_result": {

@@ -28,6 +28,11 @@ VIEW_SCHEMA = "adamas-v2-verified-source-closure-view/v1"
 VIEW_SCHEMA_V5 = "adamas-v2-verified-source-closure-view/v2"
 CANDIDATE_SCHEMA_ID_V4 = WIRE_SCHEMA
 CANDIDATE_SCHEMA_ID_V5 = WIRE_SCHEMA_V5
+# These unbound epoch identities are finalized only after the mapped frontend
+# source roster and successor map are frozen together.
+BEGIN_RESCUE_SUCCESSOR_RAW_SCHEMA_SHA256: str | None = "241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f"
+BEGIN_RESCUE_SUCCESSOR_CANONICAL_SCHEMA_SHA256: str | None = "5f6b8afb68bd4d8b37a9cfbf5936fade728f6d010ccd6223a8eba7a207634a14"
+BEGIN_RESCUE_GUARD_MESSAGE = "Begin/Rescue transport is guard-only in this V5 wire profile"
 MAX_JSON_DEPTH = 64
 MAX_VIEW_BYTES = 128 * 1024
 MAX_MEMBERS = 256
@@ -451,7 +456,28 @@ def _validate_integer_literal(value: Any, kinds: set[str], label: str) -> None:
         raise CandidateWireError(f"{label} HexUInt8 exceeds its value domain")
 
 
-def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any]) -> None:
+def _begin_rescue_helper():
+    module_name = "_adamas_candidate_begin_rescue_wire"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("begin_rescue_wire.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise CandidateWireError("The fixed Begin/Rescue source validator cannot be loaded")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(module_name, None)
+            raise
+    return module
+
+
+def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any],
+                   candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4,
+                   verified_schema_sha256: str | None = None,
+                   capture_schema_sha256: str | None = None) -> None:
     tree = _object(value, {"revision_ref", "arena_ref", "root", "allocated_node_count", "nodes"}, "tree")
     revision_ref = _text(tree["revision_ref"], "tree revision ref")
     arena_ref = _text(tree["arena_ref"], "tree arena ref")
@@ -465,6 +491,35 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any]) -
     root_slot = _validate_ref(tree["root"], arena_ref=arena_ref, node_count=len(nodes), parent_slot=None, label="tree root")
     if root_slot != len(nodes) - 1:
         raise CandidateWireError("tree root is not the final allocation")
+    try:
+        begin_helper = _begin_rescue_helper()
+        begin_inventory = begin_helper.inventory_begin_rescue_source(source_bytes)
+    except CandidateWireError:
+        raise
+    except Exception as exc:
+        raise CandidateWireError(f"Begin source inventory is invalid: {exc}") from exc
+    family_kinds = {"BeginRescue", "RescueArm", "RescueTypeList"}
+    has_family_tag = any(type(node) is dict and node.get("kind") in family_kinds for node in nodes)
+    has_begin_source = bool(begin_inventory.get("begin_spans"))
+    has_begin_rescue = has_family_tag or has_begin_source
+    if has_begin_rescue:
+        authenticated = (
+            candidate_schema_id == CANDIDATE_SCHEMA_ID_V5
+            and type(BEGIN_RESCUE_SUCCESSOR_RAW_SCHEMA_SHA256) is str
+            and type(BEGIN_RESCUE_SUCCESSOR_CANONICAL_SCHEMA_SHA256) is str
+            and verified_schema_sha256 == BEGIN_RESCUE_SUCCESSOR_RAW_SCHEMA_SHA256
+            and capture_schema_sha256 == BEGIN_RESCUE_SUCCESSOR_RAW_SCHEMA_SHA256
+        )
+        if authenticated:
+            try:
+                authenticated = (
+                    sha256(canonical_json(schema))
+                    == BEGIN_RESCUE_SUCCESSOR_CANONICAL_SCHEMA_SHA256
+                )
+            except CandidateWireError:
+                authenticated = False
+        if not authenticated:
+            raise CandidateWireError(BEGIN_RESCUE_GUARD_MESSAGE)
     kinds = set(schema["enum_domains"]["SyntaxNodeKind"])
     call_forms = set(schema["enum_domains"]["CallForm"])
     visibility = set(schema["enum_domains"]["DeclarationVisibility"])
@@ -544,20 +599,26 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any]) -
             child_start, child_end = spans[child_slot]
             if child_start < parent_start or child_end > parent_end:
                 raise CandidateWireError("tree child span is outside its parent span")
-    # A caller may extend its schema domain with Begin/Rescue kind names, but
-    # this wire profile does not transport them.
-    # Keep the decoder fail-closed until their source-authenticated family
-    # validator and serializer are implemented together.
-    begin_rescue_kinds = {"BeginRescue", "RescueArm", "RescueTypeList"}
-    if any(node["kind"] in begin_rescue_kinds for node in nodes):
-        raise CandidateWireError("Begin/Rescue transport is guard-only in this V5 wire profile")
+    protected_begin_call_indices: set[int] = set()
+    if has_begin_rescue:
+        try:
+            protected_begin_call_indices = begin_helper.validate_begin_rescue_wire(
+                nodes, child_slots, spans, source_bytes, inventory=begin_inventory,
+            )
+        except CandidateWireError:
+            raise
+        except Exception as exc:
+            raise CandidateWireError(f"Begin/Rescue transport is invalid: {exc}") from exc
     _validate_proc_literal_family(nodes, child_slots, spans, source_bytes)
     _validate_loop_transfer_family(nodes, child_slots, spans, source_bytes)
     _validate_floor_division_family(nodes, child_slots, spans, source_bytes)
     _validate_assignment_rhs_if_family(nodes, child_slots, spans, source_bytes)
     _validate_elsif_chain_family(nodes, child_slots, spans, source_bytes)
     _validate_receiver_brace_control_family(nodes, child_slots, spans, source_bytes)
-    _validate_named_call_arguments_family(nodes, child_slots, spans, source_bytes)
+    _validate_named_call_arguments_family(
+        nodes, child_slots, spans, source_bytes,
+        begin_protected_call_indices=protected_begin_call_indices,
+    )
     _validate_case_visibility_family(nodes, child_slots, spans, source_bytes)
     _validate_type_alias_family(nodes, child_slots, spans, source_bytes)
     _validate_left_shift_family(nodes, child_slots, spans, source_bytes)
@@ -701,7 +762,8 @@ def _validate_receiver_brace_control_family(nodes, child_slots, spans, source_by
         raise CandidateWireError(f"Receiver-brace control transport is invalid: {exc}") from exc
 
 
-def _validate_named_call_arguments_family(nodes, child_slots, spans, source_bytes):
+def _validate_named_call_arguments_family(nodes, child_slots, spans, source_bytes,
+                                          *, begin_protected_call_indices=frozenset()):
     # This guard is unconditional. Source-authored named call keys cannot be
     # hidden by omitting or retagging every candidate NamedArgument node.
     helper_path = Path(__file__).with_name("named_call_arguments_validation.py")
@@ -722,7 +784,10 @@ def _validate_named_call_arguments_family(nodes, child_slots, spans, source_byte
     if not callable(validate):
         raise CandidateWireError("The fixed named-call argument source validator has no entry point")
     try:
-        validate(nodes, child_slots, spans, source_bytes)
+        validate(
+            nodes, child_slots, spans, source_bytes,
+            begin_protected_call_indices=begin_protected_call_indices,
+        )
     except CandidateWireError:
         raise
     except Exception as exc:
@@ -844,7 +909,8 @@ def _validate_method_keyword_separator(node: dict[str, Any], span: dict[str, Any
 def validate_artifact_bytes(raw: bytes, *, expected_sha256: str, expected_member: dict[str, Any],
                             capture: dict[str, Any], schema: dict[str, Any], source_bytes: bytes,
                             cap: int = MAX_ARTIFACT_BYTES_EACH,
-                            candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4) -> dict[str, Any]:
+                            candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4,
+                            verified_schema_sha256: str | None = None) -> dict[str, Any]:
     if type(cap) is not int or cap <= 0 or type(raw) is not bytes or len(raw) > cap:
         raise CandidateWireError(f"candidate member artifact exceeds {cap} byte cap")
     if sha256(raw) != expected_sha256:
@@ -857,7 +923,7 @@ def validate_artifact_bytes(raw: bytes, *, expected_sha256: str, expected_member
         raise CandidateWireError("candidate wire identity is unsupported")
     if type(source_bytes) is not bytes or len(source_bytes) != expected_member["bytes"] or sha256(source_bytes) != expected_member["sha256"]:
         raise CandidateWireError("authenticated member bytes differ from the verified source roster")
-    _capture_identity(
+    actual_capture = _capture_identity(
         document["capture"],
         manifest_sha256=expected_capture["manifest_sha256"],
         closure_sha256=expected_capture["closure_sha256"],
@@ -898,7 +964,12 @@ def validate_artifact_bytes(raw: bytes, *, expected_sha256: str, expected_member
         if projection["status"] == "Complete":
             if projection["issue"] is not None or document["tree"] is None:
                 raise CandidateWireError("Complete projection must publish a tree and no issue")
-            _validate_tree(document["tree"], source_bytes=source_bytes, schema=schema)
+            _validate_tree(
+                document["tree"], source_bytes=source_bytes, schema=schema,
+                candidate_schema_id=candidate_schema_id,
+                verified_schema_sha256=verified_schema_sha256,
+                capture_schema_sha256=actual_capture["schema_sha256"],
+            )
         else:
             if document["tree"] is not None:
                 raise CandidateWireError("non-Complete projection cannot publish a partial tree")
@@ -1062,7 +1133,8 @@ def _directory_names(directory_fd: int) -> set[str]:
 def validate_run_directory(run_dir: Path, *, expected_index_sha256: str,
                            verified_view: dict[str, Any], schema: dict[str, Any],
                            repo_root: Path,
-                           candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4) -> dict[str, Any]:
+                           candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4,
+                           verified_schema_sha256: str | None = None) -> dict[str, Any]:
     """Replay a no-clobber capture directory against the exact verified roster."""
     run_fd = _open_absolute_directory(run_dir, "candidate run")
     try:
@@ -1073,6 +1145,7 @@ def validate_run_directory(run_dir: Path, *, expected_index_sha256: str,
             schema=schema,
             repo_root=repo_root,
             candidate_schema_id=candidate_schema_id,
+            verified_schema_sha256=verified_schema_sha256,
         )
     finally:
         os.close(run_fd)
@@ -1081,7 +1154,8 @@ def validate_run_directory(run_dir: Path, *, expected_index_sha256: str,
 def _validate_run_directory_fd(run_fd: int, *, expected_index_sha256: str,
                                 verified_view: dict[str, Any], schema: dict[str, Any],
                                 repo_root: Path,
-                                candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4) -> dict[str, Any]:
+                                candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4,
+                                verified_schema_sha256: str | None = None) -> dict[str, Any]:
     version, _, selected_view_schema, selected_run_schema = _candidate_schema_map(schema, candidate_schema_id)
     if type(verified_view) is not dict:
         raise CandidateWireError("verified view is not an object")
@@ -1206,6 +1280,7 @@ def _validate_run_directory_fd(run_fd: int, *, expected_index_sha256: str,
             schema=schema,
             source_bytes=_read_source_beneath(repo_root, source["path"], MAX_SOURCE_BYTES_EACH),
             candidate_schema_id=candidate_schema_id,
+            verified_schema_sha256=verified_schema_sha256,
         )
         if row["parse_status"] != document["parse"]["status"] or row["projection_status"] != document["projection"]["status"]:
             raise CandidateWireError("run index status differs from member artifact")

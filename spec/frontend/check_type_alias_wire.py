@@ -229,8 +229,15 @@ def rejected(wire: Any, label: str, artifact: tuple[bytes, dict[str, Any]]) -> N
 def main() -> int:
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     kinds = schema.get("enum_domains", {}).get("SyntaxNodeKind")
-    if type(kinds) is not list or len(kinds) != 77 or kinds[-1] != "TypeAlias":
-        fail("current V5 schema is not the append-only 77-kind TypeAlias domain")
+    if (
+        type(kinds) is not list
+        or len(kinds) != 80
+        or kinds[76] != "TypeAlias"
+        or kinds[77:] != ["BeginRescue", "RescueArm", "RescueTypeList"]
+    ):
+        fail(
+            "current V5 schema is not the closed append-only 80-kind Begin/Rescue successor"
+        )
     wire = load_wire()
 
     basic = b"module M\n  alias T = SomeType\nend\n"

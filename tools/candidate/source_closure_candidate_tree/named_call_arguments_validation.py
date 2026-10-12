@@ -137,7 +137,7 @@ class _Call:
 
 
 class _SourceIndex:
-    def __init__(self, source):
+    def __init__(self, source, *, begin_inventory=False):
         if type(source) is not bytes:
             raise ValueError("named-call source must be exact bytes")
         try:
@@ -145,8 +145,11 @@ class _SourceIndex:
         except UnicodeDecodeError as exc:
             raise ValueError("named-call source is not valid UTF-8") from exc
         self.source = source
+        self.begin_inventory = begin_inventory
         self.tokens = []
         self.matching = {}
+        self.interpolation_ranges = []
+        self.interpolation_inventory_complete = True
         self.method_ranges = []
         self.calls = []
         self.occurrences = []
@@ -177,13 +180,22 @@ class _SourceIndex:
 
             start = cursor
             if byte == 0x22:
-                cursor = self._skip_quoted(cursor, byte)
+                if self.begin_inventory:
+                    cursor = self._skip_literal_inventory(cursor, "quoted")
+                else:
+                    cursor = self._skip_quoted(cursor, byte)
                 token = _Token(b"<literal>", start, cursor, line_before=line_before, kind="literal")
             elif byte == 0x27:
-                cursor = self._skip_quoted(cursor, byte, allow_interpolation=False)
+                if self.begin_inventory:
+                    cursor = self._skip_literal_inventory(cursor, "character")
+                else:
+                    cursor = self._skip_quoted(cursor, byte, allow_interpolation=False)
                 token = _Token(b"<literal>", start, cursor, line_before=line_before, kind="literal")
             elif byte == 0x25 and self._literal_can_start():
-                end = self._skip_percent_literal(cursor)
+                if self.begin_inventory:
+                    end = self._skip_literal_inventory(cursor, "percent")
+                else:
+                    end = self._skip_percent_literal(cursor)
                 if end is None:
                     cursor += 1
                     token = _Token(b"%", start, cursor, line_before=line_before)
@@ -191,7 +203,10 @@ class _SourceIndex:
                     cursor = end
                     token = _Token(b"<literal>", start, cursor, line_before=line_before, kind="literal")
             elif byte == 0x2f and self._regex_can_start():
-                end = self._skip_regex(cursor)
+                if self.begin_inventory:
+                    end = self._skip_literal_inventory(cursor, "regex")
+                else:
+                    end = self._skip_regex(cursor)
                 if end is None:
                     raise ValueError("regex-versus-operator source boundary is ambiguous")
                 cursor = end
@@ -254,6 +269,7 @@ class _SourceIndex:
                 cursor += 1
         return cursor
 
+
     def _skip_number(self, cursor):
         source = self.source
         start = cursor
@@ -305,17 +321,17 @@ class _SourceIndex:
     def _skip_quoted(self, start, quote, *, allow_interpolation=True):
         source = self.source
         triple = quote == 0x22 and source.startswith(bytes((quote, quote, quote)), start)
-        frames = [["string", quote, triple, 0, allow_interpolation]]
+        frames = [["string", quote, triple, 0, allow_interpolation, None]]
         cursor = start + (3 if triple else 1)
         while cursor < len(source) and frames:
-            mode, delimiter, is_triple, _, interpolation = frames[-1]
+            mode, delimiter, is_triple, _, interpolation, *_ = frames[-1]
             byte = source[cursor]
             if mode == "string":
                 if byte == 0x5c:
                     cursor += 2
                     continue
                 if interpolation and delimiter == 0x22 and source.startswith(b"#{", cursor):
-                    frames.append(["code", 0, False, 1, False])
+                    frames.append(["code", 0, False, 1, False, cursor + 2])
                     cursor += 2
                     continue
                 close = bytes((delimiter,)) * (3 if is_triple else 1)
@@ -329,9 +345,36 @@ class _SourceIndex:
                 while cursor < len(source) and source[cursor] not in (0x0a, 0x0d):
                     cursor += 1
                 continue
+            if byte == 0x25 and self._code_literal_can_start(cursor, frames[-1][5]):
+                if self.begin_inventory and self._percent_literal_has_interpolation(cursor):
+                    raise ValueError(
+                        "Begin source interpolation inventory is incomplete for an interpolating percent literal"
+                    )
+                literal = self._skip_percent_literal_details(cursor)
+                if literal is not None:
+                    finish, interpolated = literal
+                    if interpolated and self._has_interpolation_marker(cursor, finish):
+                        # The bounded inventory does not recurse into percent
+                        # literal interpolation. Skip its delimiter correctly,
+                        # then fail closed rather than miss a nested keyword.
+                        self.interpolation_inventory_complete = False
+                    cursor = finish
+                    continue
+            if (byte == 0x2f and not source.startswith(b"//", cursor)
+                    and self._code_literal_can_start(cursor, frames[-1][5])):
+                if self.begin_inventory and self._regex_has_interpolation(cursor):
+                    raise ValueError(
+                        "Begin source interpolation inventory is incomplete for an interpolating regex literal"
+                    )
+                finish = self._skip_regex(cursor)
+                if finish is not None:
+                    if self._has_interpolation_marker(cursor, finish):
+                        self.interpolation_inventory_complete = False
+                    cursor = finish
+                    continue
             if byte in (0x22, 0x27):
                 nested_triple = byte == 0x22 and source.startswith(b'"""', cursor)
-                frames.append(["string", byte, nested_triple, 0, byte == 0x22])
+                frames.append(["string", byte, nested_triple, 0, byte == 0x22, None])
                 cursor += 3 if nested_triple else 1
                 continue
             if byte == 0x7b:
@@ -339,6 +382,7 @@ class _SourceIndex:
             elif byte == 0x7d:
                 frames[-1][3] -= 1
                 if frames[-1][3] == 0:
+                    self.interpolation_ranges.append((frames[-1][5], cursor))
                     frames.pop()
             elif byte == 0x5c:
                 cursor += 2
@@ -347,6 +391,230 @@ class _SourceIndex:
         if frames:
             raise ValueError("unterminated quoted source literal")
         return cursor
+
+    def _skip_literal_inventory(self, start, literal_kind):
+        """Skip a literal while collecting every nested interpolation code range.
+
+        This scanner is used only by the Begin inventory index. It mirrors the
+        frontend's iterative literal-frame walk and leaves the ordinary
+        named-call token stream unchanged.
+        """
+        source = self.source
+        if literal_kind in ("quoted", "character"):
+            quote = 0x22 if literal_kind == "quoted" else 0x27
+            triple = quote == 0x22 and source.startswith(b'"""', start)
+            frames = [{
+                "kind": "string", "opener": quote, "closer": quote,
+                "paired": False, "triple": triple, "depth": 0,
+                "interpolation_start": -1, "last_can_end": False,
+                "interpolates": quote == 0x22,
+            }]
+            cursor = start + (3 if triple else 1)
+        elif literal_kind == "percent":
+            opening = self._percent_literal_opening(start)
+            if opening is None:
+                return None
+            cursor, opener, closer, paired, interpolates = opening
+            frames = [{
+                "kind": "percent", "opener": opener, "closer": closer,
+                "paired": paired, "triple": False, "depth": 1,
+                "interpolation_start": -1, "last_can_end": False,
+                "interpolates": interpolates,
+            }]
+        elif literal_kind == "regex":
+            frames = [{
+                "kind": "regex", "opener": 0x2f, "closer": 0x2f,
+                "paired": False, "triple": False, "depth": 0,
+                "interpolation_start": -1, "last_can_end": False,
+                "interpolates": True,
+            }]
+            cursor = start + 1
+        else:
+            raise ValueError("unknown source literal inventory frame")
+
+        def close_literal():
+            if frames and frames[-1]["kind"] == "code":
+                frames[-1]["last_can_end"] = True
+
+        def push_code(interpolation_start):
+            frames.append({
+                "kind": "code", "opener": 0, "closer": 0,
+                "paired": False, "triple": False, "depth": 1,
+                "interpolation_start": interpolation_start,
+                "last_can_end": False, "interpolates": False,
+            })
+
+        def push_string(quote, at):
+            triple_quote = quote == 0x22 and source.startswith(b'"""', at)
+            frames.append({
+                "kind": "string", "opener": quote, "closer": quote,
+                "paired": False, "triple": triple_quote, "depth": 0,
+                "interpolation_start": -1, "last_can_end": False,
+                "interpolates": quote == 0x22,
+            })
+            return at + (3 if triple_quote else 1)
+
+        while cursor < len(source) and frames:
+            frame = frames[-1]
+            kind = frame["kind"]
+            byte = source[cursor]
+
+            if kind == "string":
+                if byte == 0x5c:
+                    cursor += 1
+                    if cursor < len(source):
+                        cursor += self._utf8_width(source[cursor])
+                elif frame["triple"] and source.startswith(b'"""', cursor):
+                    cursor += 3
+                    frames.pop()
+                    close_literal()
+                elif not frame["triple"] and byte == frame["closer"]:
+                    cursor += 1
+                    frames.pop()
+                    close_literal()
+                elif (frame["interpolates"] and byte == 0x23
+                      and source.startswith(b"#{", cursor)):
+                    push_code(cursor + 2)
+                    cursor += 2
+                else:
+                    cursor += self._utf8_width(byte)
+                continue
+
+            if kind == "percent":
+                if byte == 0x5c:
+                    cursor += 1
+                    if cursor < len(source):
+                        cursor += self._utf8_width(source[cursor])
+                elif (frame["interpolates"] and byte == 0x23
+                      and source.startswith(b"#{", cursor)):
+                    push_code(cursor + 2)
+                    cursor += 2
+                elif frame["paired"] and byte == frame["opener"]:
+                    frame["depth"] += 1
+                    cursor += 1
+                elif byte == frame["closer"]:
+                    frame["depth"] -= 1
+                    cursor += 1
+                    if frame["depth"] == 0:
+                        frames.pop()
+                        close_literal()
+                        while cursor < len(source) and self._identifier_continue(source[cursor]):
+                            cursor += self._utf8_width(source[cursor])
+                else:
+                    cursor += self._utf8_width(byte)
+                continue
+
+            if kind == "regex":
+                if byte == 0x5c:
+                    cursor += 1
+                    if cursor < len(source):
+                        cursor += self._utf8_width(source[cursor])
+                # Crystal's lexer recognizes interpolation markers whenever
+                # regex escapes are enabled, including inside a character class.
+                elif (byte == 0x23 and source.startswith(b"#{", cursor)):
+                    push_code(cursor + 2)
+                    cursor += 2
+                elif byte == 0x5b:
+                    frame["paired"] = True
+                    cursor += 1
+                elif byte == 0x5d:
+                    frame["paired"] = False
+                    cursor += 1
+                elif not frame["paired"] and byte == 0x2f:
+                    cursor += 1
+                    while cursor < len(source) and source[cursor] in b"imx":
+                        cursor += 1
+                    frames.pop()
+                    close_literal()
+                elif byte in (0x0a, 0x0d):
+                    raise ValueError("Begin source regex interpolation inventory is incomplete")
+                else:
+                    cursor += self._utf8_width(byte)
+                continue
+
+            if byte in (0x20, 0x09, 0x0c, 0x0a, 0x0d):
+                cursor = self._newline_end(cursor) if byte in (0x0a, 0x0d) else cursor + 1
+            elif byte == 0x23:
+                while cursor < len(source) and source[cursor] not in (0x0a, 0x0d):
+                    cursor += self._utf8_width(source[cursor])
+            elif byte in (0x22, 0x27):
+                cursor = push_string(byte, cursor)
+            elif byte == 0x25 and not frame["last_can_end"]:
+                opening = self._percent_literal_opening(cursor)
+                if opening is None:
+                    cursor += 1
+                    frame["last_can_end"] = False
+                else:
+                    content_start, opener, closer, paired, interpolates = opening
+                    frames.append({
+                        "kind": "percent", "opener": opener, "closer": closer,
+                        "paired": paired, "triple": False, "depth": 1,
+                        "interpolation_start": -1, "last_can_end": False,
+                        "interpolates": interpolates,
+                    })
+                    cursor = content_start
+            elif (byte == 0x2f and not source.startswith(b"//", cursor)
+                  and not frame["last_can_end"]):
+                frames.append({
+                    "kind": "regex", "opener": 0x2f, "closer": 0x2f,
+                    "paired": False, "triple": False, "depth": 0,
+                    "interpolation_start": -1, "last_can_end": False,
+                    "interpolates": True,
+                })
+                cursor += 1
+            elif byte in (0x40, 0x24):
+                cursor = self._skip_variable(cursor)
+                frame["last_can_end"] = True
+            elif self._identifier_start(byte):
+                token_start = cursor
+                cursor = self._skip_identifier(cursor)
+                word = source[token_start:cursor]
+                frame["last_can_end"] = word not in _KEYWORDS
+            elif 0x30 <= byte <= 0x39:
+                cursor = self._skip_number(cursor)
+                frame["last_can_end"] = True
+            elif byte == 0x7b:
+                frame["depth"] += 1
+                frame["last_can_end"] = False
+                cursor += 1
+            elif byte == 0x7d:
+                frame["depth"] -= 1
+                cursor += 1
+                if frame["depth"] <= 0:
+                    self.interpolation_ranges.append((frame["interpolation_start"], cursor - 1))
+                    frames.pop()
+                    close_literal()
+                else:
+                    frame["last_can_end"] = True
+            else:
+                pair = next((item for item in _PAIRS if source.startswith(item, cursor)), None)
+                if pair is not None:
+                    cursor += len(pair)
+                    frame["last_can_end"] = pair in (b")", b"]", b"}")
+                else:
+                    frame["last_can_end"] = byte in (0x29, 0x5d)
+                    cursor += self._utf8_width(byte)
+
+        if frames:
+            raise ValueError("Begin source interpolation inventory has an incomplete literal boundary")
+        return cursor
+
+    def _percent_literal_opening(self, start):
+        source = self.source
+        cursor = start + 1
+        literal_type = None
+        if cursor < len(source) and source[cursor] in b"qQwWiIrxs":
+            literal_type = source[cursor]
+            cursor += 1
+        if cursor >= len(source):
+            return None
+        opener = source[cursor]
+        if (opener in (0x20, 0x09, 0x0a, 0x0d) or opener >= 0x80
+                or chr(opener).isalnum() or opener == 0x5f):
+            return None
+        closer = {0x28: 0x29, 0x5b: 0x5d, 0x7b: 0x7d, 0x3c: 0x3e}.get(opener, opener)
+        interpolates = literal_type is None or literal_type in b"QWirx"
+        return cursor + 1, opener, closer, closer != opener, interpolates
 
     def _literal_can_start(self):
         if not self.tokens:
@@ -357,9 +625,72 @@ class _SourceIndex:
                     previous.text in (b")", b"]", b"}"))
 
     def _skip_percent_literal(self, start):
+        details = self._skip_percent_literal_details(start)
+        return details[0] if details is not None else None
+
+    def _percent_literal_has_interpolation(self, start):
+        """Find an interpolation opener without entering unsupported embedded code."""
         source = self.source
         cursor = start + 1
+        literal_type = None
         if cursor < len(source) and source[cursor] in b"qQwWiIrxs":
+            literal_type = source[cursor]
+            cursor += 1
+        if cursor >= len(source):
+            return False
+        opener = source[cursor]
+        if opener in (0x20, 0x09, 0x0a, 0x0d) or opener >= 0x80 or chr(opener).isalnum() or opener == 0x5f:
+            return False
+        interpolating = literal_type is None or literal_type in b"QWirx"
+        if not interpolating:
+            return False
+        close = {0x28: 0x29, 0x5b: 0x5d, 0x7b: 0x7d, 0x3c: 0x3e}.get(opener, opener)
+        paired = close != opener
+        cursor += 1
+        depth = 1
+        while cursor < len(source):
+            byte = source[cursor]
+            if byte == 0x5c:
+                cursor += 2
+                continue
+            if source.startswith(b"#{", cursor):
+                return True
+            if paired and byte == opener:
+                depth += 1
+            elif byte == close:
+                depth -= 1
+                if depth == 0:
+                    return False
+            cursor += self._utf8_width(byte)
+        raise ValueError("unterminated percent source literal")
+
+    def _regex_has_interpolation(self, start):
+        """Find an interpolation opener before the regex's unescaped closing slash."""
+        source = self.source
+        cursor = start + 1
+        in_class = False
+        while cursor < len(source) and source[cursor] not in (0x0a, 0x0d):
+            byte = source[cursor]
+            if byte == 0x5c:
+                cursor += 2
+                continue
+            if source.startswith(b"#{", cursor):
+                return True
+            if byte == 0x5b:
+                in_class = True
+            elif byte == 0x5d:
+                in_class = False
+            elif byte == 0x2f and not in_class:
+                return False
+            cursor += self._utf8_width(byte)
+        return False
+
+    def _skip_percent_literal_details(self, start):
+        source = self.source
+        cursor = start + 1
+        literal_type = None
+        if cursor < len(source) and source[cursor] in b"qQwWiIrxs":
+            literal_type = source[cursor]
             cursor += 1
         if cursor >= len(source):
             return None
@@ -383,10 +714,62 @@ class _SourceIndex:
                 if depth == 0:
                     while cursor < len(source) and self._identifier_continue(source[cursor]):
                         cursor += self._utf8_width(source[cursor])
-                    return cursor
+                    interpolated = literal_type is None or literal_type in b"QWirx"
+                    return cursor, interpolated
                 continue
             cursor += self._utf8_width(byte)
         raise ValueError("unterminated percent source literal")
+
+    def _code_literal_can_start(self, cursor, code_start):
+        """Conservatively distinguish interpolation literals from infix operators."""
+        source = self.source
+        probe = cursor - 1
+        lower_bound = max(0, code_start)
+        while probe >= lower_bound:
+            byte = source[probe]
+            if byte in (0x20, 0x09, 0x0c, 0x0a, 0x0d):
+                probe -= 1
+                continue
+            if byte == 0x23:
+                while probe >= lower_bound and source[probe] not in (0x0a, 0x0d):
+                    probe -= 1
+                continue
+            break
+        if probe < lower_bound:
+            return True
+        byte = source[probe]
+        if byte in b"([{,;:=!?&|+-*%^<>\\\\":
+            return True
+        if byte in b")]}'\"":
+            return False
+        if self._identifier_continue(byte):
+            end = probe + 1
+            while probe >= lower_bound and self._identifier_continue(source[probe]):
+                probe -= 1
+            word = source[probe + 1:end]
+            return word in {
+                b"return", b"yield", b"if", b"unless", b"while", b"until",
+                b"when", b"in", b"of", b"then", b"else", b"elsif",
+            }
+        if 0x30 <= byte <= 0x39:
+            return False
+        return False
+
+    def _has_interpolation_marker(self, start, finish):
+        """Detect an unescaped `#{` inside a skipped interpolating literal."""
+        source = self.source
+        cursor = start + 1
+        escaped = False
+        while cursor + 1 < finish:
+            byte = source[cursor]
+            if escaped:
+                escaped = False
+            elif byte == 0x5c:
+                escaped = True
+            elif byte == 0x23 and source[cursor + 1] == 0x7b:
+                return True
+            cursor += 1
+        return False
 
     def _regex_can_start(self):
         if not self.tokens:
@@ -778,6 +1161,82 @@ class _SourceIndex:
         self.occurrences.sort(key=lambda occurrence: occurrence[1].key_start)
 
 
+def is_lexical_begin_keyword(index, token_index):
+    """Classify one indexed `begin` token using the shared keyword exclusions."""
+    if (type(token_index) is not int or not 0 <= token_index < len(index.tokens)):
+        return False
+    token = index.tokens[token_index]
+    if not token.identifier or token.text != b"begin" or index._member_token(token_index):
+        return False
+    if token_index:
+        previous = index.tokens[token_index - 1]
+        if previous.text == b"def":
+            return False  # A method name token, not a control keyword.
+        if previous.text == b":" and previous.end == token.start:
+            return False  # A symbol such as :begin.
+    return True
+
+
+def lexical_begin_keyword_spans(source, *, source_index=None):
+    """Return real `begin` keywords, including those in interpolation code.
+
+    Quoted text and comments remain inert. The regular named-call token stream
+    intentionally treats an interpolated string as one literal, so use an
+    iterative, source-bounded worklist for its outermost `#{...}` code regions.
+    This is an inventory helper, not a Crystal parser.
+    """
+    if type(source) is not bytes:
+        raise ValueError("Begin source inventory requires exact bytes")
+    try:
+        source.decode("utf-8", "strict")
+    except UnicodeDecodeError as exc:
+        raise ValueError("Begin source inventory is not valid UTF-8") from exc
+
+    if source_index is not None and (
+        type(source_index) is not _SourceIndex or source_index.source != source
+    ):
+        raise ValueError("Begin source inventory index differs from exact source bytes")
+
+    result = []
+    if source_index is not None and not source_index.begin_inventory:
+        raise ValueError("Begin source inventory requires its exhaustive source index")
+    worklist = [(source, 0, source_index)]
+    scheduled_regions = 1
+    while worklist:
+        region, offset, index = worklist.pop()
+        if index is None:
+            index = _SourceIndex(region, begin_inventory=True)
+        if not index.interpolation_inventory_complete:
+            raise ValueError(
+                "Begin source interpolation inventory is incomplete for an interpolating percent or regex literal"
+            )
+        for token_index, token in enumerate(index.tokens):
+            if is_lexical_begin_keyword(index, token_index):
+                result.append((offset + token.start, offset + token.end))
+
+        ranges = sorted(index.interpolation_ranges, key=lambda pair: (pair[0], -pair[1]))
+        outermost = []
+        covered_end = -1
+        for start, end in ranges:
+            if (type(start) is not int or type(end) is not int
+                    or start < 0 or start > end or end > len(region)):
+                raise ValueError("Begin source interpolation range is invalid")
+            if start < covered_end:
+                if end > covered_end:
+                    raise ValueError("Begin source interpolation ranges overlap without nesting")
+                continue
+            if start == end:
+                continue
+            outermost.append((start, end))
+            covered_end = end
+        for start, end in outermost:
+            scheduled_regions += 1
+            if scheduled_regions > len(source) + 1:
+                raise ValueError("Begin source interpolation worklist exceeds its source-byte bound")
+            worklist.append((region[start:end], offset + start, None))
+    return tuple(sorted(result))
+
+
 def _span(value):
     if type(value) is dict:
         start, end = value.get("start_byte"), value.get("end_byte")
@@ -928,10 +1387,17 @@ def _validate_method_body_ancestry(call_index, nodes, children, parents, parent_
         current = parent_index
 
 
-def validate_named_call_arguments_wire(nodes, child_slots, spans, source_bytes):
+def validate_named_call_arguments_wire(nodes, child_slots, spans, source_bytes,
+                                       *, begin_protected_call_indices=frozenset()):
     """Validate byte-derived named-call ownership in one candidate wire tree."""
     if type(source_bytes) is not bytes or not (len(nodes) == len(child_slots) == len(spans)):
         raise ValueError("named-call wire inputs have inconsistent shapes")
+    if type(begin_protected_call_indices) not in (set, frozenset):
+        raise ValueError("Begin protected-call bridge is not a closed index set")
+    if any(type(call_index) is not int or not 0 <= call_index < len(nodes)
+           or nodes[call_index].get("kind") != "Call"
+           for call_index in begin_protected_call_indices):
+        raise ValueError("Begin protected-call bridge does not identify exact Call nodes")
     index = _SourceIndex(source_bytes)
     parents = [-1] * len(nodes)
     parent_slots = [-1] * len(nodes)
@@ -1026,13 +1492,15 @@ def validate_named_call_arguments_wire(nodes, child_slots, spans, source_bytes):
             or parent_slots[named_index] != expected_child_slot
         ):
             raise ValueError("NamedArgument parent or child order differs from the nearest source Call")
-        attached_block_owned = _attached_block_validator()(
+        begin_bridge_owned = call_index in begin_protected_call_indices
+        attached_block_owned = False if begin_bridge_owned else _attached_block_validator()(
             index, call, call_index, argument, nodes, child_slots, spans,
             parents, parent_slots,
         )
         if call.receiver is not None and nodes[call_children[0]].get("kind") == "Path" and not attached_block_owned:
-            raise ValueError("path-receiver calls are outside this named-call slice")
-        if not attached_block_owned:
+            if not begin_bridge_owned:
+                raise ValueError("path-receiver calls are outside this named-call slice")
+        if not attached_block_owned and not begin_bridge_owned:
             _validate_method_body_ancestry(call_index, nodes, child_slots, parents, parent_slots, source_bytes)
         sealed_keys.add(key_start)
 

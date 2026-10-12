@@ -44,6 +44,7 @@ module AdamasV2
     @ternary_parser : TernaryParser
     @control_flow : ControlFlowParser
     @case_parser : CaseParser
+    @begin_rescue_parser : BeginRescueParser
 
     def initialize(@session : ParseSession)
       @top_level_path_receiver_call_parser = TopLevelPathReceiverCallParser.new(@session)
@@ -53,6 +54,7 @@ module AdamasV2
       @ternary_parser = TernaryParser.new(@session)
       @control_flow = ControlFlowParser.new(@session)
       @case_parser = CaseParser.new(@session)
+      @begin_rescue_parser = BeginRescueParser.new(@session)
       @nominal_parser = NominalDeclarationParser.new(
         @session,
         ->(context : StatementContext, slot : StatementSlot) do
@@ -172,6 +174,20 @@ module AdamasV2
         reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected token #{token.value}")
       end
 
+      if token.kind.keyword? && token.value == "begin"
+        unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody) &&
+               @session.loop_transfer_method_host? && @session.loop_transfer_statement_authorized?(slot)
+          unsupported(token.span, "Begin/rescue is outside an admitted direct MethodBody statement")
+        end
+        entry = BeginRescueEntry.new(BeginRescueEntryKind::DirectMethodBody, token.span.start_byte, token.span.start_byte, slot)
+        return @begin_rescue_parser.parse(
+          token,
+          entry,
+          begin_rescue_protected_expression_continuation,
+          begin_rescue_return_continuation
+        )
+      end
+
       if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless", "while", "return", "break", "next")
         return @control_flow.parse_statement(
           token,
@@ -273,7 +289,8 @@ module AdamasV2
             allow_specialized_assignments,
             allow_class_variable_op_assignments: class_variable_op_assignments,
             call_block_body_brace_grant: call_block_body_brace_grant,
-            assignment_rhs_if_grant: assignment_rhs_if_grant
+            assignment_rhs_if_grant: assignment_rhs_if_grant,
+            statement_slot: slot
           )
         end
       else
@@ -405,6 +422,7 @@ module AdamasV2
       allow_class_variable_op_assignments : Bool? = nil,
       call_block_body_brace_grant : CallBlockBodyAssignmentBraceGrant? = nil,
       assignment_rhs_if_grant : AssignmentRhsIfGrant? = nil,
+      statement_slot : StatementSlot = StatementSlot::Disabled,
     ) : NodeRef
       assign = @session.peek_after_ignored(1).as?(ParseToken) || reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
       unless assign.kind.assign?
@@ -436,6 +454,37 @@ module AdamasV2
       end
       if current_item.nil?
         reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+      end
+
+      if begin_token = current_token
+        if begin_token.kind.keyword? && begin_token.value == "begin"
+          opening = @session.current_call_block_body_opening_start?
+          unless context.method_body? && statement_slot == StatementSlot::CallBlockBody &&
+                 @session.in_call_block_scope? && opening && @session.loop_transfer_method_host? &&
+                 @session.loop_transfer_statement_authorized?(statement_slot)
+            unsupported(begin_token.span, "Begin/rescue assignment RHS requires a direct method-owned CallBlockBody statement")
+          end
+
+          entry = BeginRescueEntry.new(
+            BeginRescueEntryKind::CallBlockAssignmentRhs,
+            begin_token.span.start_byte,
+            target.span.start_byte,
+            statement_slot,
+            target.value,
+            opening
+          )
+          value = @begin_rescue_parser.parse(
+            begin_token,
+            entry,
+            begin_rescue_protected_expression_continuation,
+            begin_rescue_return_continuation
+          )
+          @session.bind(target.value)
+          target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
+          value_span = @session.span_for(value)
+          span = source_span(target.span.start_byte, value_span.end_byte)
+          return @session.append(SyntaxNodeKind::Assign, span, children: [target_ref, value])
+        end
       end
 
       if grant = call_block_body_brace_grant
@@ -519,6 +568,79 @@ module AdamasV2
 
     private def expression_continuation : ExpressionContinuation
       ->(context : StatementContext) { @expressions.parse(context) }
+    end
+
+    private def begin_rescue_protected_expression_continuation : ExpressionContinuation
+      ->(context : StatementContext) { parse_begin_rescue_protected_expression(context) }
+    end
+
+    private def begin_rescue_return_continuation : Proc(ParseToken, NodeRef)
+      ->(keyword : ParseToken) { parse_begin_rescue_return(keyword) }
+    end
+
+    private def parse_begin_rescue_protected_expression(context : StatementContext) : NodeRef
+      token = @session.current_token
+      if token && token.kind.keyword? && token.value == "return"
+        expression = @control_flow.parse_statement(
+          token,
+          context,
+          StatementSlot::Disabled,
+          expression_continuation,
+          control_body_statement_continuation,
+          method_call_block_condition_continuation(false),
+          method_if_condition_continuation
+        )
+        node = @session.node_for(expression)
+        children = node.children.map { |child| @session.node_for(child) }
+        valid_unless_return = node.kind.unless? && node.end_span.nil? && children.size == 3 &&
+                              children[1].kind.return? && children[2].kind.nop? &&
+                              node.span.start_byte == children[1].span.start_byte &&
+                              children[0].span.start_byte > children[1].span.start_byte
+        unless valid_unless_return
+          @session.unsupported(node.span, "protected Return is admitted only as the measured Unless(Return) shape")
+        end
+        if contains_call_block_or_block?(expression)
+          @session.unsupported(node.span, "protected Unless(Return) cannot contain a nested call block")
+        end
+        expression
+      else
+        expression = parse_expression(context, false, false)
+        node = @session.node_for(expression)
+        if node.kind.unless? || node.kind.if? || node.kind.while?
+          @session.unsupported(node.span, "protected control expression is admitted only as the measured Unless(Return) shape")
+        end
+        if contains_call_block_or_block?(expression)
+          @session.unsupported(node.span, "protected expression cannot contain a nested call block")
+        end
+        expression
+      end
+    end
+
+    private def contains_call_block_or_block?(root : NodeRef) : Bool
+      pending = [root]
+      while reference = pending.pop?
+        node = @session.node_for(reference)
+        return true if node.kind.in?(SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block)
+
+        pending.concat(node.children)
+      end
+      false
+    end
+
+    private def parse_begin_rescue_return(keyword : ParseToken) : NodeRef
+      reject_postfix = ->(context : StatementContext) do
+        token = @session.current_token
+        @session.unsupported(token ? token.span : @session.eof_span, "postfix control is outside a rescue Return body")
+      end
+      @control_flow.parse_statement(
+        keyword,
+        StatementContext::MethodBody,
+        StatementSlot::Disabled,
+        expression_continuation,
+        control_body_statement_continuation,
+        reject_postfix,
+        reject_postfix
+      )
     end
 
     private def case_subject_continuation : CaseSubjectContinuation

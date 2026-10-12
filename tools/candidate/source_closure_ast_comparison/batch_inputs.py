@@ -552,7 +552,8 @@ def _candidate_issue(rows: ModuleType, issue: Any, source_path: str) -> Any:
 
 def _candidate_rows(rows: ModuleType, wire: ModuleType, index: dict[str, Any],
                     verified_view: dict[str, Any], schema: dict[str, Any], repo_root: Path,
-                    candidate_run_dir: Path, candidate_schema_id: str) -> tuple[Any, ...]:
+                    candidate_run_dir: Path, candidate_schema_id: str,
+                    verified_schema_sha256: str) -> tuple[Any, ...]:
     if index.get("status") != "Complete":
         raise BatchInputError("candidate run is not a complete 105-member capture")
     capture = {
@@ -594,6 +595,7 @@ def _candidate_rows(rows: ModuleType, wire: ModuleType, index: dict[str, Any],
             schema=schema,
             source_bytes=source_bytes,
             candidate_schema_id=candidate_schema_id,
+            verified_schema_sha256=verified_schema_sha256,
         )
         parse_status = document["parse"]["status"]
         projection_status = document["projection"]["status"]
@@ -750,6 +752,7 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
         schema=candidate_schema,
         repo_root=repo_root,
         candidate_schema_id=binding.candidate_schema_id,
+        verified_schema_sha256=candidate_schema_sha256,
     )
     candidate_rows = _candidate_rows(
         rows,
@@ -760,6 +763,7 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
         repo_root,
         binding.candidate_run_dir,
         binding.candidate_schema_id,
+        candidate_schema_sha256,
     )
 
     pin_schema_raw = _read_absolute_regular(pin_binding.pin_schema_path, 1024 * 1024, "Pin schema")
@@ -829,6 +833,7 @@ def authenticate_batch_inputs(binding: BatchInputBinding) -> Any:
             schema=copy.deepcopy(saved_candidate_schema),
             source_bytes=current_raw,
             candidate_schema_id=binding.candidate_schema_id,
+            verified_schema_sha256=candidate_schema_sha256,
         )
         if (
             candidate_document["parse"]["status"] != pair.candidate.parse_status

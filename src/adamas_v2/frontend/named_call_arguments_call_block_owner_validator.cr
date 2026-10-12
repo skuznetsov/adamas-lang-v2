@@ -9,6 +9,7 @@ module AdamasV2
     @source_index : NamedCallArgumentsSourceIndex
     @layout : SyntaxSourceLayout
     @revision : SourceRevision
+    @begin_rescue_owner : BeginRescueOwnershipValidator?
 
     def initialize(
       @nodes : Array(SyntaxNode),
@@ -16,6 +17,7 @@ module AdamasV2
       @layout : SyntaxSourceLayout,
       @revision : SourceRevision,
     )
+      @begin_rescue_owner = nil.as(BeginRescueOwnershipValidator?)
     end
 
     # ParseSession calls this before publishing the arena. Expected owner
@@ -91,6 +93,16 @@ module AdamasV2
       target_parent = @nodes[call_parent_index]?
       return false unless target_parent
 
+      if target_parent.kind.begin_rescue?
+        owner = begin_rescue_owner(parent_index, parent_slot)
+        return !!(owner && owner.valid_assignment_protected_named_call?(
+          call,
+          occurrence.call_span,
+          parent_index,
+          parent_slot
+        ))
+      end
+
       block_index = if target_parent.kind.block? && target_parent.children.includes?(call.ref)
                       call_parent_index
                     elsif target_parent.kind.assign? && valid_assignment_rhs?(target_parent, call, parent_index, parent_slot)
@@ -116,6 +128,33 @@ module AdamasV2
       owner_validator = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
       owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true) &&
         valid_receiver_free_source_owner?(method_index, parent_index)
+    end
+
+    private def begin_rescue_owner(
+      parent_index : Array(Int32),
+      parent_slot : Array(Int32),
+    ) : BeginRescueOwnershipValidator?
+      return @begin_rescue_owner if @begin_rescue_owner
+      return nil unless parent_index.size == @nodes.size && parent_slot.size == @nodes.size
+
+      roots = [] of Int32
+      parent_index.each_with_index do |parent, index|
+        slot = parent_slot[index]?
+        return nil unless slot
+        if parent == -1
+          return nil unless slot == -1
+          roots << index.to_i32
+        else
+          return nil unless parent >= 0 && parent < @nodes.size && slot >= 0
+        end
+      end
+      return nil unless roots.size == 1
+
+      root_node = @nodes[roots.first]?
+      return nil unless root_node
+      root = root_node.ref
+      source_index = BeginRescueSourceIndex.new(@revision, @source_index)
+      @begin_rescue_owner = BeginRescueOwnershipValidator.new(@revision, @nodes, root, source_index)
     end
 
     private def valid_receiver_free_source_owner?(method_index : Int32, parent_index : Array(Int32)) : Bool

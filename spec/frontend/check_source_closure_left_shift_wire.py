@@ -17,18 +17,22 @@ from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = ROOT / "spec/frontend/fixtures/left_shift_source_replay"
-SOURCE_PATH = FIXTURE_DIR / "witness.cr"
-ARTIFACT_PATH = FIXTURE_DIR / "v5-map-epoch-48c3f04b/wire_v5_candidate.json"
+EPOCH_DIR = FIXTURE_DIR / "v5-map-epoch-241b0f3b"
+SOURCE_PATH = EPOCH_DIR / "witness.cr"
+ARTIFACT_PATH = EPOCH_DIR / "wire_v5_candidate.json"
+CAPTURE_MANIFEST_PATH = EPOCH_DIR / "capture-manifest.json"
 LOGICAL_PATH = "spec/frontend/fixtures/left_shift_source_replay/witness.cr"
 EXPECTED_SOURCE_BYTES = 129
 EXPECTED_SOURCE_SHA256 = "a5849686e70593e3f8570304daeb2acbf06026354df2789079712a715edb0a1e"
-EXPECTED_ARTIFACT_SHA256 = "dd93190b2aeebfcad0258f279cf3b2810f1a3d1b4989eef5f67ad2335e93e4f2"
-EXPECTED_MAP_SHA256 = "48c3f04bfdfcf5722e553a05047212718f75f7ed0fa8b60d238b4702c2cd1a26"
+EXPECTED_ARTIFACT_BYTES = 7628
+EXPECTED_ARTIFACT_SHA256 = "e14033daac4d66650e2b293d60ff7334dde84a0b74a27dabd5d570bb5c276e85"
+EXPECTED_CAPTURE_MANIFEST_SHA256 = "a44b2a89bc8a73ccc4c98ec006086fb2b7d9b5540973923ef9d928f873fdc3b3"
+EXPECTED_MAP_SHA256 = "241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f"
 V5_ID = "adamas-v2-candidate-syntax-graph/v5"
 EXPECTED_CAPTURE = {
     "manifest_sha256": "a1e18c1067e5217510932eb53bc1d7f26a2d8896c497fe6da457694c0870fb58",
     "closure_sha256": "c90a3cef7cfee4aceb9e2f4aedb074f80a4d04e2332dd5513027d657355dbcb7",
-    "head": "007870c4a435462bb9e406c2025e73847ef52c21",
+    "head": "e8728b056f9488323472622920d62ead8f67fa22",
     "pin": {
         "version": "1.21.1",
         "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
@@ -62,7 +66,84 @@ def sha256(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def validate_capture_manifest() -> None:
+    require(not CAPTURE_MANIFEST_PATH.is_symlink() and CAPTURE_MANIFEST_PATH.is_file(),
+            "capture manifest is absent, aliased, or not a regular file")
+    require(CAPTURE_MANIFEST_PATH.resolve(strict=True) == CAPTURE_MANIFEST_PATH,
+            "capture manifest path is not canonical")
+    manifest_raw = CAPTURE_MANIFEST_PATH.read_bytes()
+    require(len(manifest_raw) <= 64 * 1024 and sha256(manifest_raw) == EXPECTED_CAPTURE_MANIFEST_SHA256,
+            "fresh current-map capture manifest changed")
+    manifest = wire.parse_json(manifest_raw, cap=64 * 1024, label="left-shift capture manifest")
+    require(type(manifest) is dict and set(manifest) == {
+        "schema", "source", "artifact", "capture", "producer", "input_snapshot", "claim_scope",
+    } and manifest.get("schema") == "adamas-v2-left-shift-current-map-capture/v1",
+        "capture manifest has an unsupported closed shape")
+
+    expected_source = {
+        "path": LOGICAL_PATH,
+        "fixture_path": str(SOURCE_PATH.relative_to(ROOT)),
+        "bytes": EXPECTED_SOURCE_BYTES,
+        "sha256": EXPECTED_SOURCE_SHA256,
+    }
+    require(manifest.get("source") == expected_source,
+            "capture manifest source identity differs from the frozen witness")
+    expected_artifact = {
+        "path": str(ARTIFACT_PATH.relative_to(ROOT)),
+        "bytes": EXPECTED_ARTIFACT_BYTES,
+        "sha256": EXPECTED_ARTIFACT_SHA256,
+    }
+    require(manifest.get("artifact") == expected_artifact,
+            "capture manifest artifact identity differs from the frozen candidate")
+
+    capture = manifest.get("capture")
+    require(type(capture) is dict and set(capture) == {
+        "head", "pin", "schema_sha256", "candidate_schema_id", "candidate_schema_version",
+    } and capture == {
+        "head": EXPECTED_CAPTURE["head"],
+        "pin": EXPECTED_CAPTURE["pin"],
+        "schema_sha256": EXPECTED_MAP_SHA256,
+        "candidate_schema_id": V5_ID,
+        "candidate_schema_version": 5,
+    }, "capture manifest source-state, Pin, or V5 map identity changed")
+
+    producer = manifest.get("producer")
+    require(type(producer) is dict and set(producer) == {
+        "adapter_origin", "adapter_sha256", "driver_sha256", "private_step_receipt_sha256",
+        "supervisor_sha256", "status", "exit_code", "timed_out", "streams_complete",
+        "process_group_absent_after_cleanup", "stdout", "stderr",
+    }, "capture producer receipt has an unsupported shape")
+    require(producer.get("adapter_origin") ==
+            "Private adapter called the public AdamasV2::Parser and CandidateSourceClosureTree::MemberSerializer." and
+            producer.get("adapter_sha256") == "929fa2c0feafad76597d1b38460a14f433b8f1dbb9162781e3009b2dd570f685" and
+            producer.get("driver_sha256") == "7c3f7f81d081808d90790863854c4c6ac550855d97b4de7aeb3ced2b2313bfa3" and
+            producer.get("private_step_receipt_sha256") == "ba931a344d24c5b7d0ce01b66e9f61fc09f52d04f2fbeb5107636c572f465a89" and
+            producer.get("supervisor_sha256") == "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2" and
+            producer.get("status") == "PASS" and producer.get("exit_code") == 0 and
+            producer.get("timed_out") is False and producer.get("streams_complete") is True and
+            producer.get("process_group_absent_after_cleanup") is True,
+            "bounded Parser/MemberSerializer producer receipt changed")
+    require(producer.get("stdout") == {
+        "bytes": 912,
+        "sha256": "fe441584c9bf61cf8c69e08e57289fe053e450e7e7461caf8fdb1bc3bb9b0212",
+    } and producer.get("stderr") == {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    }, "bounded producer stream receipts changed")
+
+    require(manifest.get("input_snapshot") == {
+        "sha256": "e30d01bfdf0fbd38778cf1299cb1866298a7e48004ad2fd2e4846db7de4accf9",
+        "unchanged": True,
+    }, "producer input snapshot is not the audited unchanged source snapshot")
+    require(manifest.get("claim_scope") == (
+        "One current-source Parser plus MemberSerializer V5 source replay; synthetic fixture identity only. "
+        "No CaptureRunner/VerifiedView provenance, Pin AST production or comparison, runtime-semantic claim, "
+        "or bootstrap claim."
+    ), "capture manifest claim scope changed")
+
+
 def load_fixture() -> tuple[dict[str, Any], bytes, dict[str, Any], dict[str, Any]]:
+    validate_capture_manifest()
     source = SOURCE_PATH.read_bytes()
     require(len(source) == EXPECTED_SOURCE_BYTES, "source fixture byte count changed")
     require(sha256(source) == EXPECTED_SOURCE_SHA256, "source fixture bytes changed")

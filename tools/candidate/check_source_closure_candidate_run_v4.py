@@ -211,6 +211,7 @@ def replay_bound_inputs(
         verified_view=verified_view,
         schema=schema,
         repo_root=repo_root,
+        verified_schema_sha256=schema_sha256,
     )
     rows = index["members"]
     published = sum(row["capture_status"] == "Published" for row in rows)

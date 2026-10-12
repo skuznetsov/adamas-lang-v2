@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Check captured attached-block named calls and source-owned wire refusals.
 
-The five positive pairs are immutable source-bound Parser/MemberSerializer
-and Pin captures. Both wire decoders validate the captured artifacts, but this
-checker does not claim full-root Pin equality or CaptureRunner/VerifiedView
-certification. The mutation controls below are separate forged-wire tests.
+The current V5 epoch contains five source-bound Parser/MemberSerializer
+captures and byte-preserved Pin artifacts from epoch 02. Both wire decoders
+validate the artifacts, but this checker does not claim full-root Pin equality
+or CaptureRunner/VerifiedView certification. The mutation controls below are
+separate forged-wire tests.
 """
 from __future__ import annotations
 
@@ -30,15 +31,17 @@ PIN_IDENTITY = {
 }
 PIN_SCHEMA_SHA256 = "feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d"
 PIN_CHECKER_SHA256 = "3890bd62c482e7da91d385ff145d8f4fabf85a52a01a31f0eba70ce4a61c700e"
-V5_MAP_SHA256 = "48c3f04bfdfcf5722e553a05047212718f75f7ed0fa8b60d238b4702c2cd1a26"
-CAPTURE_HEAD = "007870c4a435462bb9e406c2025e73847ef52c21"
-SOURCE_MANIFEST_SHA256 = "7c4a9a00f8dc511ca770484b2b78fb995e04de3cce7df292da4730e7e689d80c"
-CAPTURE_RESULT_SHA256 = "84fb507f816caf098a59ec6d390eb5112d893967b202f81c0df35ec471427515"
-COMBINED_CAPTURE_RESULT_SHA256 = "fffa0130a64b7ba0f9c37ceacadbf8d31d6eb8f93ba81413528135092f222a93"
-COMBINED_CAPTURE_MANIFEST_SHA256 = "a24a4b5e0542d1155d33369f0821b99d56ddb34fcf406cfa6920ee105eb5419a"
-COMBINED_CAPTURE_CLOSURE_SHA256 = "d81f9cd371bdd437901b2439af2f5037de7adcc6fdf9f26825b04a2b499386ca"
-MANIFEST_PATH = ROOT / "spec/frontend/fixtures/named_call_arguments_attached_block/current-map-v5-epoch-02/capture-manifest.json"
-EXPECTED_MANIFEST_SHA256 = "3536e74da9ff60de0c34f11b74475c373a31a785dfcc219adb8da18683877e7e"
+V5_MAP_SHA256 = "241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f"
+CAPTURE_HEAD = "e8728b056f9488323472622920d62ead8f67fa22"
+SOURCE_MANIFEST_SHA256 = "eddcf319f7729b4f671a49b2d1bc68191f5a731a328643e656fef1261013bf6c"
+CAPTURE_RESULT_SHA256 = "fe77675b3c6b1ee78cf521fd0d1a71deb95d9d1f1c10aaaaea93f773e1c270bd"
+CAPTURE_RESULT_REF = "/private/tmp/adamas-v2-attached-block-named-call-current-map-epoch-03-20261012-01/execution-01/capture-result-recovered.json"
+CAPTURE_PREPARED_SHA256 = "c0c676605e91a03e86419271619c15fb6a3b18962093be16922de094b84b2f98"
+CAPTURE_DRIVER_SHA256 = "38f35c8679e6efa2f8349de12c0dcd3efba04cc044275cd61f05a570aec5124d"
+CAPTURE_ADAPTER_SHA256 = "9999b106e3309167893a29308a7a3ad76545cd5746dbb6b731ba08cb31a89684"
+CAPTURE_FINALIZER_SHA256 = "4a07ba8c1b1efe9d5c909e77c7a80a3d2c9172df53503e3ee7baf107474e01ca"
+MANIFEST_PATH = ROOT / "spec/frontend/fixtures/named_call_arguments_attached_block/current-map-v5-epoch-241b0f3b/capture-manifest.json"
+EXPECTED_MANIFEST_SHA256 = "2c9e819062a9e4921d89653fd8d0f49f374fa8fd6e9a17d0a24d13ddfbe487e5"
 MAP_PATH = ROOT / "tools/candidate/source_closure_candidate_schema_v5.json"
 PIN_CHECKER_PATH = ROOT / "tools/oracle/check_source_closure_full_ast_pin.py"
 PIN_SCHEMA_PATH = ROOT / "tools/oracle/pin_full_ast_projection/schema-v1.json"
@@ -99,7 +102,7 @@ def read_regular(relative: str, *, expected_sha256: str, expected_bytes: int | N
 
 def load_bindings() -> dict[str, Any]:
     manifest_raw = read_regular(
-        "spec/frontend/fixtures/named_call_arguments_attached_block/current-map-v5-epoch-02/capture-manifest.json",
+        MANIFEST_PATH.relative_to(ROOT).as_posix(),
         expected_sha256=EXPECTED_MANIFEST_SHA256,
         expected_bytes=None,
     )
@@ -108,9 +111,19 @@ def load_bindings() -> dict[str, Any]:
             manifest.get("schema") == "adamas-v2-named-call-attached-block-captures/v1",
             "attached-block manifest has an unsupported closed shape")
     batch = manifest["capture_batch"]
-    require(type(batch) is dict and batch.get("head") == CAPTURE_HEAD and
+    require(type(batch) is dict and set(batch) == {
+            "candidate_schema", "capture_adapter_sha256", "capture_driver_sha256",
+            "capture_finalizer_sha256", "capture_result_ref", "capture_result_sha256",
+            "head", "identity_scope", "pin", "prepared_state_sha256",
+            "source_manifest_sha256",
+        } and batch.get("head") == CAPTURE_HEAD and
             batch.get("source_manifest_sha256") == SOURCE_MANIFEST_SHA256 and
             batch.get("capture_result_sha256") == CAPTURE_RESULT_SHA256 and
+            batch.get("capture_result_ref") == CAPTURE_RESULT_REF and
+            batch.get("prepared_state_sha256") == CAPTURE_PREPARED_SHA256 and
+            batch.get("capture_driver_sha256") == CAPTURE_DRIVER_SHA256 and
+            batch.get("capture_adapter_sha256") == CAPTURE_ADAPTER_SHA256 and
+            batch.get("capture_finalizer_sha256") == CAPTURE_FINALIZER_SHA256 and
             batch.get("candidate_schema") == {
                 "id": V5_ID, "version": 5,
                 "map": "tools/candidate/source_closure_candidate_schema_v5.json",
@@ -124,8 +137,10 @@ def load_bindings() -> dict[str, Any]:
                 "checker_sha256": PIN_CHECKER_SHA256,
             } and
             batch.get("identity_scope") == (
-                "source-bound local Parser/MemberSerializer and Pin captures; this manifest does not certify "
-                "CaptureRunner or VerifiedView provenance"
+                "The supplied base identity coordinate is recorded as capture head; five Parser/MemberSerializer "
+                "outputs are checked against supervised child streams and source/map bindings. This does not assert "
+                "current Git HEAD, committed-source provenance, CaptureRunner/VerifiedView provenance, or Pin parity. "
+                "Pin artifacts are byte-preserved from current-map-v5-epoch-02."
             ), "capture batch lineage differs from the reviewed source state")
     fixtures = manifest["fixtures"]
     expected_stems = (
@@ -146,25 +161,18 @@ def load_bindings() -> dict[str, Any]:
             require(type(row) is dict and "path" in row and "bytes" in row and "sha256" in row,
                     f"{fixture['stem']} {kind} binding is malformed")
         capture = fixture["candidate"].get("capture")
-        candidate_keys = {"path", "bytes", "sha256", "capture"}
-        if fixture["stem"] == "12-combined-profiles":
-            candidate_keys.add("capture_result_sha256")
+        candidate_keys = {"path", "bytes", "sha256", "capture", "capture_result_sha256"}
         require(set(fixture["candidate"]) == candidate_keys and type(capture) is dict and set(capture) == {
             "manifest_sha256", "closure_sha256", "head", "pin", "schema_sha256",
             "candidate_schema_id", "candidate_schema_version",
         } and capture.get("head") == CAPTURE_HEAD and capture.get("pin") == PIN_IDENTITY and
             capture.get("schema_sha256") == V5_MAP_SHA256 and
             capture.get("candidate_schema_id") == V5_ID and
-            capture.get("candidate_schema_version") == 5,
+            capture.get("candidate_schema_version") == 5 and
+            fixture["candidate"].get("capture_result_sha256") == CAPTURE_RESULT_SHA256,
             f"{fixture['stem']} local capture identity changed")
-        if fixture["stem"] == "12-combined-profiles":
-            require(fixture["candidate"].get("capture_result_sha256") == COMBINED_CAPTURE_RESULT_SHA256 and
-                    capture.get("manifest_sha256") == COMBINED_CAPTURE_MANIFEST_SHA256 and
-                    capture.get("closure_sha256") == COMBINED_CAPTURE_CLOSURE_SHA256,
-                    "combined-profile producer capture lineage changed")
-        else:
-            require(set(fixture["candidate"]) == candidate_keys,
-                    f"{fixture['stem']} candidate binding has unexpected fields")
+        require(set(fixture["candidate"]) == candidate_keys,
+                f"{fixture['stem']} candidate binding has unexpected fields")
     return manifest
 
 
@@ -194,7 +202,7 @@ def load_public_contracts() -> tuple[Any, dict[str, Any], Any, dict[str, Any], A
     map_raw = read_regular(
         "tools/candidate/source_closure_candidate_schema_v5.json",
         expected_sha256=V5_MAP_SHA256,
-        expected_bytes=24917,
+        expected_bytes=26261,
     )
     require(strict_json(map_raw, "active V5 map") == candidate_schema,
             "active V5 map bytes differ from the verified loader result")

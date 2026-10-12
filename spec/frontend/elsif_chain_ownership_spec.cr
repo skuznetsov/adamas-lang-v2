@@ -456,7 +456,7 @@ describe "elsif chain source ownership" do
         integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal)
       )
     end
-    elsif_ownership_expect_message(tree, root.ref, "only Block nodes may carry block-parameter metadata") do |node|
+    elsif_ownership_expect_message(tree, root.ref, "only Block, BeginRescue, and RescueArm nodes may carry a header span") do |node|
       elsif_ownership_clone(node, node.kind, node.span, node.children, node.end_span, header_span: node.span)
     end
     elsif_ownership_expect_message(tree, root.ref, "only Block nodes may carry block-parameter metadata") do |node|

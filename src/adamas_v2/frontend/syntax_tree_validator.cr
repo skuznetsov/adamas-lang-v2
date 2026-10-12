@@ -33,8 +33,11 @@ module AdamasV2
         node.header_span.try(&.validate_for!(@revision))
         node.block_parameters.each { |parameter| parameter.name_span.validate_for!(@revision) }
         raise ArgumentError.new("syntax node ref index must match its arena slot") unless node.ref.index == index.to_i64
-        if !node.kind.block? && (!node.block_parameters.empty? || node.header_span)
+        if !node.kind.block? && !node.block_parameters.empty?
           raise ArgumentError.new("only Block nodes may carry block-parameter metadata")
+        end
+        if node.header_span && !node.kind.in?(SyntaxNodeKind::Block, SyntaxNodeKind::BeginRescue, SyntaxNodeKind::RescueArm)
+          raise ArgumentError.new("only Block, BeginRescue, and RescueArm nodes may carry a header span")
         end
         node.children.each { |child| child.validate_for!(@arena_id, index.to_i64) }
       end
@@ -105,11 +108,20 @@ module AdamasV2
 
       TypeAliasOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
 
+      named_call_source_index = NamedCallArgumentsSourceIndex.new(@revision)
+      begin_rescue_source_index = BeginRescueSourceIndex.new(@revision, named_call_source_index)
+      BeginRescueOwnershipValidator.new(
+        @revision,
+        @nodes,
+        @root,
+        begin_rescue_source_index
+      ).validate_ownership!(parent_index)
+
       named_call_argument_members = NamedCallArgumentsOwnerValidator.new(
         @revision,
         @nodes,
         @root,
-        NamedCallArgumentsSourceIndex.new(@revision)
+        named_call_source_index
       ).validate_ownership!(parent_index)
 
       MethodKeywordSeparatorOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)

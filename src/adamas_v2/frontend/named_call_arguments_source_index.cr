@@ -121,7 +121,6 @@ module AdamasV2
     }
     PAIRS         = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "=>", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
     CONTROL_WORDS = {"begin", "break", "case", "def", "do", "else", "elsif", "end", "ensure", "for", "if", "macro", "next", "rescue", "return", "select", "then", "unless", "until", "when", "while", "yield"}
-
     @revision : SourceRevision
     @tokens : Array(NamedCallArgumentsToken)
     @matching_delimiter : Hash(Int32, Int32)
@@ -132,6 +131,11 @@ module AdamasV2
     @do_body_ranges : Array(NamedCallArgumentsDoBodyRange)
     @expression_start_cache : Hash(Int32, Int32?)
     @inline_body_ends : Hash(Int32, Int32)
+    @interpolation_ranges : Array(Tuple(Int64, Int64))
+    @interpolated_keyword_spans : Array(SourceSpan)
+    @interpolation_inventory : NamedCallArgumentsInterpolationInventory
+    @literal_keyword_inventory_complete : Bool
+    @keyword_inventory_complete : Bool
     @complete : Bool
 
     def initialize(@revision : SourceRevision)
@@ -144,10 +148,24 @@ module AdamasV2
       @do_body_ranges = [] of NamedCallArgumentsDoBodyRange
       @expression_start_cache = {} of Int32 => Int32?
       @inline_body_ends = {} of Int32 => Int32
+      @interpolation_ranges = [] of Tuple(Int64, Int64)
+      @interpolated_keyword_spans = [] of SourceSpan
+      @interpolation_inventory = NamedCallArgumentsInterpolationInventory.new(@revision)
+      @literal_keyword_inventory_complete = @revision.valid_utf8?
+      @keyword_inventory_complete = @revision.valid_utf8?
       @complete = @revision.valid_utf8?
       return unless @complete
 
       lex_source
+      # Preserve lexical coverage independently from later delimiter pairing,
+      # method discovery, and call discovery. Source-closure consumers need
+      # complete keyword facts even when those unrelated indexes are partial.
+      @keyword_inventory_complete = @complete && @literal_keyword_inventory_complete
+      if @keyword_inventory_complete
+        fact = @interpolation_inventory.begin_keyword_spans(@interpolation_ranges)
+        @interpolated_keyword_spans = fact.spans
+        @keyword_inventory_complete = fact.complete
+      end
       pair_delimiters if @complete
       return unless @complete
 
@@ -163,6 +181,26 @@ module AdamasV2
 
     def complete? : Bool
       @complete
+    end
+
+    # Returns source spans for the requested context keyword from the existing
+    # literal/comment-aware token inventory. An incomplete inventory is
+    # represented by nil so callers cannot confuse an unfinished scan with an
+    # empty keyword set. Completeness here covers the lexical pass only;
+    # downstream delimiter and call indexing may remain incomplete without
+    # invalidating the observed keyword inventory.
+    def keyword_spans(spelling : String) : Array(SourceSpan)?
+      return nil unless @keyword_inventory_complete && KEYWORDS.includes?(spelling)
+
+      spans = [] of SourceSpan
+      @tokens.each_with_index do |token, index|
+        next unless keyword_token?(@tokens, index.to_i32, spelling)
+
+        spans << token_span(index.to_i32)
+      end
+      spans.concat(@interpolated_keyword_spans) if spelling == "begin"
+      spans.sort_by!(&.start_byte)
+      spans
     end
 
     def calls : Array(NamedCallArgumentsCallFact)
@@ -226,6 +264,12 @@ module AdamasV2
           if literal = skip_percent_literal(bytes, cursor)
             cursor = literal[0]
             @complete = false unless literal[1]
+            fact = @interpolation_inventory.scan_percent(start)
+            if fact.complete && fact.finish_byte == cursor
+              @interpolation_ranges.concat(fact.interpolation_ranges)
+            else
+              @literal_keyword_inventory_complete = false
+            end
             text = "<literal>"
           else
             cursor += 1
@@ -234,6 +278,12 @@ module AdamasV2
         elsif byte == 0x2f_u8 && !pair_at?(bytes, cursor, "//") && !can_end_expression?(@tokens.last?)
           if ending = skip_regex(bytes, cursor)
             cursor = ending
+            fact = @interpolation_inventory.scan_regex(start)
+            if fact.complete && fact.finish_byte == cursor
+              @interpolation_ranges.concat(fact.interpolation_ranges)
+            else
+              @literal_keyword_inventory_complete = false
+            end
             text = "<literal>"
           else
             @complete = false
@@ -718,6 +768,10 @@ module AdamasV2
       index > 0 && @tokens[index - 1].text.in?(".", "&.", "::")
     end
 
+    private def definition_name_token?(index : Int32) : Bool
+      index > 0 && @tokens[index - 1].text == "def"
+    end
+
     private def expression_start_at(index : Int32) : Int32?
       return nil if index < 0 || index >= @tokens.size
       cursor = index
@@ -788,58 +842,26 @@ module AdamasV2
     end
 
     private def skip_quoted(bytes : Bytes, start : Int64, quote : UInt8) : Int64
-      triple = quote == 0x22_u8 && start + 2 < bytes.size && bytes[(start + 1).to_i32] == quote && bytes[(start + 2).to_i32] == quote
-      frames = [] of Tuple(Int32, UInt8, Bool, Int32) # string: 0, interpolation: 1
-      frames << {0, quote, triple, 0}
-      cursor = start + (triple ? 3 : 1)
-      while cursor < bytes.size && !frames.empty?
-        frame = frames.last
-        byte = bytes[cursor.to_i32]
-        if frame[0] == 0
-          if byte == 0x5c_u8
-            cursor += 1
-            cursor += codepoint_width(bytes, cursor.to_i32) if cursor < bytes.size
-          elsif frame[2] && triple_quote_at?(bytes, cursor, frame[1])
-            frames.pop
-            cursor += 3
-          elsif !frame[2] && byte == frame[1]
-            frames.pop
-            cursor += 1
-          elsif frame[1] == 0x22_u8 && byte == 0x23_u8 && cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x7b_u8
-            frames << {1, 0_u8, false, 1}
-            cursor += 2
-          else
-            cursor += codepoint_width(bytes, cursor.to_i32)
-          end
-        elsif byte == 0x23_u8
-          cursor = skip_comment(bytes, cursor)
-        elsif byte == 0x22_u8
-          nested_triple = cursor + 2 < bytes.size && bytes[(cursor + 1).to_i32] == byte && bytes[(cursor + 2).to_i32] == byte
-          frames << {0, byte, nested_triple, 0}
-          cursor += nested_triple ? 3 : 1
-        elsif byte == 0x27_u8
-          cursor = skip_character(bytes, cursor)
-        elsif byte == 0x7b_u8
-          frames[-1] = {1, 0_u8, false, frame[3] + 1}
-          cursor += 1
-        elsif byte == 0x7d_u8
-          next_depth = frame[3] - 1
-          cursor += 1
-          if next_depth <= 0
-            frames.pop
-          else
-            frames[-1] = {1, 0_u8, false, next_depth}
-          end
-        else
-          cursor += codepoint_width(bytes, cursor.to_i32)
-        end
+      fact = @interpolation_inventory.scan_quoted(start, quote)
+      if fact.complete
+        @interpolation_ranges.concat(fact.interpolation_ranges)
+      else
+        # Preserve the pre-existing call-index contract for malformed quoted
+        # input while separately marking the new lexical keyword inventory
+        # incomplete.
+        @complete = false
+        @literal_keyword_inventory_complete = false
       end
-      @complete = false unless frames.empty?
-      cursor
+      fact.finish_byte
     end
 
-    private def triple_quote_at?(bytes : Bytes, start : Int64, quote : UInt8) : Bool
-      start + 2 < bytes.size && bytes[start.to_i32] == quote && bytes[(start + 1).to_i32] == quote && bytes[(start + 2).to_i32] == quote
+    private def keyword_token?(tokens : Array(NamedCallArgumentsToken), index : Int32, spelling : String) : Bool
+      token = tokens[index]?
+      return false unless token && token.identifier && token.text == spelling
+      return false if index > 0 && tokens[index - 1].text.in?(".", "&.", "::")
+      return false if index > 0 && tokens[index - 1].text == "def"
+      return false if index > 0 && tokens[index - 1].text == ":" && tokens[index - 1].end_byte == token.start_byte
+      true
     end
 
     private def skip_character(bytes : Bytes, start : Int64) : Int64
