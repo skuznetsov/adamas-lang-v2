@@ -1,0 +1,118 @@
+{
+  "artifact": "attached-block-named-call-syntax",
+  "status": "VERIFIED",
+  "claim": "Source-authenticated named calls are admitted as direct attached-block statements and as complete RHS expressions of simple local assignments within the measured profile. The final gate and bounded adversaries passed at the bound feature worktree state.",
+  "scope": {
+    "focused_examples": 39,
+    "full_spec_files": 141,
+    "full_examples": 1713,
+    "full_failures_errors_pending": [0, 0, 0],
+    "current_map_candidate_pin_captured_pairs": 5,
+    "pair_claim": "These are genuine current-map Parser/MemberSerializer candidate/Pin captures accepted by the source-bound wire checker. This is not a full candidate-to-Pin equality claim.",
+    "source_owner_mutations_refused": 28,
+    "mutation_split": {
+      "source_family": 18,
+      "owner_family": 10
+    },
+    "root_verdict": "ROBUST within the bounded attached-block named-call syntax, source-ownership refusal, and regression scope."
+  },
+  "source_state": {
+    "base_head": "007870c4a435462bb9e406c2025e73847ef52c21",
+    "state": "The feature gate bound its tested worktree inputs to the prepared snapshot; this is not a claim that the base HEAD alone contains the tested feature bytes.",
+    "map": {
+      "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "sha256": "48c3f04bfdfcf5722e553a05047212718f75f7ed0fa8b60d238b4702c2cd1a26",
+      "coverage_sources": 56,
+      "syntax_node_kinds": 77
+    },
+    "loader": {
+      "path": "tools/candidate/source_closure_candidate_schema_v5.py",
+      "sha256": "d31282bfef43b8ac69092cf8011a73b27385cfde5574cece25c520d9f14a681d"
+    },
+    "current_checkers": [
+      {
+        "path": "spec/frontend/check_named_call_arguments_call_block_wire.py",
+        "sha256": "a3145b175aec189da9d8afe8db67b4dc578e6752261ff95ef475c021ddd2bc44"
+      },
+      {
+        "path": "spec/frontend/check_source_closure_named_call_arguments_projection.py",
+        "sha256": "55beb59e41e390aed5eea07a8bf8d2a53c3d0dc3e81ab2095c8bf40951621ec9"
+      },
+      {
+        "path": "spec/frontend/check_source_closure_left_shift_wire.py",
+        "sha256": "7272ec37911730c1765a8537b501ba87a28c1e91a150119ef73284ec54c11094"
+      }
+    ],
+    "current_capture_manifests": [
+      {
+        "path": "spec/frontend/fixtures/named_call_arguments_attached_block/current-map-v5-epoch-02/capture-manifest.json",
+        "sha256": "3536e74da9ff60de0c34f11b74475c373a31a785dfcc219adb8da18683877e7e"
+      },
+      {
+        "path": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_08/capture-manifest.json",
+        "sha256": "e1781326a445678250964fe72ec055786c4c923ea746ca0606464dcf21304435"
+      }
+    ]
+  },
+  "gate": {
+    "driver": {
+      "path": "/private/tmp/adamas-v2-attached-block-named-call-gate-final-20261012-03/attached_block_named_call_gate.py",
+      "sha256": "1fcea22e42442e24fca9159012c5890eda1b319f9f746368d39222a142ecbbd4"
+    },
+    "result": {
+      "path": "/private/tmp/adamas-v2-attached-block-named-call-gate-final-20261012-03/execution-01/execution-result.json",
+      "sha256": "2e2b7f63202ddce81c4ad2c571d46e3901eea5e6b1c875ea0e24fa83e7bf98fa"
+    },
+    "prepared_state_sha256": "6130052a6b61a8028e340686699a405bc4d5b103af60df88b7b7735182b8df6b",
+    "snapshot_sha256": "733135f179070d562f409417487cc8044e54a388bceb65d3b24ffa1a71310cdc",
+    "snapshot_bindings": 5311,
+    "snapshot_bytes": 134789325,
+    "sorted_spec_roster_sha256": "ee62a486b14198fcfbdb8bd5c8dcc004a8ea62c593e3df69598dddef620dd594",
+    "steps_passed": 14,
+    "root_audit": "ROOT_FINAL03_14_ACTUAL_RECEIPTS_STREAMS_CURRENT_BOUND_SOURCES_PASS"
+  },
+  "begin_rescue_diagnostic": {
+    "classification": "CONTROLS_ESTABLISHED",
+    "controls_complete": true,
+    "receipt": {
+      "path": "/private/tmp/adamas-v2-attached-block-named-call-gate-final-20261012-03/execution-01/13-unchanged-begin-rescue-source-diagnostic/process/step-result.json",
+      "sha256": "b545631fe7473ba89ffa6e649a8f69639965431d31d88ee2b93a1045bd2a7680"
+    },
+    "stdout_bytes": 4266,
+    "stdout_sha256": "78163684ecf9d81783a93d6617ee3bd0069055702a10398268f3d16ae735d329",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "summary": {
+      "examples": 4,
+      "failures": 2,
+      "errors": 0,
+      "pending": 0
+    },
+    "observations": [
+      {
+        "case": "assignment_positive",
+        "status": "Unsupported",
+        "tree_present": false,
+        "begin_span": [661, 666]
+      },
+      {
+        "case": "method_positive",
+        "status": "Unsupported",
+        "tree_present": false,
+        "begin_span": [1215, 1220]
+      }
+    ],
+    "interpretation": "This establishes a Begin-specific parser RED after both controls completed. It does not establish Begin support or runtime behavior."
+  },
+  "historical_comparison": {
+    "selected_roles": 14,
+    "pairs": 5,
+    "state": "Earlier source/map epoch only; not a current-map full candidate-to-Pin equality result."
+  },
+  "representation_note": "Pinned Crystal Pin full ASTs are identity graphs with the checker-admitted reciprocal Call.block/Block.call cycle. The selected-role owner index omits only the validated Block.call backlink; full Pin validation/comparison retains it.",
+  "limits": [
+    "No current-map full candidate-to-Pin equality or whole-source AST parity is established.",
+    "No native lowering or runtime behavior, general Crystal compatibility, or S0-S3 bootstrap completion is established.",
+    "The Begin/Rescue diagnostic is a parser RED only; exception semantics and execution remain open."
+  ],
+  "refresh_trigger": "Refresh after changes to bound parser, source index, owner/signature or wire validators, comparator/normalizer, V5 map/loader, checker, capture manifest/artifacts, specs/fixtures, roster, pinned toolchain, or gate runtime/environment inputs. Re-run the reviewed gate before reusing this bounded verification claim."
+}

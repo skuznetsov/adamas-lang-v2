@@ -79,6 +79,30 @@ module AdamasV2
     end
   end
 
+  private struct NamedCallArgumentsDoBodyRange
+    getter block_start_byte : Int64
+    getter body_start_byte : Int64
+    getter body_end_byte : Int64
+    getter block_end_byte : Int64
+
+    def initialize(
+      @block_start_byte : Int64,
+      @body_start_byte : Int64,
+      @body_end_byte : Int64,
+      @block_end_byte : Int64,
+    )
+    end
+
+    def contains_body_span?(span : SourceSpan) : Bool
+      @body_start_byte <= span.start_byte && span.end_byte <= @body_end_byte
+    end
+
+    def owns_block_and_body?(block_span : SourceSpan, body_span : SourceSpan) : Bool
+      @block_start_byte == block_span.start_byte && @block_end_byte == block_span.end_byte &&
+        contains_body_span?(body_span)
+    end
+  end
+
   # This byte-only index is the independent ownership oracle for NamedArgument
   # nodes. Storage grows only with source bytes/tokens; delimiter and literal
   # nesting use explicit arrays rather than a fixed nesting cutoff.
@@ -105,6 +129,7 @@ module AdamasV2
     @occurrences : Array(NamedCallArgumentsOccurrenceFact)
     @calls_by_span : Hash(Tuple(Int64, Int64), NamedCallArgumentsCallFact)
     @occurrences_by_key : Hash(Int64, NamedCallArgumentsOccurrenceFact)
+    @do_body_ranges : Array(NamedCallArgumentsDoBodyRange)
     @expression_start_cache : Hash(Int32, Int32?)
     @inline_body_ends : Hash(Int32, Int32)
     @complete : Bool
@@ -116,6 +141,7 @@ module AdamasV2
       @occurrences = [] of NamedCallArgumentsOccurrenceFact
       @calls_by_span = {} of Tuple(Int64, Int64) => NamedCallArgumentsCallFact
       @occurrences_by_key = {} of Int64 => NamedCallArgumentsOccurrenceFact
+      @do_body_ranges = [] of NamedCallArgumentsDoBodyRange
       @expression_start_cache = {} of Int32 => Int32?
       @inline_body_ends = {} of Int32 => Int32
       @complete = @revision.valid_utf8?
@@ -127,6 +153,8 @@ module AdamasV2
 
       method_ranges = discover_method_bodies
       return unless @complete
+
+      discover_do_body_ranges
 
       discover_calls(method_ranges)
       @calls.sort_by!(&.call_span.start_byte)
@@ -151,6 +179,19 @@ module AdamasV2
 
     def occurrence_at(name_start_byte : Int64) : NamedCallArgumentsOccurrenceFact?
       @occurrences_by_key[name_start_byte]?
+    end
+
+    # Source provenance for the attached-block named-call route. This remains
+    # independent of candidate ancestry so pruning a Block cannot turn a
+    # callback-owned call into an ordinary MethodBody expression.
+    def inside_do_body?(span : SourceSpan) : Bool
+      @do_body_ranges.any? do |range|
+        range.contains_body_span?(span)
+      end
+    end
+
+    def do_block_owns_body_span?(block_span : SourceSpan, body_span : SourceSpan) : Bool
+      @do_body_ranges.any? { |range| range.owns_block_and_body?(block_span, body_span) }
     end
 
     private def lex_source : Nil
@@ -276,6 +317,30 @@ module AdamasV2
         end
       end
       ranges
+    end
+
+    private def discover_do_body_ranges : Nil
+      scopes = [] of Tuple(String, Int32)
+      @tokens.each_with_index do |token, index|
+        next if member_token?(index.to_i32)
+
+        if token.text == "end"
+          scope = scopes.pop?
+          next unless scope
+          next unless scope[0] == "do"
+
+          opening = @tokens[scope[1]]
+          @do_body_ranges << NamedCallArgumentsDoBodyRange.new(
+            opening.start_byte,
+            opening.end_byte,
+            token.start_byte,
+            token.end_byte
+          )
+        elsif token.text == "do" || (token.text.in?(OPENERS) &&
+              (ALWAYS_OPENERS.includes?(token.text) || control_opener?(index.to_i32)))
+          scopes << {token.text, index.to_i32}
+        end
+      end
     end
 
     private def method_body_start(def_index : Int32) : Int32?

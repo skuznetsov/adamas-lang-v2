@@ -26,11 +26,11 @@ if not ((ROOT / "shard.yml").is_file() and
         (ROOT / "tools/candidate/source_closure_ast_comparison/normalize.py").is_file()):
     raise RuntimeError("checker must be copied to spec/frontend in the repository")
 
-FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures/type_alias_pin_projection_live"
-FIXTURE_RELATIVE_ROOT = "spec/frontend/fixtures/type_alias_pin_projection_live"
+FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures/type_alias_pin_projection_live_epoch_08"
+FIXTURE_RELATIVE_ROOT = "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_08"
 FIXTURE_LOGICAL_ROOT = "spec/frontend/fixtures/type_alias_pin_projection"
 MANIFEST_PATH = FIXTURE_ROOT / "capture-manifest.json"
-EXPECTED_MANIFEST_SHA256 = "5781ef682006879ad5740e8acbf220a3010faef0662018dd59965040b68737a1"  # Fresh capture06 fixture manifest.
+EXPECTED_MANIFEST_SHA256 = "e1781326a445678250964fe72ec055786c4c923ea746ca0606464dcf21304435"  # Fresh capture07 fixture manifest.
 V5_ID = "adamas-v2-candidate-syntax-graph/v5"
 PIN_IDENTITY = {
     "version": "1.21.1",

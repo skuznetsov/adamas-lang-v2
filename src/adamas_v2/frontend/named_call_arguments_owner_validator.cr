@@ -12,6 +12,7 @@ module AdamasV2
     @root : NodeRef
     @source_index : NamedCallArgumentsSourceIndex
     @layout : SyntaxSourceLayout
+    @call_block_owner_validator : NamedCallArgumentsCallBlockOwnerValidator
     @calls_by_span : Hash(Tuple(Int64, Int64), Array(SyntaxNode))
     @arguments_by_key : Hash(Int64, Array(SyntaxNode))
 
@@ -22,6 +23,7 @@ module AdamasV2
       @source_index : NamedCallArgumentsSourceIndex,
     )
       @layout = SyntaxSourceLayout.new(@revision)
+      @call_block_owner_validator = NamedCallArgumentsCallBlockOwnerValidator.new(@nodes, @source_index, @layout, @revision)
       @calls_by_span = Hash(Tuple(Int64, Int64), Array(SyntaxNode)).new do |nodes, span|
         nodes[span] = [] of SyntaxNode
       end
@@ -192,7 +194,11 @@ module AdamasV2
         raise ArgumentError.new(ERROR)
       end
 
-      validate_method_body_ancestry!(call, parent_index)
+      if @call_block_owner_validator.requires_attached_route?(call, occurrence, parent_index)
+        @call_block_owner_validator.validate_attached_occurrence!(call, occurrence, parent_index)
+      else
+        validate_method_body_ancestry!(call, parent_index)
+      end
 
       unless call_fact.opening_paren_span.start_byte < call_fact.closing_paren_span.start_byte &&
              @revision.byte_at(call_fact.opening_paren_span.start_byte) == '('.ord.to_u8 &&

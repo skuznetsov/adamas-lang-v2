@@ -18,17 +18,17 @@ from typing import Any, Callable
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = ROOT / "spec/frontend/fixtures/left_shift_source_replay"
 SOURCE_PATH = FIXTURE_DIR / "witness.cr"
-ARTIFACT_PATH = FIXTURE_DIR / "wire_v5_candidate.json"
+ARTIFACT_PATH = FIXTURE_DIR / "v5-map-epoch-48c3f04b/wire_v5_candidate.json"
 LOGICAL_PATH = "spec/frontend/fixtures/left_shift_source_replay/witness.cr"
 EXPECTED_SOURCE_BYTES = 129
 EXPECTED_SOURCE_SHA256 = "a5849686e70593e3f8570304daeb2acbf06026354df2789079712a715edb0a1e"
-EXPECTED_ARTIFACT_SHA256 = "0d2418cf66345105fa2a74d361647b9eaaeabeb197fdd71125f09c60cf62b855"
-EXPECTED_MAP_SHA256 = "5f1a5f943dc35b4fa77f866763415e5f6e026a1b06354032f9f8b8e5870a31a3"
+EXPECTED_ARTIFACT_SHA256 = "dd93190b2aeebfcad0258f279cf3b2810f1a3d1b4989eef5f67ad2335e93e4f2"
+EXPECTED_MAP_SHA256 = "48c3f04bfdfcf5722e553a05047212718f75f7ed0fa8b60d238b4702c2cd1a26"
 V5_ID = "adamas-v2-candidate-syntax-graph/v5"
 EXPECTED_CAPTURE = {
-    "manifest_sha256": "579dd9cf1c7c65f252979689975219dc7421c09f801411a4b7a5fb1eca4bc951",
-    "closure_sha256": "c19d4a61aa898342e2d52f33ee06a979440f5d3f0b3782d605b868446eb35e8b",
-    "head": "db2a8eaeceb8eb81cf4e88ebbafe40a4549974da",
+    "manifest_sha256": "a1e18c1067e5217510932eb53bc1d7f26a2d8896c497fe6da457694c0870fb58",
+    "closure_sha256": "c90a3cef7cfee4aceb9e2f4aedb074f80a4d04e2332dd5513027d657355dbcb7",
+    "head": "007870c4a435462bb9e406c2025e73847ef52c21",
     "pin": {
         "version": "1.21.1",
         "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",

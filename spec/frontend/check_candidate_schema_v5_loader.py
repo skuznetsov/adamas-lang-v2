@@ -106,10 +106,11 @@ def run():
                 or len(syntax_kinds) != 77
                 or syntax_kinds[-1] != "TypeAlias"
                 or doc.get("coverage", {}).get("enum_domains") != doc.get("enum_domains")
-                or len(module.EXPECTED_SOURCE_BINDINGS) != 55
+                or len(module.EXPECTED_SOURCE_BINDINGS) != 56
                 or not isinstance(source_paths, list)
-                or len(source_paths) != 55
+                or len(source_paths) != 56
                 or "src/adamas_v2/frontend/character_literal_shape_validator.cr" not in source_paths
+                or "src/adamas_v2/frontend/named_call_arguments_call_block_owner_validator.cr" not in source_paths
                 or set(source_paths) != set(module.EXPECTED_SOURCE_BINDINGS)
             ):
                 result["failures"].append({"case": "positive", "reason": "identity, closed domain, or exact map digest mismatch"})

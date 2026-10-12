@@ -1,0 +1,7 @@
+class Probe
+  def 名(items)
+    items.each do
+      File.info?(items, follow_symlinks: false)
+    end
+  end
+end

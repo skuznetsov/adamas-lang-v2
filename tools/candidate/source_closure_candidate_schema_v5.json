@@ -336,9 +336,9 @@
       "sha256": "6baa658cbc1e2e90c5834eb9bfb130a29a8512f0e02330bf0950b047eab575f1"
     },
     {
-      "lines": "1-133",
+      "lines": "1-134",
       "path": "src/adamas_v2.cr",
-      "sha256": "f9146419c5b43fd643db1a1757d64e3200b0c25cb0b0a29fdc55593c3c0f1003"
+      "sha256": "795a958ded471e84a04bbb569988bcb6323228542b9391995278833a7f51b159"
     },
     {
       "lines": "1-94",
@@ -346,9 +346,9 @@
       "sha256": "c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb"
     },
     {
-      "lines": "1-587",
+      "lines": "1-602",
       "path": "src/adamas_v2/frontend/parse_session.cr",
-      "sha256": "28240bf70f398b9df56b333e5587e1f19bba427ebda33012d58f8d638f962a59"
+      "sha256": "10a325c096b3e27d1fb9ffc5c1a3a194348f0f8715dfda8c6062c18ac6edaa58"
     },
     {
       "lines": "1-818",
@@ -491,9 +491,9 @@
       "sha256": "544d50c0e383598f2fc3be6e3dee9a07db8896713d414e18dc38724dbdb13938"
     },
     {
-      "lines": "1-120",
+      "lines": "1-117",
       "path": "src/adamas_v2/frontend/named_call_argument_parser.cr",
-      "sha256": "ca2bce27f6a93ba7a564d7719f47952441d23ad4ac94d82450cfbf2d44f89643"
+      "sha256": "d537b0fd4aad2e70fc8ccf0d98baa2ae86b7eccdd2a5b53967e60eb4371e0d5f"
     },
     {
       "lines": "1-75",
@@ -501,14 +501,19 @@
       "sha256": "678f9e55d38b795113325c57c122e122a5e0050cc04dd2fe2497eb776d4112ff"
     },
     {
-      "lines": "1-330",
-      "path": "src/adamas_v2/frontend/named_call_arguments_owner_validator.cr",
-      "sha256": "ea6ecb733482120115d8570e661e7bb7f9e6ee89e6c9e2755bfd09c0cb6b1446"
+      "lines": "1-238",
+      "path": "src/adamas_v2/frontend/named_call_arguments_call_block_owner_validator.cr",
+      "sha256": "7ec783885856eb8b87fe48e22d4c72d0b81807d64f197d93de2c38d3be99e155"
     },
     {
-      "lines": "1-917",
+      "lines": "1-336",
+      "path": "src/adamas_v2/frontend/named_call_arguments_owner_validator.cr",
+      "sha256": "d203047529e8c9f25f0867ee4a86c03e6b8c8c8c40e21f6306ce080d3acb0976"
+    },
+    {
+      "lines": "1-982",
       "path": "src/adamas_v2/frontend/named_call_arguments_source_index.cr",
-      "sha256": "66ea839b9d5ab72bfbf2bdcf3b5732f1538c29a3de4968db7b1e84fd8c35227d"
+      "sha256": "8705de1a8837d2a4f7191eabc47cc364bfbe9b536c4c4c1141568bfff4fb4676"
     },
     {
       "lines": "1-605",

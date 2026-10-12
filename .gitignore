@@ -24,6 +24,7 @@
 !/docs/COMPARISON_NORMALIZATION_SDD.md
 !/docs/COMPARISON_NORMALIZATION_PLAN.md
 /.cache/oracle/
+/.cache/named-call-attached/
 /.cache/keyword-member-emitter/
 /lib/
 /bin/
@@ -59,6 +60,7 @@ __pycache__/
 !/docs/SOURCE_CLOSURE_BASELINE.md
 !/docs/CALL_ATTACHED_BLOCK_SDD.md
 !/docs/CALL_ATTACHED_BLOCK_IMPLEMENTATION_PLAN.md
+!/docs/ATTACHED_BLOCK_NAMED_CALL_SDD.md
 !/docs/RECEIVER_PARENTHESIZED_CALL_BLOCK_SDD.md
 !/docs/RECEIVER_PARENTHESIZED_CALL_BLOCK_IMPLEMENTATION_PLAN.md
 !/docs/BLOCK_PARAMETER_SDD.md

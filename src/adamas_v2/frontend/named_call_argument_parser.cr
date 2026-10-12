@@ -56,9 +56,6 @@ module AdamasV2
         item = @session.current_item
         @session.unsupported(item ? item.span : @session.eof_span, "expected an identifier-key named argument")
       end
-      if @session.in_call_block_scope?
-        @session.unsupported(key.span, "named call arguments in attached block bodies are outside the parser slice")
-      end
       if @names.includes?(key.value)
         @session.unsupported(key.span, "duplicate named call argument '#{key.value}'")
       end

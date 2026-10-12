@@ -7,7 +7,31 @@ It validates a narrow transport slice; it is not a Crystal parser or AST proof.
 from __future__ import annotations
 
 from collections import defaultdict
+import importlib.util
+from pathlib import Path
 import re
+import sys
+
+
+def _attached_block_validator():
+    module_name = "_adamas_candidate_attached_block_named_call_validation"
+    module = sys.modules.get(module_name)
+    if module is None:
+        helper_path = Path(__file__).with_name("attached_block_named_call_validation.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise ValueError("the fixed attached-block named-call validator cannot be loaded")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(module_name, None)
+            raise
+    validate = getattr(module, "validate_attached_block_named_call", None)
+    if not callable(validate):
+        raise ValueError("the fixed attached-block named-call validator has no entry point")
+    return validate
 
 
 _KEYWORDS = {
@@ -986,8 +1010,6 @@ def validate_named_call_arguments_wire(nodes, child_slots, spans, source_bytes):
             receiver_child = call_children[0]
             if spans[receiver_child] != call.receiver:
                 raise ValueError("candidate receiver child differs from source-derived receiver span")
-            if nodes[receiver_child].get("kind") == "Path":
-                raise ValueError("path-receiver calls are outside this named-call slice")
         for source_argument_index, source_argument in enumerate(call.arguments):
             child_index = call_children[source_argument_index + receiver_offset]
             if spans[child_index] != (source_argument.start, source_argument.end):
@@ -1004,7 +1026,14 @@ def validate_named_call_arguments_wire(nodes, child_slots, spans, source_bytes):
             or parent_slots[named_index] != expected_child_slot
         ):
             raise ValueError("NamedArgument parent or child order differs from the nearest source Call")
-        _validate_method_body_ancestry(call_index, nodes, child_slots, parents, parent_slots, source_bytes)
+        attached_block_owned = _attached_block_validator()(
+            index, call, call_index, argument, nodes, child_slots, spans,
+            parents, parent_slots,
+        )
+        if call.receiver is not None and nodes[call_children[0]].get("kind") == "Path" and not attached_block_owned:
+            raise ValueError("path-receiver calls are outside this named-call slice")
+        if not attached_block_owned:
+            _validate_method_body_ancestry(call_index, nodes, child_slots, parents, parent_slots, source_bytes)
         sealed_keys.add(key_start)
 
     for node in nodes:

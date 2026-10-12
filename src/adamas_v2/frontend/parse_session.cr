@@ -19,6 +19,7 @@ module AdamasV2
     @has_is_a_predicate : Bool
     @has_proc_literal_node : Bool
     @has_loop_transfer_node : Bool
+    @has_named_argument : Bool
     @loop_transfer_method_host : Bool
     @loop_transfer_direct_root : Bool
     @loop_transfer_owner_static_candidate : Bool
@@ -43,6 +44,7 @@ module AdamasV2
       @has_is_a_predicate = false
       @has_proc_literal_node = false
       @has_loop_transfer_node = false
+      @has_named_argument = false
       @loop_transfer_method_host = false
       @loop_transfer_direct_root = false
       @loop_transfer_owner_static_candidate = false
@@ -200,6 +202,7 @@ module AdamasV2
       @has_proc_literal_node = true if kind.in?(SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::ProcLiteralArrow,
                                          SyntaxNodeKind::ProcLiteralParameter, SyntaxNodeKind::ProcLiteralBody)
       @has_loop_transfer_node = true if kind.in?(SyntaxNodeKind::Break, SyntaxNodeKind::Next)
+      @has_named_argument = true if kind.named_argument?
       ref
     end
 
@@ -448,6 +451,18 @@ module AdamasV2
       if @has_loop_transfer_node
         if offender = LoopTransferOwnershipValidator.new(@revision, nodes_snapshot, root).first_unadmitted
           unsupported(offender.span, "Break/Next is outside an admitted method body or callback body")
+        end
+      end
+      if @has_named_argument
+        source_index = NamedCallArgumentsSourceIndex.new(@revision)
+        owner_validator = NamedCallArgumentsCallBlockOwnerValidator.new(
+          nodes_snapshot,
+          source_index,
+          SyntaxSourceLayout.new(@revision),
+          @revision
+        )
+        if offender = owner_validator.first_unadmitted
+          unsupported(offender.span, "named call arguments require one direct nominal do-block owner")
         end
       end
       @arena.finish(root)

@@ -316,11 +316,11 @@ describe "named call argument ownership" do
     end
   end
 
-  it "keeps deferred root and attached-block named calls outside the admitted owner" do
+  it "keeps deferred roots and assignment-owned attached-block named calls outside the admitted owner" do
     sources = {
       {"root-direct", "decode(key: 1)\n"},
       {"root-path-receiver", "Config.decode(key: 1)\n"},
-      {"attached-block", "class DeferredNamedCallProbe\n  def run\n    target = Config\n    target.work() do\n      decode(key: 1)\n    end\n  end\nend\n"},
+      {"assignment-owned-attached-block", "class DeferredNamedCallProbe\n  def run\n    target = Config\n    result = target.work() do\n      decode(key: 1)\n    end\n  end\nend\n"},
     }
     sources.each do |label, source|
       parsed = named_call_ownership_parse(source, label)
