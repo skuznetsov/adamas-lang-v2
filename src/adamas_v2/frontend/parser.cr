@@ -43,6 +43,7 @@ module AdamasV2
     @typed_local_declaration_parser : TypedLocalDeclarationParser
     @ternary_parser : TernaryParser
     @control_flow : ControlFlowParser
+    @begin_rescue_body_parser : BeginRescueBodyParser
     @case_parser : CaseParser
     @begin_rescue_parser : BeginRescueParser
 
@@ -67,6 +68,7 @@ module AdamasV2
         end,
         ->(context : StatementContext, _slot : StatementSlot) { parse_statement(context, StatementSlot::Disabled, false, true, true) }
       )
+      @begin_rescue_body_parser = BeginRescueBodyParser.new(@session, @control_flow)
     end
 
     def parse : SyntaxTree
@@ -571,76 +573,34 @@ module AdamasV2
     end
 
     private def begin_rescue_protected_expression_continuation : ExpressionContinuation
-      ->(context : StatementContext) { parse_begin_rescue_protected_expression(context) }
+      ->(context : StatementContext) do
+        token = @session.current_token
+        if token && token.kind.keyword? && token.value == "return"
+          @begin_rescue_body_parser.parse_protected_return(
+            token,
+            context,
+            expression_continuation,
+            control_body_statement_continuation,
+            method_call_block_condition_continuation(false),
+            method_if_condition_continuation
+          )
+        else
+          @begin_rescue_body_parser.parse_protected_expression(
+            context,
+            ->(expression_context : StatementContext) { parse_expression(expression_context, false, false) }
+          )
+        end
+      end
     end
 
     private def begin_rescue_return_continuation : Proc(ParseToken, NodeRef)
-      ->(keyword : ParseToken) { parse_begin_rescue_return(keyword) }
-    end
-
-    private def parse_begin_rescue_protected_expression(context : StatementContext) : NodeRef
-      token = @session.current_token
-      if token && token.kind.keyword? && token.value == "return"
-        expression = @control_flow.parse_statement(
-          token,
-          context,
-          StatementSlot::Disabled,
+      ->(keyword : ParseToken) do
+        @begin_rescue_body_parser.parse_rescue_return(
+          keyword,
           expression_continuation,
-          control_body_statement_continuation,
-          method_call_block_condition_continuation(false),
-          method_if_condition_continuation
+          control_body_statement_continuation
         )
-        node = @session.node_for(expression)
-        children = node.children.map { |child| @session.node_for(child) }
-        valid_unless_return = node.kind.unless? && node.end_span.nil? && children.size == 3 &&
-                              children[1].kind.return? && children[2].kind.nop? &&
-                              node.span.start_byte == children[1].span.start_byte &&
-                              children[0].span.start_byte > children[1].span.start_byte
-        unless valid_unless_return
-          @session.unsupported(node.span, "protected Return is admitted only as the measured Unless(Return) shape")
-        end
-        if contains_call_block_or_block?(expression)
-          @session.unsupported(node.span, "protected Unless(Return) cannot contain a nested call block")
-        end
-        expression
-      else
-        expression = parse_expression(context, false, false)
-        node = @session.node_for(expression)
-        if node.kind.unless? || node.kind.if? || node.kind.while?
-          @session.unsupported(node.span, "protected control expression is admitted only as the measured Unless(Return) shape")
-        end
-        if contains_call_block_or_block?(expression)
-          @session.unsupported(node.span, "protected expression cannot contain a nested call block")
-        end
-        expression
       end
-    end
-
-    private def contains_call_block_or_block?(root : NodeRef) : Bool
-      pending = [root]
-      while reference = pending.pop?
-        node = @session.node_for(reference)
-        return true if node.kind.in?(SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block)
-
-        pending.concat(node.children)
-      end
-      false
-    end
-
-    private def parse_begin_rescue_return(keyword : ParseToken) : NodeRef
-      reject_postfix = ->(context : StatementContext) do
-        token = @session.current_token
-        @session.unsupported(token ? token.span : @session.eof_span, "postfix control is outside a rescue Return body")
-      end
-      @control_flow.parse_statement(
-        keyword,
-        StatementContext::MethodBody,
-        StatementSlot::Disabled,
-        expression_continuation,
-        control_body_statement_continuation,
-        reject_postfix,
-        reject_postfix
-      )
     end
 
     private def case_subject_continuation : CaseSubjectContinuation

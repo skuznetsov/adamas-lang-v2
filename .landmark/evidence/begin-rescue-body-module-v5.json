@@ -1,0 +1,186 @@
+{
+  "schema": "adamas-v2-begin-rescue-body-module-v5-evidence/v1",
+  "status": "VERIFIED_BOUNDED_MODULE_AND_FIXTURE_EPOCH",
+  "claim": "The behavior-preserving Begin/Rescue body-parser extraction and refreshed V5 producer/reader epoch passed the complete bounded module DoD. This is not a clean-HEAD production census.",
+  "scope": {
+    "base_head_coordinate": "bd159c3d6086961080a052f24892fa4f36cec082",
+    "source_state": "Frozen prepared working-tree source snapshot; not a post-commit census.",
+    "design_boundary": "Move existing protected-expression and rescue-Return callbacks into private BeginRescueBodyParser. No grammar, owner admission, diagnostic, span, V5 meaning, or runtime expansion.",
+    "member_cap_bytes": 65536,
+    "coverage_source_cap_bytes": 131072,
+    "caps_are_independent": true
+  },
+  "prior_bounded_syntax_evidence": {
+    "scope": "Historical bounded syntax, source ownership, V5 transport, and regression result at final gate -04.",
+    "gate_result_sha256": "89409f32e95c632f70c5ac664a7ca0b8867f67383e66f234173a78022882216b",
+    "packet": ".landmark/evidence/begin-rescue-bounded-syntax-v5.json",
+    "packet_sha256_preserved": "b3aed8b3d842b84944582c2ac25c8f3c9a50026e75c7f8149dc77123db42d28a",
+    "mutation": "Preserve byte-identically."
+  },
+  "capacity_red_and_source_bindings": {
+    "pre_extraction_head": "bd159c3d6086961080a052f24892fa4f36cec082",
+    "pre_extraction_parser_bytes": 66121,
+    "pre_extraction_member_cap_bytes": 65536,
+    "pre_extraction_outcome": "Capacity refusal before census manifest publication; not parser syntax evidence.",
+    "current_parser": {
+      "path": "src/adamas_v2/frontend/parser.cr",
+      "bytes": 64237,
+      "sha256": "b6749e6b15fd2f05ed86fa0b269d05f699e62be5691ffc20fd95320a49a79caa"
+    },
+    "private_helper": {
+      "path": "src/adamas_v2/frontend/begin_rescue_body_parser.cr",
+      "bytes": 3359,
+      "sha256": "d67ff6009b8d3d5a3ea982d5088433eed5bd7437bd03b5490e336e4359aab418"
+    },
+    "aggregator": {
+      "path": "src/adamas_v2.cr",
+      "bytes": 7864,
+      "sha256": "da157c46d8fd1773cbfc55f9e8d6f7e80c005f166cb69c06dafafe721855c47c"
+    }
+  },
+  "current_v5_fixture_epoch": {
+    "map_path": "tools/candidate/source_closure_candidate_schema_v5.json",
+    "map_kinds": 80,
+    "map_bindings": 62,
+    "source_binding_bytes": 919972,
+    "map_bytes": 26448,
+    "map_raw_sha256": "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c",
+    "map_canonical_sha256": "6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a",
+    "source_freeze_manifest_sha256": "abeb1af5f53333d47e8ec4fb966df0587b646cb682fb1a0bc3bf8d1f002ed6c5",
+    "capture_result": "/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/execution-01/capture-result.json",
+    "capture_result_sha256": "78ae0272763b8ba70254b61bc714d7f162a9def5213523c8f7422b702670e90f",
+    "fixture_groups": {
+      "begin_rescue": 4,
+      "named_call": 5,
+      "alias": 2,
+      "left_shift": 1
+    },
+    "all_12_trees_match_prior_tree_digests": true,
+    "prior_pin_artifacts_preserved": 7,
+    "fresh_pin_children": 0,
+    "identity_scope": "Fixture-local synthetic identities; no production VerifiedView or census provenance."
+  },
+  "gate_12": {
+    "status": "PASS",
+    "steps_passed": 14,
+    "steps_failed": 0,
+    "steps_not_run": 0,
+    "execution_result": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-12/execution-01/execution-result.json",
+    "execution_result_sha256": "e00bb2eb4a5f2950985b13569250d794e042e5183f3794ef6612fa3d13a48120",
+    "supervised_child_receipt": "/private/tmp/adamas-v2-postsplit-v5-gate-run-20261012-12-01/process/step-result.json",
+    "supervised_child_receipt_sha256": "f76a1347c3af85c16d3e82f9be940472ea1b40ccbed2d98949b8363731a0b332",
+    "supervised_child_exit_code": 0,
+    "supervised_child_stdout_bytes": 9990,
+    "supervised_child_stdout_sha256": "a8d2147380c6218d53dbbcb8260dd817ef0b2ac30901d19032f083f57b8eb63b",
+    "supervised_child_stderr_bytes": 0,
+    "focused_specs": 8,
+    "focused_examples": 73,
+    "focused_failures_errors_pending": [
+      0,
+      0,
+      0
+    ],
+    "focused_stdout_bytes": 152,
+    "focused_stdout_sha256": "f23f653527e10f795e99d84d552869a9c2e7da1d69865940f4d7da2a42c28446",
+    "full_spec_files": 143,
+    "full_examples": 1732,
+    "full_failures_errors_pending": [
+      0,
+      0,
+      0
+    ],
+    "full_stdout_bytes": 7780,
+    "full_stdout_sha256": "c3fa8affc1c8a105fc2c29ad752841c5e92e0afb70d98bd8516ed6b0b5567ce3",
+    "prepared_before_after_bytes": 3453949,
+    "prepared_before_after_sha256": "cc9aa40b23fa6313f4de2f0d4bedd2ed5d950129b499c3051cbcc505a1999f8a",
+    "source_snapshot_rows": 5443,
+    "source_snapshot_bytes": 140430645,
+    "source_snapshot_sha256": "182f9e90d73166aafd5c92e883578304ad34953269510ea04d74d7a3f4e42bc5",
+    "held_77_guard_stdout_bytes": 611,
+    "held_77_guard_stdout_sha256": "ca94945b775ab56bfb929418f84c4d48f486e55061d83e5d6109908a371ebc55",
+    "raw_step_12_receipt_sha256": "155b917564a3ff5a99dbafac36963668e7c085c2ab644e2a1e568c58a22b8464",
+    "root_audit": {
+      "verdict": "ROBUST",
+      "scope": "Bounded module and current synthetic fixture/source epoch only.",
+      "audited": [
+        "all 14 raw receipts, hashes, argv/cwd, caps, cleanup and streams",
+        "held-77 expected stdout independently derived from the held guard map",
+        "dynamic spec roster",
+        "all 140 live source pins",
+        "all 5,443 live physical snapshot rows"
+      ]
+    },
+    "focused_stdout_path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-12/execution-01/02-focused-begin-rescue-and-named-call-specs/process/stdout.bin",
+    "supervised_child_argv": [
+      "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+      "-I",
+      "-B",
+      "-S",
+      "-X",
+      "pycache_prefix=/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/driver-pycache-prefix",
+      "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-12/begin_rescue_final_gate.py",
+      "run"
+    ],
+    "prepared_state": {
+      "path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-12/prepared-state.json",
+      "bytes": 3453949,
+      "sha256": "cc9aa40b23fa6313f4de2f0d4bedd2ed5d950129b499c3051cbcc505a1999f8a"
+    },
+    "final_bindings": {
+      "path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-12/final-bindings.json",
+      "bytes": 38099,
+      "sha256": "7e4a3f7ee7af09fb3b8b8c53d8b7234ae5723ce53412f3fa94e100de990a46e3"
+    },
+    "final_source_freeze": {
+      "path": "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-12/final-gate-source-freeze.json",
+      "bytes": 26225,
+      "sha256": "598c86e84d570fc3dd79fb8baa678e230505ab34d6c6dce9d28c10c25a03ae83"
+    }
+  },
+  "failed_attempt_lineage": [
+    {
+      "attempt": "final gate -09",
+      "status": "FAIL",
+      "result_sha256": "3970831f0f0e8712a5fa9bcb2530d12664ef5d0169d88637f5103468e015579c",
+      "cause": "Step 3 rejected a stale 26,261-byte expectation; the raw digest-bound map is 26,448 bytes. The 14-step gate stopped there."
+    },
+    {
+      "attempt": "final gate -10",
+      "status": "FAIL",
+      "result_sha256": "1456e964dc4fc5519502e1bdb15ef65c54428422fda33d8aa2b7bc8827cc5e40",
+      "cause": "Step 3 compared the capture tree receipt under SUP09 sorted compact ASCII JSON (`ensure_ascii=True`) with ordinary wire UTF-8. Raw named artifact identity checks were intact; this was a consumer receipt-domain mismatch."
+    },
+    {
+      "attempt": "final gate -11",
+      "status": "FAIL",
+      "result_sha256": "fdcfc6dee7c5b638fcfc91116e68e184f2af0fd704ba54feee997a6756e9bb94",
+      "cause": "The held-77 guard child exited 0 and emitted the expected output, but the finalizer classified it against the immediate 80-kind predecessor map. Steps 13–14 did not run."
+    }
+  ],
+  "gate_12_wrapper_note": {
+    "secondary_launcher_exit_code": 2,
+    "reason": "The launcher caught its own SystemExit(0) after the supervised gate child had completed with PASS / exit 0.",
+    "interpretation": "Preserve the launcher reporting error separately; the raw supervised child and independent root audit establish gate PASS. No gate rerun occurred."
+  },
+  "claim_limits": [
+    "No clean-HEAD production census or full-roster production capture is established.",
+    "No production VerifiedView provenance or all-member source-capture claim is established.",
+    "No Pin AST equality, exception runtime behavior, native lowering, or full Crystal compatibility is established.",
+    "No S1 or bootstrap claim is established."
+  ],
+  "next_frontier": {
+    "status": "PENDING",
+    "action": "Immediately after the coherent module-and-epoch atomic commit, run and independently audit the clean-HEAD production census and full-roster capture.",
+    "separation": "This production census is a separate frontier and is not a prerequisite for the bounded module claim or its commit."
+  },
+  "decay_and_refresh": {
+    "decays_when": [
+      "parser/helper/aggregator bindings change",
+      "the V5 map, loader, serializer, reader, or guard changes",
+      "the focused/full roster, fixture trees, checker, or toolchain changes"
+    ],
+    "refresh": "Repeat the module gate against one frozen source/map/fixture epoch and re-audit raw receipts before reusing this claim.",
+    "failure_policy": "Keep the last passing bounded claim scoped to its recorded epoch; preserve failed attempts and do not promote partial child success or launcher status."
+  },
+  "rollback": "If behavior or source/map binding diverges, restore the callback cluster and helper integration coherently with its map/fixture epoch. Preserve the historical bounded-syntax packet and unrelated changes."
+}

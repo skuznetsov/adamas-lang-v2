@@ -153,13 +153,13 @@ describe "candidate schema v4/v5 append-only producer domains" do
   end
 
   it "captures the frozen Begin successor fixtures through the ordinary full-roster runner" do
-    fixture_root = "spec/frontend/fixtures/begin_rescue_expression/current-v5-successor"
+    fixture_root = "spec/frontend/fixtures/begin_rescue_expression/current-v5-successor-c29d791c"
     manifest_path = File.join(fixture_root, "capture-manifest.json")
     manifest = JSON.parse(File.read(manifest_path)).as_h
     schema_path = "tools/candidate/source_closure_candidate_schema_v5.json"
     schema_sha256 = Digest::SHA256.hexdigest(File.read(schema_path))
 
-    schema_sha256.should eq("241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f")
+    schema_sha256.should eq("c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c")
     schema_sha256.should eq(manifest["successor_schema_sha256"].as_s)
     manifest["candidate_schema_id"].as_s.should eq(CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID)
     manifest["candidate_schema_version"].as_i64.should eq(5_i64)
@@ -321,7 +321,13 @@ describe "candidate schema v4/v5 append-only producer domains" do
     predecessor_sha256 = Digest::SHA256.hexdigest(File.read(predecessor_path))
     predecessor_sha256.should eq("48c3f04bfdfcf5722e553a05047212718f75f7ed0fa8b60d238b4702c2cd1a26")
 
-    {predecessor_sha256, "0" * 64, "f" * 64}.each do |schema_sha256|
+    immediate_predecessor_path = "tools/candidate/schema_history/source_closure_candidate_schema_v5.241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f.json"
+    immediate_predecessor_bytes = File.read(immediate_predecessor_path)
+    immediate_predecessor_sha256 = Digest::SHA256.hexdigest(immediate_predecessor_bytes)
+    immediate_predecessor_bytes.bytesize.should eq(26261)
+    immediate_predecessor_sha256.should eq("241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f")
+
+    {predecessor_sha256, immediate_predecessor_sha256, "0" * 64, "f" * 64}.each do |schema_sha256|
       base = File.tempname(prefix: "begin-rescue-capture-guard", suffix: nil)
       repo_root = File.join(base, "repo")
       output_dir = File.join(base, "out")

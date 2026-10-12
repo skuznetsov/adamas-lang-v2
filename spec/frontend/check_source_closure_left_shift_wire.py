@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = ROOT / "spec/frontend/fixtures/left_shift_source_replay"
-EPOCH_DIR = FIXTURE_DIR / "v5-map-epoch-241b0f3b"
+EPOCH_DIR = FIXTURE_DIR / "v5-map-epoch-c29d791c"
 SOURCE_PATH = EPOCH_DIR / "witness.cr"
 ARTIFACT_PATH = EPOCH_DIR / "wire_v5_candidate.json"
 CAPTURE_MANIFEST_PATH = EPOCH_DIR / "capture-manifest.json"
@@ -25,29 +25,23 @@ LOGICAL_PATH = "spec/frontend/fixtures/left_shift_source_replay/witness.cr"
 EXPECTED_SOURCE_BYTES = 129
 EXPECTED_SOURCE_SHA256 = "a5849686e70593e3f8570304daeb2acbf06026354df2789079712a715edb0a1e"
 EXPECTED_ARTIFACT_BYTES = 7628
-EXPECTED_ARTIFACT_SHA256 = "e14033daac4d66650e2b293d60ff7334dde84a0b74a27dabd5d570bb5c276e85"
-EXPECTED_CAPTURE_MANIFEST_SHA256 = "a44b2a89bc8a73ccc4c98ec006086fb2b7d9b5540973923ef9d928f873fdc3b3"
-EXPECTED_MAP_SHA256 = "241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f"
+EXPECTED_ARTIFACT_SHA256 = "be5c7c72afb6ddceeb6703b3dbfbd936bb1f6144d93ed38276885ab8c14f974b"
+EXPECTED_CAPTURE_MANIFEST_SHA256: str | None = "d6674ce424b0ce56a6427f8744c9a8fe87c5affbbd55819e45373cd61b33b601"
+EXPECTED_MAP_SHA256 = "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c"
 V5_ID = "adamas-v2-candidate-syntax-graph/v5"
-EXPECTED_CAPTURE = {
-    "manifest_sha256": "a1e18c1067e5217510932eb53bc1d7f26a2d8896c497fe6da457694c0870fb58",
-    "closure_sha256": "c90a3cef7cfee4aceb9e2f4aedb074f80a4d04e2332dd5513027d657355dbcb7",
-    "head": "e8728b056f9488323472622920d62ead8f67fa22",
-    "pin": {
-        "version": "1.21.1",
-        "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
-        "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
-    },
-    "schema_sha256": EXPECTED_MAP_SHA256,
-    "candidate_schema_id": V5_ID,
-    "candidate_schema_version": 5,
-}
-EXPECTED_MEMBER = {
-    "order": 0,
-    "path": LOGICAL_PATH,
-    "bytes": EXPECTED_SOURCE_BYTES,
-    "sha256": EXPECTED_SOURCE_SHA256,
-}
+EXPECTED_CAPTURE = {'manifest_sha256': 'a1e18c1067e5217510932eb53bc1d7f26a2d8896c497fe6da457694c0870fb58',
+ 'closure_sha256': 'c90a3cef7cfee4aceb9e2f4aedb074f80a4d04e2332dd5513027d657355dbcb7',
+ 'head': 'bd159c3d6086961080a052f24892fa4f36cec082',
+ 'pin': {'version': '1.21.1',
+         'commit': '73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef',
+         'tree': '730a7bb495489de56f9d9681e2f6fbcf86d64794'},
+ 'schema_sha256': 'c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c',
+ 'candidate_schema_id': 'adamas-v2-candidate-syntax-graph/v5',
+ 'candidate_schema_version': 5}
+EXPECTED_MEMBER = {'order': 0,
+ 'path': 'spec/frontend/fixtures/left_shift_source_replay/witness.cr',
+ 'bytes': 129,
+ 'sha256': 'a5849686e70593e3f8570304daeb2acbf06026354df2789079712a715edb0a1e'}
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -67,6 +61,10 @@ def sha256(raw: bytes) -> str:
 
 
 def validate_capture_manifest() -> None:
+    require(type(EXPECTED_CAPTURE_MANIFEST_SHA256) is str and
+            len(EXPECTED_CAPTURE_MANIFEST_SHA256) == 64 and
+            all(character in "0123456789abcdef" for character in EXPECTED_CAPTURE_MANIFEST_SHA256),
+            "fresh current-map capture manifest digest is not finalized")
     require(not CAPTURE_MANIFEST_PATH.is_symlink() and CAPTURE_MANIFEST_PATH.is_file(),
             "capture manifest is absent, aliased, or not a regular file")
     require(CAPTURE_MANIFEST_PATH.resolve(strict=True) == CAPTURE_MANIFEST_PATH,
@@ -76,10 +74,12 @@ def validate_capture_manifest() -> None:
             "fresh current-map capture manifest changed")
     manifest = wire.parse_json(manifest_raw, cap=64 * 1024, label="left-shift capture manifest")
     require(type(manifest) is dict and set(manifest) == {
-        "schema", "source", "artifact", "capture", "producer", "input_snapshot", "claim_scope",
+        "schema", "capture_batch", "source", "artifact", "capture", "producer", "input_snapshot", "claim_scope",
     } and manifest.get("schema") == "adamas-v2-left-shift-current-map-capture/v1",
         "capture manifest has an unsupported closed shape")
-
+    batch = manifest["capture_batch"]
+    require(type(batch) is dict and batch == json.loads('{"artifact_count":12,"binding_bytes":136676839,"binding_count":5405,"candidate_schema":{"id":"adamas-v2-candidate-syntax-graph/v5","map":"tools/candidate/source_closure_candidate_schema_v5.json","map_canonical_sha256":"6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a","map_raw_sha256":"c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c","version":5},"capture_adapter_sha256":"c3c57de36f18452dc12bd4ce6dd9fb86a5daefa742a95a2150f027b1fe1b04ac","capture_driver_sha256":"971207a9e0e2bb475cbeaf405d71e4e8bd2542a1e1eb3308adc39e974d90d915","capture_finalizer_sha256":null,"capture_result_ref":"/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/execution-01/capture-result.json","capture_result_sha256":"78ae0272763b8ba70254b61bc714d7f162a9def5213523c8f7422b702670e90f","capture_result_status":"captured_only_no_mapping_claim","child_count":12,"fresh_pin_child_count":0,"head":"bd159c3d6086961080a052f24892fa4f36cec082","history_map":{"path":"tools/candidate/schema_history/source_closure_candidate_schema_v5.241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f.json","sha256":"241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f"},"identity_scope":"Twelve fresh public Parser/MemberSerializer outputs under the exact frozen successor raw map. The supplied head is recorded as an identity coordinate for the frozen working-tree bytes; no CaptureRunner/VerifiedView certification, fresh Pin production, Pin equality, or semantic parity is claimed.","input_snapshot_sha256":"e718ce084a105b09a5a0e8006b7004f346e6cbecbc97f3841c3f7ce52ef43d59","input_snapshot_unchanged":true,"map_source_count":62,"pin":{"checker":"tools/oracle/check_source_closure_full_ast_pin.py","checker_sha256":"3890bd62c482e7da91d385ff145d8f4fabf85a52a01a31f0eba70ce4a61c700e","commit":"73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef","schema_map":"tools/oracle/pin_full_ast_projection/schema-v1.json","schema_sha256":"feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d","tree":"730a7bb495489de56f9d9681e2f6fbcf86d64794","version":"1.21.1"},"pin_policy":"Prior immutable Pin artifacts are only byte-verified inputs; any future epoch copy must retain exact bytes and cite its prior path/hash.","prepared_binding_bytes":136676839,"prepared_binding_count":5405,"prepared_snapshot_sha256":"e718ce084a105b09a5a0e8006b7004f346e6cbecbc97f3841c3f7ce52ef43d59","prepared_state_sha256":"358bde32eabdea78c15983faabd7471016ade23419b879795592ba8e21950026","prepared_state_status":"prepared_not_captured","source_freeze_manifest_ref":"/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/root-source-freeze.json","source_freeze_manifest_sha256":"abeb1af5f53333d47e8ec4fb966df0587b646cb682fb1a0bc3bf8d1f002ed6c5","source_manifest_member_count":12,"source_manifest_ref":"/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/source-manifest.json","source_manifest_sha256":"6ae0fadff48b64029885ea303e51494b48b18c571cf4b4d58d64b7922eeefaa6","supervisor_sha256":"8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2"}'),
+            "capture batch differs from the exact frozen 12-output provenance")
     expected_source = {
         "path": LOGICAL_PATH,
         "fixture_path": str(SOURCE_PATH.relative_to(ROOT)),
@@ -95,44 +95,39 @@ def validate_capture_manifest() -> None:
     }
     require(manifest.get("artifact") == expected_artifact,
             "capture manifest artifact identity differs from the frozen candidate")
-
-    capture = manifest.get("capture")
-    require(type(capture) is dict and set(capture) == {
-        "head", "pin", "schema_sha256", "candidate_schema_id", "candidate_schema_version",
-    } and capture == {
-        "head": EXPECTED_CAPTURE["head"],
-        "pin": EXPECTED_CAPTURE["pin"],
-        "schema_sha256": EXPECTED_MAP_SHA256,
-        "candidate_schema_id": V5_ID,
-        "candidate_schema_version": 5,
-    }, "capture manifest source-state, Pin, or V5 map identity changed")
-
+    require(manifest.get("capture") == EXPECTED_CAPTURE,
+            "capture manifest source-state, Pin, V5 map, or closure identity changed")
     producer = manifest.get("producer")
     require(type(producer) is dict and set(producer) == {
         "adapter_origin", "adapter_sha256", "driver_sha256", "private_step_receipt_sha256",
         "supervisor_sha256", "status", "exit_code", "timed_out", "streams_complete",
-        "process_group_absent_after_cleanup", "stdout", "stderr",
+        "process_group_absent_after_cleanup", "stdout", "stderr", "capture_id",
+        "capture_result_sha256", "tree_sha256", "prior_tree_sha256", "producer_receipt_sha256",
     }, "capture producer receipt has an unsupported shape")
     require(producer.get("adapter_origin") ==
             "Private adapter called the public AdamasV2::Parser and CandidateSourceClosureTree::MemberSerializer." and
-            producer.get("adapter_sha256") == "929fa2c0feafad76597d1b38460a14f433b8f1dbb9162781e3009b2dd570f685" and
-            producer.get("driver_sha256") == "7c3f7f81d081808d90790863854c4c6ac550855d97b4de7aeb3ced2b2313bfa3" and
-            producer.get("private_step_receipt_sha256") == "ba931a344d24c5b7d0ce01b66e9f61fc09f52d04f2fbeb5107636c572f465a89" and
+            producer.get("adapter_sha256") == "c3c57de36f18452dc12bd4ce6dd9fb86a5daefa742a95a2150f027b1fe1b04ac" and
+            producer.get("driver_sha256") == "971207a9e0e2bb475cbeaf405d71e4e8bd2542a1e1eb3308adc39e974d90d915" and
+            producer.get("private_step_receipt_sha256") == "325d6450207528a386c9e7bc54655a0bdc79626f9f8ad78aa31c3a51b4d87e77" and
             producer.get("supervisor_sha256") == "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2" and
             producer.get("status") == "PASS" and producer.get("exit_code") == 0 and
             producer.get("timed_out") is False and producer.get("streams_complete") is True and
-            producer.get("process_group_absent_after_cleanup") is True,
+            producer.get("process_group_absent_after_cleanup") is True and
+            producer.get("capture_id") == "left_shift_witness" and
+            producer.get("capture_result_sha256") == "78ae0272763b8ba70254b61bc714d7f162a9def5213523c8f7422b702670e90f" and
+            producer.get("tree_sha256") == "6b696c3e12e1afa41082fec3a92e0c2ae86e85e592f79370f55e6f131d432922" and
+            producer.get("prior_tree_sha256") == producer.get("tree_sha256") and
+            producer.get("producer_receipt_sha256") == "7ba4a0a910159d4e0079add243108ac295f197ac3d9da1a3bccc37131ba832c3",
             "bounded Parser/MemberSerializer producer receipt changed")
     require(producer.get("stdout") == {
-        "bytes": 912,
-        "sha256": "fe441584c9bf61cf8c69e08e57289fe053e450e7e7461caf8fdb1bc3bb9b0212",
+        "bytes": 1109,
+        "sha256": "7ba4a0a910159d4e0079add243108ac295f197ac3d9da1a3bccc37131ba832c3",
     } and producer.get("stderr") == {
         "bytes": 0,
         "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     }, "bounded producer stream receipts changed")
-
     require(manifest.get("input_snapshot") == {
-        "sha256": "e30d01bfdf0fbd38778cf1299cb1866298a7e48004ad2fd2e4846db7de4accf9",
+        "sha256": "e718ce084a105b09a5a0e8006b7004f346e6cbecbc97f3841c3f7ce52ef43d59",
         "unchanged": True,
     }, "producer input snapshot is not the audited unchanged source snapshot")
     require(manifest.get("claim_scope") == (
@@ -158,6 +153,9 @@ def load_fixture() -> tuple[dict[str, Any], bytes, dict[str, Any], dict[str, Any
     require(map_sha == EXPECTED_MAP_SHA256, "current V5 loader returned an unexpected map digest")
     require(sha256((ROOT / "tools/candidate/source_closure_candidate_schema_v5.json").read_bytes()) == EXPECTED_MAP_SHA256,
             "current V5 map bytes changed")
+    require(sha256(wire.canonical_json(artifact["tree"])) ==
+            "6b696c3e12e1afa41082fec3a92e0c2ae86e85e592f79370f55e6f131d432922",
+            "fresh captured tree differs from its supervised receipt")
     return artifact, source, schema, artifact_raw
 
 

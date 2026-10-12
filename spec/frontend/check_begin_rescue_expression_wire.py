@@ -17,14 +17,18 @@ from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURE_DIR = ROOT / "spec/frontend/fixtures/begin_rescue_expression/current-v5-successor"
+FIXTURE_DIR = ROOT / "spec/frontend/fixtures/begin_rescue_expression/current-v5-successor-c29d791c"
 MANIFEST_PATH = FIXTURE_DIR / "capture-manifest.json"
+EXPECTED_MANIFEST_SHA256 = "741bebb207d6e629944137ed0a95ba2ecd1d361ee60821938507474004bd60f1"
+CAPTURE_RESULT_SHA256 = "78ae0272763b8ba70254b61bc714d7f162a9def5213523c8f7422b702670e90f"
 MAP_PATH = ROOT / "tools/candidate/source_closure_candidate_schema_v5.json"
 PREDECESSOR_PATH = ROOT / "tools/candidate/schema_history/source_closure_candidate_schema_v5.48c3f04bfdfcf5722e553a05047212718f75f7ed0fa8b60d238b4702c2cd1a26.json"
 SCHEMA_LOADER_PATH = ROOT / "tools/candidate/source_closure_candidate_schema_v5.py"
 WIRE_PATH = ROOT / "tools/candidate/source_closure_candidate_tree/wire.py"
 V5_ID = "adamas-v2-candidate-syntax-graph/v5"
 PREDECESSOR_SHA256 = "48c3f04bfdfcf5722e553a05047212718f75f7ed0fa8b60d238b4702c2cd1a26"
+IMMEDIATE_PREDECESSOR_PATH = ROOT / "tools/candidate/schema_history/source_closure_candidate_schema_v5.241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f.json"
+IMMEDIATE_PREDECESSOR_SHA256 = "241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f"
 FAMILY_KINDS = {"BeginRescue", "RescueArm", "RescueTypeList"}
 EXPECTED_CASES = (
     "assignment_control",
@@ -42,6 +46,14 @@ def require(condition: bool, message: str) -> None:
 
 def sha256(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
+
+def capture_receipt_tree_sha256(value: Any) -> str:
+    # SUP09 receipt domain: sorted compact ASCII-escaped JSON, UTF-8, with no trailing LF.
+    raw = json.dumps(
+        value, ensure_ascii=True, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return sha256(raw)
+
 
 
 def read_regular(path: Path, *, digest: str | None = None, label: str) -> bytes:
@@ -101,11 +113,21 @@ def schema_and_digest() -> tuple[Any, Any, str]:
 
 
 def load_fixture_rows(wire: Any, schema: dict[str, Any], digest: str) -> dict[str, tuple[dict[str, Any], bytes, bytes]]:
-    manifest_raw = read_regular(MANIFEST_PATH, label="Begin/Rescue capture manifest")
+    manifest_raw = read_regular(MANIFEST_PATH, digest=EXPECTED_MANIFEST_SHA256, label="Begin/Rescue capture manifest")
     manifest = strict_json(manifest_raw, "capture manifest")
     require(type(manifest) is dict and set(manifest) == {
-        "schema", "candidate_schema_id", "candidate_schema_version", "successor_schema_sha256", "members",
+        "schema", "candidate_schema_id", "candidate_schema_version", "successor_schema_sha256", "capture_batch", "members",
     }, "capture manifest fields differ from the closed checker contract")
+    batch = manifest["capture_batch"]
+    require(batch == json.loads('{"artifact_count":12,"binding_bytes":136676839,"binding_count":5405,"candidate_schema":{"id":"adamas-v2-candidate-syntax-graph/v5","map":"tools/candidate/source_closure_candidate_schema_v5.json","map_canonical_sha256":"6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a","map_raw_sha256":"c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c","version":5},"capture_adapter_sha256":"c3c57de36f18452dc12bd4ce6dd9fb86a5daefa742a95a2150f027b1fe1b04ac","capture_driver_sha256":"971207a9e0e2bb475cbeaf405d71e4e8bd2542a1e1eb3308adc39e974d90d915","capture_finalizer_sha256":null,"capture_result_ref":"/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/execution-01/capture-result.json","capture_result_sha256":"78ae0272763b8ba70254b61bc714d7f162a9def5213523c8f7422b702670e90f","capture_result_status":"captured_only_no_mapping_claim","child_count":12,"fresh_pin_child_count":0,"head":"bd159c3d6086961080a052f24892fa4f36cec082","history_map":{"path":"tools/candidate/schema_history/source_closure_candidate_schema_v5.241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f.json","sha256":"241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f"},"identity_scope":"Twelve fresh public Parser/MemberSerializer outputs under the exact frozen successor raw map. The supplied head is recorded as an identity coordinate for the frozen working-tree bytes; no CaptureRunner/VerifiedView certification, fresh Pin production, Pin equality, or semantic parity is claimed.","input_snapshot_sha256":"e718ce084a105b09a5a0e8006b7004f346e6cbecbc97f3841c3f7ce52ef43d59","input_snapshot_unchanged":true,"map_source_count":62,"pin":{"checker":"tools/oracle/check_source_closure_full_ast_pin.py","checker_sha256":"3890bd62c482e7da91d385ff145d8f4fabf85a52a01a31f0eba70ce4a61c700e","commit":"73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef","schema_map":"tools/oracle/pin_full_ast_projection/schema-v1.json","schema_sha256":"feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d","tree":"730a7bb495489de56f9d9681e2f6fbcf86d64794","version":"1.21.1"},"pin_policy":"Prior immutable Pin artifacts are only byte-verified inputs; any future epoch copy must retain exact bytes and cite its prior path/hash.","prepared_binding_bytes":136676839,"prepared_binding_count":5405,"prepared_snapshot_sha256":"e718ce084a105b09a5a0e8006b7004f346e6cbecbc97f3841c3f7ce52ef43d59","prepared_state_sha256":"358bde32eabdea78c15983faabd7471016ade23419b879795592ba8e21950026","prepared_state_status":"prepared_not_captured","source_freeze_manifest_ref":"/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/root-source-freeze.json","source_freeze_manifest_sha256":"abeb1af5f53333d47e8ec4fb966df0587b646cb682fb1a0bc3bf8d1f002ed6c5","source_manifest_member_count":12,"source_manifest_ref":"/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/source-manifest.json","source_manifest_sha256":"6ae0fadff48b64029885ea303e51494b48b18c571cf4b4d58d64b7922eeefaa6","supervisor_sha256":"8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2"}'), "capture batch differs from the exact frozen 12-output provenance")
+    require(type(batch) is dict and batch.get("capture_result_sha256") == CAPTURE_RESULT_SHA256
+            and batch.get("capture_result_status") == "captured_only_no_mapping_claim"
+            and batch.get("candidate_schema", {}).get("map_raw_sha256") == digest
+            and batch.get("head") == "bd159c3d6086961080a052f24892fa4f36cec082"
+            and batch.get("child_count") == 12 and batch.get("artifact_count") == 12
+            and batch.get("fresh_pin_child_count") == 0 and batch.get("input_snapshot_unchanged") is True
+            and batch.get("source_freeze_manifest_sha256") == "abeb1af5f53333d47e8ec4fb966df0587b646cb682fb1a0bc3bf8d1f002ed6c5",
+            "capture batch does not bind the frozen 12-artifact successor run")
     require(manifest["schema"] == "adamas-v2-begin-rescue-expression-captures/v1"
             and manifest["candidate_schema_id"] == V5_ID
             and manifest["candidate_schema_version"] == 5
@@ -117,12 +139,12 @@ def load_fixture_rows(wire: Any, schema: dict[str, Any], digest: str) -> dict[st
     result: dict[str, tuple[dict[str, Any], bytes, bytes]] = {}
     for row in rows:
         require(type(row) is dict and set(row) == {
-            "case", "source", "source_bytes", "source_sha256", "candidate", "candidate_bytes", "candidate_sha256",
+            "case", "source", "source_bytes", "source_sha256", "candidate", "candidate_bytes", "candidate_sha256", "capture_receipt",
         }, f"{row.get('case')}: capture row fields differ from the closed checker contract")
         case = row["case"]
         require(type(case) is str and case not in result, "capture manifest contains a duplicate or invalid case")
-        source_relative = f"spec/frontend/fixtures/begin_rescue_expression/current-v5-successor/{case}.cr"
-        candidate_relative = f"spec/frontend/fixtures/begin_rescue_expression/current-v5-successor/{case}.candidate-v5.json"
+        source_relative = f"spec/frontend/fixtures/begin_rescue_expression/current-v5-successor-c29d791c/{case}.cr"
+        candidate_relative = f"spec/frontend/fixtures/begin_rescue_expression/current-v5-successor-c29d791c/{case}.candidate-v5.json"
         require(row["source"] == source_relative and row["candidate"] == candidate_relative,
                 f"{case}: fixture paths differ from the pinned current-successor layout")
         source_path = ROOT / source_relative
@@ -132,6 +154,17 @@ def load_fixture_rows(wire: Any, schema: dict[str, Any], digest: str) -> dict[st
         require(type(row["source_bytes"]) is int and row["source_bytes"] == len(source)
                 and type(row["candidate_bytes"]) is int and row["candidate_bytes"] == len(artifact_raw),
                 f"{case}: source or artifact byte count differs from the frozen binding")
+        receipt = row["capture_receipt"]
+        require(type(receipt) is dict and receipt.get("capture_result_sha256") == CAPTURE_RESULT_SHA256
+                and receipt.get("capture_id") == f"begin_rescue_{case}"
+                and receipt.get("status") == "PASS" and receipt.get("exit_code") == 0
+                and receipt.get("timed_out") is False and receipt.get("streams_complete") is True
+                and receipt.get("process_group_absent_after_cleanup") is True
+                and receipt.get("artifact") == {"bytes": len(artifact_raw), "sha256": sha256(artifact_raw)}
+                and receipt.get("producer_receipt_sha256") == receipt.get("stdout", {}).get("sha256")
+                and receipt.get("stderr") == {"bytes": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+                and receipt.get("tree_sha256") == receipt.get("prior_tree_sha256"),
+                f"{case}: fresh capture receipt is incomplete or differs from the held tree")
         artifact = wire.parse_json(artifact_raw, cap=wire.MAX_ARTIFACT_BYTES_EACH, label=f"{case} artifact")
         require(type(artifact) is dict and artifact.get("schema") == V5_ID
                 and artifact.get("parse") == {"status": "Complete", "issue": None}
@@ -159,6 +192,8 @@ def load_fixture_rows(wire: Any, schema: dict[str, Any], digest: str) -> dict[st
             candidate_schema_id=V5_ID,
             verified_schema_sha256=digest,
         )
+        require(receipt["tree_sha256"] == capture_receipt_tree_sha256(artifact["tree"]),
+                f"{case}: recorded exact tree digest differs from the fresh candidate")
         family_count = sum(node.get("kind") in FAMILY_KINDS for node in artifact["tree"]["nodes"])
         if case.endswith("_positive"):
             require(family_count >= 3, f"{case}: producer capture omitted Begin/Rescue family nodes")
@@ -331,6 +366,7 @@ def check_identity_guards(wire: Any, artifact: dict[str, Any], source: bytes,
     for label, claimed_digest in (
         ("absent loader identity", None),
         ("predecessor loader identity", PREDECESSOR_SHA256),
+        ("immediate predecessor loader identity", IMMEDIATE_PREDECESSOR_SHA256),
         ("unknown loader identity", "0" * 64),
     ):
         mutant = copy.deepcopy(artifact)
@@ -626,6 +662,12 @@ def check() -> None:
             "wire canonical successor identity is not frozen to the loaded schema content")
     predecessor = read_regular(PREDECESSOR_PATH, digest=PREDECESSOR_SHA256, label="immutable 77-kind predecessor")
     require(len(predecessor) == 24917, "immutable predecessor byte count changed")
+    immediate_predecessor = read_regular(
+        IMMEDIATE_PREDECESSOR_PATH,
+        digest=IMMEDIATE_PREDECESSOR_SHA256,
+        label="immutable immediate 80-kind predecessor",
+    )
+    require(len(immediate_predecessor) == 26261, "immediate predecessor byte count changed")
 
     fixtures = load_fixture_rows(wire, schema, digest)
     refusal_count = 0

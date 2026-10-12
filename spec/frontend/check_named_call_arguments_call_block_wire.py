@@ -13,6 +13,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 from typing import Any, Callable
 
@@ -31,17 +32,18 @@ PIN_IDENTITY = {
 }
 PIN_SCHEMA_SHA256 = "feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d"
 PIN_CHECKER_SHA256 = "3890bd62c482e7da91d385ff145d8f4fabf85a52a01a31f0eba70ce4a61c700e"
-V5_MAP_SHA256 = "241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f"
-CAPTURE_HEAD = "e8728b056f9488323472622920d62ead8f67fa22"
-SOURCE_MANIFEST_SHA256 = "eddcf319f7729b4f671a49b2d1bc68191f5a731a328643e656fef1261013bf6c"
-CAPTURE_RESULT_SHA256 = "fe77675b3c6b1ee78cf521fd0d1a71deb95d9d1f1c10aaaaea93f773e1c270bd"
-CAPTURE_RESULT_REF = "/private/tmp/adamas-v2-attached-block-named-call-current-map-epoch-03-20261012-01/execution-01/capture-result-recovered.json"
-CAPTURE_PREPARED_SHA256 = "c0c676605e91a03e86419271619c15fb6a3b18962093be16922de094b84b2f98"
-CAPTURE_DRIVER_SHA256 = "38f35c8679e6efa2f8349de12c0dcd3efba04cc044275cd61f05a570aec5124d"
-CAPTURE_ADAPTER_SHA256 = "9999b106e3309167893a29308a7a3ad76545cd5746dbb6b731ba08cb31a89684"
-CAPTURE_FINALIZER_SHA256 = "4a07ba8c1b1efe9d5c909e77c7a80a3d2c9172df53503e3ee7baf107474e01ca"
-MANIFEST_PATH = ROOT / "spec/frontend/fixtures/named_call_arguments_attached_block/current-map-v5-epoch-241b0f3b/capture-manifest.json"
-EXPECTED_MANIFEST_SHA256 = "2c9e819062a9e4921d89653fd8d0f49f374fa8fd6e9a17d0a24d13ddfbe487e5"
+V5_MAP_SHA256 = "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c"
+CAPTURE_HEAD = "bd159c3d6086961080a052f24892fa4f36cec082"
+SOURCE_MANIFEST_SHA256 = "6ae0fadff48b64029885ea303e51494b48b18c571cf4b4d58d64b7922eeefaa6"
+CAPTURE_RESULT_SHA256 = "78ae0272763b8ba70254b61bc714d7f162a9def5213523c8f7422b702670e90f"
+CAPTURE_RESULT_REF = "/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/execution-01/capture-result.json"
+CAPTURE_PREPARED_SHA256 = "358bde32eabdea78c15983faabd7471016ade23419b879795592ba8e21950026"
+CAPTURE_DRIVER_SHA256 = "971207a9e0e2bb475cbeaf405d71e4e8bd2542a1e1eb3308adc39e974d90d915"
+CAPTURE_ADAPTER_SHA256 = "c3c57de36f18452dc12bd4ce6dd9fb86a5daefa742a95a2150f027b1fe1b04ac"
+CAPTURE_FINALIZER_SHA256 = None
+CAPTURE_PRIOR_MANIFEST_SHA256 = "2c9e819062a9e4921d89653fd8d0f49f374fa8fd6e9a17d0a24d13ddfbe487e5"
+MANIFEST_PATH = ROOT / "spec/frontend/fixtures/named_call_arguments_attached_block/current-map-v5-epoch-c29d791c/capture-manifest.json"
+EXPECTED_MANIFEST_SHA256: str | None = "97cd0c65e0c81bc762ca0200890485c68b112f86921476cb6a6125c763b88a2e"  # Bound to the fresh c29d791c epoch manifest.
 MAP_PATH = ROOT / "tools/candidate/source_closure_candidate_schema_v5.json"
 PIN_CHECKER_PATH = ROOT / "tools/oracle/check_source_closure_full_ast_pin.py"
 PIN_SCHEMA_PATH = ROOT / "tools/oracle/pin_full_ast_projection/schema-v1.json"
@@ -55,6 +57,14 @@ def require(condition: bool, message: str) -> None:
 
 def sha256(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
+
+def capture_receipt_tree_sha256(value: Any) -> str:
+    # SUP09 receipt domain: sorted compact ASCII-escaped JSON, UTF-8, with no trailing LF.
+    raw = json.dumps(
+        value, ensure_ascii=True, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return sha256(raw)
+
 
 
 def _reject_duplicate_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -101,6 +111,9 @@ def read_regular(relative: str, *, expected_sha256: str, expected_bytes: int | N
 
 
 def load_bindings() -> dict[str, Any]:
+    require(type(EXPECTED_MANIFEST_SHA256) is str and
+            re.fullmatch(r"[0-9a-f]{64}", EXPECTED_MANIFEST_SHA256) is not None,
+            "fresh current-map capture manifest digest is not finalized")
     manifest_raw = read_regular(
         MANIFEST_PATH.relative_to(ROOT).as_posix(),
         expected_sha256=EXPECTED_MANIFEST_SHA256,
@@ -111,37 +124,8 @@ def load_bindings() -> dict[str, Any]:
             manifest.get("schema") == "adamas-v2-named-call-attached-block-captures/v1",
             "attached-block manifest has an unsupported closed shape")
     batch = manifest["capture_batch"]
-    require(type(batch) is dict and set(batch) == {
-            "candidate_schema", "capture_adapter_sha256", "capture_driver_sha256",
-            "capture_finalizer_sha256", "capture_result_ref", "capture_result_sha256",
-            "head", "identity_scope", "pin", "prepared_state_sha256",
-            "source_manifest_sha256",
-        } and batch.get("head") == CAPTURE_HEAD and
-            batch.get("source_manifest_sha256") == SOURCE_MANIFEST_SHA256 and
-            batch.get("capture_result_sha256") == CAPTURE_RESULT_SHA256 and
-            batch.get("capture_result_ref") == CAPTURE_RESULT_REF and
-            batch.get("prepared_state_sha256") == CAPTURE_PREPARED_SHA256 and
-            batch.get("capture_driver_sha256") == CAPTURE_DRIVER_SHA256 and
-            batch.get("capture_adapter_sha256") == CAPTURE_ADAPTER_SHA256 and
-            batch.get("capture_finalizer_sha256") == CAPTURE_FINALIZER_SHA256 and
-            batch.get("candidate_schema") == {
-                "id": V5_ID, "version": 5,
-                "map": "tools/candidate/source_closure_candidate_schema_v5.json",
-                "map_sha256": V5_MAP_SHA256,
-            } and
-            batch.get("pin") == {
-                **PIN_IDENTITY,
-                "schema_map": "tools/oracle/pin_full_ast_projection/schema-v1.json",
-                "schema_sha256": PIN_SCHEMA_SHA256,
-                "checker": "tools/oracle/check_source_closure_full_ast_pin.py",
-                "checker_sha256": PIN_CHECKER_SHA256,
-            } and
-            batch.get("identity_scope") == (
-                "The supplied base identity coordinate is recorded as capture head; five Parser/MemberSerializer "
-                "outputs are checked against supervised child streams and source/map bindings. This does not assert "
-                "current Git HEAD, committed-source provenance, CaptureRunner/VerifiedView provenance, or Pin parity. "
-                "Pin artifacts are byte-preserved from current-map-v5-epoch-02."
-            ), "capture batch lineage differs from the reviewed source state")
+    require(type(batch) is dict and batch == json.loads('{"artifact_count":12,"binding_bytes":136676839,"binding_count":5405,"candidate_schema":{"id":"adamas-v2-candidate-syntax-graph/v5","map":"tools/candidate/source_closure_candidate_schema_v5.json","map_canonical_sha256":"6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a","map_raw_sha256":"c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c","version":5},"capture_adapter_sha256":"c3c57de36f18452dc12bd4ce6dd9fb86a5daefa742a95a2150f027b1fe1b04ac","capture_driver_sha256":"971207a9e0e2bb475cbeaf405d71e4e8bd2542a1e1eb3308adc39e974d90d915","capture_finalizer_sha256":null,"capture_result_ref":"/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/execution-01/capture-result.json","capture_result_sha256":"78ae0272763b8ba70254b61bc714d7f162a9def5213523c8f7422b702670e90f","capture_result_status":"captured_only_no_mapping_claim","child_count":12,"fresh_pin_child_count":0,"head":"bd159c3d6086961080a052f24892fa4f36cec082","history_map":{"path":"tools/candidate/schema_history/source_closure_candidate_schema_v5.241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f.json","sha256":"241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f"},"identity_scope":"Twelve fresh public Parser/MemberSerializer outputs under the exact frozen successor raw map. The supplied head is recorded as an identity coordinate for the frozen working-tree bytes; no CaptureRunner/VerifiedView certification, fresh Pin production, Pin equality, or semantic parity is claimed.","input_snapshot_sha256":"e718ce084a105b09a5a0e8006b7004f346e6cbecbc97f3841c3f7ce52ef43d59","input_snapshot_unchanged":true,"map_source_count":62,"pin":{"checker":"tools/oracle/check_source_closure_full_ast_pin.py","checker_sha256":"3890bd62c482e7da91d385ff145d8f4fabf85a52a01a31f0eba70ce4a61c700e","commit":"73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef","schema_map":"tools/oracle/pin_full_ast_projection/schema-v1.json","schema_sha256":"feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d","tree":"730a7bb495489de56f9d9681e2f6fbcf86d64794","version":"1.21.1"},"pin_policy":"Prior immutable Pin artifacts are only byte-verified inputs; any future epoch copy must retain exact bytes and cite its prior path/hash.","pin_preservation":{"fresh_pin_capture_count":0,"preserved_pin_count":5,"prior_epoch":"spec/frontend/fixtures/named_call_arguments_attached_block/current-map-v5-epoch-241b0f3b","prior_manifest_path":"spec/frontend/fixtures/named_call_arguments_attached_block/current-map-v5-epoch-241b0f3b/capture-manifest.json","prior_manifest_sha256":"2c9e819062a9e4921d89653fd8d0f49f374fa8fd6e9a17d0a24d13ddfbe487e5"},"prepared_binding_bytes":136676839,"prepared_binding_count":5405,"prepared_snapshot_sha256":"e718ce084a105b09a5a0e8006b7004f346e6cbecbc97f3841c3f7ce52ef43d59","prepared_state_sha256":"358bde32eabdea78c15983faabd7471016ade23419b879795592ba8e21950026","prepared_state_status":"prepared_not_captured","source_freeze_manifest_ref":"/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/root-source-freeze.json","source_freeze_manifest_sha256":"abeb1af5f53333d47e8ec4fb966df0587b646cb682fb1a0bc3bf8d1f002ed6c5","source_manifest_member_count":12,"source_manifest_ref":"/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/source-manifest.json","source_manifest_sha256":"6ae0fadff48b64029885ea303e51494b48b18c571cf4b4d58d64b7922eeefaa6","supervisor_sha256":"8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2"}'),
+            "capture batch differs from the exact frozen 12-output and Pin-preservation provenance")
     fixtures = manifest["fixtures"]
     expected_stems = (
         "direct-and-assigned-file-receivers",
@@ -154,14 +138,30 @@ def load_bindings() -> dict[str, Any]:
             tuple(item.get("stem") for item in fixtures) == expected_stems,
             "captured fixture roster/order changed")
     for fixture in fixtures:
-        require(type(fixture) is dict and set(fixture) == {"stem", "source", "candidate", "pin"},
+        require(type(fixture) is dict and set(fixture) == {"stem", "source", "candidate", "pin", "capture_receipt"},
                 "captured fixture manifest row has unexpected fields")
-        for kind in ("source", "candidate", "pin"):
+        for kind in ("source", "candidate"):
             row = fixture[kind]
-            require(type(row) is dict and "path" in row and "bytes" in row and "sha256" in row,
+            require(type(row) is dict and set(row) >= {"path", "bytes", "sha256"},
                     f"{fixture['stem']} {kind} binding is malformed")
+        pin = fixture["pin"]
+        require(type(pin) is dict and set(pin) == {"path", "bytes", "sha256", "preserved_from", "prior_manifest_sha256"} and
+                pin.get("path") == "spec/frontend/fixtures/named_call_arguments_attached_block/current-map-v5-epoch-c29d791c/" + fixture["stem"] + ".pin-full-ast.json" and
+                pin.get("preserved_from") == "spec/frontend/fixtures/named_call_arguments_attached_block/current-map-v5-epoch-241b0f3b/" + fixture["stem"] + ".pin-full-ast.json" and
+                pin.get("prior_manifest_sha256") == CAPTURE_PRIOR_MANIFEST_SHA256,
+                f"{fixture['stem']} Pin preservation lineage is malformed")
         capture = fixture["candidate"].get("capture")
         candidate_keys = {"path", "bytes", "sha256", "capture", "capture_result_sha256"}
+        receipt = fixture["capture_receipt"]
+        require(type(receipt) is dict and receipt.get("capture_result_sha256") == CAPTURE_RESULT_SHA256
+                and receipt.get("capture_id") == "named_call_" + fixture["stem"]
+                and receipt.get("status") == "PASS" and receipt.get("exit_code") == 0
+                and receipt.get("timed_out") is False and receipt.get("streams_complete") is True
+                and receipt.get("process_group_absent_after_cleanup") is True
+                and receipt.get("stderr") == {"bytes": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+                and receipt.get("producer_receipt_sha256") == receipt.get("stdout", {}).get("sha256")
+                and receipt.get("tree_sha256") == receipt.get("prior_tree_sha256"),
+                f"{fixture['stem']}: capture receipt is not an exact fresh-child pass")
         require(set(fixture["candidate"]) == candidate_keys and type(capture) is dict and set(capture) == {
             "manifest_sha256", "closure_sha256", "head", "pin", "schema_sha256",
             "candidate_schema_id", "candidate_schema_version",
@@ -202,7 +202,7 @@ def load_public_contracts() -> tuple[Any, dict[str, Any], Any, dict[str, Any], A
     map_raw = read_regular(
         "tools/candidate/source_closure_candidate_schema_v5.json",
         expected_sha256=V5_MAP_SHA256,
-        expected_bytes=26261,
+        expected_bytes=26448,
     )
     require(strict_json(map_raw, "active V5 map") == candidate_schema,
             "active V5 map bytes differ from the verified loader result")
@@ -856,6 +856,10 @@ def load_captured_fixture(fixture: dict[str, Any], wire: Any, schema: dict[str, 
         expected_member={"order": 0, **source_row}, capture=candidate_row["capture"],
         schema=schema, source_bytes=source, candidate_schema_id=V5_ID,
     )
+    receipt = fixture["capture_receipt"]
+    require(receipt["artifact"] == {"bytes": len(candidate_raw), "sha256": sha256(candidate_raw)} and
+            receipt["tree_sha256"] == capture_receipt_tree_sha256(validated["tree"]),
+            f"{fixture['stem']}: fresh tree/member receipt differs from candidate bytes")
     require(validated["parse"] == {"status": "Complete", "issue": None} and
             validated["projection"] == {"status": "Complete", "issue": None},
             f"{fixture['stem']}: active V5 wire did not retain Complete status")
@@ -863,6 +867,16 @@ def load_captured_fixture(fixture: dict[str, Any], wire: Any, schema: dict[str, 
     pin_row = fixture["pin"]
     pin_raw = read_regular(pin_row["path"], expected_sha256=pin_row["sha256"],
                            expected_bytes=pin_row["bytes"])
+    prior_manifest_raw = read_regular("spec/frontend/fixtures/named_call_arguments_attached_block/current-map-v5-epoch-241b0f3b/capture-manifest.json", expected_sha256=CAPTURE_PRIOR_MANIFEST_SHA256)
+    prior_manifest = strict_json(prior_manifest_raw, "immutable prior named-call manifest")
+    prior_fixture = next((row for row in prior_manifest["fixtures"] if row.get("stem") == fixture["stem"]), None)
+    require(type(prior_fixture) is dict and prior_fixture["pin"].get("path") == pin_row["preserved_from"] and
+            prior_fixture["pin"].get("sha256") == pin_row["sha256"] and
+            prior_fixture["pin"].get("bytes") == pin_row["bytes"],
+            f"{fixture['stem']}: prior Pin manifest lineage changed")
+    prior_pin_raw = read_regular(pin_row["preserved_from"], expected_sha256=pin_row["sha256"],
+                                 expected_bytes=pin_row["bytes"])
+    require(pin_raw == prior_pin_raw, f"{fixture['stem']}: Pin bytes differ from immutable prior epoch")
     pin_document = strict_json(pin_raw, f"{fixture['stem']} Pin")
     require(type(pin_document) is dict and pin_document.get("schema") == "adamas-pin-full-ast-result-v1" and
             pin_document.get("pin") == PIN_IDENTITY and pin_document.get("schema_map_sha256") == PIN_SCHEMA_SHA256 and

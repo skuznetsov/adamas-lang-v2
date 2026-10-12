@@ -26,11 +26,13 @@ if not ((ROOT / "shard.yml").is_file() and
         (ROOT / "tools/candidate/source_closure_ast_comparison/normalize.py").is_file()):
     raise RuntimeError("checker must be copied to spec/frontend in the repository")
 
-FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures/type_alias_pin_projection_live_epoch_09"
-FIXTURE_RELATIVE_ROOT = "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_09"
+FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures/type_alias_pin_projection_live_epoch_10"
+FIXTURE_RELATIVE_ROOT = "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10"
 FIXTURE_LOGICAL_ROOT = "spec/frontend/fixtures/type_alias_pin_projection"
 MANIFEST_PATH = FIXTURE_ROOT / "capture-manifest.json"
-EXPECTED_MANIFEST_SHA256 = "cce1f16e7a118379ee9b8052e7940e2347ba5df798757d93600ebb7106c9c38d"  # Fresh current-map capture epoch 09 manifest.
+EXPECTED_MANIFEST_SHA256: str | None = "f4fba26877893e3e013cdfd81bf51ccdf130e4ca223fc1d0fb3fc24c2474d8fc"  # Bound to the fresh epoch 10 candidate pair and preserved Pins.
+EXPECTED_BATCH_RESULT_SHA256 = "78ae0272763b8ba70254b61bc714d7f162a9def5213523c8f7422b702670e90f"
+EXPECTED_PRIOR_MANIFEST_SHA256 = "cce1f16e7a118379ee9b8052e7940e2347ba5df798757d93600ebb7106c9c38d"
 V5_ID = "adamas-v2-candidate-syntax-graph/v5"
 PIN_IDENTITY = {
     "version": "1.21.1",
@@ -50,6 +52,18 @@ def require(condition: bool, message: str) -> None:
 
 def sha256(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
+
+def capture_receipt_tree_sha256(value: Any) -> str:
+    # SUP09 receipt domain: sorted compact ASCII-escaped JSON, UTF-8, with no trailing LF.
+    raw = json.dumps(
+        value, ensure_ascii=True, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return sha256(raw)
+
+
+
+def canonical_json(value: Any) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
 def _pairs_no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -130,12 +144,15 @@ def load_bindings(current_map_sha256: str) -> dict[str, Any]:
     raw = read_regular(MANIFEST_PATH, expected_sha256=EXPECTED_MANIFEST_SHA256,
                        label="fresh current-epoch TypeAlias fixture manifest")
     value = strict_json(raw, "fresh current-epoch TypeAlias fixture manifest")
-    require(type(value) is dict and set(value) == {"schema", "capture", "fixtures"} and
+    require(type(value) is dict and set(value) == {"schema", "capture_batch", "capture", "fixtures"} and
             value.get("schema") == "adamas-v2-type-alias-pin-projection-fixtures/v1",
             "fresh TypeAlias fixture manifest has an unsupported closed shape")
+    batch = value["capture_batch"]
+    require(type(batch) is dict and batch == json.loads('{"artifact_count":12,"binding_bytes":136676839,"binding_count":5405,"candidate_schema":{"id":"adamas-v2-candidate-syntax-graph/v5","map":"tools/candidate/source_closure_candidate_schema_v5.json","map_canonical_sha256":"6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a","map_raw_sha256":"c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c","version":5},"capture_adapter_sha256":"c3c57de36f18452dc12bd4ce6dd9fb86a5daefa742a95a2150f027b1fe1b04ac","capture_driver_sha256":"971207a9e0e2bb475cbeaf405d71e4e8bd2542a1e1eb3308adc39e974d90d915","capture_finalizer_sha256":null,"capture_result_ref":"/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/execution-01/capture-result.json","capture_result_sha256":"78ae0272763b8ba70254b61bc714d7f162a9def5213523c8f7422b702670e90f","capture_result_status":"captured_only_no_mapping_claim","child_count":12,"fresh_pin_child_count":0,"head":"bd159c3d6086961080a052f24892fa4f36cec082","history_map":{"path":"tools/candidate/schema_history/source_closure_candidate_schema_v5.241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f.json","sha256":"241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f"},"identity_scope":"Twelve fresh public Parser/MemberSerializer outputs under the exact frozen successor raw map. The supplied head is recorded as an identity coordinate for the frozen working-tree bytes; no CaptureRunner/VerifiedView certification, fresh Pin production, Pin equality, or semantic parity is claimed.","input_snapshot_sha256":"e718ce084a105b09a5a0e8006b7004f346e6cbecbc97f3841c3f7ce52ef43d59","input_snapshot_unchanged":true,"map_source_count":62,"pin":{"checker":"tools/oracle/check_source_closure_full_ast_pin.py","checker_sha256":"3890bd62c482e7da91d385ff145d8f4fabf85a52a01a31f0eba70ce4a61c700e","commit":"73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef","schema_map":"tools/oracle/pin_full_ast_projection/schema-v1.json","schema_sha256":"feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d","tree":"730a7bb495489de56f9d9681e2f6fbcf86d64794","version":"1.21.1"},"pin_policy":"Prior immutable Pin artifacts are only byte-verified inputs; any future epoch copy must retain exact bytes and cite its prior path/hash.","prepared_binding_bytes":136676839,"prepared_binding_count":5405,"prepared_snapshot_sha256":"e718ce084a105b09a5a0e8006b7004f346e6cbecbc97f3841c3f7ce52ef43d59","prepared_state_sha256":"358bde32eabdea78c15983faabd7471016ade23419b879795592ba8e21950026","prepared_state_status":"prepared_not_captured","source_freeze_manifest_ref":"/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/root-source-freeze.json","source_freeze_manifest_sha256":"abeb1af5f53333d47e8ec4fb966df0587b646cb682fb1a0bc3bf8d1f002ed6c5","source_manifest_member_count":12,"source_manifest_ref":"/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/source-manifest.json","source_manifest_sha256":"6ae0fadff48b64029885ea303e51494b48b18c571cf4b4d58d64b7922eeefaa6","supervisor_sha256":"8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2"}'),
+            "capture batch differs from the exact frozen 12-output provenance")
     capture = value["capture"]
     require(type(capture) is dict and set(capture) == {
-        "head", "pin", "candidate", "candidate_adapter", "local_capture",
+        "head", "pin", "candidate", "candidate_adapter", "local_capture", "pin_preservation",
     }, "fixture capture lineage has an unexpected shape")
     require(type(capture["head"]) is str and re.fullmatch(r"[0-9a-f]{40}", capture["head"]) is not None,
             "fresh fixture source-state HEAD is malformed")
@@ -161,7 +178,8 @@ def load_bindings(current_map_sha256: str) -> dict[str, Any]:
     adapter = capture["candidate_adapter"]
     require(type(adapter) is dict and set(adapter) == {"sha256", "origin"} and
             type(adapter.get("sha256")) is str and re.fullmatch(r"[0-9a-f]{64}", adapter["sha256"]) is not None and
-            type(adapter.get("origin")) is str and bool(adapter["origin"]),
+            type(adapter.get("origin")) is str and bool(adapter["origin"]) and
+            adapter.get("sha256") == "c3c57de36f18452dc12bd4ce6dd9fb86a5daefa742a95a2150f027b1fe1b04ac",
             "fresh local candidate-adapter lineage is malformed")
     local = capture["local_capture"]
     require(type(local) is dict and set(local) == {
@@ -169,30 +187,49 @@ def load_bindings(current_map_sha256: str) -> dict[str, Any]:
         "prepared_state_status", "prepared_snapshot_sha256", "prepared_binding_count",
         "prepared_binding_bytes", "capture_driver_sha256", "capture_adapter_sha256",
         "supervisor_sha256", "child_count", "artifact_count", "input_snapshot_unchanged",
-        "identity_scope", "capture_runner_identity", "verified_view_certification", "child_stream_receipts",
+        "identity_scope", "receipt_scope", "capture_runner_identity", "verified_view_certification",
+        "fresh_pin_capture_count", "child_stream_receipts",
     }, "local capture evidence has an unexpected shape")
     for field in ("capture_result_sha256", "prepared_state_sha256", "prepared_snapshot_sha256",
                   "capture_driver_sha256", "capture_adapter_sha256", "supervisor_sha256"):
         require(type(local[field]) is str and re.fullmatch(r"[0-9a-f]{64}", local[field]) is not None,
                 f"fresh local capture {field} is malformed")
     require(local["capture_result_status"] == "captured_only_no_mapping_claim" and
-            local["prepared_state_status"] == "source_snapshot_before_children" and
+            local["prepared_state_status"] == "prepared_not_captured" and
             type(local["prepared_binding_count"]) is int and local["prepared_binding_count"] > 0 and
             type(local["prepared_binding_bytes"]) is int and local["prepared_binding_bytes"] > 0 and
-            local["child_count"] == 4 and local["artifact_count"] == 4 and
+            local["child_count"] == 12 and local["artifact_count"] == 12 and
+            local["fresh_pin_capture_count"] == 0 and
             local["input_snapshot_unchanged"] is True and
-            local["identity_scope"] == (
-                "The candidate artifacts use a synthetic fixture-local identity reconstructed from each logical source path and byte hash. "
-                "Artifacts were emitted by the public Parser and MemberSerializer under the current map. "
-                "This is not CaptureRunner identity or VerifiedView certification."
-            ) and local["capture_runner_identity"] is False and
+            local["identity_scope"] == "Twelve fresh public Parser/MemberSerializer outputs under the exact frozen successor raw map. The supplied head is recorded as an identity coordinate for the frozen working-tree bytes; no CaptureRunner/VerifiedView certification, fresh Pin production, Pin equality, or semantic parity is claimed." and
+            local["receipt_scope"] == "The two listed child receipts are only the fresh TypeAlias candidate captures; the other ten batch outputs are bound by capture_batch. Pins were copied from the prior immutable epoch and have no fresh child receipts." and
+            local["capture_runner_identity"] is False and
             local["verified_view_certification"] is False,
             "fresh local capture scope or bounded receipt fields changed")
     receipts = local["child_stream_receipts"]
-    expected_names = ["pin-path_alias", "candidate-path_alias",
-                      "pin-path_union_alias", "candidate-path_union_alias"]
+    expected_names = ["type_alias_path_alias", "type_alias_path_union_alias"]
     require(type(receipts) is list and len(receipts) == len(expected_names),
             "fresh local capture stream receipt count differs")
+    pin_provenance = capture["pin_preservation"]
+    require(type(pin_provenance) is dict and pin_provenance == {
+        "prior_epoch": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_09",
+        "prior_manifest_path": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_09/capture-manifest.json",
+        "prior_manifest_sha256": EXPECTED_PRIOR_MANIFEST_SHA256,
+        "fresh_pin_capture_count": 0, "preserved_pin_count": 2, "rows": pin_provenance.get("rows"),
+        "prior_pin_receipts": pin_provenance.get("prior_pin_receipts"),
+    } and type(pin_provenance.get("rows")) is list and len(pin_provenance["rows"]) == 2,
+        "Pin artifacts are not explicitly linked to the immutable epoch-09 producer lineage")
+    prior_manifest_raw = _repo_file(pin_provenance["prior_manifest_path"],
+        expected_sha256=EXPECTED_PRIOR_MANIFEST_SHA256, label="immutable prior TypeAlias manifest")
+    prior_manifest = strict_json(prior_manifest_raw, "immutable prior TypeAlias manifest")
+    prior_local = prior_manifest["capture"]["local_capture"]
+    require(prior_local["child_count"] == 4 and prior_local["artifact_count"] == 4 and
+            [row["name"] for row in prior_local["child_stream_receipts"]] == [
+                "pin-path_alias", "candidate-path_alias", "pin-path_union_alias", "candidate-path_union_alias"],
+            "prior epoch does not retain its actual two Pin and two candidate child receipts")
+    require(pin_provenance["prior_pin_receipts"] == [
+                row for row in prior_local["child_stream_receipts"] if row.get("name", "").startswith("pin-")],
+            "preserved Pin producer receipts differ from the immutable prior epoch")
     for receipt, name in zip(receipts, expected_names):
         require(type(receipt) is dict and set(receipt) == {
             "name", "exit_code", "status", "timed_out", "streams_complete",
@@ -221,7 +258,7 @@ def load_bindings(current_map_sha256: str) -> dict[str, Any]:
     physical_prefix = FIXTURE_RELATIVE_ROOT + "/"
     for fixture in fixtures:
         require(type(fixture) is dict and set(fixture) == {
-            "stem", "source", "artifacts", "alias_name", "rhs_kind", "rhs_names",
+            "stem", "source", "artifacts", "capture_receipt", "alias_name", "rhs_kind", "rhs_names",
         }, "fixture row has an unexpected shape")
         raw_rhs_names = fixture["rhs_names"]
         require(type(raw_rhs_names) is list and bool(raw_rhs_names) and
@@ -253,10 +290,30 @@ def load_bindings(current_map_sha256: str) -> dict[str, Any]:
             "candidate": f"{physical_prefix}{fixture['stem']}.candidate-v5.json",
         }
         for kind, artifact in artifacts.items():
-            require(type(artifact) is dict and set(artifact) == {"path", "bytes", "sha256"},
+            expected_artifact_keys = {"path", "bytes", "sha256", "preserved_from"} if kind == "pin" else {"path", "bytes", "sha256"}
+            require(type(artifact) is dict and set(artifact) == expected_artifact_keys,
                     f"{fixture['stem']} {kind} artifact binding has an unexpected shape")
             require(artifact["path"] == expected_names[kind],
                     f"{fixture['stem']} {kind} artifact does not use its fixed live-epoch path")
+            if kind == "pin":
+                require(artifact["preserved_from"] == "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_09/" + fixture["stem"] + ".pin-full-ast.json",
+                        f"{fixture['stem']} Pin source is not the immutable epoch-09 artifact")
+        receipt = fixture["capture_receipt"]
+        require(type(receipt) is dict and receipt.get("capture_result_sha256") == EXPECTED_BATCH_RESULT_SHA256
+                and receipt.get("capture_id") == "type_alias_" + fixture["stem"]
+                and receipt.get("status") == "PASS" and receipt.get("exit_code") == 0
+                and receipt.get("timed_out") is False and receipt.get("streams_complete") is True
+                and receipt.get("process_group_absent_after_cleanup") is True
+                and receipt.get("stderr") == {"bytes": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+                and receipt.get("producer_receipt_sha256") == receipt.get("stdout", {}).get("sha256")
+                and receipt.get("tree_sha256") == receipt.get("prior_tree_sha256"),
+                f"{fixture['stem']}: TypeAlias candidate receipt is not a fresh child pass")
+        pin_row = next((row for row in pin_provenance["rows"] if row.get("stem") == fixture["stem"]), None)
+        require(type(pin_row) is dict and pin_row.get("source_path") == artifacts["pin"]["preserved_from"]
+                and pin_row.get("destination_path") == artifacts["pin"]["path"]
+                and pin_row.get("sha256") == artifacts["pin"]["sha256"]
+                and pin_row.get("bytes") == artifacts["pin"]["bytes"],
+                f"{fixture['stem']}: Pin copy lineage differs from the exact manifest binding")
         row = dict(fixture)
         row["rhs_names"] = tuple(tuple(path_names) for path_names in raw_rhs_names)
         row.update({"logical_path": logical_path, "bytes": source_meta["bytes"],
@@ -555,6 +612,11 @@ def load_artifacts(bindings: dict[str, Any], fixture: dict[str, Any],
         require(len(raw) == binding["bytes"], f"{kind} artifact byte count differs from its binding")
         document = strict_json(raw, f"{kind} {fixture['stem']} artifact")
         if kind == "pin":
+            preserved_from = binding.get("preserved_from")
+            if preserved_from is not None:
+                prior_pin_raw = _repo_file(preserved_from, expected_sha256=binding["sha256"],
+                                           label=f"{fixture['stem']} prior Pin source")
+                require(raw == prior_pin_raw, f"{fixture['stem']}: Pin bytes changed during epoch copy")
             require(document.get("schema") == "adamas-pin-full-ast-result-v1" and
                     document.get("parse_status") == "accepted" and document.get("projection_status") == "projected",
                     "Pin artifact was not fully parsed/projected")
@@ -568,6 +630,10 @@ def load_artifacts(bindings: dict[str, Any], fixture: dict[str, Any],
                 raise AssertionError(f"public Pin full-AST wire validator refused {fixture['stem']}: {exc}") from exc
             loaded["pin_raw"], loaded["pin_doc"] = raw, document
         else:
+            receipt = fixture["capture_receipt"]
+            require(receipt.get("artifact") == {"bytes": len(raw), "sha256": sha256(raw)} and
+                    receipt.get("tree_sha256") == capture_receipt_tree_sha256(document["tree"]),
+                    f"{fixture['stem']}: fresh TypeAlias candidate/tree receipt differs")
             expected_member = {"order": 0, "path": fixture["logical_path"], "bytes": fixture["bytes"], "sha256": fixture["sha256"]}
             capture = _capture_identity(fixture, bindings["capture"]["head"], current_map_sha256)
             require(document.get("capture", {}).get("schema_sha256") == current_map_sha256,

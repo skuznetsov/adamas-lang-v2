@@ -314,9 +314,9 @@
       "sha256": "585903dc8b4a023bc33246880135e4dae0b84f9e1a970e219bb42f870bc56ed1"
     },
     {
-      "lines": "1-1605",
+      "lines": "1-1565",
       "path": "src/adamas_v2/frontend/parser.cr",
-      "sha256": "e63e508fabb097f4414cc6d096da8304423ac1dcfeb0fa837bbcae793bbfd3cc"
+      "sha256": "b6749e6b15fd2f05ed86fa0b269d05f699e62be5691ffc20fd95320a49a79caa"
     },
     {
       "lines": "1-19",
@@ -339,9 +339,9 @@
       "sha256": "6baa658cbc1e2e90c5834eb9bfb130a29a8512f0e02330bf0950b047eab575f1"
     },
     {
-      "lines": "1-139",
+      "lines": "1-140",
       "path": "src/adamas_v2.cr",
-      "sha256": "eb2c58e1d168cd8325db48f1c1f00d61e05ccecb09b62e27d7f5b2b90be3ba19"
+      "sha256": "da157c46d8fd1773cbfc55f9e8d6f7e80c005f166cb69c06dafafe721855c47c"
     },
     {
       "lines": "1-94",
@@ -562,6 +562,11 @@
       "lines": "1-192",
       "path": "src/adamas_v2/frontend/begin_rescue_parser.cr",
       "sha256": "17eef24fc0762af19d1b1c31d5bd9fdd8204aefc887d5819825be266bb7bbdb3"
+    },
+    {
+      "lines": "1-89",
+      "path": "src/adamas_v2/frontend/begin_rescue_body_parser.cr",
+      "sha256": "d67ff6009b8d3d5a3ea982d5088433eed5bd7437bd03b5490e336e4359aab418"
     },
     {
       "lines": "1-117",

@@ -1,0 +1,107 @@
+{
+  "schema": "adamas-v2-left-shift-current-map-capture/v1",
+  "capture_batch": {
+    "capture_result_ref": "/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/execution-01/capture-result.json",
+    "capture_result_sha256": "78ae0272763b8ba70254b61bc714d7f162a9def5213523c8f7422b702670e90f",
+    "capture_result_status": "captured_only_no_mapping_claim",
+    "source_manifest_ref": "/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/source-manifest.json",
+    "source_manifest_sha256": "6ae0fadff48b64029885ea303e51494b48b18c571cf4b4d58d64b7922eeefaa6",
+    "source_freeze_manifest_ref": "/private/tmp/adamas-v2-postsplit-v5-epoch-refresh-prep-20261012-03/root-source-freeze.json",
+    "source_freeze_manifest_sha256": "abeb1af5f53333d47e8ec4fb966df0587b646cb682fb1a0bc3bf8d1f002ed6c5",
+    "prepared_state_sha256": "358bde32eabdea78c15983faabd7471016ade23419b879795592ba8e21950026",
+    "prepared_state_status": "prepared_not_captured",
+    "prepared_snapshot_sha256": "e718ce084a105b09a5a0e8006b7004f346e6cbecbc97f3841c3f7ce52ef43d59",
+    "prepared_binding_count": 5405,
+    "prepared_binding_bytes": 136676839,
+    "input_snapshot_sha256": "e718ce084a105b09a5a0e8006b7004f346e6cbecbc97f3841c3f7ce52ef43d59",
+    "input_snapshot_unchanged": true,
+    "head": "bd159c3d6086961080a052f24892fa4f36cec082",
+    "identity_scope": "Twelve fresh public Parser/MemberSerializer outputs under the exact frozen successor raw map. The supplied head is recorded as an identity coordinate for the frozen working-tree bytes; no CaptureRunner/VerifiedView certification, fresh Pin production, Pin equality, or semantic parity is claimed.",
+    "candidate_schema": {
+      "id": "adamas-v2-candidate-syntax-graph/v5",
+      "version": 5,
+      "map": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "map_raw_sha256": "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c",
+      "map_canonical_sha256": "6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a"
+    },
+    "history_map": {
+      "path": "tools/candidate/schema_history/source_closure_candidate_schema_v5.241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f.json",
+      "sha256": "241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f"
+    },
+    "pin": {
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "schema_map": "tools/oracle/pin_full_ast_projection/schema-v1.json",
+      "schema_sha256": "feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d",
+      "checker": "tools/oracle/check_source_closure_full_ast_pin.py",
+      "checker_sha256": "3890bd62c482e7da91d385ff145d8f4fabf85a52a01a31f0eba70ce4a61c700e"
+    },
+    "capture_driver_sha256": "971207a9e0e2bb475cbeaf405d71e4e8bd2542a1e1eb3308adc39e974d90d915",
+    "capture_adapter_sha256": "c3c57de36f18452dc12bd4ce6dd9fb86a5daefa742a95a2150f027b1fe1b04ac",
+    "capture_finalizer_sha256": null,
+    "supervisor_sha256": "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2",
+    "binding_count": 5405,
+    "binding_bytes": 136676839,
+    "child_count": 12,
+    "artifact_count": 12,
+    "fresh_pin_child_count": 0,
+    "pin_policy": "Prior immutable Pin artifacts are only byte-verified inputs; any future epoch copy must retain exact bytes and cite its prior path/hash.",
+    "source_manifest_member_count": 12,
+    "map_source_count": 62
+  },
+  "source": {
+    "path": "spec/frontend/fixtures/left_shift_source_replay/witness.cr",
+    "fixture_path": "spec/frontend/fixtures/left_shift_source_replay/v5-map-epoch-c29d791c/witness.cr",
+    "bytes": 129,
+    "sha256": "a5849686e70593e3f8570304daeb2acbf06026354df2789079712a715edb0a1e"
+  },
+  "artifact": {
+    "path": "spec/frontend/fixtures/left_shift_source_replay/v5-map-epoch-c29d791c/wire_v5_candidate.json",
+    "bytes": 7628,
+    "sha256": "be5c7c72afb6ddceeb6703b3dbfbd936bb1f6144d93ed38276885ab8c14f974b"
+  },
+  "capture": {
+    "manifest_sha256": "a1e18c1067e5217510932eb53bc1d7f26a2d8896c497fe6da457694c0870fb58",
+    "closure_sha256": "c90a3cef7cfee4aceb9e2f4aedb074f80a4d04e2332dd5513027d657355dbcb7",
+    "head": "bd159c3d6086961080a052f24892fa4f36cec082",
+    "pin": {
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794"
+    },
+    "schema_sha256": "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c",
+    "candidate_schema_id": "adamas-v2-candidate-syntax-graph/v5",
+    "candidate_schema_version": 5
+  },
+  "producer": {
+    "adapter_origin": "Private adapter called the public AdamasV2::Parser and CandidateSourceClosureTree::MemberSerializer.",
+    "adapter_sha256": "c3c57de36f18452dc12bd4ce6dd9fb86a5daefa742a95a2150f027b1fe1b04ac",
+    "driver_sha256": "971207a9e0e2bb475cbeaf405d71e4e8bd2542a1e1eb3308adc39e974d90d915",
+    "private_step_receipt_sha256": "325d6450207528a386c9e7bc54655a0bdc79626f9f8ad78aa31c3a51b4d87e77",
+    "supervisor_sha256": "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2",
+    "status": "PASS",
+    "exit_code": 0,
+    "timed_out": false,
+    "streams_complete": true,
+    "process_group_absent_after_cleanup": true,
+    "stdout": {
+      "bytes": 1109,
+      "sha256": "7ba4a0a910159d4e0079add243108ac295f197ac3d9da1a3bccc37131ba832c3"
+    },
+    "stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "capture_id": "left_shift_witness",
+    "capture_result_sha256": "78ae0272763b8ba70254b61bc714d7f162a9def5213523c8f7422b702670e90f",
+    "tree_sha256": "6b696c3e12e1afa41082fec3a92e0c2ae86e85e592f79370f55e6f131d432922",
+    "prior_tree_sha256": "6b696c3e12e1afa41082fec3a92e0c2ae86e85e592f79370f55e6f131d432922",
+    "producer_receipt_sha256": "7ba4a0a910159d4e0079add243108ac295f197ac3d9da1a3bccc37131ba832c3"
+  },
+  "input_snapshot": {
+    "sha256": "e718ce084a105b09a5a0e8006b7004f346e6cbecbc97f3841c3f7ce52ef43d59",
+    "unchanged": true
+  },
+  "claim_scope": "One current-source Parser plus MemberSerializer V5 source replay; synthetic fixture identity only. No CaptureRunner/VerifiedView provenance, Pin AST production or comparison, runtime-semantic claim, or bootstrap claim."
+}

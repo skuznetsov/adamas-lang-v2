@@ -1,59 +1,38 @@
 # Begin/Rescue bounded implementation plan
 
-Status: **VERIFIED within the bounded SDD claim**. Final-gate attempt -04 passed all 14 steps and the independent root audit returned ROBUST for the recorded source/map/fixture scope. Attempts -01, -02, and -03 remain immutable failed aggregates. The adjacent Alias/left-shift refresh is supporting evidence only. The positive CaptureRunner unit test uses a fixture-local synthetic VerifiedView and does not establish production-census provenance. Follow the [frontier SDD](BEGIN_RESCUE_EXPRESSION_SDD.md); its bounded profile and fail-closed boundaries control this work.
+Status: **VERIFIED within the bounded module extraction, refreshed V5 wire/loader epoch, and 12 fixture-local artifact scope.** Gate -12 passed all 14 steps, including 73 focused examples and the full 143-spec / 1,732-example roster with zero failures, errors, or pending examples. Root independently audited the raw receipts and source snapshot and returned **ROBUST**. See the [frontier SDD](BEGIN_RESCUE_EXPRESSION_SDD.md) and [module evidence packet](../.landmark/evidence/begin-rescue-body-module-v5.json).
 
-## Current state
+## Executed DoD
 
-The parser/source-owner implementation is frozen by `/private/tmp/adamas-v2-begin-rescue-root-source-freeze-20261012-01.json` (SHA-256 `9d1058b4ad18a902af431ebb5b5a66fb01cbe5899e86db8545079b30ed3e14c9`). The two focused Begin specs pass 17 examples with no failures, errors, or pending examples; formatter write/check also passed on the frozen owned `.cr` roster. The source-owner suite includes the nested `RescueTypeList` constructor falsifier: a family tag placed over a `Path` return value outside `RescueArm` child 0 is rejected. These earlier signals establish focused parser/source-owner behavior; the separate -04 gate below closes the recorded transport and regression scope.
+The recorded supervised gate-child invocation was:
 
-The -04 frozen successor epoch and gate are recorded. The execution result SHA-256 is `89409f32e95c632f70c5ac664a7ca0b8867f67383e66f234173a78022882216b`; prepared state SHA-256 is `f4f561c4740adc840ede1fb3c332d6dff22e8ebb382aa540921c33bab0a806db`, with identical before/after snapshot `808c50dc32a73295dd12cd940177551c7849c4174d15df4d730569ed54448f68`. The full run passed 143 specs / 1,732 examples, and the focused run passed 60 examples. Receipt details and the root ROBUST audit scope are in the SDD and evidence packet. The ordinary `CaptureRunner` tests establish no member artifact or run index for predecessor, all-zero, and all-f identities. Keep the independent 128 KiB coverage-source audit bound separate from the unchanged 64 KiB per-captured-member source limit.
-
-### CaptureRunner unit-test provenance and preserved failures
-
-The added positive test in spec/frontend/candidate_schema_v5_named_argument_domain_spec.cr runs the ordinary CaptureRunner.new(repo_root, output_dir, view).run without a member-order override over all four frozen fixture sources. The helper creates and loads a fixture-local synthetic VerifiedView; the test checks the Complete run index, four Published artifacts, all identity/source/artifact digests, exact trees and spans, and the two-positive/two-control family distribution. The companion negative test goes through the same ordinary runner with predecessor, zero, and nonzero unknown identities, requires the guard message, and checks the output directory remains empty. The test does not exercise prepare_verified_view.py or prove production-census provenance. Attempt -03 reached the ordinary runner and observed a Complete summary, four published members, and the expected output entries, then failed at the run-index schema assertion: the test expected V1 while the output used V2. The focused result was 60 examples, 1 failure, 0 errors, 0 pending. The one-line schema correction is bound to the passing -04 source snapshot. The -03 run remains failed and did not establish later identity/index/artifact comparisons; the -04 focused run passed those assertions.
-
-Keep the earlier failures in the evidence lineage: final-gate -01 had six passing steps, including 59 focused examples, then failed the TypeAlias checker because it still expected the historical 77-kind guard shape under the 80-kind successor map; final-gate -02 passed its first thirteen steps, then failed one stale header-span diagnostic assertion in elsif_chain_ownership_spec.cr:459 during the 143-spec/1,731-example run. Both immutable result JSON files and hashes are recorded in the SDD. The attached-block named-call aggregate also remains an original wrapper failure: "KeyError: source_manifest_sha256 during aggregate result assembly after the five child artifacts were produced; the original invocation did not persist its after-snapshot". The recovered record verifies the five children but does not revise the original aggregate status. Final-gate -03 is an immutable FAIL with format PASS and a focused 60-example run containing one stale run-index schema expectation (test expected V1, actual V2). The ordinary runner itself returned Complete with four published members and the expected output file list before the assertion failed. Steps 3–14 did not run; exact result SHA-256 is d0f1b11925764953b159d373048f2109ef30603fe85c88ae573f5bec7c4ae594 and its before/after snapshot hash is 98eb0b540c270eed9b4c87c83711a7677bd0351189e1b4df207496634ab32d6f. Root approved only the one-line test constant correction from RUN_SCHEMA to CandidateSchemaIdentity::V5_RUN_SCHEMA. The corrected test source SHA-256 is 571201ffbbef7a8fcd13c962d6f2afd3486fbc15c113fc703d792247b1ec8bdf; its exact-file format check passed without rewriting (receipt SHA-256 cda5df460118b2c1c3e619fd3ffe593a7c1ff4e92a3d30546959044f3cd8b40a), but that check is not test evidence. The -04 gate passed all 14 steps, and the root independently audited its receipts, argv, streams, source-state hashes, and process cleanup. The bounded adversary verdict is ROBUST; exact details and its scope are recorded in the SDD and evidence packet.
-
-### Adjacent epoch refreshes (supporting evidence only)
-
-The root-audited Alias/left-shift capture at raw map SHA-256 `241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f` is recorded at `/private/tmp/adamas-v2-frontier-refresh-20261012-01/capture-result.json` (SHA-256 `6e02a940d9b1d27308b1db132ca03631c0b7ada9bedc0e3bcdca3809e190a9e7`). Five supervised children passed: two Pin captures, two Alias Parser/MemberSerializer captures, and one left-shift Parser/MemberSerializer capture. Alias `local_capture` is a four-row subset of that aggregate; do not describe the aggregate as four children. The candidate artifacts carry synthetic fixture-local identities, not VerifiedView/CaptureRunner provenance. Both checker children passed with unchanged inputs in `/private/tmp/adamas-v2-frontier-refresh-20261012-01/run-checkers-03/summary.json` (SHA-256 `ad165faa3f0078cf351cebd386f801411c36df2049b4261b1d9cd392b59f3644`). These refreshes preserve `live_epoch_08` and `v5-map-epoch-next`; they do not substitute for the Begin/Rescue gate.
-
-The current parser source is 66,121 bytes, above the unchanged 65,536-byte captured-member source cap. The 131,072-byte source-coverage audit remains an independent bound; it does not permit `parser.cr` to be captured as one member.
-
-The named-capture recovery record retains its wrapper-level error/status verbatim even where all five children passed. Do not promote child success into aggregate PASS; the separate -04 gate has its own independently audited PASS result.
-
-## Ownership and paths
-
-Keep three implementation responsibilities disjoint:
-
-- **Parser integration:** own `syntax_node.cr`, `parser_types.cr` only if exhaustiveness requires it, `parser.cr`, `expression_parser.cr`, `parse_session.cr` only for immutable entry plumbing, `src/adamas_v2.cr`, the existing tree/shape/expression/callable validators as required, new `begin_rescue_parser.cr`, new `begin_rescue_shape_validator.cr`, and `spec/frontend/begin_rescue_expression_spec.cr`.
-- **Source ownership:** own new `begin_rescue_source_index.cr`, new `begin_rescue_ownership_validator.cr`, the narrow consumer hook in `named_call_arguments_call_block_owner_validator.cr`, and `spec/frontend/begin_rescue_ownership_spec.cr`. The hook must accept only the exact protected-call chain specified in the SDD; do not add callback-name allowlists or arbitrary-ancestor permissions.
-- **Transport and epoch:** own the schema map/loader, producer serializer gate, wire source-family helper, checker, and new current-epoch fixtures. Do not edit mapped `src/` files in this workstream. Preserve the predecessor map and all historical fixtures unchanged.
-
-Measure the actual changed `.cr` roster after implementation; do not infer map rows from this planning list. Do not change `native/scalar_lowering.cr` or claim lowering support.
-
-## Recorded implementation and gate evidence
-
-1. **Parser and source ownership — focused gate passed.** The frozen implementation admits the two bounded source forms, inventories every real lexical `begin` including nested interpolation code, validates the exact family topology and source corridors, and restricts the named-call bridge to the exact protected assignment chain. The focused two-spec run passed 17 examples. The nested `RescueTypeList`-in-Return constructor falsifier is covered and refused. This remains a syntax/source-ownership result, not Pin equality or runtime evidence.
-2. **V5 producer and reader epoch — verified at the frozen -04 snapshot.** The 80-kind successor map (raw SHA-256 `241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f`; canonical SHA-256 `5f6b8afb68bd4d8b37a9cfbf5936fade728f6d010ccd6223a8eba7a207634a14`) and unchanged 77-kind predecessor map were bound to the loader, checker, producer, and current reader. Ordinary CaptureRunner positive tests covered the four fixtures; predecessor, all-zero, and all-f identities refused before output. Source/shape/owner validation is covered only within the recorded fixture/map checks.
-3. **Coverage limits — preserve separate dimensions.** The coverage-source audit has its own 128 KiB bound. Keep `source_bytes_per_member` at 65,536 bytes (64 KiB) and unchanged. The -04 gate recorded both independently; do not infer or widen one from the other.
-4. **Full regression and immutable evidence — verified at the recorded snapshot.** The final gate passed all 14 steps on an unchanged before/after source snapshot. Its 143-spec roster passed 1,732 examples with zero failures, errors, or pending examples; the focused Begin/Rescue and named-call run passed 60 examples with zero failures, errors, or pending. The prepared state binds the exact roster, map, commands, source pins, receipts, and streams. The historical 141-file/1,713-example run remains historical and is not reused as the current result.
-
-## Definition of Done
-
-The two existing controls remain `Complete`; both positives are `Complete` only in the bounded profile described here and produce the exact `BeginRescue → RescueArm → RescueTypeList` topology and measured spans. Producer output succeeds only with the exact successor identity. The successor loader and public reader accept authentic artifacts under the caller-selected successor map and refuse wrong-map, source-shifted, pruned, retagged, malformed, or wrong-owner families. Predecessor and wrong/unknown producer identities refuse before emission, and the old synthetic 80-kind input still receives `Begin/Rescue transport is guard-only in this V5 wire profile`. The recorded actual test/example/roster counts are bound in the -04 evidence; no predicted counts are used.
-
-The parser/source-owner focused command already passed at the frozen snapshot:
-
-```sh
-crystal tool format --check <frozen owned .cr roster>
-crystal spec --error-trace spec/frontend/begin_rescue_expression_spec.cr spec/frontend/begin_rescue_ownership_spec.cr
+```json
+[
+  "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+  "-I",
+  "-B",
+  "-S",
+  "-X",
+  "pycache_prefix=/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/driver-pycache-prefix",
+  "/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-12/begin_rescue_final_gate.py",
+  "run"
+]
 ```
 
-The final transport gate result, successor map, CaptureRunner tests, loader/current-reader checks, Begin/Rescue wire checks, and full-suite counts are recorded in the evidence packet. Attempt -04 result SHA-256 is `89409f32e95c632f70c5ac664a7ca0b8867f67383e66f234173a78022882216b`; map raw SHA-256 is `241b0f3b054c60126dd5746a1fc437908b1470589bd259b41f466e1e624a711f`; full suite is 143 specs / 1,732 examples, 0 failures/errors/pending. Root's independent audit returned ROBUST only within the bounded grammar, owner/tag/wire invariants, fixture-local synthetic VerifiedView ordinary-runner tests, and recorded regression suite. This evidence does not establish production-census provenance, exception runtime semantics, native lowering, Pin AST parity, general full-file support, or S1/bootstrap.
+Expected signal: all 14 gate steps pass; focused selection reports 73 examples and zero failures, errors, or pending; the full roster reports 143 spec files / 1,732 examples and zero failures, errors, or pending; prepared inputs are unchanged across execution. The recorded -12 run produced those signals, with identical 3,453,949-byte prepared/before/after state. Documentation preparation did not rerun it. Refresh this claim with a newly frozen package and gate execution after source, map, fixture, roster, or toolchain changes.
 
-## Main failure mode and recovery
+## Delivered boundary
 
-The highest-risk failure is an identity or source-ownership bypass that accepts a new kind under the predecessor/wrong map, or accepts a pruned/retagged graph without its exact source corridor. Stop before publishing the active map if focused source/owner tests fail. If any DoD signal fails or cannot run, retain the historical inputs and report the feature `IN_PROGRESS`; do not create a completion commit.
+The parser moved its existing protected-expression and rescue-Return callbacks from `ParserRun` to private `BeginRescueBodyParser` without widening grammar, owner admission, diagnostics, or source spans. `parser.cr` now measures 64,237 bytes under the fixed 65,536-byte captured-member cap; the independent coverage-source cap remains 131,072 bytes. The current V5 map has 80 kinds and 62 bindings (raw SHA-256 `c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c`). The 12 refreshed fixture-local Parser/MemberSerializer outputs cover four Begin/Rescue, five named-call, two Alias, and one left-shift fixture. They preserve prior tree digests and do not establish production VerifiedView provenance or Pin AST parity.
 
-Rollback the Begin/Rescue-owned parser, source-owner, map/loader, producer, wire, tests, and docs together. Preserve the 77-kind predecessor map and historical fixtures/evidence. Do not revert concurrent unrelated edits. Refresh evidence after any change to a bound source, owner hook, schema/map/loader, serializer, wire checker, fixture path/content, or pinned toolchain/runtime.
+## Verification and lineage
+
+Gate -12 result: `/private/tmp/adamas-v2-begin-rescue-final-gate-draft-20261012-12/execution-01/execution-result.json`, SHA-256 `e00bb2eb4a5f2950985b13569250d794e042e5183f3794ef6612fa3d13a48120`. Its supervised child returned PASS / exit 0 at `/private/tmp/adamas-v2-postsplit-v5-gate-run-20261012-12-01/process/step-result.json`, SHA-256 `f76a1347c3af85c16d3e82f9be940472ea1b40ccbed2d98949b8363731a0b332`. Prepared, before, and after state were identical (3,453,949 bytes; SHA-256 `cc9aa40b23fa6313f4de2f0d4bedd2ed5d950129b499c3051cbcc505a1999f8a`); the source snapshot was 5,443 rows / 140,430,645 bytes. Root audited all 14 raw receipts and live source pins and returned ROBUST.
+
+Attempts -09 and -10 remain immutable failures: stale map byte-count expectation, then a capture-tree versus wire Unicode digest-domain mismatch. Attempt -11 remains an aggregate failure because its finalizer compared the correct held-77 guard child output against the immediate 80-kind map. Gate -12 corrected only those held-77 finalizer fields. Its secondary launcher exited 2 after the supervised child passed because it caught its own `SystemExit(0)`; the raw child result and independent audit are the gate evidence.
+
+## Claim limits and continuation
+
+This verifies the bounded module and synthetic fixture epoch only. The old `.landmark/evidence/begin-rescue-bounded-syntax-v5.json` remains byte-identical historical syntax evidence. No production census, production VerifiedView provenance, Pin AST equality, exception runtime behavior, native lowering, full Crystal compatibility, or S1/bootstrap is claimed.
+
+After the coherent module-and-epoch unit is atomically committed, run and audit the clean-HEAD production census and full-roster capture immediately. That separate frontier remains pending. Roll back the helper extraction and its source/map/fixture epoch together if behavior or bindings diverge; do not revert unrelated changes.

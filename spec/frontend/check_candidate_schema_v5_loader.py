@@ -88,7 +88,7 @@ def run():
         cases.mkdir()
         base_repo = scratch / "minimal-repo"
         base_map = copy_minimal_repo(module, repo, schema, base_repo)
-        result = {"positive": None, "refusals": [], "failures": []}
+        result = {"positive": None, "coverage_reader_boundary": None, "refusals": [], "failures": []}
 
         try:
             doc, raw = module.load_verified_schema_binding(base_repo.resolve(strict=True))
@@ -107,15 +107,16 @@ def run():
                 or len(syntax_kinds) != 80
                 or syntax_kinds[77:] != ["BeginRescue", "RescueArm", "RescueTypeList"]
                 or doc.get("coverage", {}).get("enum_domains") != doc.get("enum_domains")
-                or len(module.EXPECTED_SOURCE_BINDINGS) != 61
+                or len(module.EXPECTED_SOURCE_BINDINGS) != 62
                 or not isinstance(source_paths, list)
-                or len(source_paths) != 61
+                or len(source_paths) != 62
                 or "src/adamas_v2/frontend/character_literal_shape_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/named_call_arguments_call_block_owner_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/begin_rescue_ownership_validator.cr" not in source_paths
+                or "src/adamas_v2/frontend/begin_rescue_body_parser.cr" not in source_paths
                 or "src/adamas_v2/frontend/named_call_arguments_interpolation_inventory.cr" not in source_paths
                 or set(source_paths) != set(module.EXPECTED_SOURCE_BINDINGS)
-                or parser_source_bytes <= module.MAX_SOURCE_BYTES_EACH
+                or parser_source_bytes > module.MAX_SOURCE_BYTES_EACH
                 or parser_source_bytes > module.MAX_COVERAGE_SOURCE_BYTES_EACH
                 or doc.get("capture_limits", {}).get("source_bytes_per_member") != module.MAX_SOURCE_BYTES_EACH
             ):
@@ -131,6 +132,55 @@ def run():
                 }
         except Exception as exc:
             result["failures"].append({"case": "positive", "unexpected_type": type(exc).__name__, "message": str(exc)})
+
+        # The production parser source now fits under the captured-member cap,
+        # so exercise the independent coverage-reader seam with a private,
+        # regular copy that is one byte above that cap. This calls only the
+        # loader's bounded source reader; it does not mutate the roster/map or
+        # claim that a drifted full schema binding was accepted.
+        coverage_boundary_root = cases / "coverage_reader_boundary" / "repo"
+        coverage_boundary_path = coverage_boundary_root / "src/adamas_v2/frontend/parser.cr"
+        coverage_boundary_path.parent.mkdir(parents=True)
+        parser_copy = (repo / "src/adamas_v2/frontend/parser.cr").read_bytes()
+        boundary_bytes = module.MAX_SOURCE_BYTES_EACH + 1
+        if len(parser_copy) > boundary_bytes:
+            result["failures"].append({
+                "case": "coverage_reader_boundary",
+                "reason": "parser source exceeds the captured-member boundary used for the reader probe",
+                "parser_source_bytes": len(parser_copy),
+                "boundary_bytes": boundary_bytes,
+            })
+        else:
+            coverage_boundary_data = parser_copy + b" " * (boundary_bytes - len(parser_copy))
+            coverage_boundary_path.write_bytes(coverage_boundary_data)
+            try:
+                observed = module._read_source_beneath(
+                    coverage_boundary_root.resolve(strict=True),
+                    "src/adamas_v2/frontend/parser.cr",
+                )
+                observed_digest = digest(observed)
+                expected_digest = digest(coverage_boundary_data)
+                if observed != coverage_boundary_data or observed_digest != expected_digest:
+                    result["failures"].append({
+                        "case": "coverage_reader_boundary",
+                        "reason": "bounded reader did not preserve the exact 65,537-byte source copy",
+                        "expected_bytes": boundary_bytes,
+                        "observed_bytes": len(observed),
+                        "expected_sha256": expected_digest,
+                        "observed_sha256": observed_digest,
+                    })
+                else:
+                    result["coverage_reader_boundary"] = {
+                        "bytes": len(observed),
+                        "sha256": observed_digest,
+                        "path": "src/adamas_v2/frontend/parser.cr",
+                    }
+            except Exception as exc:
+                result["failures"].append({
+                    "case": "coverage_reader_boundary",
+                    "unexpected_type": type(exc).__name__,
+                    "message": str(exc),
+                })
 
         def observe_refusal(name, call, require_no_source_reads=False):
             reads = []
@@ -293,6 +343,8 @@ def run():
     result["summary"] = {
         "positive_calls": 1 if result["positive"] else 0,
         "parser_source_bytes": result["positive"]["parser_source_bytes"] if result["positive"] else None,
+        "coverage_reader_boundary_bytes": result["coverage_reader_boundary"]["bytes"] if result["coverage_reader_boundary"] else None,
+        "coverage_reader_boundary_sha256": result["coverage_reader_boundary"]["sha256"] if result["coverage_reader_boundary"] else None,
         "coverage_source_cap": result["positive"]["coverage_source_cap"] if result["positive"] else None,
         "captured_member_cap": result["positive"]["captured_member_cap"] if result["positive"] else None,
         "typed_refusals": len(result["refusals"]),
@@ -303,7 +355,13 @@ def run():
         "test_script_sha256": digest(Path(__file__).read_bytes()),
     }
     print(json.dumps(result["summary"], sort_keys=True))
-    if result["failures"] or not result["frozen_existing_inputs"]["identical"] or len(result["refusals"]) != 35:
+    if (
+        result["failures"]
+        or not result["frozen_existing_inputs"]["identical"]
+        or len(result["refusals"]) != 35
+        or result["coverage_reader_boundary"] is None
+        or result["coverage_reader_boundary"]["bytes"] != module.MAX_SOURCE_BYTES_EACH + 1
+    ):
         print(json.dumps({"failures": result["failures"], "refusals": len(result["refusals"])}, sort_keys=True), file=sys.stderr)
         return 1
     return 0
