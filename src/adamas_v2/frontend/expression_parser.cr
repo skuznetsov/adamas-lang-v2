@@ -11,6 +11,7 @@ module AdamasV2
     @index_accesses : IndexAccessParser
     @index_reads : IndexReadParser
     @index_writes : IndexWriteParser
+    @exclusive_index_ranges : ExclusiveIndexRangeParser
     @empty_typed_hashes : EmptyTypedHashParser
     @empty_typed_arrays : EmptyTypedArrayParser
     @ternary_parser : TernaryParser
@@ -30,6 +31,7 @@ module AdamasV2
       @index_accesses = IndexAccessParser.new(@session)
       @index_reads = IndexReadParser.new(@session)
       @index_writes = IndexWriteParser.new(@session)
+      @exclusive_index_ranges = ExclusiveIndexRangeParser.new(@session)
       @empty_typed_hashes = EmptyTypedHashParser.new(@session, @paths)
       @empty_typed_arrays = EmptyTypedArrayParser.new(@session, @paths)
       @ternary_parser = TernaryParser.new(@session)
@@ -129,6 +131,10 @@ module AdamasV2
       return expression unless context.method_body?
 
       attach_call_block(expression, statements, allow_call_block, direct_method_body_call_block_grant)
+    end
+
+    def validate_statement_root!(root : NodeRef) : Nil
+      @exclusive_index_ranges.validate_statement_root!(root)
     end
 
     # Postfix conditions are expression slots, not statement slots. They can
@@ -464,7 +470,9 @@ module AdamasV2
           end
         end
         access = @index_accesses.parse_after(expression, true) do
-          @session.with_receiver_shorthand_suppressed { parse(context) }
+          @session.with_receiver_shorthand_suppressed do
+            @exclusive_index_ranges.parse_index(expression) { parse(context) }
+          end
         end
         if access
           unless @session.floor_division_candidate_after?(access.span.end_byte)

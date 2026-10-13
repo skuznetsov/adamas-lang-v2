@@ -68,7 +68,10 @@ module AdamasV2
           scan_instance_variable
         end
       when 0x2e_u8
-        if @position + 1 < @bytes.size && @bytes[@position + 1] == 0x2e_u8
+        if @context.exclusive_index_range_delimiter_tokens_enabled? && matches_ascii?(@position, "...")
+          add_token(LexTokenKind::ExclusiveIndexRangeDelimiter, "...", @position, @position + 3)
+          @position += 3
+        elsif @position + 1 < @bytes.size && @bytes[@position + 1] == 0x2e_u8
           scan_unsupported(LexUnsupportedKind::Syntax)
         elsif @position + 1 < @bytes.size && decimal_digit?(@bytes[@position + 1].to_i32)
           # Keep the pre-existing opaque decimal-fraction boundary. This dot is

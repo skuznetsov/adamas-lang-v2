@@ -51,6 +51,7 @@ module AdamasV2
     ProcArrow
     FloorDivision
     ShiftLeft
+    ExclusiveIndexRangeDelimiter
   end
 
   enum TriviaKind
@@ -215,12 +216,14 @@ module AdamasV2
     getter ternary_delimiters_enabled : Bool
     getter brace_call_block_tokens_enabled : Bool
     getter floor_division_tokens_enabled : Bool
+    getter exclusive_index_range_delimiter_tokens_enabled : Bool
 
     def initialize(
       @base_decision : LexScanDecision,
       @ternary_delimiters_enabled : Bool = false,
       @brace_call_block_tokens_enabled : Bool = false,
       @floor_division_tokens_enabled : Bool = false,
+      @exclusive_index_range_delimiter_tokens_enabled : Bool = false,
     )
     end
 
@@ -236,27 +239,36 @@ module AdamasV2
       @floor_division_tokens_enabled
     end
 
+    def exclusive_index_range_delimiter_tokens_enabled? : Bool
+      @exclusive_index_range_delimiter_tokens_enabled
+    end
+
     def with_base_decision(decision : LexScanDecision) : self
-      LexScanContext.new(decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled)
+      LexScanContext.new(decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @exclusive_index_range_delimiter_tokens_enabled)
     end
 
     def with_ternary_delimiters(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled)
+      LexScanContext.new(@base_decision, enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @exclusive_index_range_delimiter_tokens_enabled)
     end
 
     def with_brace_call_block_tokens(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, enabled, @floor_division_tokens_enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, enabled, @floor_division_tokens_enabled, @exclusive_index_range_delimiter_tokens_enabled)
     end
 
     def with_floor_division_tokens(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, enabled, @exclusive_index_range_delimiter_tokens_enabled)
+    end
+
+    def with_exclusive_index_range_delimiter_tokens(enabled : Bool = true) : self
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, enabled)
     end
 
     def ==(other : self) : Bool
       @base_decision == other.base_decision &&
         @ternary_delimiters_enabled == other.ternary_delimiters_enabled &&
         @brace_call_block_tokens_enabled == other.brace_call_block_tokens_enabled &&
-        @floor_division_tokens_enabled == other.floor_division_tokens_enabled
+        @floor_division_tokens_enabled == other.floor_division_tokens_enabled &&
+        @exclusive_index_range_delimiter_tokens_enabled == other.exclusive_index_range_delimiter_tokens_enabled
     end
   end
 

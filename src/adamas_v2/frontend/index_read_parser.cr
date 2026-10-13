@@ -24,6 +24,9 @@ module AdamasV2
     end
 
     def publish(access : ParsedIndexAccess) : NodeRef
+      if @session.node_for(access.index).kind.range_literal? && access.safe?
+        @session.unsupported(access.safe_suffix_span.not_nil!, "exclusive index ranges cannot use the safe-index suffix")
+      end
       form = access.safe? ? CallForm::IndexReadSafe : CallForm::IndexRead
       @session.append(
         SyntaxNodeKind::Call,

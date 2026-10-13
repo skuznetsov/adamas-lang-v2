@@ -136,6 +136,11 @@ module AdamasV2
       validate_parameter_default_ownership!(parent_index)
       validate_multiline_default_and_ivar_method_owner!(parent_index)
       visibility_receiver_method_owner_facts = validate_receiver_method_ownership!(parent_index)
+      ExclusiveIndexRangeOwnershipValidator.new(
+        @revision,
+        @nodes,
+        visibility_receiver_method_owner_facts
+      ).validate_ownership!(parent_index)
       PropertyMemberOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       ConstantAssignmentOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       validate_generic_type_ownership!(parent_index)

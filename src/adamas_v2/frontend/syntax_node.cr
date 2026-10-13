@@ -80,6 +80,7 @@ module AdamasV2
     BeginRescue
     RescueArm
     RescueTypeList
+    RangeLiteral
   end
 
   enum CallForm

@@ -237,6 +237,25 @@ module AdamasV2
       end
     end
 
+    # The first range corridor owns only the contiguous exclusive spelling
+    # between two source-backed local-variable endpoints. Trivia around the
+    # delimiter is deliberately not part of this slice.
+    def valid_exclusive_index_range_layout?(node : SyntaxNode, lower : SyntaxNode, upper : SyntaxNode) : Bool
+      lower_name = lower.name
+      upper_name = upper.name
+      return false unless lower.kind.var? && upper.kind.var? && lower_name && upper_name &&
+                          lower_name != "_" && upper_name != "_" &&
+                          valid_identifier_spelling?(lower_name) && valid_identifier_spelling?(upper_name) &&
+                          lower.span.start_byte < lower.span.end_byte &&
+                          lower.span.end_byte + 3 == upper.span.start_byte &&
+                          node.span.start_byte == lower.span.start_byte && node.span.end_byte == upper.span.end_byte &&
+                          span_matches?(lower.span, lower_name) && span_matches?(upper.span, upper_name)
+
+      @revision.byte_at(lower.span.end_byte) == '.'.ord.to_u8 &&
+        @revision.byte_at(lower.span.end_byte + 1) == '.'.ord.to_u8 &&
+        @revision.byte_at(lower.span.end_byte + 2) == '.'.ord.to_u8
+    end
+
     def valid_index_write_layout?(
       receiver_span : SourceSpan,
       index_span : SourceSpan,

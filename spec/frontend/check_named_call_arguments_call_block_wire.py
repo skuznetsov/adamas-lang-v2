@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Check captured attached-block named calls and source-owned wire refusals.
+"""Check immutable historical c29d attached-block named calls and refusals.
 
-The current V5 epoch contains five source-bound Parser/MemberSerializer
-captures and byte-preserved Pin artifacts from epoch 02. Both wire decoders
-validate the artifacts, but this checker does not claim full-root Pin equality
-or CaptureRunner/VerifiedView certification. The mutation controls below are
-separate forged-wire tests.
+The five source-bound Parser/MemberSerializer captures and byte-preserved Pin
+artifacts belong to the closed c29d V5 epoch. This checker reads that explicit
+historical map; it does not promote it to the active source-binding loader.
+Both wire decoders validate the artifacts, but this checker does not claim
+full-root Pin equality or CaptureRunner/VerifiedView certification. The
+mutation controls below are separate forged-wire tests.
 """
 from __future__ import annotations
 
@@ -32,7 +33,9 @@ PIN_IDENTITY = {
 }
 PIN_SCHEMA_SHA256 = "feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d"
 PIN_CHECKER_SHA256 = "3890bd62c482e7da91d385ff145d8f4fabf85a52a01a31f0eba70ce4a61c700e"
-V5_MAP_SHA256 = "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c"
+HISTORICAL_MAP_SHA256 = "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c"
+HISTORICAL_MAP_CANONICAL_SHA256 = "6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a"
+HISTORICAL_MAP_REL = "tools/candidate/schema_history/source_closure_candidate_schema_v5.c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c.json"
 CAPTURE_HEAD = "bd159c3d6086961080a052f24892fa4f36cec082"
 SOURCE_MANIFEST_SHA256 = "6ae0fadff48b64029885ea303e51494b48b18c571cf4b4d58d64b7922eeefaa6"
 CAPTURE_RESULT_SHA256 = "78ae0272763b8ba70254b61bc714d7f162a9def5213523c8f7422b702670e90f"
@@ -44,7 +47,6 @@ CAPTURE_FINALIZER_SHA256 = None
 CAPTURE_PRIOR_MANIFEST_SHA256 = "2c9e819062a9e4921d89653fd8d0f49f374fa8fd6e9a17d0a24d13ddfbe487e5"
 MANIFEST_PATH = ROOT / "spec/frontend/fixtures/named_call_arguments_attached_block/current-map-v5-epoch-c29d791c/capture-manifest.json"
 EXPECTED_MANIFEST_SHA256: str | None = "97cd0c65e0c81bc762ca0200890485c68b112f86921476cb6a6125c763b88a2e"  # Bound to the fresh c29d791c epoch manifest.
-MAP_PATH = ROOT / "tools/candidate/source_closure_candidate_schema_v5.json"
 PIN_CHECKER_PATH = ROOT / "tools/oracle/check_source_closure_full_ast_pin.py"
 PIN_SCHEMA_PATH = ROOT / "tools/oracle/pin_full_ast_projection/schema-v1.json"
 MAX_LOCAL_JSON_BYTES = 16 * 1024 * 1024
@@ -113,7 +115,7 @@ def read_regular(relative: str, *, expected_sha256: str, expected_bytes: int | N
 def load_bindings() -> dict[str, Any]:
     require(type(EXPECTED_MANIFEST_SHA256) is str and
             re.fullmatch(r"[0-9a-f]{64}", EXPECTED_MANIFEST_SHA256) is not None,
-            "fresh current-map capture manifest digest is not finalized")
+            "historical c29d capture manifest digest is not finalized")
     manifest_raw = read_regular(
         MANIFEST_PATH.relative_to(ROOT).as_posix(),
         expected_sha256=EXPECTED_MANIFEST_SHA256,
@@ -166,7 +168,7 @@ def load_bindings() -> dict[str, Any]:
             "manifest_sha256", "closure_sha256", "head", "pin", "schema_sha256",
             "candidate_schema_id", "candidate_schema_version",
         } and capture.get("head") == CAPTURE_HEAD and capture.get("pin") == PIN_IDENTITY and
-            capture.get("schema_sha256") == V5_MAP_SHA256 and
+            capture.get("schema_sha256") == HISTORICAL_MAP_SHA256 and
             capture.get("candidate_schema_id") == V5_ID and
             capture.get("candidate_schema_version") == 5 and
             fixture["candidate"].get("capture_result_sha256") == CAPTURE_RESULT_SHA256,
@@ -194,18 +196,26 @@ def load_module(path: Path, name: str) -> Any:
 
 
 def load_public_contracts() -> tuple[Any, dict[str, Any], Any, dict[str, Any], Any]:
-    from tools.candidate import source_closure_candidate_schema_v5 as v5_schema
     from tools.candidate.source_closure_candidate_tree import wire
 
-    candidate_schema, map_sha256 = v5_schema.load_verified_schema_binding(ROOT, MAP_PATH)
-    require(map_sha256 == V5_MAP_SHA256, "active V5 loader map differs from the captured fixture epoch")
     map_raw = read_regular(
-        "tools/candidate/source_closure_candidate_schema_v5.json",
-        expected_sha256=V5_MAP_SHA256,
+        HISTORICAL_MAP_REL,
+        expected_sha256=HISTORICAL_MAP_SHA256,
         expected_bytes=26448,
     )
-    require(strict_json(map_raw, "active V5 map") == candidate_schema,
-            "active V5 map bytes differ from the verified loader result")
+    candidate_schema = strict_json(map_raw, "immutable historical c29d V5 map")
+    require(type(candidate_schema) is dict and
+            candidate_schema.get("schema_id") == V5_ID and
+            candidate_schema.get("version") == 5,
+            "immutable historical map has an unsupported V5 identity")
+    domains = candidate_schema.get("enum_domains")
+    kinds = domains.get("SyntaxNodeKind") if type(domains) is dict else None
+    require(type(kinds) is list and len(kinds) == 80 and len(set(kinds)) == 80 and
+            kinds[77:80] == ["BeginRescue", "RescueArm", "RescueTypeList"] and
+            "RangeLiteral" not in kinds,
+            "immutable historical c29d map is not the closed 80-kind predecessor")
+    require(sha256(wire.canonical_json(candidate_schema)) == HISTORICAL_MAP_CANONICAL_SHA256,
+            "immutable historical c29d map canonical digest changed")
     read_regular(
         "tools/oracle/check_source_closure_full_ast_pin.py",
         expected_sha256=PIN_CHECKER_SHA256,
@@ -967,11 +977,11 @@ def main() -> int:
     owner_mutation_count = run_owner_corridor_mutations(manifest["fixtures"], loaded, wire, schema)
     mutation_count = source_mutation_count + owner_mutation_count
     print(
-        "PASS named-call attached-block current-V5 wire "
+        "PASS named-call attached-block immutable historical c29d V5 wire "
         f"captured-pairs={len(loaded)} Pin-wire={len(loaded)} "
         f"generic-valid source-family refusals={mutation_count} "
         f"(source={source_mutation_count}, owner={owner_mutation_count}) "
-        f"map-sha256={V5_MAP_SHA256}"
+        f"map-sha256={HISTORICAL_MAP_SHA256}"
     )
     return 0
 

@@ -15,6 +15,9 @@ module AdamasV2
     @receiver_shorthand_suppression_depth : Int32
     @receiver_shorthand_body_depth : Int32
     @empty_typed_hash_preflight_depth : Int32
+    @exclusive_index_range_method_scopes : Array(Bool)
+    @exclusive_index_range_bound_names : Array(Set(String))
+    @exclusive_index_range_statement_depth : Int32
     @source_layout : SyntaxSourceLayout
     @has_is_a_predicate : Bool
     @has_proc_literal_node : Bool
@@ -40,6 +43,9 @@ module AdamasV2
       @receiver_shorthand_suppression_depth = 0
       @receiver_shorthand_body_depth = 0
       @empty_typed_hash_preflight_depth = 0
+      @exclusive_index_range_method_scopes = [] of Bool
+      @exclusive_index_range_bound_names = [] of Set(String)
+      @exclusive_index_range_statement_depth = 0
       @source_layout = SyntaxSourceLayout.new(@revision)
       @has_is_a_predicate = false
       @has_proc_literal_node = false
@@ -153,6 +159,12 @@ module AdamasV2
 
     def with_floor_division_tokens(&block : -> T) : T forall T
       @cursor.with_floor_division_tokens do
+        yield
+      end
+    end
+
+    def with_exclusive_index_range_delimiter_tokens(&block : -> T) : T forall T
+      @cursor.with_exclusive_index_range_delimiter_tokens do
         yield
       end
     end
@@ -299,6 +311,44 @@ module AdamasV2
 
     def in_call_block_scope? : Bool
       @call_block_depth > 0
+    end
+
+    def exclusive_index_range_method_scope? : Bool
+      @exclusive_index_range_method_scopes.last? == true
+    end
+
+    def exclusive_index_range_direct_statement? : Bool
+      exclusive_index_range_method_scope? && @exclusive_index_range_statement_depth == 0
+    end
+
+    def exclusive_index_range_local_bound?(name : String) : Bool
+      @exclusive_index_range_bound_names.last?.try(&.includes?(name)) == true
+    end
+
+    def bind_exclusive_index_range_direct_local(name : String) : Nil
+      if names = @exclusive_index_range_bound_names.last?
+        names.add(name)
+      end
+    end
+
+    def with_exclusive_index_range_method_scope(enabled : Bool, parameter_names : Set(String), &block : -> T) : T forall T
+      @exclusive_index_range_method_scopes << enabled
+      @exclusive_index_range_bound_names << (enabled ? parameter_names.dup : Set(String).new)
+      begin
+        yield
+      ensure
+        @exclusive_index_range_bound_names.pop
+        @exclusive_index_range_method_scopes.pop
+      end
+    end
+
+    def with_exclusive_index_range_direct_statement(&block : -> T) : T forall T
+      @exclusive_index_range_statement_depth += 1
+      begin
+        yield
+      ensure
+        @exclusive_index_range_statement_depth -= 1
+      end
     end
 
     def assignment_rhs_if_method_start_byte : Int64?

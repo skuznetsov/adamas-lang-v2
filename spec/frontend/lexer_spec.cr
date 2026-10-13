@@ -21,6 +21,26 @@ private def fixture_range(range : JSON::Any) : Tuple(Int64, Int64)
 end
 
 describe AdamasV2::Lexer do
+  it "keeps exclusive-range dots opaque in the default public lexer" do
+    source = "..."
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("lexer-spec", "mem://default-exclusive-range-opacity", "root"),
+      source.to_slice
+    )
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax)
+    result.items.size.should eq(1)
+    unsupported = result.items.first.as(AdamasV2::LexUnsupported)
+    unsupported.kind.should eq(AdamasV2::LexUnsupportedKind::Syntax)
+    unsupported.span.start_byte.should eq(0_i64)
+    unsupported.span.end_byte.should eq(source.bytesize.to_i64)
+    result.items.any? do |item|
+      item.as?(AdamasV2::LexToken).try(&.kind.exclusive_index_range_delimiter?) == true
+    end.should be_false
+    result.reconstruct(revision).should eq(source.to_slice)
+  end
+
   it "splits numeric member suffixes into the existing public token vocabulary" do
     source = "2.to_i32"
     unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://legacy-numeric-suffix", "root")

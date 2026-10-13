@@ -9,7 +9,7 @@
     "verified_view_bytes": 131072
   },
   "coverage": {
-    "completeness_rule": "Every node record has transport ref plus all 15 semantic/edge facts. Emit every nullable field, false boolean, empty array, and ordered edge explicitly. No kind-specific field elision. MethodKeywordSeparator is a source-authenticated one-byte `*` leaf with no payload or metadata. ProcLiteral transport validates the four-family topology and exact source delimiter/layout bytes. Break/Next transport validates exact keyword boundaries, optional value spans, metadata-free node shape, and authenticated method/loop/callback statement ancestry through one-parent edges. This transport map does not assert normalization or AST equality. TypeAlias transport requires a direct final ModuleDef NominalBody owner and ordered [name Path, value Path|flat Path-arm UnionType] shape with exact source-owned delimiters; it does not prove declaration completeness or Pin AST equality. BeginRescue successor transport admits only exact source-owned BeginRescue/RescueArm/RescueTypeList topology and protected-body/owner proofs under a loader-verified successor epoch; the predecessor V5 wire remains guard-only for this family.",
+    "completeness_rule": "Every node record has transport ref plus all 15 semantic/edge facts. Emit every nullable field, false boolean, empty array, and ordered edge explicitly. No kind-specific field elision. MethodKeywordSeparator is a source-authenticated one-byte `*` leaf with no payload or metadata. ProcLiteral transport validates the four-family topology and exact source delimiter/layout bytes. Break/Next transport validates exact keyword boundaries, optional value spans, metadata-free node shape, and authenticated method/loop/callback statement ancestry through one-parent edges. This transport map does not assert normalization or AST equality. TypeAlias transport requires a direct final ModuleDef NominalBody owner and ordered [name Path, value Path|flat Path-arm UnionType] shape with exact source-owned delimiters; it does not prove declaration completeness or Pin AST equality. BeginRescue successor transport admits only exact source-owned BeginRescue/RescueArm/RescueTypeList topology and protected-body/owner proofs under a loader-verified successor epoch; the predecessor V5 wire remains guard-only for this family. Exclusive IndexRead transport adds a source-owned RangeLiteral only for two ordered Var endpoints, a contiguous `...`, a Var receiver, direct receiver-method statement ancestry through ordinary Call argument slots, and parameter/earlier-direct-assignment endpoint bindings; all other owners remain guard-only.",
     "enum_domains": {
       "CallForm": [
         "Operator",
@@ -134,7 +134,8 @@
         "TypeAlias",
         "BeginRescue",
         "RescueArm",
-        "RescueTypeList"
+        "RescueTypeList",
+        "RangeLiteral"
       ]
     },
     "getter_inventory": [
@@ -274,9 +275,9 @@
   },
   "coverage_sources": [
     {
-      "lines": "1-161",
+      "lines": "1-162",
       "path": "src/adamas_v2/frontend/syntax_node.cr",
-      "sha256": "30e8c48ad3645b55dd7b962f33f62e00103bde726e2a7a318ff86b43330ea542"
+      "sha256": "b7af63df3cdb0a4e47cb49256492a13d5b167560eceb953c3b7eaf073244dbc6"
     },
     {
       "lines": "1-56",
@@ -284,9 +285,9 @@
       "sha256": "bf82107abf8223435259f0be2797d9dc0cbcd21d038205e69baaf3696bab04ef"
     },
     {
-      "lines": "1-720",
+      "lines": "1-725",
       "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
-      "sha256": "a9263f581b462917646bf879bc97a032995e32d7116c2e809792d0da61002691"
+      "sha256": "23678fc4a92b5320b255ed0fa470662685307d16b80867fbd9af932450b9b307"
     },
     {
       "lines": "1-89",
@@ -314,9 +315,9 @@
       "sha256": "585903dc8b4a023bc33246880135e4dae0b84f9e1a970e219bb42f870bc56ed1"
     },
     {
-      "lines": "1-1565",
+      "lines": "1-1586",
       "path": "src/adamas_v2/frontend/parser.cr",
-      "sha256": "b6749e6b15fd2f05ed86fa0b269d05f699e62be5691ffc20fd95320a49a79caa"
+      "sha256": "c4a2894197bf4ee1f79569cd5e899d641440e74779ce8a8f71fbf24cb334097b"
     },
     {
       "lines": "1-19",
@@ -334,14 +335,14 @@
       "sha256": "1c2621f485b2f081e6cbea31f2c79d36b38c56a312d00cd1cdbb94bddcb487e4"
     },
     {
-      "lines": "1-1012",
+      "lines": "1-1020",
       "path": "src/adamas_v2/frontend/expression_parser.cr",
-      "sha256": "6baa658cbc1e2e90c5834eb9bfb130a29a8512f0e02330bf0950b047eab575f1"
+      "sha256": "e08cded243477d094df3bded40a8c6f9d0a989116c350bde31b400fab54c11b4"
     },
     {
-      "lines": "1-140",
+      "lines": "1-142",
       "path": "src/adamas_v2.cr",
-      "sha256": "da157c46d8fd1773cbfc55f9e8d6f7e80c005f166cb69c06dafafe721855c47c"
+      "sha256": "75d7c6582362f2b3494f63a24a463c76a7e0a517864cbc84cb5a992bca460b09"
     },
     {
       "lines": "1-94",
@@ -349,14 +350,14 @@
       "sha256": "c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb"
     },
     {
-      "lines": "1-616",
+      "lines": "1-666",
       "path": "src/adamas_v2/frontend/parse_session.cr",
-      "sha256": "60847ccb870a4940f758dba0e2463f6741ccc7b87ea7adacff47caa80cdc1783"
+      "sha256": "480c4e732c18392c7e28fda7fa9be21376ec4d8458ae081b3b4803a0985adcc4"
     },
     {
-      "lines": "1-818",
+      "lines": "1-830",
       "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
-      "sha256": "b0d30a3315de3f839997d42d057126e5a886fb18694f252cf37e47e5e4c2192a"
+      "sha256": "e01e5466d03e67a93e54c909d1d3054b43258be4936cd9e7c6eb65080542bfff"
     },
     {
       "lines": "1-78",
@@ -364,9 +365,9 @@
       "sha256": "9084f14681a9d10d3d644b385e49f90b58ea20453cb9bca64a7a4e94f3772fce"
     },
     {
-      "lines": "1-357",
+      "lines": "1-369",
       "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
-      "sha256": "9267445029329f0a1016651d87576b489060bb8ec63e76daa8a295af551d2709"
+      "sha256": "43667c48c84dbe57b8e0c80569712cdb9d71c10da4015ad25fa99d6462accd06"
     },
     {
       "lines": "1-23",
@@ -374,19 +375,19 @@
       "sha256": "8bde03bb9419d616bb3245968f90e4dd875d0d6d794450b43a8859499fea8e03"
     },
     {
-      "lines": "1-256",
+      "lines": "1-262",
       "path": "src/adamas_v2/frontend/token_cursor.cr",
-      "sha256": "dda7c1199b448a7116bceea8a96127b33ba66a53aee27cd716faeb0455801c74"
+      "sha256": "c10b3e3a9f32ceab573bb297bb58b5fbb010b585273ebfb753391feacb5ed7ae"
     },
     {
-      "lines": "1-831",
+      "lines": "1-834",
       "path": "src/adamas_v2/frontend/lex_scan_engine.cr",
-      "sha256": "77212656da60a83acf110cde684211b503952f55e998c069b206ce69b2c3d135"
+      "sha256": "25a9bdf8564290ef2fd2a67ea8e4b2b544deb7f395f5f1673200b7b4eb0681c8"
     },
     {
       "lines": "1-67",
       "path": "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
-      "sha256": "45cf62d0c41b89f2566d7ff98e19e94babdb5455dab9aed51a3d8b49d6644dc3"
+      "sha256": "92d4386e16fc3b43df4c7bda522e5e4b713af8435214707c5b8ebb0962a0b2fd"
     },
     {
       "lines": "1-344",
@@ -489,9 +490,9 @@
       "sha256": "4c2c5faed79cc28c50d702c2c911e97548b34ed54adba85594b1cf0a3b1f45d8"
     },
     {
-      "lines": "1-546",
+      "lines": "1-549",
       "path": "src/adamas_v2/frontend/method_parser.cr",
-      "sha256": "544d50c0e383598f2fc3be6e3dee9a07db8896713d414e18dc38724dbdb13938"
+      "sha256": "aac61bcb6f898af7c7764f25b3161ff6c116fb6b12109cd154e7842a8e13df79"
     },
     {
       "lines": "1-117",
@@ -534,9 +535,9 @@
       "sha256": "68e15380cc65e9516a4bcc8255992bfa7835e365aebb368a0ee343d6cae5a73d"
     },
     {
-      "lines": "1-537",
+      "lines": "1-556",
       "path": "src/adamas_v2/frontend/syntax_source_layout.cr",
-      "sha256": "1a613875f6fa0ac1bef9c93b98c6ffc237efc2608882824627cc11ae0593ae19"
+      "sha256": "d2d102fac4dc5213674fda3b23b09ba98e0f17dc5ae430795b3fb787e8abfc4e"
     },
     {
       "lines": "1-353",
@@ -582,6 +583,26 @@
       "lines": "1-518",
       "path": "src/adamas_v2/frontend/named_call_arguments_interpolation_inventory.cr",
       "sha256": "c5749a9d543d1bdfb744a9273f824c54d471b2053e79a0e8d577e5127dbced5d"
+    },
+    {
+      "lines": "1-41",
+      "path": "src/adamas_v2/frontend/index_read_parser.cr",
+      "sha256": "cb9988e9e9d4fb44fee3c3b4fe42c1b21d963b339931970cf815fe2c84bad71e"
+    },
+    {
+      "lines": "1-57",
+      "path": "src/adamas_v2/frontend/index_write_parser.cr",
+      "sha256": "eda3f38e6af222fce2c6935d6b57eac809a41d40fa965667f8613a20e59f8e38"
+    },
+    {
+      "lines": "1-137",
+      "path": "src/adamas_v2/frontend/exclusive_index_range_parser.cr",
+      "sha256": "93fda231c8759839e838e024284bc1e482b40537d27298d729f89b96a123c1ee"
+    },
+    {
+      "lines": "1-272",
+      "path": "src/adamas_v2/frontend/exclusive_index_range_ownership_validator.cr",
+      "sha256": "6b3701d60aa9dc69af7d43a692adcd079b6e4e0ddca9998bd26bff4671d871a7"
     }
   ],
   "enum_domains": {
@@ -708,7 +729,8 @@
       "TypeAlias",
       "BeginRescue",
       "RescueArm",
-      "RescueTypeList"
+      "RescueTypeList",
+      "RangeLiteral"
     ]
   },
   "parse_result": {
@@ -767,7 +789,7 @@
     "edge_rule": "Children are ordered refs; serialize the precise list without sorting/deduplication. Every ref is range/owner validated before table access.",
     "exact_object_check": "tree.revision.same?(parse_result.revision), matching revision identity/unit/source hash, tree.arena_id bound to that revision, tree.root and all tree.nodes refs owned by that exact arena",
     "raw_graph_policy": "No AST normalization in candidate capture. Keep the exact Expressions/root wrappers and authored nested Nop nodes; comparison normalization is a later independent step.",
-    "source_ownership": "Validate node span, optional name/end/header spans, block-parameter spans, and parse issue range against exact row revision; fail closed on any ownership mismatch.",
+    "source_ownership": "Validate node span, optional name/end/header spans, block-parameter spans, and parse issue range against exact row revision; fail closed on any ownership mismatch. RangeLiteral bytes and endpoint names are independently checked against the V5 successor map; the range owner is limited to an ordinary Var IndexRead in the admitted receiver-method statement corridor.",
     "table_order": "nodes array is exact arena allocation order; slot equals NodeRef.index",
     "topology": "Require every allocated slot to be reachable exactly through the emitted root graph; reject missing, dangling, foreign, cyclic, duplicated-parent, or unreferenced allocations. SyntaxTreeValidator already enforces one-parent reachability; assert again at the wire boundary."
   },

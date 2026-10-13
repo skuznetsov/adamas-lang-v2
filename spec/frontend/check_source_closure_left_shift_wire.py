@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check current V5 source ownership for the ordinary infix ``<<`` family.
+"""Check immutable historical c29d ownership for ordinary infix ``<<``.
 
 The positive row is a held Parser/MemberSerializer source-replay artifact with
 a synthetic single-member capture identity. It is not CaptureRunner
@@ -27,7 +27,9 @@ EXPECTED_SOURCE_SHA256 = "a5849686e70593e3f8570304daeb2acbf06026354df2789079712a
 EXPECTED_ARTIFACT_BYTES = 7628
 EXPECTED_ARTIFACT_SHA256 = "be5c7c72afb6ddceeb6703b3dbfbd936bb1f6144d93ed38276885ab8c14f974b"
 EXPECTED_CAPTURE_MANIFEST_SHA256: str | None = "d6674ce424b0ce56a6427f8744c9a8fe87c5affbbd55819e45373cd61b33b601"
-EXPECTED_MAP_SHA256 = "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c"
+HISTORICAL_MAP_SHA256 = "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c"
+HISTORICAL_MAP_CANONICAL_SHA256 = "6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a"
+HISTORICAL_MAP_PATH = ROOT / "tools/candidate/schema_history/source_closure_candidate_schema_v5.c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c.json"
 V5_ID = "adamas-v2-candidate-syntax-graph/v5"
 EXPECTED_CAPTURE = {'manifest_sha256': 'a1e18c1067e5217510932eb53bc1d7f26a2d8896c497fe6da457694c0870fb58',
  'closure_sha256': 'c90a3cef7cfee4aceb9e2f4aedb074f80a4d04e2332dd5513027d657355dbcb7',
@@ -46,7 +48,6 @@ EXPECTED_MEMBER = {'order': 0,
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.candidate import source_closure_candidate_schema_v5 as v5_schema  # noqa: E402
 from tools.candidate.source_closure_candidate_tree import left_shift_wire_validation as shift_wire  # noqa: E402
 from tools.candidate.source_closure_candidate_tree import wire  # noqa: E402
 
@@ -64,14 +65,14 @@ def validate_capture_manifest() -> None:
     require(type(EXPECTED_CAPTURE_MANIFEST_SHA256) is str and
             len(EXPECTED_CAPTURE_MANIFEST_SHA256) == 64 and
             all(character in "0123456789abcdef" for character in EXPECTED_CAPTURE_MANIFEST_SHA256),
-            "fresh current-map capture manifest digest is not finalized")
+            "immutable historical c29d capture manifest digest is not finalized")
     require(not CAPTURE_MANIFEST_PATH.is_symlink() and CAPTURE_MANIFEST_PATH.is_file(),
             "capture manifest is absent, aliased, or not a regular file")
     require(CAPTURE_MANIFEST_PATH.resolve(strict=True) == CAPTURE_MANIFEST_PATH,
             "capture manifest path is not canonical")
     manifest_raw = CAPTURE_MANIFEST_PATH.read_bytes()
     require(len(manifest_raw) <= 64 * 1024 and sha256(manifest_raw) == EXPECTED_CAPTURE_MANIFEST_SHA256,
-            "fresh current-map capture manifest changed")
+            "immutable historical c29d capture manifest changed")
     manifest = wire.parse_json(manifest_raw, cap=64 * 1024, label="left-shift capture manifest")
     require(type(manifest) is dict and set(manifest) == {
         "schema", "capture_batch", "source", "artifact", "capture", "producer", "input_snapshot", "claim_scope",
@@ -149,10 +150,23 @@ def load_fixture() -> tuple[dict[str, Any], bytes, dict[str, Any], dict[str, Any
     require(artifact.get("capture") == EXPECTED_CAPTURE, "held artifact capture identity changed")
     require(artifact.get("member") == EXPECTED_MEMBER, "held artifact source-member identity changed")
 
-    schema, map_sha = v5_schema.load_verified_schema_binding(ROOT)
-    require(map_sha == EXPECTED_MAP_SHA256, "current V5 loader returned an unexpected map digest")
-    require(sha256((ROOT / "tools/candidate/source_closure_candidate_schema_v5.json").read_bytes()) == EXPECTED_MAP_SHA256,
-            "current V5 map bytes changed")
+    require(not HISTORICAL_MAP_PATH.is_symlink() and HISTORICAL_MAP_PATH.is_file() and
+            HISTORICAL_MAP_PATH.resolve(strict=True) == HISTORICAL_MAP_PATH,
+            "immutable historical c29d map is absent, aliased, or not a regular file")
+    map_raw = HISTORICAL_MAP_PATH.read_bytes()
+    require(len(map_raw) == 26448 and sha256(map_raw) == HISTORICAL_MAP_SHA256,
+            "immutable historical c29d map bytes changed")
+    schema = wire.parse_json(map_raw, cap=64 * 1024, label="immutable historical c29d V5 map")
+    require(type(schema) is dict and schema.get("schema_id") == V5_ID and schema.get("version") == 5,
+            "immutable historical map has an unsupported V5 identity")
+    domains = schema.get("enum_domains")
+    kinds = domains.get("SyntaxNodeKind") if type(domains) is dict else None
+    require(type(kinds) is list and len(kinds) == 80 and len(set(kinds)) == 80 and
+            kinds[77:80] == ["BeginRescue", "RescueArm", "RescueTypeList"] and
+            "RangeLiteral" not in kinds,
+            "immutable historical c29d map is not the closed 80-kind predecessor")
+    require(sha256(wire.canonical_json(schema)) == HISTORICAL_MAP_CANONICAL_SHA256,
+            "immutable historical c29d map canonical digest changed")
     require(sha256(wire.canonical_json(artifact["tree"])) ==
             "6b696c3e12e1afa41082fec3a92e0c2ae86e85e592f79370f55e6f131d432922",
             "fresh captured tree differs from its supervised receipt")
@@ -189,7 +203,7 @@ def reject_family(label: str, document: dict[str, Any], source: bytes, schema: d
         require(str(error).startswith("left-shift transport is invalid:"),
                 f"{label} was rejected before the left-shift source guard: {error}")
         return
-    raise AssertionError(f"{label} was accepted by current V5 wire")
+    raise AssertionError(f"{label} was accepted by immutable historical c29d V5 wire")
 
 
 def reject_envelope(label: str, document: dict[str, Any], source: bytes, schema: dict[str, Any]) -> None:
@@ -406,7 +420,7 @@ def main() -> int:
     scanner_count = scanner_controls()
     print(
         "PASS left-shift V5 source ownership: baseline=1 prune-refused=1 mutations=10 envelope=1 scanner-controls="
-        f"{scanner_count} schema={EXPECTED_MAP_SHA256} artifact={EXPECTED_ARTIFACT_SHA256}"
+        f"{scanner_count} historical-c29d-schema={HISTORICAL_MAP_SHA256} artifact={EXPECTED_ARTIFACT_SHA256}"
     )
     return 0
 

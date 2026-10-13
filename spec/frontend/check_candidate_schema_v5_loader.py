@@ -104,17 +104,19 @@ def run():
                 or raw != digest(map_bytes)
                 or syntax_kinds != module.EXPECTED_ENUM_DOMAINS["SyntaxNodeKind"]
                 or not isinstance(syntax_kinds, list)
-                or len(syntax_kinds) != 80
-                or syntax_kinds[77:] != ["BeginRescue", "RescueArm", "RescueTypeList"]
+                or len(syntax_kinds) != 81
+                or syntax_kinds[77:81] != ["BeginRescue", "RescueArm", "RescueTypeList", "RangeLiteral"]
                 or doc.get("coverage", {}).get("enum_domains") != doc.get("enum_domains")
-                or len(module.EXPECTED_SOURCE_BINDINGS) != 62
+                or len(module.EXPECTED_SOURCE_BINDINGS) != 66
                 or not isinstance(source_paths, list)
-                or len(source_paths) != 62
+                or len(source_paths) != 66
                 or "src/adamas_v2/frontend/character_literal_shape_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/named_call_arguments_call_block_owner_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/begin_rescue_ownership_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/begin_rescue_body_parser.cr" not in source_paths
                 or "src/adamas_v2/frontend/named_call_arguments_interpolation_inventory.cr" not in source_paths
+                or "src/adamas_v2/frontend/exclusive_index_range_parser.cr" not in source_paths
+                or "src/adamas_v2/frontend/exclusive_index_range_ownership_validator.cr" not in source_paths
                 or set(source_paths) != set(module.EXPECTED_SOURCE_BINDINGS)
                 or parser_source_bytes > module.MAX_SOURCE_BYTES_EACH
                 or parser_source_bytes > module.MAX_COVERAGE_SOURCE_BYTES_EACH

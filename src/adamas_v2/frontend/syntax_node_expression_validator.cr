@@ -109,6 +109,16 @@ module AdamasV2
         unless children.empty? && node.value.nil? && no_call_metadata && name && !name.empty?
           raise ArgumentError.new("Var nodes require a nonempty name and no children/value")
         end
+      when .range_literal?
+        lower = children[0]?
+        upper = children[1]?
+        unless children.size == 2 && lower && upper && node.value == "..." && node.name.nil? &&
+               node.integer_literal.nil? && node.call_form.nil? && node.name_span.nil? &&
+               !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
+               node.end_span.nil? && node.header_span.nil? && node.block_parameters.empty? &&
+               @layout.valid_exclusive_index_range_layout?(node, lower, upper)
+          raise ArgumentError.new("RangeLiteral requires exactly two source-owned Var endpoints and a contiguous exclusive delimiter")
+        end
       when .call?
         validate_call_shape!(node, children)
       when .shorthand_block?
@@ -489,9 +499,11 @@ module AdamasV2
       valid_index_read = if index_read && children.size == 2 && !operator
                            receiver = children[0]
                            index = children[1]
+                           valid_index_operand = and_expression_operand?(index) ||
+                                                 (!safe_index_read && receiver.kind.var? && index.kind.range_literal?)
                            name == (safe_index_read ? "[]?" : "[]") &&
                              name_span && name_span.start_byte == name_span.end_byte &&
-                             and_expression_operand?(receiver) && and_expression_operand?(index) &&
+                             and_expression_operand?(receiver) && valid_index_operand &&
                              receiver.span.start_byte < receiver.span.end_byte &&
                              index.span.start_byte < index.span.end_byte &&
                              @layout.valid_index_read_layout?(receiver.span, index.span, name_span, node.span, safe_index_read)

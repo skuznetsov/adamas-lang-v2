@@ -424,6 +424,37 @@ describe "SourceSpan lowering and native guard" do
     FileUtils.rm_rf(output) if output
   end
 
+  it "keeps a parsed exclusive index range outside native lowering and artifact publication" do
+    source = "private module CharacterLiteralSourceShape\n  def self.read(bytes : Bytes, scalar_start : Int32, scalar_end : Int32) : CharacterLiteralLexeme\n    marker = scalar_start\n    CharacterLiteralLexeme.new(String.new(bytes[scalar_start...scalar_end]), scalar_end + 1)\n  end\nend\n"
+    output = source_span_guard_output("exclusive-index-range-native-guard")
+    FileUtils.rm_rf(output)
+    revision, tree = source_span_guard_parse(source, "exclusive-index-range-native-guard")
+    read = tree.nodes.find do |node|
+      node.kind.call? && node.call_form.try(&.index_read?) == true
+    end.not_nil!
+    range = tree.resolve(read.children[1])
+    range.kind.should eq(AdamasV2::SyntaxNodeKind::RangeLiteral)
+    range.value.should eq("...")
+    range.children.map { |ref| tree.resolve(ref).name }.should eq(["scalar_start", "scalar_end"])
+
+    lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [range.ref], range.span)
+    lowering.tree.should be_nil
+    diagnostic = lowering.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.range.should eq(range.span)
+
+    result = AdamasV2::NativeSliceCompiler.new(SOURCE_SPAN_GUARD_MANIFEST).compile(
+      revision, output, SOURCE_SPAN_GUARD_TARGET, "debug", true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if output
+  end
+
   it "keeps receiver-qualified instance-variable reads outside scalar lowering and native artifact publication" do
     source = "class ReceiverIvarNativeGuard\n  def read(receiver : Object)\n    receiver.@field\n  end\nend\n"
     revision, tree = source_span_guard_parse(source, "receiver-ivar-native-guard")

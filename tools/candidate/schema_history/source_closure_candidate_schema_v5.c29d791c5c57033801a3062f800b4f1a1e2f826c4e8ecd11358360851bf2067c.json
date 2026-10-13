@@ -1,0 +1,775 @@
+{
+  "capture_limits": {
+    "artifact_bytes_per_member": 16777216,
+    "artifact_bytes_per_run": 268435456,
+    "members": 256,
+    "run_index_bytes": 131072,
+    "source_bytes_per_member": 65536,
+    "source_bytes_per_run": 2097152,
+    "verified_view_bytes": 131072
+  },
+  "coverage": {
+    "completeness_rule": "Every node record has transport ref plus all 15 semantic/edge facts. Emit every nullable field, false boolean, empty array, and ordered edge explicitly. No kind-specific field elision. MethodKeywordSeparator is a source-authenticated one-byte `*` leaf with no payload or metadata. ProcLiteral transport validates the four-family topology and exact source delimiter/layout bytes. Break/Next transport validates exact keyword boundaries, optional value spans, metadata-free node shape, and authenticated method/loop/callback statement ancestry through one-parent edges. This transport map does not assert normalization or AST equality. TypeAlias transport requires a direct final ModuleDef NominalBody owner and ordered [name Path, value Path|flat Path-arm UnionType] shape with exact source-owned delimiters; it does not prove declaration completeness or Pin AST equality. BeginRescue successor transport admits only exact source-owned BeginRescue/RescueArm/RescueTypeList topology and protected-body/owner proofs under a loader-verified successor epoch; the predecessor V5 wire remains guard-only for this family.",
+    "enum_domains": {
+      "CallForm": [
+        "Operator",
+        "Implicit",
+        "ParenthesizedDirect",
+        "ImplicitArguments",
+        "NominalProperty",
+        "Receiver",
+        "ReceiverParenthesized",
+        "ReceiverParenthesizedShorthand",
+        "IndexRead",
+        "IndexReadSafe",
+        "IndexWrite"
+      ],
+      "DeclarationVisibility": [
+        "Private",
+        "Protected"
+      ],
+      "IntegerLiteralKind": [
+        "Decimal",
+        "HexUInt8",
+        "DecimalUInt64"
+      ],
+      "ParseIssueCode": [
+        "InvalidEncoding",
+        "LexicalError",
+        "LeadingZeroInteger",
+        "UnexpectedToken",
+        "ExpectedExpression",
+        "ExpectedRightParen",
+        "SelfInitialization",
+        "InvalidAssignmentTarget",
+        "UnsupportedSyntax",
+        "IntegerOutOfRange",
+        "NestingLimit",
+        "NodeLimit",
+        "AstDepthLimit"
+      ],
+      "ParseStatus": [
+        "Complete",
+        "Rejected",
+        "Unsupported",
+        "BudgetExceeded"
+      ],
+      "SyntaxNodeKind": [
+        "Nop",
+        "Expressions",
+        "ExpressionsParen",
+        "NumberLiteral",
+        "Var",
+        "Call",
+        "CallWithBlock",
+        "Block",
+        "Assign",
+        "OpAssign",
+        "ClassVariable",
+        "BoolLiteral",
+        "If",
+        "While",
+        "FunctionDef",
+        "FunctionSignature",
+        "Parameter",
+        "TypeName",
+        "FunctionBody",
+        "StringLiteral",
+        "Require",
+        "Path",
+        "PathSegment",
+        "TypeParameterList",
+        "TypeParameter",
+        "NominalBody",
+        "EnumBody",
+        "EnumMember",
+        "ModuleDef",
+        "ClassDef",
+        "EnumDef",
+        "VisibilityModifier",
+        "InstanceVariable",
+        "ReadInstanceVar",
+        "TypeDeclaration",
+        "TypedLocalDeclaration",
+        "MethodDef",
+        "MethodSignature",
+        "MethodParameter",
+        "InstanceVariableParameter",
+        "MethodBody",
+        "Unless",
+        "Or",
+        "Return",
+        "MethodSelfReceiver",
+        "SelfType",
+        "And",
+        "Ternary",
+        "NilableType",
+        "NilLiteral",
+        "ParameterDefault",
+        "NilPredicate",
+        "NilableCast",
+        "ShorthandBlock",
+        "ImplicitBlockReceiver",
+        "GenericType",
+        "Case",
+        "WhenArm",
+        "WhenHeader",
+        "WhenBody",
+        "ElseArm",
+        "UnionType",
+        "GroupedType",
+        "Not",
+        "HashLiteral",
+        "ArrayLiteral",
+        "IsAPredicate",
+        "CharLiteral",
+        "MethodKeywordSeparator",
+        "ProcLiteral",
+        "ProcLiteralArrow",
+        "ProcLiteralParameter",
+        "ProcLiteralBody",
+        "Break",
+        "Next",
+        "NamedArgument",
+        "TypeAlias",
+        "BeginRescue",
+        "RescueArm",
+        "RescueTypeList"
+      ]
+    },
+    "getter_inventory": [
+      {
+        "citation": "syntax_node.cr:104",
+        "crystal_type": "SyntaxNodeKind",
+        "encoding": "closed enum spelling string",
+        "nullability": "required",
+        "wire_name": "kind"
+      },
+      {
+        "citation": "syntax_node.cr:105; source_span.cr:1-35",
+        "crystal_type": "SourceSpan",
+        "encoding": "{revision_ref,start_byte,end_byte}; half-open Int64 byte offsets",
+        "nullability": "required",
+        "wire_name": "span"
+      },
+      {
+        "citation": "syntax_node.cr:106",
+        "crystal_type": "String?",
+        "encoding": "UTF-8 JSON string or explicit null",
+        "nullability": "nullable",
+        "wire_name": "name"
+      },
+      {
+        "citation": "syntax_node.cr:107",
+        "crystal_type": "String?",
+        "encoding": "UTF-8 JSON string or explicit null",
+        "nullability": "nullable",
+        "wire_name": "value"
+      },
+      {
+        "citation": "syntax_node.cr:108",
+        "crystal_type": "CallForm?",
+        "encoding": "closed enum spelling string or explicit null",
+        "nullability": "nullable",
+        "wire_name": "call_form"
+      },
+      {
+        "citation": "syntax_node.cr:109",
+        "crystal_type": "SourceSpan?",
+        "encoding": "span object or explicit null",
+        "nullability": "nullable",
+        "wire_name": "name_span"
+      },
+      {
+        "citation": "syntax_node.cr:110",
+        "crystal_type": "Bool",
+        "encoding": "JSON boolean, including false",
+        "nullability": "required",
+        "wire_name": "path_is_absolute"
+      },
+      {
+        "citation": "syntax_node.cr:111",
+        "crystal_type": "Bool",
+        "encoding": "JSON boolean, including false",
+        "nullability": "required",
+        "wire_name": "is_struct"
+      },
+      {
+        "citation": "syntax_node.cr:112",
+        "crystal_type": "Bool",
+        "encoding": "JSON boolean, including false",
+        "nullability": "required",
+        "wire_name": "is_abstract"
+      },
+      {
+        "citation": "syntax_node.cr:113",
+        "crystal_type": "DeclarationVisibility?",
+        "encoding": "closed enum spelling string or explicit null",
+        "nullability": "nullable",
+        "wire_name": "visibility"
+      },
+      {
+        "citation": "syntax_node.cr:114",
+        "crystal_type": "SourceSpan?",
+        "encoding": "span object or explicit null",
+        "nullability": "nullable",
+        "wire_name": "end_span"
+      },
+      {
+        "citation": "syntax_node.cr:115; source_span_syntax_payloads.cr:2-18",
+        "crystal_type": "IntegerLiteralPayload?",
+        "encoding": "object {kind,raw_spelling,value:{type,decimal}} or explicit null",
+        "nullability": "nullable",
+        "wire_name": "integer_literal"
+      },
+      {
+        "citation": "syntax_node.cr:116",
+        "crystal_type": "SourceSpan?",
+        "encoding": "span object or explicit null",
+        "nullability": "nullable",
+        "wire_name": "header_span"
+      },
+      {
+        "citation": "syntax_node.cr:118,139,145-147",
+        "crystal_type": "Array(NodeRef)",
+        "encoding": "ordered array of arena-qualified refs; empty remains []",
+        "nullability": "required",
+        "wire_name": "children"
+      },
+      {
+        "citation": "syntax_node.cr:119,140-142,149-151; block_parameter_metadata.cr:4-16",
+        "crystal_type": "Array(BlockParameterMetadata)",
+        "encoding": "ordered array of {name,name_span}; empty remains []",
+        "nullability": "required",
+        "wire_name": "block_parameters"
+      }
+    ],
+    "nested_payloads": {
+      "block_parameter": {
+        "fields": [
+          "name",
+          "name_span"
+        ],
+        "order": "source order; preserve empty collection and every element"
+      },
+      "integer_literal": {
+        "fields": [
+          "kind",
+          "raw_spelling",
+          "value"
+        ],
+        "value_encoding": "tag Int64 or UInt64 and store the exact signed decimal spelling as a JSON string; never pass UInt64 through IEEE-754 JSON number"
+      }
+    },
+    "source_range_contract": "All SourceSpan and RawByteRange values carry row-local revision_ref r0 and exact half-open byte offsets. Validate each against the exact SourceRevision before reading offsets. No line/column conversion occurs in this raw candidate wire.",
+    "syntax_node_semantic_facts": 15,
+    "transport_identity": {
+      "citation": "syntax_node.cr:103; node_ref.cr:55-87; syntax_tree.cr:7-34; syntax_tree_validator.cr:18-45",
+      "crystal_type": "NodeRef",
+      "encoding": "{arena_ref:'a0',slot:int64}",
+      "identity_contract": "Artifact-local label a0 is a name for the already-authenticated exact SyntaxTree.arena_id. Before serialization require the node ref owner and every edge owner to equal that arena and every index to validate. Labels are not global/stable arena IDs.",
+      "wire_name": "ref"
+    },
+    "transport_identity_fact": 1
+  },
+  "coverage_sources": [
+    {
+      "lines": "1-161",
+      "path": "src/adamas_v2/frontend/syntax_node.cr",
+      "sha256": "30e8c48ad3645b55dd7b962f33f62e00103bde726e2a7a318ff86b43330ea542"
+    },
+    {
+      "lines": "1-56",
+      "path": "src/adamas_v2/frontend/syntax_tree.cr",
+      "sha256": "bf82107abf8223435259f0be2797d9dc0cbcd21d038205e69baaf3696bab04ef"
+    },
+    {
+      "lines": "1-720",
+      "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "sha256": "a9263f581b462917646bf879bc97a032995e32d7116c2e809792d0da61002691"
+    },
+    {
+      "lines": "1-89",
+      "path": "src/adamas_v2/frontend/node_ref.cr",
+      "sha256": "82096e23a9b2ad396467ef1a5953e2e4d1f14ef6a36c19146f146b3d689b8fa8"
+    },
+    {
+      "lines": "1-37",
+      "path": "src/adamas_v2/frontend/source_span.cr",
+      "sha256": "b3f51e35521a268f9e0c4266450dd2bc33bd6067b936e9a05761ad6093d923ad"
+    },
+    {
+      "lines": "1-45",
+      "path": "src/adamas_v2/frontend/raw_byte_range.cr",
+      "sha256": "416566bdbafb5e7526eae5571299df5393186febf309b4dfccff2bd5b9a87de1"
+    },
+    {
+      "lines": "1-110",
+      "path": "src/adamas_v2/frontend/source_revision.cr",
+      "sha256": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f"
+    },
+    {
+      "lines": "1-557",
+      "path": "src/adamas_v2/frontend/parser_types.cr",
+      "sha256": "585903dc8b4a023bc33246880135e4dae0b84f9e1a970e219bb42f870bc56ed1"
+    },
+    {
+      "lines": "1-1565",
+      "path": "src/adamas_v2/frontend/parser.cr",
+      "sha256": "b6749e6b15fd2f05ed86fa0b269d05f699e62be5691ffc20fd95320a49a79caa"
+    },
+    {
+      "lines": "1-19",
+      "path": "src/adamas_v2/frontend/source_span_syntax_payloads.cr",
+      "sha256": "87866307d6151203e13feeb6d991d6928d3d14f0b44bff92955cbee5c14b531b"
+    },
+    {
+      "lines": "1-74",
+      "path": "src/adamas_v2/frontend/block_parameter_metadata.cr",
+      "sha256": "6c29e417cfd79db1efa03325766eead9baddf1f14b07e5ad1476eb05cfffd1ff"
+    },
+    {
+      "lines": "1-130",
+      "path": "src/adamas_v2/frontend/parenthesized_brace_call_block_owner_validator.cr",
+      "sha256": "1c2621f485b2f081e6cbea31f2c79d36b38c56a312d00cd1cdbb94bddcb487e4"
+    },
+    {
+      "lines": "1-1012",
+      "path": "src/adamas_v2/frontend/expression_parser.cr",
+      "sha256": "6baa658cbc1e2e90c5834eb9bfb130a29a8512f0e02330bf0950b047eab575f1"
+    },
+    {
+      "lines": "1-140",
+      "path": "src/adamas_v2.cr",
+      "sha256": "da157c46d8fd1773cbfc55f9e8d6f7e80c005f166cb69c06dafafe721855c47c"
+    },
+    {
+      "lines": "1-94",
+      "path": "src/adamas_v2/frontend/assignment_brace_call_block_parser.cr",
+      "sha256": "c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb"
+    },
+    {
+      "lines": "1-616",
+      "path": "src/adamas_v2/frontend/parse_session.cr",
+      "sha256": "60847ccb870a4940f758dba0e2463f6741ccc7b87ea7adacff47caa80cdc1783"
+    },
+    {
+      "lines": "1-818",
+      "path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "sha256": "b0d30a3315de3f839997d42d057126e5a886fb18694f252cf37e47e5e4c2192a"
+    },
+    {
+      "lines": "1-78",
+      "path": "src/adamas_v2/frontend/block_parameter_parser.cr",
+      "sha256": "9084f14681a9d10d3d644b385e49f90b58ea20453cb9bca64a7a4e94f3772fce"
+    },
+    {
+      "lines": "1-357",
+      "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+      "sha256": "9267445029329f0a1016651d87576b489060bb8ec63e76daa8a295af551d2709"
+    },
+    {
+      "lines": "1-23",
+      "path": "src/adamas_v2/frontend/character_literal_shape_validator.cr",
+      "sha256": "8bde03bb9419d616bb3245968f90e4dd875d0d6d794450b43a8859499fea8e03"
+    },
+    {
+      "lines": "1-256",
+      "path": "src/adamas_v2/frontend/token_cursor.cr",
+      "sha256": "dda7c1199b448a7116bceea8a96127b33ba66a53aee27cd716faeb0455801c74"
+    },
+    {
+      "lines": "1-831",
+      "path": "src/adamas_v2/frontend/lex_scan_engine.cr",
+      "sha256": "77212656da60a83acf110cde684211b503952f55e998c069b206ce69b2c3d135"
+    },
+    {
+      "lines": "1-67",
+      "path": "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "sha256": "45cf62d0c41b89f2566d7ff98e19e94babdb5455dab9aed51a3d8b49d6644dc3"
+    },
+    {
+      "lines": "1-344",
+      "path": "src/adamas_v2/frontend/proc_literal_parser.cr",
+      "sha256": "87992dca09f3f40230ea3fe426adc8dca66d5516bf1448c4cec367274ac7111e"
+    },
+    {
+      "lines": "1-219",
+      "path": "src/adamas_v2/frontend/proc_literal_shape_validator.cr",
+      "sha256": "5fb04b99e2f4c77239b947cf40b976f77cb6575acbc218b5128e0089f6846955"
+    },
+    {
+      "lines": "1-340",
+      "path": "src/adamas_v2/frontend/proc_literal_ownership_validator.cr",
+      "sha256": "c362f88dd4307b6690bd4eabe7c38df2f36a812c451ff9a9bed16f12516b0e50"
+    },
+    {
+      "lines": "1-338",
+      "path": "src/adamas_v2/frontend/loop_transfer_ownership_validator.cr",
+      "sha256": "90df463e14b473e7c5b04eab923f2ce591da51d72f7f0e7686096cd16baf4367"
+    },
+    {
+      "lines": "1-303",
+      "path": "src/adamas_v2/frontend/case_parser.cr",
+      "sha256": "dc82930c0293ea33b8c0a98d37c31db6439be075359c9ed3dd4f8d33f04d7abf"
+    },
+    {
+      "lines": "1-478",
+      "path": "src/adamas_v2/frontend/case_when_ownership_validator.cr",
+      "sha256": "e2f11fc903bdd53254089ba278f3d338349451c4f3c66b6b222fbc16914b5391"
+    },
+    {
+      "lines": "1-94",
+      "path": "src/adamas_v2/frontend/receiver_free_nominal_method_owner_validator.cr",
+      "sha256": "6d08912eaed2ff28a8e3378e6c381229e9edaf0135e864d7d45b4db09e281ac8"
+    },
+    {
+      "lines": "1-529",
+      "path": "src/adamas_v2/frontend/control_flow_parser.cr",
+      "sha256": "9040411d496e4a69ae51aa3e897d7af180bbda81f2f4071a9699ae0788b90acd"
+    },
+    {
+      "lines": "1-341",
+      "path": "src/adamas_v2/frontend/prefix_not_support.cr",
+      "sha256": "ff9461e1487d7c5d92a215dba0f49b99dff9edff57deb1322db2a28dc3a104e7"
+    },
+    {
+      "lines": "1-81",
+      "path": "src/adamas_v2/frontend/syntax_node_shape_input.cr",
+      "sha256": "f6c3900825d1c881b1c3e893097fdfa3d167a627dfedae6c91a19134d85ac43c"
+    },
+    {
+      "lines": "1-460",
+      "path": "src/adamas_v2/frontend/if_chain_ownership_validator.cr",
+      "sha256": "6cabb7fb6a7794945d5aab63cda8f88e57b8fb19bc264c4c1daf2161b26c92e5"
+    },
+    {
+      "lines": "1-506",
+      "path": "src/adamas_v2/frontend/if_chain_source_index.cr",
+      "sha256": "25ef026f9f149ae0e1626b18d2cb99ee7601cb592e4042a9313d923d1346fb21"
+    },
+    {
+      "lines": "1-50",
+      "path": "src/adamas_v2/frontend/receiver_brace_postfix_control_body_validator.cr",
+      "sha256": "c5357e6f187e4e98f4659001f154825c938d4daf9ed7b67dac52d46cbcae268b"
+    },
+    {
+      "lines": "1-381",
+      "path": "src/adamas_v2/frontend/receiver_brace_postfix_control_owner_validator.cr",
+      "sha256": "a3bcd68eb83f74b38b190bad2cbc15cc53ed2d61bda9b0e1a04c05c1dda2e38b"
+    },
+    {
+      "lines": "1-103",
+      "path": "src/adamas_v2/frontend/receiver_brace_postfix_control_parser.cr",
+      "sha256": "a901a1c0f617c2a6b9fc5ad8761b8b3c5a3df81cff8192d973ef4207067e7731"
+    },
+    {
+      "lines": "1-348",
+      "path": "src/adamas_v2/frontend/receiver_brace_postfix_control_source_index.cr",
+      "sha256": "484d3d5b121788f6db626762b414695e1ee91e79ac7624aa57baf969360a3138"
+    },
+    {
+      "lines": "1-589",
+      "path": "src/adamas_v2/native/scalar_lowering.cr",
+      "sha256": "46bb45c2d5f053e3d7bcf7f4c4ced14d03574ce496b98d022e6c3e8429985fe0"
+    },
+    {
+      "lines": "1-114",
+      "path": "src/adamas_v2/frontend/assignment_rhs_if_expression_parser.cr",
+      "sha256": "0862840e24fda7cfb11f80d6935ed7cae7e9126249515c037221f47cfeaf84f7"
+    },
+    {
+      "lines": "1-528",
+      "path": "src/adamas_v2/frontend/assignment_rhs_if_owner_validator.cr",
+      "sha256": "98fa43db92bce755885606558112a78c14e2ef3dafca390409d0f6a55204d006"
+    },
+    {
+      "lines": "1-908",
+      "path": "src/adamas_v2/frontend/assignment_rhs_if_source_index.cr",
+      "sha256": "4c2c5faed79cc28c50d702c2c911e97548b34ed54adba85594b1cf0a3b1f45d8"
+    },
+    {
+      "lines": "1-546",
+      "path": "src/adamas_v2/frontend/method_parser.cr",
+      "sha256": "544d50c0e383598f2fc3be6e3dee9a07db8896713d414e18dc38724dbdb13938"
+    },
+    {
+      "lines": "1-117",
+      "path": "src/adamas_v2/frontend/named_call_argument_parser.cr",
+      "sha256": "d537b0fd4aad2e70fc8ccf0d98baa2ae86b7eccdd2a5b53967e60eb4371e0d5f"
+    },
+    {
+      "lines": "1-75",
+      "path": "src/adamas_v2/frontend/named_call_argument_shape_validator.cr",
+      "sha256": "678f9e55d38b795113325c57c122e122a5e0050cc04dd2fe2497eb776d4112ff"
+    },
+    {
+      "lines": "1-277",
+      "path": "src/adamas_v2/frontend/named_call_arguments_call_block_owner_validator.cr",
+      "sha256": "8066318174d4c5f4680cd08ae605f1c00dad445afcb9d2cdc4cd3f01ab8761ed"
+    },
+    {
+      "lines": "1-336",
+      "path": "src/adamas_v2/frontend/named_call_arguments_owner_validator.cr",
+      "sha256": "d203047529e8c9f25f0867ee4a86c03e6b8c8c8c40e21f6306ce080d3acb0976"
+    },
+    {
+      "lines": "1-1004",
+      "path": "src/adamas_v2/frontend/named_call_arguments_source_index.cr",
+      "sha256": "f1b87ff6e0b2fe1566ea717d7fce7b15d7887f1e6221778401bf094fdef793aa"
+    },
+    {
+      "lines": "1-605",
+      "path": "src/adamas_v2/frontend/type_parser.cr",
+      "sha256": "9f9cdddb922de963de3ba1a0b757a19a482e6d05957014e0f05413e1f90732c7"
+    },
+    {
+      "lines": "1-524",
+      "path": "src/adamas_v2/frontend/nominal_declaration_parser.cr",
+      "sha256": "f0ba1d148a9ffd0869c2918760faa9ac1f44000f84dca4e9dc057de8e31133cb"
+    },
+    {
+      "lines": "1-340",
+      "path": "src/adamas_v2/frontend/nominal_member_parser.cr",
+      "sha256": "68e15380cc65e9516a4bcc8255992bfa7835e365aebb368a0ee343d6cae5a73d"
+    },
+    {
+      "lines": "1-537",
+      "path": "src/adamas_v2/frontend/syntax_source_layout.cr",
+      "sha256": "1a613875f6fa0ac1bef9c93b98c6ffc237efc2608882824627cc11ae0593ae19"
+    },
+    {
+      "lines": "1-353",
+      "path": "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+      "sha256": "613fd26bf4369c2cebe6d940477c01c2d5425f4ddaf90d669cb5406976179a4d"
+    },
+    {
+      "lines": "1-354",
+      "path": "src/adamas_v2/frontend/type_composition_ownership_validator.cr",
+      "sha256": "7700365503d94a925b7c2115137fcc8d9fdf590f6c8b5dd659bc3ba0c96aef33"
+    },
+    {
+      "lines": "1-104",
+      "path": "src/adamas_v2/frontend/type_alias_ownership_validator.cr",
+      "sha256": "38b1438fc05296c5628c305d8ea420c9e7181151091b269ac5f9cfcf92c7c68b"
+    },
+    {
+      "lines": "1-652",
+      "path": "src/adamas_v2/frontend/begin_rescue_ownership_validator.cr",
+      "sha256": "cbb3c95880098bf323c3ad2964a7bef0253b21b1c463d81f1ca583161aaff897"
+    },
+    {
+      "lines": "1-192",
+      "path": "src/adamas_v2/frontend/begin_rescue_parser.cr",
+      "sha256": "17eef24fc0762af19d1b1c31d5bd9fdd8204aefc887d5819825be266bb7bbdb3"
+    },
+    {
+      "lines": "1-89",
+      "path": "src/adamas_v2/frontend/begin_rescue_body_parser.cr",
+      "sha256": "d67ff6009b8d3d5a3ea982d5088433eed5bd7437bd03b5490e336e4359aab418"
+    },
+    {
+      "lines": "1-117",
+      "path": "src/adamas_v2/frontend/begin_rescue_shape_validator.cr",
+      "sha256": "f4848af804b9409309c48b67829619137d5bcf4b9a941d37e59afa80279acb4f"
+    },
+    {
+      "lines": "1-78",
+      "path": "src/adamas_v2/frontend/begin_rescue_source_index.cr",
+      "sha256": "260be8e8623f3eced81663ffae68cd900c35125074a2dc9d9f700c326148f892"
+    },
+    {
+      "lines": "1-518",
+      "path": "src/adamas_v2/frontend/named_call_arguments_interpolation_inventory.cr",
+      "sha256": "c5749a9d543d1bdfb744a9273f824c54d471b2053e79a0e8d577e5127dbced5d"
+    }
+  ],
+  "enum_domains": {
+    "CallForm": [
+      "Operator",
+      "Implicit",
+      "ParenthesizedDirect",
+      "ImplicitArguments",
+      "NominalProperty",
+      "Receiver",
+      "ReceiverParenthesized",
+      "ReceiverParenthesizedShorthand",
+      "IndexRead",
+      "IndexReadSafe",
+      "IndexWrite"
+    ],
+    "DeclarationVisibility": [
+      "Private",
+      "Protected"
+    ],
+    "IntegerLiteralKind": [
+      "Decimal",
+      "HexUInt8",
+      "DecimalUInt64"
+    ],
+    "ParseIssueCode": [
+      "InvalidEncoding",
+      "LexicalError",
+      "LeadingZeroInteger",
+      "UnexpectedToken",
+      "ExpectedExpression",
+      "ExpectedRightParen",
+      "SelfInitialization",
+      "InvalidAssignmentTarget",
+      "UnsupportedSyntax",
+      "IntegerOutOfRange",
+      "NestingLimit",
+      "NodeLimit",
+      "AstDepthLimit"
+    ],
+    "ParseStatus": [
+      "Complete",
+      "Rejected",
+      "Unsupported",
+      "BudgetExceeded"
+    ],
+    "SyntaxNodeKind": [
+      "Nop",
+      "Expressions",
+      "ExpressionsParen",
+      "NumberLiteral",
+      "Var",
+      "Call",
+      "CallWithBlock",
+      "Block",
+      "Assign",
+      "OpAssign",
+      "ClassVariable",
+      "BoolLiteral",
+      "If",
+      "While",
+      "FunctionDef",
+      "FunctionSignature",
+      "Parameter",
+      "TypeName",
+      "FunctionBody",
+      "StringLiteral",
+      "Require",
+      "Path",
+      "PathSegment",
+      "TypeParameterList",
+      "TypeParameter",
+      "NominalBody",
+      "EnumBody",
+      "EnumMember",
+      "ModuleDef",
+      "ClassDef",
+      "EnumDef",
+      "VisibilityModifier",
+      "InstanceVariable",
+      "ReadInstanceVar",
+      "TypeDeclaration",
+      "TypedLocalDeclaration",
+      "MethodDef",
+      "MethodSignature",
+      "MethodParameter",
+      "InstanceVariableParameter",
+      "MethodBody",
+      "Unless",
+      "Or",
+      "Return",
+      "MethodSelfReceiver",
+      "SelfType",
+      "And",
+      "Ternary",
+      "NilableType",
+      "NilLiteral",
+      "ParameterDefault",
+      "NilPredicate",
+      "NilableCast",
+      "ShorthandBlock",
+      "ImplicitBlockReceiver",
+      "GenericType",
+      "Case",
+      "WhenArm",
+      "WhenHeader",
+      "WhenBody",
+      "ElseArm",
+      "UnionType",
+      "GroupedType",
+      "Not",
+      "HashLiteral",
+      "ArrayLiteral",
+      "IsAPredicate",
+      "CharLiteral",
+      "MethodKeywordSeparator",
+      "ProcLiteral",
+      "ProcLiteralArrow",
+      "ProcLiteralParameter",
+      "ProcLiteralBody",
+      "Break",
+      "Next",
+      "NamedArgument",
+      "TypeAlias",
+      "BeginRescue",
+      "RescueArm",
+      "RescueTypeList"
+    ]
+  },
+  "parse_result": {
+    "citations": [
+      "parser.cr:11-35",
+      "parser_types.cr:72-101,114-140",
+      "raw_byte_range.cr:1-31"
+    ],
+    "invariant": "Complete iff tree exists and issue is null; every non-Complete result has no tree and exactly one issue. Issue range is SourceSpan or RawByteRange tagged explicitly.",
+    "issue_fields": [
+      "code",
+      "message",
+      "range"
+    ],
+    "properties": [
+      "revision",
+      "status",
+      "issue",
+      "tree"
+    ],
+    "range_variants": [
+      "SourceSpan",
+      "RawByteRange"
+    ],
+    "statuses": [
+      "Complete",
+      "Rejected",
+      "Unsupported",
+      "BudgetExceeded"
+    ]
+  },
+  "schema_id": "adamas-v2-candidate-syntax-graph/v5",
+  "source_unit_key_policy": {
+    "envelope_fields": [
+      "workspace_id",
+      "uri",
+      "resolution_root_id"
+    ],
+    "resolution_root_template": "closure:{closure_sha256}",
+    "uri_template": "source-closure://{manifest_sha256}/{member_path}",
+    "workspace_id": "adamas-v2-source-closure"
+  },
+  "tree_contract": {
+    "citations": [
+      "syntax_tree.cr:5-27",
+      "syntax_tree_validator.cr:18-21,31-63,65-91,93-112",
+      "source_span.cr:1-35",
+      "node_ref.cr:79-86",
+      "parser.cr:187-207",
+      "parser_types.cr:10-24",
+      "case_parser.cr:4-71",
+      "case_when_ownership_validator.cr:328-379",
+      "receiver_free_nominal_method_owner_validator.cr:36-76",
+      "nominal_member_parser.cr:168-205; syntax_tree_validator.cr:106,130; type_alias_ownership_validator.cr:1-102; type_composition_ownership_validator.cr:91-92,204-223"
+    ],
+    "edge_rule": "Children are ordered refs; serialize the precise list without sorting/deduplication. Every ref is range/owner validated before table access.",
+    "exact_object_check": "tree.revision.same?(parse_result.revision), matching revision identity/unit/source hash, tree.arena_id bound to that revision, tree.root and all tree.nodes refs owned by that exact arena",
+    "raw_graph_policy": "No AST normalization in candidate capture. Keep the exact Expressions/root wrappers and authored nested Nop nodes; comparison normalization is a later independent step.",
+    "source_ownership": "Validate node span, optional name/end/header spans, block-parameter spans, and parse issue range against exact row revision; fail closed on any ownership mismatch.",
+    "table_order": "nodes array is exact arena allocation order; slot equals NodeRef.index",
+    "topology": "Require every allocated slot to be reachable exactly through the emitted root graph; reject missing, dangling, foreign, cyclic, duplicated-parent, or unreferenced allocations. SyntaxTreeValidator already enforces one-parent reachability; assert again at the wire boundary."
+  },
+  "version": 5
+}

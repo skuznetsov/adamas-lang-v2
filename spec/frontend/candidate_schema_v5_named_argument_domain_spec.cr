@@ -95,7 +95,7 @@ describe "candidate schema v4/v5 append-only producer domains" do
       CandidateSourceClosureTree::MemberSerializer::V4_SYNTAX_NODE_KINDS
     )
     named_argument_domain_map_kinds("tools/candidate/source_closure_candidate_schema_v5.json").should eq(
-      CandidateSourceClosureTree::MemberSerializer::V5_SYNTAX_NODE_KINDS + %w(BeginRescue RescueArm RescueTypeList)
+      CandidateSourceClosureTree::MemberSerializer::V5_SYNTAX_NODE_KINDS + %w(BeginRescue RescueArm RescueTypeList RangeLiteral)
     )
     named_argument_domain_map_kinds("spec/frontend/fixtures/begin_rescue_wire_guard/held_v5_schema_map.json").should eq(
       CandidateSourceClosureTree::MemberSerializer::V5_SYNTAX_NODE_KINDS
@@ -152,15 +152,26 @@ describe "candidate schema v4/v5 append-only producer domains" do
     v5_document["tree"].as_h["nodes"].as_a.any? { |node| node.as_h["kind"].as_s == "NamedArgument" }.should be_true
   end
 
-  it "captures the frozen Begin successor fixtures through the ordinary full-roster runner" do
+  it "replays frozen c29d Begin fixtures through the active v5 runner" do
     fixture_root = "spec/frontend/fixtures/begin_rescue_expression/current-v5-successor-c29d791c"
     manifest_path = File.join(fixture_root, "capture-manifest.json")
     manifest = JSON.parse(File.read(manifest_path)).as_h
     schema_path = "tools/candidate/source_closure_candidate_schema_v5.json"
     schema_sha256 = Digest::SHA256.hexdigest(File.read(schema_path))
+    historical_schema_path = "tools/candidate/schema_history/source_closure_candidate_schema_v5.c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c.json"
+    historical_schema_bytes = File.read(historical_schema_path)
+    historical_schema_sha256 = Digest::SHA256.hexdigest(historical_schema_bytes)
 
-    schema_sha256.should eq("c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c")
-    schema_sha256.should eq(manifest["successor_schema_sha256"].as_s)
+    schema_sha256.should eq("c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7")
+    named_argument_domain_map_kinds(schema_path).should eq(
+      CandidateSourceClosureTree::MemberSerializer::V5_SYNTAX_NODE_KINDS + %w(BeginRescue RescueArm RescueTypeList RangeLiteral)
+    )
+    historical_schema_bytes.bytesize.should eq(26448)
+    historical_schema_sha256.should eq("c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c")
+    named_argument_domain_map_kinds(historical_schema_path).should eq(
+      CandidateSourceClosureTree::MemberSerializer::V5_SYNTAX_NODE_KINDS + %w(BeginRescue RescueArm RescueTypeList)
+    )
+    historical_schema_sha256.should eq(manifest["successor_schema_sha256"].as_s)
     manifest["candidate_schema_id"].as_s.should eq(CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID)
     manifest["candidate_schema_version"].as_i64.should eq(5_i64)
     manifest["members"].as_a.map { |row| row.as_h["case"].as_s }.should eq(
@@ -194,7 +205,7 @@ describe "candidate schema v4/v5 append-only producer domains" do
         Digest::SHA256.hexdigest(candidate_bytes).should eq(fields["candidate_sha256"].as_s)
         candidate = JSON.parse(candidate_bytes).as_h
         candidate["schema"].as_s.should eq(CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID)
-        candidate["capture"].as_h["schema_sha256"].as_s.should eq(schema_sha256)
+        candidate["capture"].as_h["schema_sha256"].as_s.should eq(historical_schema_sha256)
         candidate["parse"].as_h["status"].as_s.should eq("Complete")
         candidate["projection"].as_h["status"].as_s.should eq("Complete")
         accepted_trees << candidate["tree"]

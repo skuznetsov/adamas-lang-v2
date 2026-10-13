@@ -1,0 +1,299 @@
+{
+  "capture": {
+    "candidate": {
+      "schema_id": "adamas-v2-candidate-syntax-graph/v5",
+      "schema_map": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "schema_sha256": "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7",
+      "wire": "tools/candidate/source_closure_candidate_tree/wire.py",
+      "wire_sha256": "b35b07a6264e594e12de71992400a554e7ad6c75e83afefd116255bb1fc4943b"
+    },
+    "candidate_adapter": {
+      "origin": "Private SUP09 adapter called the public AdamasV2::Parser and CandidateSourceClosureTree::MemberSerializer; synthetic fixture-local identity only.",
+      "sha256": "c3c57de36f18452dc12bd4ce6dd9fb86a5daefa742a95a2150f027b1fe1b04ac"
+    },
+    "head": "8a9f1d82ba01b98fca504756906f367f411d0920",
+    "local_capture": {
+      "artifact_count": 2,
+      "capture_adapter_sha256": "c3c57de36f18452dc12bd4ce6dd9fb86a5daefa742a95a2150f027b1fe1b04ac",
+      "capture_driver_sha256": "9c5203f8407c3a5decd781d5c12b735c0794e68b692544696b65d99bd9868a9e",
+      "capture_prepare_driver_sha256": "a1458ac8118ed7f9029b124ffaba77d8384bf4dcc58959d0f669c403ac63c4a3",
+      "capture_result_sha256": "2751b8af2cccaa13849a96e7dbf957ad46615d1f53d95f1a72d82b7191057825",
+      "capture_result_status": "captured_only_no_mapping_claim",
+      "capture_runner_identity": false,
+      "child_count": 2,
+      "child_stream_receipts": [
+        {
+          "exit_code": 0,
+          "name": "type_alias_path_alias",
+          "process_group_absent_after_cleanup": true,
+          "status": "PASS",
+          "stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stdout": {
+            "bytes": 1117,
+            "sha256": "bce62307add2b467601e5f8eb952f6037339cc15ec209ca88e70f81942299cca"
+          },
+          "streams_complete": true,
+          "timed_out": false
+        },
+        {
+          "exit_code": 0,
+          "name": "type_alias_path_union_alias",
+          "process_group_absent_after_cleanup": true,
+          "status": "PASS",
+          "stderr": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "stdout": {
+            "bytes": 1130,
+            "sha256": "1744b6a00f3566abb08c268db7f5685b0113bf88ba4ebde7464adc5eb14ba657"
+          },
+          "streams_complete": true,
+          "timed_out": false
+        }
+      ],
+      "fresh_pin_capture_count": 0,
+      "identity_scope": "Two fresh public Parser/MemberSerializer outputs under current V5 map for the exact prepared TypeAlias source pair; fixture-local identities only.",
+      "input_snapshot_unchanged": true,
+      "pin_parity_or_semantics": false,
+      "prepared_binding_bytes": 137097770,
+      "prepared_binding_count": 5418,
+      "prepared_snapshot_sha256": "242af0373a08a6da82895b74e6a925628ab5eef97601c68f187bf06122ef1ce0",
+      "prepared_state_sha256": "3f416f23fc6974dffd8da970f6df6d817e17e88b1e8155905c7147e39749f7c3",
+      "prepared_state_status": "prepared_not_captured",
+      "receipt_scope": "The two listed child receipts are the fresh TypeAlias candidate captures only; epoch-10 Pins were preserved and no Pin child ran.",
+      "run_plan_sha256": "1821cb9bd75c1d6d65480944a5676db15747a26a6e0aa382a3102cd10d0e536d",
+      "source_manifest_sha256": "152c048443f069f3f0ab082cf147fee939b15957a640ee46777011020cf1a0d4",
+      "source_omission_or_full_ast_fidelity": false,
+      "supervisor_sha256": "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2",
+      "verified_view_certification": false
+    },
+    "pin": {
+      "capture_source": "tools/oracle/source_closure_full_ast_pin.cr",
+      "capture_source_sha256": "01c80268bfdb9f6a1c56b50a4f64f809da96e12046d4b2961dd8ee77074e22f6",
+      "checker": "tools/oracle/check_source_closure_full_ast_pin.py",
+      "checker_sha256": "3890bd62c482e7da91d385ff145d8f4fabf85a52a01a31f0eba70ce4a61c700e",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "schema_map": "tools/oracle/pin_full_ast_projection/schema-v1.json",
+      "schema_sha256": "feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "version": "1.21.1"
+    },
+    "pin_preservation": {
+      "fresh_pin_capture_count": 0,
+      "preserved_pin_count": 2,
+      "prior_epoch": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10",
+      "prior_manifest_path": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10/capture-manifest.json",
+      "prior_manifest_sha256": "f4fba26877893e3e013cdfd81bf51ccdf130e4ca223fc1d0fb3fc24c2474d8fc",
+      "rows": [
+        {
+          "bytes": 5479,
+          "destination_path": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_11/path_alias.pin-full-ast.json",
+          "sha256": "6fe2737f92a39ba8f65b767f53a556af147f1c48100e8a5275ab1de5b102ef4c",
+          "source_path": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10/path_alias.pin-full-ast.json",
+          "stem": "path_alias"
+        },
+        {
+          "bytes": 7409,
+          "destination_path": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_11/path_union_alias.pin-full-ast.json",
+          "sha256": "b2b86ad90e9289c63db2a61909674a0dfa3d224d68393cae1ce4b8dabd866934",
+          "source_path": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10/path_union_alias.pin-full-ast.json",
+          "stem": "path_union_alias"
+        }
+      ]
+    }
+  },
+  "capture_batch": {
+    "artifact_count": 2,
+    "candidate_schema": {
+      "id": "adamas-v2-candidate-syntax-graph/v5",
+      "kind_count": 81,
+      "map": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "map_canonical_sha256": "89751a3988d99ddb2f2ba7f5eef663f410cbdefb4c32c6263d84a48d8932705d",
+      "map_raw_sha256": "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7",
+      "source_binding_bytes": 947010,
+      "source_binding_count": 66,
+      "version": 5
+    },
+    "capture_adapter_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/capture_one.cr",
+    "capture_adapter_sha256": "c3c57de36f18452dc12bd4ce6dd9fb86a5daefa742a95a2150f027b1fe1b04ac",
+    "capture_prepare_driver_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/prepare_epoch11.py",
+    "capture_prepare_driver_sha256": "a1458ac8118ed7f9029b124ffaba77d8384bf4dcc58959d0f669c403ac63c4a3",
+    "capture_result_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/capture-result.json",
+    "capture_result_sha256": "2751b8af2cccaa13849a96e7dbf957ad46615d1f53d95f1a72d82b7191057825",
+    "capture_result_status": "captured_only_no_mapping_claim",
+    "capture_runner_identity": false,
+    "capture_wrapper_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-run-wrapper-prep-20261012-01/run_epoch11.py",
+    "capture_wrapper_sha256": "9c5203f8407c3a5decd781d5c12b735c0794e68b692544696b65d99bd9868a9e",
+    "child_count": 2,
+    "child_timeout_seconds": 180,
+    "combined_child_output_cap_bytes": 1048576,
+    "fresh_pin_capture": false,
+    "fresh_pin_child_count": 0,
+    "head": "8a9f1d82ba01b98fca504756906f367f411d0920",
+    "history_map": {
+      "canonical_sha256": "6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a",
+      "closed_as_history_only": true,
+      "kind_count": 80,
+      "path": "tools/candidate/schema_history/source_closure_candidate_schema_v5.c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c.json",
+      "raw_sha256": "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c"
+    },
+    "identity_scope": "Two fresh public Parser/MemberSerializer outputs under current V5 map for the exact prepared TypeAlias source pair; fixture-local identities only.",
+    "input_snapshot_sha256": "242af0373a08a6da82895b74e6a925628ab5eef97601c68f187bf06122ef1ce0",
+    "input_snapshot_unchanged": true,
+    "pin": {
+      "checker": "tools/oracle/check_source_closure_full_ast_pin.py",
+      "checker_sha256": "3890bd62c482e7da91d385ff145d8f4fabf85a52a01a31f0eba70ce4a61c700e",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "schema_map": "tools/oracle/pin_full_ast_projection/schema-v1.json",
+      "schema_sha256": "feae9121410ddd2a414db15d1c5006f8868ee27ead9e2389fc9a2b6cb746e00d",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "version": "1.21.1"
+    },
+    "pin_parity_or_semantics": false,
+    "pin_policy": "TypeAlias Pin files are copied byte-for-byte from immutable epoch 10, whose Pin rows trace to epoch 09 producer receipts; no fresh Pin child ran.",
+    "prepared_binding_bytes": 137097770,
+    "prepared_binding_count": 5418,
+    "prepared_snapshot_sha256": "242af0373a08a6da82895b74e6a925628ab5eef97601c68f187bf06122ef1ce0",
+    "prepared_state_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/prepared-state.json",
+    "prepared_state_sha256": "3f416f23fc6974dffd8da970f6df6d817e17e88b1e8155905c7147e39749f7c3",
+    "prepared_state_status": "prepared_not_captured",
+    "run_plan_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/run-plan.json",
+    "run_plan_sha256": "1821cb9bd75c1d6d65480944a5676db15747a26a6e0aa382a3102cd10d0e536d",
+    "source_manifest_member_bytes": 158,
+    "source_manifest_member_count": 2,
+    "source_manifest_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/source-manifest.json",
+    "source_manifest_sha256": "152c048443f069f3f0ab082cf147fee939b15957a640ee46777011020cf1a0d4",
+    "source_omission_or_full_ast_fidelity": false,
+    "supervisor_ref": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/standalone_alias_tests.py",
+    "supervisor_sha256": "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2",
+    "verified_view_certification": false
+  },
+  "fixtures": [
+    {
+      "alias_name": "SimplePath",
+      "artifacts": {
+        "candidate": {
+          "bytes": 4714,
+          "path": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_11/path_alias.candidate-v5.json",
+          "sha256": "00b9a7bd30b0d1d7de87dc1465784b74f0437c063ffa7401a4444595b7a8e01a"
+        },
+        "pin": {
+          "bytes": 5479,
+          "path": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_11/path_alias.pin-full-ast.json",
+          "preserved_from": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10/path_alias.pin-full-ast.json",
+          "sha256": "6fe2737f92a39ba8f65b767f53a556af147f1c48100e8a5275ab1de5b102ef4c"
+        }
+      },
+      "capture_receipt": {
+        "artifact": {
+          "bytes": 4714,
+          "sha256": "00b9a7bd30b0d1d7de87dc1465784b74f0437c063ffa7401a4444595b7a8e01a"
+        },
+        "capture_id": "type_alias_path_alias",
+        "capture_result_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/capture-result.json",
+        "capture_result_sha256": "2751b8af2cccaa13849a96e7dbf957ad46615d1f53d95f1a72d82b7191057825",
+        "exit_code": 0,
+        "process_group_absent_after_cleanup": true,
+        "producer_claim_scope": "public Parser plus public V5 MemberSerializer; exact source and finalized raw map; fixture-local synthetic capture identity only; no CaptureRunner/VerifiedView provenance or Pin parity",
+        "producer_receipt_sha256": "bce62307add2b467601e5f8eb952f6037339cc15ec209ca88e70f81942299cca",
+        "producer_status": "AUTHENTIC_PARSER_SERIALIZER_ARTIFACT",
+        "status": "PASS",
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/steps/type_alias_path_alias/stderr.bin",
+        "stdout": {
+          "bytes": 1117,
+          "sha256": "bce62307add2b467601e5f8eb952f6037339cc15ec209ca88e70f81942299cca"
+        },
+        "stdout_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/steps/type_alias_path_alias/stdout.bin",
+        "streams_complete": true,
+        "supervised_step_receipt_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/steps/type_alias_path_alias/step-result.json",
+        "supervised_step_receipt_sha256": "09b683a8e4046dd747f36d028a70d99de7174db3c20a43523410ca0fa4becd71",
+        "timed_out": false,
+        "tree_sha256": "a28ecf61400b2b5b90442d1ced82e0a89c1a8bb4bcb97cbb090672cc8fb007df"
+      },
+      "rhs_kind": "Path",
+      "rhs_names": [
+        [
+          "LocalRequireTarget"
+        ]
+      ],
+      "source": {
+        "bytes": 60,
+        "fixture_path": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10/path_alias.cr",
+        "path": "spec/frontend/fixtures/type_alias_pin_projection/path_alias.cr",
+        "sha256": "ce25b94fbd255dcf21246a862bf4ee542b3c016e72b02b50ac68902302b7eb00"
+      },
+      "stem": "path_alias"
+    },
+    {
+      "alias_name": "LocalRequirePathResult",
+      "artifacts": {
+        "candidate": {
+          "bytes": 5887,
+          "path": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_11/path_union_alias.candidate-v5.json",
+          "sha256": "30785755908bf07f1491acee369235ffd5cae9b2171806ea9827ed546ed2a795"
+        },
+        "pin": {
+          "bytes": 7409,
+          "path": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_11/path_union_alias.pin-full-ast.json",
+          "preserved_from": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10/path_union_alias.pin-full-ast.json",
+          "sha256": "b2b86ad90e9289c63db2a61909674a0dfa3d224d68393cae1ce4b8dabd866934"
+        }
+      },
+      "capture_receipt": {
+        "artifact": {
+          "bytes": 5887,
+          "sha256": "30785755908bf07f1491acee369235ffd5cae9b2171806ea9827ed546ed2a795"
+        },
+        "capture_id": "type_alias_path_union_alias",
+        "capture_result_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/capture-result.json",
+        "capture_result_sha256": "2751b8af2cccaa13849a96e7dbf957ad46615d1f53d95f1a72d82b7191057825",
+        "exit_code": 0,
+        "process_group_absent_after_cleanup": true,
+        "producer_claim_scope": "public Parser plus public V5 MemberSerializer; exact source and finalized raw map; fixture-local synthetic capture identity only; no CaptureRunner/VerifiedView provenance or Pin parity",
+        "producer_receipt_sha256": "1744b6a00f3566abb08c268db7f5685b0113bf88ba4ebde7464adc5eb14ba657",
+        "producer_status": "AUTHENTIC_PARSER_SERIALIZER_ARTIFACT",
+        "status": "PASS",
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/steps/type_alias_path_union_alias/stderr.bin",
+        "stdout": {
+          "bytes": 1130,
+          "sha256": "1744b6a00f3566abb08c268db7f5685b0113bf88ba4ebde7464adc5eb14ba657"
+        },
+        "stdout_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/steps/type_alias_path_union_alias/stdout.bin",
+        "streams_complete": true,
+        "supervised_step_receipt_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/steps/type_alias_path_union_alias/step-result.json",
+        "supervised_step_receipt_sha256": "6c327c2fd39d1c2e6f67719ce877f2655c16dfc43df9ce71a05a5f700e330c06",
+        "timed_out": false,
+        "tree_sha256": "4faa9d164f8122186849b6c54fe0aed72e9a62c1b0c4206397b1ca96de95db3e"
+      },
+      "rhs_kind": "UnionType",
+      "rhs_names": [
+        [
+          "LocalRequireTarget"
+        ],
+        [
+          "LocalRequirePathFailure"
+        ]
+      ],
+      "source": {
+        "bytes": 98,
+        "fixture_path": "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10/path_union_alias.cr",
+        "path": "spec/frontend/fixtures/type_alias_pin_projection/path_union_alias.cr",
+        "sha256": "9b4560b3a92943245658b2dad18b9b256546540090b0b8ec8c9eb34953ad5cad"
+      },
+      "stem": "path_union_alias"
+    }
+  ],
+  "schema": "adamas-v2-type-alias-pin-projection-fixtures/v2"
+}

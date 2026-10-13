@@ -141,6 +141,44 @@ module AdamasV2
       buffered_brace.kind.should eq(LexTokenKind::LeftBrace)
     end
 
+    it "rescans a cached exclusive-range delimiter suffix after scoped-context abort" do
+      revision = LexScanCursorSpecHelpers.revision("x...;")
+      cursor = TokenCursor.new(revision)
+      cursor.raw_item_at(0).as(ParseToken).value.should eq("x")
+      cursor.advance_raw(1)
+      original_context = cursor.context
+      checkpoint = cursor.committed_checkpoint
+
+      opaque = cursor.raw_item_at(0).as(ParseUnsupported)
+      opaque.span.start_byte.should eq(1_i64)
+      opaque.span.end_byte.should eq(5_i64)
+
+      expect_raises(ParserAbort) do
+        cursor.with_exclusive_index_range_delimiter_tokens do
+          cursor.context.exclusive_index_range_delimiter_tokens_enabled?.should be_true
+          delimiter = cursor.raw_item_at(0).as(ParseToken)
+          delimiter.kind.should eq(LexTokenKind::ExclusiveIndexRangeDelimiter)
+          delimiter.value.should eq("...")
+          delimiter.span.start_byte.should eq(1_i64)
+          delimiter.span.end_byte.should eq(4_i64)
+          cursor.raw_item_at(1).as(ParseToken).kind.should eq(LexTokenKind::Semicolon)
+          cursor.committed_checkpoint.same?(checkpoint).should be_true
+          raise ParserAbort.new(
+            ParseStatus::Unsupported,
+            ParseIssue.new(ParseIssueCode::UnsupportedSyntax, "exclusive delimiter scope abort probe", SourceSpan.new(revision, 1_i64, 4_i64))
+          )
+        end
+      end
+
+      cursor.context.should eq(original_context)
+      cursor.context.exclusive_index_range_delimiter_tokens_enabled?.should be_false
+      cursor.committed_checkpoint.same?(checkpoint).should be_true
+      rescanned = cursor.raw_item_at(0).as(ParseUnsupported)
+      rescanned.span.start_byte.should eq(1_i64)
+      rescanned.span.end_byte.should eq(5_i64)
+      rescanned.kind.should eq(LexUnsupportedKind::Syntax)
+    end
+
     it "restores nested base and ternary contexts after a brace overlay ParserAbort" do
       revision = LexScanCursorSpecHelpers.revision("T?{}")
       cursor = TokenCursor.new(revision)

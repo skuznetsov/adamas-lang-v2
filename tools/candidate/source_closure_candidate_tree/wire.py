@@ -30,9 +30,14 @@ CANDIDATE_SCHEMA_ID_V4 = WIRE_SCHEMA
 CANDIDATE_SCHEMA_ID_V5 = WIRE_SCHEMA_V5
 # These unbound epoch identities are finalized only after the mapped frontend
 # source roster and successor map are frozen together.
-BEGIN_RESCUE_SUCCESSOR_RAW_SCHEMA_SHA256: str | None = "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c"
-BEGIN_RESCUE_SUCCESSOR_CANONICAL_SCHEMA_SHA256: str | None = "6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a"
+BEGIN_RESCUE_SUCCESSOR_RAW_SCHEMA_SHA256: str | None = "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7"
+BEGIN_RESCUE_SUCCESSOR_CANONICAL_SCHEMA_SHA256: str | None = "89751a3988d99ddb2f2ba7f5eef663f410cbdefb4c32c6263d84a48d8932705d"
+BEGIN_RESCUE_LEGACY_RAW_SCHEMA_SHA256 = "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c"
+BEGIN_RESCUE_LEGACY_CANONICAL_SCHEMA_SHA256 = "6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a"
 BEGIN_RESCUE_GUARD_MESSAGE = "Begin/Rescue transport is guard-only in this V5 wire profile"
+EXCLUSIVE_INDEX_RANGE_SUCCESSOR_RAW_SCHEMA_SHA256: str | None = "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7"
+EXCLUSIVE_INDEX_RANGE_SUCCESSOR_CANONICAL_SCHEMA_SHA256: str | None = "89751a3988d99ddb2f2ba7f5eef663f410cbdefb4c32c6263d84a48d8932705d"
+EXCLUSIVE_INDEX_RANGE_GUARD_MESSAGE = "RangeLiteral transport is guard-only in this V5 wire profile"
 MAX_JSON_DEPTH = 64
 MAX_VIEW_BYTES = 128 * 1024
 MAX_MEMBERS = 256
@@ -474,6 +479,28 @@ def _begin_rescue_helper():
     return module
 
 
+def _exclusive_index_range_helper():
+    module_name = "_adamas_candidate_exclusive_index_range_wire"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    try:
+        helper_path = Path(__file__).with_name("exclusive_index_range_wire.py")
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise CandidateWireError("The fixed exclusive-index-range wire validator cannot be loaded")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(module_name, None)
+        raise
+    if not callable(getattr(module, "validate_exclusive_index_range_wire", None)):
+        sys.modules.pop(module_name, None)
+        raise CandidateWireError("The fixed exclusive-index-range wire validator has no entry point")
+    return module
+
+
 def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any],
                    candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4,
                    verified_schema_sha256: str | None = None,
@@ -503,23 +530,56 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any],
     has_begin_source = bool(begin_inventory.get("begin_spans"))
     has_begin_rescue = has_family_tag or has_begin_source
     if has_begin_rescue:
-        authenticated = (
+        active_authenticated = (
             candidate_schema_id == CANDIDATE_SCHEMA_ID_V5
             and type(BEGIN_RESCUE_SUCCESSOR_RAW_SCHEMA_SHA256) is str
             and type(BEGIN_RESCUE_SUCCESSOR_CANONICAL_SCHEMA_SHA256) is str
             and verified_schema_sha256 == BEGIN_RESCUE_SUCCESSOR_RAW_SCHEMA_SHA256
             and capture_schema_sha256 == BEGIN_RESCUE_SUCCESSOR_RAW_SCHEMA_SHA256
         )
-        if authenticated:
+        if active_authenticated:
             try:
-                authenticated = (
+                active_authenticated = (
                     sha256(canonical_json(schema))
                     == BEGIN_RESCUE_SUCCESSOR_CANONICAL_SCHEMA_SHA256
                 )
             except CandidateWireError:
+                active_authenticated = False
+        legacy_authenticated = (
+            candidate_schema_id == CANDIDATE_SCHEMA_ID_V5
+            and verified_schema_sha256 == BEGIN_RESCUE_LEGACY_RAW_SCHEMA_SHA256
+            and capture_schema_sha256 == BEGIN_RESCUE_LEGACY_RAW_SCHEMA_SHA256
+        )
+        if legacy_authenticated:
+            try:
+                legacy_authenticated = (
+                    sha256(canonical_json(schema))
+                    == BEGIN_RESCUE_LEGACY_CANONICAL_SCHEMA_SHA256
+                )
+            except CandidateWireError:
+                legacy_authenticated = False
+        if not (active_authenticated or legacy_authenticated):
+            raise CandidateWireError(BEGIN_RESCUE_GUARD_MESSAGE)
+    range_family_kinds = {"RangeLiteral"}
+    has_range = any(type(node) is dict and node.get("kind") in range_family_kinds for node in nodes)
+    if has_range:
+        authenticated = (
+            candidate_schema_id == CANDIDATE_SCHEMA_ID_V5
+            and type(EXCLUSIVE_INDEX_RANGE_SUCCESSOR_RAW_SCHEMA_SHA256) is str
+            and type(EXCLUSIVE_INDEX_RANGE_SUCCESSOR_CANONICAL_SCHEMA_SHA256) is str
+            and verified_schema_sha256 == EXCLUSIVE_INDEX_RANGE_SUCCESSOR_RAW_SCHEMA_SHA256
+            and capture_schema_sha256 == EXCLUSIVE_INDEX_RANGE_SUCCESSOR_RAW_SCHEMA_SHA256
+        )
+        if authenticated:
+            try:
+                authenticated = (
+                    sha256(canonical_json(schema))
+                    == EXCLUSIVE_INDEX_RANGE_SUCCESSOR_CANONICAL_SCHEMA_SHA256
+                )
+            except CandidateWireError:
                 authenticated = False
         if not authenticated:
-            raise CandidateWireError(BEGIN_RESCUE_GUARD_MESSAGE)
+            raise CandidateWireError(EXCLUSIVE_INDEX_RANGE_GUARD_MESSAGE)
     kinds = set(schema["enum_domains"]["SyntaxNodeKind"])
     call_forms = set(schema["enum_domains"]["CallForm"])
     visibility = set(schema["enum_domains"]["DeclarationVisibility"])
@@ -599,6 +659,15 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any],
             child_start, child_end = spans[child_slot]
             if child_start < parent_start or child_end > parent_end:
                 raise CandidateWireError("tree child span is outside its parent span")
+    if has_range:
+        try:
+            _exclusive_index_range_helper().validate_exclusive_index_range_wire(
+                nodes, child_slots, spans, source_bytes,
+            )
+        except CandidateWireError:
+            raise
+        except Exception as exc:
+            raise CandidateWireError(f"Exclusive IndexRead range transport is invalid: {exc}") from exc
     protected_begin_call_indices: set[int] = set()
     if has_begin_rescue:
         try:

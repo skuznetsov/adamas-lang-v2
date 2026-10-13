@@ -12,6 +12,10 @@ private def index_write_method(body : String) : String
   "class IndexWriteSpec\n  def write(items : Array(Int32), value : Int32) : Int32\n    #{body}\n  end\nend\n"
 end
 
+private def index_write_range_method(body : String) : String
+  "class IndexWriteRangeSpec\n  def write(items : Array(Int32), lower : Int32, upper : Int32, value : Int32) : Int32\n    #{body}\n  end\nend\n"
+end
+
 private def index_write_expect_unsupported(source : String, label : String) : Nil
   result = index_write_parse(source)
   result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
@@ -233,6 +237,19 @@ describe "source-owned indexed writes" do
       index_write_method("items[0] = value if true"),
       "indexed write under a postfix modifier"
     )
+  end
+
+  it "keeps exclusive ranges out of indexed assignment and op-assignment targets" do
+    {
+      {"range indexed assignment", "items[lower...upper] = value"},
+      {"range indexed op-assignment", "items[lower...upper] += value"},
+    }.each do |label, body|
+      result = index_write_parse(index_write_range_method(body))
+      result.status.should_not eq(AdamasV2::ParseStatus::Complete), "#{label} unexpectedly parsed"
+      result.tree.should be_nil, "#{label} published a partial tree"
+      result.root.should be_nil, "#{label} published a root"
+      result.issue.should_not be_nil, "#{label} did not report a refusal"
+    end
   end
 
   it "keeps visibility-wrapped method bodies outside the write owner corridor" do

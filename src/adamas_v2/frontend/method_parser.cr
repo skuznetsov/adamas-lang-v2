@@ -170,10 +170,10 @@ module AdamasV2
                            end
           if statement_slot == StatementSlot::DirectSelfCaseMethodBody
             @session.with_assignment_rhs_if_method_scope(keyword.span.start_byte) do
-              parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot)
+              parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot, names)
             end
           else
-            parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot)
+            parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot, names)
           end
         end
       end
@@ -186,13 +186,16 @@ module AdamasV2
       signature : NodeRef,
       statements : StatementContinuation,
       statement_slot : StatementSlot,
+      parameter_names : Set(String),
     ) : NodeRef
       @session.with_loop_transfer_method_scope(
         direct_root: receiver.nil?,
         owner_static_candidate: loop_transfer_owner_static_candidate?(receiver, signature),
         self_case_candidate: statement_slot == StatementSlot::DirectSelfCaseMethodBody
       ) do
-        body_statements = parse_method_body(statements, statement_slot)
+        body_statements = @session.with_exclusive_index_range_method_scope(!receiver.nil?, parameter_names) do
+          parse_method_body(statements, statement_slot)
+        end
         ending = consume_end!("method definition")
         body_ref = body_node(body_statements)
         body_span = body_ref ? @session.span_for(body_ref.not_nil!) : @session.source_span(ending.span.start_byte, ending.span.start_byte)

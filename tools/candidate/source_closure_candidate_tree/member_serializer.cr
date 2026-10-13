@@ -91,10 +91,13 @@ module CandidateSourceClosureTree
       WhenBody ElseArm UnionType GroupedType Not HashLiteral ArrayLiteral IsAPredicate CharLiteral
       MethodKeywordSeparator ProcLiteral ProcLiteralArrow ProcLiteralParameter ProcLiteralBody Break Next
     )
-    V5_SYNTAX_NODE_KINDS                 = V4_SYNTAX_NODE_KINDS + ["NamedArgument", "TypeAlias"]
-    BEGIN_RESCUE_SUCCESSOR_SCHEMA_SHA256 = "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c".as(String?)
-    BEGIN_RESCUE_GUARD_MESSAGE           = "Begin/Rescue transport is guard-only in this V5 wire profile"
-    BEGIN_RESCUE_SYNTAX_NODE_KINDS       = %w(BeginRescue RescueArm RescueTypeList)
+    V5_SYNTAX_NODE_KINDS                          = V4_SYNTAX_NODE_KINDS + ["NamedArgument", "TypeAlias"]
+    BEGIN_RESCUE_SUCCESSOR_SCHEMA_SHA256          = "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7".as(String?)
+    BEGIN_RESCUE_GUARD_MESSAGE                    = "Begin/Rescue transport is guard-only in this V5 wire profile"
+    BEGIN_RESCUE_SYNTAX_NODE_KINDS                = %w(BeginRescue RescueArm RescueTypeList)
+    EXCLUSIVE_INDEX_RANGE_SUCCESSOR_SCHEMA_SHA256 = "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7".as(String?)
+    EXCLUSIVE_INDEX_RANGE_GUARD_MESSAGE           = "RangeLiteral transport is guard-only in this V5 wire profile"
+    EXCLUSIVE_INDEX_RANGE_SYNTAX_NODE_KINDS       = %w(RangeLiteral)
 
     def initialize(@capture : CaptureIdentity, @member : Member, @revision : AdamasV2::SourceRevision)
     end
@@ -105,6 +108,7 @@ module CandidateSourceClosureTree
         tree = result.tree || raise ProjectionRejected.new("Complete parse omitted its syntax tree")
         raise ProjectionRejected.new("Complete parse unexpectedly retained an issue") if result.issue
         preflight_begin_rescue_identity!(tree)
+        preflight_exclusive_index_range_identity!(tree)
         serialize_complete(result, tree)
       else
         raise ProjectionRejected.new("non-Complete parse omitted its issue") unless result.issue
@@ -121,6 +125,13 @@ module CandidateSourceClosureTree
       has_begin_rescue = tree.nodes.any? { |node| BEGIN_RESCUE_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }
       if has_begin_rescue && !begin_rescue_successor_identity?
         raise ProjectionRejected.new(BEGIN_RESCUE_GUARD_MESSAGE)
+      end
+    end
+
+    private def preflight_exclusive_index_range_identity!(tree : AdamasV2::SyntaxTree) : Nil
+      has_range = tree.nodes.any? { |node| EXCLUSIVE_INDEX_RANGE_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }
+      if has_range && !exclusive_index_range_successor_identity?
+        raise ProjectionRejected.new(EXCLUSIVE_INDEX_RANGE_GUARD_MESSAGE)
       end
     end
 
@@ -148,15 +159,23 @@ module CandidateSourceClosureTree
     # grow for v5.
     private def validate_selected_version_kind_domain!(tree : AdamasV2::SyntaxTree) : Nil
       has_begin_rescue = tree.nodes.any? { |node| BEGIN_RESCUE_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }
+      has_range = tree.nodes.any? { |node| EXCLUSIVE_INDEX_RANGE_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }
       begin_rescue_authorized = begin_rescue_successor_identity?
+      range_authorized = exclusive_index_range_successor_identity?
       if has_begin_rescue && !begin_rescue_authorized
         raise ProjectionRejected.new(BEGIN_RESCUE_GUARD_MESSAGE)
+      end
+      if has_range && !range_authorized
+        raise ProjectionRejected.new(EXCLUSIVE_INDEX_RANGE_GUARD_MESSAGE)
       end
       allowed_kinds = case @capture.schema_identity.candidate_schema_version
                       when 4
                         V4_SYNTAX_NODE_KINDS
                       when 5
-                        begin_rescue_authorized ? V5_SYNTAX_NODE_KINDS + BEGIN_RESCUE_SYNTAX_NODE_KINDS : V5_SYNTAX_NODE_KINDS
+                        kinds = V5_SYNTAX_NODE_KINDS
+                        kinds += BEGIN_RESCUE_SYNTAX_NODE_KINDS if begin_rescue_authorized
+                        kinds += EXCLUSIVE_INDEX_RANGE_SYNTAX_NODE_KINDS if range_authorized
+                        kinds
                       else
                         raise ProjectionRejected.new("selected candidate schema has no frozen SyntaxNodeKind domain")
                       end
@@ -167,6 +186,14 @@ module CandidateSourceClosureTree
 
     private def begin_rescue_successor_identity? : Bool
       expected = BEGIN_RESCUE_SUCCESSOR_SCHEMA_SHA256
+      !expected.nil? &&
+        @capture.schema_identity.candidate_schema_id == CandidateSchemaIdentity::V5_ID &&
+        @capture.schema_identity.candidate_schema_version == 5 &&
+        @capture.schema_sha256 == expected
+    end
+
+    private def exclusive_index_range_successor_identity? : Bool
+      expected = EXCLUSIVE_INDEX_RANGE_SUCCESSOR_SCHEMA_SHA256
       !expected.nil? &&
         @capture.schema_identity.candidate_schema_id == CandidateSchemaIdentity::V5_ID &&
         @capture.schema_identity.candidate_schema_version == 5 &&

@@ -1,0 +1,890 @@
+{
+  "schema": "adamas-v2-exclusive-index-range-syntax-evidence/v1",
+  "status": "VERIFIED within bounded syntax, source ownership, represented V5 transport, and regression scope; final06 passed and root independently audited the bound run.",
+  "repository": {
+    "path": "/Users/sergey/Projects/Adamas/adamas_v2",
+    "branch": "codex/bootstrap",
+    "base_head": "8a9f1d82ba01b98fca504756906f367f411d0920",
+    "scope": "Bounded exclusive-index-range syntax, source ownership, and represented active-V5 transport only."
+  },
+  "claim": {
+    "level": "VERIFIED",
+    "text": "The exclusive variable-bounded index-read syntax, source ownership guard, represented active-V5 transport, and bound regression set passed final06 at precommit HEAD 8a9f1d82ba01b98fca504756906f367f411d0920. All 17 classified children passed; the outer RUN exited 0. The focused seven specs reported 142 examples with 0 failures/errors/pending; exact formatting passed silently for 26 changed Crystal paths; the complete dynamic roster reported 144 specs / 1,762 examples with 0 failures/errors/pending. The 16,312-byte Parser/MemberSerializer RangeLiteral artifact passed public V5 validation. Root independently audited actual receipts, streams, argv/environment and cleanup, 1,397 repository inputs, 16 external inputs and 5,403 runtime rows, returning ROBUST_WITHIN_BOUNDED_RANGE_AND_REGRESSION_SCOPE. Prepared/before/after raw files are identical, with matching canonical snapshot identities. The PREPARE wrapper exited 1 and its child exit was not separately captured; no PREPARE success is claimed. The separately authorized RUN passed. This is a recorded precommit verification; documentation metadata edits were not a rerun.",
+    "not_established": [
+      "RangeLiteral candidate-to-Pin normalization or RangeLiteral Pin equality",
+      "complete production-source support or independent source-omission detection",
+      "general Range semantics or type checking",
+      "runtime or native execution",
+      "S1/bootstrap",
+      "I/O provider, product discovery integration, or source closure"
+    ]
+  },
+  "active_v5_identity": {
+    "syntax_kind_count": 81,
+    "source_binding_count": 66,
+    "raw_sha256": "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7",
+    "canonical_sha256": "89751a3988d99ddb2f2ba7f5eef663f410cbdefb4c32c6263d84a48d8932705d",
+    "historical_closed_map": {
+      "raw_sha256": "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c",
+      "canonical_sha256": "6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a",
+      "syntax_kind_count": 80,
+      "status": "immutable historical route"
+    }
+  },
+  "admitted_contract": [
+    "Ordinary IndexRead only: RangeLiteral value `...`, two ordered bound Var endpoints, Var receiver, range in IndexRead child slot 1.",
+    "Source-owned contiguous three-dot delimiter and endpoint spans; endpoint bindings are method parameters or earlier direct simple assignments in the same receiver-bearing def self method statement sequence.",
+    "Only the bounded ordinary-call argument corridor to a direct method-body statement is admitted. Unsupported owners, safe reads, writes, op-assignment, and generic range expressions remain refused.",
+    "V5 adds a represented RangeLiteral node without a wire-key expansion. A structural wire check cannot prove omitted-source detection or Pin normalization."
+  ],
+  "evidence_lineage": {
+    "historical_postmodule_red": {
+      "source_epoch": "ff13f85354dfb3f990e9619b1a871ebf50ae0e8c",
+      "observation": "Four bounded fixtures found scalar indexes Complete and exclusive-range indexes Unsupported; the observed production suffix was in lex_scan_candidate.cr at half-open byte offsets [2894,10903). Historical pre-implementation observation only.",
+      "root_audit": {
+        "path": "/private/tmp/adamas-v2-root-exclusive-index-range-red-audit-20261012-01.json",
+        "sha256": "e9f3bd94dedfeacdca3b376909bae83fe5f983b9f5dfbb2f1e90d4efca20e7f0"
+      }
+    },
+    "focused_package_04_red": {
+      "result": "135 examples; two failures: forged comment assignment accepted, and receiver-mutation refusal control not established.",
+      "scoped_result": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-focused-successor-20261012-04/execution-focused-01/scoped-result.json",
+        "sha256": "526a99d42c2c3c10b8bc8dd009e843008e797ce11c864e4d9b7c466a372f8801"
+      },
+      "child_receipt": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-focused-successor-20261012-04/execution-focused-01/process/focused-exclusive-index-range-specs/step-result.json",
+        "sha256": "7d2b1597efa048e8062a80e74061aeee0b624fd5a07cb966e375d5c38685c8b6"
+      }
+    },
+    "focused_package_05_pass": {
+      "result": "142 examples; 0 failures, 0 errors, 0 pending. Root authenticated the receipt, streams, pins, limits, and unchanged inputs.",
+      "scoped_result": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-focused-successor-20261012-05/execution-focused-01/scoped-result.json",
+        "sha256": "da5c32a8a4c849f8c412e6250c86b23014fbad4d0127a997f47a3637af188b7e"
+      },
+      "child_receipt": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-focused-successor-20261012-05/execution-focused-01/process/focused-exclusive-index-range-specs/step-result.json",
+        "sha256": "bcf3d99c032757e7990a0a6d1a9de593467f710c20cc7d4018aa0e525f3790a2"
+      },
+      "manifest": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-focused-successor-20261012-05/source-pins.json",
+        "sha256": "cc2b8170537e16f3c50ae3bd4b71b9d0db46470a2468526060a89e3e538a399f"
+      },
+      "input_scope": {
+        "repository_cr_files": 161,
+        "pinned_runtime_tree_entries": 1799,
+        "additional_tool_inputs": 6
+      }
+    },
+    "final_gate_01_format_failure": {
+      "result": "Focused 142-example child passed; exact formatter refused two files; later children did not run. A separate bounded formatter later passed those files.",
+      "execution_result": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261012-01/execution-01/execution-result.json",
+        "sha256": "124a351cb140e719a4afb46bb3f9f0f766df07d13372f9d51f219f70fa6f9a1c"
+      },
+      "formatter_result": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-format-repair-20261012-01/formatter-result.json",
+        "sha256": "202db796dddcec7f587d94a1cebca01136e62c24cca39f870e8c33637778c2b1"
+      }
+    },
+    "final_gate_02_failure": {
+      "result": "Three children passed: focused specs (142/0/0/0), silent format, and historical attached-block wire. Named-call projection failed against a stale c29d expectation; 13 later children were NOT_RUN. Range-specific public wire remains unobserved.",
+      "execution_result": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261012-02/execution-01/execution-result.json",
+        "sha256": "f696e15fcbd49bb8f1ca96ed89213072535069fefbd917229a8bcea1781b974d"
+      },
+      "failed_child_receipt": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261012-02/execution-01/04-named-call-source-projection/process/step-result.json",
+        "sha256": "b573d6869d5c9a4f05d1bfb1376e844bd5f1c1c151698b903933eaa40a33d1ee"
+      },
+      "root_failure_audit": {
+        "path": "/private/tmp/adamas-v2-root-range-final02-failure-audit-20261012-01.json",
+        "sha256": "b0aedb6afbb3f80ffd71d596dfbdc9ec2f20995bc1e7b8c1fb27fea61ef617ca"
+      },
+      "prepared_snapshot_sha256": "0a3975cf7072e5e5b18429be91360b944bee0a08625545072d94a360f4653df6",
+      "before_after_snapshot_sha256": "dffb5f728951c1e0951da810246d5dba3c2aef7cba6c66ff74e038248407272e"
+    },
+    "typealias_epoch_11_capture": {
+      "status": "ROOT_AUTHENTICATED_TWO_CURRENT_MAP_CANDIDATES; NO PIN CHILDREN",
+      "source_head": "8a9f1d82ba01b98fca504756906f367f411d0920",
+      "active_v5_identity": {
+        "raw_sha256": "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7",
+        "canonical_sha256": "89751a3988d99ddb2f2ba7f5eef663f410cbdefb4c32c6263d84a48d8932705d",
+        "syntax_kind_count": 81,
+        "source_binding_count": 66
+      },
+      "capture_result": {
+        "path": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/capture-result.json",
+        "sha256": "2751b8af2cccaa13849a96e7dbf957ad46615d1f53d95f1a72d82b7191057825"
+      },
+      "root_audit": {
+        "path": "/private/tmp/adamas-v2-root-typealias-epoch11-actual-audit-20261013-01.json",
+        "sha256": "75a8d26b2c2750f30d33e8a032f014964bd4f33a34a7290f44b68168f484d572",
+        "verdict": "ROBUST_WITHIN_DECLARED_PRODUCTION_SCOPE"
+      },
+      "candidate_artifacts": [
+        {
+          "name": "type_alias_path_alias",
+          "path": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/candidates/type_alias_path_alias.candidate-v5.json",
+          "bytes": 4714,
+          "sha256": "00b9a7bd30b0d1d7de87dc1465784b74f0437c063ffa7401a4444595b7a8e01a",
+          "child_receipt_sha256": "09b683a8e4046dd747f36d028a70d99de7174db3c20a43523410ca0fa4becd71"
+        },
+        {
+          "name": "type_alias_path_union_alias",
+          "path": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/candidates/type_alias_path_union_alias.candidate-v5.json",
+          "bytes": 5887,
+          "sha256": "30785755908bf07f1491acee369235ffd5cae9b2171806ea9827ed546ed2a795",
+          "child_receipt_sha256": "6c327c2fd39d1c2e6f67719ce877f2655c16dfc43df9ce71a05a5f700e330c06"
+        }
+      ],
+      "snapshot": {
+        "before_path": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/before-snapshot.json",
+        "after_path": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/after-snapshot.json",
+        "metadata_bytes_each": 207,
+        "metadata_file_sha256_each": "0b6e95a4747288d207f7db1d23e4161c320d3a592709a4e612c355f6769a6b42",
+        "rows": 5418,
+        "binding_bytes": 137097770,
+        "snapshot_sha256": "242af0373a08a6da82895b74e6a925628ab5eef97601c68f187bf06122ef1ce0",
+        "prepared_before_after_equal": true
+      },
+      "outer_exit": 0,
+      "pin_children": 0,
+      "claim_ceiling": "The epoch-11 capture itself launched zero Pin children. Separately, final05/final06 normalized and compared these two current candidate complete ModuleDefs against immutable source-bound Pin trees, establishing exact equality for these fixtures and selected Alias-role controls only; no fresh Pin execution, VerifiedView/CaptureRunner provenance, general or corpus-wide Pin parity, RangeLiteral Pin parity, semantics, or bootstrap.",
+      "run_plan": {
+        "path": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/run-plan.json",
+        "bytes": 5360,
+        "sha256": "1821cb9bd75c1d6d65480944a5676db15747a26a6e0aa382a3102cd10d0e536d",
+        "status": "authoritative original file; matches capture result and final04 fixture manifest"
+      },
+      "final04_capture_manifest": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/epoch11-fixture-inputs/capture-manifest.json",
+        "bytes": 16456,
+        "sha256": "2ba265d610618bf4e111f83f68c8523f339b094310e66d316ef01e193dcddae6",
+        "embedded_run_plan_sha256": "1821cb9bd75c1d6d65480944a5676db15747a26a6e0aa382a3102cd10d0e536d"
+      },
+      "capture_result_run_plan_sha256": "1821cb9bd75c1d6d65480944a5676db15747a26a6e0aa382a3102cd10d0e536d"
+    },
+    "final_gate_03_failure": {
+      "status": "FAILED; ROOT_AUTHENTICATED_FAILURE",
+      "execution_result": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-03/execution-01/execution-result.json",
+        "bytes": 603051,
+        "sha256": "055e19ad5be46fe06e12546a28babbd007e898272beea6125d4cb71a372242a7"
+      },
+      "root_audit": {
+        "path": "/private/tmp/adamas-v2-root-range-final03-failure-audit-20261013-01.json",
+        "bytes": 3276,
+        "sha256": "f4ba7b22999b9d68b344f8334ef5d5d15655f7394ceb921206eda8ae1d60650e",
+        "verdict": "ROBUST_AUTHENTICATED_FAILURE"
+      },
+      "classified_steps_before_stop": 5,
+      "actual_child_receipts": [
+        {
+          "name": "focused-seven-specs",
+          "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-03/execution-01/01-focused-seven-specs/process/step-result.json",
+          "sha256": "ee56f056e7ab3fa37e89bc0bcef3647e194f3e79f8842990d6782cfe9590e446",
+          "child_exit": 0,
+          "stderr_bytes": 0
+        },
+        {
+          "name": "exact-changed-crystal-format",
+          "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-03/execution-01/02-exact-changed-crystal-format/process/step-result.json",
+          "sha256": "febbf4d3d4215fd65a2f82abc0836c96bf1dc709ca07cc972e153a466cefb73d",
+          "child_exit": 0,
+          "stderr_bytes": 0
+        },
+        {
+          "name": "named-call-attached-block-wire",
+          "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-03/execution-01/03-named-call-attached-block-wire/process/step-result.json",
+          "sha256": "62765e1336c7557f7200f083795b57c557562a63ef58e76ebd08859654488d3c",
+          "child_exit": 0,
+          "stderr_bytes": 0
+        },
+        {
+          "name": "named-call-source-projection",
+          "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-03/execution-01/04-named-call-source-projection/process/step-result.json",
+          "sha256": "88320d6d3a146ce10d814671d28e8a7c9b272852b8c29b778ae73a579c5e5991",
+          "child_exit": 0,
+          "stderr_bytes": 0
+        },
+        {
+          "name": "named-call-source-span-projection",
+          "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-03/execution-01/05-named-call-source-span-projection/process/step-result.json",
+          "sha256": "8c5f7be24eeb4ded87ee811c706f1fe62a2fec58e1c7cf4c78e9cad6e4d29674",
+          "child_exit": 0,
+          "stderr_bytes": 0
+        },
+        {
+          "name": "v5-loader-source-binding",
+          "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-03/execution-01/06-v5-loader-source-binding/process/step-result.json",
+          "sha256": "43bfc81d4842aaf4a13c0b0b5b97aee4a27d717d6d0de97b9333420b746cbe67",
+          "child_exit": 0,
+          "stderr_bytes": 0
+        }
+      ],
+      "all_six_child_processes": {
+        "status": "PASS",
+        "streams_complete": true,
+        "stderr_bytes_each": 0
+      },
+      "focused_spec_signal": {
+        "examples": 142,
+        "failures": 0,
+        "errors": 0,
+        "pending": 0
+      },
+      "full_spec_roster": {
+        "specs": 144,
+        "expected_examples": 1762,
+        "status": "NOT_RUN"
+      },
+      "active_loader_child": {
+        "child_exit": 0,
+        "wrapper_classification": "FAILED",
+        "failure": "GateError: active loader did not prove the exact positive/refusal/map signal",
+        "actual_output": {
+          "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-03/execution-01/06-v5-loader-source-binding/process/stdout.bin",
+          "bytes": 611,
+          "sha256": "a4a0a43970ea73a26c4b97f0c0894dd0f49cd8b5994139fa3cb3f666531e74a3"
+        },
+        "stderr": {
+          "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-03/execution-01/06-v5-loader-source-binding/process/stderr.bin",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "actual_summary": {
+          "parser_source_bytes": 65063,
+          "captured_member_cap": 65536,
+          "coverage_source_cap": 131072,
+          "coverage_reader_boundary_bytes": 65537,
+          "coverage_reader_boundary_sha256": "92b3d5b800a078f7401e3136a75b51650ef88ecac97dc1b21a4a2cb04469b0cf",
+          "positive_calls": 1,
+          "typed_refusals": 35,
+          "unexpected_or_accepted": 0
+        },
+        "root_cause": "The runner retained a historical literal for the SHA-256 of the parser source padded to 65,537 bytes. The actual frozen-input digest matched the successful loader output; failure was in runner classification, not the loader child."
+      },
+      "not_run": "steps 7 through 17; range-specific public-wire route and preserved TypeAlias projection route were not reached",
+      "preserved_typealias_epoch_11_checker": "Checker and five fixture files are applied; projection route NOT_RUN in final03.",
+      "prepared_sha256": "189fc8680048593707de7477ea63b658fea9ff8551ec47c7601e9c61f36581d0",
+      "before_after_sha256": "954b21229825b1d2aa32ae9d93ba1fd747a2a3a2d1458768708536d81159c729",
+      "inputs_unchanged": true
+    },
+    "final_gate_05": "Observed and independently authenticated execution failure: 16 classified steps PASS; step 17 ran all 144 specs / 1,762 examples and exited 1 with 2 failures, 0 errors, 0 pending. Root verdict ROBUST_AUTHENTICATED_FAILURE confirms receipts, streams, and unchanged inputs. The two failures are current-vs-historical schema assertions at spec lines 97 and 162. Final06 passed separately; see the top-level final_gate_06 binding."
+  },
+  "final_gate_03": {
+    "status": "FAILED; ROOT-AUTHENTICATED",
+    "claim_promotion": "Do not promote; runner classification failed after six successful child processes. Full roster and later steps were not run."
+  },
+  "historical_module_scope": {
+    "status": "VERIFIED only at separate historical module boundary",
+    "gate": "-12",
+    "steps": 14,
+    "focused_examples": 73,
+    "full_specs": 143,
+    "full_examples": 1732,
+    "parser_bytes": 64237,
+    "then_current_map": "80 kinds / 62 bindings",
+    "not_range_evidence": true
+  },
+  "next_frontier": {
+    "TypeAlias_epoch_11_capture": "Two current-map Parser/MemberSerializer candidates were captured and root-authenticated; zero Pin children were launched by that capture. Later final05/final06 controls establish exact fixture equality only through comparison with immutable source-bound Pin trees.",
+    "TypeAlias_preserved_Pin_provenance_checker": "Final05/final06 controls compare both epoch-11 fixtures with immutable source-bound Pin trees and establish exact equality for those complete ModuleDefs plus selected Alias-role controls. This is fixture-scoped evidence, not fresh Pin execution, general/corpus-wide parity, or RangeLiteral Pin parity.",
+    "proposed_foundation": "Candidate-17 private pure-helper foundation is green within its root-audited test scope; no product integration.",
+    "product_integration": false,
+    "runtime_or_S1": false,
+    "candidate_17_private_foundation": {
+      "status": "ROOT_AUTHENTICATED_GREEN",
+      "scope": "Private pure-helper whole-vector target-root identity preflight and first-present selection controls only; no product discovery, source closure, or bootstrap.",
+      "examples": 17,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0,
+      "actual_child_exit": 0,
+      "root_audit": {
+        "path": "/private/tmp/adamas-v2-root-candidate17-green-audit-20261013-01.json",
+        "bytes": 2336,
+        "sha256": "0b3ef649dc49ce6e8d03f174d0c3cb52651788b0d7b90697e64878fc665823cc",
+        "verdict": "ROBUST_WITHIN_DECLARED_SCOPE"
+      },
+      "wrapper_result": {
+        "path": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-17-green/execution-01/wrapper-result.json",
+        "bytes": 3361,
+        "sha256": "6a5398cf61e43dc56385b47cdf4d8eabf58b2ed64973abba621ae34b3d50e076"
+      },
+      "child_receipt": {
+        "path": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-17-green/execution-01/process/step-result.json",
+        "bytes": 1613,
+        "sha256": "94f2e512eb302ddf2cbad796ac5cfffadf05c3e9602d4c6e25cf58b3e0934592"
+      },
+      "stdout": {
+        "path": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-17-green/execution-01/process/stdout.bin",
+        "bytes": 93,
+        "sha256": "d3ec83649c41326dba449bcfc2cc7f9d7826601e632f769d80fd543739e7a061"
+      },
+      "stderr": {
+        "path": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-17-green/execution-01/process/stderr.bin",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "product_integration": false,
+      "snapshot_canonical_sha256": "a3fd7fb03e62341f42078957186ae8b8b681d9546c5736306a57d1f61286b315"
+    },
+    "final_gate_05": "Observed and independently authenticated execution failure: 16 classified steps PASS; step 17 ran all 144 specs / 1,762 examples and exited 1 with 2 failures, 0 errors, 0 pending. Root verdict ROBUST_AUTHENTICATED_FAILURE confirms receipts, streams, and unchanged inputs. The two failures are current-vs-historical schema assertions at spec lines 97 and 162. Final06 passed separately; see top-level final_gate_06.",
+    "after_range_commit": {
+      "status": "PENDING; NOT_LAUNCHED",
+      "next": "Apply the Candidate-17 foundation after the Range change is committed.",
+      "existing_evidence": "Private pure-helper target-root identity and first-present selection preflight is root-audited GREEN (17/0/0/0) within helper-only scope.",
+      "not_established": [
+        "I/O provider",
+        "product source closure",
+        "product discovery integration",
+        "bootstrap/S1"
+      ]
+    }
+  },
+  "limits_and_decay": {
+    "source_member_bytes": 65536,
+    "source_total_bytes": 2097152,
+    "artifact_bytes": 16777216,
+    "artifacts_total_bytes": 268435456,
+    "index_or_view_bytes": 131072,
+    "decay_trigger": "Any parser/scanner/ownership/serializer/schema/helper/spec/source-roster edit or changed TypeAlias capture epoch invalidates affected pins and requires a refreshed gate.",
+    "failure_policy": "Retain final01–05 as authenticated failure lineage. Final06 closes only its declared bounded syntax/ownership/represented-transport/regression claim; do not infer general Range semantics, source omission detection, Pin parity, runtime, full-source support or S1. Any bound source, tool, runtime, schema, command or source-roster change reopens dependent claims and requires a refreshed gate."
+  },
+  "final_gate_04": {
+    "status": "FAILED; ROOT_AUTHENTICATED_FAILURE",
+    "scope": "Frozen 65,537-byte coverage-boundary successor; actual one-shot failure, not integrated verification.",
+    "execution_result": {
+      "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/execution-01/execution-result.json",
+      "bytes": 604730,
+      "sha256": "523b5ef9f753b91d17ebb56b865ff4579409a8c6fb316a2a5f9ca16fd9046571"
+    },
+    "root_audit": {
+      "path": "/private/tmp/adamas-v2-root-range-final04-failure-audit-20261013-01.json",
+      "bytes": 6901,
+      "sha256": "0edb728ed34410a936096f75d659a45a60d6c6ab8b9201935f333ebb3814eecc",
+      "verdict": "ROBUST_AUTHENTICATED_FAILURE"
+    },
+    "classified_passes": 7,
+    "children_returned": 8,
+    "focused_signal": {
+      "examples": 142,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0
+    },
+    "successful_step_receipts": [
+      {
+        "step": "focused-seven-specs",
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/execution-01/01-focused-seven-specs/process/step-result.json",
+        "sha256": "1cb8ed7b420ac09b56a92ef2f898bbe826e7850777ec61707b5b0359bb8062bf",
+        "child_exit": 0,
+        "stdout": {
+          "bytes": 222,
+          "sha256": "df3b344cc9864c67660fe52459ce02b605064360860cd241966e33e9fd31c9c7"
+        },
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      {
+        "step": "exact-changed-crystal-format",
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/execution-01/02-exact-changed-crystal-format/process/step-result.json",
+        "sha256": "80ee9c3db54aefec186eefc8643eb8f0ad9e3eb8f4f210dd819def4a3bb34f8f",
+        "child_exit": 0,
+        "stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      {
+        "step": "named-call-attached-block-wire",
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/execution-01/03-named-call-attached-block-wire/process/step-result.json",
+        "sha256": "d4babcf9c48490d0d1b99680d9f22d58969e90d46061777e7ae0d81aa48461f6",
+        "child_exit": 0,
+        "stdout": {
+          "bytes": 231,
+          "sha256": "5134edfd2bef47bae27dc156aeb4aaa2414bc97b02f7a8c140fe84aab96473b9"
+        },
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      {
+        "step": "named-call-source-projection",
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/execution-01/04-named-call-source-projection/process/step-result.json",
+        "sha256": "118e56992a8dd32898f304e0c005483841a958831fad31075d4e990c618f240d",
+        "child_exit": 0,
+        "stdout": {
+          "bytes": 58,
+          "sha256": "7ec4ad16ffc7d97ea43497c697f020fa4a561448bad3c98cf8d8315b3b1e7dad"
+        },
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      {
+        "step": "named-call-source-span-projection",
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/execution-01/05-named-call-source-span-projection/process/step-result.json",
+        "sha256": "64e4ac04a70ad460a1a1f1ba41107077feea2dac81f843c0683d242a2ad566d8",
+        "child_exit": 0,
+        "stdout": {
+          "bytes": 78,
+          "sha256": "100ef0ac89dfddc9aaf36449f3941981cf16e5fd516c8234bc3a47064085182a"
+        },
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      {
+        "step": "v5-loader-source-binding",
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/execution-01/06-v5-loader-source-binding/process/step-result.json",
+        "sha256": "f523739ac4c9e5cf53e10061508d0b54f732a66c52dc30b416ccd55609993581",
+        "child_exit": 0,
+        "stdout": {
+          "bytes": 611,
+          "sha256": "a4a0a43970ea73a26c4b97f0c0894dd0f49cd8b5994139fa3cb3f666531e74a3"
+        },
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      {
+        "step": "type-alias-wire",
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/execution-01/07-type-alias-wire/process/step-result.json",
+        "sha256": "12e8d856e288e8714482fbe00a3d1858d81590c59eb1cfba7c5d3596d88a0639",
+        "child_exit": 0,
+        "stdout": {
+          "bytes": 73,
+          "sha256": "674e2123134fc829e774d6a5771c478ce60145ed1159bce3632ad736f9f82f34"
+        },
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    ],
+    "failed_child": {
+      "step": "type-alias-supported-projection",
+      "receipt": {
+        "step": "type-alias-supported-projection",
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/execution-01/08-type-alias-supported-projection/process/step-result.json",
+        "sha256": "c1adc6f87b0a670e53cbcecb48c9741a70eea90c43781b8a8e919434d51ccdf0",
+        "child_exit": 1,
+        "stdout": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "bytes": 997,
+          "sha256": "838fc652665047bd5c1e32ee8a838d3676e6b8da9c34cb002ff13b840f86bb27"
+        }
+      },
+      "failure": "Exit 1 at exact TypeAlias capture-batch provenance validation before projection; no projection checks ran.",
+      "root_failure_discriminator": {
+        "actual_sha256": "1821cb9bd75c1d6d65480944a5676db15747a26a6e0aa382a3102cd10d0e536d",
+        "authoritative_run_plan_path": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/run-plan.json",
+        "bytes": 5360,
+        "checker_error": "single transposed literal",
+        "failed_checker_expected_sha256": "1821cb9bd75c1d6d65480944a5676db15747a26e6a0aa382a3102cd10d0e536d",
+        "manifest_and_original_capture_match": true,
+        "projection_checks_run": false
+      }
+    },
+    "provenance_inputs": {
+      "authoritative_run_plan": {
+        "path": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/run-plan.json",
+        "bytes": 5360,
+        "sha256": "1821cb9bd75c1d6d65480944a5676db15747a26a6e0aa382a3102cd10d0e536d"
+      },
+      "fixture_manifest": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/epoch11-fixture-inputs/capture-manifest.json",
+        "bytes": 16456,
+        "sha256": "2ba265d610618bf4e111f83f68c8523f339b094310e66d316ef01e193dcddae6",
+        "embedded_run_plan_sha256": "1821cb9bd75c1d6d65480944a5676db15747a26a6e0aa382a3102cd10d0e536d"
+      },
+      "capture_result": {
+        "path": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/capture-result.json",
+        "sha256": "2751b8af2cccaa13849a96e7dbf957ad46615d1f53d95f1a72d82b7191057825",
+        "embedded_run_plan_sha256": "1821cb9bd75c1d6d65480944a5676db15747a26a6e0aa382a3102cd10d0e536d"
+      },
+      "frozen_checker_expected_run_plan_sha256": "1821cb9bd75c1d6d65480944a5676db15747a26e6a0aa382a3102cd10d0e536d",
+      "cause": "One transposed literal in the frozen checker; authoritative original plan, manifest, and capture result agree. The failed child never reached projection."
+    },
+    "outer_wrapper": {
+      "exit_code": 2,
+      "stdout": {
+        "bytes": 2352,
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/run-outer.stdout",
+        "sha256": "477d652272df03ccc90774dbb32929b07a193a6d41a4ecb0f368a9ab8b44c45b"
+      },
+      "stderr": {
+        "bytes": 89,
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/run-outer.stderr",
+        "sha256": "f689dbe94868306fd8b3bb59da74bb6c9d6c247241e37a26362d6e153889feee"
+      },
+      "exit_status": {
+        "bytes": 2,
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/run-outer.exit-status.txt",
+        "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+      }
+    },
+    "prepared_state": {
+      "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/prepared-state.json",
+      "bytes": 3656974,
+      "raw_sha256": "f8ff163ef370abaf1e56a533cb8104f4cabe7208bdae61fed0bba016bcddb4ca"
+    },
+    "before_after_state": {
+      "before_path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/execution-01/before-state.json",
+      "after_path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-04/execution-01/after-state.json",
+      "raw_sha256_each": "f8ff163ef370abaf1e56a533cb8104f4cabe7208bdae61fed0bba016bcddb4ca",
+      "canonical_sha256_each": "9ead084126ee02d2fe686d2b398d1de6b4dd435a369e8a3afeba44337fe29e06",
+      "equal": true
+    },
+    "independent_input_counts": {
+      "external": 16,
+      "repository": 1397,
+      "runtime": 5403
+    },
+    "full_roster": {
+      "specs": 144,
+      "expected_examples": 1762,
+      "status": "NOT_RUN"
+    },
+    "not_run_steps": [
+      "type-alias-historical-epoch-bridge",
+      "binary-shift-wire-ownership",
+      "raw-char-projection",
+      "begin-rescue-wire-guard",
+      "begin-rescue-successor-wire",
+      "range-source-ownership-wire-helper",
+      "parser-member-serializer-range-artifact",
+      "public-range-artifact-wire",
+      "complete-dynamic-crystal-spec-roster"
+    ],
+    "process_groups_absent": true,
+    "owned_env_cache_roots_absent": true,
+    "one_literal_checker_correction_after_failure": {
+      "path": "/Users/sergey/Projects/Adamas/adamas_v2/spec/frontend/check_type_alias_pin_projection.py",
+      "bytes": 90634,
+      "sha256": "43c51477df930b50c1128eac33b1a4885a1e3c247d5b5001a935c2c224c7d610",
+      "pre_run_sha256": "1ee194dd34e4dd17881e4e8be210833c2882ae875cc20eb4574c8d0587cde1fa",
+      "status": "post-failure correction only; not part of final04 execution"
+    }
+  },
+  "final_gate_05": {
+    "status": "FAILED; ROOT_AUTHENTICATED_FAILURE",
+    "execution_result": {
+      "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-05/execution-01/execution-result.json",
+      "bytes": 1066180,
+      "sha256": "8fd2a8acbddda90085149ec9138ceb20396220ad4fdbfd9689c2b91f7fe45ec5",
+      "status": "FAIL",
+      "classified_pass_steps": 16,
+      "full_suite_step": "17-complete-dynamic-crystal-spec-roster"
+    },
+    "focused_step": {
+      "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-05/execution-01/01-focused-seven-specs/process/step-result.json",
+      "bytes": 1734,
+      "sha256": "8ee376dbd873a88e862113a345677e7f4b4aae8701e3e1623bc717ae0f44e62e",
+      "signal": "142 examples, 0 failures, 0 errors, 0 pending; child exit 0"
+    },
+    "range_public_artifact_step": {
+      "parser_serializer_receipt": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-05/execution-01/15-parser-member-serializer-range-artifact/process/step-result.json",
+        "bytes": 1800,
+        "sha256": "233f4ccde5116f0413ed7c8cedb503c8e60ab0be23b9db00ae3ae035ccf2974b",
+        "artifact_bytes": 16312,
+        "artifact_sha256": "5ae6138a2341732017eccd40db9fb642d4ee84918d55149f6783da8f76f3817c"
+      },
+      "public_wire_receipt": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-05/execution-01/16-public-range-artifact-wire/process/step-result.json",
+        "bytes": 1885,
+        "sha256": "6f3939c9e0a83428cdb9b681c2810752d1e47c061a37c4a8ba4f1856bf7b95e9",
+        "signal": "RangeLiteral row accepted; operator mutation, caller-domain extension, historical c29d, and omission-scope controls behaved as expected"
+      }
+    },
+    "typealias_projection_controls": {
+      "supported_projection_receipt": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-05/execution-01/08-type-alias-supported-projection/process/step-result.json",
+        "bytes": 1640,
+        "sha256": "47c15e8c8aba60f698b401f2183ca9de4d0eb79370c5c4ce50a9646fa6a03540",
+        "signal": "two epoch-11 fixtures; supported mode passed; no candidate-to-Pin equality or normalization claim"
+      },
+      "historical_epoch_bridge_receipt": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-05/execution-01/09-type-alias-historical-epoch-bridge/process/step-result.json",
+        "bytes": 1685,
+        "sha256": "573336ee4cdad3cb1d40c40aafe60d3a755663f87ff2cade1d29b80fd6cbf938",
+        "signal": "synthetic stale-epoch control; graph builds 0"
+      },
+      "root_audited_followup": "The final05 child signal is preserved verbatim above. The final06 supported-projection child and root audit later establish exact equality between both epoch-11 current candidate complete ModuleDefs and their immutable source-bound Pin trees, plus selected Alias-role controls; this remains fixture-scoped and is not fresh Pin execution or general/corpus-wide parity."
+    },
+    "full_suite": {
+      "receipt": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-05/execution-01/17-complete-dynamic-crystal-spec-roster/process/step-result.json",
+        "bytes": 8367,
+        "sha256": "b8da762b53846ac478499dd8d1bc75dbbd5888dd2e9163f6410e71173f80ad45",
+        "exit_code": 1,
+        "specs": 144,
+        "examples": 1762,
+        "failures": 2,
+        "errors": 0,
+        "pending": 0,
+        "timed_out": false,
+        "streams_complete": true
+      },
+      "stdout": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-05/execution-01/17-complete-dynamic-crystal-spec-roster/process/stdout.bin",
+        "bytes": 12766,
+        "sha256": "7ef2784f1f5a78a1ae0b4faf2cb5e5b96e55644b01d3d988e9512b774d2d6a9f"
+      },
+      "stderr": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-05/execution-01/17-complete-dynamic-crystal-spec-roster/process/stderr.bin",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "failures": [
+        {
+          "spec": "candidate schema v4/v5 append-only producer domains keeps each serializer domain equal to its selected closed schema map",
+          "source": "spec/frontend/candidate_schema_v5_named_argument_domain_spec.cr:97",
+          "cause": "The active-map expected domain omits appended RangeLiteral, while active c795 contains 81 kinds.",
+          "proposed_repair": "Add RangeLiteral to the active-current-domain expected list; preserve the separately checked immutable 80-kind historical domain."
+        },
+        {
+          "spec": "candidate schema v4/v5 append-only producer domains captures the frozen Begin successor fixtures through the ordinary full-roster runner",
+          "source": "spec/frontend/candidate_schema_v5_named_argument_domain_spec.cr:162",
+          "cause": "The historical fixture expects c29d but the assertion reads active c795.",
+          "proposed_repair": "Read the immutable c29d map from tools/candidate/schema_history for this historical fixture assertion, rather than hashing the active map."
+        }
+      ]
+    },
+    "input_immutability": {
+      "input_count": 1397,
+      "inputs_unchanged": true,
+      "prepared_raw_sha256": "18898b7b990a6c5bce6a4fdebc38edf8f773683b0cbb28a4e7f9909cf2512343",
+      "before_raw_sha256": "18898b7b990a6c5bce6a4fdebc38edf8f773683b0cbb28a4e7f9909cf2512343",
+      "after_raw_sha256": "18898b7b990a6c5bce6a4fdebc38edf8f773683b0cbb28a4e7f9909cf2512343",
+      "canonical_before_sha256": "078601e1c93fb2b3b013d5e70da4a5d9d76b619d96006c841af90923783d280a",
+      "canonical_after_sha256": "078601e1c93fb2b3b013d5e70da4a5d9d76b619d96006c841af90923783d280a"
+    },
+    "root_audit": {
+      "path": "/private/tmp/adamas-v2-root-range-final05-failure-audit-20261013-01.json",
+      "bytes": 8764,
+      "sha256": "0c8359511857afcf24b261dc1f4275d00cd01fbf35fcf4000c4a33fb915be0f8",
+      "verdict": "ROBUST_AUTHENTICATED_FAILURE",
+      "scope": "Authenticate actual final05 receipts, raw streams and unchanged input snapshots; does not establish a green full suite or bootstrap readiness.",
+      "commands_launched": 17,
+      "passed_classifications": 16,
+      "not_run": 0,
+      "focused_counts": [
+        142,
+        0,
+        0,
+        0
+      ],
+      "full_counts": [
+        1762,
+        2,
+        0,
+        0
+      ],
+      "inputs_authenticated": 1397,
+      "external_inputs_authenticated": 16,
+      "runtime_rows_authenticated": 5403,
+      "head": "8a9f1d82ba01b98fca504756906f367f411d0920",
+      "prepared_sha256": "18898b7b990a6c5bce6a4fdebc38edf8f773683b0cbb28a4e7f9909cf2512343",
+      "snapshot_sha256": "078601e1c93fb2b3b013d5e70da4a5d9d76b619d96006c841af90923783d280a",
+      "execution_result_sha256": "8fd2a8acbddda90085149ec9138ceb20396220ad4fdbfd9689c2b91f7fe45ec5",
+      "failures": [
+        "active map expectation omits appended RangeLiteral at spec line 97",
+        "frozen c29d fixture test conflates historical and active schema identities at spec line 162"
+      ]
+    },
+    "final_gate_06": "See top-level final_gate_06 for the separately authenticated passing successor; final05 remains preserved as a failed run."
+  },
+  "final_gate_06": {
+    "status": "PASS; ROOT_AUTHENTICATED_GREEN_WITHIN_BOUNDED_SCOPE",
+    "scope": "Bounded ordinary Var-receiver exclusive index-read syntax, source ownership, represented active-V5 transport, and declared regression set only; recorded at precommit HEAD, not after metadata edits.",
+    "execution_result": {
+      "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/execution-01/execution-result.json",
+      "bytes": 2035909,
+      "sha256": "526234e4c451cac17bd9650f63209292b26cb8fa58fd24032697b98e5404581d"
+    },
+    "root_audit": {
+      "path": "/private/tmp/adamas-v2-root-range-final06-green-audit-20261013-01.json",
+      "bytes": 9501,
+      "sha256": "7632f9b24d213a43053edf013cf1f9d725049e650242ca7ea5aa97644f7bb386",
+      "verdict": "ROBUST_WITHIN_BOUNDED_RANGE_AND_REGRESSION_SCOPE"
+    },
+    "prelaunch_audit": {
+      "path": "/private/tmp/adamas-v2-root-range-final06-prelaunch-audit-20261013-01.json",
+      "bytes": 1492,
+      "sha256": "52ab08429d7f3c7a87eebcd270603a8af5b552d4851ab81a6c7125bf375adfa3",
+      "verdict": "ROBUST_PRELAUNCH_INPUT_AUTHENTICATION"
+    },
+    "outer_run": {
+      "exit_code": 0,
+      "exit_status": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/run-outer.exit-status.txt",
+        "bytes": 2,
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "stdout": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/run-outer.stdout",
+        "bytes": 4922,
+        "sha256": "09ff6af3d876f10ff5db175b7c453f953545caff96c1539050b7a3a64f62ea42"
+      },
+      "stderr": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/run-outer.stderr",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "ordered_children": {
+      "passed": 17,
+      "not_run": 0,
+      "all_child_exits": 0,
+      "all_child_process_groups_absent": true
+    },
+    "focused": {
+      "receipt": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/execution-01/01-focused-seven-specs/process/step-result.json",
+        "bytes": 1734,
+        "sha256": "9c8f663bae23cd790072dd3e0c8455e9516740df8f0e3e939ed4c25a146fea3b"
+      },
+      "examples": 142,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0
+    },
+    "exact_format": {
+      "receipt": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/execution-01/02-exact-changed-crystal-format/process/step-result.json",
+        "bytes": 2688,
+        "sha256": "d743d87e2849170d757342c8530e83584ce1635063d1ddaef9e90bebb6d55b76"
+      },
+      "changed_crystal_paths": 26,
+      "stdout_bytes": 0,
+      "stderr_bytes": 0
+    },
+    "range_parser_serializer_artifact": {
+      "receipt": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/execution-01/15-parser-member-serializer-range-artifact/process/step-result.json",
+        "bytes": 1800,
+        "sha256": "460380dcf07d3b55b04448f807a710a1dcf64f1a2a2c644d9c19a72c5694b59e"
+      },
+      "artifact_bytes": 16312,
+      "artifact_sha256": "5ae6138a2341732017eccd40db9fb642d4ee84918d55149f6783da8f76f3817c"
+    },
+    "public_range_wire": {
+      "receipt": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/execution-01/16-public-range-artifact-wire/process/step-result.json",
+        "bytes": 1886,
+        "sha256": "101ee47d137b14ae7b2d1dc84d477721e0673f27e52ce9e6900f2f048b27f6d3"
+      },
+      "signal": "public artifact validated; operator and epoch controls refused"
+    },
+    "full_dynamic_specs": {
+      "receipt": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/execution-01/17-complete-dynamic-crystal-spec-roster/process/step-result.json",
+        "bytes": 8358,
+        "sha256": "6ba66f3e6e9fdaed46a5cbc3075469aa6b77b37bf1c08c78ee0c6434a5c7fe65"
+      },
+      "specs": 144,
+      "examples": 1762,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0
+    },
+    "input_immutability": {
+      "repository_inputs": 1397,
+      "external_inputs": 16,
+      "runtime_rows": 5403,
+      "inputs_unchanged": true,
+      "prepared_raw": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/prepared-state.json",
+        "bytes": 3657172,
+        "sha256": "b5d86293e568fd827e6d78ba299054f5c48c65bfe05ac0100570b3a0cd7a7a47"
+      },
+      "before_raw": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/execution-01/before-state.json",
+        "bytes": 3657172,
+        "sha256": "b5d86293e568fd827e6d78ba299054f5c48c65bfe05ac0100570b3a0cd7a7a47"
+      },
+      "after_raw": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/execution-01/after-state.json",
+        "bytes": 3657172,
+        "sha256": "b5d86293e568fd827e6d78ba299054f5c48c65bfe05ac0100570b3a0cd7a7a47"
+      },
+      "canonical_snapshot_sha256": "2c6b47de75d0e272239254c35fe4ecf2bd01f3449c1d062f239a9624a9c8e095"
+    },
+    "active_v5_identity": {
+      "syntax_kinds": 81,
+      "source_bindings": 66,
+      "raw_sha256": "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7",
+      "canonical_sha256": "89751a3988d99ddb2f2ba7f5eef663f410cbdefb4c32c6263d84a48d8932705d"
+    },
+    "historical_map_identity": {
+      "syntax_kinds": 80,
+      "raw_sha256": "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c",
+      "canonical_sha256": "6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a"
+    },
+    "prepare_wrapper": {
+      "wrapper_exit": 1,
+      "wrapper_observation": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/prepare-wrapper-observation.json",
+        "bytes": 567,
+        "sha256": "75ae2f373fa38ed4264c6db2f1ca5cc5b64aca221947a9e7581ebab11aebd5a2"
+      },
+      "stdout": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/prepare-outer.stdout",
+        "bytes": 1793,
+        "sha256": "a53a67f41cc9d36fdbf6707c09957bfeee6b20b97d730f747bfeef75de0b55d8"
+      },
+      "stderr": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/prepare-outer.stderr",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "child_exit": "not separately captured; no success claim inferred",
+      "interpretation": "Root authenticated the emitted prepared artifact and fresh prelaunch input state separately; only the later authorized RUN is claimed PASS."
+    },
+    "claim_boundaries": [
+      "No independent range source-omission census",
+      "No Pin AST parity for RangeLiteral",
+      "Producer identity is fixture-local synthetic, not production closure provenance",
+      "No general Range semantics, lowering or runtime",
+      "No S1 or self-hosted bootstrap"
+    ],
+    "decay_trigger": "Changes to any bound source, runtime, schema, command, snapshot, receipt or stream reopen dependent claims.",
+    "typealias_fixture_comparison": {
+      "supported_projection_receipt": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/execution-01/08-type-alias-supported-projection/process/step-result.json",
+        "bytes": 1640,
+        "sha256": "4cc27d4806e4fed9936763daeb6a9d2bd098c94e279b6132149c36d8671bc0e8"
+      },
+      "stdout": {
+        "path": "/private/tmp/adamas-v2-exclusive-index-range-final-gate-draft-20261013-06/execution-01/08-type-alias-supported-projection/process/stdout.bin",
+        "bytes": 155,
+        "sha256": "56bdd96fc1a88f28b1f7a7b0efad8191500f37a7f377defdb5441fc8360f4e6e"
+      },
+      "root_audit": {
+        "path": "/private/tmp/adamas-v2-root-range-final06-green-audit-20261013-01.json",
+        "bytes": 9501,
+        "sha256": "7632f9b24d213a43053edf013cf1f9d725049e650242ca7ea5aa97644f7bb386"
+      },
+      "result": "Root independently authenticated exact equality for the two epoch-11 current candidate complete ModuleDefs against their immutable source-bound Pin trees and selected Alias-role controls. This fixture-scoped comparison is separate from the epoch-11 capture, which launched zero Pin children; it is not fresh Pin execution, general/corpus-wide parity, or RangeLiteral Pin parity."
+    }
+  }
+}

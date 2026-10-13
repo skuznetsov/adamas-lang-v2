@@ -95,6 +95,27 @@ describe "postfix index read tree guards" do
     error.message.not_nil!.should contain("Call form or arity does not match the bounded grammar")
   end
 
+  it "keeps a RangeLiteral index owned by the ordinary IndexRead Call form" do
+    source = "private module RangeReadGuard\n  def self.read(bytes : Bytes, lower : Int32, upper : Int32) : Bytes\n    bytes[lower...upper]\n  end\nend\n"
+    parsed = postfix_index_guard_parse(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    read = tree.nodes.find { |node| node.kind.call? && node.call_form == AdamasV2::CallForm::IndexRead }.not_nil!
+    range = tree.resolve(read.children[1])
+    range.kind.should eq(AdamasV2::SyntaxNodeKind::RangeLiteral)
+
+    expect_raises(ArgumentError) do
+      postfix_index_guard_replace_call(
+        tree,
+        read,
+        "[]?",
+        AdamasV2::CallForm::IndexReadSafe,
+        read.name_span,
+        read.children
+      )
+    end
+  end
+
   it "rejects a source-shaped index Call with a zero-width Nop receiver" do
     source = "[1]"
     revision = AdamasV2::SourceRevision.capture(
