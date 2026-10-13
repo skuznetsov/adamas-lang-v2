@@ -190,15 +190,29 @@ HIR/native expansion, full-suite rerun, actual-bin source closure, or S1 result
 is claimed. See the [refresh SDD](docs/CURRENT_V5_SOURCE_BINDING_REFRESH_SDD.md)
 and [evidence packet](.landmark/evidence/current-v5-source-binding-refresh-79a3552.json).
 
-After the binding-refresh DoD is independently complete, the next measurement
-is separately gated and limited to the exact core closure: authenticate the
-full tracked `src` roster and report its two noncore extras, without claiming a
-162-file or actual-bin parse. The actual product CLI source-closure/capture
-profile remains **PROPOSED** and requires its own Frontier SDD; the verified
-explicit pinned-profile CLI discovery does not establish that measurement.
-The full pinned Crystal 1.21.1 → S1 → S2 → S3 goal remains active with no S1,
-no refreshed full-source parse/capture, no whole-own-compiler coverage, and no
-recursive stdlib claim.
+The separately authorized core-root measurement is **VERIFIED only** at clean
+HEAD `9d962c80d0ebf32e986bb827ca578496cfc037cf` for the 160-member
+`src/adamas_v2.cr` closure, full tracked-source roster reconciliation, official
+V5 VerifiedView/CaptureRunner publication, and wire replay. The manifest has
+1,801,563 source bytes, 203 local and 34 external edges across five names, and
+no unresolved inputs or cycles. All 160 artifacts were published; parse status
+is 22 `Complete` / 138 `Unsupported`, and projection status is 22 `Complete` /
+138 `NotAttempted`. The tracked roster has 162 `src` files; exactly the two
+CLI modules listed in the packet are outside the core manifest, and
+`bin/adamas-v2.cr` is separately inventoried outside the capture. The first
+actual Unsupported is order 8 `lex_scan_candidate.cr`, `UnsupportedSyntax`
+`[3415,11744)`; cause triage remains open. Root audited all 4,279 physical
+inputs and stable before/after bindings, then returned **ROBUST only within the
+core-root census, roster, capture, and status scope**. See the [refresh and
+capture SDD](docs/CURRENT_V5_SOURCE_BINDING_REFRESH_SDD.md) and [core capture
+packet](.landmark/evidence/current-core-source-capture-9d962c8.json).
+
+The actual product CLI source-closure/capture profile remains **PROPOSED**;
+the separately verified explicit pinned-profile CLI discovery does not
+establish it. This core measurement also does not establish all-162-source or
+actual-bin parsing, AST parity, semantics, whole-own-compiler coverage, or
+recursive stdlib support. The full pinned Crystal 1.21.1 → S1 → S2 → S3 goal
+remains active with no S1 stage or receipt.
 
 The bounded ternary syntax slice remains **VERIFIED only** at its measured syntax, guards, seven selected Pin-tree comparisons, preservation gates, and native fail-closed refusal ([SDD](docs/TERNARY_EXPRESSION_SDD.md), [plan](docs/TERNARY_EXPRESSION_IMPLEMENTATION_PLAN.md), [packet](.landmark/evidence/ternary-expression-syntax.json)). Slice A require-once compatibility is **VERIFIED only** for four unique captured/parsed units and six ordered require edges followed by nominal replay; its packet establishes no candidate runtime/output order or multi-unit native execution. B1 project source ownership and inventory is **VERIFIED only** for the measured source seal, ordered captured top-level function candidates, and caller-bound unique supported scalar resolution ([SDD](docs/PROJECT_NATIVE_COMPILATION_SDD.md), [plan](docs/PROJECT_NATIVE_COMPILATION_IMPLEMENTATION_PLAN.md), [packet](.landmark/evidence/project-function-inventory.json)).
 B2 project scalar lowering is **VERIFIED only** for source-only issuance of an immutable lower-only program from the prebuilt B1 seal and inventory, including closure-wide admission, source-qualified refs, sparse reached bodies, call binding, exact-class shared-budget accounting, and fail-closed publication. Focused09 passed 18 examples before a whitespace-only format adjustment; the final full04 passed 79 specs / 1,225 examples and format05 passed the exact five-path check with zero output on the same stable 2,395-input snapshot `52e380a6e07451b66eccb356e376c62b7a92ba4b4d9bc2fc34bc280500a5d72b` at precommit HEAD `62db494`. See the [B2 packet](.landmark/evidence/project-scalar-lowering.json) for bound receipts and source/fixture hashes.

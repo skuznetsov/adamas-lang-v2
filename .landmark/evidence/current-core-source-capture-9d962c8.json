@@ -1,0 +1,446 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "current-core-source-capture-9d962c8",
+  "title": "Current V5 core-root source capture and status",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The declared core-root static census, full tracked-source reconciliation, official V5 VerifiedView/CaptureRunner publication, and wire replay completed with stable authenticated inputs; root audit returned ROBUST within this scope.",
+    "scope": "Clean source HEAD 9d962c80d0ebf32e986bb827ca578496cfc037cf; exact 160-member src/adamas_v2.cr closure, independently captured 162-file src roster, separate bin inventory, and official V5 capture/status.",
+    "not_claimed": [
+      "No parsing of the two CLI extras or bin/adamas-v2.cr; no all-162-source parse.",
+      "No Pin AST parity, language-coverage percentage, all-member semantic correctness, runtime/native/linker/SDK completeness, full-suite rerun, whole-own-compiler coverage, recursive stdlib support, or S1.",
+      "The first Unsupported cause remains untriaged."
+    ]
+  },
+  "tested_state": {
+    "repository": "/Users/sergey/Projects/Adamas/adamas_v2",
+    "branch": "codex/bootstrap",
+    "head": "9d962c80d0ebf32e986bb827ca578496cfc037cf",
+    "clean_before_census": true,
+    "root_source": {
+      "path": "src/adamas_v2.cr",
+      "lines": "1-148",
+      "bytes": 8368,
+      "sha256": "486ade8bd06c2cf3f0dbd453bbd2eef2ae03405fe953571ee5b10a5b4a0eab2a"
+    },
+    "v5_map": {
+      "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "raw_sha256": "5c66fed7abaf547611a2c70d99497f0503389a52eaa5cda218b6a7a07abad563",
+      "canonical_sha256": "a06417124329bd6738e84923ea8953777dfe38d1e36eccd47342666d7b1febe2",
+      "bindings": 66,
+      "binding_bytes": 947381,
+      "syntax_kinds": 81
+    },
+    "crystal": {
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+      "executable": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "executable_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    }
+  },
+  "census_and_roster": {
+    "manifest": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/source-census/static-local-manifest.json",
+      "sha256": "edf7c603b5304d189578faf5cec6eb4341bcc50b59c77e564a3ad875b77a2c34",
+      "bytes": 114302,
+      "closure_sha256": "8a3b665f22a255bfe922bcb4ab8e5ee97ff06d44d53da5d30c74659af4951224",
+      "members": 160,
+      "source_bytes": 1801563,
+      "edges": {
+        "local": 203,
+        "external": 34,
+        "external_names": 5
+      },
+      "unresolved": 0,
+      "cycle_back_edges": 0
+    },
+    "tracked_src": {
+      "files": 162,
+      "bytes": 1810610,
+      "manifest_is_exact_content_subset": true,
+      "content_binding_sha256": "ce9a39e1c819c1a8e24d0c0ae25b00f973718634af01901774de6d3833468ff4",
+      "ordered_roster_sha256": "400e0f2ec330f6aa14eb8b1c12d85fdfb05002b988af17b0bea5fdbd6a96e23c",
+      "extras": [
+        {
+          "bytes": 8402,
+          "path": "src/adamas_v2/cli/compile_command.cr",
+          "sha256": "814f5936073ecbf0a8066353cef063d6a7e4e0873ee89c44b6ba242a7f1c7170"
+        },
+        {
+          "bytes": 645,
+          "path": "src/adamas_v2/cli/pinned_crystal_profile_paths.cr",
+          "sha256": "445d21f6f0d5c6dc97bdccd80f43a38658bd1c262db5f8698fd99c698276cb90"
+        }
+      ]
+    },
+    "all_tracked_crystal": {
+      "files": 163,
+      "bytes": 1812075
+    },
+    "bin": {
+      "path": "bin/adamas-v2.cr",
+      "bytes": 1465,
+      "sha256": "fd853838c400bdda9b9c707c13b0d137ca71a87d13edaf0a52b9bfa5416a7dff",
+      "separately_inventoried_outside_manifest": true
+    },
+    "physical_input_snapshot": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/input-snapshot-v1.json",
+      "file_sha256": "4a93d60accbb03aaa482a0c9d7f0e70f6f046def82d4f405ec582879b60ed94b",
+      "rows": 4279,
+      "bytes": 124543857,
+      "snapshot_sha256": "23def08b546057a80d2b247c718c944b3ec27632ddc158249f78cb099590d126",
+      "row_binding_sha256": "1cc11737dd9e920cb06c088d75553cd2888a1fda978df7b6df91989312e0a0b8",
+      "before_after_equal": true
+    },
+    "census_summary": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/census-run-01/census-result.json",
+      "sha256": "7e50e24b2da65c2fafdba4e5151c708d677415a02d6731cb1892fdba12129e92"
+    },
+    "roster_comparison": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/roster-comparison.json",
+      "sha256": "91fdc80a54c89ed959eb8e5b3b4ff29fb73d63591273605cafcc300ed210f3b2"
+    }
+  },
+  "capture": {
+    "outer_result": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/measurement-result.json",
+      "sha256": "067e674369a6e1f520b3cefb17e60ad72c24bfe1d57f79343f6ddc9e094bf23e",
+      "status": "CAPTURE_COMPLETE",
+      "return_code": 0,
+      "unverified_receipts": 0
+    },
+    "capture_result": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/execution-01/result.json",
+      "sha256": "3532360b4b7698627200be75bc04b0b9bc595c047459abb0a05c40608ec53b8c",
+      "status": "CAPTURE_COMPLETE",
+      "index_status": "Complete",
+      "wire_validation": "PASS",
+      "members": 160,
+      "capture": {
+        "Published": 160
+      },
+      "parse": {
+        "Complete": 22,
+        "Unsupported": 138
+      },
+      "projection": {
+        "Complete": 22,
+        "NotAttempted": 138
+      },
+      "artifact_bytes_including_index": 2787498
+    },
+    "verified_view": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/execution-01/view/verified-view.json",
+      "sha256": "2743dce8b3ad34a9fb4efa73b22b9a26765f9d64efebdb9419ff464ee39628ae"
+    },
+    "run_index": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/execution-01/candidate-output/run-index.json",
+      "sha256": "72c96b0c17917ef79fa6abbdfa5ff8c9db98f940504e170378cfd61879854d5d",
+      "status": "Complete",
+      "members": 160
+    },
+    "first_unsupported": {
+      "order": 8,
+      "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+      "source_sha256": "43667c48c84dbe57b8e0c80569712cdb9d71c10da4015ad25fa99d6462accd06",
+      "code": "UnsupportedSyntax",
+      "message": "source suffix is outside the parser slice",
+      "range_half_open": [
+        3415,
+        11744
+      ],
+      "projection": "NotAttempted",
+      "earliest_source_location": {
+        "line": 137,
+        "text": "cursor += 1"
+      },
+      "cause_triage": "open",
+      "artifact": {
+        "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/execution-01/candidate-output/member-000008.json",
+        "bytes": 1330,
+        "sha256": "5ce5aa6a63ac7aad8a679030a6e3ac5c417bde26273530da0448fb587cdf348c"
+      }
+    },
+    "commands_and_receipts": [
+      {
+        "name": "fresh-static-local-source-census",
+        "argv_ref": {
+          "file": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/measurement-result.json",
+          "sha256": "067e674369a6e1f520b3cefb17e60ad72c24bfe1d57f79343f6ddc9e094bf23e",
+          "json_pointer": "/child_processes/0/argv"
+        },
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/census-run-01/process/census/step-result.json",
+          "sha256": "b767b195febb44813b166ba14b96b7a2c8c2d81cb05c3206c8522feac13ce0ba"
+        },
+        "status": "PASS",
+        "exit_code": 0,
+        "stdout": {
+          "bytes": 701,
+          "sha256": "e9ed4fb4e93dc697eac6c7f7de86a6952e2f195570f1806e249cc9723aaaba04",
+          "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/census-run-01/process/census/stdout.bin"
+        },
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/census-run-01/process/census/stderr.bin"
+        },
+        "complete": true,
+        "timeout": false,
+        "cap_exceeded": false,
+        "group_absent": true,
+        "argv": [
+          "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+          "-B",
+          "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/discover_static_local_closure.py",
+          "/Users/sergey/Projects/Adamas/adamas_v2",
+          "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/source-census/static-local-manifest.json",
+          "--head",
+          "9d962c80d0ebf32e986bb827ca578496cfc037cf"
+        ],
+        "cwd": "/Users/sergey/Projects/Adamas/adamas_v2",
+        "start_error": null,
+        "reader_errors": [],
+        "cleanup_signals": []
+      },
+      {
+        "name": "independent-tracked-production-source-roster",
+        "argv_ref": {
+          "file": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/measurement-result.json",
+          "sha256": "067e674369a6e1f520b3cefb17e60ad72c24bfe1d57f79343f6ddc9e094bf23e",
+          "json_pointer": "/child_processes/1/argv"
+        },
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/tracked-roster-run-01/process/git-ls-files/step-result.json",
+          "sha256": "87bc61859c5d7f0b360b7d6cba2e6578276fb72debd0478691486748bec73cd6"
+        },
+        "status": "PASS",
+        "exit_code": 0,
+        "stdout": {
+          "bytes": 8572,
+          "sha256": "dd6057c13ee34bf21b77fb5376a0d9df3a1f07b5b7c879604a926f418248bf69",
+          "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/tracked-roster-run-01/process/git-ls-files/stdout.bin"
+        },
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/tracked-roster-run-01/process/git-ls-files/stderr.bin"
+        },
+        "complete": true,
+        "timeout": false,
+        "cap_exceeded": false,
+        "group_absent": true,
+        "argv": [
+          "/opt/homebrew/Cellar/git/2.55.0/bin/git",
+          "--no-optional-locks",
+          "ls-files",
+          "-z",
+          "--",
+          "src",
+          "bin/adamas-v2.cr"
+        ],
+        "cwd": "/Users/sergey/Projects/Adamas/adamas_v2",
+        "start_error": null,
+        "reader_errors": [],
+        "cleanup_signals": []
+      },
+      {
+        "name": "official-prepare-verified-view-v5",
+        "argv_ref": {
+          "file": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/measurement-result.json",
+          "sha256": "067e674369a6e1f520b3cefb17e60ad72c24bfe1d57f79343f6ddc9e094bf23e",
+          "json_pointer": "/child_processes/2/argv"
+        },
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/execution-01/step-01-prepare-verified-view/process/step-result.json",
+          "sha256": "677717247e0c6d40ddaf9cb86d4c080a54e3d2b2edd6de7dc572e3405616d66d"
+        },
+        "status": "PASS",
+        "exit_code": 0,
+        "stdout": {
+          "bytes": 225,
+          "sha256": "f22c172757d9a7483bece3af710e1f94c88383ae03dc33958a4a63028e5d4466",
+          "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/execution-01/step-01-prepare-verified-view/process/stdout.bin"
+        },
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/execution-01/step-01-prepare-verified-view/process/stderr.bin"
+        },
+        "complete": true,
+        "timeout": false,
+        "cap_exceeded": false,
+        "group_absent": true,
+        "argv": [
+          "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+          "/Users/sergey/Projects/Adamas/adamas_v2/tools/candidate/source_closure_candidate_tree/prepare_verified_view.py",
+          "--repo-root",
+          "/Users/sergey/Projects/Adamas/adamas_v2",
+          "--manifest",
+          "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/source-census/static-local-manifest.json",
+          "--manifest-sha256",
+          "edf7c603b5304d189578faf5cec6eb4341bcc50b59c77e564a3ad875b77a2c34",
+          "--closure-sha256",
+          "8a3b665f22a255bfe922bcb4ab8e5ee97ff06d44d53da5d30c74659af4951224",
+          "--head",
+          "9d962c80d0ebf32e986bb827ca578496cfc037cf",
+          "--pin-version",
+          "1.21.1",
+          "--pin-commit",
+          "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+          "--pin-tree",
+          "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+          "--schema-map",
+          "/Users/sergey/Projects/Adamas/adamas_v2/tools/candidate/source_closure_candidate_schema_v5.json",
+          "--candidate-schema-id",
+          "adamas-v2-candidate-syntax-graph/v5",
+          "--output",
+          "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/execution-01/view/verified-view.json"
+        ],
+        "cwd": "/Users/sergey/Projects/Adamas/adamas_v2",
+        "start_error": null,
+        "reader_errors": [],
+        "cleanup_signals": []
+      },
+      {
+        "name": "official-v5-full-roster-capture-runner",
+        "argv_ref": {
+          "file": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/measurement-result.json",
+          "sha256": "067e674369a6e1f520b3cefb17e60ad72c24bfe1d57f79343f6ddc9e094bf23e",
+          "json_pointer": "/child_processes/3/argv"
+        },
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/execution-01/step-02-capture-runner-full-roster/process/step-result.json",
+          "sha256": "2b6bf28c0bcd0b5a2bf7e1c536ba81e6d8a60100a0563165332004579964e806"
+        },
+        "status": "PASS",
+        "exit_code": 0,
+        "stdout": {
+          "bytes": 258,
+          "sha256": "bc820ce0fd03c04eb571e7a00835a88292649bacec956a28f15583f1dffb5c02",
+          "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/execution-01/step-02-capture-runner-full-roster/process/stdout.bin"
+        },
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/execution-01/step-02-capture-runner-full-roster/process/stderr.bin"
+        },
+        "complete": true,
+        "timeout": false,
+        "cap_exceeded": false,
+        "group_absent": true,
+        "argv": [
+          "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "run",
+          "tools/candidate/source_closure_candidate_tree.cr",
+          "--",
+          "--repo-root",
+          "/Users/sergey/Projects/Adamas/adamas_v2",
+          "--verified-view",
+          "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/execution-01/view/verified-view.json",
+          "--view-sha256",
+          "2743dce8b3ad34a9fb4efa73b22b9a26765f9d64efebdb9419ff464ee39628ae",
+          "--output-dir",
+          "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/execution-01/candidate-output",
+          "--manifest-sha256",
+          "edf7c603b5304d189578faf5cec6eb4341bcc50b59c77e564a3ad875b77a2c34",
+          "--closure-sha256",
+          "8a3b665f22a255bfe922bcb4ab8e5ee97ff06d44d53da5d30c74659af4951224",
+          "--head",
+          "9d962c80d0ebf32e986bb827ca578496cfc037cf",
+          "--pin-version",
+          "1.21.1",
+          "--pin-commit",
+          "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+          "--pin-tree",
+          "730a7bb495489de56f9d9681e2f6fbcf86d64794",
+          "--schema-sha256",
+          "5c66fed7abaf547611a2c70d99497f0503389a52eaa5cda218b6a7a07abad563",
+          "--candidate-schema-id",
+          "adamas-v2-candidate-syntax-graph/v5"
+        ],
+        "cwd": "/Users/sergey/Projects/Adamas/adamas_v2",
+        "start_error": null,
+        "reader_errors": [],
+        "cleanup_signals": []
+      }
+    ],
+    "child_environment_cleanup": "All four child environments were removed after terminal status."
+  },
+  "runner_bindings": {
+    "binding_file": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/runner-binding.json",
+      "sha256": "739862262de8702214bb08a04812c4f25a487317fd5da879706f7503a405f851"
+    },
+    "measurement_driver": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/run_full_measurement.py",
+      "sha256": "6305cc2cb55536d4c68123fb31848dcc5750b4a3d77fc59ad772c17e12ec6d78"
+    },
+    "capture_pipeline": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/capture_pipeline.py",
+      "sha256": "ab5bc41ebab6767c8b2506fbbe7728b6587ca4f3f18d186a973670cb882472b5"
+    },
+    "census_producer": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/discover_static_local_closure.py",
+      "sha256": "f18b0de9e3d4d487dd4a4b6bcbea9c321b28b8e2a4845c6777d2179f079e53f2"
+    },
+    "sup09": {
+      "origin": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/standalone_alias_tests.py",
+      "package_copy": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-04/sup09.py",
+      "sha256": "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2"
+    },
+    "python": {
+      "path": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+      "version": [
+        3,
+        12,
+        2
+      ],
+      "sha256": "9465eecde4815c4147a8760199cf4f88ff99f53a6cae3a0230e4310190e79896"
+    },
+    "child_output_cap_bytes": 1048576
+  },
+  "prior_failure": {
+    "attempt": "core-03",
+    "failure": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-03/measurement-failure.json",
+      "sha256": "d8e7f903b059a86a0decdc228e89b30e5260d8df03a3f2c392033517f84b01cf"
+    },
+    "runner_binding_sha256": "5f35932b2cb07b0ef46d60e15187c9e4c0f26ea5c2e658ef7c598809b36a01c7",
+    "census_receipt_sha256": "73300dbac569df006826dd358f9fa3657cb2a9be246a4f491f247ce281c7c2c1",
+    "stderr_bytes": 643,
+    "stderr_sha256": "a294cc8b0dae51918a1eb5c11e1f4cd228bf991ff2086dfa6279f95904d32d29",
+    "cause": "Absent manifest-output parent stopped census before parser or roster. Core-04 changed private runner lifecycle only.",
+    "census_receipt": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-03/census-run-01/process/census/step-result.json",
+      "sha256": "73300dbac569df006826dd358f9fa3657cb2a9be246a4f491f247ce281c7c2c1"
+    },
+    "runner_binding": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-03/runner-binding.json",
+      "sha256": "5f35932b2cb07b0ef46d60e15187c9e4c0f26ea5c2e658ef7c598809b36a01c7"
+    },
+    "stderr": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-03/census-run-01/process/census/stderr.bin",
+      "bytes": 643,
+      "sha256": "a294cc8b0dae51918a1eb5c11e1f4cd228bf991ff2086dfa6279f95904d32d29"
+    }
+  },
+  "root_audit": {
+    "verdict": "ROBUST",
+    "scope": "Exact core-root census, roster reconciliation, capture, and status. Root independently rehashed all 163 tracked Crystal sources and all 4,279 physical inputs, checked before/after equality, and audited all four receipts/streams and terminal groups."
+  },
+  "decay": {
+    "trigger": "Any change to core source, HEAD, active map/profile, relevant inputs, runner, or tracked roster; or expansion to all-source parsing, actual-bin closure, Pin parity, semantics, or S1.",
+    "refresh": "Repeat the approved clean-state core census, roster, VerifiedView, CaptureRunner, and wire-replay gate."
+  },
+  "packet_validation": {
+    "performed": [
+      "JSON parse",
+      "Referenced digest checks",
+      "git diff --check and whitespace review"
+    ],
+    "limit": "Structural validation indexes evidence; it does not add authority to the execution claim."
+  }
+}
