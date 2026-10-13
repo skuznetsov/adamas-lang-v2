@@ -1,0 +1,369 @@
+{
+  "schema": "adamas-v2-pinned-crystal-cli-discovery-evidence/v1",
+  "status": "VERIFIED_BOUNDED_PRODUCT_CLI_PROFILE_DISCOVERY",
+  "claim": {
+    "level": "VERIFIED",
+    "ceiling": "The actual product CLI accepts an explicit all-or-none tuple of paths for the existing product-locked Crystal 1.21.1 source profile, passes a loaded environment or typed refusal into CompileSession, refuses bad explicit selections without local-only fallback, preserves local-only readiness when a valid profile is unused, and keeps actual pinned-source participation outside native readiness.",
+    "scope": "The exact profile lock, implementation/source snapshot, actual product-binary cases, focused CLI/session/product guards, and dynamic regression roster recorded here.",
+    "adversary_verdict": "ROBUST",
+    "adversary_scope": "Root audited the raw process receipts and streams, actual product outcomes, source/build binding, cleanup, and stable input snapshots for the explicit CLI profile contract. This is a same-lineage review and is not independent external corroboration.",
+    "trust": {
+      "F": "Executed actual product binary and Crystal tests at the recorded source snapshot; raw outputs and input bindings are indexed.",
+      "G": "Limited to the explicit three-path profile configuration, locked target, selected fixtures, and recorded CLI cases; no general Crystal compatibility or source-closure claim.",
+      "R": "Root reconciled exact source hashes and byte-stable snapshots and inspected all ten raw terminal process groups; the review is correlated with the implementation lineage."
+    }
+  },
+  "destinations": {
+    "sdd": "docs/PINNED_CRYSTAL_CLI_DISCOVERY_SDD.md",
+    "features": "FEATURES.md#infrastructure",
+    "landmarks": "LANDMARKS.md#current-verified-boundary",
+    "evidence": ".landmark/evidence/pinned-crystal-cli-discovery.json"
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "bin/adamas-v2.cr",
+      "src/adamas_v2/cli/compile_command.cr",
+      "src/adamas_v2/cli/pinned_crystal_profile_paths.cr",
+      "spec/cli/compile_command_spec.cr",
+      "spec/cli/pinned_crystal_profile_spec.cr",
+      "docs/PINNED_CRYSTAL_CLI_DISCOVERY_SDD.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/pinned-crystal-cli-discovery.json"
+    ],
+    "gate_source_paths": [
+      "bin/adamas-v2.cr",
+      "src/adamas_v2/cli/compile_command.cr",
+      "src/adamas_v2/cli/pinned_crystal_profile_paths.cr",
+      "spec/cli/compile_command_spec.cr",
+      "spec/cli/pinned_crystal_profile_spec.cr"
+    ],
+    "changed_paths": [
+      "bin/adamas-v2.cr",
+      "src/adamas_v2/cli/compile_command.cr",
+      "src/adamas_v2/cli/pinned_crystal_profile_paths.cr",
+      "spec/cli/compile_command_spec.cr",
+      "spec/cli/pinned_crystal_profile_spec.cr",
+      "docs/PINNED_CRYSTAL_CLI_DISCOVERY_SDD.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/pinned-crystal-cli-discovery.json"
+    ],
+    "completion_artifact_paths_written_or_revised_after_gate": [
+      "docs/PINNED_CRYSTAL_CLI_DISCOVERY_SDD.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/pinned-crystal-cli-discovery.json"
+    ]
+  },
+  "baseline_red": {
+    "base_head": "4ac0715f8f4657ccb2f0d2e2764941d7d70dc2e5",
+    "repository_clean": true,
+    "package_result": {
+      "path": "/private/tmp/adamas-v2-cli-profile-baseline-20261013-01/baseline-result.json",
+      "sha256": "6cf18e122ee8a917e78032dceb5a5083e5704362ef51482adca50780e03be9d9"
+    },
+    "raw_step_receipt": {
+      "path": "/private/tmp/adamas-v2-cli-profile-baseline-20261013-01/process/explicit-missing-authority-baseline/step-result.json",
+      "sha256": "15f7bd91055525aa4bd301e339575ce74f334ebb79c8f5c2c048764c96551b57"
+    },
+    "observed": "A complete profile-flag tuple with a missing authority was rejected as usage_error, exit 2, because the clean-HEAD product binary did not recognize the flags. The package aggregate PASS means the intended RED was observed; it is not a pass for the new capability.",
+    "stdout_sha256": "d432c843530b83fce93a2770d526b91b91730928b78d765a806204f99ad3f90a",
+    "expected_after_change": "Recognized complete tuple, typed pinned-profile refusal, exit 1, and no local-only fallback."
+  },
+  "contract": {
+    "flags": [
+      "--pinned-crystal-authority FILE",
+      "--pinned-crystal-src-root DIR",
+      "--pinned-crystal-lib-root DIR"
+    ],
+    "target": "Reuse the existing required --target; there is no separate profile target flag.",
+    "api": "AdamasV2::PinnedCrystalProfilePaths is CLI-only; load(target) returns PinnedCrystalSourceEnvironment | PinnedProfileRefusal. CompileCommandOptions carries PinnedCrystalProfilePaths?; only absence of all three flags yields nil.",
+    "production_binding": "bin/adamas-v2.cr loads the optional path value with options.target and passes the returned union directly to CompileSession(pinned_configuration:). It does not rescue a refusal or retry with nil.",
+    "failure_boundary": "Partial tuple is usage_error before callback. Complete bad selections retain a typed refusal and do not fall back. A valid but unused profile does not itself change local readiness. Actual pinned-source participation remains NotReady and skips native compilation.",
+    "profile": {
+      "crystal_version": "1.21.1",
+      "crystal_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "target": "aarch64-apple-darwin25.6.0",
+      "authority_sha256": "65476cf9ba0e191bd13540b7c6ee94373e98d08c15b0494211d6c111374f19f0",
+      "authority_status": "measured_inventory_pending_independent_review"
+    }
+  },
+  "tested_state": {
+    "repository": "/Users/sergey/Projects/Adamas/adamas_v2",
+    "branch": "codex/bootstrap",
+    "base_head": "4ac0715f8f4657ccb2f0d2e2764941d7d70dc2e5",
+    "implementation_worktree_dirty": true,
+    "crystal": {
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "executable": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "executable_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "source_spec_snapshot": {
+      "row_count": 4452,
+      "external_row_count": 20,
+      "file_count": 3935,
+      "input_bytes": 39615574,
+      "before": {
+        "path": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/pre-inputs.json",
+        "bytes": 2995014,
+        "sha256": "37f62d94e271232b8003e379b8b88c3e3602370538da30a7ad77886921d23743",
+        "canonical_snapshot_sha256": "cc8befde55192266e687a1b18b38a3ff8212ac0c1d16347ccd6606d65d54f466"
+      },
+      "after": {
+        "path": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/post-inputs.json",
+        "bytes": 2995014,
+        "sha256": "37f62d94e271232b8003e379b8b88c3e3602370538da30a7ad77886921d23743",
+        "canonical_snapshot_sha256": "cc8befde55192266e687a1b18b38a3ff8212ac0c1d16347ccd6606d65d54f466"
+      },
+      "before_after_equal": true,
+      "root_audit": "All 4,452 rows plus 20 external rows were independently rehashed, lstat/resolved, and compared before/after."
+    },
+    "source_bindings": [
+      {
+        "path": "bin/adamas-v2.cr",
+        "bytes": 1465,
+        "sha256": "fd853838c400bdda9b9c707c13b0d137ca71a87d13edaf0a52b9bfa5416a7dff"
+      },
+      {
+        "path": "src/adamas_v2/cli/compile_command.cr",
+        "bytes": 8402,
+        "sha256": "814f5936073ecbf0a8066353cef063d6a7e4e0873ee89c44b6ba242a7f1c7170"
+      },
+      {
+        "path": "src/adamas_v2/cli/pinned_crystal_profile_paths.cr",
+        "bytes": 645,
+        "sha256": "445d21f6f0d5c6dc97bdccd80f43a38658bd1c262db5f8698fd99c698276cb90"
+      },
+      {
+        "path": "spec/cli/compile_command_spec.cr",
+        "bytes": 15623,
+        "sha256": "7bffe713fb1c2592bb09b4efec5c8db92638dc2ad262aab3830e6986767134cb"
+      },
+      {
+        "path": "spec/cli/pinned_crystal_profile_spec.cr",
+        "bytes": 9410,
+        "sha256": "ac7eeb67e21622c76a70395dfb21759b794eec75e0e6c144f5808f45efda83f4"
+      }
+    ],
+    "aggregate_field_limitation": "The #02 result convenience field owned_file_sha256 has four null values due to a lookup-key bug. Those nulls are not credited; root reconciled all five bindings by absolute path against the before/after snapshots.",
+    "documentation_lineage": {
+      "accepted_design_sdd_at_gate": {
+        "path": "docs/PINNED_CRYSTAL_CLI_DISCOVERY_SDD.md",
+        "input_binding_key": "accepted-sdd",
+        "content_bytes": 13608,
+        "content_sha256": "a1e123a06c4c560475c5082cef5bed78e6140701adc411886e65c61e91089e0d",
+        "recorded_in": [
+          "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/pre-inputs.json",
+          "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/post-inputs.json"
+        ],
+        "standalone_exact_copy_retained": false,
+        "note": "The input snapshots record path, size, and hash, not file contents. No standalone exact copy was found in the CLI profile gate packages. The accepted SDD bytes are not reconstructed from the hash."
+      },
+      "completion_revision": {
+        "path": "docs/PINNED_CRYSTAL_CLI_DISCOVERY_SDD.md",
+        "written_after_gate": true,
+        "sha256": "c83646df49d3c17d82acb822288732ebf3ca35732c4d3ecbf9f4d7136c0d83c5"
+      },
+      "other_completion_artifacts": {
+        "written_or_revised_after_gate": [
+          "FEATURES.md",
+          "LANDMARKS.md",
+          ".landmark/evidence/pinned-crystal-cli-discovery.json"
+        ],
+        "were_gate_inputs": false
+      }
+    }
+  },
+  "verification": {
+    "product_build": {
+      "status": "PASS_REUSED_AFTER_BINDING_PROOF",
+      "build_receipt": {
+        "path": "/private/tmp/adamas-v2-cli-profile-gate-20261013-01/process/build-actual-product-entrypoint/step-result.json",
+        "sha256": "eef2eebb90a793e28ec3e2f56f635f29364ca61e79adb34189f09ade107a799e"
+      },
+      "binary": "/private/tmp/adamas-v2-cli-profile-gate-20261013-01/product/adamas-v2",
+      "binary_sha256_before_and_after_product_cases": "cb2b9f5bce3a25d0cf418c7e277c1f837a7a4267b15083fa0924f4e0d7fb84c3",
+      "reuse_basis": "The successful #02 package reused the #01 binary only after current source/build bindings matched. #01 stopped before launching any product process because the private harness PATH contract did not match."
+    },
+    "product_path_adapter": {
+      "scope": "Synchronous product-child invocations only; the harness FIXED_PATH was restored after each child and after the package.",
+      "effective_path": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/product/crystal-canary:/opt/homebrew/opt/pkg-config/bin:/opt/homebrew/opt/llvm/bin:/usr/bin:/bin",
+      "crystal_path_env_present": false,
+      "crystal_library_path_env_present": false,
+      "crystal_cache_dir_env_present": false,
+      "crystal_canary_marker_absent": true,
+      "claim_limit": "This scoped adapter differs from the original private harness PATH contract. It supports no Crystal compiler delegation observed in these product cases, not a universal delegation guarantee."
+    },
+    "focus_and_format": {
+      "gate_result": {
+        "path": "/private/tmp/adamas-v2-cli-profile-guards-20261013-03/result.json",
+        "sha256": "c688a996ca748a84e1f2717f9df579d4c3ce5bae3506692c0b2ff2b63ccab63c"
+      },
+      "source_snapshot_rows": 174,
+      "source_snapshot_sha256": "145cd14b6b3f9d98e49eb932f6ee79408aa5770ed3f38c1e0e115c177d99f502",
+      "focus_command": "Pinned Crystal 1.21.1 crystal spec --error-trace spec/cli/compile_command_spec.cr spec/cli/pinned_crystal_profile_spec.cr spec/compiler/pinned_crystal_source_environment_spec.cr spec/frontend/compile_session_spec.cr spec/compiler/product_compiler_spec.cr",
+      "focus_summary": "58 examples, 0 failures, 0 errors, 0 pending",
+      "focus_receipt": {
+        "path": "/private/tmp/adamas-v2-cli-profile-guards-20261013-03/process/focused-specs/step-result.json",
+        "sha256": "e1ae542f4409c09091660426de4ab7e006091746005185cfba03399a9d4807b5",
+        "stdout_sha256": "64f2331599dba71f86c2f9a747486fc5be68935320ed4a5ef110252499f40cfc"
+      },
+      "format_command": "Pinned Crystal 1.21.1 crystal tool format --check over the exact five source/spec paths in source_bindings",
+      "format_receipt": {
+        "path": "/private/tmp/adamas-v2-cli-profile-guards-20261013-03/process/format-check/step-result.json",
+        "sha256": "c3bce6904182ee19a3e13e98ae853daabee20dde365c1d18f1900f7987fcd052",
+        "exit_code": 0,
+        "stdout_bytes": 0,
+        "stderr_bytes": 0
+      },
+      "git_diff_check": {
+        "command": "git diff --check",
+        "exit_code": 0,
+        "observed_by": "root"
+      }
+    },
+    "actual_product_cases": [
+      {
+        "name": "product-default-local-compile",
+        "expected_observed": "compiled, exit 0; native executable ran with exit 0 and empty stdout/stderr",
+        "step_receipt": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/process/product-default-local-compile/step-result.json",
+        "step_receipt_sha256": "6c9f2b35b7b166538d08340cd844fe3eb90feac31a303b6cef788dcdd287a149",
+        "exit_code": 0,
+        "stdout_sha256": "e1e68266fed2f1a3c9ad14e174abe9f265ed24f5fd07df3d792ed5956adf4be7"
+      },
+      {
+        "name": "product-valid-unused-profile-compile",
+        "expected_observed": "compiled, exit 0; native executable ran with exit 0 and empty stdout/stderr",
+        "step_receipt": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/process/product-valid-unused-profile-compile/step-result.json",
+        "step_receipt_sha256": "71171278104b48369c78bb23ff9888c0e47de5aef21c0af13d48fd632ffd41c5",
+        "exit_code": 0,
+        "stdout_sha256": "7fafdc2969f475e8bb9cc3e064dafab89c7417ca9c93ee7dfec3aa5fa6dd502a"
+      },
+      {
+        "name": "product-missing-authority-before-native-manifest",
+        "expected_observed": "typed PinnedProfileRefusal, exit 1; malformed native manifest did not mask refusal; output directory absent",
+        "step_receipt": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/process/product-missing-authority-before-native-manifest/step-result.json",
+        "step_receipt_sha256": "11f7ba77c608b01eb0d398088bb72cc86c4a75c05b95f7028aefb74d8be706d3",
+        "exit_code": 1,
+        "stdout_sha256": "6889ee77b346cef2faa87c97b5245f47aa6e36c1c03abfeaafddc6094c0484f9"
+      },
+      {
+        "name": "product-malformed-authority-before-native-manifest",
+        "expected_observed": "typed PinnedProfileRefusal, exit 1; malformed native manifest did not mask refusal; output directory absent",
+        "step_receipt": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/process/product-malformed-authority-before-native-manifest/step-result.json",
+        "step_receipt_sha256": "8264e0680eb8fda2b88ce05313acc940e16734e042142afc07eb74a20daefa15",
+        "exit_code": 1,
+        "stdout_sha256": "fb352ea8db1e985f9f8bcc8aa4c5cc3bc5effac7c919dad9f2d5858cb8f43ccc"
+      },
+      {
+        "name": "product-partial-profile-tuple",
+        "expected_observed": "usage_error, exit 2; no output executable; unit specs count all one- and two-flag subsets with callback count zero",
+        "step_receipt": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/process/product-partial-profile-tuple/step-result.json",
+        "step_receipt_sha256": "47e1f7679b6c42a21f01d7c9e8fcb677e61e983acfa74af9c8c0ff06851278f7",
+        "exit_code": 2,
+        "stdout_sha256": "d432c843530b83fce93a2770d526b91b91730928b78d765a806204f99ad3f90a"
+      },
+      {
+        "name": "product-wrong-profile-target-before-native-manifest",
+        "expected_observed": "typed target refusal, exit 1; malformed native manifest did not mask refusal; output directory absent",
+        "step_receipt": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/process/product-wrong-profile-target-before-native-manifest/step-result.json",
+        "step_receipt_sha256": "c4ea7d7497a357b69953b0af89d8ac7ffa5eeb4ba76db0af3717c08cf3b66dd6",
+        "exit_code": 1,
+        "stdout_sha256": "75b7ab6213c0a84d965b7b689295af143c8f52423ee306d905a617f40e23af93"
+      },
+      {
+        "name": "product-selected-sync-mutex",
+        "expected_observed": "exit 1 at ParseFailure on the selected absolute pinned sync/mutex.cr path, bytes [544,551); not UnknownExternalDependency; no executable output",
+        "step_receipt": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/process/product-selected-sync-mutex/step-result.json",
+        "step_receipt_sha256": "be8a36e7753a40d5c49d70efbd557bbdd3d67d0d4727a8ec246e05ea64b4687e",
+        "exit_code": 1,
+        "stdout_sha256": "0eab588493e61495ca18864530ad6099f40f393110c496e04d90df9a4677bc37",
+        "location": {
+          "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src/sync/mutex.cr",
+          "relative_path": "sync/mutex.cr",
+          "start_byte": 544,
+          "end_byte": 551,
+          "sha256": "fc37403fa96bc9765e855d5f316aa72041463ccc287a84abca94aa368dadd7a7"
+        }
+      },
+      {
+        "name": "run-native-default",
+        "expected_observed": "exit 0 with empty stdout/stderr",
+        "step_receipt": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/process/run-native-default/step-result.json",
+        "step_receipt_sha256": "28b768f803c03ee2239f4eff1de721866d4a72a027c2e6088464b918da0c5689",
+        "exit_code": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "run-native-valid-unused-profile",
+        "expected_observed": "exit 0 with empty stdout/stderr",
+        "step_receipt": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/process/run-native-valid-unused-profile/step-result.json",
+        "step_receipt_sha256": "71ef67bab939c7475ded9caea281d042c0a525d45d901d689fe5c99c119e6878",
+        "exit_code": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "dynamic-full-crystal-spec-roster",
+        "expected_observed": "147 discovered spec files; 1,806 examples, zero failures/errors/pending",
+        "step_receipt": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/process/dynamic-full-crystal-spec-roster/step-result.json",
+        "step_receipt_sha256": "2a674c512fd2be55cb7d15f2d08d214500288027fbec177ee544c6dc737f115d",
+        "stdout_sha256": "a0e05ec00a561d2d81658bca34b17c6fa2dda72e98b43a0813c16c9f8f95af32"
+      }
+    ],
+    "full_dynamic_suite": {
+      "runner": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/run_cli_profile_gate.py",
+      "runner_sha256": "4c06455efeba237ce28935dabc02cee741f1f74d65bed2fc91ab3281e7bec04f",
+      "selection": "Regular non-symlink spec/**/*_spec.cr recursively under spec/, excluding any relative path with a fixtures/ component.",
+      "spec_roster": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/spec-roster.json",
+      "spec_roster_sha256": "0207f73023aeb43ed6b3e2d335abd892e456a7c4bd37ce246ab45fcbab1898dc",
+      "spec_files": 147,
+      "examples": 1806,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0,
+      "receipt_sha256": "2a674c512fd2be55cb7d15f2d08d214500288027fbec177ee544c6dc737f115d",
+      "stdout_sha256": "a0e05ec00a561d2d81658bca34b17c6fa2dda72e98b43a0813c16c9f8f95af32",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "process_cleanup": {
+      "terminal_process_groups": 10,
+      "all_process_groups_absent_after_cleanup": true,
+      "all_streams_audited": true,
+      "reader_errors": 0,
+      "output_cap_errors": 0
+    },
+    "independent_audit": {
+      "reviewer": "root",
+      "verdict": "ROBUST",
+      "summary": "Root rehashed/lstat/resolved the source snapshot rows and external rows, reconciled all five exact code/spec bindings despite the aggregate null-field bug, inspected all ten process groups/raw streams and outputs, confirmed output-directory and canary-marker absence on refusal cases, and confirmed the reused binary hash before/after product cases."
+    },
+    "product_gate_result": {
+      "path": "/private/tmp/adamas-v2-cli-profile-gate-20261013-02/result.json",
+      "sha256": "225ad24a6ada2deeee5fe7940ba982ef8ecfffe80590d1244ea1030e022c2a16"
+    },
+    "product_artifact_retention": {
+      "generated_product_binaries_and_other_product_artifacts_removed_after_audit": true,
+      "removal_timing": "After Root audited the generated artifact bytes and executions.",
+      "retained_evidence": "Raw result and step receipts, captured process streams, and before/after input snapshots remain retained."
+    }
+  },
+  "limits": [
+    "No Crystal stdlib semantics, pinned-body lowering/native execution, recursive source closure, complete Crystal compatibility, or S1/S2/S3 claim.",
+    "The product-locked authority status remains measured_inventory_pending_independent_review.",
+    "Current own-source census is core-only; this packet is not whole-own-compiler coverage.",
+    "The exact PATH adapter and canary prove only the scoped no-delegation observation for these product children.",
+    "No precedence claim over independent ProjectRootUnavailable during local source-provider construction.",
+    "No claim that native-toolchain manifest target mismatch is refused before native compile.",
+    "No atomic no-follow filesystem guarantee or complete authority inventory claim."
+  ],
+  "refresh_when": [
+    "Any CLI flag spelling, tuple validation, CompileCommandOptions shape, profile-path helper, or production entrypoint binding changes.",
+    "The product lock, authority bytes, Crystal source root, Crystal commit/version, target, or profile loader changes.",
+    "CompileSession refusal/target ordering, pinned-participation readiness, ProductCompiler native admission, or native manifest behavior changes.",
+    "A verification runner, Crystal executable, PATH adapter, source/spec roster, or any source/spec binding changes.",
+    "A fresh own-source census or a wider source-closure claim is proposed; that requires a separate snapshot and falsifier."
+  ],
+  "rollback": "Revert the explicit CLI flags/options/helper/binding, focused guards, and this documentation/evidence slice together. Do not remove the existing pinned source loader, CompileSession configuration boundary, or local-only behavior."
+}

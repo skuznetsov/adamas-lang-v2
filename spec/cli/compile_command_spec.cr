@@ -112,6 +112,38 @@ describe AdamasV2::CompileCommand do
     options.toolchain_manifest.should eq("/private/tmp/product-toolchain.json")
     options.target.should eq("aarch64-apple-darwin25.6.0")
     options.mode.should eq("release")
+    options.pinned_profile.should be_nil
+    probe.calls.should eq(1)
+  end
+
+  it "forwards an explicit complete pinned-profile path tuple" do
+    snapshot = product_cli_test_snapshot("pinned-profile-options")
+    probe = ProductCliCallbackProbe.new(AdamasV2::ProductCompileResult.new(
+      snapshot,
+      AdamasV2::NativeCompileResult.new("/private/tmp/product-output/program", nil)
+    ))
+    profile_arguments = [
+      "--pinned-crystal-authority", "/private/tmp/source-authority-v1.json",
+      "--pinned-crystal-src-root", "/private/tmp/crystal/src",
+      "--pinned-crystal-lib-root", "/private/tmp/crystal/lib",
+    ]
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+
+    exit_code = product_cli_command(probe).run(
+      product_cli_valid_arguments + profile_arguments,
+      stdout,
+      stderr
+    )
+
+    exit_code.should eq(0)
+    stderr.to_s.should eq("")
+    JSON.parse(stdout.to_s)["status"].as_s.should eq("compiled")
+    options = probe.last_options.not_nil!
+    profile = options.pinned_profile.not_nil!
+    profile.authority_path.should eq("/private/tmp/source-authority-v1.json")
+    profile.pin_src_root.should eq("/private/tmp/crystal/src")
+    profile.pin_lib_root.should eq("/private/tmp/crystal/lib")
     probe.calls.should eq(1)
   end
 
@@ -150,6 +182,36 @@ describe AdamasV2::CompileCommand do
     source_mode_value = valid.dup
     source_mode_value[3] = "--mode"
     missing = valid[0...-2]
+    profile_flags = [
+      "--pinned-crystal-authority", "/private/tmp/source-authority-v1.json",
+      "--pinned-crystal-src-root", "/private/tmp/crystal/src",
+      "--pinned-crystal-lib-root", "/private/tmp/crystal/lib",
+    ]
+    partial_profile_tuples = [
+      [profile_flags[0], profile_flags[1]],
+      [profile_flags[2], profile_flags[3]],
+      [profile_flags[4], profile_flags[5]],
+      profile_flags[0..3],
+      [profile_flags[0], profile_flags[1], profile_flags[4], profile_flags[5]],
+      [profile_flags[2], profile_flags[3], profile_flags[4], profile_flags[5]],
+    ]
+    profile_options = [
+      "--pinned-crystal-authority",
+      "--pinned-crystal-src-root",
+      "--pinned-crystal-lib-root",
+    ]
+    complete_profile_arguments = valid + profile_flags
+    malformed_profile_values = [] of Array(String)
+    profile_options.each_with_index do |option, option_index|
+      value_index = valid.size + option_index * 2 + 1
+      ["", "bad\0path", "--pinned-crystal-authority"].each do |value|
+        arguments = complete_profile_arguments.dup
+        arguments[value_index] = value
+        malformed_profile_values << arguments
+      end
+      malformed_profile_values << complete_profile_arguments + [option, "duplicate"]
+    end
+    malformed_profile_values << valid + profile_flags[0...-1]
     cases = [
       ["--unknown"],
       ["positional.cr"],
@@ -163,7 +225,7 @@ describe AdamasV2::CompileCommand do
       ["--source", "bad\0path.cr"],
       ["--help", "main.cr"],
       ["--help", "--source"],
-    ]
+    ] + partial_profile_tuples.map { |tuple| valid + tuple } + malformed_profile_values
 
     cases.each do |arguments|
       stdout = IO::Memory.new

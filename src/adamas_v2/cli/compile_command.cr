@@ -1,5 +1,6 @@
 require "json"
 require "set"
+require "./pinned_crystal_profile_paths"
 
 module AdamasV2
   struct CompileCommandOptions
@@ -9,6 +10,7 @@ module AdamasV2
     getter toolchain_manifest : String
     getter target : String
     getter mode : String
+    getter pinned_profile : PinnedCrystalProfilePaths?
 
     def initialize(
       @project_root : String,
@@ -17,6 +19,7 @@ module AdamasV2
       @toolchain_manifest : String,
       @target : String,
       @mode : String,
+      @pinned_profile : PinnedCrystalProfilePaths? = nil,
     )
     end
   end
@@ -39,16 +42,19 @@ module AdamasV2
   # Argument parsing and response formatting around the product compiler.
   class CompileCommand
     OPTIONS = {
-      "--project-root"       => :project_root,
-      "--source"             => :source,
-      "--output-dir"         => :output_directory,
-      "--toolchain-manifest" => :toolchain_manifest,
-      "--target"             => :target,
-      "--mode"               => :mode,
+      "--project-root"             => :project_root,
+      "--source"                   => :source,
+      "--output-dir"               => :output_directory,
+      "--toolchain-manifest"       => :toolchain_manifest,
+      "--target"                   => :target,
+      "--mode"                     => :mode,
+      "--pinned-crystal-authority" => :pinned_crystal_authority,
+      "--pinned-crystal-src-root"  => :pinned_crystal_src_root,
+      "--pinned-crystal-lib-root"  => :pinned_crystal_lib_root,
     }
 
     HELP = <<-TEXT
-    Usage: adamas-v2 --project-root DIR --source FILE --output-dir DIR --toolchain-manifest FILE --target TRIPLE [--mode debug|release]
+    Usage: adamas-v2 --project-root DIR --source FILE --output-dir DIR --toolchain-manifest FILE --target TRIPLE [--mode debug|release] [--pinned-crystal-authority FILE --pinned-crystal-src-root DIR --pinned-crystal-lib-root DIR]
     TEXT
 
     @compile : Proc(CompileCommandOptions, ProductCompileResult)
@@ -115,13 +121,25 @@ module AdamasV2
       mode = values[:mode]? || "debug"
       return nil unless mode.in?("debug", "release")
 
+      profile_keys = [:pinned_crystal_authority, :pinned_crystal_src_root, :pinned_crystal_lib_root]
+      profile_count = profile_keys.count { |key| seen.includes?(key) }
+      return nil unless profile_count == 0 || profile_count == profile_keys.size
+      pinned_profile = if profile_count == profile_keys.size
+                         PinnedCrystalProfilePaths.new(
+                           values[:pinned_crystal_authority],
+                           values[:pinned_crystal_src_root],
+                           values[:pinned_crystal_lib_root],
+                         )
+                       end
+
       CompileCommandOptions.new(
         values[:project_root],
         values[:source],
         values[:output_directory],
         values[:toolchain_manifest],
         values[:target],
-        mode
+        mode,
+        pinned_profile
       )
     end
 

@@ -3,6 +3,8 @@ require "../src/adamas_v2/cli/compile_command"
 
 module AdamasV2
   command = CompileCommand.new(compile: ->(options : CompileCommandOptions) {
+    pinned_configuration = options.pinned_profile.try { |profile| profile.load(options.target) }
+
     source_provider = begin
       FileSourceProvider.new(
         project_root: options.project_root,
@@ -16,6 +18,7 @@ module AdamasV2
     session = CompileSession.new(
       source_provider: source_provider,
       unit_parser: FrontendSingleUnitParserPort.new,
+      pinned_configuration: pinned_configuration,
       budget: CompileSessionBudget.new(
         max_units: 8,
         max_require_edges: 16,
