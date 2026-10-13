@@ -163,15 +163,25 @@ and [evidence packet](.landmark/evidence/typed-local-declaration.json). This
 does not establish type checking, native typed-local execution, Pin parity,
 whole-file completion, or bootstrap.
 
-The next falsifier is a fresh caller-bound compiler-source census and
-current-roster candidate replay after the cross-unit native feature commit. The
-114-member manifest is a pre-feature historical baseline, not the current
-source count; measure the new roster before using member/edge counts or first-
-issue classifications. HIR consumer generalization remains a later, separate
-falsifier. The full pinned Crystal 1.21.1 → S1 → S2 → S3 goal remains active
-with no S1; the bounded execution slice does not establish general HIR, type
-resolution, incremental/LSP support, full language compatibility, or bootstrap
-progress.
+At clean HEAD `6b8db13bcc142e1271a5f5d2db3518425ba1068b`, the fresh core
+static inventory is **VERIFIED only** for 160 literal/local-require members
+(1,801,563 bytes; 203 local and 34 external edges; no unresolved inputs or
+cycles). Root reconciled it against all 162 tracked `src/**/*.cr` files and
+the separate `bin/adamas-v2.cr` entrypoint; exactly two CLI modules are outside
+the core require closure. The follow-on V5 measurement **FAILED before roster
+or parse** because its validator expects stale `src/adamas_v2.cr` digest
+`75d7c658…`, while current bytes hash to `486ade8b…`. The earlier -01 attempt
+is a separate failure before any child (`AttributeError`), not this failure.
+Root returned **ROBUST only within the census, roster, and stale-binding
+diagnosis scope**; see the [current inventory packet](.landmark/evidence/current-own-source-inventory-6b8db13.json).
+
+Next: refresh only the stale V5 source binding under the audited strict
+guards, then run a fresh core parse measurement. Using the actual product CLI
+to measure the whole source roster remains **PROPOSED** and requires a separate
+Frontier SDD first; the bounded CLI profile-discovery result does not provide
+that measurement. The full pinned Crystal 1.21.1 → S1 → S2 → S3 goal remains
+active with no S1, no fresh V5 parse/capture, no whole-own-compiler coverage,
+and no recursive stdlib claim.
 
 The bounded ternary syntax slice remains **VERIFIED only** at its measured syntax, guards, seven selected Pin-tree comparisons, preservation gates, and native fail-closed refusal ([SDD](docs/TERNARY_EXPRESSION_SDD.md), [plan](docs/TERNARY_EXPRESSION_IMPLEMENTATION_PLAN.md), [packet](.landmark/evidence/ternary-expression-syntax.json)). Slice A require-once compatibility is **VERIFIED only** for four unique captured/parsed units and six ordered require edges followed by nominal replay; its packet establishes no candidate runtime/output order or multi-unit native execution. B1 project source ownership and inventory is **VERIFIED only** for the measured source seal, ordered captured top-level function candidates, and caller-bound unique supported scalar resolution ([SDD](docs/PROJECT_NATIVE_COMPILATION_SDD.md), [plan](docs/PROJECT_NATIVE_COMPILATION_IMPLEMENTATION_PLAN.md), [packet](.landmark/evidence/project-function-inventory.json)).
 B2 project scalar lowering is **VERIFIED only** for source-only issuance of an immutable lower-only program from the prebuilt B1 seal and inventory, including closure-wide admission, source-qualified refs, sparse reached bodies, call binding, exact-class shared-budget accounting, and fail-closed publication. Focused09 passed 18 examples before a whitespace-only format adjustment; the final full04 passed 79 specs / 1,225 examples and format05 passed the exact five-path check with zero output on the same stable 2,395-input snapshot `52e380a6e07451b66eccb356e376c62b7a92ba4b4d9bc2fc34bc280500a5d72b` at precommit HEAD `62db494`. See the [B2 packet](.landmark/evidence/project-scalar-lowering.json) for bound receipts and source/fixture hashes.

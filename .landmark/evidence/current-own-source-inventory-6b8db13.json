@@ -1,0 +1,159 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "current-own-source-inventory-6b8db13",
+  "title": "Fresh core inventory and current-V5 binding blocker",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "At clean HEAD 6b8db13bcc142e1271a5f5d2db3518425ba1068b, the static core inventory and tracked-source reconciliation establish 160 core members and two tracked CLI files outside that closure. Root audit verdict: ROBUST only for the census, roster, and stale V5 binding diagnosis.",
+    "scope": "Literal/header local-require census rooted at src/adamas_v2.cr, tracked src/**/*.cr and bin/adamas-v2.cr roster reconciliation, and V5 coverage-binding diagnosis.",
+    "not_claimed": [
+      "No current V5 capture, tracked-roster parse, syntax parse, AST parity, or Pin comparison completed.",
+      "No recursive stdlib closure, full compiler coverage, runtime, or S1/S2/S3 claim."
+    ]
+  },
+  "tested_state": {
+    "repository": "/Users/sergey/Projects/Adamas/adamas_v2",
+    "head": "6b8db13bcc142e1271a5f5d2db3518425ba1068b",
+    "source_and_git_state_stable_before_after": true,
+    "pinned_crystal": {
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794"
+    }
+  },
+  "static_census": {
+    "root": "src/adamas_v2.cr",
+    "counts": {
+      "members": 160,
+      "source_bytes": 1801563,
+      "local_edges": 203,
+      "external_edges": 34,
+      "external_names": 5,
+      "unresolved_inputs": 0,
+      "cycle_back_edges": 0
+    },
+    "manifest": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-02/source-census/static-local-manifest.json",
+      "sha256": "18d8e75c81943d75f9d5eb80e432d2986ac36d2ef769cff45e23ae3aa36f4242"
+    },
+    "runner_binding": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-02/runner-binding.json",
+      "sha256": "922d5332a27331e133faa41cd81730351c03d4c1553d3cc35ab77d9dea57d595"
+    },
+    "receipt": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-02/census-run-01/process/census/step-result.json",
+      "sha256": "f10325aa2aaf12af0f6efd0190d30d26f666fd1fcc72ea2216d6223b8dee5d18",
+      "status": "PASS",
+      "exit_code": 0
+    },
+    "stdout": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-02/census-run-01/process/census/stdout.bin",
+      "bytes": 701,
+      "sha256": "17a405c31358f9621e7f32bbc4370394e128eb499166a8af4c6002f3f9990a2c"
+    },
+    "stderr": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-02/census-run-01/process/census/stderr.bin",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "external_policy": "Count bare external requires and fingerprint matching pinned-source files; do not recursively traverse them."
+  },
+  "tracked_roster": {
+    "diagnostic": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-02/source-roster-diagnostic-01/result.json",
+      "sha256": "81ad9bda91e1168956b0ee51b5c6b0b2e78f707f11d328d9564b352e0825f7a4"
+    },
+    "reconcile_tool": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-02/source-roster-diagnostic-01/reconcile.py",
+      "sha256": "664985c92fbbc3a00e989b31039e2b41b15039a881fa5d4e9815bef1b394d157"
+    },
+    "src_roster": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-02/source-roster-diagnostic-01/src-roster.git-ls-files.bin",
+      "bytes": 8555,
+      "sha256": "a916f6b89c6132bb5d1e7d4b1384c74c2609accd6d2dc98506cf3947d43a71e0",
+      "files": 162,
+      "source_bytes": 1810610
+    },
+    "outside_core_closure": [
+      {
+        "path": "src/adamas_v2/cli/compile_command.cr",
+        "bytes": 8402,
+        "sha256": "814f5936073ecbf0a8066353cef063d6a7e4e0873ee89c44b6ba242a7f1c7170"
+      },
+      {
+        "path": "src/adamas_v2/cli/pinned_crystal_profile_paths.cr",
+        "bytes": 645,
+        "sha256": "445d21f6f0d5c6dc97bdccd80f43a38658bd1c262db5f8698fd99c698276cb90"
+      }
+    ],
+    "separate_entrypoint": {
+      "path": "bin/adamas-v2.cr",
+      "bytes": 1465,
+      "sha256": "fd853838c400bdda9b9c707c13b0d137ca71a87d13edaf0a52b9bfa5416a7dff",
+      "raw_git_roster": {
+        "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-02/source-roster-diagnostic-01/bin-entrypoint.git-ls-files.bin",
+        "bytes": 17,
+        "sha256": "96a68c71ce118734131a36ba4b1ba7278e9d7c88dbec9be1dc072ae7cd19fc1a"
+      }
+    }
+  },
+  "stale_v5_source_binding": {
+    "map": {
+      "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "sha256": "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7"
+    },
+    "validator": {
+      "path": "tools/candidate/source_closure_candidate_schema_v5.py",
+      "sha256": "83d6bc02bcb339940140d4b6196c9b6a65a06a50651554ef3cc0a7b6f0543056"
+    },
+    "map_rows": 66,
+    "current_matches": 65,
+    "coverage_source_bytes": 947381,
+    "only_stale_row": {
+      "path": "src/adamas_v2.cr",
+      "current_bytes": 8368,
+      "current_sha256": "486ade8bd06c2cf3f0dbd453bbd2eef2ae03405fe953571ee5b10a5b4a0eab2a",
+      "expected_sha256": "75d7c6582362f2b3494f63a24a463c76a7e0a517864cbc84cb5a992bca460b09"
+    }
+  },
+  "failed_measurements": [
+    {
+      "attempt": "-01",
+      "artifact": {
+        "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-01/measurement-failure.json",
+        "sha256": "07b44dccf2d32fd14e7d9525610d9747460cf13af3d59e223182bae89329dd24"
+      },
+      "result": "AttributeError before any child: _postmodule_v5_capture_sup09 has no SUP09_SOURCE."
+    },
+    {
+      "attempt": "-02",
+      "artifact": {
+        "path": "/private/tmp/adamas-v2-self-source-v5-measurement-20261013-02/measurement-failure.json",
+        "sha256": "930de16b57ad2a170220b1a27433f57d10f3089f175022e195300eec58148f3f"
+      },
+      "result": "CandidateSchemaV5Error, exit 2 before tracked roster or parse: stale src/adamas_v2.cr coverage digest. The static census child above passed; this is not a parser rejection."
+    }
+  ],
+  "independent_audit": {
+    "reviewer": "root",
+    "verdict": "ROBUST",
+    "scope": "Current static census, tracked src/bin roster reconciliation, and stale V5 source-binding diagnosis only.",
+    "checks": "Re-enumerated raw tracked roster; rehashed 162 src files and bin; checked census receipts/streams; AST-extracted EXPECTED_SOURCE_BINDINGS and matched 65/66 rows; confirmed source, HEAD, and status stable."
+  },
+  "packet_validation": {
+    "official_validator": "NOT RUN: packet template and validate-landmark-graph.sh are absent from the repository and installed skill directory.",
+    "fallback": [
+      "JSON parse",
+      "Referenced path/hash checks",
+      "Whitespace and git diff --check"
+    ],
+    "limit": "Structural checks only; no official packet-validator pass or semantic proof."
+  },
+  "next": "Refresh only the stale V5 binding under audited strict guards, then run a fresh core parse measurement. Actual-product-CLI whole-source measurement remains PROPOSED and needs a separate Frontier SDD. No S1 exists.",
+  "refresh_when": [
+    "Tracked src roster, core require root, schema map/validator, scanner, census runner, or pinned Crystal source/version/resolution changes.",
+    "A new parse/capture/AST/CLI claim is proposed; establish a fresh bounded SDD and evidence chain."
+  ],
+  "rollback": "Revert only FEATURES.md, LANDMARKS.md, and this packet."
+}
