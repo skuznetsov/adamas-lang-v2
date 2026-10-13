@@ -1,0 +1,172 @@
+{
+  "packet_type": "landmark-evidence",
+  "packet_id": "lex-scan-real-file-parser-discriminator",
+  "claim": {
+    "level": "IN_PROGRESS",
+    "statement": "A paired full-file observation moved the first reported public-parser issue past the first two += sites, but both files still stop at a corresponding Return inside while.",
+    "scope": "Two exact full-file syntax inputs at one dirty-worktree snapshot, compared with pinned Crystal 1.21.1 syntax parsing. This is not an OpAssign support claim.",
+    "source_state": {
+      "base_head": "e73064dbec1b2ee4a9256f120448b6233ec26f4d",
+      "worktree_state": "dirty snapshot bound at probe time",
+      "snapshot_sha256": "5b473728cc2ee562150af423b4a320e0f4ac89a9a6870a9ddb1ddb7872bf4726",
+      "binding_count": 4064,
+      "binding_bytes": 114438348,
+      "snapshot_unchanged_during_probe": true
+    }
+  },
+  "inputs": [
+    {
+      "role": "live parser source",
+      "path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+      "bytes": 11744,
+      "sha256": "43667c48c84dbe57b8e0c80569712cdb9d71c10da4015ad25fa99d6462accd06"
+    },
+    {
+      "role": "direct-assignment diagnostic control",
+      "path": "/private/tmp/adamas-v2-lex-scan-file-discriminator-20261013-01/inputs/direct-assignment-control.source",
+      "bytes": 11768,
+      "sha256": "bae65aa43f9bfbc9d07c368302599197e044656fe28e5a99c96d7948fd819d03",
+      "transform": "Replace the exact three byte occurrences `cursor += ` with `cursor = cursor + `; control only."
+    }
+  ],
+  "observations": {
+    "public_parser": [
+      {
+        "input": "live parser source",
+        "status": "Unsupported",
+        "issue_code": "UnsupportedSyntax",
+        "issue_message": "return inside a while loop is outside the method control slice",
+        "issue_span_bytes_half_open": [3540, 3546],
+        "tree_present": false
+      },
+      {
+        "input": "direct-assignment diagnostic control",
+        "status": "Unsupported",
+        "issue_code": "UnsupportedSyntax",
+        "issue_message": "return inside a while loop is outside the method control slice",
+        "issue_span_bytes_half_open": [3556, 3562],
+        "tree_present": false
+      }
+    ],
+    "opassign_sites_in_live_source": [
+      {"token": "+=", "line": 137, "span_bytes_half_open": [3415, 3417]},
+      {"token": "+=", "line": 138, "span_bytes_half_open": [3437, 3439]},
+      {"token": "+=", "line": 142, "span_bytes_half_open": [3588, 3590]}
+    ],
+    "signals": {
+      "control_advances_past_first_opassign": true,
+      "original_first_issue_at_first_opassign": false,
+      "paired_discriminator_observed": false
+    },
+    "pinned_crystal_1_21_1": {
+      "both_full_files_accepted_as": "Crystal::ModuleDef",
+      "live_source_opassign_count": 3,
+      "control_opassign_count": 0,
+      "scope": "syntax parsing only; no typing or execution"
+    },
+    "interpretation": "The public parser advances past the first two original += sites, but the third lies after its refusal. The direct-assignment control reaches the corresponding Return refusal, so this pair does not isolate OpAssign."
+  },
+  "evidence": {
+    "package_root": "/private/tmp/adamas-v2-lex-scan-file-discriminator-20261013-01",
+    "manifest": {
+      "path": "/private/tmp/adamas-v2-lex-scan-file-discriminator-20261013-01/manifest.json",
+      "bytes": 1803,
+      "sha256": "05cbf05743b898daac72f3161f21d44f0c792e7983a8fb5f2d12e3831827765b"
+    },
+    "runner": {
+      "path": "/private/tmp/adamas-v2-lex-scan-file-discriminator-20261013-01/run_probe.py",
+      "sha256": "604f1029c5e044e0e20a9d98750b069f8f722bf14fe62ab2e541d9ab33d0dfef",
+      "pinned_supervisor": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/standalone_alias_tests.py",
+      "pinned_supervisor_sha256": "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2"
+    },
+    "probe_sources": [
+      {
+        "path": "/private/tmp/adamas-v2-lex-scan-file-discriminator-20261013-01/public-parser-probe.cr",
+        "sha256": "53ff769a530d487abdca1fb0a3babf861663cb59ffffe92cce3e39481f6d6b9e"
+      },
+      {
+        "path": "/private/tmp/adamas-v2-lex-scan-file-discriminator-20261013-01/pinned-parser-probe.cr",
+        "sha256": "c43d6430793332500bca80db795a826d34ee6223b3b3e1404c83792a753f3158"
+      }
+    ],
+    "pinned_crystal_binary": {
+      "version": "1.21.1",
+      "path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "bytes": 38792408,
+      "sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    },
+    "prepared_state": {
+      "path": "/private/tmp/adamas-v2-lex-scan-file-discriminator-20261013-01/prepared-state.json",
+      "bytes": 2505397,
+      "sha256": "d596d4fc1e4cedcaeb2348e36c714ef4131189d2eb8c20cebebabf2b47d6c58d"
+    },
+    "execution_result": {
+      "path": "/private/tmp/adamas-v2-lex-scan-file-discriminator-20261013-01/execution-01/result.json",
+      "bytes": 8099,
+      "sha256": "fbf0bb51a6ced362116a15ae098ada9395d4da36b9eec62fb0eb34837db34642",
+      "status": "OBSERVED",
+      "failures": [],
+      "not_run_steps": [],
+      "cleanup_environment_absent": true
+    },
+    "steps": [
+      {
+        "name": "public-parser",
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-lex-scan-file-discriminator-20261013-01/execution-01/steps/public-parser/step-result.json",
+          "bytes": 1740,
+          "sha256": "690e50d0209224cca4d4a9e1b6f41722923008eb27bac79f782d6bd5d71c9e9b"
+        },
+        "stdout": {
+          "path": "/private/tmp/adamas-v2-lex-scan-file-discriminator-20261013-01/execution-01/steps/public-parser/stdout.bin",
+          "bytes": 761,
+          "sha256": "626f4900b97910fa5c04e4fee68663d76fb57131a3576a141d5cd81c29055a58"
+        },
+        "stderr": {"bytes": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        "environment_sha256": "210ed487655af5954de82d575a362d0e419d26b54c2647799702c0c051b6cdcd",
+        "exit_code": 0,
+        "timeout_seconds": 120,
+        "combined_output_cap_bytes": 1048576,
+        "process_group_absent_after_cleanup": true
+      },
+      {
+        "name": "pinned-crystal-parser",
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-lex-scan-file-discriminator-20261013-01/execution-01/steps/pinned-crystal-parser/step-result.json",
+          "bytes": 1764,
+          "sha256": "ae76094b7e686a96e1065d7afffee99ddf1555db07f6e88fca7156296f059dcf"
+        },
+        "stdout": {
+          "path": "/private/tmp/adamas-v2-lex-scan-file-discriminator-20261013-01/execution-01/steps/pinned-crystal-parser/stdout.bin",
+          "bytes": 933,
+          "sha256": "0cf66a0a480e675747af91c2ae0d7f4eef7e4dfde48f81fbbe8689a18980741b"
+        },
+        "stderr": {"bytes": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        "environment_sha256": "9af207bde758e5d6690ba46d8380f1b01ae430787857297b8d784828c3d4077e",
+        "exit_code": 0,
+        "timeout_seconds": 120,
+        "combined_output_cap_bytes": 1048576,
+        "process_group_absent_after_cleanup": true
+      }
+    ],
+    "root_review": "Root independently audited the raw receipts and streams, prepared/result records, snapshot digest, process-group absence, and cleanup. The packet indexes evidence; it does not replace those records."
+  },
+  "boundaries": {
+    "implementation_changed_paths": [],
+    "documentation_changed_paths": [
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/lex-scan-real-file-parser-discriminator.json"
+    ],
+    "not_established": [
+      "OpAssign parser support or a discriminating OpAssign result",
+      "current full-source census, corpus status, or full-suite result",
+      "semantic analysis, native lowering/runtime, or S1/bootstrap capability"
+    ],
+    "decay_triggers": [
+      "any change to a bound parser implementation/source, parser runtime or toolchain, supervisor, probe/runner, fixture/input, or execution environment",
+      "a newer independently frozen current-source observation supersedes currentness without replacing this historical result"
+    ],
+    "refresh": "Preserve this packet as the exact result for its bound snapshot after any input drift. For a current-source refresh, prepare a separately frozen package and fresh execution; execution-01 is consumed and must not be rerun. Obtain separate current census or full-suite evidence before making corpus-wide claims."
+  }
+}
