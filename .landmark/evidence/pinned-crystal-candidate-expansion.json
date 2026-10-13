@@ -1,0 +1,218 @@
+{
+  "schema": "adamas-v2-pinned-crystal-candidate-expansion-evidence/v1",
+  "status": "VERIFIED_BOUNDED_HELPER_SCOPE_PRECOMMIT",
+  "publication_ready": true,
+  "claim_ceiling": "Pure non-wildcard bare-literal candidate expansion, inventory-state resolution, and first-present target-root ordering over caller-supplied values only. No authenticated authority, filesystem lookup, CompileSession consumer, stdlib source closure, parser, semantics, native lowering, runtime, full-source, or S1 claim.",
+  "proposed_destinations": {
+    "sdd": "docs/PINNED_CRYSTAL_CANDIDATE_EXPANSION_SDD.md",
+    "evidence": ".landmark/evidence/pinned-crystal-candidate-expansion.json",
+    "features": "FEATURES.md#infrastructure",
+    "landmarks": "LANDMARKS.md#current-verified-boundary"
+  },
+  "repository_base": {
+    "branch": "codex/bootstrap",
+    "head": "b433f729fa8da3a9b26606307b7459b09c7eec32",
+    "paths_are_untracked_at_observed_state": true,
+    "inputs": [
+      {
+        "path": "src/adamas_v2/compiler/pinned_crystal_candidate_state.cr",
+        "bytes": 7524,
+        "sha256": "237ffb566b7f6d9e63e86a676d700e2cfc081fc27eac9f2ed844022ca138eacf"
+      },
+      {
+        "path": "src/adamas_v2/compiler/pinned_crystal_candidate_expansion.cr",
+        "bytes": 7790,
+        "sha256": "acc07707cc0d42cbf20db001f926fc91ad07956627e13021f66c2b3878d0c232"
+      },
+      {
+        "path": "spec/compiler/pinned_crystal_candidate_expansion_spec.cr",
+        "bytes": 13425,
+        "sha256": "000e529ac4b817783e39a0a65a466b3adc82c36495fa204fc77e250a824b03fc"
+      }
+    ]
+  },
+  "upstream_behavior_binding": {
+    "crystal_version": "1.21.1",
+    "crystal_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "crystal_path_source": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src/compiler/crystal/crystal_path.cr",
+    "crystal_path_source_sha256": "3993cdd3d0d0a28b80aa5e6ad1dc2cd66e061e5517931b1722d2a3680d2c7040",
+    "profile_receipt": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/execution-01/authority-output/profile-receipt-v1.json",
+    "profile_receipt_sha256": "eb821dbf66fdf603a338b75b70c91f3f20e1aba051a737f2bea6a6470dc69f3d"
+  },
+  "historical_private_synthetic_run": {
+    "path": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-17-green/execution-01/wrapper-result.json",
+    "bytes": 3361,
+    "sha256": "6a5398cf61e43dc56385b47cdf4d8eabf58b2ed64973abba621ae34b3d50e076",
+    "signal": "17 examples, 0 failures, 0 errors, 0 pending on private copied helper/spec inputs; not repository verification and not a real require consumer."
+  },
+  "repository_gate_01": {
+    "status": "FAIL_FORMAT_STEP",
+    "result": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-repo-application-post-range-b433f72-20261013-01/execution-01/result.json",
+    "result_bytes": 3327,
+    "result_sha256": "e99c213803c804931f15041d6018239522ff6c2e2edaf69e5a316fb6b3b29630",
+    "format_receipt": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-repo-application-post-range-b433f72-20261013-01/execution-01/process/format-exact-three-cr-paths/step-result.json",
+    "format_receipt_bytes": 1878,
+    "format_receipt_sha256": "42d1981329c1db3f4e405f3d219c86f4652753d51e03616ebf7ae64dcd7711ed",
+    "stderr_bytes": 127,
+    "stderr_sha256": "f4507751d2e6cc84e330b111d688d17e8c3250f14d8983672a5a0a213cf9edff",
+    "cause": "The spec had one extra final blank line. The gate stopped before focused and full specs; the dynamic roster was configured but not run.",
+    "before_after_snapshot_sha256": "2282a8a12cc517357a75b579a0b773b224ec387fe01f1cd1fcc5b2cfb80fbede"
+  },
+  "repository_gate_02": {
+    "status": "PASS",
+    "private_package": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-repo-application-post-range-b433f72-20261013-02",
+    "input_pin_manifest": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-repo-application-post-range-b433f72-20261013-02/input-pin-manifest.json",
+    "input_pin_manifest_bytes": 9476,
+    "input_pin_manifest_sha256": "3557a9728b1599ba6b57d822221a07b602954a7c0e75d89d6755a64c2e86da6b",
+    "runner": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-repo-application-post-range-b433f72-20261013-02/run_repo_application_gate_under_sup09.py",
+    "runner_bytes": 36457,
+    "runner_sha256": "1f89128e857af15bf467ad40c53c134386697392e9bba37916ff281a83d022ea",
+    "result": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-repo-application-post-range-b433f72-20261013-02/execution-01/result.json",
+    "result_bytes": 13749,
+    "result_sha256": "3c71b4bf8ba782ac68e69e2776351f6ebfed6fb3339d1337d4c3184bafd9667d",
+    "steps": [
+      {
+        "name": "format-exact-three-cr-paths",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-repo-application-post-range-b433f72-20261013-02/execution-01/process/format-exact-three-cr-paths/step-result.json",
+        "receipt_bytes": 1868,
+        "receipt_sha256": "78baf847c100266597a0e16a15c73274842b8785b1402cb536db4878ebe96cad",
+        "stdout_bytes": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "timeout_seconds": 120,
+        "combined_output_cap_bytes": 1048576
+      },
+      {
+        "name": "focused-candidate-expansion-17",
+        "status": "PASS",
+        "exit_code": 0,
+        "summary": {
+          "examples": 17,
+          "failures": 0,
+          "errors": 0,
+          "pending": 0
+        },
+        "receipt": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-repo-application-post-range-b433f72-20261013-02/execution-01/process/focused-candidate-expansion-17/step-result.json",
+        "receipt_bytes": 1657,
+        "receipt_sha256": "595a6c4b9a5b2cd2a4f329148e31f241cffee7aac0d720b26cf02c00fb89b851",
+        "stdout": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-repo-application-post-range-b433f72-20261013-02/execution-01/process/focused-candidate-expansion-17/stdout.bin",
+        "stdout_bytes": 93,
+        "stdout_sha256": "8d03a110af6d0af91b20217303e8bd66bda87818f5b45ad64651801d0e421055",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "timeout_seconds": 180,
+        "combined_output_cap_bytes": 1048576
+      },
+      {
+        "name": "full-dynamic-spec-roster",
+        "status": "PASS",
+        "exit_code": 0,
+        "summary": {
+          "spec_files": 145,
+          "examples": 1779,
+          "failures": 0,
+          "errors": 0,
+          "pending": 0
+        },
+        "roster_sha256": "e9f7828743876b44cb734b98c0a2cd78363866972608cd9abb06361722d2cfe3",
+        "receipt": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-repo-application-post-range-b433f72-20261013-02/execution-01/process/full-dynamic-spec-roster/step-result.json",
+        "receipt_bytes": 8483,
+        "receipt_sha256": "dec0d84532242751c22b9bedd06b2bf94355a4c70fb9eb0f9b406a952c922238",
+        "stdout": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-repo-application-post-range-b433f72-20261013-02/execution-01/process/full-dynamic-spec-roster/stdout.bin",
+        "stdout_bytes": 7827,
+        "stdout_sha256": "4eddcc78c23e7f6cc70217b58ca6009f6647c34501cb700291ec9869f695dc21",
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "timeout_seconds": 600,
+        "combined_output_cap_bytes": 1048576
+      }
+    ],
+    "snapshots": {
+      "prepared": {
+        "path": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-repo-application-post-range-b433f72-20261013-02/prepared-inputs.json",
+        "bytes": 3412209,
+        "sha256": "0e54a1f70e8fb33937ff0ab0067fb1ae49188fa3bdc642be2510457ec00a2a79"
+      },
+      "before": {
+        "path": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-repo-application-post-range-b433f72-20261013-02/execution-01/before-inputs.json",
+        "bytes": 3412209,
+        "sha256": "0e54a1f70e8fb33937ff0ab0067fb1ae49188fa3bdc642be2510457ec00a2a79"
+      },
+      "after": {
+        "path": "/private/tmp/adamas-v2-product-discovery-next-spec-20261012-05/integration-gate-repo-application-post-range-b433f72-20261013-02/execution-01/after-inputs.json",
+        "bytes": 3412209,
+        "sha256": "0e54a1f70e8fb33937ff0ab0067fb1ae49188fa3bdc642be2510457ec00a2a79"
+      },
+      "canonical_sha256": "164f7d9327107419f4f85c9c3b915e60c978a6ce7bf575f7349e744706514d11",
+      "unchanged": true
+    },
+    "cleanup": {
+      "child_environments_removed": true,
+      "outer_python_cache_prefixes_absent": true,
+      "process_groups_absent": true
+    },
+    "root_independent_review": {
+      "status": "ROBUST_WITHIN_DECLARED_SCOPE",
+      "scope": "actual gate result, receipts and streams; prepared/before/after equality; all three live source/spec pins; all 145 dynamic spec inputs; cleanup; unchanged pure-helper behavior and tested synthetic refusals",
+      "product_consumer": "none"
+    },
+    "observed_focused_summary": {
+      "examples": 17,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0
+    },
+    "observed_full_roster": {
+      "spec_files": 145,
+      "examples": 1779,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0,
+      "roster_sha256": "e9f7828743876b44cb734b98c0a2cd78363866972608cd9abb06361722d2cfe3"
+    }
+  },
+  "next_frontier": "After this pure helper is committed, consume it in the lock-bound CompileSession pinned-stdlib require path. The consumer must bind source inventory and target profile as authority, then test a real require positive plus shadow, missing, and identity controls. This helper alone establishes no product require resolution.",
+  "decay": "Refresh if the helper/spec, pinned Crystal version or CrystalPath source, gate runner, or bound source pins change; bind inventory/profile authority at the later CompileSession consumer.",
+  "source_surface": [
+    {
+      "path": "src/adamas_v2/compiler/pinned_crystal_candidate_expansion.cr",
+      "anchors": [
+        "CrystalPathExpansion.candidates:67",
+        "CandidateResolver.append_target_root_once:120",
+        "CandidateResolver.resolve:158"
+      ]
+    },
+    {
+      "path": "src/adamas_v2/compiler/pinned_crystal_candidate_state.cr",
+      "anchors": [
+        "CandidatePathState:10",
+        "CandidateRefusalCode:19",
+        "InventoryRow:36",
+        "ImmutableCandidateStateLookup:69",
+        "SearchRoot:133",
+        "SearchRootVector:165",
+        "TargetRootCandidate:185",
+        "TargetRootVector:209"
+      ]
+    },
+    {
+      "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src/compiler/crystal/crystal_path.cr",
+      "anchors": [
+        "add_target_path:80",
+        "each_file_expansion:134"
+      ],
+      "sha256": "3993cdd3d0d0a28b80aa5e6ad1dc2cd66e061e5517931b1722d2a3680d2c7040"
+    }
+  ],
+  "repository_application": {
+    "observation_point": "precommit application state",
+    "state_observed_before_commit": "Documentation closure was applied after the gate; source/spec inputs remained at the recorded precommit state.",
+    "documentation_paths_not_gate_inputs_observed_before_commit": true,
+    "source_and_spec_paths_unchanged_after_gate_observed_before_commit": true,
+    "staged_or_committed_at_observation": false,
+    "note": "These fields record the state observed before this commit, not current repository status."
+  }
+}
