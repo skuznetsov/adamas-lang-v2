@@ -26,18 +26,18 @@ if not ((ROOT / "shard.yml").is_file() and
         (ROOT / "tools/candidate/source_closure_ast_comparison/normalize.py").is_file()):
     raise RuntimeError("checker must be copied to spec/frontend in the repository")
 
-FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures/type_alias_pin_projection_live_epoch_11"
-FIXTURE_RELATIVE_ROOT = "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_11"
+FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures/type_alias_pin_projection_live_epoch_12"
+FIXTURE_RELATIVE_ROOT = "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_12"
 FIXTURE_SOURCE_ROOT = "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10"
 FIXTURE_LOGICAL_ROOT = "spec/frontend/fixtures/type_alias_pin_projection"
 MANIFEST_PATH = FIXTURE_ROOT / "capture-manifest.json"
-EXPECTED_MANIFEST_SHA256: str | None = "2ba265d610618bf4e111f83f68c8523f339b094310e66d316ef01e193dcddae6"  # Bound to current c795/897 epoch-11 candidates and preserved epoch-10 Pins.
-EXPECTED_BATCH_RESULT_SHA256 = "2751b8af2cccaa13849a96e7dbf957ad46615d1f53d95f1a72d82b7191057825"
+EXPECTED_MANIFEST_SHA256 = "d752a0a782f325695da8346f90e3f28f23694ea378a675b77db494530526c507"
+EXPECTED_BATCH_RESULT_SHA256 = "6d3aca1520e7827f16efe7999e2e03f45f4028ca94853fa9921ec504bbd2ea8f"
 EXPECTED_EPOCH10_MANIFEST_SHA256 = "f4fba26877893e3e013cdfd81bf51ccdf130e4ca223fc1d0fb3fc24c2474d8fc"
 EXPECTED_EPOCH09_MANIFEST_SHA256 = "cce1f16e7a118379ee9b8052e7940e2347ba5df798757d93600ebb7106c9c38d"
-CURRENT_MAP_RAW_SHA256 = "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7"
-CURRENT_MAP_CANONICAL_SHA256 = "89751a3988d99ddb2f2ba7f5eef663f410cbdefb4c32c6263d84a48d8932705d"
-CURRENT_WIRE_SHA256 = "b35b07a6264e594e12de71992400a554e7ad6c75e83afefd116255bb1fc4943b"
+CURRENT_MAP_RAW_SHA256 = "5c66fed7abaf547611a2c70d99497f0503389a52eaa5cda218b6a7a07abad563"
+CURRENT_MAP_CANONICAL_SHA256 = "a06417124329bd6738e84923ea8953777dfe38d1e36eccd47342666d7b1febe2"
+CURRENT_WIRE_SHA256 = "d30a51220e8310407164904637bbad973b24382ce0ad0e3f0924f5d03196f943"
 HISTORY_MAP_RAW_SHA256 = "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c"
 HISTORY_MAP_CANONICAL_SHA256 = "6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a"
 V5_ID = "adamas-v2-candidate-syntax-graph/v5"
@@ -144,34 +144,38 @@ def _repo_file(relative_path: str, *, expected_sha256: str, label: str) -> bytes
 
 def load_bindings(current_map_sha256: str) -> dict[str, Any]:
     require(current_map_sha256 == CURRENT_MAP_RAW_SHA256,
-            "active V5 loader is not bound to the reviewed current c795 map")
+            "active V5 loader is not bound to the reviewed epoch-12 map")
     require(type(EXPECTED_MANIFEST_SHA256) is str and
             re.fullmatch(r"[0-9a-f]{64}", EXPECTED_MANIFEST_SHA256) is not None,
-            "fresh TypeAlias epoch-11 manifest digest is not finalized")
+            "fresh TypeAlias epoch-12 manifest digest is not finalized")
+    require(type(EXPECTED_BATCH_RESULT_SHA256) is str and
+            re.fullmatch(r"[0-9a-f]{64}", EXPECTED_BATCH_RESULT_SHA256) is not None,
+            "fresh TypeAlias epoch-12 capture-result digest is not finalized")
     raw = read_regular(MANIFEST_PATH, expected_sha256=EXPECTED_MANIFEST_SHA256,
-                       label="fresh current c795 TypeAlias fixture manifest")
-    value = strict_json(raw, "fresh current c795 TypeAlias fixture manifest")
+                       label="fresh current epoch-12 TypeAlias fixture manifest")
+    value = strict_json(raw, "fresh current epoch-12 TypeAlias fixture manifest")
     require(type(value) is dict and set(value) == {"schema", "capture_batch", "capture", "fixtures"} and
             value.get("schema") == "adamas-v2-type-alias-pin-projection-fixtures/v2",
-            "fresh TypeAlias epoch-11 manifest has an unsupported closed shape")
+            "fresh TypeAlias epoch-12 manifest has an unsupported closed shape")
     batch = value["capture_batch"]
     expected_batch = {
-        "capture_result_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/capture-result.json",
+        "capture_result_ref": "/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-epoch12-01/producer-result.json",
         "capture_result_sha256": EXPECTED_BATCH_RESULT_SHA256,
-        "capture_result_status": "captured_only_no_mapping_claim",
-        "run_plan_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/run-plan.json",
-        "run_plan_sha256": "1821cb9bd75c1d6d65480944a5676db15747a26a6e0aa382a3102cd10d0e536d",
-        "prepared_state_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/prepared-state.json",
-        "prepared_state_sha256": "3f416f23fc6974dffd8da970f6df6d817e17e88b1e8155905c7147e39749f7c3",
-        "prepared_state_status": "prepared_not_captured",
-        "prepared_snapshot_sha256": "242af0373a08a6da82895b74e6a925628ab5eef97601c68f187bf06122ef1ce0",
-        "prepared_binding_count": 5418, "prepared_binding_bytes": 137097770,
-        "input_snapshot_sha256": "242af0373a08a6da82895b74e6a925628ab5eef97601c68f187bf06122ef1ce0",
-        "input_snapshot_unchanged": True, "head": "8a9f1d82ba01b98fca504756906f367f411d0920",
+        "capture_result_status": "producer_batch_passed_no_mapping_claim",
+        "producer_wrapper_ref": "/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/run_epoch12_binding_refresh.py",
+        "producer_wrapper_sha256": "8a2c85d12073a9103d3c1f5c709c7cf43669c5b14c04896e7596f83e333433e6",
+        "input_snapshot_ref": "/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-epoch12-01/inputs-before.json",
+        "input_snapshot_sha256": "cc45f5b58ac5039d074d00f0ad3dcd66cd0011cf7d6ae9f3d829d3c55df45622",
+        "input_snapshot_unchanged": True,
+        "source_bindings_ref": "/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-epoch12-01/source-bindings.json",
+        "source_bindings_sha256": "2587aa32f765c02eb5b92d404d57244dd230b3ed6f6f5a8af3399233f6833899",
+        "source_binding_count": 66,
+        "source_binding_bytes": 947381,
+        "head": "79a35526b9bc609c005f81b4e0197c617ea3dca5",
         "candidate_schema": {"id": V5_ID, "version": 5,
             "map": "tools/candidate/source_closure_candidate_schema_v5.json",
             "map_raw_sha256": CURRENT_MAP_RAW_SHA256, "map_canonical_sha256": CURRENT_MAP_CANONICAL_SHA256,
-            "kind_count": 81, "source_binding_count": 66, "source_binding_bytes": 947010},
+            "kind_count": 81, "source_binding_count": 66, "source_binding_bytes": 947381},
         "history_map": {"path": "tools/candidate/schema_history/source_closure_candidate_schema_v5.c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c.json",
             "raw_sha256": HISTORY_MAP_RAW_SHA256, "canonical_sha256": HISTORY_MAP_CANONICAL_SHA256,
             "kind_count": 80, "closed_as_history_only": True},
@@ -180,32 +184,31 @@ def load_bindings(current_map_sha256: str) -> dict[str, Any]:
             "schema_map":"tools/oracle/pin_full_ast_projection/schema-v1.json",
             "checker":"tools/oracle/check_source_closure_full_ast_pin.py",
             "checker_sha256":"3890bd62c482e7da91d385ff145d8f4fabf85a52a01a31f0eba70ce4a61c700e"},
-        "source_manifest_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/source-manifest.json",
-        "source_manifest_sha256": "152c048443f069f3f0ab082cf147fee939b15957a640ee46777011020cf1a0d4",
-        "source_manifest_member_count": 2, "source_manifest_member_bytes": 158,
-        "capture_prepare_driver_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/prepare_epoch11.py",
-        "capture_prepare_driver_sha256": "a1458ac8118ed7f9029b124ffaba77d8384bf4dcc58959d0f669c403ac63c4a3",
-        "capture_wrapper_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-run-wrapper-prep-20261012-01/run_epoch11.py",
-        "capture_wrapper_sha256": "9c5203f8407c3a5decd781d5c12b735c0794e68b692544696b65d99bd9868a9e",
-        "capture_adapter_ref": "/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/capture_one.cr",
-        "capture_adapter_sha256": "c3c57de36f18452dc12bd4ce6dd9fb86a5daefa742a95a2150f027b1fe1b04ac",
-        "supervisor_ref": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/standalone_alias_tests.py",
-        "supervisor_sha256": "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2",
-        "child_count": 2, "artifact_count": 2, "fresh_pin_child_count": 0,
-        "child_timeout_seconds": 180, "combined_child_output_cap_bytes": 1048576,
-        "identity_scope": "Two fresh public Parser/MemberSerializer outputs under current V5 map for the exact prepared TypeAlias source pair; fixture-local identities only.",
-        "capture_runner_identity": False, "verified_view_certification": False, "fresh_pin_capture": False,
-        "pin_parity_or_semantics": False, "source_omission_or_full_ast_fidelity": False,
-        "pin_policy": "TypeAlias Pin files are copied byte-for-byte from immutable epoch 10, whose Pin rows trace to epoch 09 producer receipts; no fresh Pin child ran.",
+        "pinned_crystal": {"path": "/Users/sergey/Projects/Adamas/adamas_v2/.cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+            "sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"},
+        "supervisor": {"path": "/private/tmp/adamas-v2-alias-standalone-tests-20261011-09/standalone_alias_tests.py",
+            "sha256": "8dfecbe7f8792825d12c3f24366cef00f52d49919fa1486dd9b56e6b6f8865c2",
+            "combined_output_cap_bytes": 1048576},
+        "type_alias_child_count": 2, "range_child_count": 1, "artifact_count": 2,
+        "fresh_pin_child_count": 0, "type_alias_child_timeout_seconds": 180,
+        "range_child_timeout_seconds": 120, "combined_child_output_cap_bytes": 1048576,
+        "range_artifact": {"path": "/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/range-public-wire-artifact.stdout.bin",
+            "bytes": 16312, "sha256": "5dfe7255f447a11f9e7cb8c25b6a2543fc153f2a7b06b34594696189fc1e686a",
+            "source_path": "/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/range-public-wire-source.cr"},
+        "identity_scope": "Two fresh public Parser/MemberSerializer TypeAlias candidate outputs plus one fresh public Range MemberSerializer artifact under the exact current raw V5 map. Synthetic fixture-local capture identities only; no CaptureRunner/VerifiedView provenance, fresh Pin capture, Pin parity, or semantic claim.",
+        "capture_runner_identity": False, "verified_view_certification": False,
+        "fresh_pin_capture": False, "pin_parity_or_semantics": False,
+        "source_omission_or_full_ast_fidelity": False,
+        "pin_policy": "TypeAlias Pin files are copied byte-for-byte from immutable epoch 10, whose Pin rows trace to epoch 09 producer receipts; this producer batch ran no Pin child.",
     }
     require(type(batch) is dict and batch == expected_batch,
-            "epoch-11 capture batch differs from exact current-map/two-child provenance")
+            "epoch-12 capture batch differs from exact current-map/two-child provenance")
 
     capture = value["capture"]
     require(type(capture) is dict and set(capture) == {
         "head", "pin", "candidate", "candidate_adapter", "local_capture", "pin_preservation",
     } and capture.get("head") == expected_batch["head"],
-            "epoch-11 capture identity has an unexpected closed shape")
+            "epoch-12 capture identity has an unexpected closed shape")
     expected_pin = {
         "version": PIN_IDENTITY["version"], "commit": PIN_IDENTITY["commit"],
         "tree": PIN_IDENTITY["tree"], "schema_sha256": PIN_SCHEMA_SHA256,
@@ -215,37 +218,44 @@ def load_bindings(current_map_sha256: str) -> dict[str, Any]:
         "capture_source": "tools/oracle/source_closure_full_ast_pin.cr",
         "capture_source_sha256": "01c80268bfdb9f6a1c56b50a4f64f809da96e12046d4b2961dd8ee77074e22f6",
     }
-    require(capture["pin"] == expected_pin, "epoch-11 Pin identity differs from pinned Crystal 1.21.1")
+    require(capture["pin"] == expected_pin, "epoch-12 Pin identity differs from pinned Crystal 1.21.1")
     require(capture["candidate"] == {
         "schema_id": V5_ID, "schema_map":"tools/candidate/source_closure_candidate_schema_v5.json",
         "schema_sha256":CURRENT_MAP_RAW_SHA256,"wire":"tools/candidate/source_closure_candidate_tree/wire.py",
         "wire_sha256":CURRENT_WIRE_SHA256,
-    }, "fresh candidate capture is not bound to the reviewed current c795 map and wire")
+    }, "fresh candidate capture is not bound to the reviewed current epoch-12 map and wire")
     require(capture["candidate_adapter"] == {
         "sha256":"c3c57de36f18452dc12bd4ce6dd9fb86a5daefa742a95a2150f027b1fe1b04ac",
         "origin":"Private SUP09 adapter called the public AdamasV2::Parser and CandidateSourceClosureTree::MemberSerializer; synthetic fixture-local identity only.",
     }, "current TypeAlias adapter identity or scope changed")
     expected_streams = [
         {"name":"type_alias_path_alias","exit_code":0,"status":"PASS","timed_out":False,"streams_complete":True,"process_group_absent_after_cleanup":True,
-         "stdout":{"bytes":1117,"sha256":"bce62307add2b467601e5f8eb952f6037339cc15ec209ca88e70f81942299cca"},"stderr":{"bytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}},
+         "stdout":{"bytes":1115,"sha256":"91ac7e5427b8549b57a2e0e7b729eae5e6b6740d61d7d82c09db289555f83862"},"stderr":{"bytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+         "artifact":{"path":"spec/frontend/fixtures/type_alias_pin_projection_live_epoch_12/path_alias.candidate-v5.json","bytes":4714,"sha256":"819ac0e11cb63c7ed9033203926f62a7171507fac6977b6bf1583aba4565723d"},
+         "tree_sha256":"a28ecf61400b2b5b90442d1ced82e0a89c1a8bb4bcb97cbb090672cc8fb007df",
+         "supervised_step_receipt_ref":"/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-epoch12-01/steps/type_alias_path_alias/step-result.json",
+         "supervised_step_receipt_sha256":"ee58f8c4409dffcbf17de32031d191d4d20a724f48c16bfefbb100e380eec209"},
         {"name":"type_alias_path_union_alias","exit_code":0,"status":"PASS","timed_out":False,"streams_complete":True,"process_group_absent_after_cleanup":True,
-         "stdout":{"bytes":1130,"sha256":"1744b6a00f3566abb08c268db7f5685b0113bf88ba4ebde7464adc5eb14ba657"},"stderr":{"bytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}},
+         "stdout":{"bytes":1128,"sha256":"03ae3a32276193c125c839a411b148cc761df36d65c200e0ee5c117371f64aad"},"stderr":{"bytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+         "artifact":{"path":"spec/frontend/fixtures/type_alias_pin_projection_live_epoch_12/path_union_alias.candidate-v5.json","bytes":5887,"sha256":"cb4de909d6e739799c864573470e813786582c1e20a1d3707a5a2c43a7df5945"},
+         "tree_sha256":"4faa9d164f8122186849b6c54fe0aed72e9a62c1b0c4206397b1ca96de95db3e",
+         "supervised_step_receipt_ref":"/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-epoch12-01/steps/type_alias_path_union_alias/step-result.json",
+         "supervised_step_receipt_sha256":"fdc1222e85ee2d8cdda146c30ee890f5b36dd1dd0ede4dbf5e87a8213e41cf1f"},
     ]
     local = capture["local_capture"]
     expected_local = {
-        "capture_result_sha256":EXPECTED_BATCH_RESULT_SHA256,"capture_result_status":"captured_only_no_mapping_claim",
-        "prepared_state_sha256":expected_batch["prepared_state_sha256"],"prepared_state_status":"prepared_not_captured",
-        "prepared_snapshot_sha256":expected_batch["prepared_snapshot_sha256"],"prepared_binding_count":5418,"prepared_binding_bytes":137097770,
-        "capture_driver_sha256":expected_batch["capture_wrapper_sha256"],"capture_prepare_driver_sha256":expected_batch["capture_prepare_driver_sha256"],
-        "capture_adapter_sha256":expected_batch["capture_adapter_sha256"],"supervisor_sha256":expected_batch["supervisor_sha256"],
-        "run_plan_sha256":expected_batch["run_plan_sha256"],"source_manifest_sha256":expected_batch["source_manifest_sha256"],
-        "child_count":2,"artifact_count":2,"input_snapshot_unchanged":True,"identity_scope":expected_batch["identity_scope"],
-        "receipt_scope":"The two listed child receipts are the fresh TypeAlias candidate captures only; epoch-10 Pins were preserved and no Pin child ran.",
-        "capture_runner_identity":False,"verified_view_certification":False,"fresh_pin_capture_count":0,
+        "capture_result_sha256":EXPECTED_BATCH_RESULT_SHA256,"capture_result_status":"producer_batch_passed_no_mapping_claim",
+        "producer_wrapper_sha256":expected_batch["producer_wrapper_sha256"],
+        "input_snapshot_ref":expected_batch["input_snapshot_ref"],"input_snapshot_sha256":expected_batch["input_snapshot_sha256"],"input_snapshot_unchanged":True,
+        "source_bindings_sha256":expected_batch["source_bindings_sha256"],"source_binding_count":66,"source_binding_bytes":947381,
+        "supervisor_sha256":expected_batch["supervisor"]["sha256"],
+        "type_alias_child_count":2,"artifact_count":2,"fresh_pin_capture_count":0,"identity_scope":expected_batch["identity_scope"],
+        "receipt_scope":"The two fixture rows are the fresh TypeAlias candidate producers only; the separate Range artifact is bound by capture_batch. Epoch-10 Pins were preserved and no Pin child ran.",
+        "capture_runner_identity":False,"verified_view_certification":False,
         "pin_parity_or_semantics":False,"source_omission_or_full_ast_fidelity":False,"child_stream_receipts":expected_streams,
     }
     require(type(local) is dict and local == expected_local,
-            "bounded epoch-11 child receipts, snapshot or claim scope changed")
+            "bounded epoch-12 child receipts, snapshot or claim scope changed")
 
     pin_provenance = capture["pin_preservation"]
     expected_epoch10_manifest = "f4fba26877893e3e013cdfd81bf51ccdf130e4ca223fc1d0fb3fc24c2474d8fc"
@@ -255,11 +265,11 @@ def load_bindings(current_map_sha256: str) -> dict[str, Any]:
         "prior_manifest_path":"spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10/capture-manifest.json",
         "prior_manifest_sha256":expected_epoch10_manifest,"fresh_pin_capture_count":0,"preserved_pin_count":2,
         "rows":[
-            {"stem":"path_alias","source_path":"spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10/path_alias.pin-full-ast.json","destination_path":"spec/frontend/fixtures/type_alias_pin_projection_live_epoch_11/path_alias.pin-full-ast.json","bytes":5479,"sha256":"6fe2737f92a39ba8f65b767f53a556af147f1c48100e8a5275ab1de5b102ef4c"},
-            {"stem":"path_union_alias","source_path":"spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10/path_union_alias.pin-full-ast.json","destination_path":"spec/frontend/fixtures/type_alias_pin_projection_live_epoch_11/path_union_alias.pin-full-ast.json","bytes":7409,"sha256":"b2b86ad90e9289c63db2a61909674a0dfa3d224d68393cae1ce4b8dabd866934"},
-        ]}, "epoch-11 Pins are not explicitly copied from immutable epoch 10")
+            {"stem":"path_alias","source_path":"spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10/path_alias.pin-full-ast.json","destination_path":"spec/frontend/fixtures/type_alias_pin_projection_live_epoch_12/path_alias.pin-full-ast.json","bytes":5479,"sha256":"6fe2737f92a39ba8f65b767f53a556af147f1c48100e8a5275ab1de5b102ef4c"},
+            {"stem":"path_union_alias","source_path":"spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10/path_union_alias.pin-full-ast.json","destination_path":"spec/frontend/fixtures/type_alias_pin_projection_live_epoch_12/path_union_alias.pin-full-ast.json","bytes":7409,"sha256":"b2b86ad90e9289c63db2a61909674a0dfa3d224d68393cae1ce4b8dabd866934"},
+        ]}, "epoch-12 Pins are not explicitly copied from immutable epoch 10")
 
-    # Epoch 11 -> 10 -> 09 is a byte-preservation chain, not active schema admission.
+    # Epoch 12 -> 10 -> 09 is a byte-preservation chain, not active schema admission.
     epoch10_rel="spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10"
     epoch09_rel="spec/frontend/fixtures/type_alias_pin_projection_live_epoch_09"
     epoch10_manifest=strict_json(_repo_file(epoch10_rel+"/capture-manifest.json",expected_sha256=expected_epoch10_manifest,label="immutable epoch-10 TypeAlias manifest"),"immutable epoch-10 TypeAlias manifest")
@@ -299,18 +309,18 @@ def load_bindings(current_map_sha256: str) -> dict[str, Any]:
         require(len(e9)==row["bytes"] and e9==e10,"epoch-10 Pin differs from its byte-identical epoch-09 source")
 
     expected={
-      "path_alias":{"alias_name":"SimplePath","rhs_kind":"Path","rhs_names":[["LocalRequireTarget"]],"source_bytes":60,"source_sha":"ce25b94fbd255dcf21246a862bf4ee542b3c016e72b02b50ac68902302b7eb00","candidate_bytes":4714,"candidate_sha":"00b9a7bd30b0d1d7de87dc1465784b74f0437c063ffa7401a4444595b7a8e01a","pin_bytes":5479,"pin_sha":"6fe2737f92a39ba8f65b767f53a556af147f1c48100e8a5275ab1de5b102ef4c","stdout_bytes":1117,"stdout_sha":"bce62307add2b467601e5f8eb952f6037339cc15ec209ca88e70f81942299cca","step_ref":"/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/steps/type_alias_path_alias/step-result.json","step_sha":"09b683a8e4046dd747f36d028a70d99de7174db3c20a43523410ca0fa4becd71","stdout_ref":"/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/steps/type_alias_path_alias/stdout.bin","stderr_ref":"/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/steps/type_alias_path_alias/stderr.bin","tree_sha":"a28ecf61400b2b5b90442d1ced82e0a89c1a8bb4bcb97cbb090672cc8fb007df"},
-      "path_union_alias":{"alias_name":"LocalRequirePathResult","rhs_kind":"UnionType","rhs_names":[["LocalRequireTarget"],["LocalRequirePathFailure"]],"source_bytes":98,"source_sha":"9b4560b3a92943245658b2dad18b9b256546540090b0b8ec8c9eb34953ad5cad","candidate_bytes":5887,"candidate_sha":"30785755908bf07f1491acee369235ffd5cae9b2171806ea9827ed546ed2a795","pin_bytes":7409,"pin_sha":"b2b86ad90e9289c63db2a61909674a0dfa3d224d68393cae1ce4b8dabd866934","stdout_bytes":1130,"stdout_sha":"1744b6a00f3566abb08c268db7f5685b0113bf88ba4ebde7464adc5eb14ba657","step_ref":"/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/steps/type_alias_path_union_alias/step-result.json","step_sha":"6c327c2fd39d1c2e6f67719ce877f2655c16dfc43df9ce71a05a5f700e330c06","stdout_ref":"/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/steps/type_alias_path_union_alias/stdout.bin","stderr_ref":"/private/tmp/adamas-v2-type-alias-current-v5-epoch11-prep-20261012-02/execution-01/steps/type_alias_path_union_alias/stderr.bin","tree_sha":"4faa9d164f8122186849b6c54fe0aed72e9a62c1b0c4206397b1ca96de95db3e"},
+      "path_alias":{"alias_name":"SimplePath","rhs_kind":"Path","rhs_names":[["LocalRequireTarget"]],"source_bytes":60,"source_sha":"ce25b94fbd255dcf21246a862bf4ee542b3c016e72b02b50ac68902302b7eb00","candidate_bytes":4714,"candidate_sha":"819ac0e11cb63c7ed9033203926f62a7171507fac6977b6bf1583aba4565723d","pin_bytes":5479,"pin_sha":"6fe2737f92a39ba8f65b767f53a556af147f1c48100e8a5275ab1de5b102ef4c","stdout_bytes":1115,"stdout_sha":"91ac7e5427b8549b57a2e0e7b729eae5e6b6740d61d7d82c09db289555f83862","step_ref":"/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-epoch12-01/steps/type_alias_path_alias/step-result.json","step_sha":"ee58f8c4409dffcbf17de32031d191d4d20a724f48c16bfefbb100e380eec209","stdout_ref":"/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-epoch12-01/steps/type_alias_path_alias/stdout.bin","stderr_ref":"/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-epoch12-01/steps/type_alias_path_alias/stderr.bin","tree_sha":"a28ecf61400b2b5b90442d1ced82e0a89c1a8bb4bcb97cbb090672cc8fb007df"},
+      "path_union_alias":{"alias_name":"LocalRequirePathResult","rhs_kind":"UnionType","rhs_names":[["LocalRequireTarget"],["LocalRequirePathFailure"]],"source_bytes":98,"source_sha":"9b4560b3a92943245658b2dad18b9b256546540090b0b8ec8c9eb34953ad5cad","candidate_bytes":5887,"candidate_sha":"cb4de909d6e739799c864573470e813786582c1e20a1d3707a5a2c43a7df5945","pin_bytes":7409,"pin_sha":"b2b86ad90e9289c63db2a61909674a0dfa3d224d68393cae1ce4b8dabd866934","stdout_bytes":1128,"stdout_sha":"03ae3a32276193c125c839a411b148cc761df36d65c200e0ee5c117371f64aad","step_ref":"/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-epoch12-01/steps/type_alias_path_union_alias/step-result.json","step_sha":"fdc1222e85ee2d8cdda146c30ee890f5b36dd1dd0ede4dbf5e87a8213e41cf1f","stdout_ref":"/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-epoch12-01/steps/type_alias_path_union_alias/stdout.bin","stderr_ref":"/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-epoch12-01/steps/type_alias_path_union_alias/stderr.bin","tree_sha":"4faa9d164f8122186849b6c54fe0aed72e9a62c1b0c4206397b1ca96de95db3e"},
     }
     fixtures=value["fixtures"]
     require(type(fixtures) is list and [row.get("stem") for row in fixtures if type(row) is dict]==["path_alias","path_union_alias"],
-        "epoch-11 fixture roster/order differs from the exact two-child capture")
+        "epoch-12 fixture roster/order differs from the exact two-child capture")
     enriched=[]
     logical_prefix=FIXTURE_LOGICAL_ROOT+"/"
     physical_prefix=FIXTURE_RELATIVE_ROOT+"/"
     for fixture in fixtures:
         require(type(fixture) is dict and set(fixture)=={"stem","source","artifacts","capture_receipt","alias_name","rhs_kind","rhs_names"},
-            "epoch-11 fixture row has an unexpected closed shape")
+            "epoch-12 fixture row has an unexpected closed shape")
         stem=fixture["stem"]
         exp=expected[stem]
         require((fixture["alias_name"],fixture["rhs_kind"],fixture["rhs_names"])==(exp["alias_name"],exp["rhs_kind"],exp["rhs_names"]),
@@ -334,7 +344,7 @@ def load_bindings(current_map_sha256: str) -> dict[str, Any]:
           "producer_status":"AUTHENTIC_PARSER_SERIALIZER_ARTIFACT",
           "producer_claim_scope":"public Parser plus public V5 MemberSerializer; exact source and finalized raw map; fixture-local synthetic capture identity only; no CaptureRunner/VerifiedView provenance or Pin parity",
           "producer_receipt_sha256":exp["stdout_sha"],"supervised_step_receipt_ref":exp["step_ref"],"supervised_step_receipt_sha256":exp["step_sha"],
-          "artifact":{"bytes":exp["candidate_bytes"],"sha256":exp["candidate_sha"]},"tree_sha256":exp["tree_sha"],
+          "artifact":{"path":physical_prefix+stem+".candidate-v5.json","bytes":exp["candidate_bytes"],"sha256":exp["candidate_sha"]},"tree_sha256":exp["tree_sha"],
         }
         require(receipt==expected_receipt,f"{stem} receipt/stream/artifact binding changed")
         row=dict(fixture); row["rhs_names"]=tuple(tuple(path_names) for path_names in fixture["rhs_names"])
@@ -652,7 +662,7 @@ def load_artifacts(bindings: dict[str, Any], fixture: dict[str, Any],
             loaded["pin_raw"], loaded["pin_doc"] = raw, document
         else:
             receipt = fixture["capture_receipt"]
-            require(receipt.get("artifact") == {"bytes": len(raw), "sha256": sha256(raw)} and
+            require(receipt.get("artifact") == {"path": binding["path"], "bytes": len(raw), "sha256": sha256(raw)} and
                     receipt.get("tree_sha256") == capture_receipt_tree_sha256(document["tree"]),
                     f"{fixture['stem']}: fresh TypeAlias candidate/tree receipt differs")
             expected_member = {"order": 0, "path": fixture["logical_path"], "bytes": fixture["bytes"], "sha256": fixture["sha256"]}
@@ -1463,7 +1473,7 @@ def run(mode: str) -> None:
     require(sha256(map_raw) == current_map_sha256 and strict_json(map_raw, "authoritative V5 schema map") == candidate_schema,
             "current V5 map bytes differ from the authoritative loader result")
     require(sha256(canonical_json(candidate_schema)) == CURRENT_MAP_CANONICAL_SHA256,
-            "active V5 map canonical bytes differ from the reviewed current c795/897 epoch")
+            "active V5 map canonical bytes differ from the reviewed current epoch-12 map")
     bindings = load_bindings(current_map_sha256)
 
     pin_checker = load_module(PIN_CHECKER_PATH, "alias_pin_full_ast_checker")

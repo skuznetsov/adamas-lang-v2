@@ -1,0 +1,169 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "current-v5-source-binding-refresh-79a3552",
+  "title": "Current V5 core-root source-binding refresh",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The active V5 root source binding and closed identity-consumer roster passed the declared fixture, loader, wire, projection, spec, and format gates; root audit returned ROBUST within this scope.",
+    "scope": "Dirty worktree based on HEAD 79a35526b9bc609c005f81b4e0197c617ea3dca5; refreshed root binding, active identity consumers, epoch-12 fixtures, strict loader and consumer guards.",
+    "not_claimed": [
+      "No refreshed whole-source parse/capture, full 162-file tracked-source parse, actual-bin source closure, HIR/native expansion, full-suite rerun, whole-compiler coverage, or S1 result.",
+      "No fresh Pin child or Pin parity; epoch-12 Pin bytes are copied from immutable epoch 10.",
+      "No full Crystal/stdlib compatibility or recursive source-closure claim."
+    ]
+  },
+  "tested_state": {
+    "repository": "/Users/sergey/Projects/Adamas/adamas_v2",
+    "head": "79a35526b9bc609c005f81b4e0197c617ea3dca5",
+    "worktree_dirty_during_producer_and_gates": true,
+    "clean_expected_red_baseline_predates_edits": true,
+    "root_source": {
+      "path": "src/adamas_v2.cr",
+      "lines": "1-148",
+      "bytes": 8368,
+      "sha256": "486ade8bd06c2cf3f0dbd453bbd2eef2ae03405fe953571ee5b10a5b4a0eab2a"
+    },
+    "active_map": {
+      "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "raw_sha256": "5c66fed7abaf547611a2c70d99497f0503389a52eaa5cda218b6a7a07abad563",
+      "canonical_sha256": "a06417124329bd6738e84923ea8953777dfe38d1e36eccd47342666d7b1febe2",
+      "source_binding_rows": 66,
+      "source_binding_bytes": 947381,
+      "syntax_node_kinds": 81
+    }
+  },
+  "expected_red": {
+    "result": {
+      "path": "/private/tmp/adamas-v5-loader-red-baseline-20261013-02/result.json",
+      "sha256": "46a2cb809f3b1a88b9a3d4da5a1004d0412f899f33ea3b42ada2c80d8787a023"
+    },
+    "child_receipt_sha256": "4eca5b45ac53ad7c1af00301ed89d6c047a1ac5b5024b1faae591853fcf1fc62",
+    "observed": "Clean-79a loader child exited 1: 0 positive loads, 35 typed refusals, 1 unexpected expected-positive drift. Outer exit 0 records the expected RED, not a loader pass."
+  },
+  "producer_batch": {
+    "result": {
+      "path": "/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-epoch12-01/producer-result.json",
+      "sha256": "6d3aca1520e7827f16efe7999e2e03f45f4028ca94853fa9921ec504bbd2ea8f"
+    },
+    "input_snapshot": {
+      "rows": 2040,
+      "before_after_equal": true,
+      "raw_sha256": "553794c9265df97e459203525d53132b8021688d31727ee43ab6835ca79bb197",
+      "canonical_sha256": "cc45f5b58ac5039d074d00f0ad3dcd66cd0011cf7d6ae9f3d829d3c55df45622"
+    },
+    "observed": "Three bounded producer children passed. Two fresh TypeAlias candidate outputs came from public Parser/MemberSerializer; the Range wire output came from the public serializer probe. Pin outputs were copied from epoch 10; no Pin child ran.",
+    "source_bindings_sha256": "2587aa32f765c02eb5b92d404d57244dd230b3ed6f6f5a8af3399233f6833899",
+    "epoch10_pin_sha256": {
+      "path_alias": "6fe2737f92a39ba8f65b767f53a556af147f1c48100e8a5275ab1de5b102ef4c",
+      "path_union_alias": "b2b86ad90e9289c63db2a61909674a0dfa3d224d68393cae1ce4b8dabd866934"
+    }
+  },
+  "gate_attempts": [
+    {
+      "id": "gate-01",
+      "status": "FAIL",
+      "result": "/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-scoped-gates-01/result.json",
+      "result_sha256": "61b9b8e8d76a248748cdbdcaf9fddd38ccb49bf43b8a2bcea194a4e0b72438f4",
+      "input_snapshot": {
+        "rows": 3091,
+        "before_after_equal": true,
+        "sha256": "2534686090ce1f7d6cfaffcdaa13109e3fe8c296143dd1f29f19d04d97953f93"
+      },
+      "observed": "Six checks passed; TypeAlias projection refused because two preserved_from labels named epoch 11 while copied Pin bytes came from epoch 10.",
+      "failed_manifest_sha256": "c82ea014af7639d30597083f399fa2e4528ae505c2d0dd446d6d2b8aec959580",
+      "repair": "Only two lineage labels and the checker manifest pin changed; no producer or Pin child reran.",
+      "corrected_manifest_sha256": "d752a0a782f325695da8346f90e3f28f23694ea378a675b77db494530526c507"
+    },
+    {
+      "id": "gate-02",
+      "status": "FAIL",
+      "result": "/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-scoped-gates-02/result.json",
+      "result_sha256": "b4a5517123b03e819e7c21e08990cbe7d00da6c41fbd49bec6053239ba5fc62d",
+      "input_snapshot": {
+        "rows": 3091,
+        "before_after_equal": true,
+        "sha256": "96a6aa503761074d00d5bf788e4f9cdc3bcb8f879b93841fcb039baf18e5ba84"
+      },
+      "manifest_sha256": "d752a0a782f325695da8346f90e3f28f23694ea378a675b77db494530526c507",
+      "observed": "Six checks passed; the supported TypeAlias checker failed strict artifact-receipt equality because the receipt includes path, bytes, and sha256 while the validator expected only bytes and sha256."
+    },
+    {
+      "id": "gate-03",
+      "status": "PASS",
+      "result": "/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/execution-scoped-gates-03/result.json",
+      "result_sha256": "619b332ceb3dbcf9d8735e645a71486a6efd666a98f581614ddac4d08df71f40",
+      "input_snapshot": {
+        "rows": 3092,
+        "before_after_equal": true,
+        "raw_sha256": "a6490a376a6d47ead2f93cbe6fe87a52a3a0fe1df52e462e4038a90da54dc42a",
+        "canonical_sha256": "dbfceec46c78bc9032f0f2531aa28f99613890ae4eac4ee4ccba37fb5b2af4b6"
+      },
+      "observed": "All 11 checks passed; empty stderr; no timeout, output-cap, process-start/read, or group failures. The path equality remained bound to authenticated binding[path], with size/SHA/tree checks retained. Crystal: 8 examples, 0 failures/errors/pending. Format: PASS.",
+      "root_audit": "ROBUST within the declared source-binding, fixture, and strict-guard scope."
+    }
+  ],
+  "replay_lineage": [
+    {
+      "path": "/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/capture-manifest-epoch12-initial-c82.json",
+      "sha256": "c82ea014af7639d30597083f399fa2e4528ae505c2d0dd446d6d2b8aec959580",
+      "role": "Retained failed Gate-01 manifest bytes."
+    },
+    {
+      "path": "/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/run_scoped_sdd_gates_epoch12-01.py",
+      "sha256": "57bd9eb2440f6495fb0edd9b4f43ea08714a4f3b9f136b2073f82af37bf90fb9",
+      "role": "Retained Gate-01 wrapper execution bytes; not a claim about the original mutable wrapper path."
+    },
+    {
+      "path": "/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/run_scoped_sdd_gates_epoch12-02.py",
+      "sha256": "e15c10cb374fedadd9be7cb54b3261ff9102b57b540f2415b5cedd930b63b8f0",
+      "role": "Retained Gate-02 wrapper execution bytes; not a claim about the original mutable wrapper path."
+    },
+    {
+      "path": "/private/tmp/adamas-v2-self-source-v5-binding-refresh-20261013-01/run_scoped_sdd_gates.py",
+      "sha256": "e85d5b855042f91b7633b7406d1f9b0c4a79cf54745936bd93d06eac6b05bd67",
+      "role": "Current wrapper path at Gate-03 closure."
+    }
+  ],
+  "post_gate_cleanup": {
+    "removed_after_gate": "spec/frontend/__pycache__/check_type_alias_pin_projection.cpython-312.pyc",
+    "bytes": 108163,
+    "sha256": "63253bfd20058fadf5afcd603626534b331f50ed0661d1b3010ac62b90e4dce4",
+    "interpretation": "The Gate-03 snapshot remains 3092 rows and included this cache file. Nine Python children used -B, PYTHONDONTWRITEBYTECODE=1, and a fresh absent PYTHONPYCACHEPREFIX, so the cache was not consumed. Current rehash found remaining content/type/mode unchanged; only this post-gate removal and cache-directory metadata changed."
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "tools/candidate/source_closure_candidate_schema_v5.json",
+      "tools/candidate/source_closure_candidate_schema_v5.py",
+      "tools/candidate/source_closure_candidate_tree/member_serializer.cr",
+      "tools/candidate/source_closure_candidate_tree/wire.py",
+      "spec/frontend/check_type_alias_wire.py",
+      "spec/frontend/check_begin_rescue_expression_wire.py",
+      "spec/frontend/check_source_closure_named_call_arguments_projection.py",
+      "spec/frontend/candidate_schema_v5_named_argument_domain_spec.cr",
+      "spec/frontend/check_type_alias_pin_projection.py",
+      "spec/frontend/check_type_alias_epoch_bridge.py",
+      "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_12/capture-manifest.json",
+      "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_12/path_alias.candidate-v5.json",
+      "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_12/path_union_alias.candidate-v5.json",
+      "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_12/path_alias.pin-full-ast.json",
+      "spec/frontend/fixtures/type_alias_pin_projection_live_epoch_12/path_union_alias.pin-full-ast.json"
+    ],
+    "changed_paths": "The exact 10 existing code/spec paths and five epoch-12 JSON paths listed in allowed_paths; historical maps and epoch-09/10/11 files were preserved."
+  },
+  "durable_references": {
+    "sdd": "docs/CURRENT_V5_SOURCE_BINDING_REFRESH_SDD.md",
+    "feature_index": "FEATURES.md",
+    "landmark_index": "LANDMARKS.md"
+  },
+  "packet_validation": {
+    "official_validator": "Unavailable: the referenced packet template and validate-landmark-graph.sh are absent from the repository and installed skill directory.",
+    "fallback": ["JSON parse", "referenced digest checks", "whitespace and git diff --check"],
+    "limit": "Structural checks only; they do not establish command execution, authority, or semantic correctness."
+  },
+  "refresh_when": [
+    "Any active source binding, map/consumer identity, fixture, producer/checker, or relevant input changes.",
+    "A whole-source parse, actual-bin source-closure, fresh Pin-parity, or S1 claim is proposed."
+  ],
+  "rollback": "Restore the active root row, independent source pin, active identity consumers, checker, and epoch-12 fixture additions together; preserve historical epoch-09/10/11 maps, outputs, and routes."
+}

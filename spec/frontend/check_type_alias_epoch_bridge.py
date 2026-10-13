@@ -18,6 +18,10 @@ from typing import Any
 OLD_MAP_SHA256 = "5dd920ed94c7058239c7e492e13817dec7eea538f20b101917574aae652f3f13"
 OLD_CAPTURE_HEAD = "9377730246908376880fceaed66859fd7c299a81"
 OLD_MANIFEST_SHA256 = "7c71c2946c98bf909a6fbbc227e70d993a54e1cb90d1cf79a6f7bfcf1d398e07"
+PREVIOUS_ACTIVE_MAP_SHA256 = "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7"
+PREVIOUS_ACTIVE_WIRE_SHA256 = "b35b07a6264e594e12de71992400a554e7ad6c75e83afefd116255bb1fc4943b"
+PREVIOUS_ACTIVE_MANIFEST_SHA256 = "2ba265d610618bf4e111f83f68c8523f339b094310e66d316ef01e193dcddae6"
+PREVIOUS_ACTIVE_HEAD = "8a9f1d82ba01b98fca504756906f367f411d0920"
 PIN_IDENTITY = {
     "version": "1.21.1",
     "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
@@ -29,6 +33,7 @@ V5_ID = "adamas-v2-candidate-syntax-graph/v5"
 MAX_JSON_BYTES = 16 * 1024 * 1024
 FIXTURE_ROOT = Path("spec/frontend/fixtures/type_alias_pin_projection")
 HELD_MAP = Path("spec/frontend/fixtures/begin_rescue_wire_guard/held_v5_schema_map.json")
+PREVIOUS_ACTIVE_FIXTURE_ROOT = Path("spec/frontend/fixtures/type_alias_pin_projection_live_epoch_11")
 
 EXPECTED_FIXTURES = (
     {
@@ -158,6 +163,162 @@ def check_historical_manifest(root: Path) -> None:
                 f"historical {expected['stem']} candidate manifest row changed")
 
 
+def check_previous_active_epoch_against_current_route(
+    root: Path,
+    current_schema: dict[str, Any],
+    current_map_raw: bytes,
+    current_sha: str,
+    route: Any,
+    pin_schema: dict[str, Any],
+) -> None:
+    """Reject c795 artifacts at the current route before graph construction.
+
+    These artifacts were produced by the former active c795/897 map. Their
+    V5 syntax envelope remains structurally readable under the refreshed map,
+    but they must not be rebound to the new route identity.
+    """
+    manifest_raw = read_regular(
+        root,
+        PREVIOUS_ACTIVE_FIXTURE_ROOT / "capture-manifest.json",
+        PREVIOUS_ACTIVE_MANIFEST_SHA256,
+        "preserved previous-active TypeAlias manifest",
+    )
+    manifest = strict_json(manifest_raw, "preserved previous-active TypeAlias manifest")
+    require(type(manifest) is dict and manifest.get("schema") == "adamas-v2-type-alias-pin-projection-fixtures/v2",
+            "previous-active manifest schema changed")
+    capture_batch = manifest.get("capture_batch")
+    require(type(capture_batch) is dict and capture_batch.get("candidate_schema") == {
+        "id": V5_ID,
+        "version": 5,
+        "map": "tools/candidate/source_closure_candidate_schema_v5.json",
+        "map_raw_sha256": PREVIOUS_ACTIVE_MAP_SHA256,
+        "map_canonical_sha256": "89751a3988d99ddb2f2ba7f5eef663f410cbdefb4c32c6263d84a48d8932705d",
+        "kind_count": 81,
+        "source_binding_count": 66,
+        "source_binding_bytes": 947010,
+    }, "previous-active manifest no longer binds the exact c795/897 epoch")
+    capture_meta = manifest.get("capture")
+    require(type(capture_meta) is dict and capture_meta.get("head") == PREVIOUS_ACTIVE_HEAD and
+            capture_meta.get("candidate") == {
+                "schema_id": V5_ID,
+                "schema_map": "tools/candidate/source_closure_candidate_schema_v5.json",
+                "schema_sha256": PREVIOUS_ACTIVE_MAP_SHA256,
+                "wire": "tools/candidate/source_closure_candidate_tree/wire.py",
+                "wire_sha256": PREVIOUS_ACTIVE_WIRE_SHA256,
+            }, "previous-active capture does not bind c795 and its wire")
+
+    expected_previous = (
+        {
+            "stem": "path_alias",
+            "source_bytes": 60,
+            "source_sha256": "ce25b94fbd255dcf21246a862bf4ee542b3c016e72b02b50ac68902302b7eb00",
+            "candidate_bytes": 4714,
+            "candidate_sha256": "00b9a7bd30b0d1d7de87dc1465784b74f0437c063ffa7401a4444595b7a8e01a",
+            "manifest_sha256": "ae553b928107f7cc9cd6d8c9d6bae526feede2b8cab94fc470549a640f583d06",
+            "closure_sha256": "f1529391b2ad3d0b4ef94e527d3b5d4029adcba4eb0e130944a3c0ab6b4de1d0",
+        },
+        {
+            "stem": "path_union_alias",
+            "source_bytes": 98,
+            "source_sha256": "9b4560b3a92943245658b2dad18b9b256546540090b0b8ec8c9eb34953ad5cad",
+            "candidate_bytes": 5887,
+            "candidate_sha256": "30785755908bf07f1491acee369235ffd5cae9b2171806ea9827ed546ed2a795",
+            "manifest_sha256": "dda2508f9cd4c1f2537b9623056dbc4838f66698b8bc305c159910a2503f5267",
+            "closure_sha256": "67025a1c84f58109e9820c7916e29ea8c8fc13e92743878f677d1367f30b185f",
+        },
+    )
+    rows = manifest.get("fixtures")
+    require(type(rows) is list and len(rows) == len(expected_previous),
+            "previous-active TypeAlias fixture count changed")
+    from tools.candidate.source_closure_ast_comparison import normalize
+    from tools.candidate.source_closure_candidate_tree import wire
+
+    for row, expected in zip(rows, expected_previous, strict=True):
+        stem = expected["stem"]
+        require(type(row) is dict and row.get("stem") == stem,
+                f"previous-active {stem} fixture order/name changed")
+        logical_path = f"spec/frontend/fixtures/type_alias_pin_projection/{stem}.cr"
+        source = read_regular(root, Path(logical_path), expected["source_sha256"],
+                              f"previous-active {stem} logical source")
+        candidate_path = PREVIOUS_ACTIVE_FIXTURE_ROOT / f"{stem}.candidate-v5.json"
+        candidate_raw = read_regular(root, candidate_path, expected["candidate_sha256"],
+                                     f"previous-active {stem} candidate")
+        source_meta = row.get("source")
+        artifacts = row.get("artifacts")
+        require(source_meta == {
+            "path": logical_path,
+            "fixture_path": f"spec/frontend/fixtures/type_alias_pin_projection_live_epoch_10/{stem}.cr",
+            "bytes": expected["source_bytes"],
+            "sha256": expected["source_sha256"],
+        } and type(artifacts) is dict and artifacts.get("candidate") == {
+            "path": f"spec/frontend/fixtures/type_alias_pin_projection_live_epoch_11/{stem}.candidate-v5.json",
+            "bytes": expected["candidate_bytes"],
+            "sha256": expected["candidate_sha256"],
+        }, f"previous-active {stem} source/artifact manifest row changed")
+        candidate = strict_json(candidate_raw, f"previous-active {stem} candidate")
+        capture = {
+            "manifest_sha256": expected["manifest_sha256"],
+            "closure_sha256": expected["closure_sha256"],
+            "head": PREVIOUS_ACTIVE_HEAD,
+            "pin": PIN_IDENTITY,
+            "schema_sha256": PREVIOUS_ACTIVE_MAP_SHA256,
+            "candidate_schema_id": V5_ID,
+            "candidate_schema_version": 5,
+        }
+        expected_member = {
+            "order": 0,
+            "path": logical_path,
+            "bytes": expected["source_bytes"],
+            "sha256": expected["source_sha256"],
+        }
+        require(candidate.get("capture") == capture and candidate.get("member") == expected_member,
+                f"previous-active {stem} candidate capture/member identity changed")
+        document = wire.validate_artifact_bytes(
+            candidate_raw,
+            expected_sha256=expected["candidate_sha256"],
+            expected_member=expected_member,
+            capture=capture,
+            schema=current_schema,
+            source_bytes=source,
+            candidate_schema_id=V5_ID,
+        )
+        require(document["parse"] == {"status": "Complete", "issue": None} and
+                document["projection"] == {"status": "Complete", "issue": None},
+                f"previous-active {stem} candidate is not structurally complete under current V5")
+
+        calls: list[tuple[Any, ...]] = []
+        original_graph = normalize._graph.build_candidate_graph
+
+        def observe_graph(*args: Any, **kwargs: Any) -> Any:
+            calls.append(args)
+            return original_graph(*args, **kwargs)
+
+        normalize._graph.build_candidate_graph = observe_graph
+        try:
+            result = normalize.normalize_member(
+                candidate_raw,
+                expected_artifact_sha256=expected["candidate_sha256"],
+                expected_member=expected_member,
+                capture=capture,
+                candidate_schema=current_schema,
+                source_bytes=source,
+                pin_schema=pin_schema,
+                candidate_schema_id=V5_ID,
+                candidate_route=route,
+                candidate_schema_sha256=current_sha,
+                candidate_schema_bytes=current_map_raw,
+            )
+        finally:
+            normalize._graph.build_candidate_graph = original_graph
+
+        require(result.candidate_parse_status == "Complete" and result.candidate_projection_status == "Complete",
+                f"previous-active {stem} stale route was refused before complete wire validation")
+        require(result.normalization_status == "Rejected" and result.tree is None and result.issue is not None and
+                (result.issue.code, result.issue.path) == ("CandidateSchemaRouteMismatch", "$candidate_schema"),
+                f"previous-active {stem} refusal differs: {result.issue!r}")
+        require(calls == [], f"previous-active {stem} candidate graph was built before stale-route rejection")
+
+
 def run(repo_root: Path) -> None:
     require(repo_root.is_absolute() and repo_root.is_dir() and not repo_root.is_symlink(),
             "repository root must be an absolute regular directory")
@@ -267,10 +428,19 @@ def run(repo_root: Path) -> None:
                 f"{fixture['stem']} stale route refusal differs: {result.issue!r}")
         require(calls == [], f"{fixture['stem']} candidate graph was built before stale-route rejection")
 
+    check_previous_active_epoch_against_current_route(
+        root,
+        current_schema,
+        current_map_raw,
+        current_sha,
+        route,
+        pin_schema,
+    )
+
     print(
         "PASS scope=synthetic-stale-epoch-control "
-        f"historical_map={OLD_MAP_SHA256} current_map={current_sha} "
-        f"fixtures={len(EXPECTED_FIXTURES)} held_map_replay=accepted "
+        f"historical_map={OLD_MAP_SHA256} previous_active_map={PREVIOUS_ACTIVE_MAP_SHA256} current_map={current_sha} "
+        f"fixtures={len(EXPECTED_FIXTURES)}+2 held_map_replay=accepted "
         "current_map_structural_replay=accepted "
         "current_route=CandidateSchemaRouteMismatch graph_builds=0"
     )

@@ -162,7 +162,7 @@ describe "candidate schema v4/v5 append-only producer domains" do
     historical_schema_bytes = File.read(historical_schema_path)
     historical_schema_sha256 = Digest::SHA256.hexdigest(historical_schema_bytes)
 
-    schema_sha256.should eq("c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7")
+    schema_sha256.should eq("5c66fed7abaf547611a2c70d99497f0503389a52eaa5cda218b6a7a07abad563")
     named_argument_domain_map_kinds(schema_path).should eq(
       CandidateSourceClosureTree::MemberSerializer::V5_SYNTAX_NODE_KINDS + %w(BeginRescue RescueArm RescueTypeList RangeLiteral)
     )
@@ -365,6 +365,70 @@ describe "candidate schema v4/v5 append-only producer domains" do
         end
         error.message.should eq(CandidateSourceClosureTree::MemberSerializer::BEGIN_RESCUE_GUARD_MESSAGE)
         Dir.entries(output_dir).select { |entry| entry != "." && entry != ".." }.should be_empty
+      ensure
+        FileUtils.rm_rf(base)
+      end
+    end
+  end
+
+  it "admits a RangeLiteral only under the exact successor map and refuses stale capture before publication" do
+    source = <<-CRYSTAL
+      private module CharacterLiteralSourceShape
+        def self.read(bytes : Bytes, lower : Int32, upper : Int32) : Bytes
+          prefix = lower
+          CharacterLiteralLexeme.new(String.new(bytes[lower...upper]), upper + 1)
+        end
+      end
+      CRYSTAL
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("producer-range-spec", "mem://producer-range", "root"),
+      source.to_slice,
+    )
+    parsed = AdamasV2::Parser.new(revision).parse
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    parsed.tree.not_nil!.nodes.any? { |node| node.kind.to_s == "RangeLiteral" }.should be_true
+
+    current_schema_path = "tools/candidate/source_closure_candidate_schema_v5.json"
+    current_schema_sha256 = Digest::SHA256.hexdigest(File.read(current_schema_path))
+    current_schema_sha256.should eq("5c66fed7abaf547611a2c70d99497f0503389a52eaa5cda218b6a7a07abad563")
+    {current_schema_sha256, "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7"}.each do |schema_sha256|
+      base = File.tempname(prefix: "range-capture-identity", suffix: nil)
+      repo_root = File.join(base, "repo")
+      output_dir = File.join(base, "out")
+      source_dir = File.join(repo_root, "src")
+      Dir.mkdir(base)
+      Dir.mkdir(repo_root)
+      Dir.mkdir(output_dir)
+      Dir.mkdir(source_dir)
+
+      begin
+        File.write(File.join(source_dir, "adamas_v2.cr"), source)
+        identity = named_argument_domain_producer_identity(schema_sha256)
+        view_path = File.join(base, "verified-view.json")
+        view_bytes = named_argument_domain_producer_view(identity, source)
+        File.write(view_path, view_bytes)
+        view = CandidateSourceClosureTree::VerifiedView.load(
+          view_path,
+          Digest::SHA256.hexdigest(view_bytes),
+          identity,
+        )
+
+        if schema_sha256 == current_schema_sha256
+          summary = CandidateSourceClosureTree::CaptureRunner.new(repo_root, output_dir, view).run
+          summary.status.should eq("Complete")
+          summary.published_count.should eq(1)
+          artifact = JSON.parse(File.read(File.join(output_dir, "member-000000.json"))).as_h
+          artifact["parse"].as_h["status"].as_s.should eq("Complete")
+          artifact["projection"].as_h["status"].as_s.should eq("Complete")
+          has_range = artifact["tree"].as_h["nodes"].as_a.any? { |node| node.as_h["kind"].as_s == "RangeLiteral" }
+          has_range.should be_true
+        else
+          error = expect_raises(CandidateSourceClosureTree::ProjectionRejected) do
+            CandidateSourceClosureTree::CaptureRunner.new(repo_root, output_dir, view, 0).run
+          end
+          error.message.should eq(CandidateSourceClosureTree::MemberSerializer::EXCLUSIVE_INDEX_RANGE_GUARD_MESSAGE)
+          Dir.entries(output_dir).select { |entry| entry != "." && entry != ".." }.should be_empty
+        end
       ensure
         FileUtils.rm_rf(base)
       end
