@@ -794,6 +794,48 @@ describe "ProjectNominalIndexBuilder resource budgets" do
 end
 
 describe "ProjectNominalIndexBuilder structural and ownership guards" do
+  it "keeps a caller-supplied local-ready snapshot unavailable when it carries pinned require edges" do
+    unit = project_nominal_manual_unit(
+      File.join(Dir.current, ".cache/oracle/verification/project-nominal/preparation/pinned-edge-root.cr"),
+      "require \"sync/mutex\"\nclass PinnedEdgeRoot\nend\n",
+      "project-nominal-pinned-edge",
+      "project-nominal-pinned-edge-root"
+    )
+    discovered = AdamasV2::LocalRequireDiscovery.discover(unit[:parsed])
+    discovered.size.should eq(1)
+    authored = discovered.first
+    pinned_edge = AdamasV2::PinnedRequireEdge.new(
+      unit[:key],
+      unit[:revision],
+      authored.literal,
+      authored.source_range,
+      0_u64,
+      nil,
+      nil,
+      AdamasV2::PinnedRequireEdgeResolution::NotFound
+    )
+    sources = AdamasV2::ProjectSourceSnapshot.new(
+      unit[:key],
+      {unit[:key] => unit[:captured]},
+      ([] of AdamasV2::LocalRequireEdge),
+      AdamasV2::SourceClosureStatus::CapturedForLocalProfile,
+      AdamasV2::SourceCaptureStatus::Stable,
+      [pinned_edge],
+      false
+    )
+    sources.contains_pinned_sources?.should be_true
+
+    result = AdamasV2::ProjectNominalIndexBuilder.build(
+      project_nominal_parsed_snapshot(sources, {unit[:key] => unit[:parsed]}),
+      project_nominal_budget
+    )
+
+    result.should be_a(AdamasV2::ProjectNominalUnavailable)
+    result.as(AdamasV2::ProjectNominalUnavailable).reason.should eq(
+      AdamasV2::ProjectNominalUnavailableReason::NotReady
+    )
+  end
+
   it "indexes a supported snapshot with a nonexistent canonical source path" do
     path = File.join(
       Dir.current,

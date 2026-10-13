@@ -55,7 +55,8 @@ module AdamasV2
       sources = parsed.sources
       return rejected("UnsupportedSourceSnapshotClass", "source snapshot must have the exact supported concrete class") unless sources.class == ProjectSourceSnapshot
 
-      unless parsed.readiness.ready_for_semantic_phase? && sources.closure_status.captured_for_local_profile? && sources.capture_status.stable?
+      unless parsed.readiness.ready_for_semantic_phase? && sources.closure_status.captured_for_local_profile? &&
+             sources.capture_status.stable? && !sources.contains_pinned_sources?
         return unavailable(ProjectNominalUnavailableReason::NotReady, "compile session is not ready with a stable captured local-profile graph")
       end
       return rejected("CompileDiagnosticsPresent", "ready parsed snapshot contains compile diagnostics") unless parsed.diagnostic_count == 0

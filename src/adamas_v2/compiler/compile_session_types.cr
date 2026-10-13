@@ -87,6 +87,7 @@ module AdamasV2
 
   enum SourceClosureStatus
     CapturedForLocalProfile
+    CapturedWithPinnedSources
     UnknownExternalDependency
     Missing
     Unsupported
@@ -124,6 +125,9 @@ module AdamasV2
     ParserOwnershipMismatch
     ParseFailure
     StaleSnapshot
+    PinnedProfileRefusal
+    PinnedTargetMismatch
+    PinnedRequireRefusal
   end
 
   class CompileDiagnostic
@@ -133,6 +137,7 @@ module AdamasV2
     getter unit : SourceUnitKey?
     getter revision : SourceRevision?
     getter range : SourceSpan | RawByteRange | Nil
+    getter detail_code : String?
 
     def initialize(
       @phase : CompileDiagnosticPhase,
@@ -141,7 +146,9 @@ module AdamasV2
       @unit : SourceUnitKey?,
       @revision : SourceRevision?,
       @range : SourceSpan | RawByteRange | Nil = nil,
+      detail_code : String? = nil,
     )
+      @detail_code = detail_code.try { |value| String.new(value.to_slice) }
       if source_revision = @revision
         source_unit = @unit || raise ArgumentError.new("a revision-owned diagnostic requires a unit")
         raise ArgumentError.new("diagnostic unit and revision unit must match") unless source_revision.unit == source_unit
@@ -202,6 +209,48 @@ module AdamasV2
     end
   end
 
+  enum PinnedRequireEdgeResolution
+    Pending
+    Resolved
+    NotFound
+    Refused
+    BudgetExceeded
+    CaptureFailure
+  end
+
+  # A separately owned edge inventory for the configured pinned-source route.
+  # It is evidence of attempted resolution, not proof that every source was
+  # captured or parsed successfully.
+  class PinnedRequireEdge
+    getter consumer : SourceUnitKey
+    getter consumer_revision : SourceRevision
+    getter literal : String
+    getter source_range : SourceSpan
+    getter ordinal : UInt64
+    getter origin_root_id : String?
+    getter target : SourceUnitKey?
+    getter resolution : PinnedRequireEdgeResolution
+    getter detail_code : String?
+
+    def initialize(
+      @consumer : SourceUnitKey,
+      @consumer_revision : SourceRevision,
+      literal : String,
+      @source_range : SourceSpan,
+      @ordinal : UInt64,
+      origin_root_id : String? = nil,
+      @target : SourceUnitKey? = nil,
+      @resolution : PinnedRequireEdgeResolution = PinnedRequireEdgeResolution::Pending,
+      detail_code : String? = nil,
+    )
+      @literal = String.new(literal.to_slice)
+      @origin_root_id = origin_root_id.try { |value| String.new(value.to_slice) }
+      @detail_code = detail_code.try { |value| String.new(value.to_slice) }
+      raise ArgumentError.new("pinned require edge revision has a different unit") unless @consumer_revision.unit == @consumer
+      @source_range.validate_for!(@consumer_revision)
+    end
+  end
+
   class CapturedUnit
     getter canonical_absolute_path : String
     getter revision : SourceRevision
@@ -230,6 +279,8 @@ module AdamasV2
 
     @units : Hash(SourceUnitKey, CapturedUnit)
     @local_requires : Array(LocalRequireEdge)
+    @pinned_requires : Array(PinnedRequireEdge)
+    @contains_pinned_sources : Bool
 
     def initialize(
       @root : SourceUnitKey,
@@ -237,9 +288,13 @@ module AdamasV2
       local_requires : Array(LocalRequireEdge),
       @closure_status : SourceClosureStatus,
       @capture_status : SourceCaptureStatus,
+      pinned_requires : Array(PinnedRequireEdge) = [] of PinnedRequireEdge,
+      contains_pinned_sources : Bool = false,
     )
       @units = units.dup
       @local_requires = local_requires.dup
+      @pinned_requires = pinned_requires.dup
+      @contains_pinned_sources = contains_pinned_sources || !@pinned_requires.empty? || @closure_status.captured_with_pinned_sources?
     end
 
     def units : Hash(SourceUnitKey, CapturedUnit)
@@ -255,7 +310,19 @@ module AdamasV2
     end
 
     def require_edge_count : Int32
-      @local_requires.size
+      @local_requires.size + @pinned_requires.size
+    end
+
+    def pinned_requires : Array(PinnedRequireEdge)
+      @pinned_requires.dup
+    end
+
+    def pinned_require_edge_count : Int32
+      @pinned_requires.size
+    end
+
+    def contains_pinned_sources? : Bool
+      @contains_pinned_sources
     end
   end
 

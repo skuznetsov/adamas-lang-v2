@@ -27,8 +27,8 @@ module AdamasV2
     end
 
     def compile(*, root_path : String, output_directory : String, target : String, mode : String) : ProductCompileResult
-      snapshot = @session.run(root_path: root_path)
-      unless snapshot.readiness.ready_for_semantic_phase?
+      snapshot = @session.run(root_path: root_path, target: target)
+      unless snapshot.readiness.ready_for_semantic_phase? && !snapshot.sources.contains_pinned_sources?
         return ProductCompileResult.new(snapshot, nil)
       end
 

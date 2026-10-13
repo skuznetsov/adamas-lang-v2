@@ -18,6 +18,7 @@ require "spec"
 require "file_utils"
 require "digest/sha256"
 require "../../src/adamas_v2"
+require "../support/pinned_crystal_source_workspace"
 
 private class CompileSessionSpecWorkspace
   @@next_id = 0
@@ -257,14 +258,17 @@ private def run_compile_session(
   provider : RecordingFileSourceProvider? = nil,
   parser : RecordingSingleUnitParser? = nil,
   root_path : String? = nil,
+  pinned_configuration : AdamasV2::PinnedCrystalSourceEnvironment | AdamasV2::PinnedProfileRefusal | Nil = nil,
+  target : String? = nil,
 )
   source_provider = provider || RecordingFileSourceProvider.new(workspace.root)
   unit_parser = parser || RecordingSingleUnitParser.new
   result = AdamasV2::CompileSession.new(
     source_provider: source_provider,
     unit_parser: unit_parser,
-    budget: budget
-  ).run(root_path: root_path || workspace.absolute("root.cr"))
+    budget: budget,
+    pinned_configuration: pinned_configuration
+  ).run(root_path: root_path || workspace.absolute("root.cr"), target: target)
   {result, source_provider, unit_parser}
 end
 
@@ -1171,6 +1175,241 @@ describe "AdamasV2::CompileSession" do
     second_tree = second.tree.not_nil!
     expect_raises(AdamasV2::NodeRef::OwnerMismatchError) do
       second_tree.resolve(first_tree.root)
+    end
+  end
+
+  it "captures an exact pinned mutex source and keeps the resulting graph out of semantic readiness" do
+    workspace = CompileSessionSpecWorkspace.new
+    profile_workspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace.new
+    begin
+      workspace.write("root.cr", "require \"sync/mutex\"\n1\n")
+      profile_result = profile_workspace.load_profile
+      profile_result.should be_a(AdamasV2::PinnedCrystalSourceEnvironment)
+      environment = profile_result.as(AdamasV2::PinnedCrystalSourceEnvironment)
+
+      result, _, _ = run_compile_session(
+        workspace,
+        pinned_configuration: environment,
+        target: environment.target
+      )
+
+      mutex_path = File.join(profile_workspace.pin_src_root, "sync", "mutex.cr")
+      mutex = result.sources.units.values.find { |unit| unit.canonical_absolute_path == mutex_path }
+      mutex.should_not be_nil
+      captured_mutex = mutex.not_nil!
+      captured_mutex.byte_count.should eq(2_647_i64)
+      captured_mutex.content_sha256.should eq(AdamasV2::SpecSupport::PINNED_CRYSTAL_MUTEX_SHA256)
+      result.sources.pinned_requires.any? do |edge|
+        edge.literal == "sync/mutex" && edge.target == captured_mutex.key
+      end.should be_true
+      result.sources.require_edge_count.should eq(
+        result.sources.local_requires.size + result.sources.pinned_requires.size
+      )
+      ordinals = result.sources.local_requires.map(&.ordinal) + result.sources.pinned_requires.map(&.ordinal)
+      ordinals = ordinals.sort
+      ordinals.should eq(Array(UInt64).new(ordinals.size) { |index| index.to_u64 })
+      result.sources.contains_pinned_sources?.should be_true
+      result.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+
+      limited, local_provider, _ = run_compile_session(
+        workspace,
+        compile_session_budget(max_units: 1),
+        pinned_configuration: environment,
+        target: environment.target
+      )
+      limited.sources.unit_count.should eq(1)
+      limited.sources.pinned_requires.size.should eq(1)
+      limited.sources.pinned_requires.first.ordinal.should eq(0_u64)
+      limited.sources.pinned_requires.first.resolution.should eq(AdamasV2::PinnedRequireEdgeResolution::BudgetExceeded)
+      local_provider.capture_attempts.size.should eq(1)
+      limited.sources.contains_pinned_sources?.should be_true
+      limited.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+    ensure
+      profile_workspace.remove
+      workspace.remove
+    end
+  end
+
+  it "shares unit and aggregate byte budgets across local and pinned graph edges" do
+    workspace = CompileSessionSpecWorkspace.new
+    profile_workspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace.new
+    begin
+      root_source = "require \"./local\"\nrequire \"sync/mutex\"\n1\n"
+      local_source = "2\n"
+      workspace.write("root.cr", root_source)
+      workspace.write("local.cr", local_source)
+      profile_result = profile_workspace.load_profile
+      profile_result.should be_a(AdamasV2::PinnedCrystalSourceEnvironment)
+      environment = profile_result.as(AdamasV2::PinnedCrystalSourceEnvironment)
+
+      unit_limited, unit_provider, _ = run_compile_session(
+        workspace,
+        compile_session_budget(max_units: 2),
+        pinned_configuration: environment,
+        target: environment.target
+      )
+      unit_limited.sources.unit_count.should eq(2)
+      unit_provider.capture_attempts.map(&.[:path]).should eq([
+        workspace.absolute("root.cr"),
+        workspace.absolute("local.cr"),
+      ])
+      unit_limited.sources.pinned_requires.size.should eq(1)
+      unit_limited.sources.pinned_requires.first.literal.should eq("sync/mutex")
+      unit_limited.sources.pinned_requires.first.ordinal.should eq(1_u64)
+      unit_limited.sources.pinned_requires.first.resolution.should eq(AdamasV2::PinnedRequireEdgeResolution::BudgetExceeded)
+      unit_limited.sources.local_requires.first.ordinal.should eq(0_u64)
+      unit_limited.sources.require_edge_count.should eq(2)
+      unit_limited.sources.contains_pinned_sources?.should be_true
+      unit_limited.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+
+      exact_local_bytes = root_source.bytesize.to_i64 + local_source.bytesize.to_i64
+      byte_limited, byte_provider, _ = run_compile_session(
+        workspace,
+        compile_session_budget(max_aggregate_bytes: exact_local_bytes),
+        pinned_configuration: environment,
+        target: environment.target
+      )
+      byte_limited.sources.unit_count.should eq(2)
+      byte_provider.capture_attempts.map(&.[:path]).should eq([
+        workspace.absolute("root.cr"),
+        workspace.absolute("local.cr"),
+      ])
+      byte_limited.sources.units.values.any? do |unit|
+        unit.canonical_absolute_path == File.join(profile_workspace.pin_src_root, "sync", "mutex.cr")
+      end.should be_false
+      byte_limited.sources.pinned_requires.size.should eq(1)
+      byte_limited.sources.pinned_requires.first.ordinal.should eq(1_u64)
+      byte_limited.sources.pinned_requires.first.resolution.should eq(AdamasV2::PinnedRequireEdgeResolution::BudgetExceeded)
+      byte_limited.sources.local_requires.first.ordinal.should eq(0_u64)
+      byte_limited.sources.require_edge_count.should eq(2)
+      byte_limited.sources.contains_pinned_sources?.should be_true
+      byte_limited.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+    ensure
+      profile_workspace.remove
+      workspace.remove
+    end
+  end
+
+  it "fails closed on an explicit profile refusal without falling back to local-only capture" do
+    workspace = CompileSessionSpecWorkspace.new
+    profile_workspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace.new
+    begin
+      workspace.write("root.cr", "require \"sync/mutex\"\n1\n")
+      File.write(profile_workspace.authority_path, "{}\n")
+      profile_result = profile_workspace.load_profile
+      profile_result.should be_a(AdamasV2::PinnedProfileRefusal)
+      refusal = profile_result.as(AdamasV2::PinnedProfileRefusal)
+      provider = RecordingFileSourceProvider.new(workspace.root)
+      parser = RecordingSingleUnitParser.new
+
+      result = AdamasV2::CompileSession.new(
+        source_provider: provider,
+        unit_parser: parser,
+        budget: compile_session_budget,
+        pinned_configuration: refusal
+      ).run(root_path: workspace.absolute("root.cr"), target: AdamasV2::SpecSupport::PINNED_CRYSTAL_TARGET)
+
+      provider.capture_attempts.should be_empty
+      parser.calls.should be_empty
+      result.sources.contains_pinned_sources?.should be_true
+      result.sources.closure_status.should eq(AdamasV2::SourceClosureStatus::Rejected)
+      result.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+      result.diagnostics.first.code.should eq(AdamasV2::CompileDiagnosticCode::PinnedProfileRefusal)
+      result.diagnostics.first.detail_code.should eq(refusal.code.to_s)
+    ensure
+      profile_workspace.remove
+      workspace.remove
+    end
+  end
+
+  it "refuses a mismatched explicit target before local capture or parsing" do
+    workspace = CompileSessionSpecWorkspace.new
+    profile_workspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace.new
+    begin
+      workspace.write("root.cr", "require \"sync/mutex\"\n1\n")
+      profile_result = profile_workspace.load_profile
+      profile_result.should be_a(AdamasV2::PinnedCrystalSourceEnvironment)
+      environment = profile_result.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      provider = RecordingFileSourceProvider.new(workspace.root)
+      parser = RecordingSingleUnitParser.new
+
+      result = AdamasV2::CompileSession.new(
+        source_provider: provider,
+        unit_parser: parser,
+        budget: compile_session_budget,
+        pinned_configuration: environment
+      ).run(root_path: workspace.absolute("root.cr"), target: "x86_64-unknown-linux-gnu")
+
+      provider.capture_attempts.should be_empty
+      parser.calls.should be_empty
+      result.sources.contains_pinned_sources?.should be_true
+      result.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+      result.diagnostics.first.code.should eq(AdamasV2::CompileDiagnosticCode::PinnedTargetMismatch)
+    ensure
+      profile_workspace.remove
+      workspace.remove
+    end
+  end
+
+  it "refuses a configured profile when the requested target is missing" do
+    workspace = CompileSessionSpecWorkspace.new
+    profile_workspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace.new
+    begin
+      workspace.write("root.cr", "1\n")
+      profile_result = profile_workspace.load_profile
+      profile_result.should be_a(AdamasV2::PinnedCrystalSourceEnvironment)
+      environment = profile_result.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      provider = RecordingFileSourceProvider.new(workspace.root)
+      parser = RecordingSingleUnitParser.new
+
+      result = AdamasV2::CompileSession.new(
+        source_provider: provider,
+        unit_parser: parser,
+        budget: compile_session_budget,
+        pinned_configuration: environment
+      ).run(root_path: workspace.absolute("root.cr"))
+
+      provider.capture_attempts.should be_empty
+      parser.calls.should be_empty
+      result.sources.contains_pinned_sources?.should be_true
+      result.sources.closure_status.should eq(AdamasV2::SourceClosureStatus::Rejected)
+      result.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+      result.diagnostics.first.code.should eq(AdamasV2::CompileDiagnosticCode::PinnedTargetMismatch)
+      result.diagnostics.first.detail_code.should eq("MissingTarget")
+    ensure
+      profile_workspace.remove
+      workspace.remove
+    end
+  end
+
+  it "marks a configured but absent pinned require as unresolved pinned participation" do
+    workspace = CompileSessionSpecWorkspace.new
+    profile_workspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace.new
+    begin
+      workspace.write("root.cr", "require \"unlisted_dependency\"\n1\n")
+      profile_result = profile_workspace.load_profile
+      profile_result.should be_a(AdamasV2::PinnedCrystalSourceEnvironment)
+      environment = profile_result.as(AdamasV2::PinnedCrystalSourceEnvironment)
+
+      result, provider, parser = run_compile_session(
+        workspace,
+        pinned_configuration: environment,
+        target: environment.target
+      )
+
+      provider.capture_attempts.size.should eq(1)
+      parser.calls.size.should eq(1)
+      result.sources.pinned_requires.size.should eq(1)
+      result.sources.pinned_requires.first.literal.should eq("unlisted_dependency")
+      result.sources.pinned_requires.first.ordinal.should eq(0_u64)
+      result.sources.pinned_requires.first.resolution.should eq(AdamasV2::PinnedRequireEdgeResolution::NotFound)
+      result.sources.require_edge_count.should eq(1)
+      result.sources.contains_pinned_sources?.should be_true
+      result.sources.closure_status.should eq(AdamasV2::SourceClosureStatus::UnknownExternalDependency)
+      result.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+    ensure
+      profile_workspace.remove
+      workspace.remove
     end
   end
 end

@@ -1,0 +1,157 @@
+{
+  "schema": "adamas-v2-pinned-stdlib-require-consumer-evidence/v1",
+  "status": "VERIFIED_BOUNDED_PROGRAMMATIC_CONSUMER",
+  "claim_ceiling": "A programmatic CompileSession consumer can resolve and capture a source selected by one product-locked Crystal profile, retain source/origin identity under shared budgets, and keep pinned-participating graphs outside semantic/native readiness. This does not establish CLI wiring, pinned-body semantics or native execution, recursive standard-library closure, complete Crystal support, or S1.",
+  "destinations": {
+    "sdd": "docs/PINNED_STDLIB_REQUIRE_CONSUMER_SDD.md",
+    "evidence": ".landmark/evidence/pinned-stdlib-require-consumer.json",
+    "features": "FEATURES.md#infrastructure",
+    "landmarks": "LANDMARKS.md#current-verified-boundary"
+  },
+  "baseline_red": {
+    "base_head": "417782c659d60f9d972504e9c55b6753c78160eb",
+    "repository_clean_at_baseline": true,
+    "private_packet": "/private/tmp/adamas-v2-pinned-require-consumer-docs-20261013-01/pinned-stdlib-require-consumer-red.json",
+    "private_packet_bytes": 5849,
+    "private_packet_sha256": "d8bbbccd19c09215891b988b9e430e1230460af32bef6bf861efff2344f69dc8",
+    "private_receipt": "/private/tmp/adamas-v2-pinned-require-consumer-red-20261013-03/execution-01/process/step-result.json",
+    "private_receipt_bytes": 1545,
+    "private_receipt_sha256": "a52f89f3c48f3540e7385235f680849f981d60fdbdabeb65f3c39238d4f6645a",
+    "observed": "The private exact-source assertion for require sync/mutex failed at captured_pin.should_not be_nil: 1 example, 1 failure, 0 errors, 0 pending. The spec used the local-only CompileSession configuration; this was a baseline falsifier, not a consumer gate.",
+    "held_source": {
+      "path": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src/sync/mutex.cr",
+      "crystal_version": "1.21.1",
+      "crystal_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "bytes": 2647,
+      "sha256": "fc37403fa96bc9765e855d5f316aa72041463ccc287a84abca94aa368dadd7a7"
+    }
+  },
+  "contract": {
+    "consumer": "Programmatic CompileSession; ProductCompiler forwards its explicit target.",
+    "configuration": "PinnedCrystalSourceEnvironment | PinnedProfileRefusal | Nil; only Nil means local-only.",
+    "profile": {
+      "target": "aarch64-apple-darwin25.6.0",
+      "crystal_version": "1.21.1",
+      "crystal_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "authority_sha256": "65476cf9ba0e191bd13540b7c6ee94373e98d08c15b0494211d6c111374f19f0"
+    },
+    "authority": "The strict loader and product-owned profile lock bind the explicit authority document, target, Crystal profile, canonical pin-src/pin-lib roots, inventory state, and origin identities. Caller-provided inventories and ambient CRYSTAL_PATH are not accepted as authority.",
+    "candidate_order": "Candidate-17 ordering for this profile: pin-lib, pin-src, then target-specific lib_c below pin-src when present. A conflicting earlier live candidate or stale identity refuses instead of falling through to a later candidate.",
+    "capture_and_graph": "The selected sync/mutex bytes are checked before parsing. Local and pinned units share unit, require-edge, depth, per-file-byte, aggregate-byte, and parse budgets; edge ordinals are global. Captured origin identities bind provider selection and revalidation. Project-relative paths remain local, while a pinned-origin relative require stays in that physical pinned root.",
+    "readiness_firewall": "Any pinned-source participation, including refusal, not-found, or unsupported body, marks the snapshot NotReady. The semantic input validator rejects the marker and ProductCompiler does not enter native compilation."
+  },
+  "tested_state": {
+    "branch": "codex/bootstrap",
+    "base_head": "417782c659d60f9d972504e9c55b6753c78160eb",
+    "implementation_worktree_was_dirty": true,
+    "documentation_was_applied_after_verification": true,
+    "documentation_paths_were_not_gate_inputs": true,
+    "source_spec_input_count": 1215,
+    "source_spec_before": {
+      "path": "/private/tmp/adamas-v2-pinned-require-consumer-full-suite-20261013-01/execution-01/pre-inputs.json",
+      "bytes": 217914,
+      "sha256": "c5a6e7ad394105e67678c846980966c8024ed8012ee2442ae214a5e37aa92059"
+    },
+    "source_spec_after": {
+      "path": "/private/tmp/adamas-v2-pinned-require-consumer-full-suite-20261013-01/execution-01/post-inputs.json",
+      "bytes": 217914,
+      "sha256": "c5a6e7ad394105e67678c846980966c8024ed8012ee2442ae214a5e37aa92059"
+    },
+    "source_spec_inputs_unchanged": true,
+    "crystal": {
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "executable_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+    }
+  },
+  "verification": {
+    "environment_focus": {
+      "summary": "12 examples, 0 failures, 0 errors, 0 pending",
+      "receipt": "/private/tmp/adamas-v2-pinned-source-environment-focused-20261013-08/process/pinned-source-environment-spec/step-result.json",
+      "receipt_bytes": 1488,
+      "receipt_sha256": "4086f9b1ee55694f8a8fd7a3db544104e5189280c158bcb481ca90e2107f4bc9",
+      "stdout_sha256": "49e47c658357b01aad0a72d7d7fd3872ec00a2cdac00e9d9cf1d2e146ba1a00b",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "consumer_focus": {
+      "summary": "58 examples, 0 failures, 0 errors, 0 pending",
+      "receipt": "/private/tmp/adamas-v2-pinned-require-consumer-focused-20261013-03/process/pinned-require-consumer-focus/step-result.json",
+      "receipt_bytes": 1551,
+      "receipt_sha256": "b995405e447d81cfa6a78e3667b25eca026729d66980cf6d3d4503255f6c5c29",
+      "stdout_sha256": "795d595aa61f2b1879e55e92e3b25764dc6956d78626c3820df34aac90a89d75",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "formatter": {
+      "status": "PASS_OBSERVED_BY_ROOT",
+      "command": "Pinned Crystal 1.21.1 crystal tool format --check over the 16 changed/new Crystal paths",
+      "exit_code": 0,
+      "stdout_bytes": 0,
+      "stderr_bytes": 0,
+      "receipt_note": "This was a separate root-run check; no SUP09 formatter receipt is claimed.",
+      "paths": [
+        "src/adamas_v2.cr",
+        "src/adamas_v2/compiler/compile_session.cr",
+        "src/adamas_v2/compiler/compile_session_types.cr",
+        "src/adamas_v2/compiler/compile_session_unit_capture.cr",
+        "src/adamas_v2/compiler/product_compiler.cr",
+        "src/adamas_v2/semantic/project_nominal_input_validator.cr",
+        "src/adamas_v2/compiler/pinned_crystal_authority_decoder.cr",
+        "src/adamas_v2/compiler/pinned_crystal_profile_lock.cr",
+        "src/adamas_v2/compiler/pinned_crystal_profile_types.cr",
+        "src/adamas_v2/compiler/pinned_crystal_require_resolver.cr",
+        "src/adamas_v2/compiler/pinned_crystal_source_environment.cr",
+        "spec/compiler/product_compiler_spec.cr",
+        "spec/frontend/compile_session_spec.cr",
+        "spec/semantic/project_nominal_index_spec.cr",
+        "spec/compiler/pinned_crystal_source_environment_spec.cr",
+        "spec/support/pinned_crystal_source_workspace.cr"
+      ]
+    },
+    "full_dynamic_suite": {
+      "status": "PASS",
+      "command": "Pinned Crystal spec --error-trace over every regular, non-symlink *_spec.cr file recursively under spec/, excluding any whose relative path has a fixtures/ component.",
+      "spec_files": 146,
+      "examples": 1799,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0,
+      "runner": "/private/tmp/adamas-v2-pinned-require-consumer-full-suite-20261013-01/run-full-suite-under-sup09.py",
+      "runner_sha256": "d1eb4a58dfe766de8f62b2ccb1bc47ff52f9278cd1e7a41f5edddcefd82a5af2",
+      "roster": "/private/tmp/adamas-v2-pinned-require-consumer-full-suite-20261013-01/execution-01/spec-roster.json",
+      "roster_sha256": "567001bbb19a19c2ebfbde6af6248006839a77a4c0820d2d019f384a47f3809b",
+      "receipt": "/private/tmp/adamas-v2-pinned-require-consumer-full-suite-20261013-01/execution-01/process/step-result.json",
+      "receipt_bytes": 8387,
+      "receipt_sha256": "1d6e5f5e114fd89f3d92e7a7364099d9e885030c7406f3509e4a4bb01fc1df25",
+      "stdout": "/private/tmp/adamas-v2-pinned-require-consumer-full-suite-20261013-01/execution-01/process/stdout.bin",
+      "stdout_bytes": 7847,
+      "stdout_sha256": "db800e706c6178640218ea50458d62889c06248793fbbccf81f77dd7c05388f8",
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "summary": "/private/tmp/adamas-v2-pinned-require-consumer-full-suite-20261013-01/execution-01/summary.json",
+      "summary_sha256": "90e171e7d4f7068697b5c60faabe623fd53b036269c1c9b1c3f5a87d91d938d9",
+      "timeout_seconds": 180,
+      "combined_output_cap_bytes": 1048576,
+      "before_after_sha256": "c5a6e7ad394105e67678c846980966c8024ed8012ee2442ae214a5e37aa92059"
+    },
+    "independent_review": {
+      "verdict": "ROBUST_WITHIN_DECLARED_SCOPE",
+      "scope": "Root independently authenticated the actual full-gate receipt and streams, exact dynamic argv, all 1,215 current source/spec bindings, 146-spec roster, byte-identical before/after inputs, process cleanup, and the pinned discovery/origin/budget and semantic/native-firewall controls."
+    }
+  },
+  "limits": [
+    "No product CLI wiring; the earlier S0 CLI refusal remains a historical observation.",
+    "No pinned-source body semantics or pinned-source native compilation.",
+    "No atomic no-follow filesystem snapshot or race-free file opening.",
+    "No general arbitrary-byte single-unit native origin policy.",
+    "No recursive standard-library closure, complete-source omission census, or full Crystal compatibility.",
+    "No S1 capability or claim; the broader S0-to-S1-to-S2-to-S3 bootstrap objective remains active."
+  ],
+  "next_signal": "Exercise an explicit CLI-configured source-discovery falsifier, then take a fresh own-source parse/frontier measurement; do not treat the historical ff13 whole-roster census or the 1,799-example regression count as current language coverage.",
+  "rollback": "Revert the consumer-specific authority lock/decoder, profile loader, resolver, shared unit-capture changes, pinned-origin/snapshot marker, target forwarding, fixtures, and tests together; preserve the existing local-only CompileSession path.",
+  "refresh_when": [
+    "Authority document bytes, profile lock, Crystal version/commit, target, or source roots change.",
+    "Candidate ordering, source identity validation, origin-bound provider/revalidation, or filesystem checks change.",
+    "CompileSession budgets, traversal/ordinal accounting, parser behavior, semantic readiness, or native firewall change.",
+    "Any source/spec input in the recorded gate roster or the verification runner/toolchain changes."
+  ]
+}

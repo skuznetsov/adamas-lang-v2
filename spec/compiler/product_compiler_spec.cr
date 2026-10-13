@@ -1,7 +1,7 @@
 require "spec"
 require "../../src/adamas_v2"
 
-private def product_compiler_test_snapshot(label : String, ready : Bool) : AdamasV2::ParsedSourceSnapshot
+private def product_compiler_test_snapshot(label : String, ready : Bool, contains_pinned_sources : Bool = false) : AdamasV2::ParsedSourceSnapshot
   key = AdamasV2::SourceUnitKey.new(
     "product-compiler-spec-#{label}",
     "mem://product-compiler/#{label}/main.cr",
@@ -21,7 +21,9 @@ private def product_compiler_test_snapshot(label : String, ready : Bool) : Adama
     units,
     [] of AdamasV2::LocalRequireEdge,
     ready ? AdamasV2::SourceClosureStatus::CapturedForLocalProfile : AdamasV2::SourceClosureStatus::Rejected,
-    AdamasV2::SourceCaptureStatus::Stable
+    AdamasV2::SourceCaptureStatus::Stable,
+    [] of AdamasV2::PinnedRequireEdge,
+    contains_pinned_sources
   )
   diagnostics = [] of AdamasV2::CompileDiagnostic
   unless ready
@@ -43,6 +45,7 @@ end
 
 private class ProductCompilerSessionProbe < AdamasV2::CompileSession
   getter run_count : Int32
+  getter seen_target : String?
 
   @response : AdamasV2::ParsedSourceSnapshot
 
@@ -64,10 +67,12 @@ private class ProductCompilerSessionProbe < AdamasV2::CompileSession
       )
     )
     @run_count = 0
+    @seen_target = nil
   end
 
-  def run(*, root_path : String) : AdamasV2::ParsedSourceSnapshot
+  def run(*, root_path : String, target : String? = nil) : AdamasV2::ParsedSourceSnapshot
     @run_count += 1
+    @seen_target = target
     @response
   end
 end
@@ -124,6 +129,7 @@ describe AdamasV2::ProductCompiler do
     )
 
     session.run_count.should eq(1)
+    session.seen_target.should eq("aarch64-apple-darwin25.6.0")
     result.snapshot.object_id.should eq(snapshot.object_id)
     result.native_result.should be(native_result)
     result.compiled?.should be_true
@@ -182,5 +188,28 @@ describe AdamasV2::ProductCompiler do
     result.compiled?.should be_false
     result.native_result.not_nil!.diagnostic.should be(native_diagnostic)
     native.compile_count.should eq(1)
+  end
+
+  it "never enters native compilation when the source snapshot contains pinned sources" do
+    snapshot = product_compiler_test_snapshot("pinned-marker", true, contains_pinned_sources: true)
+    session = ProductCompilerSessionProbe.new(snapshot)
+    native = ProductCompilerNativeProbe.new(
+      AdamasV2::NativeCompileResult.new(nil, AdamasV2::NativeDiagnostic.new(
+        AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
+        "native compiler must not receive pinned-source snapshots"
+      ))
+    )
+
+    result = AdamasV2::ProductCompiler.new(session: session, native_compiler: native).compile(
+      root_path: "/virtual/project/main.cr",
+      output_directory: "/private/tmp/product-compiler-pinned-output",
+      target: "aarch64-apple-darwin25.6.0",
+      mode: "debug"
+    )
+
+    result.snapshot.sources.contains_pinned_sources?.should be_true
+    result.native_result.should be_nil
+    result.compiled?.should be_false
+    native.compile_count.should eq(0)
   end
 end

@@ -2,112 +2,92 @@ module AdamasV2
   private class CompileSessionFrame
     getter unit : CapturedUnit
     getter depth : Int32
+    getter origin_root_id : String?
     getter requires : Array(DiscoveredLocalRequire)
     property next_require : Int32
 
-    def initialize(@unit : CapturedUnit, @depth : Int32, @requires : Array(DiscoveredLocalRequire))
+    def initialize(
+      @unit : CapturedUnit,
+      @depth : Int32,
+      @origin_root_id : String?,
+      @requires : Array(DiscoveredLocalRequire),
+    )
       @next_require = 0
     end
   end
 
-  # Captures and parses the source graph admitted by the local-require profile.
-  # Each invocation owns fresh traversal state and publishes immutable copies.
+  # Captures and parses the local source graph plus an explicitly configured,
+  # lock-bound pinned source profile. It never loads a profile implicitly.
   class CompileSession
     @source_provider : SourceProvider
     @unit_parser : SingleUnitParserPort
     @budget : CompileSessionBudget
+    @pinned_configuration : PinnedCrystalSourceEnvironment | PinnedProfileRefusal | Nil
 
     def initialize(
       *,
       @source_provider : SourceProvider,
       @unit_parser : SingleUnitParserPort,
       @budget : CompileSessionBudget,
+      @pinned_configuration : PinnedCrystalSourceEnvironment | PinnedProfileRefusal | Nil = nil,
     )
     end
 
-    def run(*, root_path : String) : ParsedSourceSnapshot
+    def run(*, root_path : String, target : String? = nil) : ParsedSourceSnapshot
       context = @source_provider.context
       resolver = LocalRequireResolver.new(context)
-
-      # Do not touch caller input with Path/File APIs before the resolver has
-      # rejected malformed bytes such as NUL.
-      normalized_root = root_path
       root_key = context.key_for(root_path)
-      units = Hash(SourceUnitKey, CapturedUnit).new
-      parses = Hash(SourceUnitKey, ParseResult).new
-      edges = [] of LocalRequireEdge
-      diagnostics = [] of CompileDiagnostic
-      captured_order = [] of CapturedUnit
-      frames = [] of CompileSessionFrame
-      aggregate_bytes = 0_i64
-      closure_status = SourceClosureStatus::CapturedForLocalProfile
-      capture_status = SourceCaptureStatus::Stable
 
-      root_path_result = resolver.validate_root(root_path)
-      if root_target = root_path_result.as?(LocalRequireTarget)
-        normalized_root = root_target.canonical_absolute_path
-        root_key = context.key_for(normalized_root)
-        remaining = remaining_aggregate_bytes(aggregate_bytes)
-        if remaining
-          root_limit = FileSourceProvider.effective_read_limit(@budget.max_file_bytes, remaining)
-          root_capture = @source_provider.capture(normalized_root, 0_u64, root_limit)
-          if captured = root_capture.as?(CapturedUnit)
-            if captured.byte_count > root_limit || !aggregate_can_add?(aggregate_bytes, captured.byte_count)
-              closure_status = SourceClosureStatus::BudgetExceeded
-              diagnostics << budget_diagnostic("provider capture exceeded the remaining aggregate byte budget", root_key, nil, nil)
-            elsif owned_capture?(captured, normalized_root, root_key, 0_u64, root_limit)
-              units[root_key] = captured
-              captured_order << captured
-              aggregate_bytes += captured.byte_count
-              parse_result = @unit_parser.parse(captured.revision, @budget.parse_budget)
-              if owned_parse?(parse_result, captured)
-                parses[root_key] = parse_result
-                if parse_result.status.complete?
-                  root_requires = LocalRequireDiscovery.discover(parse_result)
-                  frames << CompileSessionFrame.new(captured, 0, root_requires)
-                else
-                  closure_status = SourceClosureStatus::Rejected
-                  issue = parse_result.issue.not_nil!
-                  diagnostics << CompileDiagnostic.new(
-                    CompileDiagnosticPhase::Parse,
-                    CompileDiagnosticCode::ParseFailure,
-                    issue.message,
-                    root_key,
-                    captured.revision,
-                    issue.range
-                  )
-                end
-              else
-                closure_status = SourceClosureStatus::Rejected
-                diagnostics << CompileDiagnostic.new(
-                  CompileDiagnosticPhase::Parse,
-                  CompileDiagnosticCode::ParserOwnershipMismatch,
-                  "parser returned a result owned by a different source revision",
-                  root_key,
-                  captured.revision
-                )
-              end
-            else
-              closure_status = SourceClosureStatus::Rejected
-              diagnostics << CompileDiagnostic.new(
-                CompileDiagnosticPhase::Capture,
-                CompileDiagnosticCode::CaptureOwnershipMismatch,
-                "provider capture does not match the requested path, key, ordinal, or byte bound",
-                root_key,
-                nil
-              )
-            end
-          elsif failure = root_capture.as?(SourceCaptureFailure)
-            closure_status = capture_closure_status(failure.code)
-            diagnostics << capture_diagnostic(failure, root_key, nil, nil, root: true)
-          end
-        else
-          closure_status = SourceClosureStatus::BudgetExceeded
-          diagnostics << budget_diagnostic("aggregate byte budget is already exhausted", root_key, nil, nil)
+      case configuration = @pinned_configuration
+      when PinnedProfileRefusal
+        return configured_refusal_snapshot(
+          root_key,
+          CompileDiagnosticCode::PinnedProfileRefusal,
+          configuration.code.to_s,
+          configuration.message
+        )
+      when PinnedCrystalSourceEnvironment
+        unless requested_target = target
+          return configured_refusal_snapshot(
+            root_key,
+            CompileDiagnosticCode::PinnedTargetMismatch,
+            "MissingTarget",
+            "a configured pinned profile requires an explicit requested target"
+          )
+        end
+        unless requested_target == configuration.target
+          return configured_refusal_snapshot(
+            root_key,
+            CompileDiagnosticCode::PinnedTargetMismatch,
+            PinnedRequireRefusalCode::TargetMismatch.to_s,
+            "requested target differs from the configured pinned profile"
+          )
+        end
+      end
+
+      pinned_environment = @pinned_configuration.as?(PinnedCrystalSourceEnvironment)
+      capture = CompileSessionUnitCapture.new(@source_provider, @unit_parser, @budget, pinned_environment)
+      local_edges = [] of LocalRequireEdge
+      pinned_edges = [] of PinnedRequireEdge
+      diagnostics = [] of CompileDiagnostic
+      frames = [] of CompileSessionFrame
+      contains_pinned_sources = false
+      closure_status = SourceClosureStatus::CapturedForLocalProfile
+
+      root_result = resolver.validate_root(root_path)
+      if root_target = root_result.as?(LocalRequireTarget)
+        root_path = root_target.canonical_absolute_path
+        root_key = context.key_for(root_path)
+        outcome = capture.capture_local(root_path, root_key, 0_u64, root_key, nil, nil, root: true)
+        closure_status = absorb_outcome(closure_status, outcome, diagnostics)
+        if outcome.complete?
+          root_unit = outcome.captured.not_nil!
+          root_parse = outcome.parse_result.not_nil!
+          frames << CompileSessionFrame.new(root_unit, 0, nil, LocalRequireDiscovery.discover(root_parse))
         end
       else
-        failure = root_path_result.as(LocalRequirePathFailure)
-        closure_status = path_closure_status(failure.resolution)
+        failure = root_result.as(LocalRequirePathFailure)
+        closure_status = merge_closure_status(closure_status, path_closure_status(failure.resolution))
         code = failure.resolution.missing? ? CompileDiagnosticCode::MissingSource : CompileDiagnosticCode::UnsupportedRequire
         message = failure.resolution.missing? ? "selected root source is missing" : "selected root is outside the admitted source profile"
         diagnostics << CompileDiagnostic.new(CompileDiagnosticPhase::Capture, code, message, root_key, nil)
@@ -122,306 +102,299 @@ module AdamasV2
 
         discovered = frame.requires[frame.next_require]
         frame.next_require += 1
-        edge_ordinal = edges.size.to_u64
+        edge_ordinal = (local_edges.size + pinned_edges.size).to_u64
 
-        if edges.size >= @budget.max_require_edges
-          edges << LocalRequireEdge.new(
-            frame.unit.key,
-            frame.unit.revision,
-            discovered.literal,
-            discovered.source_range,
-            edge_ordinal,
-            nil,
-            LocalRequireResolution::BudgetExceeded
-          )
-          closure_status = SourceClosureStatus::BudgetExceeded
-          diagnostics << budget_diagnostic(
-            "require edge budget exceeded",
-            frame.unit.key,
-            frame.unit.revision,
-            discovered.source_range
-          )
-          # One refused edge is a sufficient budget witness. Do not continue
-          # scanning the remainder of an already over-budget graph.
+        if local_edges.size + pinned_edges.size >= @budget.max_require_edges
+          if frame.origin_root_id
+            contains_pinned_sources = true
+            pinned_edges << PinnedRequireEdge.new(
+              frame.unit.key,
+              frame.unit.revision,
+              discovered.literal,
+              discovered.source_range,
+              edge_ordinal,
+              frame.origin_root_id,
+              nil,
+              PinnedRequireEdgeResolution::BudgetExceeded,
+              "RequireEdgeBudget"
+            )
+          else
+            local_edges << LocalRequireEdge.new(
+              frame.unit.key,
+              frame.unit.revision,
+              discovered.literal,
+              discovered.source_range,
+              edge_ordinal,
+              nil,
+              LocalRequireResolution::BudgetExceeded
+            )
+          end
+          closure_status = merge_closure_status(closure_status, SourceClosureStatus::BudgetExceeded)
+          diagnostics << budget_diagnostic("require edge budget exceeded", frame.unit.key, frame.unit.revision, discovered.source_range)
           break
         end
 
-        case resolution = resolver.resolve(frame.unit.canonical_absolute_path, discovered.literal)
-        when LocalRequirePathFailure
-          edge_resolution = resolution.resolution
-          edges << LocalRequireEdge.new(
-            frame.unit.key,
-            frame.unit.revision,
-            discovered.literal,
-            discovered.source_range,
+        if origin_root_id = frame.origin_root_id
+          contains_pinned_sources = true
+          closure_status = handle_pinned_resolution(
+            pinned_environment.not_nil!,
+            target.not_nil!,
+            origin_root_id,
+            frame,
+            discovered,
             edge_ordinal,
-            nil,
-            edge_resolution
+            capture,
+            frames,
+            pinned_edges,
+            diagnostics,
+            closure_status
           )
-          closure_status = path_closure_status(edge_resolution)
-          code, message = require_diagnostic_details(edge_resolution, discovered.literal)
-          diagnostics << CompileDiagnostic.new(
-            CompileDiagnosticPhase::Discovery,
-            code,
-            message,
-            frame.unit.key,
-            frame.unit.revision,
-            discovered.source_range
-          )
-        when LocalRequireTarget
-          target_path = resolution.canonical_absolute_path
-          target_key = context.key_for(target_path)
-
-          # A previously captured target is already included, whether it is an
-          # active ancestor or a completed dependency. Retain the authored edge
-          # without recapturing the source or charging depth again.
-          if units.has_key?(target_key)
-            edges << LocalRequireEdge.new(
-              frame.unit.key,
-              frame.unit.revision,
-              discovered.literal,
-              discovered.source_range,
-              edge_ordinal,
-              target_key,
-              LocalRequireResolution::Resolved
-            )
-            next
-          end
-
-          if frame.depth >= @budget.max_dependency_depth
-            edges << LocalRequireEdge.new(
-              frame.unit.key,
-              frame.unit.revision,
-              discovered.literal,
-              discovered.source_range,
-              edge_ordinal,
-              target_key,
-              LocalRequireResolution::BudgetExceeded
-            )
-            closure_status = SourceClosureStatus::BudgetExceeded
-            diagnostics << budget_diagnostic(
-              "dependency depth budget exceeded",
-              frame.unit.key,
-              frame.unit.revision,
-              discovered.source_range
-            )
-            next
-          end
-
-          if units.size >= @budget.max_units
-            edges << LocalRequireEdge.new(
-              frame.unit.key,
-              frame.unit.revision,
-              discovered.literal,
-              discovered.source_range,
-              edge_ordinal,
-              target_key,
-              LocalRequireResolution::BudgetExceeded
-            )
-            closure_status = SourceClosureStatus::BudgetExceeded
-            diagnostics << budget_diagnostic(
-              "source unit budget exceeded",
-              frame.unit.key,
-              frame.unit.revision,
-              discovered.source_range
-            )
-            next
-          end
-
-          remaining = remaining_aggregate_bytes(aggregate_bytes)
-          unless remaining
-            edges << LocalRequireEdge.new(
-              frame.unit.key,
-              frame.unit.revision,
-              discovered.literal,
-              discovered.source_range,
-              edge_ordinal,
-              target_key,
-              LocalRequireResolution::BudgetExceeded
-            )
-            closure_status = SourceClosureStatus::BudgetExceeded
-            diagnostics << budget_diagnostic(
-              "aggregate byte budget is exhausted",
-              frame.unit.key,
-              frame.unit.revision,
-              discovered.source_range
-            )
-            next
-          end
-
-          child_ordinal = captured_order.size.to_u64
-          child_limit = FileSourceProvider.effective_read_limit(@budget.max_file_bytes, remaining)
-          capture_result = @source_provider.capture(target_path, child_ordinal, child_limit)
-          if captured = capture_result.as?(CapturedUnit)
-            if captured.byte_count > child_limit || !aggregate_can_add?(aggregate_bytes, captured.byte_count)
-              edges << LocalRequireEdge.new(
-                frame.unit.key,
-                frame.unit.revision,
-                discovered.literal,
-                discovered.source_range,
+        else
+          case resolution = resolver.resolve(frame.unit.canonical_absolute_path, discovered.literal)
+          when LocalRequirePathFailure
+            if resolution.resolution.unknown_external_dependency? && pinned_environment
+              contains_pinned_sources = true
+              closure_status = handle_pinned_resolution(
+                pinned_environment,
+                target.not_nil!,
+                nil,
+                frame,
+                discovered,
                 edge_ordinal,
-                target_key,
-                LocalRequireResolution::BudgetExceeded
+                capture,
+                frames,
+                pinned_edges,
+                diagnostics,
+                closure_status
               )
-              closure_status = SourceClosureStatus::BudgetExceeded
-              diagnostics << budget_diagnostic(
-                "provider capture exceeded the remaining aggregate byte budget",
-                frame.unit.key,
-                frame.unit.revision,
-                discovered.source_range
-              )
-              next
-            end
-
-            unless owned_capture?(captured, target_path, target_key, child_ordinal, child_limit)
-              closure_status = SourceClosureStatus::Rejected
-              edges << LocalRequireEdge.new(
-                frame.unit.key,
-                frame.unit.revision,
-                discovered.literal,
-                discovered.source_range,
-                edge_ordinal,
-                target_key,
-                LocalRequireResolution::CaptureFailure
-              )
-              diagnostics << CompileDiagnostic.new(
-                CompileDiagnosticPhase::Capture,
-                CompileDiagnosticCode::CaptureOwnershipMismatch,
-                "provider capture does not match the requested path, key, ordinal, or byte bound",
-                frame.unit.key,
-                frame.unit.revision,
-                discovered.source_range
-              )
-              next
-            end
-
-            units[target_key] = captured
-            captured_order << captured
-            edges << LocalRequireEdge.new(
-              frame.unit.key,
-              frame.unit.revision,
-              discovered.literal,
-              discovered.source_range,
-              edge_ordinal,
-              target_key,
-              LocalRequireResolution::Resolved
-            )
-            aggregate_bytes += captured.byte_count
-            parse_result = @unit_parser.parse(captured.revision, @budget.parse_budget)
-            unless owned_parse?(parse_result, captured)
-              closure_status = SourceClosureStatus::Rejected
-              diagnostics << CompileDiagnostic.new(
-                CompileDiagnosticPhase::Parse,
-                CompileDiagnosticCode::ParserOwnershipMismatch,
-                "parser returned a result owned by a different source revision",
-                target_key,
-                captured.revision
-              )
-              next
-            end
-
-            parses[target_key] = parse_result
-            if parse_result.status.complete?
-              child_requires = LocalRequireDiscovery.discover(parse_result)
-              next_depth = frame.depth + 1
-              frames << CompileSessionFrame.new(captured, next_depth, child_requires)
             else
-              closure_status = SourceClosureStatus::Rejected
-              issue = parse_result.issue.not_nil!
-              diagnostics << CompileDiagnostic.new(
-                CompileDiagnosticPhase::Parse,
-                CompileDiagnosticCode::ParseFailure,
-                issue.message,
-                target_key,
-                captured.revision,
-                issue.range
-              )
+              edge_resolution = resolution.resolution
+              local_edges << LocalRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, nil, edge_resolution)
+              closure_status = merge_closure_status(closure_status, path_closure_status(edge_resolution))
+              code, message = require_diagnostic_details(edge_resolution, discovered.literal)
+              diagnostics << CompileDiagnostic.new(CompileDiagnosticPhase::Discovery, code, message, frame.unit.key, frame.unit.revision, discovered.source_range)
             end
-          elsif failure = capture_result.as?(SourceCaptureFailure)
-            edge_resolution = capture_edge_resolution(failure.code)
-            edges << LocalRequireEdge.new(
+          when LocalRequireTarget
+            target_path = resolution.canonical_absolute_path
+            target_key = context.key_for(target_path)
+            if capture.units.has_key?(target_key)
+              local_edges << LocalRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, target_key, LocalRequireResolution::Resolved)
+              next
+            end
+
+            if frame.depth >= @budget.max_dependency_depth
+              local_edges << LocalRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, target_key, LocalRequireResolution::BudgetExceeded)
+              closure_status = merge_closure_status(closure_status, SourceClosureStatus::BudgetExceeded)
+              diagnostics << budget_diagnostic("dependency depth budget exceeded", frame.unit.key, frame.unit.revision, discovered.source_range)
+              next
+            end
+            if capture.unit_count >= @budget.max_units
+              local_edges << LocalRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, target_key, LocalRequireResolution::BudgetExceeded)
+              closure_status = merge_closure_status(closure_status, SourceClosureStatus::BudgetExceeded)
+              diagnostics << budget_diagnostic("source unit budget exceeded", frame.unit.key, frame.unit.revision, discovered.source_range)
+              next
+            end
+
+            child_ordinal = capture.captured_order.size.to_u64
+            outcome = capture.capture_local(target_path, target_key, child_ordinal, frame.unit.key, frame.unit.revision, discovered.source_range, root: false)
+            closure_status = absorb_outcome(closure_status, outcome, diagnostics)
+            edge_resolution = outcome.local_resolution || LocalRequireResolution::CaptureFailure
+            captured = outcome.captured
+            local_edges << LocalRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, captured.try(&.key) || target_key, edge_resolution)
+            if captured && outcome.complete?
+              parsed = outcome.parse_result.not_nil!
+              frames << CompileSessionFrame.new(captured, frame.depth + 1, nil, LocalRequireDiscovery.discover(parsed))
+            end
+          else
+            local_edges << LocalRequireEdge.new(
               frame.unit.key,
               frame.unit.revision,
               discovered.literal,
               discovered.source_range,
               edge_ordinal,
-              target_key,
-              edge_resolution
+              nil,
+              LocalRequireResolution::UnsupportedPath
             )
-            closure_status = capture_closure_status(failure.code)
-            diagnostics << capture_diagnostic(
-              failure,
+            closure_status = merge_closure_status(closure_status, SourceClosureStatus::Unsupported)
+            diagnostics << CompileDiagnostic.new(
+              CompileDiagnosticPhase::Discovery,
+              CompileDiagnosticCode::UnsupportedRequire,
+              "local require resolver returned an unsupported result",
               frame.unit.key,
               frame.unit.revision,
-              discovered.source_range,
-              root: false
+              discovered.source_range
             )
           end
         end
       end
 
-      captured_order.each do |captured|
-        revalidation_limit = FileSourceProvider.effective_read_limit(@budget.max_file_bytes, Int32::MAX.to_i64)
-        outcome = @source_provider.revalidate(captured, revalidation_limit)
-        next if outcome.is_a?(SourceRevalidationUnchanged)
-
-        capture_status = SourceCaptureStatus::ChangedDuringCapture
-        diagnostics << CompileDiagnostic.new(
-          CompileDiagnosticPhase::Revalidation,
-          CompileDiagnosticCode::StaleSnapshot,
-          revalidation_message(outcome),
-          captured.key,
-          captured.revision
-        )
+      capture_status, revalidation_diagnostics = capture.revalidate_all
+      diagnostics.concat(revalidation_diagnostics)
+      if contains_pinned_sources && closure_status.captured_for_local_profile?
+        closure_status = SourceClosureStatus::CapturedWithPinnedSources
       end
 
-      sources = ProjectSourceSnapshot.new(root_key, units, edges, closure_status, capture_status)
+      units = capture.units
+      parses = capture.parses
+      sources = ProjectSourceSnapshot.new(root_key, units, local_edges, closure_status, capture_status, pinned_edges, contains_pinned_sources)
       ready = closure_status.captured_for_local_profile? && capture_status.stable? &&
-              parses.size == units.size && parses.values.all?(&.status.complete?)
+              !contains_pinned_sources && parses.size == units.size && parses.values.all?(&.status.complete?)
       readiness = ready ? CompileReadiness::ReadyForSemanticPhase : CompileReadiness::NotReady
       ParsedSourceSnapshot.new(sources, parses, diagnostics, readiness)
     end
 
-    private def remaining_aggregate_bytes(aggregate_bytes : Int64) : Int64?
-      return nil if aggregate_bytes < 0 || aggregate_bytes > @budget.max_aggregate_bytes
-      @budget.max_aggregate_bytes - aggregate_bytes
+    private def configured_refusal_snapshot(
+      root_key : SourceUnitKey,
+      code : CompileDiagnosticCode,
+      detail_code : String,
+      message : String,
+    ) : ParsedSourceSnapshot
+      diagnostic = CompileDiagnostic.new(CompileDiagnosticPhase::Capture, code, message, root_key, nil, nil, detail_code)
+      sources = ProjectSourceSnapshot.new(
+        root_key,
+        Hash(SourceUnitKey, CapturedUnit).new,
+        ([] of LocalRequireEdge),
+        SourceClosureStatus::Rejected,
+        SourceCaptureStatus::Stable,
+        ([] of PinnedRequireEdge),
+        true
+      )
+      ParsedSourceSnapshot.new(sources, Hash(SourceUnitKey, ParseResult).new, [diagnostic], CompileReadiness::NotReady)
     end
 
-    private def aggregate_can_add?(aggregate_bytes : Int64, byte_count : Int64) : Bool
-      return false if aggregate_bytes < 0 || byte_count < 0
-      return false if aggregate_bytes > @budget.max_aggregate_bytes
-      byte_count <= @budget.max_aggregate_bytes - aggregate_bytes
-    end
+    private def handle_pinned_resolution(
+      environment : PinnedCrystalSourceEnvironment,
+      target : String,
+      origin_root_id : String?,
+      frame : CompileSessionFrame,
+      discovered : DiscoveredLocalRequire,
+      edge_ordinal : UInt64,
+      capture : CompileSessionUnitCapture,
+      frames : Array(CompileSessionFrame),
+      edges : Array(PinnedRequireEdge),
+      diagnostics : Array(CompileDiagnostic),
+      current_status : SourceClosureStatus,
+    ) : SourceClosureStatus
+      case resolution = environment.resolve(target, origin_root_id, frame.unit.canonical_absolute_path, discovered.literal)
+      when PinnedRequireSelected
+        selected = resolution
+        if target_key = capture.captured_key(selected.canonical_path, selected.resolution_root_id)
+          edges << PinnedRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, origin_root_id, target_key, PinnedRequireEdgeResolution::Resolved)
+          return current_status
+        end
 
-    private def owned_capture?(captured : CapturedUnit, path : String, key : SourceUnitKey, ordinal : UInt64, limit : Int64) : Bool
-      return false unless captured.canonical_absolute_path == path
-      return false unless captured.key == key && captured.revision.unit == key
-      return false unless captured.discovery_ordinal == ordinal
-      return false if captured.byte_count < 0 || captured.byte_count > limit
+        if frame.depth >= @budget.max_dependency_depth
+          edges << PinnedRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, origin_root_id, nil, PinnedRequireEdgeResolution::BudgetExceeded, "DependencyDepth")
+          diagnostics << budget_diagnostic("dependency depth budget exceeded", frame.unit.key, frame.unit.revision, discovered.source_range)
+          return merge_closure_status(current_status, SourceClosureStatus::BudgetExceeded)
+        end
+        if capture.unit_count >= @budget.max_units
+          edges << PinnedRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, origin_root_id, nil, PinnedRequireEdgeResolution::BudgetExceeded, "SourceUnitBudget")
+          diagnostics << budget_diagnostic("source unit budget exceeded", frame.unit.key, frame.unit.revision, discovered.source_range)
+          return merge_closure_status(current_status, SourceClosureStatus::BudgetExceeded)
+        end
 
-      bytes = captured.revision.bytes
-      captured.revision.byte_size == captured.byte_count &&
-        bytes.size.to_i64 == captured.byte_count &&
-        Digest::SHA256.hexdigest(bytes) == captured.content_sha256
-    end
-
-    private def owned_parse?(result : ParseResult, captured : CapturedUnit) : Bool
-      result.revision.id == captured.revision.id && result.revision.unit == captured.key
-    end
-
-    private def capture_closure_status(code : SourceCaptureFailureCode) : SourceClosureStatus
-      case code
-      when SourceCaptureFailureCode::Missing  then SourceClosureStatus::Missing
-      when SourceCaptureFailureCode::TooLarge then SourceClosureStatus::BudgetExceeded
-      else                                         SourceClosureStatus::Rejected
+        child_ordinal = capture.captured_order.size.to_u64
+        outcome = capture.capture_pinned(selected, child_ordinal, frame.unit.key, frame.unit.revision, discovered.source_range)
+        next_status = absorb_outcome(current_status, outcome, diagnostics)
+        if captured = outcome.captured
+          edges << PinnedRequireEdge.new(
+            frame.unit.key,
+            frame.unit.revision,
+            discovered.literal,
+            discovered.source_range,
+            edge_ordinal,
+            origin_root_id || selected.origin_root_id,
+            captured.key,
+            outcome.pinned_resolution || PinnedRequireEdgeResolution::CaptureFailure,
+            outcome.diagnostic.try(&.detail_code)
+          )
+          if outcome.complete?
+            parsed = outcome.parse_result.not_nil!
+            child_origin = capture.origin_root_id_for(captured.key)
+            frames << CompileSessionFrame.new(captured, frame.depth + 1, child_origin, LocalRequireDiscovery.discover(parsed))
+          end
+        else
+          edges << PinnedRequireEdge.new(
+            frame.unit.key,
+            frame.unit.revision,
+            discovered.literal,
+            discovered.source_range,
+            edge_ordinal,
+            origin_root_id || selected.origin_root_id,
+            nil,
+            outcome.pinned_resolution || PinnedRequireEdgeResolution::CaptureFailure,
+            outcome.diagnostic.try(&.detail_code)
+          )
+        end
+        next_status
+      when PinnedRequireNotFound
+        edges << PinnedRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, origin_root_id, nil, PinnedRequireEdgeResolution::NotFound)
+        diagnostics << CompileDiagnostic.new(
+          CompileDiagnosticPhase::Discovery,
+          CompileDiagnosticCode::UnknownExternalDependency,
+          "pinned source profile does not contain require target: #{discovered.literal}",
+          frame.unit.key,
+          frame.unit.revision,
+          discovered.source_range
+        )
+        merge_closure_status(current_status, SourceClosureStatus::UnknownExternalDependency)
+      when PinnedRequireRefusal
+        edges << PinnedRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, origin_root_id, nil, PinnedRequireEdgeResolution::Refused, resolution.code.to_s)
+        diagnostics << pinned_refusal_diagnostic(resolution, frame.unit.key, frame.unit.revision, discovered.source_range)
+        merge_closure_status(current_status, SourceClosureStatus::Rejected)
+      else
+        edges << PinnedRequireEdge.new(
+          frame.unit.key,
+          frame.unit.revision,
+          discovered.literal,
+          discovered.source_range,
+          edge_ordinal,
+          origin_root_id,
+          nil,
+          PinnedRequireEdgeResolution::Refused,
+          "UnsupportedResolution"
+        )
+        diagnostics << CompileDiagnostic.new(
+          CompileDiagnosticPhase::Discovery,
+          CompileDiagnosticCode::PinnedRequireRefusal,
+          "pinned source resolver returned an unsupported result",
+          frame.unit.key,
+          frame.unit.revision,
+          discovered.source_range,
+          "UnsupportedResolution"
+        )
+        merge_closure_status(current_status, SourceClosureStatus::Rejected)
       end
     end
 
-    private def capture_edge_resolution(code : SourceCaptureFailureCode) : LocalRequireResolution
-      case code
-      when SourceCaptureFailureCode::Missing  then LocalRequireResolution::Missing
-      when SourceCaptureFailureCode::TooLarge then LocalRequireResolution::BudgetExceeded
-      else                                         LocalRequireResolution::CaptureFailure
+    private def absorb_outcome(
+      current : SourceClosureStatus,
+      outcome : CompileSessionUnitCaptureOutcome,
+      diagnostics : Array(CompileDiagnostic),
+    ) : SourceClosureStatus
+      if status = outcome.closure_status
+        current = merge_closure_status(current, status)
+      end
+      diagnostics << outcome.diagnostic.not_nil! if outcome.diagnostic
+      current
+    end
+
+    private def merge_closure_status(current : SourceClosureStatus, candidate : SourceClosureStatus) : SourceClosureStatus
+      closure_rank(candidate) > closure_rank(current) ? candidate : current
+    end
+
+    private def closure_rank(status : SourceClosureStatus) : Int32
+      case status
+      when SourceClosureStatus::CapturedForLocalProfile   then 0
+      when SourceClosureStatus::CapturedWithPinnedSources then 1
+      when SourceClosureStatus::UnknownExternalDependency then 2
+      when SourceClosureStatus::Missing                   then 3
+      when SourceClosureStatus::Unsupported               then 4
+      when SourceClosureStatus::Cycle                     then 5
+      when SourceClosureStatus::Rejected                  then 6
+      when SourceClosureStatus::BudgetExceeded            then 7
+      else                                                     Int32::MAX
       end
     end
 
@@ -431,6 +404,7 @@ module AdamasV2
       when LocalRequireResolution::UnsupportedPath           then SourceClosureStatus::Unsupported
       when LocalRequireResolution::UnknownExternalDependency then SourceClosureStatus::UnknownExternalDependency
       when LocalRequireResolution::BudgetExceeded            then SourceClosureStatus::BudgetExceeded
+      when LocalRequireResolution::Cycle                     then SourceClosureStatus::Cycle
       else                                                        SourceClosureStatus::Rejected
       end
     end
@@ -445,43 +419,32 @@ module AdamasV2
         {CompileDiagnosticCode::UnknownExternalDependency, "external dependency is not resolved by this profile: #{literal}"}
       when LocalRequireResolution::BudgetExceeded
         {CompileDiagnosticCode::BudgetExceeded, "require edge budget exceeded"}
+      when LocalRequireResolution::Cycle
+        {CompileDiagnosticCode::RequireCycle, "require cycle encountered: #{literal}"}
       else
         {CompileDiagnosticCode::CaptureFailure, "local require target could not be captured: #{literal}"}
       end
     end
 
-    private def capture_diagnostic(
-      failure : SourceCaptureFailure,
+    private def pinned_refusal_diagnostic(
+      refusal : PinnedRequireRefusal,
       key : SourceUnitKey,
-      revision : SourceRevision?,
-      range : SourceSpan?,
-      *,
-      root : Bool,
+      revision : SourceRevision,
+      range : SourceSpan,
     ) : CompileDiagnostic
-      if failure.code.too_large?
-        budget_diagnostic("source byte budget exceeded", key, revision, range)
-      elsif root && failure.code.missing?
-        CompileDiagnostic.new(CompileDiagnosticPhase::Capture, CompileDiagnosticCode::MissingSource, "selected root source is missing", key, revision, range)
-      elsif !root && failure.code.missing?
-        CompileDiagnostic.new(CompileDiagnosticPhase::Discovery, CompileDiagnosticCode::MissingRequire, "local require target is missing", key, revision, range)
-      else
-        CompileDiagnostic.new(CompileDiagnosticPhase::Capture, CompileDiagnosticCode::CaptureFailure, "source capture failed: #{failure.code}", key, revision, range)
-      end
+      CompileDiagnostic.new(
+        CompileDiagnosticPhase::Discovery,
+        CompileDiagnosticCode::PinnedRequireRefusal,
+        refusal.message,
+        key,
+        revision,
+        range,
+        refusal.code.to_s
+      )
     end
 
     private def budget_diagnostic(message : String, key : SourceUnitKey, revision : SourceRevision?, range : SourceSpan?) : CompileDiagnostic
       CompileDiagnostic.new(CompileDiagnosticPhase::Discovery, CompileDiagnosticCode::BudgetExceeded, message, key, revision, range)
-    end
-
-    private def revalidation_message(outcome : SourceRevalidation) : String
-      case outcome
-      when SourceRevalidationChanged
-        "source changed after capture"
-      when SourceRevalidationFailure
-        "source revalidation failed: #{outcome.code}"
-      else
-        "source revalidation failed"
-      end
     end
   end
 end
