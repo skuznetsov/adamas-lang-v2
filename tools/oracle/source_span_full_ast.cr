@@ -245,6 +245,11 @@ private def source_span_pin_emit_node(
         when Crystal::Assign
           raise "unsupported Assign documentation" unless node.doc.nil?
           json.field "has_doc", false
+        when Crystal::OpAssign
+          unless node.doc.nil? && node.name_size == 0 && node.visibility == Crystal::Visibility::Public
+            raise "unsupported OpAssign inherited metadata"
+          end
+          json.field "op", node.op
         when Crystal::Block
           call = node.call || raise "Block is not attached to a Call"
           attached_block = call.block || raise "Block owner Call has no block"
@@ -400,6 +405,9 @@ private def source_span_pin_emit_node(
             source_span_pin_emit_child(json, "exp", exp, source, counter)
           end
         when Crystal::Assign
+          source_span_pin_emit_child(json, "target", node.target, source, counter)
+          source_span_pin_emit_child(json, "value", node.value, source, counter)
+        when Crystal::OpAssign
           source_span_pin_emit_child(json, "target", node.target, source, counter)
           source_span_pin_emit_child(json, "value", node.value, source, counter)
         when Crystal::Block

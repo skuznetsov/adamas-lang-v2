@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import sys
@@ -22,6 +23,9 @@ PREVIOUS_ACTIVE_MAP_SHA256 = "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321af
 PREVIOUS_ACTIVE_WIRE_SHA256 = "b35b07a6264e594e12de71992400a554e7ad6c75e83afefd116255bb1fc4943b"
 PREVIOUS_ACTIVE_MANIFEST_SHA256 = "2ba265d610618bf4e111f83f68c8523f339b094310e66d316ef01e193dcddae6"
 PREVIOUS_ACTIVE_HEAD = "8a9f1d82ba01b98fca504756906f367f411d0920"
+EPOCH12_CHECKER_PATH = Path("spec/frontend/check_type_alias_pin_projection.py")
+EPOCH12_CHECKER_SHA256 = "9ce902b005cb6e404af2d12cfa2a6304101139f1c32b9f9befbe879a881546fb"
+EPOCH12_MAP_SHA256 = "5c66fed7abaf547611a2c70d99497f0503389a52eaa5cda218b6a7a07abad563"
 PIN_IDENTITY = {
     "version": "1.21.1",
     "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
@@ -319,6 +323,108 @@ def check_previous_active_epoch_against_current_route(
         require(calls == [], f"previous-active {stem} candidate graph was built before stale-route rejection")
 
 
+def check_epoch12_epoch_against_current_route(
+    root: Path,
+    current_schema: dict[str, Any],
+    current_map_raw: bytes,
+    current_sha: str,
+    route: Any,
+    pin_schema: dict[str, Any],
+) -> None:
+    """Reject fresh epoch-12 candidates at the successor route before graph construction."""
+    checker_path = root / EPOCH12_CHECKER_PATH
+    checker_raw = read_regular(root, EPOCH12_CHECKER_PATH, EPOCH12_CHECKER_SHA256,
+                               "immutable epoch-12 TypeAlias checker")
+    spec = importlib.util.spec_from_file_location("epoch12_type_alias_checker_for_stale_guard", checker_path)
+    require(spec is not None and spec.loader is not None,
+            "cannot load immutable epoch-12 TypeAlias checker")
+    checker = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = checker
+    try:
+        spec.loader.exec_module(checker)
+    except BaseException:
+        sys.modules.pop(spec.name, None)
+        raise
+    require(sha256(checker_raw) == EPOCH12_CHECKER_SHA256,
+            "immutable epoch-12 checker changed during loading")
+
+    bindings = checker.load_bindings(EPOCH12_MAP_SHA256)
+    require(bindings["capture"]["candidate"]["schema_sha256"] == EPOCH12_MAP_SHA256 and
+            bindings["capture"]["head"] == "79a35526b9bc609c005f81b4e0197c617ea3dca5" and
+            current_sha != EPOCH12_MAP_SHA256,
+            "preserved epoch-12 capture is not bound to its exact former map")
+    pin_schema_raw = read_regular(root, PIN_SCHEMA_PATH, PIN_SCHEMA_SHA256,
+                                  "held Pin projection schema for epoch-12 stale control")
+    require(type(pin_schema) is dict and strict_json(pin_schema_raw, "held Pin schema") == pin_schema,
+            "held Pin projection schema is malformed")
+    from tools.candidate.source_closure_candidate_tree import wire
+    from tools.candidate.source_closure_ast_comparison import normalize
+
+    for fixture in bindings["fixtures"]:
+        stem = fixture["stem"]
+        source = fixture["source"]
+        binding = fixture["artifacts"]["candidate"]
+        candidate_raw = read_regular(root, Path(binding["path"]), binding["sha256"],
+                                     f"epoch-12 {stem} candidate")
+        require(len(candidate_raw) == binding["bytes"],
+                f"epoch-12 {stem} candidate byte count differs from its receipt")
+        candidate = strict_json(candidate_raw, f"epoch-12 {stem} candidate")
+        capture = checker._capture_identity(fixture, bindings["capture"]["head"], EPOCH12_MAP_SHA256)
+        expected_member = {
+            "order": 0,
+            "path": fixture["logical_path"],
+            "bytes": fixture["bytes"],
+            "sha256": fixture["sha256"],
+        }
+        require(candidate.get("capture") == capture and candidate.get("member") == expected_member,
+                f"epoch-12 {stem} candidate identity differs from its authenticated capture")
+        current_wire_document = wire.validate_artifact_bytes(
+            candidate_raw,
+            expected_sha256=binding["sha256"],
+            expected_member=expected_member,
+            capture=capture,
+            schema=current_schema,
+            source_bytes=source,
+            candidate_schema_id=V5_ID,
+        )
+        require(current_wire_document["parse"] == {"status": "Complete", "issue": None} and
+                current_wire_document["projection"] == {"status": "Complete", "issue": None},
+                f"epoch-12 {stem} candidate is not structurally complete under current V5")
+
+        calls: list[tuple[Any, ...]] = []
+        original_graph = normalize._graph.build_candidate_graph
+
+        def observe_graph(*args: Any, **kwargs: Any) -> Any:
+            calls.append(args)
+            return original_graph(*args, **kwargs)
+
+        normalize._graph.build_candidate_graph = observe_graph
+        try:
+            result = normalize.normalize_member(
+                candidate_raw,
+                expected_artifact_sha256=binding["sha256"],
+                expected_member=expected_member,
+                capture=capture,
+                candidate_schema=current_schema,
+                source_bytes=source,
+                pin_schema=pin_schema,
+                candidate_schema_id=V5_ID,
+                candidate_route=route,
+                candidate_schema_sha256=current_sha,
+                candidate_schema_bytes=current_map_raw,
+            )
+        finally:
+            normalize._graph.build_candidate_graph = original_graph
+
+        require(result.candidate_parse_status == "Complete" and
+                result.candidate_projection_status == "Complete",
+                f"epoch-12 {stem} stale route was refused before complete wire validation")
+        require(result.normalization_status == "Rejected" and result.tree is None and result.issue is not None and
+                (result.issue.code, result.issue.path) == ("CandidateSchemaRouteMismatch", "$candidate_schema"),
+                f"epoch-12 {stem} stale route refusal differs: {result.issue!r}")
+        require(calls == [], f"epoch-12 {stem} candidate graph was built before stale-route rejection")
+
+
 def run(repo_root: Path) -> None:
     require(repo_root.is_absolute() and repo_root.is_dir() and not repo_root.is_symlink(),
             "repository root must be an absolute regular directory")
@@ -436,11 +542,20 @@ def run(repo_root: Path) -> None:
         route,
         pin_schema,
     )
+    check_epoch12_epoch_against_current_route(
+        root,
+        current_schema,
+        current_map_raw,
+        current_sha,
+        route,
+        pin_schema,
+    )
 
     print(
         "PASS scope=synthetic-stale-epoch-control "
-        f"historical_map={OLD_MAP_SHA256} previous_active_map={PREVIOUS_ACTIVE_MAP_SHA256} current_map={current_sha} "
-        f"fixtures={len(EXPECTED_FIXTURES)}+2 held_map_replay=accepted "
+        f"historical_map={OLD_MAP_SHA256} epoch12_map={EPOCH12_MAP_SHA256} "
+        f"previous_active_map={PREVIOUS_ACTIVE_MAP_SHA256} current_map={current_sha} "
+        f"fixtures={len(EXPECTED_FIXTURES)}+2+2 held_map_replay=accepted "
         "current_map_structural_replay=accepted "
         "current_route=CandidateSchemaRouteMismatch graph_builds=0"
     )

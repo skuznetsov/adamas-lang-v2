@@ -510,7 +510,7 @@ module AdamasV2
         return
       end
 
-      if @legacy_policy.class_variable_compound_assignment_at?(start, @history)
+      if @legacy_policy.compound_assignment_at?(start, @history)
         spelling, kind = if matches_ascii?(start, "+=")
                            {"+=", LexTokenKind::PlusAssign}
                          elsif matches_ascii?(start, "-=")

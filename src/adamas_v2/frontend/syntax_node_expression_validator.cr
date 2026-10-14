@@ -161,14 +161,21 @@ module AdamasV2
       when .op_assign?
         operator = node.name
         operator_span = node.name_span
-        unless children.size == 2 && operator && operator.in?("+", "-", "*") && operator_span &&
-               node.value.nil? && node.integer_literal.nil? && node.call_form.nil? &&
-               !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
-               children.first.kind.class_variable? && children.first.integer_literal.nil? && children.first.children.empty? &&
-               !children.last.kind.nop? && children.last.span.start_byte < children.last.span.end_byte &&
-               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
-               valid_compound_assignment_layout?(node.span, children.first.span, operator_span, children.last.span, operator)
-          raise ArgumentError.new("OpAssign requires a ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata")
+        target = children.first?
+        value = children.last?
+        valid_target = target && target.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::ClassVariable) &&
+                       target.integer_literal.nil? && target.children.empty? && !target.name.nil?
+        valid_shape = children.size == 2 && operator && operator.in?("+", "-", "*") && operator_span &&
+                      node.value.nil? && node.integer_literal.nil? && node.call_form.nil? &&
+                      !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
+                      valid_target && value && !value.kind.nop? && value.span.start_byte < value.span.end_byte &&
+                      node.span.start_byte == target.not_nil!.span.start_byte && node.span.end_byte == value.not_nil!.span.end_byte &&
+                      valid_compound_assignment_layout?(node.span, target.not_nil!.span, operator_span.not_nil!, value.not_nil!.span, operator.not_nil!)
+        unless valid_shape
+          if target.try(&.kind.class_variable?)
+            raise ArgumentError.new("OpAssign requires a ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata")
+          end
+          raise ArgumentError.new("OpAssign requires a source-owned Var or ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata")
         end
       when .if?
         validate_control_shape!(node, children, "if", input.if_chain_source_member)

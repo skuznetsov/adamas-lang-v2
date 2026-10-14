@@ -107,9 +107,9 @@ def run():
                 or len(syntax_kinds) != 81
                 or syntax_kinds[77:81] != ["BeginRescue", "RescueArm", "RescueTypeList", "RangeLiteral"]
                 or doc.get("coverage", {}).get("enum_domains") != doc.get("enum_domains")
-                or len(module.EXPECTED_SOURCE_BINDINGS) != 66
+                or len(module.EXPECTED_SOURCE_BINDINGS) != 68
                 or not isinstance(source_paths, list)
-                or len(source_paths) != 66
+                or len(source_paths) != 68
                 or "src/adamas_v2/frontend/character_literal_shape_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/named_call_arguments_call_block_owner_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/begin_rescue_ownership_validator.cr" not in source_paths
@@ -118,7 +118,6 @@ def run():
                 or "src/adamas_v2/frontend/exclusive_index_range_parser.cr" not in source_paths
                 or "src/adamas_v2/frontend/exclusive_index_range_ownership_validator.cr" not in source_paths
                 or set(source_paths) != set(module.EXPECTED_SOURCE_BINDINGS)
-                or parser_source_bytes > module.MAX_SOURCE_BYTES_EACH
                 or parser_source_bytes > module.MAX_COVERAGE_SOURCE_BYTES_EACH
                 or doc.get("capture_limits", {}).get("source_bytes_per_member") != module.MAX_SOURCE_BYTES_EACH
             ):
@@ -135,37 +134,36 @@ def run():
         except Exception as exc:
             result["failures"].append({"case": "positive", "unexpected_type": type(exc).__name__, "message": str(exc)})
 
-        # The production parser source now fits under the captured-member cap,
-        # so exercise the independent coverage-reader seam with a private,
-        # regular copy that is one byte above that cap. This calls only the
-        # loader's bounded source reader; it does not mutate the roster/map or
-        # claim that a drifted full schema binding was accepted.
+        # The live parser source is 67,736 bytes: larger than the captured-member
+        # wire cap, but within the independent 128 KiB coverage-source cap.
+        # Probe the bounded coverage reader with a smaller roster source padded
+        # in this private tree to exactly one byte over the member cap.
         coverage_boundary_root = cases / "coverage_reader_boundary" / "repo"
-        coverage_boundary_path = coverage_boundary_root / "src/adamas_v2/frontend/parser.cr"
+        coverage_boundary_path = coverage_boundary_root / "src/adamas_v2/frontend/syntax_node.cr"
         coverage_boundary_path.parent.mkdir(parents=True)
-        parser_copy = (repo / "src/adamas_v2/frontend/parser.cr").read_bytes()
+        boundary_source = (repo / "src/adamas_v2/frontend/syntax_node.cr").read_bytes()
         boundary_bytes = module.MAX_SOURCE_BYTES_EACH + 1
-        if len(parser_copy) > boundary_bytes:
+        if len(boundary_source) > boundary_bytes:
             result["failures"].append({
                 "case": "coverage_reader_boundary",
-                "reason": "parser source exceeds the captured-member boundary used for the reader probe",
-                "parser_source_bytes": len(parser_copy),
+                "reason": "selected coverage source exceeds the 65,537-byte reader boundary",
+                "source_bytes": len(boundary_source),
                 "boundary_bytes": boundary_bytes,
             })
         else:
-            coverage_boundary_data = parser_copy + b" " * (boundary_bytes - len(parser_copy))
+            coverage_boundary_data = boundary_source + b" " * (boundary_bytes - len(boundary_source))
             coverage_boundary_path.write_bytes(coverage_boundary_data)
             try:
                 observed = module._read_source_beneath(
                     coverage_boundary_root.resolve(strict=True),
-                    "src/adamas_v2/frontend/parser.cr",
+                    "src/adamas_v2/frontend/syntax_node.cr",
                 )
                 observed_digest = digest(observed)
                 expected_digest = digest(coverage_boundary_data)
                 if observed != coverage_boundary_data or observed_digest != expected_digest:
                     result["failures"].append({
                         "case": "coverage_reader_boundary",
-                        "reason": "bounded reader did not preserve the exact 65,537-byte source copy",
+                        "reason": "bounded coverage reader did not preserve the exact 65,537-byte source copy",
                         "expected_bytes": boundary_bytes,
                         "observed_bytes": len(observed),
                         "expected_sha256": expected_digest,
@@ -175,7 +173,7 @@ def run():
                     result["coverage_reader_boundary"] = {
                         "bytes": len(observed),
                         "sha256": observed_digest,
-                        "path": "src/adamas_v2/frontend/parser.cr",
+                        "path": "src/adamas_v2/frontend/syntax_node.cr",
                     }
             except Exception as exc:
                 result["failures"].append({
@@ -297,6 +295,17 @@ def run():
             original = target.read_bytes()
             target.write_bytes(original + b" " * (module.MAX_COVERAGE_SOURCE_BYTES_EACH + 1 - len(original)))
         refusal("source_over_per_file_cap", source_over_cap)
+        source_over_cap_refusal = next(
+            (row for row in result["refusals"] if row.get("case") == "source_over_per_file_cap"),
+            None,
+        )
+        if source_over_cap_refusal is None or source_over_cap_refusal.get("error") != (
+            "src/adamas_v2/frontend/parser.cr is not a regular file within its 131072 byte cap"
+        ):
+            result["failures"].append({
+                "case": "source_over_per_file_cap",
+                "reason": "over-cap source did not fail at the exact coverage-reader per-file bound",
+            })
 
         def aggregate_over_cap(root, map_path):
             doc = read_doc(map_path)

@@ -40,7 +40,7 @@ module AdamasV2
         missing_method_type_path_context?(cursor, history)
     end
 
-    def class_variable_compound_assignment_at?(position : Int32, history : LexScanHistory?) : Bool
+    def compound_assignment_at?(position : Int32, history : LexScanHistory?) : Bool
       return false unless matches_ascii?(position, "+=") || matches_ascii?(position, "-=") || matches_ascii?(position, "*=")
 
       node = history
@@ -52,7 +52,7 @@ module AdamasV2
           return false if trivia.newline?
           return false unless trivia.horizontal_space? || trivia.comment?
         when LexScanCandidateKind::Token
-          return candidate.token_kind.not_nil!.class_variable?
+          return candidate.token_kind.not_nil!.in?(LexTokenKind::Identifier, LexTokenKind::ClassVariable)
         else
           return false
         end

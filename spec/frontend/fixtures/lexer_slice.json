@@ -3009,9 +3009,9 @@
       ]
     },
     {
-      "name": "long_operator_after_supported_prefix",
+      "name": "identifier_compound_assignment_tokens",
       "source": "x += 1",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "eof": [
         6,
         6
@@ -3036,11 +3036,29 @@
           ]
         },
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
-          "text": "+= 1",
+          "kind": "token",
+          "token": "PlusAssign",
+          "text": "+=",
           "range": [
             2,
+            4
+          ]
+        },
+        {
+          "kind": "trivia",
+          "trivia": "HorizontalSpace",
+          "text": " ",
+          "range": [
+            4,
+            5
+          ]
+        },
+        {
+          "kind": "token",
+          "token": "IntegerLiteral",
+          "text": "1",
+          "range": [
+            5,
             6
           ]
         }

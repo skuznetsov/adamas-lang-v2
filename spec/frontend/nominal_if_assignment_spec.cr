@@ -114,6 +114,19 @@ private def nominal_if_assignment_rebase_tree(
 end
 
 describe "nominal block-if assignment conditions" do
+  it "keeps an ordinary bound local expression condition in the block-if route" do
+    result = nominal_if_assignment_parse(
+      nominal_if_assignment_method(nominal_if_assignment_block_body("other"))
+    )
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    condition = tree.resolve(control.children.first)
+    condition.kind.var?.should be_true
+    condition.name.should eq("other")
+  end
+
   it "parses a source-owned local assignment condition and preserves branch bindings" do
     source = <<-CRYSTAL
       class NominalIfAssignmentProbe
@@ -252,7 +265,7 @@ describe "nominal block-if assignment conditions" do
       {"discard target", "_ = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
       {"class-variable target", "@@selected = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
       {"indexed target", "items[0] = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
-      {"compound target", "selected += image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
+      {"compound target", "other += image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
       {"chained RHS assignment", "selected = other = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
       {"parenthesized assignment", "(selected = image)", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
       {"assignment in call argument", "identity(selected = image)", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
@@ -268,6 +281,47 @@ describe "nominal block-if assignment conditions" do
       result.tree.should be_nil
       result.root.should be_nil
     end
+  end
+
+  it "rejects compound assignment anywhere in a block-if condition expression" do
+    cases = [
+      {"parenthesized", "(other += image)"},
+      {"operator operand", "image + (other += image)"},
+      {"ternary arm", "true ? image : (other += image)"},
+      {"call argument", "identity(other += image)"},
+      {"simple assignment RHS", "fresh = other += image"},
+    ]
+
+    cases.each do |label, condition|
+      source = nominal_if_assignment_method(nominal_if_assignment_block_body(condition))
+      result = nominal_if_assignment_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
+      result.tree.should be_nil, label
+      result.root.should be_nil, label
+
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
+      issue.message.should eq("compound assignment in a block-if condition is outside the admitted slice"), label
+      operator = source.index("+=").not_nil!.to_i64
+      span = issue.range.as(AdamasV2::SourceSpan)
+      span.start_byte.should eq(operator), label
+      span.end_byte.should eq(operator + 2), label
+    end
+  end
+
+  it "keeps ordinary ternary conditions and method-statement compound assignment admitted" do
+    ternary = nominal_if_assignment_parse(
+      nominal_if_assignment_method(nominal_if_assignment_block_body("other == image ? image : other"))
+    )
+    ternary.status.should eq(AdamasV2::ParseStatus::Complete), ternary.issue.try(&.message)
+    ternary.tree.not_nil!.nodes.any?(&.kind.ternary?).should be_true
+    ternary.tree.not_nil!.nodes.any?(&.kind.op_assign?).should be_false
+
+    body = "    other += image\n#{nominal_if_assignment_block_body("other")}"
+    statement = nominal_if_assignment_parse(nominal_if_assignment_method(body))
+    statement.status.should eq(AdamasV2::ParseStatus::Complete), statement.issue.try(&.message)
+    statement.tree.not_nil!.nodes.any?(&.kind.op_assign?).should be_true
+    statement.tree.not_nil!.nodes.any?(&.kind.if?).should be_true
   end
 
   it "keeps malformed assignments rejected with their specific issue codes" do

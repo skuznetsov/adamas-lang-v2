@@ -225,6 +225,22 @@ describe "top-level relative Path receiver calls" do
     call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
   end
 
+  it "keeps top-level Path receiver-call admission in either ternary arm" do
+    {
+      {"true-arm", "true ? Left.answer() : 2", 1},
+      {"false-arm", "true ? 2 : Left.answer()", 2},
+    }.each do |arm, expression, arm_index|
+      source = "#{expression}\n"
+      result = top_level_path_receiver_parse(source, "ternary-#{arm}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{arm}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      ternary = tree.resolve(tree.root)
+      ternary.kind.ternary?.should be_true
+      call = tree.resolve(ternary.children[arm_index])
+      top_level_path_receiver_assert_call(tree, call, "Left", "answer", 0)
+    end
+  end
+
   it "keeps the existing nominal method-body Path receiver call admitted" do
     source = <<-CRYSTAL
       class PathReceiverMethodProbe

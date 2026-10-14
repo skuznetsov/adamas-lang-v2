@@ -1344,7 +1344,7 @@ describe AdamasV2::Parser do
     {
       "1_0", "1.0", "1e2", "foo bar", "foo 1",
       "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2", "a =\n1", "a = #comment\n1",
-      "(\n1\n)", "a = 1; a += 2", "a = 1; a *= 2",
+      "(\n1\n)",
       "2 ** 3", "1 === 1", "{1 => 2}", "if true\n1\nend", "return",
     }.each do |source|
       result = parser_slice_result(source)

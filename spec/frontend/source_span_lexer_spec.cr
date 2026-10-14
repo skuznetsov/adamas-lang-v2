@@ -190,8 +190,41 @@ describe "SourceSpan lexer boundaries" do
     lexed.reconstruct(revision).should eq(source.to_slice)
   end
 
-  it "keeps compound operators on non-ClassVariable targets opaque and lossless" do
-    ["value += 1", "@value -= 1", "1 *= 2"].each do |source|
+  it "tokenizes exact local compound spellings and preserves byte spans and raw reconstruction" do
+    source = "local+=1\nminus -= 2\nstar*=3"
+    revision, lexed = source_span_lex(source)
+
+    lexed.status.should eq(AdamasV2::LexStatus::Complete)
+    tokens = lexed.items.select(AdamasV2::LexToken)
+    operators = tokens.select do |token|
+      token.kind.in?(AdamasV2::LexTokenKind::PlusAssign, AdamasV2::LexTokenKind::MinusAssign, AdamasV2::LexTokenKind::StarAssign)
+    end
+    operators.map(&.kind).should eq([
+      AdamasV2::LexTokenKind::PlusAssign,
+      AdamasV2::LexTokenKind::MinusAssign,
+      AdamasV2::LexTokenKind::StarAssign,
+    ])
+    operators.map(&.value).should eq(["+=", "-=", "*="])
+    expected_spans = [{5_i64, 7_i64}, {15_i64, 17_i64}, {24_i64, 26_i64}]
+    operators.each_with_index do |token, index|
+      expected_span = expected_spans[index]
+      token.span.start_byte.should eq(expected_span[0])
+      token.span.end_byte.should eq(expected_span[1])
+      token.raw_bytes(revision).should eq(token.value.to_slice)
+    end
+
+    cursor = 0_i64
+    lexed.raw_ledger.each do |entry|
+      entry.start_byte.should eq(cursor)
+      entry.end_byte.should be >= entry.start_byte
+      cursor = entry.end_byte
+    end
+    cursor.should eq(revision.byte_size)
+    lexed.reconstruct(revision).should eq(source.to_slice)
+  end
+
+  it "keeps non-local and newline-separated compound spellings opaque and lossless" do
+    ["@value -= 1", "1 *= 2", "local\n+= 1"].each do |source|
       revision, lexed = source_span_lex(source)
       lexed.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax), source
       lexed.items.any? do |item|
@@ -206,6 +239,19 @@ describe "SourceSpan lexer boundaries" do
       lexed.raw_ledger.last.end_byte.should eq(revision.byte_size)
       lexed.reconstruct(revision).should eq(source.to_slice)
     end
+  end
+
+  it "keeps slash assignment context-sensitive and lossless" do
+    source = "local /= 2"
+    revision, lexed = source_span_lex(source)
+
+    lexed.status.should eq(AdamasV2::LexStatus::UnsupportedContext)
+    tail = lexed.items.last.as(AdamasV2::LexUnsupported)
+    tail.span.start_byte.should eq(6_i64)
+    tail.raw_bytes(revision).should eq("/= 2".to_slice)
+    lexed.items.select(AdamasV2::LexToken).map(&.value).should eq(["local"])
+    lexed.raw_ledger.last.end_byte.should eq(revision.byte_size)
+    lexed.reconstruct(revision).should eq(source.to_slice)
   end
 
   it "recognizes exact logical And without consuming deferred compound or malformed neighbors" do

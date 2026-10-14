@@ -28,6 +28,7 @@ _SOURCE_ROOT_REQUIRE_PREFIX_SCHEMA = "source-root-require-prefix-v1"
 _NOMINAL_IF_ELSE_SCHEMA = "nominal-if-else-v1"
 _UNARY_NOT_SCHEMA = "unary-not-v1"
 _BLOCK_AST_SCHEMA = "source-span-full-ast-block-v1"
+_VISIBILITY_RECEIVER_METHOD_SCHEMA = "visibility-receiver-method-v1"
 _VISIBILITY_MULTILINE_SIGNATURE_SCHEMA = "visibility-multiline-signature-v1"
 _VISIBILITY_MULTILINE_SIGNATURE_PROFILE = "visibility-multiline-signature-full-ast-v1"
 _EMPTY_TYPED_HASH_SCHEMA = "empty-typed-hash-v1"
@@ -191,6 +192,44 @@ def _while_projection_module() -> Any:
     return module
 
 
+def _function_control_flow_projection_module() -> Any:
+    module_name = "_adamas_source_span_function_control_flow_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("source_span_function_control_flow_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the FunctionDef control-flow projection helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
+def _implicit_method_call_block_projection_module() -> Any:
+    module_name = "_adamas_source_span_implicit_method_call_block_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("source_span_implicit_method_call_block_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the implicit method-call Block projection helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
 def _break_next_projection_module() -> Any:
     module_name = "_adamas_source_span_break_next_projection"
     module = sys.modules.get(module_name)
@@ -296,6 +335,25 @@ def _floor_division_projection_module() -> Any:
     spec = importlib.util.spec_from_file_location(module_name, path)
     if spec is None or spec.loader is None:
         raise ProjectionError("cannot load the floor-division source projection helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
+def _local_op_assign_projection_module() -> Any:
+    module_name = "_adamas_source_span_local_op_assign_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("source_span_local_op_assign_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the local OpAssign source projection helper")
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
     try:
@@ -512,6 +570,48 @@ def _validate_empty_typed_array_profile(
         raise ProjectionError(str(error)) from error
 
 
+def _unrelated_schema_selectors(values: dict[str, Any]) -> dict[str, Any]:
+    """Return selectors outside the exact SourceSpan Block/visibility tuple."""
+    tuple_fields = {
+        "def_field_schema",
+        "ast_field_schema",
+        "block_parameter_schema",
+        "block_ast_schema",
+        "visibility_receiver_method_schema",
+        "unary_not_schema",
+    }
+    return {
+        name: value
+        for name, value in values.items()
+        if name.endswith("_schema") and name not in tuple_fields
+    }
+
+
+def _is_exact_source_span_block_visibility_method_composition(
+    *,
+    profile: Any,
+    def_field_schema: str,
+    ast_field_schema: str,
+    block_parameter_schema: str | None,
+    block_ast_schema: str | None,
+    visibility_receiver_method_schema: str | None,
+    unary_not_schema: str | None,
+    other_selectors: dict[str, Any] | None,
+) -> bool:
+    """Recognize only the measured six-field Block/visibility composition."""
+    return (
+        profile == "source-span"
+        and def_field_schema == "call-block-full-ast-v1"
+        and ast_field_schema == "generic-types-v2"
+        and block_parameter_schema == _BLOCK_PARAMETER_SCHEMA
+        and block_ast_schema == _BLOCK_AST_SCHEMA
+        and visibility_receiver_method_schema == _VISIBILITY_RECEIVER_METHOD_SCHEMA
+        and unary_not_schema is None
+        and type(other_selectors) is dict
+        and all(value is None for value in other_selectors.values())
+    )
+
+
 def _validate_block_ast_schema(
     *,
     profile: Any,
@@ -534,11 +634,22 @@ def _validate_block_ast_schema(
     shorthand_block_schema: str | None,
     source_root_require_prefix_schema: str | None,
     nominal_if_else_schema: str | None,
+    other_selectors: dict[str, Any] | None = None,
 ) -> bool:
     if block_ast_schema not in {None, _BLOCK_AST_SCHEMA}:
         raise ProjectionError(f"unknown Block AST field schema: {block_ast_schema}")
     if block_ast_schema is None:
         return False
+    exact_visibility_composition = _is_exact_source_span_block_visibility_method_composition(
+        profile=profile,
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+        block_parameter_schema=block_parameter_schema,
+        block_ast_schema=block_ast_schema,
+        visibility_receiver_method_schema=visibility_receiver_method_schema,
+        unary_not_schema=unary_not_schema,
+        other_selectors=other_selectors,
+    )
     if (
         profile != "source-span"
         or def_field_schema != "call-block-full-ast-v1"
@@ -551,7 +662,10 @@ def _validate_block_ast_schema(
         or method_ivar_assignment_schema is not None
         or method_ivar_generic_parameter_schema is not None
         or index_read_schema is not None
-        or visibility_receiver_method_schema is not None
+        or (
+            visibility_receiver_method_schema is not None
+            and not exact_visibility_composition
+        )
         or visibility_receiver_class_variable_schema is not None
         or index_write_schema is not None
         or case_schema is not None
@@ -562,7 +676,8 @@ def _validate_block_ast_schema(
     ):
         raise ProjectionError(
             "source-span-full-ast-block-v1 requires source-span / call-block-full-ast-v1 / "
-            "generic-types-v2 / call-block-params-v1 and may compose only with unary-not-v1"
+            "generic-types-v2 / call-block-params-v1 and may compose only with unary-not-v1 "
+            "or the exact visibility-receiver-method-v1 tuple"
         )
     return True
 
@@ -888,8 +1003,68 @@ def validate_fixture_profile(
     unary_not_schema: str | None = None,
     visibility_multiline_signature_schema: str | None = None,
     floor_division_schema: str | None = None,
+    function_control_flow_schema: str | None = None,
+    implicit_method_call_block_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
+    if implicit_method_call_block_schema is not None:
+        module = _implicit_method_call_block_projection_module()
+        try:
+            module.validate_profile(
+                implicit_method_call_block_schema,
+                profile,
+                def_field_schema,
+                ast_field_schema,
+                block_parameter_schema,
+                block_ast_schema,
+                visibility_receiver_method_schema,
+                function_control_flow_schema,
+                {
+                    name: value
+                    for name, value in locals().items()
+                    if name.endswith("_schema")
+                    and name not in {
+                        "implicit_method_call_block_schema",
+                        "function_control_flow_schema",
+                        "def_field_schema",
+                        "ast_field_schema",
+                        "block_parameter_schema",
+                        "block_ast_schema",
+                        "visibility_receiver_method_schema",
+                    }
+                },
+            )
+        except module.ImplicitMethodCallBlockProjectionError as error:
+            raise ProjectionError(str(error)) from error
+        return
+    if function_control_flow_schema is not None:
+        module = _function_control_flow_projection_module()
+        try:
+            module.validate_function_control_flow_profile(
+                function_control_flow_schema,
+                profile,
+                def_field_schema,
+                ast_field_schema,
+                block_parameter_schema,
+                block_ast_schema,
+                visibility_receiver_method_schema,
+                {
+                    name: value
+                    for name, value in locals().items()
+                    if name.endswith("_schema")
+                    and name not in {
+                        "function_control_flow_schema",
+                        "def_field_schema",
+                        "ast_field_schema",
+                        "block_parameter_schema",
+                        "block_ast_schema",
+                        "visibility_receiver_method_schema",
+                    }
+                },
+            )
+        except module.FunctionControlFlowProjectionError as error:
+            raise ProjectionError(str(error)) from error
+        return
     if assignment_rhs_if_schema is not None:
         assignment_module = _assignment_rhs_if_projection_module()
         try:
@@ -1188,6 +1363,7 @@ def validate_fixture_profile(
         shorthand_block_schema=shorthand_block_schema,
         source_root_require_prefix_schema=source_root_require_prefix_schema,
         nominal_if_else_schema=nominal_if_else_schema,
+        other_selectors=_unrelated_schema_selectors(locals()),
     )
     if _validate_source_root_require_prefix_schema(
         profile=profile,
@@ -1259,6 +1435,16 @@ def validate_fixture_profile(
         shorthand_block_schema=shorthand_block_schema,
         index_write_schema=index_write_schema,
     )
+    exact_visibility_composition = _is_exact_source_span_block_visibility_method_composition(
+        profile=profile,
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+        block_parameter_schema=block_parameter_schema,
+        block_ast_schema=block_ast_schema,
+        visibility_receiver_method_schema=visibility_receiver_method_schema,
+        unary_not_schema=unary_not_schema,
+        other_selectors=_unrelated_schema_selectors(locals()),
+    )
     if block_parameter_schema is not None:
         if (
             profile != "source-span"
@@ -1268,7 +1454,10 @@ def validate_fixture_profile(
             or method_ivar_assignment_schema is not None
             or method_ivar_generic_parameter_schema is not None
             or index_read_schema is not None
-            or visibility_receiver_method_schema is not None
+            or (
+                visibility_receiver_method_schema is not None
+                and not exact_visibility_composition
+            )
             or visibility_receiver_class_variable_schema is not None
             or def_field_schema != "call-block-full-ast-v1"
             or ast_field_schema != "generic-types-v2"
@@ -1990,12 +2179,84 @@ class SourceSpanProjector:
         method_keyword_separator_schema: str | None = None,
         floor_division_schema: str | None = None,
         named_call_arguments_schema: str | None = None,
+        function_control_flow_schema: str | None = None,
+        implicit_method_call_block_schema: str | None = None,
         profile: str = "source-span",
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
-        named_calls = _named_call_arguments_projection_module()
         constructor_values = locals()
+        implicit_method_call_block_module = _implicit_method_call_block_projection_module()
+        try:
+            implicit_method_call_block_enabled = implicit_method_call_block_module.validate_profile(
+                implicit_method_call_block_schema,
+                profile,
+                def_field_schema,
+                ast_field_schema,
+                block_parameter_schema,
+                block_ast_schema,
+                visibility_receiver_method_schema,
+                function_control_flow_schema,
+                {
+                    name: value
+                    for name, value in constructor_values.items()
+                    if name.endswith("_schema")
+                    and name not in {
+                        "implicit_method_call_block_schema",
+                        "function_control_flow_schema",
+                        "def_field_schema",
+                        "ast_field_schema",
+                        "block_parameter_schema",
+                        "block_ast_schema",
+                        "visibility_receiver_method_schema",
+                    }
+                },
+            )
+        except implicit_method_call_block_module.ImplicitMethodCallBlockProjectionError as error:
+            raise ProjectionError(str(error)) from error
+        requested_implicit_method_call_block_schema = implicit_method_call_block_schema
+        function_control_flow_module = _function_control_flow_projection_module()
+        try:
+            function_control_flow_enabled = function_control_flow_module.validate_function_control_flow_profile(
+                function_control_flow_schema,
+                profile,
+                def_field_schema,
+                ast_field_schema,
+                block_parameter_schema,
+                block_ast_schema,
+                visibility_receiver_method_schema,
+                {
+                    name: value
+                    for name, value in constructor_values.items()
+                    if name.endswith("_schema")
+                    and name not in {
+                        "function_control_flow_schema",
+                        "implicit_method_call_block_schema",
+                        "def_field_schema",
+                        "ast_field_schema",
+                        "block_parameter_schema",
+                        "block_ast_schema",
+                        "visibility_receiver_method_schema",
+                    }
+                },
+            )
+        except function_control_flow_module.FunctionControlFlowProjectionError as error:
+            raise ProjectionError(str(error)) from error
+        requested_function_control_flow_schema = function_control_flow_schema
+        # The successor tuple has been validated as a whole. Existing component
+        # validators below keep seeing their original, closed selector surface;
+        # only this constructor's exact successor route may compose them.
+        function_control_flow_schema = None
+        implicit_method_call_block_schema = None
+        # These legacy component validators read a snapshot of constructor
+        # kwargs rather than this normalized local. Keep that snapshot closed
+        # too, but only after the exact successor tuple above has passed.
+        legacy_constructor_values = {
+            **constructor_values,
+            "function_control_flow_schema": None,
+            "implicit_method_call_block_schema": None,
+        }
+        named_calls = _named_call_arguments_projection_module()
         try:
             named_call_arguments_enabled = named_calls.validate_legacy_named_call_arguments_selector(
                 named_call_arguments_schema,
@@ -2006,7 +2267,13 @@ class SourceSpanProjector:
                     name: value
                     for name, value in constructor_values.items()
                     if name.endswith("_schema")
-                    and name not in {"named_call_arguments_schema", "def_field_schema", "ast_field_schema"}
+                    and name not in {
+                        "named_call_arguments_schema",
+                        "function_control_flow_schema",
+                        "implicit_method_call_block_schema",
+                        "def_field_schema",
+                        "ast_field_schema",
+                    }
                 },
             )
         except named_calls.NamedCallProjectionError as error:
@@ -2355,7 +2622,32 @@ class SourceSpanProjector:
         elif empty_hash_route is not None:
             pass
         elif visibility_enabled:
-            block_ast_schema_enabled = False
+            if function_control_flow_enabled:
+                block_ast_schema_enabled = _validate_block_ast_schema(
+                    profile=profile,
+                    def_field_schema=def_field_schema,
+                    ast_field_schema=ast_field_schema,
+                    block_parameter_schema=block_parameter_schema,
+                    block_ast_schema=block_ast_schema,
+                    unary_not_schema=unary_not_schema,
+                    property_schema=property_schema,
+                    nominal_constant_schema=nominal_constant_schema,
+                    union_type_schema=union_type_schema,
+                    method_ivar_assignment_schema=method_ivar_assignment_schema,
+                    method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+                    index_read_schema=index_read_schema,
+                    visibility_receiver_method_schema=visibility_receiver_method_schema,
+                    visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+                    index_write_schema=index_write_schema,
+                    case_schema=case_schema,
+                    case_control_schema=case_control_schema,
+                    shorthand_block_schema=shorthand_block_schema,
+                    source_root_require_prefix_schema=source_root_require_prefix_schema,
+                    nominal_if_else_schema=nominal_if_else_schema,
+                    other_selectors=_unrelated_schema_selectors(legacy_constructor_values),
+                )
+            else:
+                block_ast_schema_enabled = False
             if ast_field_schema not in self._AST_FIELD_SCHEMAS:
                 raise ProjectionError(f"unknown AST field schema: {ast_field_schema}")
         else:
@@ -2440,6 +2732,7 @@ class SourceSpanProjector:
                 shorthand_block_schema=shorthand_block_schema,
                 source_root_require_prefix_schema=source_root_require_prefix_schema,
                 nominal_if_else_schema=nominal_if_else_schema,
+                other_selectors=_unrelated_schema_selectors(legacy_constructor_values),
             )
             ast_field_schema, block_parameter_schema = _normalize_block_parameter_schema(
                 ast_field_schema, block_parameter_schema,
@@ -2489,6 +2782,16 @@ class SourceSpanProjector:
                 shorthand_block_schema=shorthand_block_schema,
                 index_write_schema=index_write_schema,
             )
+            exact_visibility_composition = _is_exact_source_span_block_visibility_method_composition(
+                profile=profile,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                block_parameter_schema=block_parameter_schema,
+                block_ast_schema=block_ast_schema,
+                visibility_receiver_method_schema=visibility_receiver_method_schema,
+                unary_not_schema=unary_not_schema,
+                other_selectors=_unrelated_schema_selectors(legacy_constructor_values),
+            )
             if block_parameter_schema is not None and index_write_schema is None and (
                 def_field_schema != "call-block-full-ast-v1"
                 or ast_field_schema != "generic-types-v2"
@@ -2496,9 +2799,13 @@ class SourceSpanProjector:
                     case_schema, case_control_schema, property_schema, nominal_constant_schema,
                     union_type_schema, method_ivar_assignment_schema,
                     method_ivar_generic_parameter_schema, index_read_schema,
-                    visibility_receiver_method_schema, visibility_receiver_class_variable_schema,
+                    visibility_receiver_class_variable_schema,
                     shorthand_block_schema,
                 ))
+                or (
+                    visibility_receiver_method_schema is not None
+                    and not exact_visibility_composition
+                )
             ):
                 raise ProjectionError(
                     "call-block-params-v1 requires call-block-full-ast-v1 Def and generic-types-v2 AST "
@@ -2655,6 +2962,14 @@ class SourceSpanProjector:
         self.method_keyword_separator_schema = method_keyword_separator_schema
         self.loop_transfer_schema = loop_transfer_schema
         self.floor_division_schema = floor_division_schema
+        self.function_control_flow_schema = (
+            requested_function_control_flow_schema if function_control_flow_enabled else None
+        )
+        self._function_control_flow_projection_plan: Any | None = None
+        self.implicit_method_call_block_schema = (
+            requested_implicit_method_call_block_schema if implicit_method_call_block_enabled else None
+        )
+        self._implicit_method_call_block_projection_plan: Any | None = None
         self.named_call_arguments_schema = (
             named_call_arguments_schema if named_call_arguments_enabled else None
         )
@@ -2772,6 +3087,7 @@ class SourceSpanProjector:
         ternary_expression_schema: str | None = None,
         raw_char_literal_schema: str | None = None,
         method_keyword_separator_schema: str | None = None,
+        function_control_flow_schema: str | None = None,
         source_length: int | None = None,
         source_bytes: bytes | None = None,
     ) -> None:
@@ -2830,9 +3146,23 @@ class SourceSpanProjector:
             raise ProjectionError(f"unknown ternary expression schema: {ternary_expression_schema}")
         if ternary_expression_schema is not None and schema != _IS_A_PREDICATE_AST_SCHEMA:
             raise ProjectionError("ternary-expression-v1 requires the generic-types-v2 AST field schema")
+        if function_control_flow_schema not in {None, "source-span-function-if-while-v1"}:
+            raise ProjectionError(
+                f"unknown FunctionDef control-flow projection schema: {function_control_flow_schema}"
+            )
+        if function_control_flow_schema is not None and schema != "generic-types-v2":
+            raise ProjectionError(
+                "source-span-function-if-while-v1 requires the generic-types-v2 AST field schema"
+            )
         assignment_position_map = (
             PositionMap(source_bytes)
             if assignment_rhs_if_schema == "assignment-rhs-if-v1" and source_bytes is not None
+            else None
+        )
+        function_control_position_map = (
+            PositionMap(source_bytes)
+            if function_control_flow_schema == "source-span-function-if-while-v1"
+            and source_bytes is not None
             else None
         )
         pending = [ast]
@@ -2992,6 +3322,34 @@ class SourceSpanProjector:
                             ):
                                 raise ProjectionError(
                                     "assignment-rhs-if-v1 Crystal::If else_location is not the exact authored else token"
+                                )
+                    elif (
+                        function_control_flow_schema == "source-span-function-if-while-v1"
+                        and kind == "Crystal::If"
+                    ):
+                        expected = {"else_location", "ternary"}
+                        if set(fields) != expected or fields.get("ternary") is not False:
+                            raise ProjectionError(
+                                "source-span-function-if-while-v1 Crystal::If fields require ternary=false and else_location"
+                            )
+                        else_location = fields.get("else_location")
+                        if else_location is not None:
+                            if (
+                                not _nominal_if_else_module().validate_pin_else_location(else_location)
+                                or function_control_position_map is None
+                                or source_bytes is None
+                            ):
+                                raise ProjectionError(
+                                    "source-span-function-if-while-v1 else_location requires exact source bytes"
+                                )
+                            offset = else_location["byte_offset"]
+                            if (
+                                offset + 4 > len(source_bytes)
+                                or source_bytes[offset : offset + 4] != b"else"
+                                or function_control_position_map.at(offset) != else_location
+                            ):
+                                raise ProjectionError(
+                                    "source-span-function-if-while-v1 Crystal::If else_location is not the exact authored else token"
                                 )
                     elif nominal_if_else_schema == _NOMINAL_IF_ELSE_SCHEMA:
                         expected = {"else_location"}
@@ -4703,6 +5061,8 @@ class SourceSpanProjector:
             # Clear any stale plan defensively before processing its node.
             self._assignment_rhs_if_projection_plan = None
             self._named_call_arguments_projection_plan = None
+            self._function_control_flow_projection_plan = None
+            self._implicit_method_call_block_projection_plan = None
             named_calls = _named_call_arguments_projection_module()
             try:
                 source_index = named_calls.discover_source_index(self.source)
@@ -4728,8 +5088,16 @@ class SourceSpanProjector:
             and raw_ref in self._case_control_body_refs
         ):
             case_control_scope = True
-        self._claim_ref(raw)
         kind = self._child_kind(raw)
+        if (
+            self.function_control_flow_schema is not None
+            and self._active_projection_root is None
+            and kind in {"If", "While"}
+        ):
+            raise ProjectionError(
+                "FunctionDef If/While projection requires its complete-root source plan"
+            )
+        self._claim_ref(raw)
         if (
             kind == "ArrayLiteral"
             and self._empty_typed_array_route == "consumer"
@@ -5458,7 +5826,9 @@ class SourceSpanProjector:
             )
         if kind == "FunctionDef":
             if context != "function-root":
-                raise ProjectionError("FunctionDef is only projected as the SourceSpan root")
+                raise ProjectionError(
+                    "FunctionDef requires the SourceSpan root or the bounded file-scope declaration corridor"
+                )
             return self._function(raw)
         if kind in {"UnionType", "GroupedType"}:
             if self.union_type_schema != "union-type-v1":
@@ -5743,6 +6113,17 @@ class SourceSpanProjector:
                 raise ProjectionError(
                     "source-authenticated receiver-brace CallWithBlock must remain the direct postfix condition"
                 )
+            if self.implicit_method_call_block_schema == "source-span-method-implicit-call-block-v1":
+                helper = _implicit_method_call_block_projection_module()
+                try:
+                    return helper.project_implicit_method_call_block(
+                        self,
+                        raw,
+                        context,
+                        self._implicit_method_call_block_projection_plan,
+                    )
+                except helper.ImplicitMethodCallBlockProjectionError as error:
+                    raise ProjectionError(str(error)) from error
             return _project_call_with_block(
                 self, raw, context, postfix_parent=postfix_parent,
                 receiver_brace_fact=receiver_brace_fact,
@@ -6021,6 +6402,28 @@ class SourceSpanProjector:
                 ],
             )
         if kind == "OpAssign":
+            if children and self._child_kind(children[0]) == "Var":
+                module = _local_op_assign_projection_module()
+                selected_block_fact = None
+                if context == "method-block-statement":
+                    plan = self._implicit_method_call_block_projection_plan
+                    if plan is not None:
+                        selected_block_fact = plan.fact_for_local_op_assign(
+                            self.source,
+                            self._active_projection_root,
+                            raw,
+                        )
+                try:
+                    return module.project_local_op_assign(
+                        self,
+                        raw,
+                        children,
+                        span,
+                        context=context,
+                        selected_block_fact=selected_block_fact,
+                    )
+                except module.LocalOpAssignProjectionError as error:
+                    raise ProjectionError(str(error)) from error
             if len(children) != 2 or self._child_kind(children[0]) != "ClassVariable":
                 raise ProjectionError("OpAssign requires exactly one ClassVariable target and one value")
             if context not in {
@@ -6064,6 +6467,25 @@ class SourceSpanProjector:
                 ],
             )
         if kind == "While":
+            function_control_flow_while = False
+            function_plan = self._function_control_flow_projection_plan
+            if (
+                self.function_control_flow_schema is not None
+                and function_plan is not None
+                and raw is function_plan.while_node
+            ):
+                function_module = _function_control_flow_projection_module()
+                function_control_flow_while = function_plan.owns_while(
+                    self.source,
+                    self._active_projection_root,
+                    raw,
+                    children,
+                    span,
+                )
+                if not function_control_flow_while:
+                    raise ProjectionError(
+                        "FunctionDef While no longer matches its complete-root source plan"
+                    )
             module = _while_projection_module()
             try:
                 return module.project_while(
@@ -6072,7 +6494,7 @@ class SourceSpanProjector:
                     children,
                     span,
                     context=context,
-                    while_statement_scope=while_statement_scope,
+                    while_statement_scope=while_statement_scope or function_control_flow_while,
                     break_next_projection_plan=self._break_next_projection_plan,
                 )
             except module.WhileProjectionError as error:
@@ -6125,10 +6547,33 @@ class SourceSpanProjector:
                     raise ProjectionError(
                         "assignment-RHS If control emission differs from its exact source-authenticated fact"
                     )
+            function_control_flow_else_byte: int | None = None
+            function_plan = self._function_control_flow_projection_plan
+            if (
+                kind == "If"
+                and self.function_control_flow_schema is not None
+                and function_plan is not None
+                and raw is function_plan.if_node
+            ):
+                function_control_flow_module = _function_control_flow_projection_module()
+                function_control_flow_else_byte = function_plan.authored_else_byte(
+                    self.source,
+                    self._active_projection_root,
+                    raw,
+                    children,
+                    span,
+                )
+                if function_control_flow_else_byte is None:
+                    raise ProjectionError(
+                        "FunctionDef If no longer matches its complete-root source plan"
+                    )
             authored_else = (
-                self._child_kind(children[2]) != "Nop"
-                if elsif_chain_fact is None
-                else (elsif_chain_fact.linked_node_index is not None or elsif_chain_fact.explicit_else)
+                function_control_flow_else_byte is not None
+                or (
+                    self._child_kind(children[2]) != "Nop"
+                    if elsif_chain_fact is None
+                    else (elsif_chain_fact.linked_node_index is not None or elsif_chain_fact.explicit_else)
+                )
             )
             nominal_if_else_path = (
                 authored_else
@@ -6151,6 +6596,12 @@ class SourceSpanProjector:
                 and kind == "If"
                 and self.assignment_rhs_if_schema == "assignment-rhs-if-v1"
                 and assignment_rhs_if_fact is not None
+            )
+            function_control_flow_path = (
+                authored_else
+                and kind == "If"
+                and self.function_control_flow_schema == "source-span-function-if-while-v1"
+                and function_control_flow_else_byte is not None
             )
             case_control_selected = self.case_control_schema == "case-when-control-full-ast-v1"
             case_control_path = (
@@ -6191,6 +6642,7 @@ class SourceSpanProjector:
                 or is_a_if_else_path
                 or is_a_unless_else_path
                 or assignment_rhs_if_path
+                or function_control_flow_path
             ):
                 raise ProjectionError(f"{kind} explicit else branch is outside this nominal-method projection")
             if not authored_else:
@@ -6223,6 +6675,7 @@ class SourceSpanProjector:
                 or is_a_if_else_path
                 or is_a_unless_else_path
                 or assignment_rhs_if_path
+                or function_control_flow_path
             ):
                 else_child = lambda: self.emit(
                     children[2],
@@ -6243,6 +6696,11 @@ class SourceSpanProjector:
                 fields = {
                     "ternary": False,
                     "else_location": self.positions.at(assignment_rhs_if_fact.else_start_byte),
+                }
+            elif function_control_flow_path:
+                fields = {
+                    "ternary": False,
+                    "else_location": self.positions.at(function_control_flow_else_byte),
                 }
             elif case_control_selected:
                 fields, _then_node = _validate_case_control(
@@ -6574,14 +7032,16 @@ class SourceSpanProjector:
         ])
 
     def _source_root_expressions(self, raw: dict[str, Any]) -> Projected:
-        """Project the measured outer-local bindings followed by nominal declarations."""
+        """Project the bounded file-scope binding/update/function/nominal corridor."""
         required = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
         if (set(raw) != required or raw.get("path_is_absolute") is not False or
                 raw.get("is_struct") is not False or raw.get("is_abstract") is not False):
             raise ProjectionError("top-level Expressions carries unsupported metadata")
         children = self._children(raw)
         if len(children) < 2:
-            raise ProjectionError("top-level Expressions requires outer-local bindings followed by nominal declarations")
+            raise ProjectionError(
+                "file-scope Expressions requires a direct local binding and a later nominal declaration"
+            )
         if self._is_a_predicate_route == "ternary-expression":
             if len(children) != 2 or [self._child_kind(child) for child in children] != ["Ternary", "FunctionDef"]:
                 raise ProjectionError(
@@ -6621,20 +7081,60 @@ class SourceSpanProjector:
                 contexts = ["nominal"] * len(children)
             else:
                 saw_nominal = False
+                saw_declaration = False
+                bound_local_names: set[str] = set()
                 for child in children:
                     kind = self._child_kind(child)
-                    if kind == "Assign" and not saw_nominal:
+                    if kind == "Assign" and not saw_declaration:
                         assignment_children = self._children(child)
                         if len(assignment_children) != 2 or self._child_kind(assignment_children[0]) != "Var":
-                            raise ProjectionError("top-level binding must be a simple outer-local Assign")
+                            raise ProjectionError("file-scope binding must be a simple outer-local Assign")
+                        local_op_assign = _local_op_assign_projection_module()
+                        try:
+                            bound_local_names.add(
+                                local_op_assign.validate_source_root_local_binding(
+                                    self.source,
+                                    child,
+                                    assignment_children,
+                                    skip_syntax_trivia=self._skip_syntax_trivia,
+                                )
+                            )
+                        except local_op_assign.LocalOpAssignProjectionError as error:
+                            raise ProjectionError(str(error)) from error
                         contexts.append("expression")
+                    elif kind == "OpAssign" and not saw_declaration:
+                        assignment_children = self._children(child)
+                        if len(assignment_children) != 2 or self._child_kind(assignment_children[0]) != "Var":
+                            raise ProjectionError("file-scope local OpAssign requires one ordinary local target")
+                        local_op_assign = _local_op_assign_projection_module()
+                        try:
+                            target_name = local_op_assign.local_var_name(
+                                self.source,
+                                assignment_children[0],
+                                "file-scope OpAssign target",
+                            )
+                        except local_op_assign.LocalOpAssignProjectionError as error:
+                            raise ProjectionError(str(error)) from error
+                        if target_name not in bound_local_names:
+                            raise ProjectionError(
+                                "file-scope local OpAssign requires an earlier direct simple Var binding"
+                            )
+                        contexts.append("source-root-local-op-assign")
                     elif kind in {"ClassDef", "ModuleDef"}:
+                        saw_declaration = True
                         saw_nominal = True
                         contexts.append("nominal")
+                    elif kind == "FunctionDef" and not saw_nominal:
+                        saw_declaration = True
+                        contexts.append("function-root")
                     else:
-                        raise ProjectionError("top-level Expressions is outside the outer-local binding and nominal declaration corridor")
+                        raise ProjectionError(
+                            "file-scope Expressions is outside the binding/update, typed-function, and nominal corridor"
+                        )
                 if not saw_nominal or "expression" not in contexts:
-                    raise ProjectionError("top-level Expressions requires outer-local bindings followed by nominal declarations")
+                    raise ProjectionError(
+                        "file-scope Expressions requires a direct local binding and a later nominal declaration"
+                    )
 
         root_span = self._span(raw)
         first_start = self._span(children[0])[0]
@@ -6677,9 +7177,33 @@ class SourceSpanProjector:
         self._receiver_brace_control_projection_plan = None
         self._assignment_rhs_if_projection_plan = None
         self._named_call_arguments_projection_plan = None
+        self._function_control_flow_projection_plan = None
+        self._implicit_method_call_block_projection_plan = None
         self._method_keyword_separator_markers_projected = 0
         self._active_projection_root = root
         try:
+            if self.function_control_flow_schema == "source-span-function-if-while-v1":
+                function_control_flow_module = _function_control_flow_projection_module()
+                try:
+                    self._function_control_flow_projection_plan = (
+                        function_control_flow_module.build_function_control_flow_plan(
+                            self.source,
+                            root,
+                        )
+                    )
+                except function_control_flow_module.FunctionControlFlowProjectionError as error:
+                    raise ProjectionError(str(error)) from error
+            if self.implicit_method_call_block_schema == "source-span-method-implicit-call-block-v1":
+                implicit_method_call_block_module = _implicit_method_call_block_projection_module()
+                try:
+                    self._implicit_method_call_block_projection_plan = (
+                        implicit_method_call_block_module.build_implicit_method_call_block_plan(
+                            self.source,
+                            root,
+                        )
+                    )
+                except implicit_method_call_block_module.ImplicitMethodCallBlockProjectionError as error:
+                    raise ProjectionError(str(error)) from error
             named_calls = _named_call_arguments_projection_module()
             try:
                 if self.named_call_arguments_schema is None:
@@ -6821,6 +7345,8 @@ class SourceSpanProjector:
             self._receiver_brace_control_projection_plan = None
             self._assignment_rhs_if_projection_plan = None
             self._named_call_arguments_projection_plan = None
+            self._function_control_flow_projection_plan = None
+            self._implicit_method_call_block_projection_plan = None
             self._method_keyword_separator_markers_projected = 0
             self._active_projection_root = None
 
@@ -6991,7 +7517,73 @@ def compare_files(
     index_write_schema: str | None = None,
     floor_division_schema: str | None = None,
     named_call_arguments_schema: str | None = None,
+    function_control_flow_schema: str | None = None,
+    implicit_method_call_block_schema: str | None = None,
 ) -> dict[str, Any]:
+    implicit_method_call_block_selector = implicit_method_call_block_schema
+    if implicit_method_call_block_selector is not None:
+        implicit_method_call_block_module = _implicit_method_call_block_projection_module()
+        try:
+            implicit_method_call_block_module.validate_profile(
+                implicit_method_call_block_selector,
+                "source-span" if profile is None else profile,
+                def_field_schema,
+                ast_field_schema,
+                block_parameter_schema,
+                block_ast_schema,
+                visibility_receiver_method_schema,
+                function_control_flow_schema,
+                {
+                    name: value
+                    for name, value in locals().items()
+                    if name.endswith("_schema")
+                    and name not in {
+                        "implicit_method_call_block_schema",
+                        "implicit_method_call_block_selector",
+                        "function_control_flow_schema",
+                        "def_field_schema",
+                        "ast_field_schema",
+                        "block_parameter_schema",
+                        "block_ast_schema",
+                        "visibility_receiver_method_schema",
+                    }
+                },
+            )
+        except implicit_method_call_block_module.ImplicitMethodCallBlockProjectionError as error:
+            raise ProjectionError(str(error)) from error
+        implicit_method_call_block_schema = None
+    function_control_flow_selector = function_control_flow_schema
+    if function_control_flow_selector is not None:
+        function_control_flow_module = _function_control_flow_projection_module()
+        try:
+            function_control_flow_module.validate_function_control_flow_profile(
+                function_control_flow_selector,
+                "source-span" if profile is None else profile,
+                def_field_schema,
+                ast_field_schema,
+                block_parameter_schema,
+                block_ast_schema,
+                visibility_receiver_method_schema,
+                {
+                    name: value
+                    for name, value in locals().items()
+                    if name.endswith("_schema")
+                    and name not in {
+                        "function_control_flow_schema",
+                        "def_field_schema",
+                        "ast_field_schema",
+                        "block_parameter_schema",
+                        "block_ast_schema",
+                        "visibility_receiver_method_schema",
+                    }
+                },
+            )
+        except function_control_flow_module.FunctionControlFlowProjectionError as error:
+            raise ProjectionError(str(error)) from error
+    # Only the exact successor path above may compose the legacy six-field
+    # Block/visibility route. All existing component guards continue to see a
+    # null function selector and retain their closed contracts.
+    function_control_flow_schema = None
     assignment_rhs_if_route = False
     if assignment_rhs_if_schema is not None:
         assignment_module = _assignment_rhs_if_projection_module()
@@ -7408,6 +8000,8 @@ def compare_files(
         if profile is not None and profile != fixture.get("profile"):
             raise ProjectionError("explicit projection profile does not match the raw fixture profile")
         profile_for_legacy_validation = fixture.get("profile")
+    if implicit_method_call_block_selector is not None and profile_for_legacy_validation != "source-span":
+        raise ProjectionError("implicit method-call Block selector requires the raw source-span fixture profile")
     candidate = json.loads(candidate_path.read_text())
     visibility_enabled = False if assignment_rhs_if_route or chain_route or ternary_route is not None or is_a_route is not None or array_route is not None or hash_route is not None else _validate_visibility_multiline_signature_schema(
         profile=profile_for_legacy_validation,
@@ -7487,6 +8081,7 @@ def compare_files(
             shorthand_block_schema=None,
             source_root_require_prefix_schema=source_root_require_prefix_schema,
             nominal_if_else_schema=nominal_if_else_schema,
+            other_selectors=_unrelated_schema_selectors(locals()),
         )
         _validate_index_write_schema_tuple(
             profile=fixture.get("profile"),
@@ -7740,6 +8335,7 @@ def compare_files(
         ternary_expression_schema=ternary_expression_schema,
         raw_char_literal_schema=raw_char_literal_schema,
         method_keyword_separator_schema=method_keyword_separator_schema,
+        function_control_flow_schema=function_control_flow_selector,
         loop_transfer_schema=loop_transfer_schema,
         source_length=len(source),
         source_bytes=source,
@@ -7815,6 +8411,8 @@ def compare_files(
         loop_transfer_schema=loop_transfer_schema,
         floor_division_schema=floor_division_schema,
         named_call_arguments_schema=named_call_arguments_schema,
+        function_control_flow_schema=function_control_flow_selector,
+        implicit_method_call_block_schema=implicit_method_call_block_selector,
         assignment_rhs_if_schema=assignment_rhs_if_schema,
         profile=projector_profile,
     )
@@ -7896,6 +8494,14 @@ def main() -> int:
         choices=(_NOMINAL_IF_ELSE_SCHEMA,),
     )
     parser.add_argument(
+        "--function-control-flow-schema",
+        choices=("source-span-function-if-while-v1",),
+    )
+    parser.add_argument(
+        "--implicit-method-call-block-schema",
+        choices=("source-span-method-implicit-call-block-v1",),
+    )
+    parser.add_argument(
         "--nominal-unless-else-schema",
         choices=("nominal-unless-else-v1",),
     )
@@ -7948,6 +8554,8 @@ def main() -> int:
             index_write_schema=args.index_write_schema,
             source_root_require_prefix_schema=args.source_root_require_prefix_schema,
             nominal_if_else_schema=args.nominal_if_else_schema,
+            function_control_flow_schema=args.function_control_flow_schema,
+            implicit_method_call_block_schema=args.implicit_method_call_block_schema,
             nominal_unless_else_schema=args.nominal_unless_else_schema,
             unary_not_schema=args.unary_not_schema,
             loop_transfer_schema=args.loop_transfer_schema,

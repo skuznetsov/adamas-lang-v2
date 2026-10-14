@@ -15,6 +15,7 @@ module AdamasV2
     @empty_typed_hashes : EmptyTypedHashParser
     @empty_typed_arrays : EmptyTypedArrayParser
     @ternary_parser : TernaryParser
+    @op_assignments : OpAssignmentParser
     @shorthand_blocks : ShorthandBlockParser
     @arithmetic : NominalArithmeticParser
     @block_parameter_parser : BlockParameterParser
@@ -35,6 +36,7 @@ module AdamasV2
       @empty_typed_hashes = EmptyTypedHashParser.new(@session, @paths)
       @empty_typed_arrays = EmptyTypedArrayParser.new(@session, @paths)
       @ternary_parser = TernaryParser.new(@session)
+      @op_assignments = OpAssignmentParser.new(@session)
       @shorthand_blocks = ShorthandBlockParser.new(@session)
       @block_parameter_parser = BlockParameterParser.new(@session)
       @assignment_brace_call_blocks = AssignmentBraceCallBlockParser.new(@session, @block_parameter_parser)
@@ -62,15 +64,39 @@ module AdamasV2
       @session.with_empty_typed_hash_preflight do
         expression = @ternary_parser.parse(
           -> { parse_or(context, grant, not_operand_finisher) },
-          -> { parse(context) }
+          -> { parse_ternary_arm(context) }
         )
-        if @session.empty_typed_hash_operator_composition?(expression)
-          @session.unsupported(@session.span_for(expression), "operator composition with an empty typed hash is outside the expression slice")
+        if operator = @op_assignments.operator_after_ignored
+          expression = @op_assignments.parse(
+            expression,
+            operator,
+            OpAssignmentTargetPolicy::LocalVariable,
+            context,
+            ->(rhs_context : StatementContext) { parse(rhs_context) }
+          )
         end
-        if @session.empty_typed_array_operator_composition?(expression)
-          @session.unsupported(@session.span_for(expression), "operator composition with an empty typed array is outside the expression slice")
-        end
+        reject_empty_typed_collection_operator_composition!(expression)
         expression
+      end
+    end
+
+    private def parse_ternary_arm(context : StatementContext) : NodeRef
+      @session.with_empty_typed_hash_preflight do
+        expression = @ternary_parser.parse(
+          -> { parse_or(context) },
+          -> { parse_ternary_arm(context) }
+        )
+        reject_empty_typed_collection_operator_composition!(expression)
+        expression
+      end
+    end
+
+    private def reject_empty_typed_collection_operator_composition!(expression : NodeRef) : Nil
+      if @session.empty_typed_hash_operator_composition?(expression)
+        @session.unsupported(@session.span_for(expression), "operator composition with an empty typed hash is outside the expression slice")
+      end
+      if @session.empty_typed_array_operator_composition?(expression)
+        @session.unsupported(@session.span_for(expression), "operator composition with an empty typed array is outside the expression slice")
       end
     end
 
@@ -892,9 +918,7 @@ module AdamasV2
     end
 
     private def class_variable_compound_assignment_ahead? : ParseToken?
-      item = @session.peek_after_ignored(1)
-      token = item.as?(ParseToken)
-      token if token && token.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign)
+      @op_assignments.operator_after_ignored(1)
     end
 
     private def parse_class_variable_op_assignment(target : ParseToken, operator : ParseToken, context : StatementContext) : NodeRef
@@ -904,37 +928,33 @@ module AdamasV2
 
       name = validated_class_variable_name(target)
       @session.consume_item
-      @session.skip_horizontal_and_comments
-      actual_operator = @session.current_token
-      unless actual_operator && actual_operator.same_occurrence?(operator)
-        @session.unsupported(operator.span, "expected a ClassVariable compound operator")
-      end
-      @session.consume_item
-      @session.skip_horizontal_and_comments
-      if item = @session.current_item
-        if item.is_a?(ParseTrivia) && item.kind.newline?
-          @session.reject(operator.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}") if missing_compound_operand_after_newlines?
-          @session.unsupported(item.span, "line continuation after a compound operator is outside the SourceSpan slice")
-        elsif missing_compound_operand_terminator?(item)
-          @session.reject(operator.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
-        end
-      else
-        @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
-      end
-
-      value = @session.with_receiver_shorthand_suppressed { parse(context) }
-      if @session.empty_typed_array_expression?(value)
-        @session.unsupported(@session.span_for(value), "empty typed arrays are outside ClassVariable OpAssign RHS slots")
-      end
       target_ref = @session.append(SyntaxNodeKind::ClassVariable, target.span, name: name)
-      value_span = @session.span_for(value)
-      op = operator.value.byte_slice(0, 1)
-      @session.append(
-        SyntaxNodeKind::OpAssign,
-        @session.source_span(target.span.start_byte, value_span.end_byte),
-        name: op,
-        children: [target_ref, value],
-        name_span: operator.span
+      @op_assignments.parse(
+        target_ref,
+        operator,
+        OpAssignmentTargetPolicy::ClassVariable,
+        context,
+        ->(rhs_context : StatementContext) do
+          @session.with_receiver_shorthand_suppressed { parse(rhs_context) }
+        end,
+        ->(actual_operator : ParseToken) do
+          @session.skip_horizontal_and_comments
+          if item = @session.current_item
+            if item.is_a?(ParseTrivia) && item.kind.newline?
+              @session.reject(actual_operator.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{actual_operator.value}") if missing_compound_operand_after_newlines?
+              @session.unsupported(item.span, "line continuation after a compound operator is outside the SourceSpan slice")
+            elsif missing_compound_operand_terminator?(item)
+              @session.reject(actual_operator.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{actual_operator.value}")
+            end
+          else
+            @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{actual_operator.value}")
+          end
+        end,
+        ->(value : NodeRef) do
+          if @session.empty_typed_array_expression?(value)
+            @session.unsupported(@session.span_for(value), "empty typed arrays are outside ClassVariable OpAssign RHS slots")
+          end
+        end
       )
     end
 

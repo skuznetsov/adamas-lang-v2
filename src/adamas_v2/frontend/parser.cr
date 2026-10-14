@@ -39,6 +39,7 @@ module AdamasV2
     @nominal_parser : NominalDeclarationParser
     @top_level_path_receiver_call_parser : TopLevelPathReceiverCallParser
     @expressions : ExpressionParser
+    @op_assignments : OpAssignmentParser
     @assignment_rhs_if_expressions : AssignmentRhsIfExpressionParser
     @typed_local_declaration_parser : TypedLocalDeclarationParser
     @ternary_parser : TernaryParser
@@ -50,6 +51,7 @@ module AdamasV2
     def initialize(@session : ParseSession)
       @top_level_path_receiver_call_parser = TopLevelPathReceiverCallParser.new(@session)
       @expressions = ExpressionParser.new(@session)
+      @op_assignments = OpAssignmentParser.new(@session)
       @assignment_rhs_if_expressions = AssignmentRhsIfExpressionParser.new(@session, @expressions)
       @typed_local_declaration_parser = TypedLocalDeclarationParser.new(@session, @expressions)
       @ternary_parser = TernaryParser.new(@session)
@@ -583,9 +585,31 @@ module AdamasV2
           method_call_block_condition_continuation(allow_call_block)
         )
       end
+      expression = @ternary_parser.parse(
+        -> { parse_relational(context, allow_top_level_path_receiver_call) },
+        -> { parse_ternary_arm(context, allow_top_level_path_receiver_call) }
+      )
+      if operator = @op_assignments.operator_after_ignored
+        expression = @op_assignments.parse(
+          expression,
+          operator,
+          OpAssignmentTargetPolicy::LocalVariable,
+          context,
+          ->(rhs_context : StatementContext) do
+            parse_expression(rhs_context, allow_top_level_path_receiver_call: allow_top_level_path_receiver_call)
+          end
+        )
+      end
+      expression
+    end
+
+    private def parse_ternary_arm(
+      context : StatementContext,
+      allow_top_level_path_receiver_call : Bool = false,
+    ) : NodeRef
       @ternary_parser.parse(
         -> { parse_relational(context, allow_top_level_path_receiver_call) },
-        -> { parse_expression(context, allow_top_level_path_receiver_call: allow_top_level_path_receiver_call) }
+        -> { parse_ternary_arm(context, allow_top_level_path_receiver_call) }
       )
     end
 
@@ -682,12 +706,67 @@ module AdamasV2
     private def method_if_condition_continuation : ExpressionContinuation
       ->(context : StatementContext) do
         token = @session.current_token
-        if token && assignment_ahead?(token)
-          # A block-if assignment initializes an ordinary local binding. It
-          # does not inherit statement-slot permissions or call-block parsing.
-          parse_assignment(token, context, false, false)
-        else
-          @expressions.parse(context)
+        condition = if token && assignment_ahead?(token)
+                      # A block-if assignment initializes an ordinary local binding. It
+                      # does not inherit statement-slot permissions or call-block parsing.
+                      parse_assignment(token, context, false, false)
+                    else
+                      @expressions.parse(context)
+                    end
+        reject_block_if_compound_assignment!(condition)
+        condition
+      end
+    end
+
+    private def reject_block_if_compound_assignment!(root : NodeRef) : Nil
+      pending = [root]
+      scheduled = Set(NodeRef).new
+      scheduled << root
+      while reference = pending.pop?
+        node = @session.node_for(reference)
+
+        if node.kind.op_assign?
+          @session.unsupported(
+            node.name_span || node.span,
+            "compound assignment in a block-if condition is outside the admitted slice"
+          )
+        end
+
+        if node.kind.call_with_block?
+          # The call remains part of the condition expression; its Block is a
+          # separate owner and cannot lend its statements to this scan.
+          unless node.children.empty?
+            child = node.children.first
+            pending << child if scheduled.add?(child)
+          end
+        elsif !node.kind.in?(
+                SyntaxNodeKind::Block,
+                SyntaxNodeKind::ProcLiteral,
+                SyntaxNodeKind::ProcLiteralArrow,
+                SyntaxNodeKind::ProcLiteralParameter,
+                SyntaxNodeKind::ProcLiteralBody,
+                SyntaxNodeKind::If,
+                SyntaxNodeKind::Unless,
+                SyntaxNodeKind::While,
+                SyntaxNodeKind::Case,
+                SyntaxNodeKind::WhenArm,
+                SyntaxNodeKind::WhenBody,
+                SyntaxNodeKind::ElseArm,
+                SyntaxNodeKind::BeginRescue,
+                SyntaxNodeKind::RescueArm,
+                SyntaxNodeKind::FunctionDef,
+                SyntaxNodeKind::FunctionBody,
+                SyntaxNodeKind::MethodDef,
+                SyntaxNodeKind::MethodBody,
+                SyntaxNodeKind::ModuleDef,
+                SyntaxNodeKind::ClassDef,
+                SyntaxNodeKind::EnumDef,
+                SyntaxNodeKind::NominalBody,
+                SyntaxNodeKind::EnumBody
+              )
+          node.children.reverse_each do |child|
+            pending << child if scheduled.add?(child)
+          end
         end
       end
     end

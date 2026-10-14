@@ -4,12 +4,14 @@ module AdamasV2
   private class NominalMemberParser
     @session : ParseSession
     @expressions : ExpressionParser
+    @op_assignments : OpAssignmentParser
     @methods : MethodParser
     @properties : PropertyMemberParser
     @constants : ConstantMemberParser
 
     def initialize(@session : ParseSession)
       @expressions = ExpressionParser.new(@session)
+      @op_assignments = OpAssignmentParser.new(@session)
       @methods = MethodParser.new(@session, @expressions)
       @properties = PropertyMemberParser.new(@session)
       @constants = ConstantMemberParser.new(@session)
@@ -244,6 +246,38 @@ module AdamasV2
       unless assign.kind.assign? || assign.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign)
         @session.reject(assign.span, ParseIssueCode::UnexpectedToken, "expected an assignment operator after class variable")
       end
+
+      if @op_assignments.operator_name(assign)
+        target = @session.append(SyntaxNodeKind::ClassVariable, variable.span, name: name)
+        return @op_assignments.parse(
+          target,
+          assign,
+          OpAssignmentTargetPolicy::ClassVariable,
+          StatementContext::NominalBody,
+          ->(context : StatementContext) { @expressions.parse(context) },
+          ->(operator : ParseToken) do
+            skip_class_variable_initializer_trivia
+            if item = @session.current_item
+              if token = item.as?(ParseToken)
+                if token.kind.keyword? && token.value == "end"
+                  @session.reject(operator.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+                end
+              end
+            else
+              @session.reject(operator.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+            end
+          end,
+          ->(value : NodeRef) do
+            if @session.empty_typed_hash_expression?(value)
+              @session.unsupported(@session.span_for(value), "empty typed hashes are outside nominal class-variable initializer slots")
+            end
+            if @session.empty_typed_array_expression?(value)
+              @session.unsupported(@session.span_for(value), "empty typed arrays are outside nominal class-variable initializer slots")
+            end
+          end
+        )
+      end
+
       @session.consume_item
       skip_class_variable_initializer_trivia
       if item = @session.current_item
@@ -265,29 +299,11 @@ module AdamasV2
       end
       target = @session.append(SyntaxNodeKind::ClassVariable, variable.span, name: name)
       value_span = @session.span_for(value)
-      if op = class_variable_compound_operator(assign)
-        return @session.append(
-          SyntaxNodeKind::OpAssign,
-          @session.source_span(variable.span.start_byte, value_span.end_byte),
-          name: op,
-          children: [target, value],
-          name_span: assign.span
-        )
-      end
       @session.append(
         SyntaxNodeKind::Assign,
         @session.source_span(variable.span.start_byte, value_span.end_byte),
         children: [target, value]
       )
-    end
-
-    private def class_variable_compound_operator(token : ParseToken) : String?
-      case token.kind
-      when .plus_assign?  then "+"
-      when .minus_assign? then "-"
-      when .star_assign?  then "*"
-      else                     nil
-      end
     end
 
     private def skip_class_variable_initializer_trivia : Nil

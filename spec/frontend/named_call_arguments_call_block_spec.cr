@@ -399,7 +399,7 @@ describe "named call arguments in one attached do block" do
   it "requires source-authenticated direct statement or simple assignment RHS slots" do
     sources = {
       {"call-under-inner-if", "class NamedCallInnerIfProbe\n  def run(component_path)\n    callbacks.each do\n      if true\n        decode(key: component_path)\n      end\n    end\n  end\nend\n"},
-      {"opassign-target", "class NamedCallOpAssignProbe\n  def run(component_path)\n    callbacks.each do\n      result += decode(key: component_path)\n    end\n  end\nend\n"},
+      {"opassign-target", "class NamedCallOpAssignProbe\n  def run(component_path)\n    result = component_path\n    callbacks.each do\n      result += decode(key: component_path)\n    end\n  end\nend\n"},
       {"parenthesized-rhs", "class NamedCallParenthesizedTargetProbe\n  def run(component_path)\n    callbacks.each do\n      result = (decode(key: component_path))\n    end\n  end\nend\n"},
       {"assignment-not-direct-block-child", "class NamedCallNestedAssignProbe\n  def run(component_path)\n    callbacks.each do\n      result = if true\n        decode(key: component_path)\n      end\n    end\n  end\nend\n"},
     }

@@ -1,0 +1,161 @@
+{
+  "claim_boundaries": [
+    "No OpAssign update, type, definite-initialization, or runtime semantics",
+    "No native OpAssign execution; only syntax/refusal coverage",
+    "No general Crystal grammar or standard-library compatibility",
+    "No corpus-wide or full-source AST parity",
+    "No fresh full-own-source corpus measurement; the historical 22/160 result remains historical",
+    "The 68,045-byte parser source binding is under the 131,072-byte V5 coverage-source cap, but a whole-root capture containing parser.cr remains blocked by the separate 65,536-byte captured-member cap",
+    "No S0-to-S3 bootstrap completion"
+  ],
+  "claim_scope": "bounded local OpAssign syntax, V5 wire/loader, selected Pin projection, native refusal, and regression scope only",
+  "decay_trigger": "Any change to parser, lexer, local OpAssign fixtures/specs, source maps, wire/schema/normalizer, relevant helper, Pin/runtime/compiler, or toolchain inputs",
+  "gate": {
+    "format": {
+      "crystal_paths_checked": 20,
+      "git_diff_check": "NOT_CAPTURED",
+      "result": "PASS"
+    },
+    "native_profile": {
+      "native_opassign_execution": false,
+      "native_profile_pins_reauthenticated_pre_post": 11,
+      "refusal_specs_passed_in_focused_run": true,
+      "toolchain_manifest_bytes": 4541,
+      "toolchain_manifest_path": "/private/tmp/adamas-v2-local-opassign-profile-refresh-gate-20261014-01/toolchain-v2-pins.json",
+      "toolchain_manifest_sha256": "5f5289ce9b914ba0a7b527d3192166866fc5be2228d29e29c551008a34e63ad6",
+      "xcrun_reauthenticated_pre_post": true
+    },
+    "ordered_steps": [
+      "format-exact-cr",
+      "focused-frontend-native",
+      "main-source-span-pin-capture",
+      "main-op-assign-member",
+      "type_alias_path_alias",
+      "type_alias_path_union_alias",
+      "v5-to-source-span-bridge",
+      "main-op-assign-source-span-projection",
+      "python-check_candidate_schema_v5_loader",
+      "python-check_type_alias_wire",
+      "python-check_source_closure_named_call_arguments_projection",
+      "python-check_begin_rescue_expression_wire",
+      "python-check_type_alias_epoch_bridge",
+      "type-alias-epoch15-pin-projection",
+      "dynamic-full-spec-roster"
+    ],
+    "package": "/private/tmp/adamas-v2-local-opassign-profile-refresh-gate-20261014-01",
+    "prepared_input": {
+      "canonical_snapshot_sha256_after": "edc980849b4ec174e47d4227619713b5fae9891ddf38dcf8a9e637efe079d477",
+      "canonical_snapshot_sha256_before": "edc980849b4ec174e47d4227619713b5fae9891ddf38dcf8a9e637efe079d477",
+      "inputs_unchanged": true,
+      "physical_inventory_rows": 5451,
+      "raw_sha256": "09cc48099a0e597aaa51c7bedbadb9dc9c5e8e4df8b800153d517d207cee768c",
+      "source_binding_count": 68,
+      "unique_content_files": 4921,
+      "raw_bytes": 4211100
+    },
+    "projection": {
+      "candidate_references_seen": 108,
+      "comparison_result": "matched",
+      "full_source_ast_parity": "NOT_ESTABLISHED",
+      "implicit_block_adversarial_refusals": 25,
+      "opassign_count": 15,
+      "pin_independence_control": "PASS: Pin-only metadata mutation changed comparison while candidate projection stayed unchanged",
+      "profile": "source-span-function-if-while-v1 plus implicit_method_call_block_schema=source-span-method-implicit-call-block-v1",
+      "projected_pin_nodes": 95,
+      "selected_block_fact_refusals": 13,
+      "selector_refusals": 6
+    },
+    "receipt_summary": "Root authenticated 15/15 natural exits with reaped children, complete EOF streams, naturally absent groups, no stop signals/timeouts/output-cap crossings, and owned-environment cleanup.",
+    "result": {
+      "bytes": 70592,
+      "failure": null,
+      "path": "/private/tmp/adamas-v2-local-opassign-profile-refresh-gate-20261014-01/execution-01/result.json",
+      "root_audit": "ROBUST within the bounded syntax/wire/selected-projection/native-refusal/regression scope",
+      "sha256": "789bcc7db6bb4c46f4432bcd892eb0b55537dccba5adabfd0e5b50bc3f9bd3b7",
+      "status": "PASS"
+    },
+    "retained_artifacts": {
+      "checkpoint_entry_limit": 10000,
+      "continuous_peak_monitoring": false,
+      "limit_bytes": 536870912,
+      "observed_bytes": 8785278
+    },
+    "runner": {
+      "bytes": 88275,
+      "path": "/private/tmp/adamas-v2-local-opassign-profile-refresh-gate-20261014-01/run_v5_opassign_profile_refresh_enabled.py",
+      "sha256": "b5eaa2685200d61082c881b07f8044bd5cc2af90a792022177e661631f6d257d"
+    },
+    "specs": {
+      "direct_it_lexical_lower_bound": 1713,
+      "dynamic_full_example_count": 1826,
+      "dynamic_roster_file_count": 149,
+      "errors": 0,
+      "failures": 0,
+      "focused_example_count": 345,
+      "focused_stdout_sha256": "4a4c1ac8a6a34e43d6c515d4a0819b01d7d95e0b65fe6468e6f877434351a490",
+      "full_stdout_sha256": "24208adad6da967ecfe66ce91cb26bf8e1ecab1edbcf52816f0aff70e4c9e753",
+      "lower_bound_is_language_coverage_denominator": false,
+      "pending": 0
+    },
+    "supervisor": {
+      "bytes": 55500,
+      "path": "/private/tmp/adamas-v2-supervisor-direct-child-review-20261013-01/sealed-20261013-03/supervisor_v2.py",
+      "schema": "adamas-supervised-direct-child/v2",
+      "sha256": "04b0e8a07f765f9cbbd3c35eb729b6ab5a3313ef4e172cf4e76653bd4561f471"
+    }
+  },
+  "outer_run": {
+    "exit_code": 0,
+    "launch_path": "/private/tmp/adamas-v2-local-opassign-profile-refresh-gate-20261014-01/outer-run-01/launch.txt",
+    "launch_sha256": "5ae6305e3d8e88ff78a6f4cb8437580ef4570d7a43514d4f5e716bc88db7cd8e",
+    "stderr_bytes": 0,
+    "stderr_path": "/private/tmp/adamas-v2-local-opassign-profile-refresh-gate-20261014-01/outer-run-01/stderr.bin",
+    "stdout_bytes": 485,
+    "stdout_path": "/private/tmp/adamas-v2-local-opassign-profile-refresh-gate-20261014-01/outer-run-01/stdout.bin",
+    "stdout_sha256": "433970f6d71ced79beb915cbc9fdef12f048f30eb2708f7c151248b285080940"
+  },
+  "post_repair_ternary_probe": {
+    "accepted_controls_with_trees_from_both_parsers": 16,
+    "candidate_tree_free_rejected_controls": 6,
+    "child_executions": 46,
+    "false_arm_diagnostic_text_matches": false,
+    "full_ast_parity": "NOT_MEASURED",
+    "path": "/private/tmp/adamas-v2-opassign-ternary-postrepair-probe-20261014-02/execution-02/probe-result.json",
+    "pin_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "pin_syntax_errors": 6,
+    "pin_version": "Crystal 1.21.1",
+    "sha256": "56a1cc534e9004bc15e07c990337c247ab6d7448318e6c73d70188837cf82cb7",
+    "source_cases": 22,
+    "status": "ROOT_AUTHENTICATED_NARROW_PROBE"
+  },
+  "schema": 1,
+  "status": "VERIFIED_BOUNDED_SCOPE",
+  "syntax_scope": {
+    "cartesian_operator_context_claim": "NOT_ESTABLISHED",
+    "fixture_contexts": [
+      "file scope after a prior binding",
+      "typed top-level function body",
+      "parenthesized OpAssign on a simple-assignment RHS",
+      "direct statements in both branches of a block if",
+      "direct while body",
+      "nominal instance-method body",
+      "parameterized do Block body after its parameter binding",
+      "private class method"
+    ],
+    "operator_counts_in_positive_fixture": {
+      "*=": 3,
+      "+=": 8,
+      "-=": 4,
+      "total": 15
+    },
+    "operators": [
+      "+=",
+      "-=",
+      "*="
+    ],
+    "targets": [
+      "already-bound local Var only"
+    ]
+  },
+  "tested_base_head": "a1fbb45e471638493ddf90d0eee9179fc9a81a79"
+}
