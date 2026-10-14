@@ -39,6 +39,7 @@ private def emit_type_name(
   ref : AdamasV2::NodeRef,
   allow_self : Bool = false,
   allow_generic : Bool = false,
+  allow_function_union : Bool = false,
 ) : Nil
   node = tree.resolve(ref)
   case node.kind
@@ -103,6 +104,19 @@ private def emit_type_name(
             end
             emit_type_name(json, tree, argument_ref, allow_generic: true)
           end
+        end
+      end
+    end
+  when .union_type?
+    unless allow_function_union && node.children.size >= 2 &&
+           node.children.all? { |child_ref| tree.resolve(child_ref).kind.path? }
+      raise "candidate UnionType is outside the root FunctionDef parameter Path union adapter"
+    end
+    json.object do
+      json.field "kind", "UnionType"
+      json.field "types" do
+        json.array do
+          node.children.each { |child_ref| emit_type_name(json, tree, child_ref) }
         end
       end
     end
@@ -200,9 +214,11 @@ private def emit_node(
   include_call_span : Bool = false,
   allow_generic_method_types : Bool = false,
   generic_owner_context : String? = nil,
+  allow_root_function_parameter_union : Bool = false,
 ) : Nil
   function_profile = profile == "functions"
   source_unit_profile = profile == "source-unit"
+  core_profile = profile == "core"
   nominal_profile = profile == "nominal-declarations"
   string_require_profile = source_unit_profile || nominal_profile
   call_form_profile = function_profile || source_unit_profile || nominal_profile
@@ -215,7 +231,13 @@ private def emit_node(
       json.field "kind", "Expressions"
       json.field "paren", false
       json.field "children" do
-        json.array { node.children.each { |child| emit_node(json, tree, child, profile) } }
+        json.array do
+          node.children.each do |child_ref|
+            child = tree.resolve(child_ref)
+            direct_root_function = allow_root_function_parameter_union && child.kind.function_def?
+            emit_node(json, tree, child_ref, profile, allow_root_function_parameter_union: direct_root_function)
+          end
+        end
       end
     when .expressions_paren?
       json.field "kind", "Expressions"
@@ -374,10 +396,13 @@ private def emit_node(
         emit_node(json, tree, children[1], profile)
       end
     when .op_assign?
-      raise "candidate OpAssign is outside the nominal profile" unless nominal_profile
+      raise "candidate OpAssign is outside the nominal profile" unless core_profile || nominal_profile
       children = node.children
-      unless children.size == 2 && node.name.try(&.in?("+", "-", "*")) &&
-             tree.resolve(children[0]).kind.class_variable?
+      unless children.size == 2 && node.name.try(&.in?("+", "-", "*"))
+        raise "candidate OpAssign has an unsupported target, operator, or child layout"
+      end
+      target_kind = tree.resolve(children[0]).kind
+      unless (core_profile && target_kind.var?) || (nominal_profile && target_kind.class_variable?)
         raise "candidate OpAssign has an unsupported target, operator, or child layout"
       end
       json.field "kind", "OpAssign"
@@ -435,7 +460,10 @@ private def emit_node(
             json.object do
               json.field "name", parameter.name.not_nil!
               json.field "restriction" do
-                emit_type_name(json, tree, parameter.children.first)
+                emit_type_name(
+                  json, tree, parameter.children.first,
+                  allow_function_union: allow_root_function_parameter_union,
+                )
               end
             end
           end
@@ -766,7 +794,7 @@ output = JSON.build do |json|
             json.field "status", result.status.to_s
             json.field "ast" do
               if tree = result.tree
-                emit_node(json, tree, tree.root, profile)
+                emit_node(json, tree, tree.root, profile, allow_root_function_parameter_union: true)
               else
                 json.null
               end

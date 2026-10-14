@@ -90,7 +90,7 @@
     {
       "name": "union_function_type",
       "source": "def f(x : Int32 | String) : Int32\n  1\nend\n",
-      "expectation": "unsupported"
+      "expectation": "oracle"
     },
     {
       "name": "qualified_expression",

@@ -1,0 +1,217 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "function-definition-parser-extraction",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The existing typed top-level function-definition header, parameter, signature, and wrapper assembly was extracted behind FunctionDefinitionParser while preserving the bound parser profiles, selected projections, diagnostics, bindings, and shared ParseSession budgets in the authenticated -05 gate.",
+    "scope": "Applied working tree based on HEAD cef4909f98a4c0c56ecdbdf957e9538a3a2ccacd, bound by the fresh -05 prepared snapshot and active V5 source map. Bounded preservation, not isolated causal attribution.",
+    "not_claimed": [
+      "Complete Crystal grammar, standard-library or whole-source compatibility.",
+      "Whole-source VerifiedView/CaptureRunner provenance for the three fixture-local Parser-to-MemberSerializer producer invocations in -05; the remaining public-parser fixtures were not fresh producer outputs in this gate.",
+      "New grammar, native/runtime behavior, performance, S1/S2/S3, bootstrap, or LSP closure.",
+      "UnionType projection beyond a flat Path-only direct root FunctionDef parameter."
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The 19-step gate, four parser profiles, focused/full specs, bound source identities, receipts, raw streams, snapshot stability, and cleanup.",
+    "falsifier": "Any bound input drift; changed diagnostics/ranges/AST shape or spans/bindings/budgets; failed guard/profile/spec; incomplete or unauthenticated capture."
+  },
+  "inputs": {
+    "base_head": "cef4909f98a4c0c56ecdbdf957e9538a3a2ccacd",
+    "prepared": {
+      "path": "/private/tmp/adamas-v2-parser-modularity-gate-20261014-05/prepared-inputs-v2.json",
+      "bytes": 4216808,
+      "sha256": "a2cc7264993fb2e1b4e4a760e98e86aa4e096b12428635fabd8b67a086a71d79"
+    },
+    "result": {
+      "path": "/private/tmp/adamas-v2-parser-modularity-gate-20261014-05/execution-01/result.json",
+      "bytes": 84798,
+      "sha256": "599d825857e1b81db1d8430d4fd1dd9cdd79c32d5a1dee7863ca51b8150c386b"
+    },
+    "physical_snapshot_sha256": "68f449eaaf80f9a42055618e6f2194eb8b23b47c702c00128ee7fd7369e557fa",
+    "after_snapshot_sha256": "68f449eaaf80f9a42055618e6f2194eb8b23b47c702c00128ee7fd7369e557fa",
+    "inputs_unchanged": true,
+    "counts": {
+      "prepared_bindings": 5459,
+      "v5_sources": 69,
+      "specs": 149,
+      "steps": 19,
+      "raw_streams": 38,
+      "retained_artifact_bytes": 8913003,
+      "retained_artifact_bound_bytes": 536870912
+    },
+    "active_v5_map": {
+      "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "raw_sha256": "9dbcbf46f6112e9305c767d7cf08fea2dad62f7dd26c1d242931edb460291e54",
+      "canonical_sha256": "3f5eca9c724205eb58e0a86e314023206836a50838968dbbc107ca1df714ffde",
+      "source_array_sha256": "61ee98d6c96fcba792f4ccf0ca1d74c47bdba754990a3f744beeacd21b4c2cf1"
+    },
+    "source_pins": {
+      "parser.cr": "fec5e9f0d375ebcb30821c20fd667f617088946dabb64fd1f4f244705e5b7d75",
+      "function_definition_parser.cr": "2d58b7380fc2c6ef8fac8f04266eb39c63a1b78284af5e928d5b95d613eade7a",
+      "parser_slice_spec.cr": "110cdb7f4369ccfaf728f14f1ed8af861033ca375af0c67b7df854be6356272e",
+      "parser_slice_projection.cr": "29b2325f1e14b6b2362d9d57f13ddf9a3973595a59579c56f3074e934b8ea4b5",
+      "compare_parser_slice.py": "75b4212328b17e96eea67c07941fedd0968ba93a4fd3233b451c6946d2a29881"
+    },
+    "toolchain": {
+      "crystal_source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "crystal_binary_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+      "manifest_sha256": "5f5289ce9b914ba0a7b527d3192166866fc5be2228d29e29c551008a34e63ad6",
+      "supervisor_sha256": "04b0e8a07f765f9cbbd3c35eb729b6ab5a3313ef4e172cf4e76653bd4561f471"
+    }
+  },
+  "run": {
+    "status": "PASS",
+    "runner": "run_parser_modularity_gate_v18_inert.py",
+    "invocation": {
+      "path": "/private/tmp/adamas-v2-parser-modularity-gate-20261014-05/outer-run-01/invocation.json",
+      "sha256": "880a45be69fe2d08d926eae60c8052e99c9c828804f7260d5a8d392fa8978b2f",
+      "argv": [
+        "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+        "-I",
+        "-B",
+        "-S",
+        "-X",
+        "pycache_prefix=/private/tmp/adamas-v2-parser-modularity-gate-20261014-05/outer-pycache-prefix-v2",
+        "/private/tmp/adamas-v2-parser-modularity-gate-20261014-05/run_parser_modularity_gate_v18_inert.py",
+        "--mode",
+        "run",
+        "--approved-wrapper-sha256",
+        "91691b43130ef4026ca8e2dfb4e481df7ba0614e0ea3562d1b25426c315e248d",
+        "--approved-head",
+        "cef4909f98a4c0c56ecdbdf957e9538a3a2ccacd",
+        "--approved-prepared-sha256",
+        "a2cc7264993fb2e1b4e4a760e98e86aa4e096b12428635fabd8b67a086a71d79"
+      ],
+      "cwd": "/Users/sergey/Projects/Adamas/adamas_v2",
+      "stdin": "/dev/null",
+      "exit": 0,
+      "stdout_sha256": "058cf0b78c85b8b5755ac23c47418543d3aca50df8a5dcc0a338272dfd491ea7",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "profile_totals": {
+      "core": "158/158/118",
+      "functions": "17/17/13",
+      "source_unit": "24/24/12",
+      "nominal": "43/43/26",
+      "aggregate": "242 status rows / 169 AST comparisons"
+    },
+    "focused_examples": 347,
+    "full_examples": 1828,
+    "selected_steps": [
+      {
+        "name": "focused-frontend-native",
+        "signal": "347 examples; 0 failures/errors/pending",
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-parser-modularity-gate-20261014-05/execution-01/steps/focused-frontend-native/step-result.json",
+          "sha256": "635d42298d3a3b61c4f55fcdc226f47c5a6433c68e76f58f43e0e989aa6b0164"
+        },
+        "stdout_sha256": "90741ba27726672c8f7da75a5c77f5156a216ebeeeb1d7bbd75178b320261ec2",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exit": 0
+      },
+      {
+        "name": "main-op-assign-member",
+        "signal": "Parser/MemberSerializer Complete; 108 nodes; source 633 B; fixture-local artifact 45,083 B",
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-parser-modularity-gate-20261014-05/execution-01/steps/main-op-assign-member/step-result.json",
+          "sha256": "e08cbfe1c915ae32549c1efe3de2aa4cd315ad6912fca23d3583112512c7783a"
+        },
+        "stdout_sha256": "fa763bea00149e0c57b51fc030a33f25288c257805e3b5d7ccfcd99ff5320c7c",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exit": 0
+      },
+      {
+        "name": "main-op-assign-source-span-projection",
+        "signal": "matched; 95 Pin nodes / 108 candidate refs / 15 OpAssign",
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-parser-modularity-gate-20261014-05/execution-01/steps/main-op-assign-source-span-projection/step-result.json",
+          "sha256": "5c8849b20671d6b618debb6d2ad828de9710668a7bdcbb982286fa9a16994117"
+        },
+        "stdout_sha256": "18726a36c4fccd05c46eed44527cd0f87c0afaa5c0c37b0e01c483696ba9cde3",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exit": 0
+      },
+      {
+        "name": "parser-profile-core",
+        "signal": "158 rows / 158 Pin checks / 118 AST comparisons",
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-parser-modularity-gate-20261014-05/execution-01/steps/parser-profile-core/step-result.json",
+          "sha256": "8d0f4e51bf85e29b0af5731352310f242595da17482cac5615baa04a1dd4771b"
+        },
+        "stdout_sha256": "426f35c4b27b6e8b9d5a2289c1b484b9bd127bbed219f3b04646d6a49cc4e70e",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exit": 0
+      },
+      {
+        "name": "parser-profile-functions",
+        "signal": "17 / 17 / 13",
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-parser-modularity-gate-20261014-05/execution-01/steps/parser-profile-functions/step-result.json",
+          "sha256": "ba645691560d66e6a23f75342a2a4685a6459f2d0958f2110248ed6505a9a6e1"
+        },
+        "stdout_sha256": "87ccf37efca1748389e6ea07a91e28223158471061f633399b558b95ad081da6",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exit": 0
+      },
+      {
+        "name": "parser-profile-source-unit",
+        "signal": "24 / 24 / 12",
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-parser-modularity-gate-20261014-05/execution-01/steps/parser-profile-source-unit/step-result.json",
+          "sha256": "164b0285a49f7790bc42571fa47e01aef63509fa8e5776efcc4c0e24ef627e27"
+        },
+        "stdout_sha256": "b573aea9dfe6e186f79b2d6ffce0fa1fcb11a0006e748e78c151eab7770b6835",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exit": 0
+      },
+      {
+        "name": "parser-profile-nominal-declarations",
+        "signal": "43 / 43 / 26",
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-parser-modularity-gate-20261014-05/execution-01/steps/parser-profile-nominal-declarations/step-result.json",
+          "sha256": "6604b8a6606d24c735bcad91f3c68e1369eacd9078e3787fe189c10fb000de9b"
+        },
+        "stdout_sha256": "f5890a8c851d46038858343c1a4fea33d54eaa5d63f224840ce25b848012b71e",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exit": 0
+      },
+      {
+        "name": "dynamic-full-spec-roster",
+        "signal": "149 specs; 1,828 examples; 0 failures/errors/pending",
+        "receipt": {
+          "path": "/private/tmp/adamas-v2-parser-modularity-gate-20261014-05/execution-01/steps/dynamic-full-spec-roster/step-result.json",
+          "sha256": "0b42279c98ab3e40a6bf9354ee2893ae38537cb2e1df2eaa8759beed86f7722d"
+        },
+        "stdout_sha256": "7740f2f92e6a1b000e6955d28ef8d4c14e687ce7712aaa266d83de18cb5747b8",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exit": 0
+      }
+    ],
+    "full_audit": "Root authenticated all 19 returned records against disk, all 38 complete raw streams, all 5,459 prepared bindings, unchanged before/after snapshots, and cleanup/order."
+  },
+  "documentation_lineage": "The six closure documentation/evidence postimages were authored after the -05 gate. The -05 result is bound to the captured code, specs, fixtures, toolchain, and prepared-input snapshot recorded above. These postimages report the independently audited result; they are not themselves execution evidence and were not part of that prepared snapshot. This packet does not claim the final post-documentation repository snapshot equals prepared-inputs; no rerun was made solely to record these postimages.",
+  "lineage": [
+    {
+      "gate": "-03 historical RED",
+      "result": "/private/tmp/adamas-v2-parser-modularity-gate-20261014-03/execution-01/result.json",
+      "sha256": "c89f5255a016004b6d29f79521d7382473649e4de97814760769bd25487f9fca",
+      "cause": "Stale core OpAssign consumer/fixture contract; parser grammar unchanged."
+    },
+    {
+      "gate": "-04 historical RED",
+      "result": "/private/tmp/adamas-v2-parser-modularity-gate-20261014-04/execution-01/result.json",
+      "sha256": "7a913fd0f42f5aaebd4645bdc35ad83801d908a804d111f880ee86644155ab65",
+      "cause": "Stale nominal UnionType consumer/fixture contract; parser grammar unchanged."
+    }
+  ],
+  "projection_scope": {
+    "member_producer": "The -05 runner made three fresh public-Parser-to-MemberSerializer producer invocations: main-op-assign-member, type_alias_path_alias, and type_alias_path_union_alias. The main-op-assign-member source is 633 B (SHA-256 062cb305f0ee00ff2ef061f4049f76559acf5afb55e8b1c8e5951f21929a37ad) and yielded 108 serialized nodes in a 45,083 B fixture-local artifact. These rows use fixture-local CaptureIdentity records, not whole-source VerifiedView/CaptureRunner provenance.",
+    "source_span": "The main-op-assign-member SourceSpan projection matched 95 Pin nodes to 108 candidate references, including 15 OpAssign nodes; selector-scoped, not whole-source parity."
+  },
+  "decay": "Any parser/helper/spec/fixture/profile-adapter/active-V5-map/toolchain/command change or changed input snapshot invalidates this result.",
+  "refresh": "Bind current inputs to active V5 and pinned toolchain, prepare a fresh snapshot, rerun the bounded gate, and authenticate receipts and streams.",
+  "failure_policy": "Any drift, mismatch, incomplete child, timeout/cap/signal, unauthenticated receipt, or cleanup failure reopens the claim; preserve evidence and do not widen grammar or projection to mask it."
+}

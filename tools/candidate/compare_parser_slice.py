@@ -28,6 +28,7 @@ NOMINAL_EXPECTATIONS = {
         "generic_class_header",
         "generic_module_header",
         "qualified_function_type",
+        "union_function_type",
         "abstract_class",
         "private_protected_wrappers",
         "reopened_module_contributions",
@@ -54,7 +55,6 @@ NOMINAL_EXPECTATIONS = {
         "space_before_path_separator",
         "generic_superclass_application",
         "generic_function_type",
-        "union_function_type",
         "qualified_expression",
         "class_variable_type_declaration",
         "enum_member_assigned_value",
@@ -171,6 +171,7 @@ def emit_type_name(
   profile : String,
   allow_generic : Bool = false,
   allow_self : Bool = true,
+  allow_function_union : Bool = false,
 ) : Nil
   if path = node.as?(Crystal::Path)
     if name = path.single_name?
@@ -188,6 +189,17 @@ def emit_type_name(
       json.field "kind", "NilableType"
       json.field "child" do
         emit_type_name(json, operand, profile, allow_generic: allow_generic, allow_self: allow_self)
+      end
+    end
+  elsif union = node.as?(Crystal::Union)
+    unless allow_function_union && !union.parens? && !union.singleton? &&
+           union.types.size >= 2 && union.types.all? { |type| type.is_a?(Crystal::Path) }
+      raise "oracle Union is outside the root FunctionDef parameter Path union adapter"
+    end
+    json.object do
+      json.field "kind", "UnionType"
+      json.field "types" do
+        json.array { union.types.each { |type| emit_type_name(json, type, profile) } }
       end
     end
   elsif generic = node.as?(Crystal::Generic)
@@ -620,9 +632,11 @@ def emit_node(
   source : String = "",
   allow_generic_method_types : Bool = false,
   allow_generic_owner_types : Bool = false,
+  allow_root_function_parameter_union : Bool = false,
 ) : Nil
   function_profile = profile == "functions"
   source_unit_profile = profile == "source-unit"
+  core_profile = profile == "core"
   nominal_profile = profile == "nominal-declarations"
   string_require_profile = source_unit_profile || nominal_profile
   call_form_profile = function_profile || source_unit_profile || nominal_profile
@@ -651,7 +665,12 @@ def emit_node(
       json.field "kind", "Expressions"
       json.field "paren", node.keyword.paren?
       json.field "children" do
-        json.array { node.expressions.each { |child| emit_node(json, child, profile, source) } }
+        json.array do
+          node.expressions.each do |child|
+            direct_root_function = allow_root_function_parameter_union && node.keyword.none? && child.is_a?(Crystal::Def)
+            emit_node(json, child, profile, source, allow_root_function_parameter_union: direct_root_function)
+          end
+        end
       end
     when Crystal::Def
       unless (function_profile || nominal_profile) && node.receiver.nil? && node.block_arg.nil? && node.double_splat.nil? &&
@@ -680,7 +699,11 @@ def emit_node(
               end
               if restriction = argument.restriction
                 json.field "restriction" do
-                  emit_type_name(json, restriction, profile, allow_generic: allow_generic_method_types)
+                  emit_type_name(
+                    json, restriction, profile,
+                    allow_generic: allow_generic_method_types,
+                    allow_function_union: allow_root_function_parameter_union,
+                  )
                 end
               end
             end
@@ -826,8 +849,10 @@ def emit_node(
         emit_node(json, node.value, profile, source)
       end
     when Crystal::OpAssign
-      raise "oracle OpAssign is outside the nominal profile" unless nominal_profile
-      unless node.target.is_a?(Crystal::ClassVar) && node.op.in?("+", "-", "*")
+      raise "oracle OpAssign is outside the nominal profile" unless core_profile || nominal_profile
+      target_allowed = (core_profile && node.target.is_a?(Crystal::Var)) ||
+                       (nominal_profile && node.target.is_a?(Crystal::ClassVar))
+      unless target_allowed && node.op.in?("+", "-", "*")
         raise "oracle OpAssign target/operator is outside the nominal adapter"
       end
       json.field "kind", "OpAssign"
@@ -933,7 +958,7 @@ output = JSON.build do |json|
               json.field "status", "Complete"
               json.field "ast" do
                 if expectation == "oracle"
-                  emit_node(json, node, profile, source)
+                  emit_node(json, node, profile, source, allow_root_function_parameter_union: true)
                 else
                   json.null
                 end
@@ -1828,7 +1853,7 @@ def main() -> int:
                     raise RuntimeError("generic nominal parser fixture IDs and labeled partition must match its exact 27-row corpus: 12 oracle, 10 unsupported, 5 rejected")
                 if args.nominal_type_schema == "generic-types-v2":
                     raise RuntimeError("generic-types-v2 nominal parser fixture IDs and labeled partition must match its exact 39-row corpus: 22 oracle, 12 unsupported, 5 rejected")
-                raise RuntimeError("nominal parser fixture IDs and labeled partition must match the admitted 43-row corpus: 25 oracle, 10 unsupported, 8 rejected")
+                raise RuntimeError("nominal parser fixture IDs and labeled partition must match the admitted 43-row corpus: 26 oracle, 9 unsupported, 8 rejected")
     expected_status = {
         "oracle": "Complete",
         "rejected": "Rejected",

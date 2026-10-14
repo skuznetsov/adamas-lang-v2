@@ -39,6 +39,7 @@ module AdamasV2
     @nominal_parser : NominalDeclarationParser
     @top_level_path_receiver_call_parser : TopLevelPathReceiverCallParser
     @expressions : ExpressionParser
+    @function_definition_parser : FunctionDefinitionParser
     @op_assignments : OpAssignmentParser
     @assignment_rhs_if_expressions : AssignmentRhsIfExpressionParser
     @typed_local_declaration_parser : TypedLocalDeclarationParser
@@ -51,6 +52,7 @@ module AdamasV2
     def initialize(@session : ParseSession)
       @top_level_path_receiver_call_parser = TopLevelPathReceiverCallParser.new(@session)
       @expressions = ExpressionParser.new(@session)
+      @function_definition_parser = FunctionDefinitionParser.new(@session, @expressions, -> { parse_function_body })
       @op_assignments = OpAssignmentParser.new(@session)
       @assignment_rhs_if_expressions = AssignmentRhsIfExpressionParser.new(@session, @expressions)
       @typed_local_declaration_parser = TypedLocalDeclarationParser.new(@session, @expressions)
@@ -249,8 +251,7 @@ module AdamasV2
       end
 
       if token.kind.keyword? && token.value == "def"
-        return parse_function_def(token) if context.top_level?
-        unsupported(token.span, "nested function definition is outside the parser slice")
+        return @function_definition_parser.parse(token, context)
       end
 
       if token.kind.keyword? && token.value.in?("module", "class", "struct", "enum")
@@ -1217,179 +1218,10 @@ module AdamasV2
       end
     end
 
-    private def parse_function_def(open : ParseToken) : NodeRef
-      consume_item
-      name = current_item.as?(ParseToken)
-      unless name
-        reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a function name after 'def'")
-      end
-      unless name.kind.identifier?
-        unsupported(name.span, "function name form is outside the parser slice")
-      end
-      if name.value.ends_with?('?') || name.value.ends_with?('!')
-        unsupported(name.span, "punctuated function names are outside the parser slice")
-      end
-      consume_item
-      skip_horizontal_and_comments
-
-      opening = current_item.as?(ParseToken)
-      unless opening
-        if current_item.nil?
-          reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a parenthesized function signature")
-        end
-        unsupported(current_item.not_nil!.span, "function signature form is outside the parser slice")
-      end
-      unsupported(opening.span, "function signature form is outside the parser slice") unless opening.kind.left_paren?
-      consume_item
-
-      parameters = [] of NodeRef
-      parameter_names = Set(String).new
-      skip_signature_trivia
-      unless current_item.as?(ParseToken).try(&.kind.right_paren?)
-        loop do
-          parameter_name = current_item.as?(ParseToken)
-          unless parameter_name
-            if current_item.nil?
-              reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a function parameter or ')'")
-            end
-            unsupported(current_item.not_nil!.span, "function parameter form is outside the parser slice")
-          end
-          unless parameter_name.kind.identifier? && !parameter_name.value.ends_with?('?') && !parameter_name.value.ends_with?('!')
-            unsupported(parameter_name.span, "function parameter form is outside the parser slice")
-          end
-          if parameter_names.includes?(parameter_name.value)
-            reject(parameter_name.span, ParseIssueCode::UnexpectedToken, "duplicate function parameter name #{parameter_name.value}")
-          end
-          parameter_names << parameter_name.value
-          consume_item
-          skip_horizontal_and_comments
-          colon = @session.with_scan_decision(LexScanDecision::TypeColon) do
-            current = current_item
-            token = current.as?(ParseToken)
-            unless token
-              if current.nil?
-                reject(eof_span, ParseIssueCode::UnexpectedToken, "expected ':' and a parameter type")
-              end
-              unsupported(current.not_nil!.span, "untyped function parameters are outside the parser slice")
-            end
-            unsupported(token.span, "expected ':' before parameter type") unless token.kind.colon?
-            consume_item
-            token
-          end
-          skip_signature_trivia
-          parameter_type = @expressions.parse_type("parameter", TypeParsePosition::FunctionParameter)
-          parameter_type_span = @session.span_for(parameter_type)
-          parameter_span = source_span(parameter_name.span.start_byte, parameter_type_span.end_byte)
-          parameters << @session.append(
-            SyntaxNodeKind::Parameter,
-            parameter_span,
-            name: parameter_name.value,
-            children: [parameter_type],
-            name_span: parameter_name.span
-          )
-          skip_signature_trivia
-          item = current_item
-          case item
-          when ParseToken
-            if item.kind.comma?
-              consume_item
-              skip_signature_trivia
-              break if current_item.as?(ParseToken).try(&.kind.right_paren?)
-            elsif item.kind.right_paren?
-              break
-            else
-              reject(item.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after parameter")
-            end
-          when ParseTrivia
-            reject(item.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after parameter")
-          when nil
-            reject(eof_span, ParseIssueCode::UnexpectedToken, "expected ')' after function parameters")
-          else
-            unsupported(item.span, "function parameter list is outside the parser slice")
-          end
-        end
-      end
-
-      closing = current_item.as?(ParseToken)
-      reject(eof_span, ParseIssueCode::UnexpectedToken, "expected ')' after function parameters") unless closing
-      reject(closing.span, ParseIssueCode::UnexpectedToken, "expected ')' after function parameters") unless closing.kind.right_paren?
-      consume_item
-      skip_horizontal_and_comments
-      return_colon = @session.with_scan_decision(LexScanDecision::TypeColon) do
-        current = current_item
-        token = current.as?(ParseToken)
-        unless token
-          if current.nil?
-            reject(eof_span, ParseIssueCode::UnexpectedToken, "expected a result type after function signature")
-          end
-          unsupported(current.not_nil!.span, "inferred function return types are outside the parser slice")
-        end
-        unsupported(token.span, "expected ':' before function result type") unless token.kind.colon?
-        consume_item
-        token
-      end
-      skip_signature_trivia
-      return_type = @expressions.parse_type("result")
-      return_span = @session.span_for(return_type)
-      signature_span = source_span(opening.span.start_byte, return_span.end_byte)
-      signature_children = parameters + [return_type]
-      signature = @session.append(SyntaxNodeKind::FunctionSignature, signature_span, children: signature_children)
-
-      @session.with_bindings(parameter_names) do
-        consume_function_body_separator
-        body_statements = parse_control_body(["end"], StatementContext::FunctionBody)
-        terminator = consume_control_end!("def")
-        body_expression = body_node(body_statements)
-        body_span = if body_ref = body_expression
-                      @session.span_for(body_ref)
-                    else
-                      source_span(terminator.span.start_byte, terminator.span.start_byte)
-                    end
-        body_children = body_expression ? [body_expression.not_nil!] : [] of NodeRef
-        function_body = @session.append(SyntaxNodeKind::FunctionBody, body_span, children: body_children)
-        definition_span = source_span(open.span.start_byte, terminator.span.end_byte)
-        @session.append(
-          SyntaxNodeKind::FunctionDef,
-          definition_span,
-          name: name.value,
-          children: [signature, function_body],
-          name_span: name.span
-        )
-      end
-    end
-
-    private def skip_signature_trivia : Nil
-      loop do
-        item = @session.raw_item_at(0)
-        if item.is_a?(ParseTrivia) && (item.kind.horizontal_space? || item.kind.comment? || item.kind.newline?)
-          @session.advance_raw(1)
-        else
-          break
-        end
-      end
-    end
-
-    private def consume_function_body_separator : Nil
-      loop do
-        item = current_item
-        case item
-        when ParseTrivia
-          if item.kind.newline?
-            consume_item
-          else
-            break
-          end
-        when ParseToken
-          if item.kind.semicolon?
-            consume_item
-          else
-            break
-          end
-        else
-          break
-        end
-        skip_horizontal_and_comments
-      end
+    private def parse_function_body : Tuple(NodeRef?, ParseToken)
+      body_statements = parse_control_body(["end"], StatementContext::FunctionBody)
+      terminator = consume_control_end!("def")
+      {body_node(body_statements), terminator}
     end
 
     private def parse_parenthesized(open : ParseToken, context : StatementContext) : NodeRef

@@ -667,6 +667,27 @@ describe AdamasV2::Parser do
     after_definition.name.should eq("x")
   end
 
+  it "classifies nested function definitions as unsupported at the nested def token without publishing a tree" do
+    source = "def outer(value : Int32) : Int32\n  def inner() : Int32\n    1\n  end\n  value\nend"
+    result = parser_slice_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+    result.root.should be_nil
+
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("nested function definition is outside the parser slice")
+    nested_def_start = source.index("def inner").not_nil!.to_i64
+    case range = issue.range
+    when AdamasV2::SourceSpan
+      range.start_byte.should eq(nested_def_start)
+      range.end_byte.should eq(nested_def_start + "def".bytesize.to_i64)
+      parser_span_text(range, result.revision).should eq("def")
+    else
+      fail "valid UTF-8 nested-definition diagnostics must use SourceSpan"
+    end
+  end
+
   it "keeps function names and direct-call spans byte-based after a multibyte comment prefix" do
     source = "# π\ndef f(x : Int32) : Int32\n  x\nend\nf(1)"
     result = parser_slice_result(source)
@@ -708,9 +729,23 @@ describe AdamasV2::Parser do
       fail "valid UTF-8 duplicate parameter diagnostics must use SourceSpan"
     end
 
-    missing_end = parser_slice_result("def missing() : Int32\n 1\n")
+    missing_end_source = "def missing() : Int32\n 1\n"
+    missing_end = parser_slice_result(missing_end_source)
     missing_end.status.should eq(AdamasV2::ParseStatus::Rejected)
     missing_end.tree.should be_nil
+    missing_end.root.should be_nil
+    missing_end_issue = missing_end.issue.not_nil!
+    missing_end_issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+    missing_end_issue.message.should eq("expected 'end' to close def")
+    missing_end_eof = missing_end_source.bytesize.to_i64
+    case range = missing_end_issue.range
+    when AdamasV2::SourceSpan
+      range.start_byte.should eq(missing_end_eof)
+      range.end_byte.should eq(missing_end_eof)
+      parser_span_text(range, missing_end.revision).should eq("")
+    else
+      fail "valid UTF-8 missing function terminators must use SourceSpan"
+    end
 
     malformed_body_at_eof = parser_slice_result("def broken() : Int32\n 1 +")
     malformed_body_at_eof.status.should eq(AdamasV2::ParseStatus::Rejected)
@@ -1407,6 +1442,50 @@ describe AdamasV2::Parser do
     deep_ast.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
     deep_ast.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::AstDepthLimit)
     deep_ast.tree.should be_nil
+  end
+
+  it "shares the typed function and root expression node budget and withholds the tree on exhaustion" do
+    function_source = "def echo(value : Int32) : Int32\n  value\nend"
+    combined_source = function_source + "\n0"
+
+    function_only = parser_slice_result(function_source)
+    function_only.status.should eq(AdamasV2::ParseStatus::Complete)
+    function_nodes = function_only.tree.not_nil!.nodes.size
+
+    combined = parser_slice_result(combined_source)
+    combined.status.should eq(AdamasV2::ParseStatus::Complete)
+    combined_tree = combined.tree.not_nil!
+    combined_root = combined_tree.resolve(combined_tree.root)
+    combined_root.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    combined_root.children.size.should eq(2)
+    combined_tree.resolve(combined_root.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::FunctionDef)
+    combined_tree.resolve(combined_root.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+
+    shared_node_count = combined_tree.nodes.size
+    shared_node_count.should eq(function_nodes + 2)
+
+    exact_budget = parser_slice_result(combined_source, AdamasV2::ParseBudget.new(max_nodes: shared_node_count))
+    exact_budget.status.should eq(AdamasV2::ParseStatus::Complete)
+    exact_budget.tree.not_nil!.nodes.size.should eq(shared_node_count)
+
+    root_publication_limit = parser_slice_result(
+      combined_source,
+      AdamasV2::ParseBudget.new(max_nodes: shared_node_count - 1)
+    )
+    root_publication_limit.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    root_publication_limit.tree.should be_nil
+    root_publication_limit.root.should be_nil
+    issue = root_publication_limit.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::NodeLimit)
+    issue.message.should eq("syntax node budget exceeded")
+    case range = issue.range
+    when AdamasV2::SourceSpan
+      range.start_byte.should eq(0_i64)
+      range.end_byte.should eq(combined_source.bytesize.to_i64)
+      parser_span_text(range, root_publication_limit.revision).should eq(combined_source)
+    else
+      fail "valid UTF-8 root-publication diagnostics must use SourceSpan"
+    end
   end
 
   it "rejects foreign and out-of-range node handles" do

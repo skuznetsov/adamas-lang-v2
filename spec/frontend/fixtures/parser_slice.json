@@ -73,7 +73,7 @@
     {"name": "implicit-call-arguments","source": "foo bar","expectation": "unsupported"},
     {"name": "continuation-outside-slice","source": "1 +\n2","expectation": "unsupported"},
     {"name": "grouped-sequence-outside-slice","source": "(1; 2)","expectation": "unsupported"},
-    {"name": "compound-operator-outside-slice","source": "a = 1; a += 2","expectation": "unsupported"},
+    {"name": "compound-operator-outside-slice","source": "a = 1; a += 2","expectation": "oracle"},
     {"name": "unbound-adjacent-plus","source": "foo+1","expectation": "oracle"},
     {"name": "unbound-plus-space-after","source": "foo+ 1","expectation": "oracle"},
     {"name": "unbound-plus-tight-arg","source": "foo +1","expectation": "unsupported"},

@@ -107,9 +107,9 @@ def run():
                 or len(syntax_kinds) != 81
                 or syntax_kinds[77:81] != ["BeginRescue", "RescueArm", "RescueTypeList", "RangeLiteral"]
                 or doc.get("coverage", {}).get("enum_domains") != doc.get("enum_domains")
-                or len(module.EXPECTED_SOURCE_BINDINGS) != 68
+                or len(module.EXPECTED_SOURCE_BINDINGS) != 69
                 or not isinstance(source_paths, list)
-                or len(source_paths) != 68
+                or len(source_paths) != 69
                 or "src/adamas_v2/frontend/character_literal_shape_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/named_call_arguments_call_block_owner_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/begin_rescue_ownership_validator.cr" not in source_paths
@@ -117,6 +117,7 @@ def run():
                 or "src/adamas_v2/frontend/named_call_arguments_interpolation_inventory.cr" not in source_paths
                 or "src/adamas_v2/frontend/exclusive_index_range_parser.cr" not in source_paths
                 or "src/adamas_v2/frontend/exclusive_index_range_ownership_validator.cr" not in source_paths
+                or "src/adamas_v2/frontend/function_definition_parser.cr" not in source_paths
                 or set(source_paths) != set(module.EXPECTED_SOURCE_BINDINGS)
                 or parser_source_bytes > module.MAX_COVERAGE_SOURCE_BYTES_EACH
                 or doc.get("capture_limits", {}).get("source_bytes_per_member") != module.MAX_SOURCE_BYTES_EACH
@@ -134,8 +135,10 @@ def run():
         except Exception as exc:
             result["failures"].append({"case": "positive", "unexpected_type": type(exc).__name__, "message": str(exc)})
 
-        # The live parser source is 67,736 bytes: larger than the captured-member
-        # wire cap, but within the independent 128 KiB coverage-source cap.
+        # The extraction preview binds parser.cr at 61,066 bytes and
+        # function_definition_parser.cr at 8,444 bytes. Both fit
+        # below the unchanged 65,536-byte member cap; this coverage reader still
+        # enforces its separate 131,072-byte source cap and does not capture members.
         # Probe the bounded coverage reader with a smaller roster source padded
         # in this private tree to exactly one byte over the member cap.
         coverage_boundary_root = cases / "coverage_reader_boundary" / "repo"
