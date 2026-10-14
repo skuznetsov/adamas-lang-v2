@@ -542,6 +542,28 @@ describe AdamasV2::NativeSliceCompiler do
     drift_result.diagnostic.not_nil!.message.should contain("hash differs")
     File.exists?(drift_output).should be_false
 
+    tool_linker_version_drift = JSON.parse(File.read(NATIVE_MANIFEST))
+    tool_linker_version_drift["tools"]["linker"].as_h["version_contains"] = JSON::Any.new("adamas-impossible-linker-version-token")
+    File.write(test_manifest, tool_linker_version_drift.to_json)
+    tool_linker_version_output = File.join(root, "tool-linker-version-output")
+    tool_linker_version_result = AdamasV2::NativeSliceCompiler.new(test_manifest).compile(source, tool_linker_version_output, NATIVE_TARGET, "debug", true)
+    tool_linker_version_result.success?.should be_false
+    tool_linker_version_result.diagnostic.not_nil!.code.toolchain_mismatch?.should be_true
+    tool_linker_version_result.diagnostic.not_nil!.message.should contain("linker version output differs from the native manifest")
+    File.exists?(tool_linker_version_output).should be_false
+    Dir.glob(File.join(root, ".*.adamas-native-#{Process.pid}-*")).should be_empty
+
+    resolved_linker_version_drift = JSON.parse(File.read(NATIVE_MANIFEST))
+    resolved_linker_version_drift["resolved_linker"].as_h["version_contains"] = JSON::Any.new("adamas-impossible-linker-version-token")
+    File.write(test_manifest, resolved_linker_version_drift.to_json)
+    resolved_linker_version_output = File.join(root, "resolved-linker-version-output")
+    resolved_linker_version_result = AdamasV2::NativeSliceCompiler.new(test_manifest).compile(source, resolved_linker_version_output, NATIVE_TARGET, "debug", true)
+    resolved_linker_version_result.success?.should be_false
+    resolved_linker_version_result.diagnostic.not_nil!.code.toolchain_mismatch?.should be_true
+    resolved_linker_version_result.diagnostic.not_nil!.message.should contain("resolved linker version differs from the native manifest")
+    File.exists?(resolved_linker_version_output).should be_false
+    Dir.glob(File.join(root, ".*.adamas-native-#{Process.pid}-*")).should be_empty
+
     inconsistent_macho = JSON.parse(File.read(NATIVE_MANIFEST))
     inconsistent_macho["mach_o"].as_h["minimum_version"] = JSON::Any.new("26.1")
     File.write(test_manifest, inconsistent_macho.to_json)

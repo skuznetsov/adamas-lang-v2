@@ -50,7 +50,7 @@
     "linker": {
       "path": "/usr/bin/ld",
       "version_args": ["-v"],
-      "version_contains": "ld-1267",
+      "version_contains": "ld-27037.1",
       "sha256": "b8763cf250e607a778bb4603cecb5b90338814d0a3dfcba0d57b1de242f610e9"
     }
   },
@@ -59,8 +59,8 @@
     "resolver_args": ["--find", "ld"],
     "path": "/Library/Developer/CommandLineTools/usr/bin/ld",
     "version_args": ["-v"],
-    "version_contains": "ld-1267",
-    "sha256": "28d85b9af18c923db12e0b4ce70b80ee217f2b7cade0e872baa9e8ddc396c08d"
+    "version_contains": "ld-27037.1",
+    "sha256": "374d9f0713bce2c8a9e1e82bde51615d5433516a10d99b63107eb6ee70542e4c"
   },
   "link_inputs": [
     {
