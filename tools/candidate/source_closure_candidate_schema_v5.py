@@ -67,7 +67,7 @@ EXPECTED_SOURCE_BINDINGS = {
     'src/adamas_v2/frontend/receiver_brace_postfix_control_owner_validator.cr': 'a3bcd68eb83f74b38b190bad2cbc15cc53ed2d61bda9b0e1a04c05c1dda2e38b',
     'src/adamas_v2/frontend/receiver_brace_postfix_control_parser.cr': 'a901a1c0f617c2a6b9fc5ad8761b8b3c5a3df81cff8192d973ef4207067e7731',
     'src/adamas_v2/frontend/receiver_brace_postfix_control_source_index.cr': '484d3d5b121788f6db626762b414695e1ee91e79ac7624aa57baf969360a3138',
-    'src/adamas_v2/native/scalar_lowering.cr': '46bb45c2d5f053e3d7bcf7f4c4ced14d03574ce496b98d022e6c3e8429985fe0',
+    'src/adamas_v2/native/scalar_lowering.cr': 'd2eb3ff54994c111cf6fd4c8805be49ef3ba53f8caa308df80c861e0d1c44be1',
     'src/adamas_v2/frontend/assignment_rhs_if_expression_parser.cr': '0862840e24fda7cfb11f80d6935ed7cae7e9126249515c037221f47cfeaf84f7',
     'src/adamas_v2/frontend/assignment_rhs_if_owner_validator.cr': '98fa43db92bce755885606558112a78c14e2ef3dafca390409d0f6a55204d006',
     'src/adamas_v2/frontend/assignment_rhs_if_source_index.cr': '4c2c5faed79cc28c50d702c2c911e97548b34ed54adba85594b1cf0a3b1f45d8',

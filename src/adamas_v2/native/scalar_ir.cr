@@ -1,4 +1,5 @@
 require "./scalar_call_target"
+require "./scalar_local_op_assignment_plan"
 
 module AdamasV2
   enum ScalarValueType
@@ -24,6 +25,7 @@ module AdamasV2
     FunctionCall
     If
     While
+    LocalOpAssignChecked
   end
 
   enum CompareMiddlePolicy
@@ -67,6 +69,8 @@ module AdamasV2
     getter call_result_type : ScalarValueType?
     getter function_name_span : SourceSpan?
     getter function_syntax_ref : NodeRef?
+    getter local_op_assignment_operator : ScalarLocalOpAssignmentOperator?
+    getter operator_span : SourceSpan?
 
     @comparison_operators : Array(String)
     @comparison_middle_policies : Array(CompareMiddlePolicy)
@@ -89,6 +93,8 @@ module AdamasV2
       @function_name_span : SourceSpan? = nil,
       @function_syntax_ref : NodeRef? = nil,
       call_target : ScalarCallTarget? = nil,
+      @local_op_assignment_operator : ScalarLocalOpAssignmentOperator? = nil,
+      @operator_span : SourceSpan? = nil,
     )
       if function_ref && call_target
         raise ArgumentError.new("scalar call cannot carry two target lanes")
@@ -210,6 +216,9 @@ module AdamasV2
         unless node.kind.function_call? || (node.call_target.nil? && node.call_result_type.nil? && node.function_name_span.nil? && node.function_syntax_ref.nil?)
           raise ArgumentError.new("function-call metadata is only valid on FunctionCall nodes")
         end
+        unless node.kind.local_op_assign_checked? || (node.local_op_assignment_operator.nil? && node.operator_span.nil?)
+          raise ArgumentError.new("local operator-assignment metadata is only valid on LocalOpAssignChecked nodes")
+        end
 
         children = [] of ScalarNode
         node.children.each do |child|
@@ -323,6 +332,39 @@ module AdamasV2
         end
         if !@local_names.empty? && @local_names[slot] != name
           raise ArgumentError.new("assignment name does not match its slot")
+        end
+      when .local_op_assign_checked?
+        slot = node.local_slot
+        name = node.name
+        operator = node.local_op_assignment_operator
+        operator_span = node.operator_span
+        unless node.value.nil? && node.bool_value.nil? && slot && slot >= 0 && slot < @local_count && name && !name.empty? &&
+               operator && operator_span && children.size == 2 && children.first.kind.local_read? &&
+               children.all? { |child| type_for(child).int32? } && @local_types[slot].int32?
+          raise ArgumentError.new("LocalOpAssignChecked requires a valid Int32 local, operator metadata, and two Int32 children")
+        end
+
+        old_value = children.first
+        right_value = children.last
+        unless old_value.local_slot == slot && old_value.name == name &&
+               old_value.span.start_byte == node.span.start_byte &&
+               old_value.span.end_byte == node.span.start_byte + name.bytesize &&
+               node.span.end_byte == right_value.span.end_byte
+          raise ArgumentError.new("LocalOpAssignChecked target read and expression span do not match its local payload")
+        end
+        if !@local_names.empty? && @local_names[slot] != name
+          raise ArgumentError.new("LocalOpAssignChecked name does not match its slot")
+        end
+        unless bytes_equal?(source, old_value.span.start_byte, old_value.span.end_byte, name)
+          raise ArgumentError.new("LocalOpAssignChecked target name does not match its source span")
+        end
+
+        operator_span.validate_for!(@revision)
+        spelling = ScalarLocalOpAssignmentPlan.spelling(operator)
+        unless operator_span.start_byte >= old_value.span.end_byte &&
+               operator_span.end_byte <= right_value.span.start_byte &&
+               bytes_equal?(source, operator_span.start_byte, operator_span.end_byte, spelling)
+          raise ArgumentError.new("LocalOpAssignChecked operator span does not match its source token")
         end
       when .add_checked?, .subtract_checked?, .multiply_checked?
         unless no_payload?(node) && children.size == 2 && children.all? { |child| type_for(child).int32? } &&
@@ -477,6 +519,8 @@ module AdamasV2
         type_for_ref(node.children.first)
       when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .positive?, .negate_checked?
         ScalarValueType::Int32
+      when .local_op_assign_checked?
+        ScalarValueType::Int32
       when .bool?, .compare?, .compare_chain?
         ScalarValueType::Bool
       when .local_read?
@@ -505,7 +549,8 @@ module AdamasV2
     private def no_payload?(node : ScalarNode) : Bool
       node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && node.name.nil? &&
         node.comparison_metadata_empty? && node.call_target.nil? && node.call_result_type.nil? &&
-        node.function_name_span.nil? && node.function_syntax_ref.nil?
+        node.function_name_span.nil? && node.function_syntax_ref.nil? &&
+        node.local_op_assignment_operator.nil? && node.operator_span.nil?
     end
 
     private def bytes_equal?(source : Bytes, start_byte : Int64, end_byte : Int64, expected : String) : Bool

@@ -383,6 +383,18 @@ module AdamasV2
           raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Assign has no supported storage type")
         end
         value
+      when .local_op_assign_checked?
+        # The first child loads the old slot before any RHS effects. The
+        # checked helper returns only on its non-overflow continuation, so the
+        # store cannot occur on the overflow path.
+        old_value = emit_value(node.children.first).not_nil!
+        right_value = emit_value(node.children.last).not_nil!
+        operator = node.local_op_assignment_operator ||
+                   raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "LocalOpAssignChecked has no operator")
+        value = emit_checked_arithmetic(ScalarLocalOpAssignmentPlan.intrinsic(operator), old_value, right_value)
+        slot = node.local_slot || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "LocalOpAssignChecked has no local slot")
+        @lines << "  store i32 #{value}, ptr %local#{slot}, align 4"
+        value
       when .add_checked?, .subtract_checked?, .multiply_checked?
         left = emit_value(node.children.first).not_nil!
         right = emit_value(node.children.last).not_nil!

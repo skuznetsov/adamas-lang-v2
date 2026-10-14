@@ -485,9 +485,9 @@
       "sha256": "484d3d5b121788f6db626762b414695e1ee91e79ac7624aa57baf969360a3138"
     },
     {
-      "lines": "1-589",
+      "lines": "1-645",
       "path": "src/adamas_v2/native/scalar_lowering.cr",
-      "sha256": "46bb45c2d5f053e3d7bcf7f4c4ced14d03574ce496b98d022e6c3e8429985fe0"
+      "sha256": "d2eb3ff54994c111cf6fd4c8805be49ef3ba53f8caa308df80c861e0d1c44be1"
     },
     {
       "lines": "1-114",

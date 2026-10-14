@@ -181,6 +181,8 @@ module AdamasV2
         append(ScalarNodeKind::LocalRead, syntax_node.span, nil, slot, name, [] of NodeRef)
       when .assign?
         lower_assignment(syntax_tree, syntax_node)
+      when .op_assign?
+        lower_local_op_assignment(syntax_tree, syntax_node)
       when .call?
         lower_call(syntax_tree, syntax_node)
       when .if?
@@ -226,6 +228,58 @@ module AdamasV2
         @local_names << name
       end
       append(ScalarNodeKind::Assign, syntax_node.span, nil, slot, name, [value])
+    end
+
+    private def lower_local_op_assignment(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
+      syntax_children = syntax_node.children
+      unless syntax_children.size == 2
+        fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "OpAssign requires target and value children", syntax_node.span)
+      end
+
+      target = syntax_tree.resolve(syntax_children.first)
+      # Retain the existing ClassVariable and nonlocal-target refusal. Parser
+      # admission does not make these targets scalar locals.
+      unless target.kind.var?
+        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "syntax node is outside the scalar slice", syntax_node.span)
+      end
+      name = target.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "OpAssign local target has no name", target.span)
+      stem = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "OpAssign has no operator stem", syntax_node.span)
+      operator = ScalarLocalOpAssignmentPlan.from_stem(stem) ||
+                 fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "compound operator is outside the scalar slice", syntax_node.span)
+      operator_span = syntax_node.name_span ||
+                      fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "OpAssign has no operator source span", syntax_node.span)
+      operator_span.validate_for!(@revision)
+
+      # Resolve and type-check the old target before visiting the RHS. A Var
+      # node alone does not prove this lowering invocation seeded its slot.
+      slot = @local_slots[name]?
+      unless slot
+        fail_lowering(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "compound assignment requires an initialized scalar local",
+          target.span
+        )
+      end
+      unless @local_types[slot].int32?
+        fail_lowering(NativeDiagnosticCode::InvalidType, "compound assignment requires an Int32 local", target.span)
+      end
+
+      old_value = append(ScalarNodeKind::LocalRead, target.span, nil, slot, name, [] of NodeRef)
+      right_value = lower_node(syntax_tree, syntax_children.last)
+      unless type_of(right_value).int32?
+        fail_lowering(NativeDiagnosticCode::InvalidType, "compound assignment requires an Int32 value", syntax_tree.resolve(syntax_children.last).span)
+      end
+
+      append(
+        ScalarNodeKind::LocalOpAssignChecked,
+        syntax_node.span,
+        nil,
+        slot,
+        name,
+        [old_value, right_value],
+        local_op_assignment_operator: operator,
+        operator_span: operator_span
+      )
     end
 
     private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
@@ -539,6 +593,8 @@ module AdamasV2
       function_name_span : SourceSpan? = nil,
       function_syntax_ref : NodeRef? = nil,
       call_target : ScalarCallTarget? = nil,
+      local_op_assignment_operator : ScalarLocalOpAssignmentOperator? = nil,
+      operator_span : SourceSpan? = nil,
     ) : NodeRef
       if budget = @budget
         budget.consume!(span)
@@ -547,13 +603,13 @@ module AdamasV2
       ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
       @nodes << ScalarNode.new(ref, kind, span, value, local_slot, name, children, bool_value,
         comparison_operators, comparison_middle_policies, function_ref, call_result_type,
-        function_name_span, function_syntax_ref, call_target)
+        function_name_span, function_syntax_ref, call_target, local_op_assignment_operator, operator_span)
       node_type = case kind
                   when .sequence?
                     children.empty? ? ScalarValueType::NoValue : type_of(children.last)
                   when .group?
                     type_of(children.first)
-                  when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .positive?, .negate_checked?
+                  when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .local_op_assign_checked?, .positive?, .negate_checked?
                     ScalarValueType::Int32
                   when .bool?, .compare?, .compare_chain?
                     ScalarValueType::Bool
