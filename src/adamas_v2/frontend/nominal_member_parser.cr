@@ -100,9 +100,10 @@ module AdamasV2
       method = if receiver_header
                  @methods.parse_definition(
                    declaration,
-                   case_disabled_statements(selected_statements),
+                   selected_statements,
                    allow_self_receiver: true,
-                   allow_multiline_typed_header: true
+                   allow_multiline_typed_header: true,
+                   allow_visibility_self_case: true
                  )
                else
                  @methods.parse_definition(
@@ -119,10 +120,6 @@ module AdamasV2
         children: [method],
         visibility: visibility
       )
-    end
-
-    private def case_disabled_statements(statements : StatementContinuation) : StatementContinuation
-      ->(context : StatementContext, _slot : StatementSlot) { statements.call(context, StatementSlot::Disabled) }
     end
 
     private def visibility_method_body_statements(statements : StatementContinuation) : StatementContinuation

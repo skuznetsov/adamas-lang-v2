@@ -92,10 +92,10 @@ module CandidateSourceClosureTree
       MethodKeywordSeparator ProcLiteral ProcLiteralArrow ProcLiteralParameter ProcLiteralBody Break Next
     )
     V5_SYNTAX_NODE_KINDS                          = V4_SYNTAX_NODE_KINDS + ["NamedArgument", "TypeAlias"]
-    BEGIN_RESCUE_SUCCESSOR_SCHEMA_SHA256          = "c4ee0127a5ec5a51e8d7e9d61c6422746638b53fbfa89b9ba690a7d758f3b7fe".as(String?)
+    BEGIN_RESCUE_SUCCESSOR_SCHEMA_SHA256          = "a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb".as(String?)
     BEGIN_RESCUE_GUARD_MESSAGE                    = "Begin/Rescue transport is guard-only in this V5 wire profile"
     BEGIN_RESCUE_SYNTAX_NODE_KINDS                = %w(BeginRescue RescueArm RescueTypeList)
-    EXCLUSIVE_INDEX_RANGE_SUCCESSOR_SCHEMA_SHA256 = "c4ee0127a5ec5a51e8d7e9d61c6422746638b53fbfa89b9ba690a7d758f3b7fe".as(String?)
+    EXCLUSIVE_INDEX_RANGE_SUCCESSOR_SCHEMA_SHA256 = "a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb".as(String?)
     EXCLUSIVE_INDEX_RANGE_GUARD_MESSAGE           = "RangeLiteral transport is guard-only in this V5 wire profile"
     EXCLUSIVE_INDEX_RANGE_SYNTAX_NODE_KINDS       = %w(RangeLiteral)
 

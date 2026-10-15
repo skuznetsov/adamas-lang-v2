@@ -108,10 +108,18 @@ module AdamasV2
     end
 
     private def validate_when_arm!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
+      header_end = children[0]?.try(&.span.end_byte)
+      body_start = children[1]?.try(&.span.start_byte)
+      inline_then = if header_end && body_start
+                      inline_then_gap?(header_end, body_start)
+                    else
+                      false
+                    end
       unless plain_wrapper?(node) && children.size == 2 && children[0].kind.when_header? &&
              children[1].kind.when_body? && node.span.start_byte == children[0].span.start_byte &&
              node.span.end_byte == children[1].span.end_byte &&
-             gap_has_line_break?(children[0].span.end_byte, children[1].span.start_byte)
+             (gap_has_line_break?(children[0].span.end_byte, children[1].span.start_byte) ||
+             (inline_then && children[1].children.size == 1))
         raise ArgumentError.new("WhenArm requires one source-owned WhenHeader and following WhenBody")
       end
     end
@@ -151,18 +159,28 @@ module AdamasV2
 
     private def validate_else_arm!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
       keyword = node.name_span
+      inline_gap = keyword && !children.empty? &&
+                   @layout.skip_horizontal_only(keyword.end_byte, children.first.span.start_byte) ==
+                   children.first.span.start_byte
       unless node.name.nil? && node.value.nil? && node.call_form.nil? && !node.path_is_absolute &&
              !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
              node.integer_literal.nil? && keyword && !children.empty? &&
              keyword.start_byte == node.span.start_byte && @layout.keyword_span_matches?(keyword, "else") &&
              node.span.end_byte == children.last.span.end_byte &&
              keyword.end_byte < children.first.span.start_byte &&
-             @layout.skip_complete_syntax_trivia(keyword.end_byte, children.first.span.start_byte) == children.first.span.start_byte &&
-             gap_has_line_break?(keyword.end_byte, children.first.span.start_byte) &&
+             (gap_has_line_break?(keyword.end_byte, children.first.span.start_byte) ||
+             (inline_gap && children.size == 1)) &&
              children.all? { |child| case_statement_node?(child.kind) }
         raise ArgumentError.new("ElseArm requires its exact else token and nonempty direct statements")
       end
       validate_statement_gaps!(children, "ElseArm")
+    end
+
+    private def inline_then_gap?(start_byte : Int64, finish_byte : Int64) : Bool
+      then_start = @layout.skip_horizontal_only(start_byte, finish_byte)
+      return false unless then_start && then_start + "then".bytesize <= finish_byte &&
+                          @layout.keyword_matches_at?(then_start, "then")
+      @layout.skip_horizontal_only(then_start + "then".bytesize, finish_byte) == finish_byte
     end
 
     private def validate_statement_gaps!(children : Array(SyntaxNode), label : String) : Nil
@@ -360,8 +378,16 @@ module AdamasV2
         if control_ancestor
           raise ArgumentError.new("receiver Case arms cannot inherit a nested Case grant through If/Unless")
         end
-        unless DirectSelfNominalMethodOwnerValidator.new(nodes, @layout).valid_for_case?(method_index, parent_index)
-          raise ArgumentError.new("receiver Case requires an authenticated typed direct-self nominal method")
+        method_parent_index = parent_index[method_index]
+        if method_parent_index >= 0 && nodes[method_parent_index].kind.visibility_modifier?
+          unless VisibilitySelfNominalMethodOwnerValidator.new(nodes, @layout).valid_for_case?(method_index, parent_index)
+            raise ArgumentError.new("visibility receiver Case requires its exact source-owned wrapper and nominal method")
+          end
+          owner_member_index = method_parent_index
+        else
+          unless DirectSelfNominalMethodOwnerValidator.new(nodes, @layout).valid_for_case?(method_index, parent_index)
+            raise ArgumentError.new("receiver Case requires an authenticated typed direct-self nominal method")
+          end
         end
       else
         raise ArgumentError.new("Case MethodBody must belong to an admitted nominal MethodDef")

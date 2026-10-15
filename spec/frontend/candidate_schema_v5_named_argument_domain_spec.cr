@@ -162,7 +162,7 @@ describe "candidate schema v4/v5 append-only producer domains" do
     historical_schema_bytes = File.read(historical_schema_path)
     historical_schema_sha256 = Digest::SHA256.hexdigest(historical_schema_bytes)
 
-    schema_sha256.should eq("c4ee0127a5ec5a51e8d7e9d61c6422746638b53fbfa89b9ba690a7d758f3b7fe")
+    schema_sha256.should eq("a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb")
     named_argument_domain_map_kinds(schema_path).should eq(
       CandidateSourceClosureTree::MemberSerializer::V5_SYNTAX_NODE_KINDS + %w(BeginRescue RescueArm RescueTypeList RangeLiteral)
     )
@@ -390,7 +390,7 @@ describe "candidate schema v4/v5 append-only producer domains" do
 
     current_schema_path = "tools/candidate/source_closure_candidate_schema_v5.json"
     current_schema_sha256 = Digest::SHA256.hexdigest(File.read(current_schema_path))
-    current_schema_sha256.should eq("c4ee0127a5ec5a51e8d7e9d61c6422746638b53fbfa89b9ba690a7d758f3b7fe")
+    current_schema_sha256.should eq("a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb")
     {current_schema_sha256, "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7"}.each do |schema_sha256|
       base = File.tempname(prefix: "range-capture-identity", suffix: nil)
       repo_root = File.join(base, "repo")

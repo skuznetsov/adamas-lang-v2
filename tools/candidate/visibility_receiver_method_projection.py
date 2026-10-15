@@ -73,6 +73,27 @@ def _strict_node(projector: Any, node: dict[str, Any], fields: frozenset[str], l
         _fail(f"{label} carries unrelated declaration flags")
 
 
+def _is_case_visibility_composition(projector: Any) -> bool:
+    """Recognize only the exact source-span Case plus visible-self method tuple."""
+    expected = {
+        "def_field_schema": DEF_SCHEMA,
+        "ast_field_schema": DEF_SCHEMA,
+        "visibility_receiver_method_schema": SCHEMA,
+        "case_schema": "case-when-full-ast-v1",
+    }
+    other_selectors = {
+        name: value
+        for name, value in vars(projector).items()
+        if name.endswith("_schema") and name not in expected
+    }
+    return (
+        getattr(projector, "profile", None) == "source-span"
+        and getattr(projector, "return_while_mode", None) is None
+        and all(getattr(projector, name, None) == value for name, value in expected.items())
+        and all(value is None for value in other_selectors.values())
+    )
+
+
 def _identifier_byte(value: int) -> bool:
     return (
         value >= 0x80 or value == 0x5F or value in (0x21, 0x3F) or
@@ -175,16 +196,18 @@ def validate_visible_receiver_method_owner(
         _fail("unknown visibility receiver MethodDef owner selector")
     if not selected:
         _fail("visibility-wrapped receiver MethodDef requires its explicit selector")
+    case_composition = selector == SCHEMA and _is_case_visibility_composition(projector)
     if (
-        projector.def_field_schema != DEF_SCHEMA or projector.ast_field_schema != AST_SCHEMA or
+        projector.def_field_schema != DEF_SCHEMA or
+        (projector.ast_field_schema != AST_SCHEMA and not case_composition) or
         projector.property_schema is not None or projector.nominal_constant_schema is not None or
         projector.union_type_schema is not None or projector.method_ivar_assignment_schema is not None or
         projector.method_ivar_generic_parameter_schema is not None or projector.index_read_schema is not None or
-        projector.case_schema is not None or projector.case_control_schema is not None or
+        (projector.case_schema is not None and not case_composition) or projector.case_control_schema is not None or
         (selector == SCHEMA and projector.visibility_receiver_class_variable_schema is not None) or
         (selector != SCHEMA and projector.visibility_receiver_method_schema is not None)
     ):
-        _fail(f"{selector_name} requires its isolated call-block-full-ast-v1/generic-types-v2 profile")
+        _fail(f"{selector_name} requires its isolated call-block-full-ast-v1/generic-types-v2 profile or exact Case composition")
     if context != "nominal":
         _fail("visibility-wrapped receiver MethodDef requires a direct nominal owner")
     _strict_node(projector, raw, _VISIBILITY_FIELDS, "VisibilityModifier")

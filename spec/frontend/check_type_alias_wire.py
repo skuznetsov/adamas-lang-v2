@@ -18,7 +18,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = ROOT / "tools/candidate/source_closure_candidate_schema_v5.json"
 HISTORICAL_SCHEMA_PATH = ROOT / "tools/candidate/schema_history/source_closure_candidate_schema_v5.c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c.json"
-EXPECTED_ACTIVE_SCHEMA_SHA256 = "c4ee0127a5ec5a51e8d7e9d61c6422746638b53fbfa89b9ba690a7d758f3b7fe"
+EXPECTED_ACTIVE_SCHEMA_SHA256 = "a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb"
 EXPECTED_HISTORICAL_SCHEMA_SHA256 = "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c"
 WIRE_PATH = ROOT / "tools/candidate/source_closure_candidate_tree/wire.py"
 MANIFEST = "a" * 64

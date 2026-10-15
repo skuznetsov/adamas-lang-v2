@@ -64,6 +64,12 @@ def _horizontal_gap(projector: Any, start: int, end: int, label: str) -> None:
         _fail(f"{label} must not contain a line break")
 
 
+def _exact_horizontal_gap(projector: Any, start: int, end: int, label: str) -> None:
+    if (start > end or
+            any(byte not in (0x20, 0x09) for byte in projector.source[start:end])):
+        _fail(f"{label} must contain only horizontal spaces and tabs")
+
+
 def _line_break_gap(projector: Any, start: int, end: int, label: str) -> None:
     _trivia(projector, start, end, label)
     gap = projector.source[start:end]
@@ -94,10 +100,13 @@ def _body_layout(
     owner_kind: str,
     start_after: int,
     require_exact_owner_span: bool = True,
+    inline_body: bool = False,
 ) -> tuple[list[dict[str, Any]], tuple[int, int]]:
     children = _children(projector, owner)
     if not children:
         _fail(f"{owner_kind} must own a nonempty body")
+    if inline_body and len(children) != 1:
+        _fail(f"{owner_kind} inline body must own exactly one direct statement")
     spans = _ordered_nonempty_spans(projector, children, owner_kind)
     owner_span = _span(projector, owner)
     body_span = (spans[0][0], spans[-1][1])
@@ -105,7 +114,13 @@ def _body_layout(
         _fail(f"{owner_kind} span must exactly cover its direct body statements")
     if owner_span[0] > body_span[0] or owner_span[1] < body_span[1]:
         _fail(f"{owner_kind} must contain its direct body statements")
-    _line_break_gap(projector, start_after, spans[0][0], f"{owner_kind} header and first body statement")
+    if inline_body:
+        _exact_horizontal_gap(
+            projector, start_after, spans[0][0],
+            f"{owner_kind} inline header and body statement",
+        )
+    else:
+        _line_break_gap(projector, start_after, spans[0][0], f"{owner_kind} header and first body statement")
     for previous, following in zip(spans, spans[1:]):
         _line_break_gap(projector, previous[1], following[0], f"{owner_kind} body statements")
     projector._claim_ref(owner)
@@ -117,6 +132,18 @@ def _body_expression(projector: Any, children: list[dict[str, Any]]):
         lambda child=child: projector.emit(child, context="method-statement")
         for child in children
     ])
+
+
+def _same_line_then_end(projector: Any, header_end: int, body_start: int) -> int | None:
+    """Return the exact same-line `then` end when it owns this body boundary."""
+    source = projector.source
+    token_start = _skip_horizontal(source, header_end)
+    token_end = token_start + 4
+    if token_end > body_start or source[token_start:token_end] != b"then":
+        return None
+    _keyword(projector, (token_start, token_end), b"then", "WhenBody then")
+    _exact_horizontal_gap(projector, token_end, body_start, "WhenBody then and first body statement")
+    return token_end
 
 
 def _when_layout(projector: Any, arm: dict[str, Any]) -> dict[str, Any]:
@@ -148,8 +175,17 @@ def _when_layout(projector: Any, arm: dict[str, Any]) -> dict[str, Any]:
 
     if not _valid_shape(body, _COMMON_FIELDS):
         _fail("WhenBody carries unrelated metadata or flags")
+    body_children = _children(projector, body)
+    inline_then_end = (
+        _same_line_then_end(projector, header_span[1], _span(projector, body_children[0])[0])
+        if body_children else None
+    )
     body_children, body_span = _body_layout(
-        projector, body, owner_kind="WhenBody", start_after=header_span[1]
+        projector,
+        body,
+        owner_kind="WhenBody",
+        start_after=header_span[1] if inline_then_end is None else inline_then_end,
+        inline_body=inline_then_end is not None,
     )
     arm_span = _span(projector, arm)
     if arm_span != (header_span[0], body_span[1]):
@@ -171,9 +207,14 @@ def _else_layout(projector: Any, arm: dict[str, Any]) -> dict[str, Any]:
     _keyword(projector, name_span, b"else", "ElseArm")
     if name_span[0] != arm_span[0]:
         _fail("ElseArm must start at its exact else keyword")
+    children = _children(projector, arm)
+    inline_else = bool(children) and not any(
+        byte in (0x0A, 0x0D) for byte in projector.source[name_span[1]:_span(projector, children[0])[0]]
+    )
     children, body_span = _body_layout(
         projector, arm, owner_kind="ElseArm", start_after=name_span[1],
         require_exact_owner_span=False,
+        inline_body=inline_else,
     )
     if arm_span != (name_span[0], body_span[1]):
         _fail("ElseArm must cover its exact else keyword and complete nonempty body")

@@ -70,7 +70,14 @@ module AdamasV2
                             end
           parse_statement(context, visibility_slot, false, true)
         end,
-        ->(context : StatementContext, _slot : StatementSlot) { parse_statement(context, StatementSlot::Disabled, false, true, true) }
+        ->(context : StatementContext, slot : StatementSlot) do
+          receiver_slot = if slot == StatementSlot::VisibilitySelfCaseMethodBody
+                            StatementSlot::VisibilitySelfCaseMethodBody
+                          else
+                            StatementSlot::Disabled
+                          end
+          parse_statement(context, receiver_slot, false, true, true)
+        end
       )
       @begin_rescue_body_parser = BeginRescueBodyParser.new(@session, @control_flow)
     end
@@ -230,7 +237,8 @@ module AdamasV2
       if token.kind.keyword? && token.value == "case"
         unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody,
                  StatementSlot::CaseArmBody, StatementSlot::VisibilityCaseArmBody, StatementSlot::CaseControlThenBody,
-                 StatementSlot::DirectSelfCaseMethodBody, StatementSlot::DirectSelfCaseArmBody)
+                 StatementSlot::DirectSelfCaseMethodBody, StatementSlot::DirectSelfCaseArmBody,
+                 StatementSlot::VisibilitySelfCaseMethodBody, StatementSlot::VisibilitySelfCaseArmBody)
           @session.unsupported(token.span, "case statements are outside the admitted statement slots")
         end
         @control_flow.note_case_statement!

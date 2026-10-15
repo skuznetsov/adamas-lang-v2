@@ -1,8 +1,9 @@
 """Source-owned wire guard for ordinary Case under visibility methods.
 
-This capability adds only receiver-free private/protected nominal methods.
 The shared source scanner supplies lexical frames; this module adds the
-narrow Case-to-method ownership route and does not grant control ancestry.
+narrow Case-to-method ownership route for receiver-free methods and the
+bounded direct-self signature used by the visibility Case slice. It does not
+grant other control or callback ancestry.
 """
 from __future__ import annotations
 
@@ -464,6 +465,25 @@ def _candidate_method_for_def(
     return matches[0]
 
 
+def _method_route_body_shape(
+    method_index: int,
+    body_index: int,
+    nodes: list[dict[str, Any]],
+    child_slots: list[list[int]],
+) -> bool:
+    children = child_slots[method_index]
+    if not children or children[-1] != body_index:
+        return False
+    if len(children) == 2 and nodes[children[0]].get("kind") == "MethodSignature":
+        return True
+    return (
+        len(children) == 3
+        and nodes[children[0]].get("kind") == "MethodSelfReceiver"
+        and not child_slots[children[0]]
+        and nodes[children[1]].get("kind") == "MethodSignature"
+    )
+
+
 def _case_route_to_visibility_method(
     case_index: int,
     expected_method_index: int,
@@ -558,9 +578,7 @@ def _case_route_to_visibility_method(
             if not (
                 method == expected_method_index
                 and nodes[method].get("kind") == "MethodDef"
-                and len(child_slots[method]) == 2
-                and child_slots[method][-1] == body
-                and nodes[child_slots[method][0]].get("kind") == "MethodSignature"
+                and _method_route_body_shape(method, body, nodes, child_slots)
             ):
                 return None
             wrapper = parents[method]
@@ -579,10 +597,7 @@ def _case_route_to_visibility_method(
             if not (
                 method == expected_method_index
                 and nodes[method].get("kind") == "MethodDef"
-                and len(child_slots[method]) == 2
-                and child_slots[method][0] >= 0
-                and nodes[child_slots[method][0]].get("kind") == "MethodSignature"
-                and child_slots[method][1] == parent
+                and _method_route_body_shape(method, parent, nodes, child_slots)
             ):
                 return None
             wrapper = parents[method]
@@ -655,6 +670,142 @@ def _contains_line_break(source: bytes, start: int, end: int) -> bool:
         return False
     segment = source[start:end]
     return b"\n" in segment or b"\r" in segment
+
+
+def _horizontal_only(source: bytes, start: int, end: int) -> bool:
+    return (
+        0 <= start <= end <= len(source)
+        and all(byte in b" \t" for byte in source[start:end])
+    )
+
+
+def _complete_multiline_separator(source: bytes, start: int, end: int) -> bool:
+    if not (0 <= start <= end <= len(source)) or b"\n" not in source[start:end]:
+        return False
+    loop_wire = _load_loop_transfer_wire()
+    return loop_wire._skip_complete_syntax_trivia(source, start, end) == end
+
+
+def _candidate_case_arms_match_source(
+    case_index: int,
+    frame: Any,
+    nodes: list[dict[str, Any]],
+    child_slots: list[list[int]],
+    spans: list[tuple[int, int]],
+    source: bytes,
+    source_size: int,
+    tokens: list[Any],
+    frames: list[Any],
+    index: Any,
+) -> bool:
+    """Bind direct arms and inline body cardinality to this exact source Case."""
+    if frame.end_index is None:
+        return False
+    case_children = child_slots[case_index]
+    if len(case_children) < 2:
+        return False
+    arms = case_children[1:]
+    markers = _direct_case_arm_markers(frame, tokens, frames)
+    if len(arms) != len(markers):
+        return False
+    case_end = tokens[frame.end_index].start
+    for position, (arm_index, marker_index) in enumerate(zip(arms, markers, strict=True)):
+        arm = nodes[arm_index]
+        marker = tokens[marker_index]
+        next_marker = markers[position + 1] if position + 1 < len(markers) else frame.end_index
+        if next_marker is None:
+            return False
+        arm_boundary = tokens[next_marker].start
+        if marker.text == b"when":
+            arm_children = child_slots[arm_index]
+            if (
+                arm.get("kind") != "WhenArm"
+                or len(arm_children) != 2
+                or nodes[arm_children[0]].get("kind") != "WhenHeader"
+                or nodes[arm_children[1]].get("kind") != "WhenBody"
+            ):
+                return False
+            header_index, body_index = arm_children
+            try:
+                header_start, header_end = index._span(
+                    nodes[header_index].get("span"), source_size, "WhenHeader span",
+                )
+            except index.IfChainWireError:
+                return False
+            body_children = child_slots[body_index]
+            body_spans = [spans[child] for child in body_children]
+            if (
+                not body_children
+                or header_start != marker.start
+                or header_end <= header_start
+                or any(start >= end or start < header_end or end >= arm_boundary for start, end in body_spans)
+                or any(body_spans[pos - 1][1] > body_spans[pos][0] for pos in range(1, len(body_spans)))
+                or spans[body_index] != (body_spans[0][0], body_spans[-1][1])
+                or spans[arm_index] != (header_start, body_spans[-1][1])
+            ):
+                return False
+            if any(
+                not _complete_multiline_separator(source, body_spans[pos - 1][1], body_spans[pos][0])
+                for pos in range(1, len(body_spans))
+            ) or not _complete_multiline_separator(source, body_spans[-1][1], arm_boundary):
+                return False
+            body_start = body_spans[0][0]
+            if not (header_end < body_start < case_end):
+                return False
+            then_tokens = [
+                token for token in tokens
+                if token.text == b"then" and not token.member
+                and header_end <= token.start < token.end <= body_start
+            ]
+            if len(then_tokens) > 1:
+                return False
+            if then_tokens:
+                then = then_tokens[0]
+                if not (
+                    _horizontal_only(source, header_end, then.start)
+                    and _horizontal_only(source, then.end, body_start)
+                    and len(body_children) == 1
+                ):
+                    return False
+            elif not _complete_multiline_separator(source, header_end, body_start):
+                # A multiline body must be separated by complete source
+                # trivia, including a physical LF/CRLF, not arbitrary bytes.
+                return False
+        elif marker.text == b"else":
+            if arm.get("kind") != "ElseArm":
+                return False
+            try:
+                marker_start, marker_end = index._span(
+                    arm.get("name_span"), source_size, "ElseArm marker span",
+                )
+            except index.IfChainWireError:
+                return False
+            body_children = child_slots[arm_index]
+            body_spans = [spans[child] for child in body_children]
+            if (
+                (marker_start, marker_end) != (marker.start, marker.end)
+                or not body_children
+                or any(start >= end or start < marker.end or end >= arm_boundary for start, end in body_spans)
+                or any(body_spans[pos - 1][1] > body_spans[pos][0] for pos in range(1, len(body_spans)))
+                or spans[arm_index] != (marker.start, body_spans[-1][1])
+            ):
+                return False
+            if any(
+                not _complete_multiline_separator(source, body_spans[pos - 1][1], body_spans[pos][0])
+                for pos in range(1, len(body_spans))
+            ) or not _complete_multiline_separator(source, body_spans[-1][1], arm_boundary):
+                return False
+            body_start = body_spans[0][0]
+            if not (marker.end < body_start < case_end):
+                return False
+            if _horizontal_only(source, marker.end, body_start):
+                if len(body_children) != 1:
+                    return False
+            elif not _complete_multiline_separator(source, marker.end, body_start):
+                return False
+        else:
+            return False
+    return True
 
 
 def _candidate_case_frame(
@@ -785,13 +936,19 @@ def _method_owner_is_authenticated(
     definition_opener: int,
 ) -> bool:
     method_children = child_slots[method_index]
-    if (
-        len(method_children) != 2
-        or nodes[method_children[0]].get("kind") != "MethodSignature"
-        or nodes[method_children[1]].get("kind") != "MethodBody"
-    ):
+    direct_self = (
+        len(method_children) == 3
+        and nodes[method_children[0]].get("kind") == "MethodSelfReceiver"
+        and not child_slots[method_children[0]]
+        and nodes[method_children[1]].get("kind") == "MethodSignature"
+    )
+    receiver_free = (
+        len(method_children) == 2
+        and nodes[method_children[0]].get("kind") == "MethodSignature"
+    )
+    if not (direct_self or receiver_free) or nodes[method_children[-1]].get("kind") != "MethodBody":
         return False
-    method_body = method_children[1]
+    method_body = method_children[-1]
     if (
         len(child_slots[method_body]) != 1
         or nodes[child_slots[method_body][0]].get("kind") not in {"Expressions", "Case"}
@@ -848,8 +1005,9 @@ def validate_case_visibility_wire(
 ) -> None:
     """Authenticate all ordinary Case nodes owned by visibility methods.
 
-    The source-side pass is reverse-complete for receiver-free private and
-    protected definitions: authored Cases cannot disappear or be retagged.
+    The source-side pass is reverse-complete for private and protected
+    definitions in the receiver-free and bounded direct-self owner shapes:
+    authored Cases cannot disappear or be retagged.
     The tree-side pass rejects fabricated Cases under a visibility wrapper.
     Only direct method-body and direct Case-arm corridors are admitted.
     """
@@ -885,10 +1043,6 @@ def validate_case_visibility_wire(
             frame for frame in case_frames
             if _nearest_def(frame.opener_index, defs) is definition
         ]
-        after_def = definition.opener_index + 1
-        if after_def < len(tokens) and tokens[after_def].text == b"self" and not tokens[after_def].member:
-            if owned_cases:
-                _fail("visibility self-receiver Case is outside the admitted source profile")
         if owned_cases:
             visible_defs.append((definition, visibility, owned_cases))
 
@@ -911,7 +1065,7 @@ def validate_case_visibility_wire(
             source_bytes, source_size, tokens, maps, def_ends, frames,
             index, visibility, definition.opener_index,
         ):
-            _fail("visibility-wrapped Case requires an authenticated receiver-free nominal method")
+            _fail("visibility-wrapped Case requires an authenticated nominal method")
         authenticated_methods.add(method_index)
 
         for frame in owned_cases:
@@ -930,6 +1084,10 @@ def validate_case_visibility_wire(
                 matched is not frame
                 or spans[case_index] != index._span(node.get("span"), source_size, "Case span")
                 or not _neutral_case(node)
+                or not _candidate_case_arms_match_source(
+                    case_index, frame, nodes, child_slots, spans, source_bytes,
+                    source_size, tokens, frames, index,
+                )
                 or candidate_edges is None
                 or not _candidate_arm_edges_match_source(
                     candidate_edges, definition, frame, nodes, source_bytes,

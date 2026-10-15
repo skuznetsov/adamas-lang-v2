@@ -1,0 +1,212 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "visibility-self-case-inline",
+  "title": "Visibility-wrapped direct-self Case with inline arm statements",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded parser, owner/source-span and selector guards, selected fixture-root AST projection, and composed regression scope passed; root review is ROBUST within that scope.",
+    "scope": "One source-authenticated private/protected direct-self method route with subject-bearing Case and inline arm statements, exact combined source-span selector tuple, selected fixture-root Pin comparison, and the separately executed regression runs indexed below.",
+    "not_claimed": [
+      "full-root parity for the original enclosing private module",
+      "Case evaluation semantics, type checking, native lowering, or runtime behavior",
+      "full Crystal or stdlib compatibility",
+      "S0-to-S3 bootstrap completion"
+    ]
+  },
+  "source_state": {
+    "canonical_snapshot": {
+      "rows": 1573,
+      "sha256": "bb6f7d5ad0cbab47882460d246d6d99c2f29e9726377cb1185f1a8632ffa43cb",
+      "snapshot_bytes": 449214,
+      "snapshot_sha256": "c62588fc1a2477d88796cf6ef6e14fa1619698114dd6277a69ffb8704dbe56c4",
+      "before_after_equal": true,
+      "lineage": "Compared with the earlier 1,573-row snapshot 3e3c0e62e6b535ada0686406b612d690bb03b961cf7cf646ee5a32fb646599a4, only two reviewed test expectation files changed; production inputs remained unchanged."
+    },
+    "fixture": {
+      "source": "spec/frontend/fixtures/visibility_self_case_inline/decoded_simple_escape.cr",
+      "source_bytes": 574,
+      "source_sha256": "06fe726ba15fa284f3d7ff333c120d85c36e4286f1d8e03be7e37cbf238ac51c",
+      "pin": "spec/frontend/fixtures/parser_source_span_full_file/visibility_self_case_inline.json",
+      "pin_bytes": 54034,
+      "pin_sha256": "bebc6ef6b6a782adcc26453098686aa6c7b21479aeac7bc9c63540c12afe8faa",
+      "pin_root_kind": "Crystal::ModuleDef",
+      "pin_nodes": 46,
+      "when_arms": 11
+    },
+    "extracted_method": {
+      "source": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+      "source_bytes": 11744,
+      "source_sha256": "43667c48c84dbe57b8e0c80569712cdb9d71c10da4015ad25fa99d6462accd06",
+      "method": "CharacterLiteralSourceShape.decoded_simple_escape",
+      "span": "[3667,4202)",
+      "method_sha256": "7fccd2d1a05acfc4c83e67dbc7849e11683548d9dc89472daa8d5a40a8dfc514",
+      "root_limit": "The method is projected under the fixture ModuleDef; the original enclosing private module was not projected as a whole."
+    },
+    "capture4_current_inputs": {
+      "binding_count": 201,
+      "before_after_equal": true,
+      "current_bytes_match": true,
+      "note": "All bound capture4 inputs still match current bytes. The two test-only expectation files are outside those 201 inputs."
+    }
+  },
+  "contract": {
+    "admitted": [
+      "Subject-bearing Case as a direct statement in a MethodDef that is the sole child of one private/protected visibility wrapper, with exact self receiver and wrapper directly owned by the final NominalBody of a class or module.",
+      "The existing valid_for_case? signature policy: Path or Nilable(Path) parameters and explicit result; self result only with zero parameters.",
+      "One inline statement after tokenized when-then or else; existing multiline Case-arm statement lists remain admitted.",
+      "The exact composed selector tuple: profile source-span; Def and AST call-block-full-ast-v1; visibility-receiver-method-v1 and case-when-full-ast-v1; all other selectors absent."
+    ],
+    "refused_or_open": [
+      "Other owner, receiver, signature, expression placement, or Case beneath If/Unless, callback, Proc, or function ownership.",
+      "Multiple or semicolon-separated inline statements, token decoys, malformed source gaps, and cross-arm source transplants.",
+      "Case semantics, typing, lowering, runtime, original-module full-root parity, and general compatibility remain open."
+    ]
+  },
+  "verification": {
+    "focused_specs": {
+      "status": "PASS",
+      "result": "57 examples, 0 failures, 0 errors, 0 pending",
+      "scope": "Seven focused Case specs."
+    },
+    "fixture_root_pin_projection": {
+      "status": "PASS",
+      "receipt": ".cache/task-support/visibility-self-case-inline-projection-check-20261014-01/execution-04/steps/visibility-self-case-checker-04/step-result.json",
+      "receipt_sha256": "526ab0ca9cfeb811bacdff970755d6473548f0156653514ab1971375c29e95e9",
+      "stdout": ".cache/task-support/visibility-self-case-inline-projection-check-20261014-01/execution-04/steps/visibility-self-case-checker-04/stdout.bin",
+      "stdout_bytes": 297,
+      "stdout_sha256": "583d24e003f486a846de3d41e017ed9bccfa9bf9e3e96d479e251acbca643ee8",
+      "stderr_bytes": 0,
+      "natural_exit": 0,
+      "result": ".cache/task-support/visibility-self-case-inline-projection-check-20261014-01/projection-output-04/result.json",
+      "result_bytes": 129141,
+      "result_sha256": "1a6ffb34593241afc8bb790381076b30f2aa661ab19f2799f8d4c14a2cbd24c0",
+      "projection_nodes_equal_to_pin": 46,
+      "candidate_references_accounted": 74,
+      "selector_tuple": {
+        "profile": "source-span",
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "call-block-full-ast-v1",
+        "visibility_receiver_method_schema": "visibility-receiver-method-v1",
+        "case_schema": "case-when-full-ast-v1",
+        "other_selectors": "absent"
+      }
+    },
+    "scoped_refusals": {
+      "status": "PASS",
+      "count": 14,
+      "by_layer": {
+        "wire_source_and_route": 7,
+        "projector_gap": 3,
+        "selector_isolation": 4
+      },
+      "scope_note": "Retagged-Case controls are rejected by method-owner authentication, not by an independent reverse-completeness proof. Wire and projector gap mutations are local helper-seam checks, not separate parser or Pin results."
+    },
+    "v5_loader": {
+      "status": "PASS",
+      "source_binding_count": 71,
+      "scope": "The refreshed loader count matches the 71-row V5 source map."
+    },
+    "separately_executed_regressions": {
+      "composition_note": "These results come from separate executions, not one aggregate gate pass.",
+      "execution03_prefix": {
+        "status": "PASS",
+        "steps": 14,
+        "snapshot_rows": 1573,
+        "snapshot_sha256": "3e3c0e62e6b535ada0686406b612d690bb03b961cf7cf646ee5a32fb646599a4",
+        "step14_summary": ".cache/task-support/visibility-self-case-final-gate-20261014-01/execution-03/step-14-summary.json",
+        "step14_sha256": "697f25f5b23caf25632201fffd5f560b4c377e3641de8181079c1fe60030c4d3",
+        "step15_disposition": "The public checker exited 2 during argument parsing because --artifact/--source were omitted; it produced no validation result."
+      },
+      "execution04_suffix_profiles": {
+        "status": "PASS",
+        "snapshot_rows": 1573,
+        "snapshot_sha256": "3e3c0e62e6b535ada0686406b612d690bb03b961cf7cf646ee5a32fb646599a4",
+        "rows": 242,
+        "pinned_parse_checks": 242,
+        "ast_comparisons": 169,
+        "step_summaries": [
+          {"path": ".cache/task-support/visibility-self-case-final-gate-20261014-01/execution-04/step-16-summary.json", "sha256": "f08b481c903dbc965b60da8609743082f7b05c0eee2b1322311832193401b488"},
+          {"path": ".cache/task-support/visibility-self-case-final-gate-20261014-01/execution-04/step-17-summary.json", "sha256": "d89a9bc983fc6ce7976661d3448e74bf889e6f41a07b44abf83385c9ef662cec"},
+          {"path": ".cache/task-support/visibility-self-case-final-gate-20261014-01/execution-04/step-18-summary.json", "sha256": "2dd2748f80532be82fdf17cd6350b27de5721eb98ea92ccdad8ab93f828b4e2b"},
+          {"path": ".cache/task-support/visibility-self-case-final-gate-20261014-01/execution-04/step-19-summary.json", "sha256": "1ba5af0a7e814570586946969e35626b05f917c02834b6e642b8e0f398edd30d"}
+        ]
+      },
+      "execution04_full_suite_superseded": {
+        "status": "FAILED_THEN_TEST_EXPECTATIONS_UPDATED",
+        "result": "1856 examples, 3 failures, 0 errors, 0 pending; two stale V5-map hash expectations and one stale parser byte-span/hash expectation.",
+        "receipt": ".cache/task-support/visibility-self-case-final-gate-20261014-01/execution-04/steps/full-crystal-specs/step-result.json",
+        "receipt_sha256": "b527fbbf382884ca34e13f33e84b63b9ab05e4dd14016c4dd0ed1edc721ba620",
+        "stdout_sha256": "01ba7a3bea80e39870a5808b2ee69612640cdc5115b1110c8f489fe1b645e131",
+        "scope_of_followup": "Only the two test files below changed; production source remained unchanged."
+      },
+      "test_only_expectation_updates": {
+        "paths": [
+          "spec/frontend/candidate_schema_v5_named_argument_domain_spec.cr",
+          "spec/frontend/receiver_parenthesized_call_block_spec.cr"
+        ],
+        "snapshot_rows": 1573,
+        "snapshot_sha256": "bb6f7d5ad0cbab47882460d246d6d99c2f29e9726377cb1185f1a8632ffa43cb"
+      },
+      "range_parser_and_wire_check": {
+        "status": "PASS",
+        "package": ".cache/task-support/visibility-self-case-range-final-20261015-01/execution-01",
+        "result": "result.json",
+        "result_sha256": "50ecf5207146d680ef458bc92f6a4d8759b6dbfd674aa14fd8b32ef8995f7cbe",
+        "input_pins": "final-input-pins.json",
+        "input_pins_sha256": "e1aae72e59a3e31d0661a5ab22db3949e664aa0173741f8d0beca78a2ea2db1c",
+        "producer_receipt_sha256": "54baed9235507d26fe36b0785b7436c959a2994e932afaa0421cf2854fca7197",
+        "producer_stdout_sha256": "636647aca5c6a1dc1182ab241846934d2e03ab4cba383df1a51904e6164c03a2",
+        "checker_receipt_sha256": "27ebfebe4d57ccf9d4617891735fd0e54d3417736a8af1cd6da5b3256830bca7",
+        "checker_stdout_sha256": "1b4eb6d52ddcb5de0e6fd1450e6f4f326846299a9ae7f6841f4f912d8d757027",
+        "observed_shape": "One Complete RangeLiteral with lower...upper and ordered lower/upper Var children; operator, caller-domain, and historical-map mutations were refused.",
+        "limit": "omission_scope=normalization-required; this does not establish CaptureRunner or VerifiedView provenance."
+      },
+      "execution05_format": {
+        "status": "PASS",
+        "receipt": ".cache/task-support/visibility-self-case-final-gate-20261014-01/execution-05/steps/format-check/step-result.json",
+        "receipt_sha256": "71d48ac9f80b26d1623a92c6d873f94ce418ff965387b5d2b2b7b95914113f21",
+        "argv_scope": "crystal tool format on the two test-only expectation paths",
+        "stdout_bytes": 0,
+        "source_before_after_equal": true
+      },
+      "execution05_full_suite": {
+        "status": "PASS",
+        "receipt": ".cache/task-support/visibility-self-case-final-gate-20261014-01/execution-05/steps/full-crystal-specs/step-result.json",
+        "receipt_sha256": "1f917913438ff313cf83ebf7825d84454ac7f569a2df2136343605a32a3594bb",
+        "stdout_bytes": 7904,
+        "stdout_sha256": "8d539433cc7e01e84f31fdd3de6dff08ef5442194b1e531a2e62e66d0644d09a",
+        "result": "1856 examples, 0 failures, 0 errors, 0 pending",
+        "spec_roster_count": 152,
+        "natural_exit": 0,
+        "result_sha256": "3b45c2d6133a4b39ee6ee92fbb2ede898a9e8cbf6b516606b7416daf8cf31540"
+      }
+    }
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The bounded parser/owner/source-span and exact-selector route, capture4 selected fixture-root AST equality and 14 refusals, plus the separately executed regression evidence above.",
+    "strongest_measured_falsifier": "Source-transplanted arms, invalid inline gaps, owner/signature/source geometry mutations, or selectors outside the sealed tuple were refused by their declared source or projection seam.",
+    "residual_risk": "The extracted method fixture does not prove full-root parity for the original enclosing private module. The next unsupported source issue begins at byte 4780. No Case evaluation, type checking, native lowering/runtime, general Crystal compatibility, or bootstrap claim follows."
+  },
+  "decay": {
+    "triggers": [
+      "A change to any bound parser, validator, projector, normalizer, V5 map/loader, checker, fixture, Pin artifact, or runner input.",
+      "A change to the admitted grammar, owner route, signature policy, or selector composition."
+    ],
+    "refresh": "Repeat the selected fixture-root comparison and the focused, V5/wire, formatting, Range, and full-suite checks on a stable refreshed input snapshot.",
+    "failure_policy": "Downgrade to IN_PROGRESS if a bound input changes or a required check fails; retain only independently valid subclaims."
+  },
+  "links": {
+    "sdd": "docs/VISIBILITY_SELF_CASE_INLINE_SDD.md",
+    "features": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "fixture_source": "spec/frontend/fixtures/visibility_self_case_inline/decoded_simple_escape.cr",
+    "pin_fixture": "spec/frontend/fixtures/parser_source_span_full_file/visibility_self_case_inline.json"
+  },
+  "packet_validation": {
+    "status": "JSON_SYNTAX_PARSED; GRAPH_VALIDATOR_NOT_RUN",
+    "limits": "This packet indexes evidence; it is not itself proof and does not claim a Landmark graph validator ran."
+  },
+  "next_frontier": "Continue from the unsupported original-module member at byte 4780 with a separate source/owner and full-root evidence slice."
+}

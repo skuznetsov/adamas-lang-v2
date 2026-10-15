@@ -1,0 +1,340 @@
+require "../spec_helper"
+
+module AdamasV2
+  # Exercise the same local shape validator used by SyntaxTree validation with
+  # deliberately forged Case-arm node shapes.
+  def self.validate_case_arm_shape_for_spec!(
+    revision : SourceRevision,
+    node : SyntaxNode,
+    children : Array(SyntaxNode),
+  ) : Nil
+    input = SyntaxNodeShapeInput.new(revision, node, children, [] of SyntaxNode)
+    CaseWhenOwnershipValidator.new(revision).validate_shape!(input)
+  end
+end
+
+private def visibility_self_case_parse(source : String, label : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new(
+      "visibility-self-case-inline-spec",
+      "mem://visibility-self-case-inline/#{label}",
+      "root"
+    ),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def visibility_self_case_source_at(source : String, span : AdamasV2::SourceSpan) : String
+  source.byte_slice(span.start_byte.to_i32, (span.end_byte - span.start_byte).to_i32)
+end
+
+private def visibility_self_case_assert_tree_free_refusal(source : String, label : String) : Nil
+  result = visibility_self_case_parse(source, label)
+  result.status.should_not eq(AdamasV2::ParseStatus::Complete), label
+  result.tree.should be_nil
+  result.root.should be_nil
+  result.issue.should_not be_nil
+end
+
+private def visibility_self_case_forged_node(
+  revision : AdamasV2::SourceRevision,
+  arena : AdamasV2::ArenaId,
+  index : Int64,
+  kind : AdamasV2::SyntaxNodeKind,
+  start_byte : Int64,
+  end_byte : Int64,
+  children : Array(AdamasV2::NodeRef) = [] of AdamasV2::NodeRef,
+  name_span : AdamasV2::SourceSpan? = nil,
+) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    AdamasV2::NodeRef.new(arena, index),
+    kind,
+    AdamasV2::SourceSpan.new(revision, start_byte, end_byte),
+    nil,
+    nil,
+    children,
+    name_span: name_span
+  )
+end
+
+describe "visibility-wrapped self Case with inline arm statements" do
+  it "admits the exact eleven-arm method under private and protected self wrappers" do
+    fixture = File.read("spec/frontend/fixtures/visibility_self_case_inline/decoded_simple_escape.cr")
+    variants = [
+      {"private", fixture, AdamasV2::DeclarationVisibility::Private},
+      {
+        "protected",
+        fixture.sub("private def self.decoded_simple_escape", "protected def self.decoded_simple_escape"),
+        AdamasV2::DeclarationVisibility::Protected,
+      },
+    ]
+
+    variants.each do |label, source, visibility|
+      result = visibility_self_case_parse(source, label)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      wrappers = tree.nodes.select(&.kind.visibility_modifier?)
+      wrappers.size.should eq(1)
+      wrappers.first.visibility.should eq(visibility)
+      owner = tree.resolve(tree.root)
+      owner.kind.should eq(AdamasV2::SyntaxNodeKind::ModuleDef)
+      nominal_body = tree.resolve(owner.children.last)
+      nominal_body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+      nominal_body.children.should eq([wrappers.first.ref])
+
+      method = tree.resolve(wrappers.first.children.first)
+      method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+      method.children.size.should eq(3)
+      tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+      signature = tree.resolve(method.children[1])
+      signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+      signature.children.size.should eq(2)
+      method_body = tree.resolve(method.children[2])
+      method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+      method_body.children.size.should eq(1)
+      tree.nodes.count(&.kind.case?).should eq(1)
+
+      case_node = tree.nodes.find(&.kind.case?).not_nil!
+      visibility_self_case_source_at(source, case_node.span)[0, 4].should eq("case")
+      ending = case_node.end_span.not_nil!
+      visibility_self_case_source_at(source, ending).should eq("end")
+      case_node.span.end_byte.should eq(ending.end_byte)
+
+      children = case_node.children.map { |ref| tree.resolve(ref) }
+      children.size.should eq(13) # subject + eleven WhenArms + final ElseArm
+      visibility_self_case_source_at(source, children.first.span).should eq("byte")
+      arms = children[1, 11]
+      arms.each do |arm|
+        arm.kind.should eq(AdamasV2::SyntaxNodeKind::WhenArm)
+        visibility_self_case_source_at(source, arm.span)[0, 4].should eq("when")
+        arm_children = arm.children.map { |ref| tree.resolve(ref) }
+        arm_children.map(&.kind).should eq([
+          AdamasV2::SyntaxNodeKind::WhenHeader,
+          AdamasV2::SyntaxNodeKind::WhenBody,
+        ])
+        body = arm_children.last
+        body.children.size.should eq(1)
+        tree.resolve(body.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      end
+
+      else_arm = children.last
+      else_arm.kind.should eq(AdamasV2::SyntaxNodeKind::ElseArm)
+      visibility_self_case_source_at(source, else_arm.name_span.not_nil!).should eq("else")
+      else_arm.children.size.should eq(1)
+      tree.resolve(else_arm.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NilLiteral)
+      tree.nodes.count(&.kind.else_arm?).should eq(1)
+    end
+  end
+
+  it "composes inline then and else bodies with existing Case owners and multiline arms" do
+    source = <<-CRYSTAL
+      class VisibilitySelfCaseComposition
+        private def ordinary(value : Int32) : Int32
+          case value
+          when 0 then assigned = value
+          when 1
+            assigned = value
+          else assigned = value
+          end
+        end
+
+        def self.direct(value : Int32) : Int32
+          case value
+          when 0 then value
+          when 1 # the word then here is a comment
+            value
+          else value
+          end
+        end
+
+        private def self.mixed(value : Int32) : Int32
+          case value
+          when 0, 1 then assigned = value
+          when "then" # the word then here is a comment, too
+            assigned = value
+          when 1
+            assigned = value
+          else assigned = value
+          end
+        end
+      end
+      CRYSTAL
+
+    result = visibility_self_case_parse(source, "existing-owner-composition")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    tree.nodes.count(&.kind.case?).should eq(3)
+    tree.nodes.count(&.kind.when_arm?).should eq(7)
+    tree.nodes.count(&.kind.else_arm?).should eq(3)
+
+    mixed = tree.nodes.find { |node| node.kind.method_def? && node.name == "mixed" }.not_nil!
+    mixed_case = tree.nodes.find { |node| node.kind.case? && node.span.start_byte > mixed.span.start_byte && node.span.end_byte < mixed.span.end_byte }.not_nil!
+    mixed_arms = mixed_case.children[1..].map { |ref| tree.resolve(ref) }.select(&.kind.when_arm?)
+    mixed_arms.size.should eq(3)
+    first_header, first_body = mixed_arms.first.children.map { |ref| tree.resolve(ref) }
+    first_header.children.size.should eq(2)
+    tree.resolve(first_body.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    visibility_self_case_source_at(source, first_header.span).should eq("when 0, 1")
+    visibility_self_case_source_at(source, AdamasV2::SourceSpan.new(
+      tree.revision,
+      first_header.span.end_byte,
+      first_body.span.start_byte
+    )).should eq(" then ")
+
+    decoy_header, decoy_body = mixed_arms[1].children.map { |ref| tree.resolve(ref) }
+    visibility_self_case_source_at(source, decoy_header.span).should eq("when \"then\"")
+    visibility_self_case_source_at(source, decoy_body.span).should eq("assigned = value")
+    else_arm = tree.resolve(mixed_case.children.last)
+    visibility_self_case_source_at(source, AdamasV2::SourceSpan.new(
+      tree.revision,
+      else_arm.name_span.not_nil!.end_byte,
+      tree.resolve(else_arm.children.first).span.start_byte
+    )).should eq(" ")
+
+    crlf_source = source.gsub("\n", "\r\n")
+    crlf_result = visibility_self_case_parse(crlf_source, "crlf-composition")
+    crlf_result.status.should eq(AdamasV2::ParseStatus::Complete), crlf_result.issue.try(&.message)
+    crlf_tree = crlf_result.tree.not_nil!
+    crlf_mixed = crlf_tree.nodes.find { |node| node.kind.method_def? && node.name == "mixed" }.not_nil!
+    crlf_case = crlf_tree.nodes.find { |node| node.kind.case? && node.span.start_byte > crlf_mixed.span.start_byte && node.span.end_byte < crlf_mixed.span.end_byte }.not_nil!
+    crlf_arms = crlf_case.children[1..].map { |ref| crlf_tree.resolve(ref) }.select(&.kind.when_arm?)
+    crlf_arms.size.should eq(3)
+    crlf_multiline_header, crlf_multiline_body = crlf_arms[1].children.map { |ref| crlf_tree.resolve(ref) }
+    crlf_gap = visibility_self_case_source_at(crlf_source, AdamasV2::SourceSpan.new(
+      crlf_tree.revision,
+      crlf_multiline_header.span.end_byte,
+      crlf_multiline_body.span.start_byte
+    ))
+    crlf_gap.should contain("\r\n")
+  end
+
+  it "keeps control, callback, RHS, and same-line separator refusals tree-free" do
+    sources = [
+      {
+        "control-ancestor",
+        "class C\n  private def self.run(value : Int32) : Int32\n    if value > 0\n      case value\n      when 0 then value\n      else value\n      end\n    end\n  end\nend\n",
+      },
+      {
+        "call-block-body",
+        "class C\n  private def self.run(value : Int32) : Int32\n    value.tap do\n      case value\n      when 0 then value\n      else value\n      end\n    end\n  end\nend\n",
+      },
+      {
+        "assignment-rhs",
+        "class C\n  private def self.run(value : Int32) : Int32\n    result = case value\n    when 0 then value\n    else value\n    end\n  end\nend\n",
+      },
+      {
+        "semicolon-after-then",
+        "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    when 0 then value; value\n    else value\n    end\n  end\nend\n",
+      },
+      {
+        "second-statement-after-then",
+        "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    when 0 then 1 2\n    else 0\n    end\n  end\nend\n",
+      },
+      {
+        "second-later-line-statement-after-then",
+        "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    when 0 then 1\n      2\n    else 0\n    end\n  end\nend\n",
+      },
+      {
+        "second-later-line-statement-after-inline-else",
+        "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    when 0 then 1\n    else 0\n      2\n    end\n  end\nend\n",
+      },
+      {
+        "generic-signature",
+        "class C\n  private def self.run(value : Array(Int32)) : Int32\n    case value\n    when 0 then 1\n    else 0\n    end\n  end\nend\n",
+      },
+    ]
+
+    sources.each do |label, source|
+      visibility_self_case_assert_tree_free_refusal(source, label)
+    end
+  end
+
+  it "rejects forged multi-statement bodies behind inline then and else separators" do
+    when_source = "when 0 then 1\n  2"
+    when_revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new(
+        "visibility-self-case-shape-spec",
+        "mem://visibility-self-case/forged-when",
+        "root"
+      ),
+      when_source.to_slice
+    )
+    when_arena = AdamasV2::ArenaId.create(when_revision, "forged-inline-when")
+    condition = visibility_self_case_forged_node(
+      when_revision,
+      when_arena,
+      0_i64,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      5_i64,
+      6_i64
+    )
+    header = visibility_self_case_forged_node(
+      when_revision, when_arena, 1_i64, AdamasV2::SyntaxNodeKind::WhenHeader, 0_i64, 6_i64, [condition.ref]
+    )
+    first_when_statement = visibility_self_case_forged_node(
+      when_revision, when_arena, 2_i64, AdamasV2::SyntaxNodeKind::NumberLiteral, 12_i64, 13_i64
+    )
+    second_when_statement = visibility_self_case_forged_node(
+      when_revision, when_arena, 3_i64, AdamasV2::SyntaxNodeKind::NumberLiteral, 16_i64, 17_i64
+    )
+    forged_when_body = visibility_self_case_forged_node(
+      when_revision,
+      when_arena,
+      4_i64,
+      AdamasV2::SyntaxNodeKind::WhenBody,
+      12_i64,
+      17_i64,
+      [first_when_statement.ref, second_when_statement.ref]
+    )
+    AdamasV2.validate_case_arm_shape_for_spec!(
+      when_revision, forged_when_body, [first_when_statement, second_when_statement]
+    )
+    forged_when_arm = visibility_self_case_forged_node(
+      when_revision,
+      when_arena,
+      5_i64,
+      AdamasV2::SyntaxNodeKind::WhenArm,
+      0_i64,
+      17_i64,
+      [header.ref, forged_when_body.ref]
+    )
+    when_error = expect_raises(ArgumentError) do
+      AdamasV2.validate_case_arm_shape_for_spec!(when_revision, forged_when_arm, [header, forged_when_body])
+    end
+    when_error.message.should eq("WhenArm requires one source-owned WhenHeader and following WhenBody")
+
+    else_source = "else 1\n  2"
+    else_revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new(
+        "visibility-self-case-shape-spec",
+        "mem://visibility-self-case/forged-else",
+        "root"
+      ),
+      else_source.to_slice
+    )
+    else_arena = AdamasV2::ArenaId.create(else_revision, "forged-inline-else")
+    first_else_statement = visibility_self_case_forged_node(
+      else_revision, else_arena, 0_i64, AdamasV2::SyntaxNodeKind::NumberLiteral, 5_i64, 6_i64
+    )
+    second_else_statement = visibility_self_case_forged_node(
+      else_revision, else_arena, 1_i64, AdamasV2::SyntaxNodeKind::NumberLiteral, 9_i64, 10_i64
+    )
+    forged_else_arm = visibility_self_case_forged_node(
+      else_revision,
+      else_arena,
+      2_i64,
+      AdamasV2::SyntaxNodeKind::ElseArm,
+      0_i64,
+      10_i64,
+      [first_else_statement.ref, second_else_statement.ref],
+      AdamasV2::SourceSpan.new(else_revision, 0_i64, 4_i64)
+    )
+    else_error = expect_raises(ArgumentError) do
+      AdamasV2.validate_case_arm_shape_for_spec!(
+        else_revision, forged_else_arm, [first_else_statement, second_else_statement]
+      )
+    end
+    else_error.message.should eq("ElseArm requires its exact else token and nonempty direct statements")
+  end
+end

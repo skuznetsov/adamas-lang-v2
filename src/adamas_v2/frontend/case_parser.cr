@@ -20,6 +20,8 @@ module AdamasV2
         arm_slot = StatementSlot::DirectSelfCaseArmBody
       elsif origin_slot.in?(StatementSlot::DirectVisibilityMethodBody, StatementSlot::VisibilityCaseArmBody)
         arm_slot = StatementSlot::VisibilityCaseArmBody
+      elsif origin_slot.in?(StatementSlot::VisibilitySelfCaseMethodBody, StatementSlot::VisibilitySelfCaseArmBody)
+        arm_slot = StatementSlot::VisibilitySelfCaseArmBody
       end
       @session.with_nesting(keyword.span, "case") do
         @session.consume_item
@@ -110,8 +112,14 @@ module AdamasV2
         @session.source_span(keyword.span.start_byte, @session.span_for(conditions.last).end_byte),
         children: conditions
       )
-      consume_required_line_breaks!("when header requires a line break before its body")
-      body_statements = parse_arm_body(statements, arm_slot)
+      then_keyword = @session.current_token
+      if then_keyword && then_keyword.kind.keyword? && then_keyword.value == "then"
+        @session.consume_item
+        body_statements = parse_inline_case_body(statements, arm_slot, "when arm", "then requires one same-line statement")
+      else
+        consume_required_line_breaks!("when header requires a line break before its body")
+        body_statements = parse_arm_body(statements, arm_slot)
+      end
       if body_statements.empty?
         item = @session.current_item
         @session.unsupported(item ? item.span : @session.eof_span, "empty when bodies are outside the case slice")
@@ -159,8 +167,11 @@ module AdamasV2
       arm_slot : StatementSlot,
     ) : NodeRef
       @session.consume_item
-      consume_required_line_breaks!("else requires a line break before its body")
-      body_statements = parse_else_body(statements, arm_slot)
+      if consume_optional_line_breaks
+        body_statements = parse_else_body(statements, arm_slot)
+      else
+        body_statements = parse_inline_case_body(statements, arm_slot, "else arm", "else requires one same-line statement or a line break")
+      end
       if body_statements.empty?
         item = @session.current_item
         @session.unsupported(item ? item.span : @session.eof_span, "empty else bodies are outside the case slice")
@@ -200,17 +211,42 @@ module AdamasV2
           end
         end
 
-        statement = statements.call(StatementContext::MethodBody, arm_slot)
-        if @session.empty_typed_hash_expression?(statement)
-          @session.unsupported(@session.span_for(statement), "empty typed hashes are outside Case arm statement slots")
-        end
-        if @session.empty_typed_array_expression?(statement)
-          @session.unsupported(@session.span_for(statement), "empty typed arrays are outside Case arm statement slots")
-        end
+        statement = parse_case_arm_statement(statements, arm_slot)
         result << statement
         consume_case_body_separators!(construct)
       end
       result
+    end
+
+    private def parse_inline_case_body(
+      statements : StatementContinuation,
+      arm_slot : StatementSlot,
+      construct : String,
+      empty_message : String,
+    ) : Array(NodeRef)
+      @session.skip_horizontal_and_comments
+      if item = @session.current_item
+        if item.is_a?(ParseTrivia) && item.kind.newline?
+          @session.unsupported(item.span, empty_message)
+        end
+      else
+        @session.unsupported(@session.eof_span, empty_message)
+      end
+
+      statement = parse_case_arm_statement(statements, arm_slot)
+      consume_case_body_separators!(construct)
+      [statement]
+    end
+
+    private def parse_case_arm_statement(statements : StatementContinuation, arm_slot : StatementSlot) : NodeRef
+      statement = statements.call(StatementContext::MethodBody, arm_slot)
+      if @session.empty_typed_hash_expression?(statement)
+        @session.unsupported(@session.span_for(statement), "empty typed hashes are outside Case arm statement slots")
+      end
+      if @session.empty_typed_array_expression?(statement)
+        @session.unsupported(@session.span_for(statement), "empty typed arrays are outside Case arm statement slots")
+      end
+      statement
     end
 
     private def consume_case_body_separators!(construct : String) : Nil

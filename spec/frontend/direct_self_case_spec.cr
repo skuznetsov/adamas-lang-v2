@@ -137,7 +137,7 @@ describe "bounded direct-self Case body admission" do
     end
   end
 
-  it "keeps visibility-wrapped receiver Case outside the direct-self admission route" do
+  it "admits the bounded visibility-wrapped receiver Case route" do
     source = <<-CRYSTAL
       class DirectSelfCaseProbe
         private def self.route(value : Int32) : Int32
@@ -151,7 +151,16 @@ describe "bounded direct-self Case body admission" do
       end
       CRYSTAL
 
-    direct_self_case_assert_unsupported(source, "visibility-wrapped-receiver-case")
+    result = direct_self_case_parse(source, "visibility-wrapped-receiver-case")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    tree.nodes.count(&.kind.case?).should eq(1)
+    wrapper = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+    method = tree.resolve(wrapper.children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method.children.size.should eq(3)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
   end
 
   it "keeps Case in a receiver method call-block outside the direct-self admission route" do

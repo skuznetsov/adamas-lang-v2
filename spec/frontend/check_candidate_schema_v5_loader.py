@@ -107,9 +107,9 @@ def run():
                 or len(syntax_kinds) != 81
                 or syntax_kinds[77:81] != ["BeginRescue", "RescueArm", "RescueTypeList", "RangeLiteral"]
                 or doc.get("coverage", {}).get("enum_domains") != doc.get("enum_domains")
-                or len(module.EXPECTED_SOURCE_BINDINGS) != 70
+                or len(module.EXPECTED_SOURCE_BINDINGS) != 71
                 or not isinstance(source_paths, list)
-                or len(source_paths) != 70
+                or len(source_paths) != 71
                 or "src/adamas_v2/frontend/character_literal_shape_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/named_call_arguments_call_block_owner_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/begin_rescue_ownership_validator.cr" not in source_paths

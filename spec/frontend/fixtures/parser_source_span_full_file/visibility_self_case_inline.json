@@ -1,0 +1,1211 @@
+{
+  "pin": {
+    "ast": {
+      "children": [
+        {
+          "edge": "name",
+          "node": {
+            "children": [],
+            "end_location": {
+              "byte_offset": 33,
+              "column": 34,
+              "filename": "<source>",
+              "line": 1
+            },
+            "fields": {
+              "global": false,
+              "names": [
+                "CharacterLiteralSourceShape"
+              ],
+              "visibility": "Public"
+            },
+            "id": 1,
+            "kind": "Crystal::Path",
+            "location": {
+              "byte_offset": 7,
+              "column": 8,
+              "filename": "<source>",
+              "line": 1
+            },
+            "name_location": null
+          }
+        },
+        {
+          "edge": "body",
+          "node": {
+            "children": [
+              {
+                "edge": "exp",
+                "node": {
+                  "children": [
+                    {
+                      "edge": "receiver",
+                      "node": {
+                        "children": [],
+                        "end_location": {
+                          "byte_offset": 54,
+                          "column": 20,
+                          "filename": "<source>",
+                          "line": 2
+                        },
+                        "fields": {
+                          "has_doc": false,
+                          "name": "self"
+                        },
+                        "id": 4,
+                        "kind": "Crystal::Var",
+                        "location": {
+                          "byte_offset": 51,
+                          "column": 17,
+                          "filename": "<source>",
+                          "line": 2
+                        },
+                        "name_location": null
+                      }
+                    },
+                    {
+                      "edge": "args[0]",
+                      "node": {
+                        "children": [
+                          {
+                            "edge": "restriction",
+                            "node": {
+                              "children": [],
+                              "end_location": {
+                                "byte_offset": 89,
+                                "column": 55,
+                                "filename": "<source>",
+                                "line": 2
+                              },
+                              "fields": {
+                                "global": false,
+                                "names": [
+                                  "UInt8"
+                                ],
+                                "visibility": "Public"
+                              },
+                              "id": 6,
+                              "kind": "Crystal::Path",
+                              "location": {
+                                "byte_offset": 85,
+                                "column": 51,
+                                "filename": "<source>",
+                                "line": 2
+                              },
+                              "name_location": null
+                            }
+                          }
+                        ],
+                        "end_location": null,
+                        "fields": {
+                          "external_name": "byte",
+                          "has_annotations": false,
+                          "has_default_value": false,
+                          "has_restriction": true,
+                          "name": "byte"
+                        },
+                        "id": 5,
+                        "kind": "Crystal::Arg",
+                        "location": {
+                          "byte_offset": 78,
+                          "column": 44,
+                          "filename": "<source>",
+                          "line": 2
+                        },
+                        "name_location": null
+                      }
+                    },
+                    {
+                      "edge": "return_type",
+                      "node": {
+                        "children": [
+                          {
+                            "edge": "types[0]",
+                            "node": {
+                              "children": [],
+                              "end_location": {
+                                "byte_offset": 98,
+                                "column": 64,
+                                "filename": "<source>",
+                                "line": 2
+                              },
+                              "fields": {
+                                "global": false,
+                                "names": [
+                                  "UInt8"
+                                ],
+                                "visibility": "Public"
+                              },
+                              "id": 8,
+                              "kind": "Crystal::Path",
+                              "location": {
+                                "byte_offset": 94,
+                                "column": 60,
+                                "filename": "<source>",
+                                "line": 2
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "types[1]",
+                            "node": {
+                              "children": [],
+                              "end_location": {
+                                "byte_offset": 98,
+                                "column": 64,
+                                "filename": "<source>",
+                                "line": 2
+                              },
+                              "fields": {
+                                "global": true,
+                                "names": [
+                                  "Nil"
+                                ],
+                                "visibility": "Public"
+                              },
+                              "id": 9,
+                              "kind": "Crystal::Path",
+                              "location": {
+                                "byte_offset": 94,
+                                "column": 60,
+                                "filename": "<source>",
+                                "line": 2
+                              },
+                              "name_location": null
+                            }
+                          }
+                        ],
+                        "end_location": {
+                          "byte_offset": 99,
+                          "column": 65,
+                          "filename": "<source>",
+                          "line": 2
+                        },
+                        "fields": {
+                          "parens": false,
+                          "singleton": false
+                        },
+                        "id": 7,
+                        "kind": "Crystal::Union",
+                        "location": {
+                          "byte_offset": 94,
+                          "column": 60,
+                          "filename": "<source>",
+                          "line": 2
+                        },
+                        "name_location": null
+                      }
+                    },
+                    {
+                      "edge": "body",
+                      "node": {
+                        "children": [
+                          {
+                            "edge": "cond",
+                            "node": {
+                              "children": [],
+                              "end_location": {
+                                "byte_offset": 115,
+                                "column": 15,
+                                "filename": "<source>",
+                                "line": 3
+                              },
+                              "fields": {
+                                "has_doc": false,
+                                "name": "byte"
+                              },
+                              "id": 11,
+                              "kind": "Crystal::Var",
+                              "location": {
+                                "byte_offset": 112,
+                                "column": 12,
+                                "filename": "<source>",
+                                "line": 3
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "whens[0]",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "conds[0]",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 134,
+                                      "column": 18,
+                                      "filename": "<source>",
+                                      "line": 4
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "92"
+                                    },
+                                    "id": 13,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 128,
+                                      "column": 12,
+                                      "filename": "<source>",
+                                      "line": 4
+                                    },
+                                    "name_location": null
+                                  }
+                                },
+                                {
+                                  "edge": "body",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 147,
+                                      "column": 31,
+                                      "filename": "<source>",
+                                      "line": 4
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "92"
+                                    },
+                                    "id": 14,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 141,
+                                      "column": 25,
+                                      "filename": "<source>",
+                                      "line": 4
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 134,
+                                "column": 18,
+                                "filename": "<source>",
+                                "line": 4
+                              },
+                              "fields": {
+                                "condition_count": 1,
+                                "exhaustive": false
+                              },
+                              "id": 12,
+                              "kind": "Crystal::When",
+                              "location": {
+                                "byte_offset": 123,
+                                "column": 7,
+                                "filename": "<source>",
+                                "line": 4
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "whens[1]",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "conds[0]",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 171,
+                                      "column": 18,
+                                      "filename": "<source>",
+                                      "line": 5
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "39"
+                                    },
+                                    "id": 16,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 165,
+                                      "column": 12,
+                                      "filename": "<source>",
+                                      "line": 5
+                                    },
+                                    "name_location": null
+                                  }
+                                },
+                                {
+                                  "edge": "body",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 184,
+                                      "column": 31,
+                                      "filename": "<source>",
+                                      "line": 5
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "39"
+                                    },
+                                    "id": 17,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 178,
+                                      "column": 25,
+                                      "filename": "<source>",
+                                      "line": 5
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 171,
+                                "column": 18,
+                                "filename": "<source>",
+                                "line": 5
+                              },
+                              "fields": {
+                                "condition_count": 1,
+                                "exhaustive": false
+                              },
+                              "id": 15,
+                              "kind": "Crystal::When",
+                              "location": {
+                                "byte_offset": 160,
+                                "column": 7,
+                                "filename": "<source>",
+                                "line": 5
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "whens[2]",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "conds[0]",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 208,
+                                      "column": 18,
+                                      "filename": "<source>",
+                                      "line": 6
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "97"
+                                    },
+                                    "id": 19,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 202,
+                                      "column": 12,
+                                      "filename": "<source>",
+                                      "line": 6
+                                    },
+                                    "name_location": null
+                                  }
+                                },
+                                {
+                                  "edge": "body",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 221,
+                                      "column": 31,
+                                      "filename": "<source>",
+                                      "line": 6
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "7"
+                                    },
+                                    "id": 20,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 215,
+                                      "column": 25,
+                                      "filename": "<source>",
+                                      "line": 6
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 208,
+                                "column": 18,
+                                "filename": "<source>",
+                                "line": 6
+                              },
+                              "fields": {
+                                "condition_count": 1,
+                                "exhaustive": false
+                              },
+                              "id": 18,
+                              "kind": "Crystal::When",
+                              "location": {
+                                "byte_offset": 197,
+                                "column": 7,
+                                "filename": "<source>",
+                                "line": 6
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "whens[3]",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "conds[0]",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 245,
+                                      "column": 18,
+                                      "filename": "<source>",
+                                      "line": 7
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "98"
+                                    },
+                                    "id": 22,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 239,
+                                      "column": 12,
+                                      "filename": "<source>",
+                                      "line": 7
+                                    },
+                                    "name_location": null
+                                  }
+                                },
+                                {
+                                  "edge": "body",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 258,
+                                      "column": 31,
+                                      "filename": "<source>",
+                                      "line": 7
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "8"
+                                    },
+                                    "id": 23,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 252,
+                                      "column": 25,
+                                      "filename": "<source>",
+                                      "line": 7
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 245,
+                                "column": 18,
+                                "filename": "<source>",
+                                "line": 7
+                              },
+                              "fields": {
+                                "condition_count": 1,
+                                "exhaustive": false
+                              },
+                              "id": 21,
+                              "kind": "Crystal::When",
+                              "location": {
+                                "byte_offset": 234,
+                                "column": 7,
+                                "filename": "<source>",
+                                "line": 7
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "whens[4]",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "conds[0]",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 282,
+                                      "column": 18,
+                                      "filename": "<source>",
+                                      "line": 8
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "101"
+                                    },
+                                    "id": 25,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 276,
+                                      "column": 12,
+                                      "filename": "<source>",
+                                      "line": 8
+                                    },
+                                    "name_location": null
+                                  }
+                                },
+                                {
+                                  "edge": "body",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 295,
+                                      "column": 31,
+                                      "filename": "<source>",
+                                      "line": 8
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "27"
+                                    },
+                                    "id": 26,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 289,
+                                      "column": 25,
+                                      "filename": "<source>",
+                                      "line": 8
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 282,
+                                "column": 18,
+                                "filename": "<source>",
+                                "line": 8
+                              },
+                              "fields": {
+                                "condition_count": 1,
+                                "exhaustive": false
+                              },
+                              "id": 24,
+                              "kind": "Crystal::When",
+                              "location": {
+                                "byte_offset": 271,
+                                "column": 7,
+                                "filename": "<source>",
+                                "line": 8
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "whens[5]",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "conds[0]",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 319,
+                                      "column": 18,
+                                      "filename": "<source>",
+                                      "line": 9
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "102"
+                                    },
+                                    "id": 28,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 313,
+                                      "column": 12,
+                                      "filename": "<source>",
+                                      "line": 9
+                                    },
+                                    "name_location": null
+                                  }
+                                },
+                                {
+                                  "edge": "body",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 332,
+                                      "column": 31,
+                                      "filename": "<source>",
+                                      "line": 9
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "12"
+                                    },
+                                    "id": 29,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 326,
+                                      "column": 25,
+                                      "filename": "<source>",
+                                      "line": 9
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 319,
+                                "column": 18,
+                                "filename": "<source>",
+                                "line": 9
+                              },
+                              "fields": {
+                                "condition_count": 1,
+                                "exhaustive": false
+                              },
+                              "id": 27,
+                              "kind": "Crystal::When",
+                              "location": {
+                                "byte_offset": 308,
+                                "column": 7,
+                                "filename": "<source>",
+                                "line": 9
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "whens[6]",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "conds[0]",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 356,
+                                      "column": 18,
+                                      "filename": "<source>",
+                                      "line": 10
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "110"
+                                    },
+                                    "id": 31,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 350,
+                                      "column": 12,
+                                      "filename": "<source>",
+                                      "line": 10
+                                    },
+                                    "name_location": null
+                                  }
+                                },
+                                {
+                                  "edge": "body",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 369,
+                                      "column": 31,
+                                      "filename": "<source>",
+                                      "line": 10
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "10"
+                                    },
+                                    "id": 32,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 363,
+                                      "column": 25,
+                                      "filename": "<source>",
+                                      "line": 10
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 356,
+                                "column": 18,
+                                "filename": "<source>",
+                                "line": 10
+                              },
+                              "fields": {
+                                "condition_count": 1,
+                                "exhaustive": false
+                              },
+                              "id": 30,
+                              "kind": "Crystal::When",
+                              "location": {
+                                "byte_offset": 345,
+                                "column": 7,
+                                "filename": "<source>",
+                                "line": 10
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "whens[7]",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "conds[0]",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 393,
+                                      "column": 18,
+                                      "filename": "<source>",
+                                      "line": 11
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "114"
+                                    },
+                                    "id": 34,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 387,
+                                      "column": 12,
+                                      "filename": "<source>",
+                                      "line": 11
+                                    },
+                                    "name_location": null
+                                  }
+                                },
+                                {
+                                  "edge": "body",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 406,
+                                      "column": 31,
+                                      "filename": "<source>",
+                                      "line": 11
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "13"
+                                    },
+                                    "id": 35,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 400,
+                                      "column": 25,
+                                      "filename": "<source>",
+                                      "line": 11
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 393,
+                                "column": 18,
+                                "filename": "<source>",
+                                "line": 11
+                              },
+                              "fields": {
+                                "condition_count": 1,
+                                "exhaustive": false
+                              },
+                              "id": 33,
+                              "kind": "Crystal::When",
+                              "location": {
+                                "byte_offset": 382,
+                                "column": 7,
+                                "filename": "<source>",
+                                "line": 11
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "whens[8]",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "conds[0]",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 430,
+                                      "column": 18,
+                                      "filename": "<source>",
+                                      "line": 12
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "116"
+                                    },
+                                    "id": 37,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 424,
+                                      "column": 12,
+                                      "filename": "<source>",
+                                      "line": 12
+                                    },
+                                    "name_location": null
+                                  }
+                                },
+                                {
+                                  "edge": "body",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 443,
+                                      "column": 31,
+                                      "filename": "<source>",
+                                      "line": 12
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "9"
+                                    },
+                                    "id": 38,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 437,
+                                      "column": 25,
+                                      "filename": "<source>",
+                                      "line": 12
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 430,
+                                "column": 18,
+                                "filename": "<source>",
+                                "line": 12
+                              },
+                              "fields": {
+                                "condition_count": 1,
+                                "exhaustive": false
+                              },
+                              "id": 36,
+                              "kind": "Crystal::When",
+                              "location": {
+                                "byte_offset": 419,
+                                "column": 7,
+                                "filename": "<source>",
+                                "line": 12
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "whens[9]",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "conds[0]",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 467,
+                                      "column": 18,
+                                      "filename": "<source>",
+                                      "line": 13
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "118"
+                                    },
+                                    "id": 40,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 461,
+                                      "column": 12,
+                                      "filename": "<source>",
+                                      "line": 13
+                                    },
+                                    "name_location": null
+                                  }
+                                },
+                                {
+                                  "edge": "body",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 480,
+                                      "column": 31,
+                                      "filename": "<source>",
+                                      "line": 13
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "11"
+                                    },
+                                    "id": 41,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 474,
+                                      "column": 25,
+                                      "filename": "<source>",
+                                      "line": 13
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 467,
+                                "column": 18,
+                                "filename": "<source>",
+                                "line": 13
+                              },
+                              "fields": {
+                                "condition_count": 1,
+                                "exhaustive": false
+                              },
+                              "id": 39,
+                              "kind": "Crystal::When",
+                              "location": {
+                                "byte_offset": 456,
+                                "column": 7,
+                                "filename": "<source>",
+                                "line": 13
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "whens[10]",
+                            "node": {
+                              "children": [
+                                {
+                                  "edge": "conds[0]",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 504,
+                                      "column": 18,
+                                      "filename": "<source>",
+                                      "line": 14
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "48"
+                                    },
+                                    "id": 43,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 498,
+                                      "column": 12,
+                                      "filename": "<source>",
+                                      "line": 14
+                                    },
+                                    "name_location": null
+                                  }
+                                },
+                                {
+                                  "edge": "body",
+                                  "node": {
+                                    "children": [],
+                                    "end_location": {
+                                      "byte_offset": 517,
+                                      "column": 31,
+                                      "filename": "<source>",
+                                      "line": 14
+                                    },
+                                    "fields": {
+                                      "number_kind": "u8",
+                                      "value": "0"
+                                    },
+                                    "id": 44,
+                                    "kind": "Crystal::NumberLiteral",
+                                    "location": {
+                                      "byte_offset": 511,
+                                      "column": 25,
+                                      "filename": "<source>",
+                                      "line": 14
+                                    },
+                                    "name_location": null
+                                  }
+                                }
+                              ],
+                              "end_location": {
+                                "byte_offset": 504,
+                                "column": 18,
+                                "filename": "<source>",
+                                "line": 14
+                              },
+                              "fields": {
+                                "condition_count": 1,
+                                "exhaustive": false
+                              },
+                              "id": 42,
+                              "kind": "Crystal::When",
+                              "location": {
+                                "byte_offset": 493,
+                                "column": 7,
+                                "filename": "<source>",
+                                "line": 14
+                              },
+                              "name_location": null
+                            }
+                          },
+                          {
+                            "edge": "else",
+                            "node": {
+                              "children": [],
+                              "end_location": {
+                                "byte_offset": 550,
+                                "column": 27,
+                                "filename": "<source>",
+                                "line": 15
+                              },
+                              "fields": {},
+                              "id": 45,
+                              "kind": "Crystal::NilLiteral",
+                              "location": {
+                                "byte_offset": 548,
+                                "column": 25,
+                                "filename": "<source>",
+                                "line": 15
+                              },
+                              "name_location": null
+                            }
+                          }
+                        ],
+                        "end_location": {
+                          "byte_offset": 560,
+                          "column": 9,
+                          "filename": "<source>",
+                          "line": 16
+                        },
+                        "fields": {
+                          "exhaustive": false,
+                          "has_else": true,
+                          "has_subject": true,
+                          "when_count": 11
+                        },
+                        "id": 10,
+                        "kind": "Crystal::Case",
+                        "location": {
+                          "byte_offset": 107,
+                          "column": 7,
+                          "filename": "<source>",
+                          "line": 3
+                        },
+                        "name_location": null
+                      }
+                    }
+                  ],
+                  "end_location": {
+                    "byte_offset": 568,
+                    "column": 7,
+                    "filename": "<source>",
+                    "line": 17
+                  },
+                  "fields": {
+                    "abstract": false,
+                    "assigns_special_var": false,
+                    "block_arity": null,
+                    "calls_initialize": false,
+                    "calls_previous_def": false,
+                    "calls_super": false,
+                    "has_doc": false,
+                    "has_free_vars": false,
+                    "has_receiver": true,
+                    "macro_def": false,
+                    "name": "decoded_simple_escape",
+                    "splat_index": null,
+                    "uses_block_arg": false,
+                    "visibility": "Public"
+                  },
+                  "id": 3,
+                  "kind": "Crystal::Def",
+                  "location": {
+                    "byte_offset": 47,
+                    "column": 13,
+                    "filename": "<source>",
+                    "line": 2
+                  },
+                  "name_location": {
+                    "byte_offset": 56,
+                    "column": 22,
+                    "filename": "<source>",
+                    "line": 2
+                  }
+                }
+              }
+            ],
+            "end_location": {
+              "byte_offset": 568,
+              "column": 7,
+              "filename": "<source>",
+              "line": 17
+            },
+            "fields": {
+              "has_doc": false,
+              "modifier": "Private"
+            },
+            "id": 2,
+            "kind": "Crystal::VisibilityModifier",
+            "location": {
+              "byte_offset": 39,
+              "column": 5,
+              "filename": "<source>",
+              "line": 2
+            },
+            "name_location": null
+          }
+        }
+      ],
+      "end_location": {
+        "byte_offset": 572,
+        "column": 3,
+        "filename": "<source>",
+        "line": 18
+      },
+      "fields": {
+        "has_doc": false,
+        "splat_index": null,
+        "type_vars": null,
+        "visibility": "Public"
+      },
+      "id": 0,
+      "kind": "Crystal::ModuleDef",
+      "location": {
+        "byte_offset": 0,
+        "column": 1,
+        "filename": "<source>",
+        "line": 1
+      },
+      "name_location": {
+        "byte_offset": 7,
+        "column": 8,
+        "filename": "<source>",
+        "line": 1
+      }
+    },
+    "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+    "compiler_sha256": "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6",
+    "node_count": 46,
+    "parse_mode": "Normal",
+    "projection_sha256": "a0ef97e332be06e37c0fc021c04f08774e44d68358771c02a3a96585f9904149",
+    "root_kind": "Crystal::ModuleDef"
+  },
+  "profile": "source-span",
+  "schema": 1,
+  "source": "module CharacterLiteralSourceShape\n    private def self.decoded_simple_escape(byte : UInt8) : UInt8?\n      case byte\n      when 0x5c_u8 then 0x5c_u8 # \\\\\n      when 0x27_u8 then 0x27_u8 # \\'\n      when 0x61_u8 then 0x07_u8 # \\a\n      when 0x62_u8 then 0x08_u8 # \\b\n      when 0x65_u8 then 0x1b_u8 # \\e\n      when 0x66_u8 then 0x0c_u8 # \\f\n      when 0x6e_u8 then 0x0a_u8 # \\n\n      when 0x72_u8 then 0x0d_u8 # \\r\n      when 0x74_u8 then 0x09_u8 # \\t\n      when 0x76_u8 then 0x0b_u8 # \\v\n      when 0x30_u8 then 0x00_u8 # \\0\n      else              nil\n      end\n    end\nend\n",
+  "source_sha256": "06fe726ba15fa284f3d7ff333c120d85c36e4286f1d8e03be7e37cbf238ac51c"
+}

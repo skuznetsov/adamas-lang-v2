@@ -535,12 +535,11 @@ describe "ordinary Case in visibility-wrapped receiver-free methods" do
     tree.nodes.count(&.kind.case?).should eq(1)
   end
 
-  it "keeps control-nested, receiver-qualified and pattern Case outside this slot" do
+  it "keeps control-nested and pattern Case outside this slot" do
     [
       "class C\n  private def choose(value : Int32)\n    if value == 0\n      case value\n      when 0\n        1\n      end\n    end\n  end\nend\n",
       "class C\n  private def choose(value : Int32)\n    case value\n    when 0\n      if value == 0\n        case value\n        when 1\n          2\n        end\n      end\n    else\n      3\n    end\n  end\nend\n",
       "class C\n  protected def choose(value : Int32)\n    case value\n    when 0\n      unless value == 0\n        case value\n        when 1\n          2\n        end\n      end\n    else\n      3\n    end\n  end\nend\n",
-      "class C\n  private def self.choose(value : Int32)\n    case value\n    when 0\n      1\n    end\n  end\nend\n",
       "class C\n  private def choose(value : Int32)\n    case value\n    in 0\n      1\n    end\n  end\nend\n",
     ].each do |source|
       result = parse_case_visibility_candidate(source)

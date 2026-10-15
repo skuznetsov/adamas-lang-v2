@@ -132,17 +132,18 @@ def bounded_relative_path(value: str, *, prefix: tuple[str, ...], suffix: str, l
 
 
 def bounded_source_path(value: str) -> Path:
-    """Allow production/full-file sources and the two reviewed assignment-RHS fixtures."""
+    """Allow production/full-file sources and exact reviewed parser fixtures."""
     relative = Path(value)
-    assignment_rhs_if_sources = {
+    exact_fixture_sources = {
         Path("spec/frontend/fixtures/parser_source_span_assignment_rhs_if/nested_class.cr"),
         Path("spec/frontend/fixtures/parser_source_span_assignment_rhs_if/module_single.cr"),
+        Path("spec/frontend/fixtures/visibility_self_case_inline/decoded_simple_escape.cr"),
     }
     if (
         not relative.is_absolute()
         and ".." not in relative.parts
         and relative.suffix == ".cr"
-        and relative in assignment_rhs_if_sources
+        and relative in exact_fixture_sources
     ):
         return relative
 
@@ -157,7 +158,7 @@ def bounded_source_path(value: str) -> Path:
             pass
     allowed = " or ".join("/".join(prefix) for prefix in prefixes)
     raise CaptureError(
-        f"source must be a relative .cr path under {allowed} or one of the two exact assignment-RHS If fixtures"
+        f"source must be a relative .cr path under {allowed} or one of the exact reviewed parser fixtures"
     )
 
 

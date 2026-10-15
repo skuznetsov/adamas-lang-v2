@@ -632,6 +632,44 @@ def _is_exact_source_span_block_visibility_method_composition(
     )
 
 
+def _case_visibility_other_schema_selectors(values: dict[str, Any]) -> dict[str, Any]:
+    """Return schema selectors outside the exact Case/visible-self tuple."""
+    tuple_fields = {
+        "def_field_schema",
+        "ast_field_schema",
+        "visibility_receiver_method_schema",
+        "case_schema",
+    }
+    return {
+        name: value
+        for name, value in values.items()
+        if name.endswith("_schema") and name not in tuple_fields
+    }
+
+
+def _is_exact_source_span_case_visibility_method_composition(
+    *,
+    profile: Any,
+    def_field_schema: str,
+    ast_field_schema: str,
+    visibility_receiver_method_schema: str | None,
+    case_schema: str | None,
+    return_while_mode: str | None,
+    other_selectors: dict[str, Any] | None,
+) -> bool:
+    """Recognize only the closed Case plus visible-self method composition."""
+    return (
+        profile == "source-span"
+        and def_field_schema == "call-block-full-ast-v1"
+        and ast_field_schema == "call-block-full-ast-v1"
+        and visibility_receiver_method_schema == _VISIBILITY_RECEIVER_METHOD_SCHEMA
+        and case_schema == "case-when-full-ast-v1"
+        and return_while_mode is None
+        and type(other_selectors) is dict
+        and all(value is None for value in other_selectors.values())
+    )
+
+
 def _validate_block_ast_schema(
     *,
     profile: Any,
@@ -1295,6 +1333,16 @@ def validate_fixture_profile(
                 "shorthand_block_schema": shorthand_block_schema,
             },
         )
+        return
+    if _is_exact_source_span_case_visibility_method_composition(
+        profile=profile,
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+        visibility_receiver_method_schema=visibility_receiver_method_schema,
+        case_schema=case_schema,
+        return_while_mode=None,
+        other_selectors=_case_visibility_other_schema_selectors(locals()),
+    ):
         return
     if _validate_visibility_multiline_signature_schema(
         profile=profile,
@@ -2282,6 +2330,15 @@ class SourceSpanProjector:
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
         constructor_values = locals()
+        case_visibility_enabled = _is_exact_source_span_case_visibility_method_composition(
+            profile=profile,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            case_schema=case_schema,
+            return_while_mode=return_while_mode,
+            other_selectors=_case_visibility_other_schema_selectors(constructor_values),
+        )
         return_while_module = _return_while_projection_module()
         try:
             return_while_enabled = return_while_module.validate_profile(
@@ -2704,7 +2761,7 @@ class SourceSpanProjector:
                 raise ProjectionError(
                     "nominal-unless-else-v1 requires the explicit empty typed-Array consumer profile"
                 )
-            visibility_enabled = _validate_visibility_multiline_signature_schema(
+            visibility_enabled = case_visibility_enabled or _validate_visibility_multiline_signature_schema(
                 profile=profile,
                 def_field_schema=def_field_schema,
                 ast_field_schema=ast_field_schema,
@@ -2949,12 +3006,14 @@ class SourceSpanProjector:
             if visibility_receiver_method_schema is not None and (
                 property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
                 method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
-                index_read_schema is not None or case_schema is not None or case_control_schema is not None or
-                def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+                index_read_schema is not None or
+                (case_schema is not None and not case_visibility_enabled) or case_control_schema is not None or
+                def_field_schema != "call-block-full-ast-v1" or
+                (ast_field_schema != "generic-types-v2" and not case_visibility_enabled)
             ):
                 raise ProjectionError(
                     "visibility-receiver-method-v1 requires call-block-full-ast-v1 Def and "
-                    "generic-types-v2 AST schemas without other owner selectors"
+                    "generic-types-v2 AST schemas without other owner selectors or the exact Case composition"
                 )
             if index_read_schema is not None and (
                 property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
@@ -8330,29 +8389,41 @@ def compare_files(
     if implicit_method_call_block_selector is not None and profile_for_legacy_validation != "source-span":
         raise ProjectionError("implicit method-call Block selector requires the raw source-span fixture profile")
     candidate = json.loads(candidate_path.read_text())
-    visibility_enabled = False if assignment_rhs_if_route or chain_route or ternary_route is not None or is_a_route is not None or array_route is not None or hash_route is not None else _validate_visibility_multiline_signature_schema(
+    case_visibility_enabled = _is_exact_source_span_case_visibility_method_composition(
         profile=profile_for_legacy_validation,
         def_field_schema=def_field_schema,
         ast_field_schema=ast_field_schema,
-        visibility_multiline_signature_schema=visibility_multiline_signature_schema,
-        union_type_schema=union_type_schema,
-        method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
-        case_schema=case_schema,
-        case_control_schema=case_control_schema,
-        property_schema=property_schema,
-        nominal_constant_schema=nominal_constant_schema,
-        method_ivar_assignment_schema=method_ivar_assignment_schema,
-        index_read_schema=index_read_schema,
         visibility_receiver_method_schema=visibility_receiver_method_schema,
-        visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
-        shorthand_block_schema=None,
-        block_parameter_schema=block_parameter_schema,
-        block_ast_schema=block_ast_schema,
-        index_write_schema=index_write_schema,
-        source_root_require_prefix_schema=source_root_require_prefix_schema,
-        nominal_if_else_schema=nominal_if_else_schema,
-        unary_not_schema=unary_not_schema,
+        case_schema=case_schema,
+        return_while_mode=return_while_mode,
+        other_selectors=_case_visibility_other_schema_selectors(selector_values),
     )
+    if assignment_rhs_if_route or chain_route or ternary_route is not None or is_a_route is not None or array_route is not None or hash_route is not None:
+        visibility_enabled = False
+    else:
+        visibility_enabled = case_visibility_enabled or _validate_visibility_multiline_signature_schema(
+            profile=profile_for_legacy_validation,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            visibility_multiline_signature_schema=visibility_multiline_signature_schema,
+            union_type_schema=union_type_schema,
+            method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
+            case_schema=case_schema,
+            case_control_schema=case_control_schema,
+            property_schema=property_schema,
+            nominal_constant_schema=nominal_constant_schema,
+            method_ivar_assignment_schema=method_ivar_assignment_schema,
+            index_read_schema=index_read_schema,
+            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
+            shorthand_block_schema=None,
+            block_parameter_schema=block_parameter_schema,
+            block_ast_schema=block_ast_schema,
+            index_write_schema=index_write_schema,
+            source_root_require_prefix_schema=source_root_require_prefix_schema,
+            nominal_if_else_schema=nominal_if_else_schema,
+            unary_not_schema=unary_not_schema,
+        )
     if assignment_rhs_if_route:
         validate_fixture_profile(
             fixture.get("profile"),
@@ -8590,12 +8661,14 @@ def compare_files(
         if visibility_receiver_method_schema is not None and (
             property_schema is not None or nominal_constant_schema is not None or union_type_schema is not None or
             method_ivar_assignment_schema is not None or method_ivar_generic_parameter_schema is not None or
-            index_read_schema is not None or case_schema is not None or case_control_schema is not None or
-            def_field_schema != "call-block-full-ast-v1" or ast_field_schema != "generic-types-v2"
+            index_read_schema is not None or
+            (case_schema is not None and not case_visibility_enabled) or case_control_schema is not None or
+            def_field_schema != "call-block-full-ast-v1" or
+            (ast_field_schema != "generic-types-v2" and not case_visibility_enabled)
         ):
             raise ProjectionError(
                 "visibility-receiver-method-v1 requires call-block-full-ast-v1 Def and "
-                "generic-types-v2 AST schemas without other owner selectors"
+                "generic-types-v2 AST schemas without other owner selectors or the exact Case composition"
             )
         if visibility_receiver_class_variable_schema is not None and (
             visibility_receiver_method_schema is not None or property_schema is not None or
