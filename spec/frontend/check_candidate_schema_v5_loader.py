@@ -107,9 +107,9 @@ def run():
                 or len(syntax_kinds) != 81
                 or syntax_kinds[77:81] != ["BeginRescue", "RescueArm", "RescueTypeList", "RangeLiteral"]
                 or doc.get("coverage", {}).get("enum_domains") != doc.get("enum_domains")
-                or len(module.EXPECTED_SOURCE_BINDINGS) != 69
+                or len(module.EXPECTED_SOURCE_BINDINGS) != 70
                 or not isinstance(source_paths, list)
-                or len(source_paths) != 69
+                or len(source_paths) != 70
                 or "src/adamas_v2/frontend/character_literal_shape_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/named_call_arguments_call_block_owner_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/begin_rescue_ownership_validator.cr" not in source_paths
@@ -118,6 +118,7 @@ def run():
                 or "src/adamas_v2/frontend/exclusive_index_range_parser.cr" not in source_paths
                 or "src/adamas_v2/frontend/exclusive_index_range_ownership_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/function_definition_parser.cr" not in source_paths
+                or "src/adamas_v2/frontend/return_while_ownership_validator.cr" not in source_paths
                 or set(source_paths) != set(module.EXPECTED_SOURCE_BINDINGS)
                 or parser_source_bytes > module.MAX_COVERAGE_SOURCE_BYTES_EACH
                 or doc.get("capture_limits", {}).get("source_bytes_per_member") != module.MAX_SOURCE_BYTES_EACH

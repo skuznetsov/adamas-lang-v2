@@ -269,6 +269,26 @@ def _elsif_chain_projection_module() -> Any:
     return module
 
 
+def _return_while_projection_module() -> Any:
+    """Load immutable complete-root facts for ordinary method Return/While routes."""
+    module_name = "_adamas_source_span_return_while_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("source_span_return_while_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the source-authenticated Return/While projector")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
 def _assignment_rhs_if_projection_module() -> Any:
     """Load the narrow source-authenticated assignment-RHS If projector."""
     module_name = "_adamas_source_span_assignment_rhs_if_projection"
@@ -2115,6 +2135,81 @@ class PositionMap:
         return self.at(final_scalar)
 
 
+def _validate_return_while_pin_control(
+    value: dict[str, Any],
+    kind: str,
+    source: bytes,
+    positions: PositionMap,
+    plan: Any,
+) -> bool:
+    """Validate only source/root-authorized ReturnWhile If/Unless Pin fields."""
+    location = value.get("location")
+    if not isinstance(location, dict) or type(location.get("byte_offset")) is not int:
+        return False
+    start = location["byte_offset"]
+    fact = plan.control_fact_for_start(kind, start)
+    chain_fact = plan.chain_fact_for_start(start) if kind == "If" else None
+    if fact is None and chain_fact is None:
+        return False
+    if fact is not None and fact.kind != kind:
+        raise ProjectionError("ReturnWhile Pin control kind differs from its exact candidate fact")
+    if chain_fact is not None and chain_fact.kind != kind:
+        raise ProjectionError("ReturnWhile Pin If-chain kind differs from its exact candidate fact")
+    if fact is not None and fact.chain_member != (chain_fact is not None):
+        raise ProjectionError("ReturnWhile control and sealed If-chain membership facts disagree")
+
+    selected = fact if fact is not None else chain_fact
+    assert selected is not None
+    end = selected.end_byte
+    if location != positions.at(start) or value.get("end_location") != positions.end_at(start, end):
+        raise ProjectionError("ReturnWhile Pin control span differs from its exact source-owned candidate node")
+
+    if chain_fact is not None:
+        marker = chain_fact.else_location
+        if chain_fact.linked_node_index is not None:
+            marker_token = b"elsif"
+        elif chain_fact.explicit_else:
+            marker_token = b"else"
+        else:
+            marker_token = None
+        if fact is not None:
+            if fact.else_byte != marker or fact.else_token != (
+                None if marker_token is None else marker_token.decode("ascii")
+            ):
+                raise ProjectionError("ReturnWhile control else fact differs from its sealed If-chain member")
+    else:
+        marker = fact.else_byte
+        marker_token = None if fact.else_token is None else fact.else_token.encode("ascii")
+
+    fields = value.get("fields")
+    expected_fields = {"else_location"}
+    if kind == "If":
+        expected_fields.add("ternary")
+    if not isinstance(fields, dict) or set(fields) != expected_fields:
+        raise ProjectionError(f"ReturnWhile Pin {kind} fields differ from the exact source-bound schema")
+    if kind == "If" and fields.get("ternary") is not False:
+        raise ProjectionError("ReturnWhile Pin If ternary field must be false")
+
+    expected_location = None
+    if marker is not None:
+        validator = (
+            _nominal_if_else_module().validate_pin_else_location
+            if kind == "If"
+            else _nominal_unless_else_module().validate_pin_else_location
+        )
+        if (
+            marker_token not in {b"else", b"elsif"}
+            or not validator(fields.get("else_location"))
+            or marker + len(marker_token) > len(source)
+            or source[marker:marker + len(marker_token)] != marker_token
+        ):
+            raise ProjectionError("ReturnWhile Pin else_location is not the authorized source keyword")
+        expected_location = positions.at(marker)
+    if fields.get("else_location") != expected_location:
+        raise ProjectionError("ReturnWhile Pin else_location differs from its exact authorized source offset")
+    return True
+
+
 class SourceSpanProjector:
     """Project one Complete candidate raw tree into the pinned AST schema."""
 
@@ -2181,11 +2276,28 @@ class SourceSpanProjector:
         named_call_arguments_schema: str | None = None,
         function_control_flow_schema: str | None = None,
         implicit_method_call_block_schema: str | None = None,
+        return_while_mode: str | None = None,
         profile: str = "source-span",
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
         constructor_values = locals()
+        return_while_module = _return_while_projection_module()
+        try:
+            return_while_enabled = return_while_module.validate_profile(
+                return_while_mode,
+                profile,
+                def_field_schema,
+                ast_field_schema,
+                {
+                    name: value
+                    for name, value in constructor_values.items()
+                    if name.endswith("_schema")
+                    and name not in {"def_field_schema", "ast_field_schema"}
+                },
+            )
+        except return_while_module.ReturnWhileProjectionError as error:
+            raise ProjectionError(str(error)) from error
         implicit_method_call_block_module = _implicit_method_call_block_projection_module()
         try:
             implicit_method_call_block_enabled = implicit_method_call_block_module.validate_profile(
@@ -2970,6 +3082,8 @@ class SourceSpanProjector:
             requested_implicit_method_call_block_schema if implicit_method_call_block_enabled else None
         )
         self._implicit_method_call_block_projection_plan: Any | None = None
+        self.return_while_mode = return_while_mode if return_while_enabled else None
+        self._return_while_projection_plan: Any | None = None
         self.named_call_arguments_schema = (
             named_call_arguments_schema if named_call_arguments_enabled else None
         )
@@ -3090,10 +3204,47 @@ class SourceSpanProjector:
         function_control_flow_schema: str | None = None,
         source_length: int | None = None,
         source_bytes: bytes | None = None,
+        return_while_mode: str | None = None,
+        return_while_plan: Any | None = None,
+        candidate_root: dict[str, Any] | None = None,
+        defer_return_while: bool = False,
     ) -> None:
         """Validate the selected explicit field contracts in a pin AST."""
         if schema not in cls._AST_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown AST field schema: {schema}")
+        if return_while_mode is not None:
+            return_while_module = _return_while_projection_module()
+            if (
+                return_while_mode not in {
+                    return_while_module.SELECTOR,
+                    return_while_module.RETURN_WHILE_INDEX_READ_SELECTOR,
+                }
+                or schema != "generic-types-v2"
+            ):
+                raise ProjectionError(
+                    f"{return_while_mode} requires the generic-types-v2 AST field schema"
+                )
+            if return_while_plan is None:
+                if not defer_return_while or candidate_root is not None:
+                    raise ProjectionError(
+                        f"{return_while_mode} Pin validation requires its exact complete-root plan"
+                    )
+            else:
+                if (
+                    defer_return_while
+                    or candidate_root is None
+                    or source_bytes is None
+                    or getattr(return_while_plan, "mode", None) != return_while_mode
+                    or not return_while_plan.matches(source_bytes, candidate_root)
+                ):
+                    raise ProjectionError(
+                        f"{return_while_mode} Pin validation is not bound to the projected complete root"
+                    )
+        elif return_while_plan is not None or candidate_root is not None or defer_return_while:
+            raise ProjectionError("Return/While plan arguments require an exact selected Return/While mode")
+        return_while_positions = PositionMap(source_bytes) if (
+            return_while_mode is not None and return_while_plan is not None and source_bytes is not None
+        ) else None
         if raw_char_literal_schema not in {None, _RAW_CHAR_LITERAL_SCHEMA}:
             raise ProjectionError(f"unknown raw CharLiteral projection schema: {raw_char_literal_schema}")
         if raw_char_literal_schema is not None and schema != "generic-types-v2":
@@ -3250,6 +3401,26 @@ class SourceSpanProjector:
                     fields = value.get("fields")
                     if not isinstance(fields, dict):
                         raise ProjectionError(f"{kind} has no field object")
+                    if return_while_mode is not None:
+                        if defer_return_while:
+                            # The preflight deliberately defers only If/Unless
+                            # field variants. A complete-root source plan and
+                            # this exact Pin are checked again after projection.
+                            pending.extend(value.values())
+                            continue
+                        try:
+                            return_while_handled = _validate_return_while_pin_control(
+                                value,
+                                kind.removeprefix("Crystal::"),
+                                source_bytes,
+                                return_while_positions,
+                                return_while_plan,
+                            )
+                        except return_while_module.ReturnWhileProjectionError as error:
+                            raise ProjectionError(str(error)) from error
+                        if return_while_handled:
+                            pending.extend(value.values())
+                            continue
                     children = value.get("children")
                     direct_is_a_condition = (
                         isinstance(children, list)
@@ -5932,8 +6103,11 @@ class SourceSpanProjector:
                         ("block", lambda: self.emit(children[1], context="expression")),
                     ],
                 )
-            if (call_form in {"IndexRead", "IndexReadSafe"} and
-                    self.index_read_schema == "index-read-v1"):
+            if (call_form in {"IndexRead", "IndexReadSafe"} and (
+                    self.index_read_schema == "index-read-v1"
+                    or (self.return_while_mode is not None and
+                        self.return_while_mode ==
+                        _return_while_projection_module().RETURN_WHILE_INDEX_READ_SELECTOR))):
                 return _project_index_read(self, raw, context)
             if (
                 call_form == "NominalProperty"
@@ -6496,12 +6670,49 @@ class SourceSpanProjector:
                     context=context,
                     while_statement_scope=while_statement_scope or function_control_flow_while,
                     break_next_projection_plan=self._break_next_projection_plan,
+                    return_while_projection_plan=self._return_while_projection_plan,
                 )
             except module.WhileProjectionError as error:
                 raise ProjectionError(str(error)) from error
         if kind in {"If", "Unless"}:
             if len(children) != 3:
                 raise ProjectionError(f"{kind} requires condition, then, and absent-else slots")
+            return_while_control_fact = None
+            return_while_chain_fact = None
+            if (
+                self.return_while_mode is not None
+                and self._return_while_projection_plan is not None
+                and self._active_projection_root is not None
+            ):
+                try:
+                    if not self._return_while_projection_plan.matches(
+                        self.source,
+                        self._active_projection_root,
+                    ):
+                        raise ProjectionError(
+                            "ReturnWhile conditional grant differs from the active complete source root"
+                        )
+                    return_while_control_fact = self._return_while_projection_plan.control_fact(raw)
+                    if kind == "If":
+                        return_while_chain_fact = self._return_while_projection_plan.chain_fact(raw)
+                except _return_while_projection_module().ReturnWhileProjectionError as error:
+                    raise ProjectionError(str(error)) from error
+                for fact in (return_while_control_fact, return_while_chain_fact):
+                    if fact is not None and (
+                        fact.kind != kind
+                        or span != (fact.start_byte, fact.end_byte)
+                    ):
+                        raise ProjectionError(
+                            "ReturnWhile conditional no longer matches its exact source-bound fact"
+                        )
+                if (
+                    return_while_control_fact is not None
+                    and return_while_control_fact.chain_member
+                    != (return_while_chain_fact is not None)
+                ):
+                    raise ProjectionError(
+                        "ReturnWhile control and sealed If-chain membership facts disagree"
+                    )
             elsif_chain_fact = None
             if (
                 kind == "If"
@@ -6574,6 +6785,20 @@ class SourceSpanProjector:
                     if elsif_chain_fact is None
                     else (elsif_chain_fact.linked_node_index is not None or elsif_chain_fact.explicit_else)
                 )
+                or (
+                    return_while_chain_fact is not None
+                    and (
+                        return_while_chain_fact.linked_node_index is not None
+                        or return_while_chain_fact.explicit_else
+                    )
+                )
+                or (
+                    return_while_control_fact is not None
+                    and return_while_control_fact.else_byte is not None
+                )
+            )
+            return_while_path = (
+                return_while_control_fact is not None or return_while_chain_fact is not None
             )
             nominal_if_else_path = (
                 authored_else
@@ -6643,6 +6868,7 @@ class SourceSpanProjector:
                 or is_a_unless_else_path
                 or assignment_rhs_if_path
                 or function_control_flow_path
+                or return_while_path
             ):
                 raise ProjectionError(f"{kind} explicit else branch is outside this nominal-method projection")
             if not authored_else:
@@ -6660,7 +6886,28 @@ class SourceSpanProjector:
                     raise ProjectionError(
                         "source-authenticated receiver-brace condition is outside its exact direct postfix slot"
                     )
-            if elsif_chain_fact is not None:
+            if return_while_chain_fact is not None:
+                if (
+                    return_while_chain_fact.linked_node_index is not None
+                    or return_while_chain_fact.explicit_else
+                ):
+                    else_child = lambda: self.emit(
+                        children[2],
+                        context="expression",
+                        while_statement_scope=while_statement_scope,
+                    )
+                else:
+                    else_child = self._nop
+            elif return_while_control_fact is not None:
+                if return_while_control_fact.else_byte is not None:
+                    else_child = lambda: self.emit(
+                        children[2],
+                        context="expression",
+                        while_statement_scope=while_statement_scope,
+                    )
+                else:
+                    else_child = self._nop
+            elif elsif_chain_fact is not None:
                 if elsif_chain_fact.linked_node_index is not None or elsif_chain_fact.explicit_else:
                     else_child = lambda: self.emit(
                         children[2],
@@ -6684,7 +6931,35 @@ class SourceSpanProjector:
                 )
             else:
                 else_child = self._nop
-            if elsif_chain_fact is not None:
+            if return_while_chain_fact is not None:
+                fields = {
+                    "else_location": (
+                        self.positions.at(return_while_chain_fact.else_location)
+                        if return_while_chain_fact.else_location is not None else None
+                    ),
+                }
+                if kind == "If":
+                    fields["ternary"] = False
+            elif return_while_control_fact is not None:
+                else_location = None
+                if return_while_control_fact.else_byte is not None:
+                    if return_while_control_fact.else_token != "else":
+                        raise ProjectionError(
+                            "ordinary ReturnWhile If/Unless control has a non-else marker"
+                        )
+                    if kind == "If":
+                        validated_fields, marker = _validate_nominal_if_else(self, raw)
+                    else:
+                        validated_fields, marker = _validate_nominal_unless_else(self, raw)
+                    if marker != return_while_control_fact.else_byte:
+                        raise ProjectionError(
+                            "ReturnWhile explicit else differs from the existing nominal If/Unless contract"
+                        )
+                    else_location = validated_fields["else_location"]
+                fields = {"else_location": else_location}
+                if kind == "If":
+                    fields["ternary"] = False
+            elif elsif_chain_fact is not None:
                 fields = {
                     "ternary": False,
                     "else_location": (
@@ -7163,7 +7438,12 @@ class SourceSpanProjector:
             raise ProjectionError("projected top-level Expressions span disagrees with its source-owned root span")
         return projected
 
-    def project(self, root: dict[str, Any]) -> dict[str, Any]:
+    def project(
+        self,
+        root: dict[str, Any],
+        *,
+        return_while_plan: Any | None = None,
+    ) -> dict[str, Any]:
         # This owner certificate is per call and per exact raw root. Clear it
         # on entry and in finally so even a failed projection cannot leave a
         # grant available to a later direct emit or different project call.
@@ -7179,9 +7459,32 @@ class SourceSpanProjector:
         self._named_call_arguments_projection_plan = None
         self._function_control_flow_projection_plan = None
         self._implicit_method_call_block_projection_plan = None
+        self._return_while_projection_plan = None
         self._method_keyword_separator_markers_projected = 0
         self._active_projection_root = root
         try:
+            if self.return_while_mode is None:
+                if return_while_plan is not None:
+                    raise ProjectionError(
+                        "ReturnWhile projection plan requires its exact selected mode"
+                    )
+            else:
+                if return_while_plan is None:
+                    raise ProjectionError(
+                        f"{self.return_while_mode} requires its exact complete-root projection plan"
+                    )
+                return_while_module = _return_while_projection_module()
+                try:
+                    if (
+                        getattr(return_while_plan, "mode", None) != self.return_while_mode
+                        or not return_while_plan.matches(self.source, root)
+                    ):
+                        raise ProjectionError(
+                            "ReturnWhile projection plan does not match this complete source root"
+                        )
+                except return_while_module.ReturnWhileProjectionError as error:
+                    raise ProjectionError(str(error)) from error
+                self._return_while_projection_plan = return_while_plan
             if self.function_control_flow_schema == "source-span-function-if-while-v1":
                 function_control_flow_module = _function_control_flow_projection_module()
                 try:
@@ -7259,7 +7562,7 @@ class SourceSpanProjector:
                     )
                 except chain_module.IfChainProjectionError as error:
                     raise ProjectionError(str(error)) from error
-            elif b"elsif" in self.source:
+            elif self.return_while_mode is None and b"elsif" in self.source:
                 # A real source chain needs its explicit selector.  Discovery
                 # comes from immutable authored bytes, so comments, strings,
                 # receiver members, and mutable candidate tags cannot grant
@@ -7347,6 +7650,7 @@ class SourceSpanProjector:
             self._named_call_arguments_projection_plan = None
             self._function_control_flow_projection_plan = None
             self._implicit_method_call_block_projection_plan = None
+            self._return_while_projection_plan = None
             self._method_keyword_separator_markers_projected = 0
             self._active_projection_root = None
 
@@ -7519,7 +7823,30 @@ def compare_files(
     named_call_arguments_schema: str | None = None,
     function_control_flow_schema: str | None = None,
     implicit_method_call_block_schema: str | None = None,
+    return_while_mode: str | None = None,
 ) -> dict[str, Any]:
+    selector_values = locals().copy()
+    return_while_enabled = False
+    if return_while_mode is not None:
+        return_while_module = _return_while_projection_module()
+        try:
+            return_while_enabled = return_while_module.validate_profile(
+                return_while_mode,
+                "source-span" if profile is None else profile,
+                def_field_schema,
+                ast_field_schema,
+                {
+                    name: value
+                    for name, value in selector_values.items()
+                    if name.endswith("_schema")
+                    and name not in {
+                        "def_field_schema",
+                        "ast_field_schema",
+                    }
+                },
+            )
+        except return_while_module.ReturnWhileProjectionError as error:
+            raise ProjectionError(str(error)) from error
     implicit_method_call_block_selector = implicit_method_call_block_schema
     if implicit_method_call_block_selector is not None:
         implicit_method_call_block_module = _implicit_method_call_block_projection_module()
@@ -8299,7 +8626,7 @@ def compare_files(
             block_parameter_schema=block_parameter_schema,
             block_ast_schema=block_ast_schema,
         )
-    if elsif_chain_schema is None:
+    if elsif_chain_schema is None and not return_while_enabled:
         chain_module = _elsif_chain_projection_module()
         validation_module = chain_module._validation_module()
         try:
@@ -8339,6 +8666,8 @@ def compare_files(
         loop_transfer_schema=loop_transfer_schema,
         source_length=len(source),
         source_bytes=source,
+        return_while_mode=return_while_mode,
+        defer_return_while=return_while_enabled,
     )
     if candidate.get("schema") != 1 or candidate.get("candidate") != "AdamasV2":
         raise ProjectionError("candidate wire document has an unsupported schema")
@@ -8413,10 +8742,49 @@ def compare_files(
         named_call_arguments_schema=named_call_arguments_schema,
         function_control_flow_schema=function_control_flow_selector,
         implicit_method_call_block_schema=implicit_method_call_block_selector,
+        return_while_mode=return_while_mode,
         assignment_rhs_if_schema=assignment_rhs_if_schema,
         profile=projector_profile,
     )
-    result = projector.project(row["tree"]["root"])
+    candidate_root = row["tree"]["root"]
+    return_while_plan = None
+    if return_while_enabled:
+        return_while_module = _return_while_projection_module()
+        chain_plan = None
+        chain_module = _elsif_chain_projection_module()
+        try:
+            validation_module = chain_module._validation_module()
+        except chain_module.IfChainProjectionError as error:
+            raise ProjectionError(str(error)) from error
+        try:
+            has_chain = validation_module.source_has_elsif_chain(source)
+            if has_chain:
+                chain_plan = chain_module.build_elsif_chain_projection_plan(source, candidate_root)
+            return_while_plan = return_while_module.build_return_while_projection_plan(
+                source,
+                candidate_root,
+                chain_plan=chain_plan,
+                mode=return_while_mode,
+            )
+        except validation_module.IfChainWireError as error:
+            raise ProjectionError(str(error)) from error
+        except chain_module.IfChainProjectionError as error:
+            raise ProjectionError(str(error)) from error
+        except return_while_module.ReturnWhileProjectionError as error:
+            raise ProjectionError(str(error)) from error
+    result = projector.project(
+        candidate_root,
+        return_while_plan=return_while_plan,
+    )
+    if return_while_enabled:
+        SourceSpanProjector.validate_pin_ast_field_schema(
+            fixture["pin"].get("ast"),
+            ast_field_schema,
+            source_bytes=source,
+            return_while_mode=return_while_mode,
+            return_while_plan=return_while_plan,
+            candidate_root=candidate_root,
+        )
     expected_candidate_nodes = row["tree"].get("node_count")
     if type(expected_candidate_nodes) is not int or result["candidate_refs_seen"] != expected_candidate_nodes:
         raise ProjectionError(
@@ -8502,6 +8870,13 @@ def main() -> int:
         choices=("source-span-method-implicit-call-block-v1",),
     )
     parser.add_argument(
+        "--return-while-method",
+        choices=(
+            "return-while-method-v1",
+            "return-while-method-index-read-v1",
+        ),
+    )
+    parser.add_argument(
         "--nominal-unless-else-schema",
         choices=("nominal-unless-else-v1",),
     )
@@ -8556,6 +8931,7 @@ def main() -> int:
             nominal_if_else_schema=args.nominal_if_else_schema,
             function_control_flow_schema=args.function_control_flow_schema,
             implicit_method_call_block_schema=args.implicit_method_call_block_schema,
+            return_while_mode=args.return_while_method,
             nominal_unless_else_schema=args.nominal_unless_else_schema,
             unary_not_schema=args.unary_not_schema,
             loop_transfer_schema=args.loop_transfer_schema,

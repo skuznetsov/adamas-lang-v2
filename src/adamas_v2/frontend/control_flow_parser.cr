@@ -19,11 +19,9 @@ module AdamasV2
 
     @session : ParseSession
     @case_control_states : Array(CaseControlState)
-    @while_depth : Int32
 
     def initialize(@session : ParseSession)
       @case_control_states = [] of CaseControlState
-      @while_depth = 0
     end
 
     def note_case_statement! : Nil
@@ -55,9 +53,6 @@ module AdamasV2
         when "while"
           return parse_while(keyword, expressions, statements)
         when "return"
-          if @while_depth > 0
-            @session.unsupported(keyword.span, "return inside a while loop is outside the method control slice")
-          end
           return parse_return(keyword, context, expressions, postfix_conditions)
         when "break", "next"
           return parse_loop_transfer(keyword, slot, context, expressions, postfix_conditions)
@@ -298,13 +293,10 @@ module AdamasV2
           @session.unsupported(item ? item.span : @session.eof_span, "while condition must be followed by a control separator")
         end
 
-        @while_depth += 1
         body = begin
           @session.with_loop_transfer_body_scope do
             parse_body(["end"], statements, nil, StatementSlot::ControlBody)
           end
-        ensure
-          @while_depth -= 1
         end
         ending = consume_end!("while")
         complete_span = @session.source_span(keyword.span.start_byte, ending.span.end_byte)

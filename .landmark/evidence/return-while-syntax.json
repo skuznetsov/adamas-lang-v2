@@ -1,0 +1,289 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "return-while-syntax",
+  "title": "Return in ordinary method While bodies with bounded IndexRead projection composition",
+  "claim": {
+    "level": "VERIFIED",
+    "verdict": "ROBUST_WITHIN_DECLARED_SCOPE",
+    "statement": "Return statements in measured ordinary nominal-method While routes and exact ordinary IndexRead projection composition passed the audited Gate20 DoD.",
+    "scope": "Parser admission, source-authenticated Return/While/MethodBody ownership, exact-root complete Pin projections, listed owner/lifetime/geometry/selectors/refusal controls, focused regressions, and the configured full Adamas v2 spec roster. No native Return execution, general IndexRead semantics, full Crystal compatibility, or bootstrap is established."
+  },
+  "source_state": {
+    "recorded_base_head": "32e077477f146c92d08c2950bb4b6979ffa2198c",
+    "feature_bytes": "Dirty precommit working-tree source bytes were tested; the gate does not claim a clean-HEAD run.",
+    "source_snapshot": {
+      "path": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/source-snapshot-before.json",
+      "content_sha256": "ff12ddc07a337a05d83723c9c9da580ac18d6ec4bb9145a8458c577e0da12f86",
+      "entry_count": 1569,
+      "roots": [
+        "bin",
+        "src",
+        "spec",
+        "tools"
+      ],
+      "before_after_identical": true
+    },
+    "spec_roster": {
+      "count": 151,
+      "sha256": "a9f65141ed9ecc02347f634a4e7dbd4896ed4da70c602feb160f9fb67a880d02"
+    }
+  },
+  "verification": {
+    "driver": {
+      "path": ".cache/task-support/return-while-postchange-gate-20261014-20/run_return_while_postchange_gate.py",
+      "bytes": 44903,
+      "sha256": "4e16660268a0a118e522bf1089b858c518a144d6cb4cde00b0c00b7d59508598"
+    },
+    "manifest": {
+      "path": ".cache/task-support/return-while-postchange-gate-20261014-20/integration_manifest.json",
+      "sha256": "d4d4462d09d198923847a7dae7e8bc69c90114d94b8dd8df91a426a01b9795f6"
+    },
+    "outer_result": {
+      "path": ".cache/task-support/return-while-postchange-gate-20261014-20/outer-run-20/result.json",
+      "sha256": "4827e02f5fdac7ee742d15b625400c3998c90f7b070459c2c5b5fecf2eec524a"
+    },
+    "execution_result": {
+      "path": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/result.json",
+      "sha256": "7e19e90e32a1bfdd3c485dcac9e90eb345ae55590533cef1301b6fcdb89d6b7c",
+      "result": "PASS",
+      "natural_exit": 0
+    },
+    "steps": [
+      {
+        "id": "format-check",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/steps/format-check/step-result.json",
+        "receipt_sha256": "8bca94738326b8018497741c2e8586b5290cfd42e416e782b1ab7cc9401cbc78",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result": "silent"
+      },
+      {
+        "id": "focused-return-while",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/steps/focused-return-while/step-result.json",
+        "receipt_sha256": "ba2ce728014a377d43c653c32b754b73e2f8a8838369649d4ac6629f0cfc2f02",
+        "stdout_sha256": "f4e5884ba40c95079fb2cdebee6d093905053f55bba95a5ca06ec20535ca2405",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result": "112 examples, 0 failures, 0 errors, 0 pending"
+      },
+      {
+        "id": "return-while-full-pin",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/steps/return-while-full-pin/step-result.json",
+        "receipt_sha256": "b321ce00943e1a146f3d6e659e4a0f626b84ececa51203bdaceb0e6cabdfa12b",
+        "stdout_sha256": "9739a13ed6f0109a3419373b9bae0a7989bd0b4ef8202cd8c12308dfbedbe523",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result": "return-pin-artifacts"
+      },
+      {
+        "id": "v5-loader",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/steps/v5-loader/step-result.json",
+        "receipt_sha256": "2a918eee0d090fd0d598bc6b5502fc4649c424717fb545e734891d625e25759e",
+        "stdout_sha256": "6a78488e1d9ff9e60a2aa5f64e912a4a65af073fbbcb4c34e5dd2399fb76bf81",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result": {
+          "captured_member_cap": 65536,
+          "coverage_reader_boundary_bytes": 65537,
+          "coverage_reader_boundary_sha256": "9993401e418b0022f41054e86260b88619785fcf9bec72b815c9b80e6e04778a",
+          "coverage_source_cap": 131072,
+          "frozen_existing_inputs": true,
+          "loader_source_sha256": "9c3b8cb61120cd9e0fbcd8dec1fea0e2e9eb26f4e3c3e458510ba20d5600e496",
+          "parser_source_bytes": 61066,
+          "positive_calls": 1,
+          "schema_map_sha256": "c4ee0127a5ec5a51e8d7e9d61c6422746638b53fbfa89b9ba690a7d758f3b7fe",
+          "test_script_sha256": "f9937139485775043b06ac8d6cf44e3c1cd0389973f68fcca02f3f2ae41542d1",
+          "typed_refusals": 35,
+          "unexpected_or_accepted": 0
+        }
+      },
+      {
+        "id": "v5-type-alias",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/steps/v5-type-alias/step-result.json",
+        "receipt_sha256": "9e3cb7ddf0d6628d2d3a1ad2b7a424e232d945c7e06118a4169b8d1361f3856e",
+        "stdout_sha256": "674e2123134fc829e774d6a5771c478ce60145ed1159bce3632ad736f9f82f34",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result": "exact"
+      },
+      {
+        "id": "v5-named-call",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/steps/v5-named-call/step-result.json",
+        "receipt_sha256": "d4c05aab698f254361b6be91989b4660826203b972c5ca3cc5807838d48987cf",
+        "stdout_sha256": "7ec4ad16ffc7d97ea43497c697f020fa4a561448bad3c98cf8d8315b3b1e7dad",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result": "exact"
+      },
+      {
+        "id": "v5-begin-rescue",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/steps/v5-begin-rescue/step-result.json",
+        "receipt_sha256": "28bf23681b1c9838cc9658f9fd9a6ae6fcd0475aecd5dbc0d0ebd7e0899545d1",
+        "stdout_sha256": "35d3a083f70d0ac9d4c0f08466d6eb6190f1443eb2e87de161d9db219043bb7b",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result": "PASS Begin/Rescue active V5 epoch + immutable historical fixture audit producer-captures=4 positives=2 controls=2 synthetic-wire-refusals=66 source-inventory-controls=12 historical-c29d-bytes=26448 historical-raw-sha256=c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c predecessor-bytes=24917 predecessor-sha256=48c3f04bfdfcf5722e553a05047212718f75f7ed0fa8b60d238b4702c2cd1a26 active-map-sha256=c4ee0127a5ec5a51e8d7e9d61c6422746638b53fbfa89b9ba690a7d758f3b7fe active-canonical-sha256=5d183751621299898e3a57e98b36323c488f883d771c4c5153a3b27b48401600"
+      },
+      {
+        "id": "profile-core",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/steps/profile-core/step-result.json",
+        "receipt_sha256": "05b86ead9f7b6c89c912400b54f598b4c6aff4650bca0f8a780354bee0c25b5c",
+        "stdout_sha256": "426f35c4b27b6e8b9d5a2289c1b484b9bd127bbed219f3b04646d6a49cc4e70e",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result": "exact"
+      },
+      {
+        "id": "profile-functions",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/steps/profile-functions/step-result.json",
+        "receipt_sha256": "5f45446e98e9e72077d6d59345db464bc6d75b36f28848fdec5708d1646584db",
+        "stdout_sha256": "87ccf37efca1748389e6ea07a91e28223158471061f633399b558b95ad081da6",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result": "exact"
+      },
+      {
+        "id": "profile-source-unit",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/steps/profile-source-unit/step-result.json",
+        "receipt_sha256": "003cc525a2f1ad30f8ddffad7bb63b42d5f5820df798058d31798400c4f1a0f5",
+        "stdout_sha256": "b573aea9dfe6e186f79b2d6ffce0fa1fcb11a0006e748e78c151eab7770b6835",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result": "exact"
+      },
+      {
+        "id": "profile-nominal-declarations",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/steps/profile-nominal-declarations/step-result.json",
+        "receipt_sha256": "991a6c27e2dc3419657fca95dee7bc043ae08c428c2f041e99184d020053cff5",
+        "stdout_sha256": "f5890a8c851d46038858343c1a4fea33d54eaa5d63f224840ce25b848012b71e",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result": "exact"
+      },
+      {
+        "id": "full-crystal-specs",
+        "status": "PASS",
+        "exit_code": 0,
+        "receipt": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/steps/full-crystal-specs/step-result.json",
+        "receipt_sha256": "ccacd536523277f0fc5dccfed545c70a6e410f0847b9328a9682f36e5d7b8818",
+        "stdout_sha256": "ca94ea9ca87737e9f2110796ef3741e3c251b59150cdbfa0bfcb7f53a99cfb41",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "result": "1852 examples, 0 failures, 0 errors, 0 pending"
+      }
+    ],
+    "projection": {
+      "full_root_positive_fixtures": 7,
+      "expected_root_refusals": 1,
+      "projected_nodes": 247,
+      "return_nodes": 9,
+      "ordinary_index_reads": 10,
+      "controls": {
+        "owner_geometry": 18,
+        "selector": 2,
+        "lifetime": 10,
+        "additional_refusals": [
+          "forged end",
+          "shortened MethodBody owner",
+          "legacy mode"
+        ]
+      }
+    },
+    "full_suite": {
+      "examples": 1852,
+      "failures": 0,
+      "errors": 0,
+      "pending": 0,
+      "receipt": ".cache/task-support/return-while-postchange-gate-20261014-20/execution-01/steps/full-crystal-specs/step-result.json",
+      "receipt_sha256": "ccacd536523277f0fc5dccfed545c70a6e410f0847b9328a9682f36e5d7b8818"
+    },
+    "root_audit": "Root independently authenticated all 12 receipts and 24 raw streams, all 24 Return artifacts, and before/after source stability; Adversary verdict ROBUST within the declared scope."
+  },
+  "lineage": [
+    {
+      "id": "gate17",
+      "status": "historical observed failure, receipts/raw unavailable",
+      "detail": "Step 3 failed a synthetic nested-owner checker wrapper because it omitted canonical path_is_absolute, is_struct, and is_abstract fields. The checker repair added those false fields; direct/nested/elsif Pin comparisons and legacy refusal had passed before that control."
+    },
+    {
+      "id": "gate19",
+      "status": "historical full-suite stale expectation",
+      "detail": "The suite reported 1,852 examples and one failure because an ordinary method-body return was still expected Unsupported; that failure masked the nested ordinary-method expectation. The sole spec correction asserts Complete plus Return AST/source spans for direct and nested ordinary methods. Callback, condition, RHS, ProcLiteral, and FunctionDef refusals were unchanged."
+    },
+    {
+      "id": "gate20",
+      "status": "audited PASS",
+      "detail": "All 12 configured steps completed naturally with exit 0; the corrected full suite passed."
+    }
+  ],
+  "source_bindings": [
+    {
+      "path": "tools/candidate/source_span_return_while_projection.py",
+      "bytes": 37439,
+      "sha256": "ea8ff6b41b9b33f7d35d25507fc5bfa702be601ecde1c1a39552d796fc3017ac"
+    },
+    {
+      "path": "tools/candidate/source_span_index_read_projection.py",
+      "bytes": 10747,
+      "sha256": "52976b90744906054d1debd8168815a79406bf23c3eb64a69b78eddfd479bcfc"
+    },
+    {
+      "path": "tools/candidate/source_span_pin_normalizer.py",
+      "bytes": 470848,
+      "sha256": "9780eac72b32b97c8f1ae7c8e00fc630ac734cb68361d03e60fdc405b366a46c"
+    },
+    {
+      "path": "tools/candidate/source_closure_candidate_tree/elsif_chain_validation.py",
+      "bytes": 57708,
+      "sha256": "37d426dd823fe6015e65259fcec75b5e37d3ebdd1eb2f69b1673301c43ff89b6"
+    },
+    {
+      "path": "spec/frontend/check_method_while_projection.py",
+      "bytes": 82385,
+      "sha256": "54e2163ed296c1b1a4af3923721b06e2a3ffde57fed1fd82764d0ee699aaa263"
+    },
+    {
+      "path": "spec/frontend/class_variable_call_block_spec.cr",
+      "bytes": 31974,
+      "sha256": "cf4b75a0e72ce553119b2f7de84addefa9f0221263d0d2ecdb64fa063be9353c"
+    },
+    {
+      "path": "spec/frontend/method_while_spec.cr",
+      "bytes": 17893,
+      "sha256": "7a2625dcfbe4d4337a6420ee32c768194d9d01e37bdb20d14c75eadd6642184b"
+    },
+    {
+      "path": "spec/frontend/elsif_chain_spec.cr",
+      "bytes": 26220,
+      "sha256": "b3c06c771443a9d1c8f80cc9a5a044f08f008ec85ca160524e083e35cb5a8ea1"
+    },
+    {
+      "path": "spec/frontend/break_next_spec.cr",
+      "bytes": 16126,
+      "sha256": "80d2067e1e2dca71009ec7aaee0078e94bcfd17f0b50f81942ad31c2d676ce2a"
+    }
+  ],
+  "residuals": [
+    "native Return lowering/execution",
+    "general IndexRead semantics",
+    "arbitrary raw-root provenance",
+    "altered-source Pin parity",
+    "general Crystal grammar/full compatibility",
+    "S0 to S1 to S2 to S3 bootstrap"
+  ],
+  "refresh_triggers": [
+    "Any parser, source-owner, projector, normalizer, checker, fixture, or schema change requires the relevant focused and integrated checks to be rerun."
+  ]
+}

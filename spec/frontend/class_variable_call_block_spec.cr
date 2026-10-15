@@ -468,7 +468,7 @@ describe "class-variable compound assignment in receiver-call blocks" do
     tree.resolve(expressions.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::Return)
   end
 
-  it "admits break and next in method while bodies and preserves rescue and return refusals" do
+  it "admits break, next, and return in method while bodies while preserving rescue refusal" do
     {"break", "next"}.each_with_index do |statement, index|
       source = "class LoopOwner\n  def run : Int32\n    while true\n      #{statement}\n    end\n    1\n  end\nend\n"
       result = class_variable_call_block_complete!(source, "while body #{statement}")
@@ -485,13 +485,34 @@ describe "class-variable compound assignment in receiver-call blocks" do
       class_variable_call_block_text(result.revision, transfer.span).should eq(statement)
     end
 
-    {"rescue", "return 1"}.each do |statement|
+    {"rescue"}.each do |statement|
       source = "class LoopOwner\n  def run : Int32\n    while true\n      #{statement}\n    end\n    1\n  end\nend\n"
       class_variable_call_block_unsupported!(source, "while body #{statement}")
     end
 
+    direct_return = "class LoopOwner\n  def run : Int32\n    while true\n      return 1\n    end\n    1\n  end\nend\n"
+    direct_result = class_variable_call_block_complete!(direct_return, "while body return")
+    direct_tree = direct_result.tree.not_nil!
+    direct_loop = direct_tree.nodes.find(&.kind.while?).not_nil!
+    direct_body = direct_tree.resolve(direct_loop.children[1])
+    direct_returns = direct_tree.nodes.select(&.kind.return?)
+    direct_returns.size.should eq(1)
+    direct_return_node = direct_returns.first
+    (direct_return_node.span.start_byte >= direct_body.span.start_byte).should be_true
+    (direct_return_node.span.end_byte <= direct_body.span.end_byte).should be_true
+    class_variable_call_block_text(direct_result.revision, direct_return_node.span).should eq("return 1")
+
     nested_return = "class LoopOwner\n  def run : Int32\n    while true\n      if true\n        return 1\n      end\n    end\n    2\n  end\nend\n"
-    class_variable_call_block_unsupported!(nested_return, "return nested inside method while")
+    nested_result = class_variable_call_block_complete!(nested_return, "return nested inside method while")
+    nested_tree = nested_result.tree.not_nil!
+    nested_loop = nested_tree.nodes.find(&.kind.while?).not_nil!
+    nested_body = nested_tree.resolve(nested_loop.children[1])
+    nested_returns = nested_tree.nodes.select(&.kind.return?)
+    nested_returns.size.should eq(1)
+    nested_return_node = nested_returns.first
+    (nested_return_node.span.start_byte >= nested_body.span.start_byte).should be_true
+    (nested_return_node.span.end_byte <= nested_body.span.end_byte).should be_true
+    class_variable_call_block_text(nested_result.revision, nested_return_node.span).should eq("return 1")
   end
 
   it "keeps empty method while bodies outside the bounded slice" do

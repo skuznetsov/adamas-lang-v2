@@ -285,9 +285,9 @@
       "sha256": "bf82107abf8223435259f0be2797d9dc0cbcd21d038205e69baaf3696bab04ef"
     },
     {
-      "lines": "1-725",
+      "lines": "1-734",
       "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
-      "sha256": "23678fc4a92b5320b255ed0fa470662685307d16b80867fbd9af932450b9b307"
+      "sha256": "987a7a758c1b95d4aaa54ec4429cc99a770a3d2f72d44a3f0c8428db18bc097d"
     },
     {
       "lines": "1-89",
@@ -350,9 +350,9 @@
       "sha256": "62bd283c34e4506c9770d913da5153345b31d379a04d8096fc9f83f95dcd3774"
     },
     {
-      "lines": "1-150",
+      "lines": "1-151",
       "path": "src/adamas_v2.cr",
-      "sha256": "0e486a5a98eaa3979e1f323e55dd89dd97cb12ce2e20d89883eecc59fe4adf05"
+      "sha256": "ecd43da671756799607df97e8a24eefe8a978ca3dd2a7643b4a8740507a54e1e"
     },
     {
       "lines": "1-94",
@@ -360,9 +360,9 @@
       "sha256": "c061fd8ab694f06f65f2fe5790997f9ecf0ac12aeba5a5100244ceb5f3f774fb"
     },
     {
-      "lines": "1-666",
+      "lines": "1-679",
       "path": "src/adamas_v2/frontend/parse_session.cr",
-      "sha256": "480c4e732c18392c7e28fda7fa9be21376ec4d8458ae081b3b4803a0985adcc4"
+      "sha256": "19e0c051a0a0546b8004f2c6b44541dd0b4a1cea9a06e51279e9169a3a0c2d6f"
     },
     {
       "lines": "1-837",
@@ -440,9 +440,9 @@
       "sha256": "6d08912eaed2ff28a8e3378e6c381229e9edaf0135e864d7d45b4db09e281ac8"
     },
     {
-      "lines": "1-529",
+      "lines": "1-521",
       "path": "src/adamas_v2/frontend/control_flow_parser.cr",
-      "sha256": "9040411d496e4a69ae51aa3e897d7af180bbda81f2f4071a9699ae0788b90acd"
+      "sha256": "f6b8909ffc8d4ca89d08cb726ca42109750fa09202ea60dec8bc9e754b12b531"
     },
     {
       "lines": "1-341",
@@ -462,7 +462,7 @@
     {
       "lines": "1-506",
       "path": "src/adamas_v2/frontend/if_chain_source_index.cr",
-      "sha256": "25ef026f9f149ae0e1626b18d2cb99ee7601cb592e4042a9313d923d1346fb21"
+      "sha256": "a2eb0b687c33c42d870e5d405b8900d53a1fefbd5636ab0e7ad8ed45f052bd9f"
     },
     {
       "lines": "1-50",
@@ -618,6 +618,11 @@
       "lines": "1-272",
       "path": "src/adamas_v2/frontend/exclusive_index_range_ownership_validator.cr",
       "sha256": "6b3701d60aa9dc69af7d43a692adcd079b6e4e0ddca9998bd26bff4671d871a7"
+    },
+    {
+      "lines": "1-380",
+      "path": "src/adamas_v2/frontend/return_while_ownership_validator.cr",
+      "sha256": "eed71bafbe2ac29bcda79e2a88467f066c6c1bfcf6caf5729ae4f87e631ab3a1"
     }
   ],
   "enum_domains": {

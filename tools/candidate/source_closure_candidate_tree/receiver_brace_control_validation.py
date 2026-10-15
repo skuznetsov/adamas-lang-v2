@@ -188,7 +188,7 @@ def _lex(source: bytes) -> list[_Token]:
             line += 1
             continue
         if byte == ord("#"):
-            while cursor < len(source) and source[cursor] not in (0x0A, 0x0D):
+            while cursor < len(source) and source[cursor] != 0x0A:
                 cursor += 1
             continue
         start = cursor

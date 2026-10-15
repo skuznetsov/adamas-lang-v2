@@ -12,7 +12,7 @@ class WhileProjectionError(ValueError):
 _WHILE_KEYS = {
     "ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children",
 }
-_ALWAYS_FORBIDDEN_LOOP_BODY_KINDS = {"Return", "Rescue"}
+_ALWAYS_FORBIDDEN_LOOP_BODY_KINDS = {"Rescue"}
 _HORIZONTAL_AND_LINE_SPACE = {0x20, 0x09, 0x0A, 0x0D}
 _TOKEN_BYTES = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_?!"
 
@@ -24,7 +24,11 @@ def _source_span(raw: dict[str, Any], label: str) -> tuple[int, int]:
     return value[0], value[1]
 
 
-def _reject_loop_transfers(node: dict[str, Any], transfer_plan: Any | None) -> None:
+def _reject_loop_transfers(
+    node: dict[str, Any],
+    transfer_plan: Any | None,
+    return_while_plan: Any | None,
+) -> None:
     pending = [node]
     while pending:
         current = pending.pop()
@@ -34,6 +38,12 @@ def _reject_loop_transfers(node: dict[str, Any], transfer_plan: Any | None) -> N
         if kind in _ALWAYS_FORBIDDEN_LOOP_BODY_KINDS:
             raise WhileProjectionError(
                 f"{kind} inside a method While body is outside this projection"
+            )
+        if kind == "Return" and (
+            return_while_plan is None or not return_while_plan.allows(current)
+        ):
+            raise WhileProjectionError(
+                "Return inside a method While body lacks its exact source-authenticated method owner"
             )
         if kind in {"Break", "Next"} and (
             transfer_plan is None or not transfer_plan.allows(current)
@@ -56,6 +66,7 @@ def validate_while(
     context: str,
     while_statement_scope: bool,
     break_next_projection_plan: Any | None = None,
+    return_while_projection_plan: Any | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Validate one source-owned method While and return [condition, body]."""
     if not while_statement_scope or context not in {"method-statement", "expression"}:
@@ -115,7 +126,7 @@ def validate_while(
     if end < len(source) and (source[end] in _TOKEN_BYTES or source[end] >= 0x80):
         raise WhileProjectionError("While closing end token has no right boundary")
 
-    _reject_loop_transfers(body, break_next_projection_plan)
+    _reject_loop_transfers(body, break_next_projection_plan, return_while_projection_plan)
     return condition, body
 
 
@@ -128,7 +139,19 @@ def project_while(
     context: str,
     while_statement_scope: bool,
     break_next_projection_plan: Any | None = None,
+    return_while_projection_plan: Any | None = None,
 ) -> Any:
+    if return_while_projection_plan is not None:
+        active_root = projector._active_projection_root
+        try:
+            if not return_while_projection_plan.matches(projector.source, active_root):
+                raise WhileProjectionError(
+                    "ReturnWhile While grant is not bound to the active complete source root"
+                )
+        except (TypeError, ValueError, AttributeError) as error:
+            raise WhileProjectionError(
+                "ReturnWhile While grant cannot authenticate the active complete source root"
+            ) from error
     condition, body = validate_while(
         projector.source,
         raw,
@@ -137,6 +160,7 @@ def project_while(
         context=context,
         while_statement_scope=while_statement_scope,
         break_next_projection_plan=break_next_projection_plan,
+        return_while_projection_plan=return_while_projection_plan,
     )
     return projector._make(
         "Crystal::While",

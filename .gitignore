@@ -24,6 +24,7 @@
 !/docs/COMPARISON_NORMALIZATION_SDD.md
 !/docs/COMPARISON_NORMALIZATION_PLAN.md
 /.cache/oracle/
+/.cache/task-support/
 /.cache/named-call-attached/
 /.cache/keyword-member-emitter/
 /lib/
@@ -95,6 +96,7 @@ __pycache__/
 !/docs/PROC_LITERAL_IMPLEMENTATION_PLAN.md
 !/docs/METHOD_WHILE_SDD.md
 !/docs/METHOD_WHILE_IMPLEMENTATION_PLAN.md
+!/docs/RETURN_WHILE_SDD.md
 !/.landmark/evidence/proc-literal-syntax.json
 !/.landmark/evidence/nil-predicate-syntax.json
 !/.landmark/evidence/nilable-cast-syntax.json

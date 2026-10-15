@@ -159,6 +159,15 @@ module AdamasV2
         visibility_receiver_method_owner_facts
       ).validate_ownership!(parent_index)
 
+      # Return/While is a method-statement route only. Its If/elsif edges are
+      # checked here after the complete source chain has sealed its exact refs.
+      ReturnWhileOwnershipValidator.new(
+        @revision,
+        @nodes,
+        @root,
+        @if_chain_source_index.not_nil!
+      ).validate_ownership!(parent_index, if_chain_members)
+
       receiver_brace_members = ReceiverBracePostfixControlOwnerValidator.new(
         @revision,
         @nodes,

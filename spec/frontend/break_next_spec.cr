@@ -336,7 +336,7 @@ describe "method statement Break and Next syntax" do
     break_next_assert_unsupported(callback_assignment_lhs, "=", "callback-assignment-lhs")
   end
 
-  it "preserves no-tree refusals outside methods and for Return inside an admitted While" do
+  it "preserves no-tree refusals outside the admitted owner and admits Return inside While" do
     break_next_assert_unsupported("break\n", "break", "top-level")
     function_source = "def break_next_function\n  next\nend\n"
     function_result = break_next_parse(function_source, "function-body")
@@ -354,10 +354,10 @@ describe "method statement Break and Next syntax" do
       end
       CRYSTAL
     return_result = break_next_parse(return_source, "return-in-loop")
-    return_result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    return_result.tree.should be_nil
-    return_result.root.should be_nil
-    return_result.issue.not_nil!.message.should eq("return inside a while loop is outside the method control slice")
+    return_result.status.should eq(AdamasV2::ParseStatus::Complete), return_result.issue.try(&.message)
+    return_tree = return_result.tree.not_nil!
+    return_tree.nodes.count(&.kind.return?).should eq(1)
+    return_tree.nodes.count(&.kind.while?).should eq(1)
   end
 
   it "rejects source-shaped transfer nodes grafted into an unowned root sequence" do

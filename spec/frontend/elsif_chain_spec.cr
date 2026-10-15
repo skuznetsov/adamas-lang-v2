@@ -557,6 +557,46 @@ describe "method-body elsif chains" do
     end
   end
 
+  it "keeps raw-CR comment contents opaque and preserves CRLF comments in an authentic chain" do
+    source = String.build do |io|
+      io << "class IfChainCrCommentProbe\n"
+      io << "  def self.choose(first : Bool, second : Bool) : Int32\n"
+      io << "    if first\n"
+      io << "      1\n"
+      io << "    elsif second # comment lookalikes\r end elsif false\n"
+      io << "      2\n"
+      io << "    else # CRLF comment\r\n"
+      io << "      3\n"
+      io << "    end\n"
+      io << "  end\n"
+      io << "end\n"
+    end
+    source.should contain("lookalikes\r end elsif false\n")
+    source.should contain("CRLF comment\r\n")
+
+    result = elsif_chain_parse(source, "raw-cr-comments")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    chain = tree.nodes.find { |node| node.kind.if? && elsif_chain_text(result, node.span).starts_with?("if first") }.not_nil!
+    arms = elsif_chain_following_arms(tree, chain)
+    arms.size.should eq(2)
+    arms.each do |arm|
+      arm.end_span.not_nil!.start_byte.should eq(chain.end_span.not_nil!.start_byte)
+      arm.end_span.not_nil!.end_byte.should eq(chain.end_span.not_nil!.end_byte)
+    end
+    elsif_chain_text(result, chain.end_span.not_nil!).should eq("end")
+  end
+
+  it "keeps a bare carriage return outside comments tree-free" do
+    source = "class IfChainBareCrProbe\n  def self.choose(first : Bool, second : Bool) : Int32\n    if first\n      1\r    elsif second\n      2\n    end\n  end\nend\n"
+    source.should contain("1\r    elsif")
+    result = elsif_chain_parse(source, "bare-cr-outside-comment")
+    result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+    result.tree.should be_nil
+    result.root.should be_nil
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::LexicalError)
+  end
+
   it "charges owner-inclusive AST depth independently of parser nesting and enforces both exact boundaries" do
     source = elsif_chain_source_for(5)
     baseline = elsif_chain_parse(source, "budget-baseline")

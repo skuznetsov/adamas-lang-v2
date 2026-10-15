@@ -456,7 +456,7 @@ module AdamasV2
 
     private def skip_comment(bytes : Bytes, start_byte : Int64) : Int64
       cursor = start_byte
-      while cursor < bytes.size && !bytes[cursor.to_i32].in?(0x0a_u8, 0x0d_u8)
+      while cursor < bytes.size && bytes[cursor.to_i32] != 0x0a_u8
         cursor += codepoint_width(bytes, cursor)
       end
       cursor

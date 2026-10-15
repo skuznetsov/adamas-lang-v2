@@ -156,7 +156,7 @@ def _scan_tokens(source: bytes, *, force_index: bool = False) -> list[_Token]:
             cursor += 2 if byte == 0x0D else 1
             continue
         if byte == ord("#"):
-            while cursor < len(source) and source[cursor] not in (0x0A, 0x0D):
+            while cursor < len(source) and source[cursor] != 0x0A:
                 cursor += 1
             continue
         if byte == ord('"'):
@@ -592,7 +592,11 @@ def _matched_frame(
 ) -> _Frame | None:
     try:
         start, end = _span(node.get("span"), source_size, f"{expected_kind.decode('ascii')} span")
-        end_start, end_end = _span(node.get("end_span"), source_size, f"{expected_kind.decode('ascii')} end_span")
+        raw_end_span = node.get("end_span")
+        if raw_end_span is None and expected_kind == b"while":
+            end_range = None
+        else:
+            end_range = _span(raw_end_span, source_size, f"{expected_kind.decode('ascii')} end_span")
     except IfChainWireError:
         return None
     token_index = maps.token_index_by_start.get(start)
@@ -602,7 +606,9 @@ def _matched_frame(
     if frame is None or frame.end_index is None:
         return None
     closing = tokens[frame.end_index]
-    if (start, end) != (tokens[token_index].start, closing.end) or (end_start, end_end) != (closing.start, closing.end):
+    if (start, end) != (tokens[token_index].start, closing.end):
+        return None
+    if end_range is not None and end_range != (closing.start, closing.end):
         return None
     return frame
 

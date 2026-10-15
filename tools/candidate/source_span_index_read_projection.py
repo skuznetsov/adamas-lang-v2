@@ -44,8 +44,34 @@ def _consumer_index_read_authorized(projector: Any, raw: dict[str, Any]) -> bool
 
 def project_index_read(projector: Any, raw: dict[str, Any], context: str) -> Any:
     """Project one directly-owned `receiver[index]` / `receiver[index]?` Call."""
-    if projector.index_read_schema != INDEX_READ_SCHEMA:
+    composed_mode = "return-while-method-index-read-v1"
+    composed_route = getattr(projector, "return_while_mode", None) == composed_mode
+    if projector.index_read_schema != INDEX_READ_SCHEMA and not composed_route:
         _fail("IndexRead Call requires the explicit index-read-v1 selector")
+    if composed_route:
+        if projector.index_read_schema is not None or context != "expression":
+            _fail("Return/While IndexRead requires its exact expression-only composition profile")
+        if raw.get("call_form") != "IndexRead" or raw.get("name") != "[]":
+            _fail("Return/While composition admits ordinary IndexRead only")
+        module = sys.modules.get("_adamas_source_span_return_while_projection")
+        plan = getattr(projector, "_return_while_projection_plan", None)
+        plan_type = getattr(module, "ReturnWhileProjectionPlan", None)
+        if module is None or plan_type is None or type(plan) is not plan_type:
+            _fail("Return/While IndexRead requires its active exact-root projection plan")
+        selectors = {
+            name: value for name, value in vars(projector).items()
+            if name.endswith("_schema") and name not in {"def_field_schema", "ast_field_schema"}
+        }
+        try:
+            if not module.validate_profile(
+                composed_mode, projector.profile, projector.def_field_schema,
+                projector.ast_field_schema, selectors,
+            ) or plan.mode != composed_mode or not plan.authenticates_index_read(
+                projector.source, getattr(projector, "_active_projection_root", None), raw,
+            ):
+                _fail("IndexRead is not granted by this exact Return/While source root")
+        except module.ReturnWhileProjectionError as error:
+            _fail(f"Return/While IndexRead authentication failed: {error}")
     plan = getattr(projector, "_empty_typed_array_projection_plan", None)
     consumer_route = (
         getattr(projector, "_empty_typed_array_route", None) == "consumer"
@@ -55,7 +81,9 @@ def project_index_read(projector: Any, raw: dict[str, Any], context: str) -> Any
         or getattr(projector, "nominal_if_else_schema", None) is not None
         or getattr(projector, "nominal_unless_else_schema", None) is not None
     )
-    if consumer_route:
+    if composed_route:
+        pass
+    elif consumer_route:
         if (
             projector.profile != "empty-typed-array-consumer-full-ast-v1"
             or projector.empty_typed_array_schema != "empty-typed-array-v1"
