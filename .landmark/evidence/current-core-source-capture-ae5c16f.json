@@ -1,0 +1,133 @@
+{
+  "packet_type": "landmark-evidence-packet",
+  "schema_version": "1.0",
+  "packet_id": "current-core-source-capture-ae5c16f",
+  "title": "Current V5 core-root census and source capture",
+  "claim": {
+    "level": "VERIFIED",
+    "verdict": "ROBUST_WITHIN_DECLARED_SCOPE",
+    "statement": "The bounded literal/local-require census rooted at src/adamas_v2.cr, tracked-src reconciliation, official V5 VerifiedView/CaptureRunner publication, and per-member parse/projection status completed with stable authenticated inputs.",
+    "scope": "Committed HEAD ae5c16fd1d8b510beef1312fa223425f3dafbfd0; static source inventory, 167 tracked src-file reconciliation, V5 view/capture publication, and first-issue extraction. The root is a core/library require aggregator, not an executable general compiler driver or BootstrapManifest.",
+    "not_claimed": [
+      "No grammar-coverage percentage, all-source parsing, all-member Pin AST parity, or full-language compatibility.",
+      "No semantic resolution, type checking, native/runtime support, whole-compiler coverage, or S0-S3 bootstrap completion.",
+      "External bare requires were fingerprinted but not recursively traversed; generated, macro-expanded, conditional, dynamic, and broader stdlib closure are outside scope."
+    ]
+  },
+  "tested_state": {
+    "repository": "/Users/sergey/Projects/Adamas/adamas_v2",
+    "head": "ae5c16fd1d8b510beef1312fa223425f3dafbfd0",
+    "root_source": "src/adamas_v2.cr",
+    "crystal": {
+      "version": "1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "tree": "730a7bb495489de56f9d9681e2f6fbcf86d64794"
+    },
+    "worktree_note": "The captured src inputs were revalidated at the recorded HEAD. This packet does not claim the entire worktree was clean."
+  },
+  "inventory": {
+    "closure": {
+      "path": ".cache/task-support/current-core-source-measurement-20261014-09-output/source-closure-v2.json",
+      "bytes": 91299,
+      "sha256": "445e0e1cfe929416db0a8468c26724a50e4ece9364c35e96b90d9d736f7c78fb",
+      "closure_sha256": "b12ce56d9101d741d70ec5feb05a82856c163bbf66bc04f714575510bcb76a55",
+      "members": 164,
+      "source_bytes": 1837945,
+      "local_edges": 207,
+      "external_edges": 35,
+      "external_names": 5,
+      "unresolved_inputs": 0,
+      "cycle_back_edges": 0
+    },
+    "tracked_src_reconciliation": {
+      "tracked_files": 167,
+      "closure_members": 164,
+      "result": "all tracked src files reconciled; the closure is not asserted to contain every tracked src file"
+    }
+  },
+  "publication": {
+    "verified_view": {
+      "path": ".cache/task-support/current-core-source-measurement-20261014-09-output/verified-view-v2.json",
+      "bytes": 88438,
+      "sha256": "f4c8227fedfa5c8ca4f169ef6a9805aa539a45f1f585a9812272156579eaf1c5"
+    },
+    "capture_index": {
+      "path": ".cache/task-support/current-core-source-measurement-20261014-09-output/capture-v2/run-index.json",
+      "bytes": 64464,
+      "sha256": "bafc38c0f8afb65e31f62403fc9f11176252409bf10276cf4c3e2dde95876a0e",
+      "status": "Complete",
+      "published_members": 164
+    },
+    "member_status_inventory": {
+      "path": ".cache/task-support/current-core-source-measurement-20261014-09-output/member-status-inventory.json",
+      "bytes": 84232,
+      "sha256": "c7a8b8e1a2f7c2be2ced73b1dbe519051d372fe1e2fee21e9f7179bf65aaf3c4",
+      "parse": {
+        "Complete": 22,
+        "Unsupported": 142
+      },
+      "projection": {
+        "Complete": 22,
+        "NotAttempted": 142
+      }
+    },
+    "first_unsupported": {
+      "artifact": ".cache/task-support/current-core-source-measurement-20261014-09-output/capture-v2/member-000008.json",
+      "artifact_bytes": 1344,
+      "artifact_sha256": "4be20f888a806a724474c5c91c07687d5caaf0f2e8f7915c42fd3c0a33b3fab6",
+      "order": 8,
+      "source_path": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+      "source_sha256": "43667c48c84dbe57b8e0c80569712cdb9d71c10da4015ad25fa99d6462accd06",
+      "status": "Unsupported",
+      "issue_code": "UnsupportedSyntax",
+      "message": "case statements are outside the admitted statement slots",
+      "byte_span": [3739, 3743],
+      "source_bytes_at_span": "case",
+      "line": 149
+    }
+  },
+  "execution_evidence": {
+    "capture_receipt": {
+      "path": ".cache/task-support/current-core-source-measurement-20261014-09-output/steps/capture-full-roster/step-result.json",
+      "bytes": 4516,
+      "sha256": "bbaae0dca1903f96fb553e24bcd29b0666ee5e15660889c597ba293e1ed231eb",
+      "exit_code": 0,
+      "status": "complete",
+      "duration_ms": 7526,
+      "timed_out": false
+    },
+    "stdout": {
+      "path": ".cache/task-support/current-core-source-measurement-20261014-09-output/steps/capture-full-roster/stdout.bin",
+      "bytes": 258,
+      "sha256": "ad271db4e49177185fdd3f0b65f2ed6ca73f5fea2efa3f4ab317292d362c8141"
+    },
+    "stderr": {
+      "path": ".cache/task-support/current-core-source-measurement-20261014-09-output/steps/capture-full-roster/stderr.bin",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "stable_checkpoints": {
+      "paths": [
+        ".cache/task-support/current-core-source-measurement-20261014-09-output/checkpoint-pre.json",
+        ".cache/task-support/current-core-source-measurement-20261014-09-output/checkpoint-post-prepare.json",
+        ".cache/task-support/current-core-source-measurement-20261014-09-output/checkpoint-post-capture.json",
+        ".cache/task-support/current-core-source-measurement-20261014-09-output/checkpoint-post-builder.json",
+        ".cache/task-support/current-core-source-measurement-20261014-09-output/checkpoint-final.json"
+      ],
+      "bytes_each": 106149,
+      "sha256_each": "caf0c52587c75657ffc24559dd8714850d3967b15e3bb7050888f010a79a6547",
+      "identical": true
+    },
+    "root_audit": "All 28 step receipts/raw streams were independently rehashed and checked for natural completion, EOF, child reaping, current group absence, and declared caps; all 34 current inputs, 168 committed source/blob bindings, 164 member statuses/artifacts, and five stable checkpoints matched. ROBUST within this inventory/publication/status scope."
+  },
+  "cleanup_observation": {
+    "owned_environments": "empty after successful run cleanup",
+    "repository_intermediate_scan": "A post-run repository scan found no .bc or .o files; this is a state-specific observation, not a durable guarantee."
+  },
+  "continuation": {
+    "next_frontier": "The first barrier is the case at lex_scan_candidate.cr byte span [3739,3743), inside private def self.decoded_simple_escape in CharacterLiteralSourceShape. This visibility-wrapped private singleton method also contains inline when ... then arms and same-line else nil; admitting the private-self wrapper alone will not make it parse. See .cache/task-support/method-case-frontier-20261014-01/METHOD_CASE_FRONTIER_SDD_DRAFT.md. No new production Case change has been made for this frontier.",
+    "refresh_when": [
+      "A bound source or require-closure input, V5 schema/map, census/view/capture tool, pinned Crystal/toolchain input, or other execution input for this measurement changes. Documentation-only HEAD changes do not trigger refresh."
+    ]
+  }
+}
