@@ -63,6 +63,7 @@ module AdamasV2
         SyntaxNodeKind::Not,
         SyntaxNodeKind::HashLiteral,
         SyntaxNodeKind::ArrayLiteral,
+        SyntaxNodeKind::TupleLiteral,
         SyntaxNodeKind::IsAPredicate,
         SyntaxNodeKind::CharLiteral,
         SyntaxNodeKind::Case,

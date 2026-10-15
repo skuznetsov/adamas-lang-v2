@@ -40,7 +40,7 @@ module AdamasV2
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable,
         SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or,
         SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
-        SyntaxNodeKind::Not, SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral,
+        SyntaxNodeKind::Not, SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::TupleLiteral,
         SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::ImplicitBlockReceiver)
     end
   end

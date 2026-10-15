@@ -45,6 +45,7 @@ _IS_A_PREDICATE_NOT_SCHEMA = "unary-not-v1"
 _TERNARY_EXPRESSION_SCHEMA = "ternary-expression-v1"
 _TERNARY_EXPRESSION_PROFILE = "ternary-expression-full-ast-v1"
 _RAW_CHAR_LITERAL_SCHEMA = "raw-char-literal-v1"
+_TUPLE_LITERAL_SCHEMA = "tuple-full-ast-v1"
 _LOOP_TRANSFER_SCHEMA = "loop-transfer-full-ast-v1"
 _FLOOR_DIVISION_SCHEMA = "floor-division-v1"
 _DECIMAL_I64_SPELLING = re.compile(r"([+-]?)(0|[1-9][0-9]*)_i64\Z")
@@ -319,6 +320,26 @@ def _receiver_brace_control_module() -> Any:
     spec = importlib.util.spec_from_file_location(module_name, path)
     if spec is None or spec.loader is None:
         raise ProjectionError("cannot load the receiver-brace source validation helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
+def _tuple_literal_projection_module() -> Any:
+    """Load the shared source-owning TupleLiteral validator."""
+    module_name = "_adamas_source_span_tuple_literal_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("tuple_literal_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the TupleLiteral source projection helper")
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
     try:
@@ -1958,6 +1979,14 @@ def _project_visible_constant_assignment(projector: Any, raw: dict[str, Any], co
         raise ProjectionError(str(error)) from error
 
 
+def _project_tuple_constant_module_visibility(projector: Any, raw: dict[str, Any], context: str) -> Projected:
+    module = _constant_projection_module()
+    try:
+        return module.project_tuple_constant_module_visibility(projector, raw, context)
+    except module.ProjectionError as error:
+        raise ProjectionError(str(error)) from error
+
+
 def _case_control_module() -> Any:
     """Load the narrowly scoped Case-control source audit helpers."""
     module_name = "_adamas_source_span_case_control_projection"
@@ -2324,11 +2353,41 @@ class SourceSpanProjector:
         named_call_arguments_schema: str | None = None,
         function_control_flow_schema: str | None = None,
         implicit_method_call_block_schema: str | None = None,
+        tuple_literal_schema: str | None = None,
         return_while_mode: str | None = None,
         profile: str = "source-span",
     ):
         if def_field_schema not in self._DEF_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
+        requested_tuple_selector = tuple_literal_schema
+        tuple_selector_values = locals().copy()
+        tuple_module = _tuple_literal_projection_module()
+        try:
+            tuple_literal_enabled = tuple_module.validate_selector(
+                requested_tuple_selector,
+                profile=profile,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                property_schema=property_schema,
+                nominal_constant_schema=nominal_constant_schema,
+                other_selectors={
+                    name: value
+                    for name, value in tuple_selector_values.items()
+                    if (name.endswith("_schema") or name == "return_while_mode")
+                    and name not in {
+                        "tuple_literal_schema",
+                        "def_field_schema",
+                        "ast_field_schema",
+                        "property_schema",
+                        "nominal_constant_schema",
+                    }
+                },
+            )
+        except tuple_module.TupleLiteralProjectionError as error:
+            raise ProjectionError(str(error)) from error
+        # Keep the selector out of the older, deliberately closed component
+        # selector tuples below. Its exact route was checked above.
+        tuple_literal_schema = None
         constructor_values = locals()
         case_visibility_enabled = _is_exact_source_span_case_visibility_method_composition(
             profile=profile,
@@ -3097,6 +3156,8 @@ class SourceSpanProjector:
         self.source = source
         self.def_field_schema = def_field_schema
         self.ast_field_schema = ast_field_schema
+        self.tuple_literal_schema = requested_tuple_selector if tuple_literal_enabled else None
+        self._tuple_source_index: Any | None = None
         # Retain the exact selector identity for helper dispatch and audits;
         # truthiness remains the existing feature gate below.
         self.block_parameter_schema = block_parameter_schema
@@ -3260,6 +3321,7 @@ class SourceSpanProjector:
         ternary_expression_schema: str | None = None,
         raw_char_literal_schema: str | None = None,
         method_keyword_separator_schema: str | None = None,
+        tuple_literal_schema: str | None = None,
         function_control_flow_schema: str | None = None,
         source_length: int | None = None,
         source_bytes: bytes | None = None,
@@ -3271,6 +3333,19 @@ class SourceSpanProjector:
         """Validate the selected explicit field contracts in a pin AST."""
         if schema not in cls._AST_FIELD_SCHEMAS:
             raise ProjectionError(f"unknown AST field schema: {schema}")
+        if tuple_literal_schema not in {None, _TUPLE_LITERAL_SCHEMA}:
+            raise ProjectionError(f"unknown TupleLiteral projection selector: {tuple_literal_schema}")
+        if tuple_literal_schema is not None and schema != "generic-types-v2":
+            raise ProjectionError("tuple-full-ast-v1 requires the generic-types-v2 AST field schema")
+        tuple_source_index = None
+        if tuple_literal_schema is not None:
+            if source_bytes is None:
+                raise ProjectionError("tuple-full-ast-v1 Pin validation requires exact source bytes")
+            tuple_module = _tuple_literal_projection_module()
+            try:
+                tuple_source_index = tuple_module.TupleLiteralSourceIndex(source_bytes)
+            except tuple_module.TupleLiteralProjectionError as error:
+                raise ProjectionError(str(error)) from error
         if return_while_mode is not None:
             return_while_module = _return_while_projection_module()
             if (
@@ -3380,6 +3455,17 @@ class SourceSpanProjector:
             value = pending.pop()
             if isinstance(value, dict):
                 kind = value.get("kind")
+                if kind == "Crystal::TupleLiteral":
+                    if tuple_literal_schema != _TUPLE_LITERAL_SCHEMA or tuple_source_index is None:
+                        raise ProjectionError(
+                            "Crystal::TupleLiteral requires the explicit tuple-full-ast-v1 selector"
+                        )
+                    try:
+                        _tuple_literal_projection_module().validate_pin_tuple_literal(
+                            value, tuple_source_index,
+                        )
+                    except _tuple_literal_projection_module().TupleLiteralProjectionError as error:
+                        raise ProjectionError(str(error)) from error
                 if kind in {"Crystal::Break", "Crystal::Next"}:
                     if loop_transfer_schema != _LOOP_TRANSFER_SCHEMA:
                         raise ProjectionError(
@@ -5272,6 +5358,15 @@ class SourceSpanProjector:
 
         return any(has_block_write(statement, allow_block=True) for statement in statements)
 
+    def _ensure_tuple_source_index(self) -> tuple[Any, Any]:
+        tuple_module = _tuple_literal_projection_module()
+        if self._tuple_source_index is None:
+            try:
+                self._tuple_source_index = tuple_module.TupleLiteralSourceIndex(self.source)
+            except tuple_module.TupleLiteralProjectionError as error:
+                raise ProjectionError(str(error)) from error
+        return tuple_module, self._tuple_source_index
+
     def emit(
         self,
         raw: dict[str, Any],
@@ -5348,6 +5443,36 @@ class SourceSpanProjector:
             )
         children = self._children(raw)
         span = self._span(raw)
+
+        if kind == "TupleLiteral":
+            if self.tuple_literal_schema != _TUPLE_LITERAL_SCHEMA:
+                raise ProjectionError(
+                    "TupleLiteral requires the explicit tuple-full-ast-v1 selector"
+                )
+            if self.ast_field_schema != "generic-types-v2":
+                raise ProjectionError(
+                    "tuple-full-ast-v1 requires the generic-types-v2 AST field schema"
+                )
+            tuple_module, tuple_source_index = self._ensure_tuple_source_index()
+            child_spans = [self._span(child) for child in children]
+            try:
+                tuple_module.validate_candidate_tuple(
+                    tuple_source_index,
+                    raw,
+                    children,
+                    child_spans,
+                )
+            except tuple_module.TupleLiteralProjectionError as error:
+                raise ProjectionError(str(error)) from error
+            return self._make(
+                "Crystal::TupleLiteral",
+                span,
+                {"elements_count": len(children)},
+                children=[
+                    (f"elements[{index}]", lambda child=child: self.emit(child, context="expression"))
+                    for index, child in enumerate(children)
+                ],
+            )
 
         if kind == "Require":
             if (
@@ -5880,6 +6005,8 @@ class SourceSpanProjector:
                     context,
                     self._visibility_multiline_signature_plan,
                 )
+            if wrapped_kind == "ModuleDef" and self.tuple_literal_schema == "tuple-full-ast-v1":
+                return _project_tuple_constant_module_visibility(self, raw, context)
             if wrapped_kind == "Assign":
                 if context != "nominal" or self.nominal_constant_schema != "nominal-constant-v1":
                     raise ProjectionError(
@@ -7882,8 +8009,14 @@ def compare_files(
     named_call_arguments_schema: str | None = None,
     function_control_flow_schema: str | None = None,
     implicit_method_call_block_schema: str | None = None,
+    tuple_literal_schema: str | None = None,
     return_while_mode: str | None = None,
 ) -> dict[str, Any]:
+    tuple_selector_values = locals().copy()
+    requested_tuple_literal_schema = tuple_literal_schema
+    # Existing profile validators consume a closed selector tuple. Validate
+    # the new selector on its own exact route after loading the fixture profile.
+    tuple_literal_schema = None
     selector_values = locals().copy()
     return_while_enabled = False
     if return_while_mode is not None:
@@ -8386,9 +8519,42 @@ def compare_files(
         if profile is not None and profile != fixture.get("profile"):
             raise ProjectionError("explicit projection profile does not match the raw fixture profile")
         profile_for_legacy_validation = fixture.get("profile")
+    tuple_module = _tuple_literal_projection_module()
+    try:
+        tuple_module.validate_selector(
+            requested_tuple_literal_schema,
+            profile=profile_for_legacy_validation,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            property_schema=property_schema,
+            nominal_constant_schema=nominal_constant_schema,
+            other_selectors={
+                name: value
+                for name, value in tuple_selector_values.items()
+                if (name.endswith("_schema") or name == "return_while_mode")
+                and name not in {
+                    "tuple_literal_schema",
+                    "def_field_schema",
+                    "ast_field_schema",
+                    "property_schema",
+                    "nominal_constant_schema",
+                }
+            },
+        )
+    except tuple_module.TupleLiteralProjectionError as error:
+        raise ProjectionError(str(error)) from error
     if implicit_method_call_block_selector is not None and profile_for_legacy_validation != "source-span":
         raise ProjectionError("implicit method-call Block selector requires the raw source-span fixture profile")
     candidate = json.loads(candidate_path.read_text())
+    if requested_tuple_literal_schema is None:
+        if "tuple_literal_schema" in candidate:
+            raise ProjectionError(
+                "TupleLiteral candidate wire selector requires explicit --tuple-literal-schema selection"
+            )
+    elif candidate.get("tuple_literal_schema") != requested_tuple_literal_schema:
+        raise ProjectionError(
+            "candidate wire must declare the selected tuple-full-ast-v1 schema"
+        )
     case_visibility_enabled = _is_exact_source_span_case_visibility_method_composition(
         profile=profile_for_legacy_validation,
         def_field_schema=def_field_schema,
@@ -8737,6 +8903,7 @@ def compare_files(
         method_keyword_separator_schema=method_keyword_separator_schema,
         function_control_flow_schema=function_control_flow_selector,
         loop_transfer_schema=loop_transfer_schema,
+        tuple_literal_schema=requested_tuple_literal_schema,
         source_length=len(source),
         source_bytes=source,
         return_while_mode=return_while_mode,
@@ -8815,6 +8982,7 @@ def compare_files(
         named_call_arguments_schema=named_call_arguments_schema,
         function_control_flow_schema=function_control_flow_selector,
         implicit_method_call_block_schema=implicit_method_call_block_selector,
+        tuple_literal_schema=requested_tuple_literal_schema,
         return_while_mode=return_while_mode,
         assignment_rhs_if_schema=assignment_rhs_if_schema,
         profile=projector_profile,
@@ -8918,6 +9086,7 @@ def main() -> int:
     parser.add_argument("--case-control-schema", choices=("case-when-control-full-ast-v1",))
     parser.add_argument("--property-schema", choices=("property-nominal-v1",))
     parser.add_argument("--nominal-constant-schema", choices=("nominal-constant-v1",))
+    parser.add_argument("--tuple-literal-schema", choices=(_TUPLE_LITERAL_SCHEMA,))
     parser.add_argument("--union-type-schema", choices=("union-type-v1",))
     parser.add_argument("--method-ivar-assignment-schema", choices=("method-ivar-assignment-v1",))
     parser.add_argument(
@@ -8995,6 +9164,7 @@ def main() -> int:
             case_control_schema=args.case_control_schema,
             property_schema=args.property_schema,
             nominal_constant_schema=args.nominal_constant_schema,
+            tuple_literal_schema=args.tuple_literal_schema,
             union_type_schema=args.union_type_schema,
             method_ivar_assignment_schema=args.method_ivar_assignment_schema,
             method_ivar_generic_parameter_schema=args.method_ivar_generic_parameter_schema,

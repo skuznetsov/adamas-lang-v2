@@ -8,7 +8,7 @@ module AdamasV2
     @named_call_argument_validator : NamedCallArgumentShapeValidator
     @begin_rescue_validator : BeginRescueShapeValidator
 
-    def initialize(revision : SourceRevision)
+    def initialize(revision : SourceRevision, nodes : Array(SyntaxNode))
       layout = SyntaxSourceLayout.new(revision)
       @character_literal_validator = CharacterLiteralShapeValidator.new(revision)
       @method_keyword_separator_validator = MethodKeywordSeparatorShapeValidator.new(revision)
@@ -20,7 +20,8 @@ module AdamasV2
       @case_validator = CaseWhenOwnershipValidator.new(revision)
       @empty_typed_hash_validator = EmptyTypedHashValidator.new(revision, layout)
       @empty_typed_array_validator = EmptyTypedArrayValidator.new(revision, layout)
-      @expression_validator = SyntaxNodeExpressionValidator.new(revision, layout)
+      @tuple_literal_validator = TupleLiteralValidator.new(revision)
+      @expression_validator = SyntaxNodeExpressionValidator.new(revision, layout, nodes)
       @declaration_validator = SyntaxNodeDeclarationValidator.new(revision, layout)
       @callable_validator = SyntaxNodeCallableValidator.new(revision, layout)
     end
@@ -49,6 +50,8 @@ module AdamasV2
         @empty_typed_hash_validator.validate!(input)
       when SyntaxNodeKind::ArrayLiteral
         @empty_typed_array_validator.validate!(input)
+      when SyntaxNodeKind::TupleLiteral
+        @tuple_literal_validator.validate!(input)
       when SyntaxNodeKind::Case, SyntaxNodeKind::WhenArm, SyntaxNodeKind::WhenHeader, SyntaxNodeKind::WhenBody, SyntaxNodeKind::ElseArm
         @case_validator.validate_shape!(input)
       when SyntaxNodeKind::BeginRescue, SyntaxNodeKind::RescueArm, SyntaxNodeKind::RescueTypeList

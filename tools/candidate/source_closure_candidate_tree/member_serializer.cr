@@ -98,6 +98,9 @@ module CandidateSourceClosureTree
     EXCLUSIVE_INDEX_RANGE_SUCCESSOR_SCHEMA_SHA256 = "a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb".as(String?)
     EXCLUSIVE_INDEX_RANGE_GUARD_MESSAGE           = "RangeLiteral transport is guard-only in this V5 wire profile"
     EXCLUSIVE_INDEX_RANGE_SYNTAX_NODE_KINDS       = %w(RangeLiteral)
+    TUPLE_LITERAL_SUCCESSOR_SCHEMA_SHA256         = "1c65fd0292f09014f6f25e6591e3b725800b0bb1dd4cd495ab0ffa8620140578".as(String?)
+    TUPLE_LITERAL_GUARD_MESSAGE                   = "TupleLiteral transport requires the exact tuple-full-ast-v1 successor map"
+    TUPLE_LITERAL_SYNTAX_NODE_KINDS               = %w(TupleLiteral)
 
     def initialize(@capture : CaptureIdentity, @member : Member, @revision : AdamasV2::SourceRevision)
     end
@@ -109,6 +112,7 @@ module CandidateSourceClosureTree
         raise ProjectionRejected.new("Complete parse unexpectedly retained an issue") if result.issue
         preflight_begin_rescue_identity!(tree)
         preflight_exclusive_index_range_identity!(tree)
+        preflight_tuple_literal_identity!(tree)
         serialize_complete(result, tree)
       else
         raise ProjectionRejected.new("non-Complete parse omitted its issue") unless result.issue
@@ -132,6 +136,13 @@ module CandidateSourceClosureTree
       has_range = tree.nodes.any? { |node| EXCLUSIVE_INDEX_RANGE_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }
       if has_range && !exclusive_index_range_successor_identity?
         raise ProjectionRejected.new(EXCLUSIVE_INDEX_RANGE_GUARD_MESSAGE)
+      end
+    end
+
+    private def preflight_tuple_literal_identity!(tree : AdamasV2::SyntaxTree) : Nil
+      has_tuple = tree.nodes.any? { |node| TUPLE_LITERAL_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }
+      if has_tuple && !tuple_literal_successor_identity?
+        raise ProjectionRejected.new(TUPLE_LITERAL_GUARD_MESSAGE)
       end
     end
 
@@ -160,13 +171,18 @@ module CandidateSourceClosureTree
     private def validate_selected_version_kind_domain!(tree : AdamasV2::SyntaxTree) : Nil
       has_begin_rescue = tree.nodes.any? { |node| BEGIN_RESCUE_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }
       has_range = tree.nodes.any? { |node| EXCLUSIVE_INDEX_RANGE_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }
+      has_tuple = tree.nodes.any? { |node| TUPLE_LITERAL_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }
       begin_rescue_authorized = begin_rescue_successor_identity?
       range_authorized = exclusive_index_range_successor_identity?
+      tuple_authorized = tuple_literal_successor_identity?
       if has_begin_rescue && !begin_rescue_authorized
         raise ProjectionRejected.new(BEGIN_RESCUE_GUARD_MESSAGE)
       end
       if has_range && !range_authorized
         raise ProjectionRejected.new(EXCLUSIVE_INDEX_RANGE_GUARD_MESSAGE)
+      end
+      if has_tuple && !tuple_authorized
+        raise ProjectionRejected.new(TUPLE_LITERAL_GUARD_MESSAGE)
       end
       allowed_kinds = case @capture.schema_identity.candidate_schema_version
                       when 4
@@ -175,6 +191,7 @@ module CandidateSourceClosureTree
                         kinds = V5_SYNTAX_NODE_KINDS
                         kinds += BEGIN_RESCUE_SYNTAX_NODE_KINDS if begin_rescue_authorized
                         kinds += EXCLUSIVE_INDEX_RANGE_SYNTAX_NODE_KINDS if range_authorized
+                        kinds += TUPLE_LITERAL_SYNTAX_NODE_KINDS if tuple_authorized
                         kinds
                       else
                         raise ProjectionRejected.new("selected candidate schema has no frozen SyntaxNodeKind domain")
@@ -186,14 +203,24 @@ module CandidateSourceClosureTree
 
     private def begin_rescue_successor_identity? : Bool
       expected = BEGIN_RESCUE_SUCCESSOR_SCHEMA_SHA256
-      !expected.nil? &&
+      exact_epoch = !expected.nil? &&
+                    (@capture.schema_sha256 == expected || @capture.schema_sha256 == TUPLE_LITERAL_SUCCESSOR_SCHEMA_SHA256)
+      exact_epoch &&
         @capture.schema_identity.candidate_schema_id == CandidateSchemaIdentity::V5_ID &&
-        @capture.schema_identity.candidate_schema_version == 5 &&
-        @capture.schema_sha256 == expected
+        @capture.schema_identity.candidate_schema_version == 5
     end
 
     private def exclusive_index_range_successor_identity? : Bool
       expected = EXCLUSIVE_INDEX_RANGE_SUCCESSOR_SCHEMA_SHA256
+      exact_epoch = !expected.nil? &&
+                    (@capture.schema_sha256 == expected || @capture.schema_sha256 == TUPLE_LITERAL_SUCCESSOR_SCHEMA_SHA256)
+      exact_epoch &&
+        @capture.schema_identity.candidate_schema_id == CandidateSchemaIdentity::V5_ID &&
+        @capture.schema_identity.candidate_schema_version == 5
+    end
+
+    private def tuple_literal_successor_identity? : Bool
+      expected = TUPLE_LITERAL_SUCCESSOR_SCHEMA_SHA256
       !expected.nil? &&
         @capture.schema_identity.candidate_schema_id == CandidateSchemaIdentity::V5_ID &&
         @capture.schema_identity.candidate_schema_version == 5 &&

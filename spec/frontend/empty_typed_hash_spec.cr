@@ -205,11 +205,10 @@ describe "empty explicitly typed hash atom" do
     end
   end
 
-  it "keeps inferred, nonempty, tuple, macro, and splat forms outside the slice" do
+  it "keeps inferred hashes, nonempty hashes, named tuples, macros, and splats outside the slice" do
     sources = {
       {"class Probe\n  def value\n    {}\n  end\nend\n", "inferred-empty"},
       {"class Probe\n  def value\n    {1 => 2} of Int32 => Int32\n  end\nend\n", "nonempty"},
-      {"class Probe\n  def value\n    {1, 2}\n  end\nend\n", "tuple"},
       {"class Probe\n  def value\n    {answer: 1}\n  end\nend\n", "named-tuple"},
       {"class Probe\n  def value\n    {{1}}\n  end\nend\n", "macro-expression"},
       {"class Probe\n  def value\n    {% if flag %}1{% end %}\n  end\nend\n", "macro-control"},

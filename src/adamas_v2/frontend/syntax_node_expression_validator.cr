@@ -3,7 +3,7 @@ module AdamasV2
     @block_parameter_validator : BlockParameterMetadataValidator
     @not_validator : NotNodeShapeValidator
 
-    def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout)
+    def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout, @nodes : Array(SyntaxNode))
       @block_parameter_validator = BlockParameterMetadataValidator.new(@revision)
       @not_validator = NotNodeShapeValidator.new(@revision, @layout)
     end
@@ -418,6 +418,14 @@ module AdamasV2
       return true if node.kind.in?(SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::NumberLiteral,
                        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::Path)
 
+      if node.kind.tuple_literal?
+        return false if node.children.empty?
+        return node.children.all? do |child_ref|
+          child = @nodes[child_ref.index.to_i32]?
+          child && nominal_constant_value?(child)
+        end
+      end
+
       node.kind.call? && node.call_form == CallForm::Implicit && node.children.empty?
     end
 
@@ -831,7 +839,8 @@ module AdamasV2
         SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::Assign,
         SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While,
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
-        SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not)
+        SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
+        SyntaxNodeKind::TupleLiteral)
     end
   end
 end

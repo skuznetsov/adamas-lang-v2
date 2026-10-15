@@ -1,0 +1,270 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "tuple-literal",
+  "title": "Ordinary tuple literal syntax and source ownership",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "Ordinary tuple syntax is verified within the bounded parser/source-owner slice, two selected Pin comparisons, tuple-selected nominal-constant projection, current-parser private V5 wire validation/refusals, and recorded regression checks.",
+    "scope": "Crystal 1.21.1 syntax implemented in admitted Adamas v2 expression positions; focused parser/source-owner controls; selected Pin comparisons for pin_values and exact LexerKeywords source; the exact tuple-selected nominal-constant route; private_probe_only public V5 artifact validation; six refreshed Python projection/loader/parity/wire gates against final-commit-inputs.json; and the final 153-spec Crystal regression roster against unchanged Crystal input bytes.",
+    "not_claimed": [
+      "Tuple runtime, indexing semantics, typing, evaluation, native lowering, or execution.",
+      "Pin AST parity outside pin_values and the exact LexerKeywords source; parser prefix, typed-hash, macro, and CRLF controls are not Pin parity.",
+      "VerifiedView or CaptureRunner provenance for the private_probe_only artifact.",
+      "Full Crystal 1.21.1 or standard-library compatibility, whole-file source closure, or S0 to S1 to S2 to S3 bootstrap completion."
+    ]
+  },
+  "lineage": {
+    "base_head": "41611a01a8c2f01e8b564a35b0b50df287e2c0f3",
+    "worktree_state": "Shared dirty worktree. The original final-tested-input manifest records the input identity for the final Crystal suite and original projection/wire gates. After those gates, one surplus final LF was removed from tools/candidate/tuple_literal_projection.py; AST-with-locations and compiled-code equality were proven. Six affected Python gates were rerun against the separate final-commit-input manifest. Root rehashed all 1,365 rows against current bytes with zero mismatches. The Crystal inputs were unchanged, so the final suite receipt remains bound to the original manifest; neither manifest is a whole-repository snapshot.",
+    "decay_trigger": "Changes to tuple parser/source-origin code, expression or nominal-constant integration, projection/map bindings, serializer/public-wire behavior, pinned Crystal source/toolchain, test inputs, or the selected gate roster require relevant receipt and binding refresh.",
+    "freshness_note": "An early active V5 successor map carried a stale TupleLiteralValidator binding and was superseded. The initial full-suite run then exposed one stale negative in empty_typed_hash_spec.cr that expected {1, 2} to remain unsupported; that obsolete expectation and its test title were corrected, and the final frozen 153-spec roster passed. The original final-tested-input manifest was captured before execution-34 and the original final projection/wire receipts; root authenticated those gates to that identity with a post-gate all-row rehash showing zero mismatches at that time. Later, one surplus final LF was removed from a Python helper; the AST including locations and compiled code compare equal. Six affected Python gates then passed under the new final-commit-input manifest, and root rehashed all its rows with zero mismatches. Crystal inputs were unchanged from execution-34, so the final Crystal suite remains a gate-specific result for the original manifest. Earlier profile, Range, and frontier probes are complementary gate-specific evidence and are not represented as having run after either manifest or as whole-repository snapshot evidence.",
+    "final_tested_inputs": {
+      "path": ".cache/task-support/tuple-literal-oracle-20261015-01/final-tested-inputs.json",
+      "sha256": "5ef790055930fd21c1ee6c3627cc04007820dc5a029cc57bf82e2ec70a2b7fc7",
+      "rows": 1365,
+      "input_bytes": 21831147,
+      "manifest_bytes": 241520,
+      "post_gate_current_byte_mismatches_at_original_review": 0,
+      "root_review": ".cache/task-support/tuple-literal-oracle-20261015-01/root-final-input-review.json",
+      "capture_order": "Captured before execution-34 and final projection/wire receipts; root's post-gate rehash authenticated current bytes against all manifest rows.",
+      "identity_role": "Original source identity for the final Crystal suite and projection/wire receipts; its zero-mismatch post-gate rehash predates the EOF-only normalization recorded below.",
+      "scope_note": "The manifest covers the recorded src/spec/tools candidate and oracle inputs plus seven known new tuple files; it is not a whole-repository snapshot."
+    },
+    "final_commit_inputs": {
+      "path": ".cache/task-support/tuple-literal-oracle-20261015-01/final-commit-inputs.json",
+      "sha256": "a0e077193c642bc4f8203ee8e721c8cba21cb0709ee9ad4f67b6878487930671",
+      "rows": 1365,
+      "input_bytes": 21831146,
+      "manifest_bytes": 288711,
+      "capture_order": "Captured after the EOF-only Python formatting correction and before the six affected Python gate refreshes.",
+      "root_review": ".cache/task-support/tuple-literal-oracle-20261015-01/final-eof-formatting-review.json",
+      "root_post_gate_review": ".cache/task-support/tuple-literal-oracle-20261015-01/root-eof-final-review.json",
+      "post_gate_current_byte_mismatches": 0,
+      "refreshed_gates": [
+        {
+          "name": "Tuple projection focused checker",
+          "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-projection-eof-final-20261015-01/steps/focused-checker/step-result.json",
+          "stdout_sha256": "ca7b8f615ff8a94f3dbe404ebe973383698fb842d7aeecc848483e067dc3c3d2"
+        },
+        {
+          "name": "Tuple V5 loader",
+          "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-projection-eof-final-20261015-01/steps/v5-loader/step-result.json",
+          "stdout_sha256": "c157fc5bab7657ca576d74aa0a4360de78a18251d396950a48ad386993987453"
+        },
+        {
+          "name": "pin_values Pin parity",
+          "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-projection-eof-final-20261015-01/steps/tuple-values-pin-parity/step-result.json",
+          "stdout_sha256": "3af43788fcf12fb6d28fddf25266c2935fa52d2a76989f7a460cfa31c52badc7"
+        },
+        {
+          "name": "LexerKeywords Pin parity",
+          "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-projection-eof-final-20261015-01/steps/lexer-keywords-pin-parity/step-result.json",
+          "stdout_sha256": "6354e7192441f3bb96a235486555633b5e61458e41f07427920c2015e8405cd4"
+        },
+        {
+          "name": "Legacy no-tuple route",
+          "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-projection-eof-final-20261015-01/steps/legacy-no-tuple-compare/step-result.json",
+          "stdout_sha256": "d00c947b3cab8b330130df89ca00825510578e890d211409b3863574821cdb84"
+        },
+        {
+          "name": "Existing-artifact public-wire validator controls",
+          "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-projection-eof-final-20261015-01/steps/public-wire-validator/step-result.json",
+          "stdout_sha256": "3da8bca0d733bf7321cbef46951ec95bc92ddb5eb3ce0b421489e1eb1173d4b5"
+        }
+      ],
+      "scope_note": "All six listed Python gates passed against this final commit-input identity. The final Crystal suite was not rerun because Crystal inputs were unchanged; it remains bound to the original manifest. This is not a whole-repository snapshot."
+    }
+  },
+  "observations": {
+    "focused_parser_source_owner_gate": {
+      "status": "PASS",
+      "command": "crystal spec --error-trace spec/frontend/tuple_literal_spec.cr",
+      "result": "12 examples, 0 failures, 0 errors, 0 pending",
+      "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-28/steps/tuple-literal-focused-spec/step-result.json",
+      "stdout_bytes": 90,
+      "stdout_sha256": "939e8948d829695032f083dcb8856f25f7c88d3c6e3b4a2a31b780ca2989b9db",
+      "supervised_execution": "SUP03 execution-28; child reaped, streams complete, process group absent, environment removed"
+    },
+    "pinned_grammar_anchor": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "source": ".cache/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src/compiler/crystal/syntax/parser.cr",
+      "production": "parse_hash_or_tuple_literal and parse_tuple",
+      "fact": "A nonempty braced expression selects TupleLiteral on immediate close or comma; comma-following whitespace/newlines and trailing comma are accepted. A newline before a comma is rejected. This is a grammar anchor only, not parity evidence."
+    },
+    "active_v5_successor_map": {
+      "status": "ROOT_VERIFIED",
+      "path": "tools/candidate/source_closure_candidate_schema_v5.json",
+      "syntax_node_kinds": 82,
+      "source_bindings": 74,
+      "raw_sha256": "1c65fd0292f09014f6f25e6591e3b725800b0bb1dd4cd495ab0ffa8620140578",
+      "canonical_sha256": "15caf0bb82c188e629f8e3c432a3984580206e8149e0a9b6df8179a32e4f5e9b",
+      "preservation": "All 74 source hashes match current bytes, the prior 81 kind ordinals are preserved, and TupleLiteral is appended. Superseded map digests are intentionally omitted."
+    },
+    "real_source_frontier_probe": {
+      "input": "src/adamas_v2/frontend/lex_scan_candidate.cr",
+      "status": "Unsupported",
+      "issue_code": "UnsupportedSyntax",
+      "issue_span_bytes_half_open": [
+        6784,
+        6788
+      ],
+      "issue_text": "self",
+      "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-30/steps/lex-scan-candidate-progress/step-result.json",
+      "stdout_bytes": 153,
+      "stdout_sha256": "83a043ce0aa2777fb8861d7b00bb9836f8d6870bb3ab4ed2fbb3eab383543c54",
+      "interpretation": "The measured whole-file parse advances beyond the earlier tuple opening and stops at the return-self expression. The file remains Unsupported; this is frontier movement, not whole-file completion."
+    },
+    "initial_red": {
+      "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-01/steps/tuple-literal-parser-red/step-result.json",
+      "result": "The initial focused run recorded three genuine parser capability failures. A separate locator-harness issue was excluded from capability evidence."
+    },
+    "selected_pin_parity": {
+      "status": "PASS",
+      "route": "Tuple-selected nominal-constant route with call-block-full-ast-v1, generic-types-v2, property-nominal-v1, nominal-constant-v1, and tuple-full-ast-v1; no unrelated owner selectors.",
+      "pin_values": {
+        "pin_nodes": 31,
+        "candidate_refs_seen": 44,
+        "shorthand_derived_assignments": 0,
+        "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-projection-eof-final-20261015-01/steps/tuple-values-pin-parity/step-result.json",
+        "stdout_sha256": "3af43788fcf12fb6d28fddf25266c2935fa52d2a76989f7a460cfa31c52badc7"
+      },
+      "lexer_keywords": {
+        "pin_nodes": 68,
+        "candidate_refs_seen": 71,
+        "shorthand_derived_assignments": 0,
+        "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-projection-eof-final-20261015-01/steps/lexer-keywords-pin-parity/step-result.json",
+        "stdout_sha256": "6354e7192441f3bb96a235486555633b5e61458e41f07427920c2015e8405cd4",
+        "candidate_wire_sha256": "098f997c5c1b739730076a248d4b23469351de5bc70197aea1ace0958182a178"
+      },
+      "interpretation": "These are the only selected Pin AST comparisons. Other parser-positive prefix, typed-hash, macro, and CRLF probes establish parser/source-owner controls only."
+    },
+    "projection_guards_and_legacy_route": {
+      "status": "PASS",
+      "focused_controls_receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-projection-eof-final-20261015-01/steps/focused-checker/step-result.json",
+      "focused_controls_stdout_sha256": "ca7b8f615ff8a94f3dbe404ebe973383698fb842d7aeecc848483e067dc3c3d2",
+      "legacy_no_tuple": {
+        "pin_nodes": 5,
+        "candidate_refs_seen": 8,
+        "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-projection-eof-final-20261015-01/steps/legacy-no-tuple-compare/step-result.json",
+        "stdout_sha256": "d00c947b3cab8b330130df89ca00825510578e890d211409b3863574821cdb84"
+      },
+      "loader": {
+        "status": "PASS",
+        "syntax_node_kinds": 82,
+        "positive_calls": 1,
+        "typed_refusals": 35,
+        "unexpected_or_accepted": 0,
+        "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-projection-eof-final-20261015-01/steps/v5-loader/step-result.json",
+        "stdout_sha256": "c157fc5bab7657ca576d74aa0a4360de78a18251d396950a48ad386993987453"
+      },
+      "wrapper_scope": "The tuple-selected route admits only the measured Private VisibilityModifier around the exact ModuleDef shape with a direct tuple-valued nominal constant. Protected, no-direct-tuple, and foreign-context wrapper controls fail closed. Existing assignment-level Private/Protected nominal-constant visibility is unchanged."
+    },
+    "current_parser_private_v5_wire": {
+      "status": "PASS",
+      "producer": "Current Parser to unmodified MemberSerializer",
+      "artifact_bytes": 19397,
+      "artifact_sha256": "52d0183d393328135d938c90bb2002a7bbd755a26e73fcd7423c14f0f84adb2b",
+      "tuple_rows": 7,
+      "node_count": 44,
+      "validator": "publicwire.validate_artifact_bytes accepted the artifact; wrong epoch and foreign child controls refused.",
+      "provenance": "private_probe_only",
+      "not_established": [
+        "VerifiedView provenance",
+        "CaptureRunner provenance"
+      ],
+      "producer_receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-projection-verification-20261015-01/steps/tuple-public-member-serializer-producer/step-result.json",
+      "validator_receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-projection-eof-final-20261015-01/steps/public-wire-validator/step-result.json",
+      "validator_stdout_sha256": "3da8bca0d733bf7321cbef46951ec95bc92ddb5eb3ce0b421489e1eb1173d4b5"
+    },
+    "regression_and_format": {
+      "full_suite": {
+        "status": "PASS",
+        "roster": "Final frozen 153-spec Crystal 1.21.1 roster",
+        "result": "1868 examples, 0 failures, 0 errors, 0 pending",
+        "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-34/steps/full-crystal-specs-final-title/step-result.json",
+        "stdout_bytes": 7916,
+        "stdout_sha256": "4583e1aae188646989a7a2aaa813efd276c4bfabfcf4d6e794995173b48d3500"
+      },
+      "format_checks": [
+        {
+          "scope": "25 changed/new Crystal source, fixture, and spec files; final corrected empty typed hash spec checked separately below",
+          "result": "PASS; exact-empty output",
+          "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-31/steps/format-check/step-result.json"
+        },
+        {
+          "scope": "Final corrected empty typed hash spec",
+          "result": "PASS; exact-empty output",
+          "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-34/steps/format-empty-hash-regression-final/step-result.json"
+        }
+      ],
+      "post_gate_python_source_normalization": {
+        "path": "tools/candidate/tuple_literal_projection.py",
+        "change": "Removed exactly one surplus final LF after the original gate run.",
+        "before_bytes": 20010,
+        "before_sha256": "3cfa14ceda86d0d04495899fa012aea4e9490a3a4b23ff79972ea39a364be65a",
+        "after_bytes": 20009,
+        "after_sha256": "672a29a91dd823322f490a87c97004e448ddb296d5a29b022aaec3303f5bb25e",
+        "python_ast_with_locations_equal": true,
+        "python_compiled_code_equal": true,
+        "proof": ".cache/task-support/tuple-literal-oracle-20261015-01/final-eof-formatting-review.json",
+        "final_commit_python_refresh": "PASS; all six affected Python gates passed under final-commit-inputs.json and were root-authenticated.",
+        "final_commit_gate_review": ".cache/task-support/tuple-literal-oracle-20261015-01/root-eof-final-review.json"
+      },
+      "supervision": "Final suite and formatting steps exited zero, child reaped, streams complete, process group absent, and owned environments removed."
+    },
+    "stale_full_suite_expectation_red": {
+      "receipt": ".cache/task-support/tuple-literal-oracle-20261015-01/execution-31/steps/full-crystal-specs/step-result.json",
+      "result": "1868 examples, 1 failure, 0 errors, 0 pending",
+      "stdout_sha256": "35c1f2e76e77f4ca475d320f8b7c8ad9de483d732bfc20d43d28e57af0d12ff2",
+      "cause": "The old empty_typed_hash_spec.cr refusal row expected {1, 2} to remain Unsupported after tuple parsing admitted that source.",
+      "resolution": "The obsolete nonempty-tuple refusal and its misleading test title were corrected; the final 153-spec run passed."
+    },
+    "root_adversary_review": {
+      "verdict": "ROBUST",
+      "scope": "Bounded parser and source-owner controls, two selected Pin comparisons, tuple-selected projection, current-parser private V5 integration/refusals, refreshed map, and recorded regression gates.",
+      "residual_open_work": "Broader Pin composition, tuple native semantics, whole-file source closure, and S0-S3 bootstrap remain open."
+    }
+  },
+  "pending_gates": [],
+  "boundaries": {
+    "design": "docs/TUPLE_LITERAL_SDD.md",
+    "implementation_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/tuple_literal_parser.cr",
+      "src/adamas_v2/frontend/tuple_literal_validator.cr",
+      "src/adamas_v2/frontend/expression_parser.cr",
+      "src/adamas_v2/frontend/constant_member_parser.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "src/adamas_v2/frontend/parser_types.cr",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr",
+      "src/adamas_v2/frontend/assignment_rhs_if_owner_validator.cr",
+      "src/adamas_v2/frontend/begin_rescue_ownership_validator.cr",
+      "src/adamas_v2/frontend/begin_rescue_shape_validator.cr",
+      "src/adamas_v2/frontend/named_call_argument_shape_validator.cr",
+      "src/adamas_v2/frontend/named_call_arguments_owner_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+      "src/adamas_v2/frontend/ternary_shape_validator.cr",
+      "tools/candidate/source_span_constant_projection.py",
+      "tools/candidate/tuple_literal_projection.py",
+      "tools/candidate/source_closure_candidate_schema_v5.json",
+      "tools/candidate/source_closure_candidate_tree/member_serializer.cr",
+      "spec/frontend/tuple_literal_spec.cr",
+      "spec/frontend/check_tuple_literal_projection.py",
+      "spec/frontend/empty_typed_hash_spec.cr",
+      "spec/frontend/fixtures/tuple_literal/ordinary.cr",
+      "spec/frontend/fixtures/tuple_literal/pin_values.cr"
+    ],
+    "refresh": "Refresh this packet if any listed implementation input, selected fixture, projection selector, active map binding, wire guard, or pinned toolchain changes. Preserve each receipt-specific input scope; do not turn this bounded packet into a whole-repository or bootstrap claim."
+  },
+  "open_obligations": [
+    "Broader Pin AST parity for parser-positive prefix, typed-hash, macro, and CRLF compositions.",
+    "Tuple runtime, indexing, typing, evaluation, native lowering, or execution.",
+    "VerifiedView and CaptureRunner provenance for tuple artifacts.",
+    "Whole-file Crystal compatibility and S0 to S1 to S2 to S3 bootstrap completion."
+  ]
+}

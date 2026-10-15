@@ -28,8 +28,8 @@ PREDECESSOR_PATH = ROOT / "tools/candidate/schema_history/source_closure_candida
 SCHEMA_LOADER_PATH = ROOT / "tools/candidate/source_closure_candidate_schema_v5.py"
 WIRE_PATH = ROOT / "tools/candidate/source_closure_candidate_tree/wire.py"
 V5_ID = "adamas-v2-candidate-syntax-graph/v5"
-ACTIVE_SCHEMA_SHA256 = "a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb"
-ACTIVE_CANONICAL_SCHEMA_SHA256 = "8970ea20543536788d57e89adc0198b7fe896130b8a4bb19cee98ae134148541"
+ACTIVE_SCHEMA_SHA256 = "1c65fd0292f09014f6f25e6591e3b725800b0bb1dd4cd495ab0ffa8620140578"
+ACTIVE_CANONICAL_SCHEMA_SHA256 = "15caf0bb82c188e629f8e3c432a3984580206e8149e0a9b6df8179a32e4f5e9b"
 HISTORICAL_SCHEMA_SHA256 = "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c"
 HISTORICAL_CANONICAL_SCHEMA_SHA256 = "6563afcc75304dd810b90035c4a51eac36a4c45c0992af05ca331f67d734c61a"
 PREDECESSOR_SHA256 = "48c3f04bfdfcf5722e553a05047212718f75f7ed0fa8b60d238b4702c2cd1a26"
@@ -113,12 +113,13 @@ def active_schema_and_digest(wire: Any) -> tuple[Any, Any, str]:
             and digest == ACTIVE_SCHEMA_SHA256,
             "active loader digest is not the frozen current successor-map digest")
     domain = schema.get("enum_domains", {}).get("SyntaxNodeKind")
-    require(type(domain) is list and len(domain) == 81
+    require(type(domain) is list and len(domain) == 82
             and domain.count("RangeLiteral") == 1
             and domain[77:80] == ["BeginRescue", "RescueArm", "RescueTypeList"]
             and domain[80] == "RangeLiteral"
-            and len(set(domain)) == 81,
-            "active map does not bind the 81-kind RangeLiteral plus Begin/Rescue successor domain")
+            and domain[81] == "TupleLiteral"
+            and len(set(domain)) == 82,
+            "active map does not bind the 82-kind TupleLiteral plus RangeLiteral and Begin/Rescue domain")
     canonical = sha256(wire.canonical_json(schema))
     require(canonical == ACTIVE_CANONICAL_SCHEMA_SHA256,
             "active map canonical digest differs from the frozen wire constant")
@@ -692,21 +693,25 @@ def check() -> None:
     wire = load_module(WIRE_PATH, "_begin_rescue_expression_wire_checker")
     _loader, active_schema, active_digest = active_schema_and_digest(wire)
     historical_schema, historical_digest, historical_raw = historical_schema_and_digest(wire)
-    require(type(wire.BEGIN_RESCUE_SUCCESSOR_RAW_SCHEMA_SHA256) is str
-            and wire.BEGIN_RESCUE_SUCCESSOR_RAW_SCHEMA_SHA256 == active_digest,
-            "wire raw active Begin/Rescue identity is not frozen to the loader-verified current map")
+    require(type(wire.TUPLE_LITERAL_SUCCESSOR_RAW_SCHEMA_SHA256) is str
+            and wire.TUPLE_LITERAL_SUCCESSOR_RAW_SCHEMA_SHA256 == active_digest,
+            "wire raw TupleLiteral successor identity is not frozen to the loader-verified current map")
     canonical_digest = sha256(wire.canonical_json(active_schema))
-    require(type(wire.BEGIN_RESCUE_SUCCESSOR_CANONICAL_SCHEMA_SHA256) is str
-            and wire.BEGIN_RESCUE_SUCCESSOR_CANONICAL_SCHEMA_SHA256 == canonical_digest
+    require(type(wire.TUPLE_LITERAL_SUCCESSOR_CANONICAL_SCHEMA_SHA256) is str
+            and wire.TUPLE_LITERAL_SUCCESSOR_CANONICAL_SCHEMA_SHA256 == canonical_digest
             and canonical_digest == ACTIVE_CANONICAL_SCHEMA_SHA256,
-            "wire canonical active Begin/Rescue identity is not frozen to the loaded schema content")
+            "wire canonical TupleLiteral successor identity is not frozen to the loaded schema content")
     require(wire.BEGIN_RESCUE_LEGACY_RAW_SCHEMA_SHA256 == historical_digest
             and wire.BEGIN_RESCUE_LEGACY_CANONICAL_SCHEMA_SHA256
             == sha256(wire.canonical_json(historical_schema)),
             "wire closed legacy tuple differs from the exact historical c29d map")
-    require(wire.EXCLUSIVE_INDEX_RANGE_SUCCESSOR_RAW_SCHEMA_SHA256 == active_digest
-            and wire.EXCLUSIVE_INDEX_RANGE_SUCCESSOR_CANONICAL_SCHEMA_SHA256 == canonical_digest,
-            "wire RangeLiteral successor tuple differs from the active current map")
+    require(wire.BEGIN_RESCUE_SUCCESSOR_RAW_SCHEMA_SHA256
+            == wire.EXCLUSIVE_INDEX_RANGE_SUCCESSOR_RAW_SCHEMA_SHA256
+            == "a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb"
+            and wire.BEGIN_RESCUE_SUCCESSOR_CANONICAL_SCHEMA_SHA256
+            == wire.EXCLUSIVE_INDEX_RANGE_SUCCESSOR_CANONICAL_SCHEMA_SHA256
+            == "8970ea20543536788d57e89adc0198b7fe896130b8a4bb19cee98ae134148541",
+            "wire changed the preserved Begin/Rescue and RangeLiteral predecessor epoch")
     predecessor = read_regular(PREDECESSOR_PATH, digest=PREDECESSOR_SHA256, label="immutable 77-kind predecessor")
     require(len(predecessor) == 24917, "immutable predecessor byte count changed")
     immediate_predecessor = read_regular(

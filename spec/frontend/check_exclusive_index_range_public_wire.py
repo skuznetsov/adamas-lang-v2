@@ -81,8 +81,9 @@ def load_active_schema() -> tuple[Any, dict[str, Any], str]:
     require(type(digest) is str and digest == sha256(read_regular(SCHEMA_PATH, ARTIFACT_CAP, "V5 schema map")),
             "active schema loader returned a digest different from raw map bytes")
     kinds = schema.get("enum_domains", {}).get("SyntaxNodeKind")
-    require(type(kinds) is list and len(kinds) == 81 and kinds[80] == "RangeLiteral",
-            "active V5 map does not have the append-only 81-kind RangeLiteral domain")
+    require(type(kinds) is list and len(kinds) == 82
+            and kinds[80:] == ["RangeLiteral", "TupleLiteral"],
+            "active V5 map does not have the append-only 82-kind TupleLiteral domain")
     return loader, schema, digest
 
 

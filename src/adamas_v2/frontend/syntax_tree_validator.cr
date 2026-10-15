@@ -93,7 +93,7 @@ module AdamasV2
 
       raise ArgumentError.new("syntax tree arena belongs to another revision") unless @revision.valid_utf8?
       @if_chain_source_index = IfChainSourceIndex.new(@revision)
-      @shape_validator = SyntaxNodeShapeValidator.new(@revision)
+      @shape_validator = SyntaxNodeShapeValidator.new(@revision, @nodes)
       @nodes.each do |node|
         node_refs = node.children
         children = [] of SyntaxNode

@@ -2,7 +2,7 @@
 
 The caller selects only Assign nodes from a final ClassDef/ModuleDef
 NominalBody. This module validates the source-owned Path/equals/RHS corridor
-and the one measured Private/Protected wrapper form.
+and the bounded visibility wrappers used by nominal constants.
 """
 
 from __future__ import annotations
@@ -168,6 +168,31 @@ def _path_layout(projector: Any, raw: dict[str, Any], label: str) -> None:
 
 def _rhs_layout(projector: Any, raw: dict[str, Any]) -> None:
     kind = _kind(projector, raw)
+    if kind == "TupleLiteral":
+        if projector.tuple_literal_schema != "tuple-full-ast-v1":
+            _fail("nominal constant TupleLiteral RHS requires tuple-full-ast-v1")
+        try:
+            tuple_module, source_index = projector._ensure_tuple_source_index()
+        except ValueError as error:
+            _fail(str(error))
+        children = _children(projector, raw)
+        if not children:
+            _fail("nominal constant TupleLiteral RHS requires at least one element")
+        child_kinds = [_kind(projector, child) for child in children]
+        if any(child_kind not in _ALLOWED_RHS | {"TupleLiteral"} for child_kind in child_kinds):
+            _fail("nominal constant TupleLiteral elements must use the existing RHS allowlist")
+        try:
+            tuple_module.validate_candidate_tuple(
+                source_index,
+                raw,
+                children,
+                [_span(projector, child) for child in children],
+            )
+        except tuple_module.TupleLiteralProjectionError as error:
+            _fail(str(error))
+        for child in children:
+            _rhs_layout(projector, child)
+        return
     if kind not in _ALLOWED_RHS:
         _fail(f"nominal constant RHS kind {kind} is outside the allowlist")
     source = projector.source
@@ -306,4 +331,83 @@ def project_visible_constant_assignment(projector: Any, raw: dict[str, Any], con
                 ),
             ),
         ],
+    )
+
+
+def project_tuple_constant_module_visibility(projector: Any, raw: dict[str, Any], context: str):
+    """Project the measured private-module wrapper around tuple constants.
+
+    Crystal represents ``private module X`` as a VisibilityModifier wrapping a
+    ModuleDef. This exact wrapper is admitted only on the tuple-selected
+    nominal-constant route and only when the module directly owns a tuple
+    constant. The module and its body are then projected by the existing
+    nominal path.
+    """
+    if (
+        context != "nominal-root" or
+        projector.tuple_literal_schema != "tuple-full-ast-v1" or
+        projector.nominal_constant_schema != NOMINAL_CONSTANT_SCHEMA or
+        projector.property_schema != PROPERTY_SCHEMA or
+        projector.def_field_schema != DEF_SCHEMA or
+        projector.ast_field_schema != AST_SCHEMA
+    ):
+        _fail("tuple constant ModuleDef visibility requires the exact tuple-selected nominal route")
+    _strict_node(raw, _VISIBILITY_FIELDS, "tuple constant ModuleDef VisibilityModifier")
+    if _kind(projector, raw) != "VisibilityModifier":
+        _fail("tuple constant ModuleDef owner must be a VisibilityModifier")
+    visibility = raw.get("visibility")
+    if visibility != "Private":
+        _fail("tuple constant ModuleDef visibility must be Private")
+    spelling = b"private"
+    wrapped = _children(projector, raw)
+    if len(wrapped) != 1 or _kind(projector, wrapped[0]) != "ModuleDef":
+        _fail("tuple constant ModuleDef visibility must own exactly one ModuleDef")
+    module = wrapped[0]
+    module_children = _children(projector, module)
+    if (
+        len(module_children) != 2 or
+        _kind(projector, module_children[0]) != "Path" or
+        _kind(projector, module_children[1]) != "NominalBody"
+    ):
+        _fail("tuple constant visibility requires the existing exact ModuleDef shape")
+    declarations = _children(projector, module_children[1])
+    tuple_assignments = [
+        declaration
+        for declaration in declarations
+        if _kind(projector, declaration) == "Assign"
+        and len(_children(projector, declaration)) == 2
+        and _kind(projector, _children(projector, declaration)[0]) == "Path"
+        and _kind(projector, _children(projector, declaration)[1]) == "TupleLiteral"
+    ]
+    if not tuple_assignments:
+        _fail("tuple-selected ModuleDef visibility requires a direct tuple constant")
+    for assignment in tuple_assignments:
+        _validate_assignment(projector, assignment, "nominal-owner-constant")
+
+    wrapper_span = _span(projector, raw)
+    module_span = _span(projector, module)
+    if wrapper_span[1] != module_span[1] or wrapper_span[0] >= module_span[0]:
+        _fail("tuple constant ModuleDef visibility must end with its owned ModuleDef")
+    keyword_span = (wrapper_span[0], wrapper_span[0] + len(spelling))
+    _keyword(projector.source, keyword_span, spelling, "tuple constant ModuleDef visibility")
+    _line_prefix(projector.source, wrapper_span[0], "tuple constant ModuleDef visibility indentation")
+    _horizontal_gap(
+        projector.source,
+        keyword_span[1],
+        module_span[0],
+        "tuple constant visibility and ModuleDef",
+        nonempty=True,
+    )
+    _keyword(
+        projector.source,
+        (module_span[0], module_span[0] + len(b"module")),
+        b"module",
+        "tuple constant ModuleDef keyword",
+    )
+
+    return projector._make(
+        "Crystal::VisibilityModifier",
+        wrapper_span,
+        {"modifier": visibility, "has_doc": False},
+        children=[("exp", lambda: projector.emit(module, context="nominal"))],
     )

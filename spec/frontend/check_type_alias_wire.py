@@ -18,7 +18,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = ROOT / "tools/candidate/source_closure_candidate_schema_v5.json"
 HISTORICAL_SCHEMA_PATH = ROOT / "tools/candidate/schema_history/source_closure_candidate_schema_v5.c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c.json"
-EXPECTED_ACTIVE_SCHEMA_SHA256 = "a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb"
+EXPECTED_ACTIVE_SCHEMA_SHA256 = "1c65fd0292f09014f6f25e6591e3b725800b0bb1dd4cd495ab0ffa8620140578"
 EXPECTED_HISTORICAL_SCHEMA_SHA256 = "c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c"
 WIRE_PATH = ROOT / "tools/candidate/source_closure_candidate_tree/wire.py"
 MANIFEST = "a" * 64
@@ -232,7 +232,7 @@ def rejected(wire: Any, label: str, artifact: tuple[bytes, dict[str, Any]]) -> N
 def main() -> int:
     current_raw = SCHEMA_PATH.read_bytes()
     if sha256(current_raw) != EXPECTED_ACTIVE_SCHEMA_SHA256:
-        fail("active V5 schema map differs from the current 81-kind RangeLiteral epoch")
+        fail("active V5 schema map differs from the current 82-kind TupleLiteral epoch")
     schema = json.loads(current_raw.decode("utf-8"))
     kinds = schema.get("enum_domains", {}).get("SyntaxNodeKind")
     historical_raw = HISTORICAL_SCHEMA_PATH.read_bytes()
@@ -242,18 +242,18 @@ def main() -> int:
     historical_kinds = historical.get("enum_domains", {}).get("SyntaxNodeKind")
     if (
         type(kinds) is not list
-        or len(kinds) != 81
-        or len(set(kinds)) != 81
+        or len(kinds) != 82
+        or len(set(kinds)) != 82
         or type(historical_kinds) is not list
         or len(historical_kinds) != 80
         or len(set(historical_kinds)) != 80
         or historical_kinds[76] != "TypeAlias"
         or historical_kinds[77:] != ["BeginRescue", "RescueArm", "RescueTypeList"]
         or kinds[:80] != historical_kinds
-        or kinds[80:] != ["RangeLiteral"]
+        or kinds[80:] != ["RangeLiteral", "TupleLiteral"]
     ):
         fail(
-            "active V5 schema is not the exact append-only 81-kind RangeLiteral successor of immutable c29d"
+            "active V5 schema is not the exact append-only 82-kind TupleLiteral successor of immutable c29d"
         )
     wire = load_wire()
 

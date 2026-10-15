@@ -95,7 +95,7 @@ describe "candidate schema v4/v5 append-only producer domains" do
       CandidateSourceClosureTree::MemberSerializer::V4_SYNTAX_NODE_KINDS
     )
     named_argument_domain_map_kinds("tools/candidate/source_closure_candidate_schema_v5.json").should eq(
-      CandidateSourceClosureTree::MemberSerializer::V5_SYNTAX_NODE_KINDS + %w(BeginRescue RescueArm RescueTypeList RangeLiteral)
+      CandidateSourceClosureTree::MemberSerializer::V5_SYNTAX_NODE_KINDS + %w(BeginRescue RescueArm RescueTypeList RangeLiteral TupleLiteral)
     )
     named_argument_domain_map_kinds("spec/frontend/fixtures/begin_rescue_wire_guard/held_v5_schema_map.json").should eq(
       CandidateSourceClosureTree::MemberSerializer::V5_SYNTAX_NODE_KINDS
@@ -162,9 +162,9 @@ describe "candidate schema v4/v5 append-only producer domains" do
     historical_schema_bytes = File.read(historical_schema_path)
     historical_schema_sha256 = Digest::SHA256.hexdigest(historical_schema_bytes)
 
-    schema_sha256.should eq("a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb")
+    schema_sha256.should eq("1c65fd0292f09014f6f25e6591e3b725800b0bb1dd4cd495ab0ffa8620140578")
     named_argument_domain_map_kinds(schema_path).should eq(
-      CandidateSourceClosureTree::MemberSerializer::V5_SYNTAX_NODE_KINDS + %w(BeginRescue RescueArm RescueTypeList RangeLiteral)
+      CandidateSourceClosureTree::MemberSerializer::V5_SYNTAX_NODE_KINDS + %w(BeginRescue RescueArm RescueTypeList RangeLiteral TupleLiteral)
     )
     historical_schema_bytes.bytesize.should eq(26448)
     historical_schema_sha256.should eq("c29d791c5c57033801a3062f800b4f1a1e2f826c4e8ecd11358360851bf2067c")
@@ -390,7 +390,7 @@ describe "candidate schema v4/v5 append-only producer domains" do
 
     current_schema_path = "tools/candidate/source_closure_candidate_schema_v5.json"
     current_schema_sha256 = Digest::SHA256.hexdigest(File.read(current_schema_path))
-    current_schema_sha256.should eq("a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb")
+    current_schema_sha256.should eq("1c65fd0292f09014f6f25e6591e3b725800b0bb1dd4cd495ab0ffa8620140578")
     {current_schema_sha256, "c795601a6821e39d9558b6aba8fb0bd8e52c779d0b06e321afdc982cd3eeb6e7"}.each do |schema_sha256|
       base = File.tempname(prefix: "range-capture-identity", suffix: nil)
       repo_root = File.join(base, "repo")

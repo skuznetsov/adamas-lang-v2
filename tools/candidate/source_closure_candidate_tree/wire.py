@@ -38,6 +38,9 @@ BEGIN_RESCUE_GUARD_MESSAGE = "Begin/Rescue transport is guard-only in this V5 wi
 EXCLUSIVE_INDEX_RANGE_SUCCESSOR_RAW_SCHEMA_SHA256: str | None = "a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb"
 EXCLUSIVE_INDEX_RANGE_SUCCESSOR_CANONICAL_SCHEMA_SHA256: str | None = "8970ea20543536788d57e89adc0198b7fe896130b8a4bb19cee98ae134148541"
 EXCLUSIVE_INDEX_RANGE_GUARD_MESSAGE = "RangeLiteral transport is guard-only in this V5 wire profile"
+TUPLE_LITERAL_SUCCESSOR_RAW_SCHEMA_SHA256: str | None = "1c65fd0292f09014f6f25e6591e3b725800b0bb1dd4cd495ab0ffa8620140578"
+TUPLE_LITERAL_SUCCESSOR_CANONICAL_SCHEMA_SHA256: str | None = "15caf0bb82c188e629f8e3c432a3984580206e8149e0a9b6df8179a32e4f5e9b"
+TUPLE_LITERAL_GUARD_MESSAGE = "TupleLiteral transport requires the exact tuple-full-ast-v1 successor map"
 MAX_JSON_DEPTH = 64
 MAX_VIEW_BYTES = 128 * 1024
 MAX_MEMBERS = 256
@@ -501,6 +504,28 @@ def _exclusive_index_range_helper():
     return module
 
 
+def _tuple_literal_projection_helper():
+    module_name = "_adamas_candidate_tuple_literal_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    try:
+        helper_path = Path(__file__).parents[1] / "tuple_literal_projection.py"
+        spec = importlib.util.spec_from_file_location(module_name, helper_path)
+        if spec is None or spec.loader is None:
+            raise CandidateWireError("The fixed TupleLiteral source validator cannot be loaded")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(module_name, None)
+        raise
+    if not callable(getattr(module, "validate_wire_tuple_literals", None)):
+        sys.modules.pop(module_name, None)
+        raise CandidateWireError("The fixed TupleLiteral source validator has no entry point")
+    return module
+
+
 def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any],
                    candidate_schema_id: str = CANDIDATE_SCHEMA_ID_V4,
                    verified_schema_sha256: str | None = None,
@@ -558,7 +583,20 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any],
                 )
             except CandidateWireError:
                 legacy_authenticated = False
-        if not (active_authenticated or legacy_authenticated):
+        tuple_successor_authenticated = (
+            candidate_schema_id == CANDIDATE_SCHEMA_ID_V5
+            and verified_schema_sha256 == TUPLE_LITERAL_SUCCESSOR_RAW_SCHEMA_SHA256
+            and capture_schema_sha256 == TUPLE_LITERAL_SUCCESSOR_RAW_SCHEMA_SHA256
+        )
+        if tuple_successor_authenticated:
+            try:
+                tuple_successor_authenticated = (
+                    sha256(canonical_json(schema))
+                    == TUPLE_LITERAL_SUCCESSOR_CANONICAL_SCHEMA_SHA256
+                )
+            except CandidateWireError:
+                tuple_successor_authenticated = False
+        if not (active_authenticated or legacy_authenticated or tuple_successor_authenticated):
             raise CandidateWireError(BEGIN_RESCUE_GUARD_MESSAGE)
     range_family_kinds = {"RangeLiteral"}
     has_range = any(type(node) is dict and node.get("kind") in range_family_kinds for node in nodes)
@@ -578,8 +616,39 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any],
                 )
             except CandidateWireError:
                 authenticated = False
-        if not authenticated:
+        tuple_successor_authenticated = (
+            candidate_schema_id == CANDIDATE_SCHEMA_ID_V5
+            and verified_schema_sha256 == TUPLE_LITERAL_SUCCESSOR_RAW_SCHEMA_SHA256
+            and capture_schema_sha256 == TUPLE_LITERAL_SUCCESSOR_RAW_SCHEMA_SHA256
+        )
+        if tuple_successor_authenticated:
+            try:
+                tuple_successor_authenticated = (
+                    sha256(canonical_json(schema))
+                    == TUPLE_LITERAL_SUCCESSOR_CANONICAL_SCHEMA_SHA256
+                )
+            except CandidateWireError:
+                tuple_successor_authenticated = False
+        if not (authenticated or tuple_successor_authenticated):
             raise CandidateWireError(EXCLUSIVE_INDEX_RANGE_GUARD_MESSAGE)
+    tuple_family_kinds = {"TupleLiteral"}
+    has_tuple_literal = any(type(node) is dict and node.get("kind") in tuple_family_kinds for node in nodes)
+    if has_tuple_literal:
+        authenticated = (
+            candidate_schema_id == CANDIDATE_SCHEMA_ID_V5
+            and verified_schema_sha256 == TUPLE_LITERAL_SUCCESSOR_RAW_SCHEMA_SHA256
+            and capture_schema_sha256 == TUPLE_LITERAL_SUCCESSOR_RAW_SCHEMA_SHA256
+        )
+        if authenticated:
+            try:
+                authenticated = (
+                    sha256(canonical_json(schema))
+                    == TUPLE_LITERAL_SUCCESSOR_CANONICAL_SCHEMA_SHA256
+                )
+            except CandidateWireError:
+                authenticated = False
+        if not authenticated:
+            raise CandidateWireError(TUPLE_LITERAL_GUARD_MESSAGE)
     kinds = set(schema["enum_domains"]["SyntaxNodeKind"])
     call_forms = set(schema["enum_domains"]["CallForm"])
     visibility = set(schema["enum_domains"]["DeclarationVisibility"])
@@ -668,6 +737,13 @@ def _validate_tree(value: Any, *, source_bytes: bytes, schema: dict[str, Any],
             raise
         except Exception as exc:
             raise CandidateWireError(f"Exclusive IndexRead range transport is invalid: {exc}") from exc
+    if has_tuple_literal:
+        try:
+            _tuple_literal_projection_helper().validate_wire_tuple_literals(
+                nodes, child_slots, spans, source_bytes,
+            )
+        except Exception as exc:
+            raise CandidateWireError(f"TupleLiteral transport is invalid: {exc}") from exc
     protected_begin_call_indices: set[int] = set()
     if has_begin_rescue:
         try:

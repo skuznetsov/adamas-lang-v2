@@ -104,12 +104,12 @@ def run():
                 or raw != digest(map_bytes)
                 or syntax_kinds != module.EXPECTED_ENUM_DOMAINS["SyntaxNodeKind"]
                 or not isinstance(syntax_kinds, list)
-                or len(syntax_kinds) != 81
-                or syntax_kinds[77:81] != ["BeginRescue", "RescueArm", "RescueTypeList", "RangeLiteral"]
+                or len(syntax_kinds) != 82
+                or syntax_kinds[77:82] != ["BeginRescue", "RescueArm", "RescueTypeList", "RangeLiteral", "TupleLiteral"]
                 or doc.get("coverage", {}).get("enum_domains") != doc.get("enum_domains")
-                or len(module.EXPECTED_SOURCE_BINDINGS) != 71
+                or len(module.EXPECTED_SOURCE_BINDINGS) != 74
                 or not isinstance(source_paths, list)
-                or len(source_paths) != 71
+                or len(source_paths) != 74
                 or "src/adamas_v2/frontend/character_literal_shape_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/named_call_arguments_call_block_owner_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/begin_rescue_ownership_validator.cr" not in source_paths
@@ -119,6 +119,9 @@ def run():
                 or "src/adamas_v2/frontend/exclusive_index_range_ownership_validator.cr" not in source_paths
                 or "src/adamas_v2/frontend/function_definition_parser.cr" not in source_paths
                 or "src/adamas_v2/frontend/return_while_ownership_validator.cr" not in source_paths
+                or "src/adamas_v2/frontend/constant_member_parser.cr" not in source_paths
+                or "src/adamas_v2/frontend/tuple_literal_parser.cr" not in source_paths
+                or "src/adamas_v2/frontend/tuple_literal_validator.cr" not in source_paths
                 or set(source_paths) != set(module.EXPECTED_SOURCE_BINDINGS)
                 or parser_source_bytes > module.MAX_COVERAGE_SOURCE_BYTES_EACH
                 or doc.get("capture_limits", {}).get("source_bytes_per_member") != module.MAX_SOURCE_BYTES_EACH

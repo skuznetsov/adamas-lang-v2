@@ -13,6 +13,7 @@ module AdamasV2
     @index_writes : IndexWriteParser
     @exclusive_index_ranges : ExclusiveIndexRangeParser
     @empty_typed_hashes : EmptyTypedHashParser
+    @tuple_literals : TupleLiteralParser
     @empty_typed_arrays : EmptyTypedArrayParser
     @ternary_parser : TernaryParser
     @op_assignments : OpAssignmentParser
@@ -34,6 +35,7 @@ module AdamasV2
       @index_writes = IndexWriteParser.new(@session)
       @exclusive_index_ranges = ExclusiveIndexRangeParser.new(@session)
       @empty_typed_hashes = EmptyTypedHashParser.new(@session, @paths)
+      @tuple_literals = TupleLiteralParser.new(@session, ->(body_context : StatementContext) { parse(body_context) })
       @empty_typed_arrays = EmptyTypedArrayParser.new(@session, @paths)
       @ternary_parser = TernaryParser.new(@session)
       @op_assignments = OpAssignmentParser.new(@session)
@@ -456,7 +458,16 @@ module AdamasV2
       when .left_paren?
         parse_parenthesized(token, context)
       when .left_brace?
-        @empty_typed_hashes.parse(token)
+        next_item = @session.peek_after_ignored(1)
+        if next_token = next_item.as?(ParseToken)
+          if next_token.kind.right_brace?
+            @empty_typed_hashes.parse(token)
+          else
+            @tuple_literals.parse(token, context)
+          end
+        else
+          @tuple_literals.parse(token, context)
+        end
       when .left_bracket?
         @empty_typed_arrays.parse(token)
       when .keyword?

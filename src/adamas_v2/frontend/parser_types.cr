@@ -371,6 +371,10 @@ module AdamasV2
       return true if node.kind.in?(SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::NumberLiteral,
                        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::Path)
 
+      if node.kind.tuple_literal?
+        return !node.children.empty? && node.children.all? { |child| nominal_constant_rhs?(child) }
+      end
+
       node.kind.call? && node.call_form == CallForm::Implicit && node.children.empty?
     end
 

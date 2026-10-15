@@ -95,8 +95,17 @@ end
 fixture_path = ARGV[0]? || raise "expected frozen SourceSpan fixture path"
 output_path = ARGV[1]? || raise "expected candidate wire output path"
 ast_field_schema = ARGV[2]? || "generic-types-v2"
+tuple_literal_schema = ARGV[3]?
 unless {"generic-types-v2", "call-block-params-v1"}.includes?(ast_field_schema)
   raise "unsupported candidate AST field schema: #{ast_field_schema}"
+end
+if tuple_literal_schema
+  unless tuple_literal_schema == "tuple-full-ast-v1"
+    raise "unsupported TupleLiteral projection schema: #{tuple_literal_schema}"
+  end
+  unless ast_field_schema == "generic-types-v2"
+    raise "tuple-full-ast-v1 requires the generic-types-v2 AST field schema"
+  end
 end
 fixture = JSON.parse(File.read(fixture_path))
 source = fixture["source"].as_s
@@ -125,6 +134,9 @@ File.write(output_path, JSON.build do |json|
     json.field "candidate", "AdamasV2"
     if ast_field_schema == "call-block-params-v1"
       json.field "ast_field_schema", ast_field_schema
+    end
+    if tuple_literal_schema
+      json.field "tuple_literal_schema", tuple_literal_schema
     end
     json.field "cases" do
       json.array do

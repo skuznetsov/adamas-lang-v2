@@ -19,7 +19,10 @@ module AdamasV2
       target, operator = parse_target_and_operator(token)
       target_span = @session.span_for(target)
 
-      rhs_token = @session.current_token
+      # The RHS lookahead must see the same parser-directed brace token as the
+      # expression parser. Nominal members are not method-body statements, so
+      # they do not already sit under the statement-level empty-hash preflight.
+      rhs_token = @session.with_empty_typed_hash_preflight { @session.current_token }
       unless rhs_token
         item = @session.current_item
         if item.nil? || missing_value_after_line_break?(item)
