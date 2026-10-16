@@ -13,7 +13,10 @@ private def function_slice_revision(source : String, label : String) : AdamasV2:
 end
 
 private def function_slice_output(label : String) : String
-  "/private/tmp/adamas-function-#{Process.pid}-#{label}"
+  File.join(
+    ENV["TMPDIR"]? || "/private/tmp",
+    "adamas-function-#{Process.pid}-#{label}"
+  )
 end
 
 private def function_slice_harness(source : String, label : String, mode : String, expected : String) : Nil
@@ -74,7 +77,9 @@ private def function_slice_diagnostic(
   result.success?.should be_false
   result.diagnostic.not_nil!.code.should eq(expected)
   File.exists?(output).should be_false
-  Dir.glob("/private/tmp/.#{File.basename(output)}.adamas-native-#{Process.pid}-*").should be_empty
+  Dir.glob(
+    File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")
+  ).should be_empty
 ensure
   FileUtils.rm_rf(output) if output
 end
@@ -153,7 +158,11 @@ end
 module AdamasV2
   def self.function_slice_compile_tree_without_program(tree : ScalarTree, manifest : String) : String
     toolchain = NativeToolchain.new(manifest)
-    LLVMScalarBackend.new(toolchain, manifest).compile(tree, "/private/tmp/adamas-function-rejected-tree", true, "debug")
+    output = File.join(
+      ENV["TMPDIR"]? || "/private/tmp",
+      "adamas-function-rejected-tree-#{Process.pid}"
+    )
+    LLVMScalarBackend.new(toolchain, manifest).compile(tree, output, true, "debug")
   end
 end
 

@@ -13,7 +13,10 @@ private def source_unit_guard_revision(source : String, label : String) : Adamas
 end
 
 private def source_unit_guard_output(label : String) : String
-  "/private/tmp/adamas-source-unit-guard-#{Process.pid}-#{label}"
+  File.join(
+    ENV["TMPDIR"]? || "/private/tmp",
+    "adamas-source-unit-guard-#{Process.pid}-#{label}"
+  )
 end
 
 private def source_unit_guard_diagnostic(source : String, label : String) : Nil
@@ -30,7 +33,9 @@ private def source_unit_guard_diagnostic(source : String, label : String) : Nil
   result.executable_path.should be_nil
   result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
   File.exists?(output).should be_false
-  Dir.glob("/private/tmp/.#{File.basename(output)}.adamas-native-#{Process.pid}-*").should be_empty
+  Dir.glob(
+    File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")
+  ).should be_empty
 ensure
   FileUtils.rm_rf(output) if output
 end

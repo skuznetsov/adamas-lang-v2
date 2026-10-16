@@ -13,7 +13,10 @@ private def nominal_guard_revision(source : String, label : String) : AdamasV2::
 end
 
 private def nominal_guard_output(label : String) : String
-  "/private/tmp/adamas-v2-nominal-guard-#{Process.pid}-#{label}"
+  File.join(
+    ENV["TMPDIR"]? || "/private/tmp",
+    "adamas-v2-nominal-guard-#{Process.pid}-#{label}"
+  )
 end
 
 private def assert_nominal_guard(source : String, label : String) : Nil
@@ -29,7 +32,9 @@ private def assert_nominal_guard(source : String, label : String) : Nil
   result.executable_path.should be_nil
   result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
   File.exists?(output).should be_false
-  Dir.glob("/private/tmp/.#{File.basename(output)}.adamas-native-#{Process.pid}-*").should be_empty
+  Dir.glob(
+    File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")
+  ).should be_empty
 ensure
   FileUtils.rm_rf(output) if output
 end
