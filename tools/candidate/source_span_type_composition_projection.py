@@ -178,6 +178,14 @@ def project_type_composition(projector: Any, raw: dict[str, Any], context: str) 
             # Union is not part of the admitted getter corridor.
             allowed_child_kinds = {"Path"}
             arm_context = "union-getter-path-arm"
+        elif context == "union-method-result":
+            # Method results use a separate direct nominal owner route. Do not
+            # inherit the broader parameter/generic composition policy here:
+            # only ordered Path arms are measured for this result slot.
+            if any(byte in projector.source[span[0] : span[1]] for byte in (b"\r", b"\n")):
+                raise ProjectionError("method-result UnionType cannot contain CR or LF")
+            allowed_child_kinds = {"Path"}
+            arm_context = "union-method-result-path-arm"
         else:
             if context not in _ROOT_UNION_CONTEXTS and context not in _GROUP_CONTEXTS:
                 raise ProjectionError("UnionType is outside an admitted type-composition owner slot")

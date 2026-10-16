@@ -82,6 +82,72 @@ private def union_type_syntax_expect_unsupported(case_id : String, source : Stri
 end
 
 describe "measured union and grouped type syntax" do
+  it "admits a flat Path Union in a receiver-free nominal MethodSignature result" do
+    source = "struct PinnedCrystalProfilePaths\n  def load(target : String) : PinnedCrystalSourceEnvironment | PinnedProfileRefusal\n    target\n  end\nend\n"
+    result = union_type_syntax_result("nominal_method_result_path_union", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "load" }.not_nil!
+    method.children.size.should eq(2)
+    signature = tree.resolve(method.children.first)
+    signature.kind.method_signature?.should be_true
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.to_s.should eq("UnionType")
+    result_type.ref.should eq(union_type_syntax_assert_union(
+      tree,
+      source,
+      "PinnedCrystalSourceEnvironment | PinnedProfileRefusal",
+      ["PinnedCrystalSourceEnvironment", "PinnedProfileRefusal"],
+      ["Path", "Path"]
+    ).ref)
+    signature.children.last.should eq(result_type.ref)
+    method.children.first.should eq(signature.ref)
+    method.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["MethodSignature", "MethodBody"])
+  end
+
+  it "admits a zero-parameter class method result Union" do
+    source = "class C\n  def f() : Int32 | String\n  end\nend\n"
+    result = union_type_syntax_result("zero_parameter_nominal_result_union", source)
+    tree = union_type_syntax_complete(result)
+    next unless tree
+
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    union = tree.resolve(signature.children.last)
+    union.ref.should eq(union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"]).ref)
+    signature.children.last.should eq(union.ref)
+    method.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["MethodSignature", "MethodBody"])
+  end
+
+  it "admits direct private and protected result Union wrappers already owned by the nominal corridor" do
+    {
+      {"private", "class C\n  private def f() : Int32 | String\n  end\nend\n"},
+      {"protected", "class C\n  protected def f() : Int32 | String\n  end\nend\n"},
+    }.each do |visibility, source|
+      result = union_type_syntax_result("#{visibility}_nominal_result_union", source)
+      tree = union_type_syntax_complete(result)
+      next unless tree
+
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+      wrapper = tree.nodes.find { |node| node.kind.visibility_modifier? }.not_nil!
+      wrapper.children.should eq([method.ref])
+      wrapper.visibility.to_s.downcase.should eq(visibility)
+      signature = tree.resolve(method.children.first)
+      union = tree.resolve(signature.children.last)
+      union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"]).ref.should eq(union.ref)
+    end
+  end
+
+  it "keeps Generic applications outside private and protected method result positions" do
+    {
+      {"private", "class C\n  private def f() : Array(Int32)\n  end\nend\n"},
+      {"protected", "class C\n  protected def f() : Array(Int32)\n  end\nend\n"},
+    }.each do |visibility, source|
+      union_type_syntax_expect_unsupported("#{visibility}_generic_result_remains_guarded", source)
+    end
+  end
+
   it "keeps the earlier direct nominal getter union as ordered Path arms" do
     source = "struct IntegerLiteralPayload\n  getter value : Int64 | UInt64\nend\n"
     result = union_type_syntax_result("prior_nominal_getter_union", source)
@@ -333,6 +399,23 @@ describe "union owner and composition boundaries" do
   it "keeps Self composition outside nominal Union admission" do
     source = "class C\n  def f(value : self | Int32)\n  end\nend\n"
     union_type_syntax_expect_unsupported("nominal_self_union_parameter", source)
+  end
+
+  it "keeps a receiver-qualified nominal result Union outside the receiver-free corridor" do
+    source = "class C\n  def self.f() : Int32 | String\n    1\n  end\nend\n"
+    union_type_syntax_expect_unsupported("receiver_method_union_result", source)
+  end
+
+  it "keeps grouped, nilable, Generic-arm, and Self-arm nominal result Unions outside this flat Path slice" do
+    [
+      "class C\n  def f() : (Int32 | String)\n  end\nend\n",
+      "class C\n  def f() : Int32 | String?\n  end\nend\n",
+      "class C\n  def f() : Int32 | Array(String)\n  end\nend\n",
+      "class C\n  def f() : Int32 | self\n  end\nend\n",
+      "class C\n  def f() : Array(Int32 | String)\n  end\nend\n",
+    ].each_with_index do |source, index|
+      union_type_syntax_expect_unsupported("nominal_result_union_retained_guard_#{index}", source)
+    end
   end
 
   it "keeps a Generic nested below an instance-variable Union outside the admitted owner" do

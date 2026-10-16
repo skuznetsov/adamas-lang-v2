@@ -4783,6 +4783,7 @@ class SourceSpanProjector:
         allow_generic_parameter_types: bool | None = None,
         allow_generic_result_types: bool | None = None,
         allow_union_composition: bool = False,
+        allow_union_method_result: bool = False,
         allow_union_empty_nop_point: bool | None = None,
         allow_multiline_typed_header: bool = False,
         allow_case_control: bool = False,
@@ -4819,6 +4820,13 @@ class SourceSpanProjector:
             if allow_generic_result_types is None
             else allow_generic_result_types
         ) and not has_receiver
+        if allow_union_method_result and (
+            self.union_type_schema != "union-type-v1"
+            or self.ast_field_schema != "generic-types-v2"
+        ):
+            raise ProjectionError(
+                "method result UnionType requires the exact union-type-v1/generic-types-v2 profile"
+            )
         signature_index = 1 if has_receiver else 0
         body_index = signature_index + 1
         if len(children) != (3 if has_receiver else 2) or self._child_kind(children[signature_index]) != "MethodSignature" or self._child_kind(children[body_index]) != "MethodBody":
@@ -4882,6 +4890,7 @@ class SourceSpanProjector:
                 signature_entries.append(item)
                 self._method_keyword_separator_markers_projected += 1
             elif (kind in {"Path", "NilableType", "SelfType"} or
+                  (kind == "UnionType" and allow_union_method_result and not has_receiver) or
                   (generic_result_types_in_method and kind == "GenericType")) and return_type is None:
                 return_type = item
             else:
@@ -5019,6 +5028,8 @@ class SourceSpanProjector:
                 result_context = "receiver-result"
             elif self._child_kind(return_type) == "SelfType":
                 result_context = "method-result"
+            elif self._child_kind(return_type) == "UnionType":
+                result_context = "union-method-result"
             else:
                 result_context = "method-type" if generic_result_types_in_method else "type"
             edges.append(("return_type", lambda: self.emit(return_type, context=result_context)))
@@ -5043,6 +5054,10 @@ class SourceSpanProjector:
             allow_union_composition
             if allow_union_empty_nop_point is None
             else allow_union_empty_nop_point
+        ) or (
+            allow_union_method_result
+            and return_type is not None
+            and self._child_kind(return_type) == "UnionType"
         )
         union_empty_nop_point = (
             self.union_type_schema == "union-type-v1"
@@ -6170,6 +6185,11 @@ class SourceSpanProjector:
                 allow_union_composition=(
                     (context == "nominal" or visibility_multiline_method or empty_hash_method or empty_array_inventory_method)
                     and self.union_type_schema == "union-type-v1"
+                ),
+                allow_union_method_result=(
+                    context in {"nominal", "visibility-method"}
+                    and self.union_type_schema == "union-type-v1"
+                    and self.ast_field_schema == "generic-types-v2"
                 ),
                 allow_union_empty_nop_point=(
                     False if visibility_multiline_method or empty_hash_method or empty_array_inventory_method else None

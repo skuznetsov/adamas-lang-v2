@@ -111,6 +111,7 @@ module AdamasV2
                    visibility_method_body_statements(selected_statements),
                    parameter_type_position: TypeParsePosition::NominalMethodParameter,
                    instance_variable_parameter_type_position: TypeParsePosition::NominalInstanceVariableParameter,
+                   result_type_position: TypeParsePosition::VisibilityNominalMethodResult,
                    allow_multiline_typed_header: true
                  )
                end

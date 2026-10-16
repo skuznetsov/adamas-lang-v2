@@ -88,6 +88,8 @@ module AdamasV2
           validate_instance_variable_parameter_route!(parent, slot, slot_root, parent_index)
         when "MethodParameter"
           validate_nominal_generic_parameter_route!(parent, slot, slot_root, crossed_generic_argument, composition_index, parent_index)
+        when "MethodSignature"
+          validate_nominal_method_result_union_route!(parent, slot, slot_root, crossed_generic_argument, composition_index, parent_index)
         when "TypeAlias"
           validate_type_alias_union_route!(parent, slot, slot_root, crossed_generic_argument, composition_index, parent_index)
         when "TypeDeclaration"
@@ -159,6 +161,26 @@ module AdamasV2
         raise ArgumentError.new("nominal method UnionType/GroupedType composition requires an existing no-default Generic root")
       end
       validate_direct_nominal_method_parameter_owner!(parameter_index, parent_index)
+    end
+
+    private def validate_nominal_method_result_union_route!(signature_index : Int32, slot : Int32?, type_root_index : Int32,
+                                                            crossed_generic_argument : Bool, composition_index : Int32,
+                                                            parent_index : Array(Int32)) : Nil
+      signature = @nodes[signature_index]
+      composition = @nodes[composition_index]
+      unless slot == signature.children.size - 1 && signature.children.last? == composition.ref &&
+             !crossed_generic_argument && type_root_index == composition_index &&
+             composition.kind.to_s == "UnionType" && composition.children.size >= 2 &&
+             composition.children.all? { |ref| @nodes[ref.index.to_i32].kind.path? } &&
+             @layout.line_terminator_free?(composition.span.start_byte, composition.span.end_byte)
+        raise ArgumentError.new("nominal MethodSignature result permits only a direct flat Path-arm UnionType")
+      end
+
+      method_index = parent_index[signature_index]
+      owner_validator = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
+      unless method_index >= 0 && owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true)
+        raise ArgumentError.new("nominal MethodSignature result UnionType requires an admitted receiver-free nominal MethodDef")
+      end
     end
 
     private def validate_getter_type_declaration_route!(declaration_index : Int32, slot : Int32?, type_root_index : Int32,

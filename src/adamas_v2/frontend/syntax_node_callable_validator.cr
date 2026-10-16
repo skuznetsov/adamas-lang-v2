@@ -190,7 +190,7 @@ module AdamasV2
       children : Array(SyntaxNode),
       parameter_facts : Array(MethodParameterFact),
     ) : Bool
-      has_result = children.last?.try(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType, SyntaxNodeKind::GenericType)) || false
+      has_result = children.last?.try(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType, SyntaxNodeKind::GenericType, SyntaxNodeKind::UnionType)) || false
       elements = has_result ? children[0...-1] : children
       return false unless elements.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter, SyntaxNodeKind::MethodKeywordSeparator))
       parameters = elements.reject(&.kind.method_keyword_separator?)

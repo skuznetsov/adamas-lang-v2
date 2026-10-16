@@ -436,6 +436,86 @@ private def union_type_guard_nominal_generic_result_tree(
   {builder, root}
 end
 
+private def union_type_guard_nominal_result_tree(
+  source : String,
+  label : String,
+  route : String = "direct",
+) : {UnionTypeGuardTreeBuilder, AdamasV2::NodeRef}
+  builder = UnionTypeGuardTreeBuilder.new(source, label)
+  union_start = source.index("Int32").not_nil!.to_i64
+  second_start = source.index("String", union_start).not_nil!.to_i64
+  union_end = second_start + "String".bytesize.to_i64
+  first = union_type_guard_path(builder, "Int32", union_start)
+  second = union_type_guard_path(builder, "String", second_start)
+  union = builder.append(
+    AdamasV2::SyntaxNodeKind::UnionType,
+    builder.span(union_start, union_end),
+    [first, second]
+  )
+
+  result = union
+  if route == "grouped"
+    group_start = source.index("(Int32 | String)").not_nil!.to_i64
+    result = builder.append(
+      AdamasV2::SyntaxNodeKind::GroupedType,
+      builder.span(group_start, group_start + "(Int32 | String)".bytesize.to_i64),
+      [union]
+    )
+  end
+
+  method_name_start = source.index("f(").not_nil!.to_i64
+  signature_start = method_name_start + 1
+  signature = builder.append(
+    AdamasV2::SyntaxNodeKind::MethodSignature,
+    builder.span(signature_start, builder.nodes[result.index.to_i32].span.end_byte),
+    [result]
+  )
+  method_end = source.index("end", builder.nodes[result.index.to_i32].span.end_byte).not_nil!.to_i64
+  body = builder.append(
+    AdamasV2::SyntaxNodeKind::MethodBody,
+    builder.span(method_end, method_end)
+  )
+  definition_start = source.index("def").not_nil!.to_i64
+  method_name_span = builder.span(method_name_start, method_name_start + 1)
+  method_children = [] of AdamasV2::NodeRef
+  if route == "receiver"
+    receiver_start = source.index("self").not_nil!.to_i64
+    method_children << builder.append(
+      AdamasV2::SyntaxNodeKind::MethodSelfReceiver,
+      builder.span(receiver_start, receiver_start + "self".bytesize.to_i64),
+      value: "self"
+    )
+  end
+  method_children << signature
+  method_children << body
+  method_end_span = builder.span(method_end, method_end + 3)
+  method = builder.append(
+    AdamasV2::SyntaxNodeKind::MethodDef,
+    builder.span(definition_start, method_end + 3),
+    method_children,
+    name: "f",
+    name_span: method_name_span,
+    end_span: method_end_span
+  )
+
+  member = method
+  member_start = definition_start
+  if route.in?("visibility", "private", "protected")
+    visibility_keyword = route == "protected" ? "protected" : "private"
+    visibility_start = source.index(visibility_keyword).not_nil!.to_i64
+    visibility = route == "protected" ? AdamasV2::DeclarationVisibility::Protected : AdamasV2::DeclarationVisibility::Private
+    member_start = visibility_start
+    member = builder.append(
+      AdamasV2::SyntaxNodeKind::VisibilityModifier,
+      builder.span(visibility_start, method_end + 3),
+      [method],
+      visibility: visibility
+    )
+  end
+
+  {builder, union_type_guard_nominal_class_root(builder, member, member_start, method_end + 3)}
+end
+
 private def union_type_guard_function_generic_parameter_tree(
   source : String,
   label : String,
@@ -770,6 +850,83 @@ private def union_type_guard_native_rejection(source : String, label : String, e
 end
 
 describe "UnionType/GroupedType ownership guards" do
+  it "admits an independently assembled direct nominal MethodSignature result Union" do
+    source = "class C\n  def f() : Int32 | String\n  end\nend\n"
+    builder, root = union_type_guard_nominal_result_tree(source, "nominal-result-union-donor")
+    tree = builder.finish(root)
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    result = tree.resolve(signature.children.last)
+    result.kind.to_s.should eq("UnionType")
+    result.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Path", "Path"])
+    signature.children.last.should eq(result.ref)
+  end
+
+  it "admits independently assembled private and protected nominal result owners" do
+    {
+      {"private", "class C\n  private def f() : Int32 | String\n  end\nend\n", AdamasV2::DeclarationVisibility::Private},
+      {"protected", "class C\n  protected def f() : Int32 | String\n  end\nend\n", AdamasV2::DeclarationVisibility::Protected},
+    }.each do |route, source, expected_visibility|
+      builder, root = union_type_guard_nominal_result_tree(source, "nominal-result-#{route}-owner", route)
+      tree = builder.finish(root)
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+      wrapper = tree.nodes.find { |node| node.kind.visibility_modifier? }.not_nil!
+      wrapper.visibility.should eq(expected_visibility)
+      wrapper.children.should eq([method.ref])
+      signature = tree.resolve(method.children.first)
+      tree.resolve(signature.children.last).kind.to_s.should eq("UnionType")
+    end
+  end
+
+  it "rejects a result Union forged as a top-level FunctionSignature result" do
+    source = "def f() : Int32 | String\n  value\nend\n"
+    builder = UnionTypeGuardTreeBuilder.new(source, "top-level-result-union-forgery")
+    union_start = source.index("Int32 | String").not_nil!.to_i64
+    string_start = source.index("String", union_start).not_nil!.to_i64
+    union = builder.append(
+      AdamasV2::SyntaxNodeKind::UnionType,
+      builder.span(union_start, string_start + "String".bytesize.to_i64),
+      [
+        union_type_guard_path(builder, "Int32", union_start),
+        union_type_guard_path(builder, "String", string_start),
+      ]
+    )
+    root = union_type_guard_explicit_function_root(builder, union)
+    union_type_guard_tree_error(
+      builder,
+      root,
+      "UnionType/GroupedType composition is outside an admitted parameter or getter type slot"
+    )
+  end
+
+  it "rejects a direct result Union forged beneath a receiver-qualified MethodDef" do
+    source = "class C\n  def self.f() : Int32 | String\n  end\nend\n"
+    builder, root = union_type_guard_nominal_result_tree(source, "receiver-method-result-union-donor", "receiver")
+    union_type_guard_tree_error(
+      builder,
+      root,
+      "receiver-bearing MethodDef requires a Path, NilableType, SelfType, or GenericType result"
+    )
+  end
+
+  it "rejects a result Union forgery when either separator gap contains a newline" do
+    donor = "class C\n  def f() : Int32 | String\n  end\nend\n"
+    [donor.sub(" |", "\n|"), donor.sub("| ", "|\n")].each_with_index do |source, index|
+      source.bytesize.should eq(donor.bytesize)
+      _revision, parsed = union_type_guard_parse(source, "nominal-result-union-newline-gap-parser-#{index}")
+      parsed.status.should_not eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+      parsed.issue.should_not be_nil
+      parsed.tree.should be_nil
+
+      builder, root = union_type_guard_nominal_result_tree(source, "nominal-result-union-newline-gap-forgery-#{index}")
+      union_type_guard_tree_error(
+        builder,
+        root,
+        "nominal MethodSignature result permits only a direct flat Path-arm UnionType"
+      )
+    end
+  end
+
   it "rejects a Generic first arm in a nominal method Union before publishing a tree" do
     source = "class C\n  def f(values : Array(Array(Int32) | String))\n  end\nend\n"
     union_type_guard_expect_unsupported(source, "generic-first-union-arm", AdamasV2::ParseIssueCode::UnsupportedSyntax, "|")
@@ -994,7 +1151,7 @@ describe "UnionType/GroupedType ownership guards" do
     union_type_guard_tree_error(
       builder,
       root,
-      "UnionType/GroupedType composition is outside an admitted parameter or getter type slot"
+      "nominal MethodSignature result permits only a direct flat Path-arm UnionType"
     )
   end
 

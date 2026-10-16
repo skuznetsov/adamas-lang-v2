@@ -31,6 +31,7 @@ PROVENANCE_SHA256 = "cd4b1c9c17413c85cc21c2dc6253222ff6fa60e29ef53d18207aa83bb8f
 PIN_COMMIT = "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
 PIN_TREE = "730a7bb495489de56f9d9681e2f6fbcf86d64794"
 PIN_BINARY_SHA256 = "a8dcc320d058107ee84f8504ce42d87d929e2a31ec7f7e41a08992079aaf4fe6"
+METHOD_RESULT_PIN_BINARY_SHA256 = "cb0f8b11661558b37d4c5d4e9412e8e14318690c5584a25ffbba76fff15c722f"
 CAPTURE_PATHS = {
     "union-type-pin-observation-20261004-01": ROOT / ".cache/oracle/verification/union-type-design/drafts/runs/union-type-pin-observation-20261004-01/stdout.json",
     "union-type-admission-pin-20261004-02": ROOT / ".cache/oracle/verification/union-type-design/preparation/admission-v2/runs/union-type-admission-pin-20261004-02/stdout.json",
@@ -536,7 +537,30 @@ def check_helper_policy_probes(normalizer: Any) -> None:
     getter_result = normalizer._project_type_composition(getter_projector, flat_union, "union-getter-generic-argument")
     require(getter_result.node["kind"] == "Crystal::Union" and len(getter_result.node["children"]) == 2,
             "flat getter GenericArgument Path union did not project")
-
+    method_result_projector = _CompositionProbeProjector(normalizer, b"Int32 | String")
+    method_result = normalizer._project_type_composition(
+        method_result_projector, flat_union, "union-method-result"
+    )
+    require(
+        method_result.node["kind"] == "Crystal::Union"
+        and method_result.node["fields"] == {"parens": False, "singleton": False}
+        and [child["edge"] for child in method_result.node["children"]] == ["types[0]", "types[1]"],
+        "direct method-result Path union did not preserve ordered Crystal::Union shape",
+    )
+    for separator, source in ((b"\n", b"Int32 |\nString"), (b"\r", b"Int32 |\rString")):
+        newline = source.index(separator)
+        newline_union = _raw_type(
+            "UnionType",
+            (0, len(source)),
+            [_raw_type("Path", (0, 5)), _raw_type("Path", (newline + 1, len(source)))],
+        )
+        expect_reject(
+            f"method result {separator!r} separator",
+            lambda source=source, newline_union=newline_union: normalizer._project_type_composition(
+                _CompositionProbeProjector(normalizer, source), newline_union, "union-method-result"
+            ),
+            "method-result UnionType cannot contain CR or LF",
+        )
     nullable = _raw_type("NilableType", (8, 15), [_raw_type("Path", (8, 14))])
     getter_nullable_union = _raw_type("UnionType", (0, 15), [_raw_type("Path", (0, 5)), nullable])
     expect_reject(
@@ -548,7 +572,15 @@ def check_helper_policy_probes(normalizer: Any) -> None:
         ),
         "caller-specific composition policy",
     )
-
+    expect_reject(
+        "method result nullable arm",
+        lambda: normalizer._project_type_composition(
+            _CompositionProbeProjector(normalizer, b"Int32 | String?"),
+            getter_nullable_union,
+            "union-method-result",
+        ),
+        "caller-specific composition policy",
+    )
     getter_group = _raw_type("GroupedType", (0, 7), [_raw_type("Path", (1, 6))])
     expect_reject(
         "getter GenericArgument grouped wrapper",
@@ -557,7 +589,21 @@ def check_helper_policy_probes(normalizer: Any) -> None:
         ),
         "outside an admitted type-composition owner slot",
     )
-
+    expect_reject(
+        "method result grouped wrapper",
+        lambda: normalizer._project_type_composition(
+            _CompositionProbeProjector(normalizer, b"(Int32 | String)"),
+            _raw_type(
+                "GroupedType",
+                (0, 16),
+                [_raw_type("UnionType", (1, 15), [
+                    _raw_type("Path", (1, 6)), _raw_type("Path", (9, 15)),
+                ])],
+            ),
+            "union-method-result",
+        ),
+        "outside an admitted type-composition owner slot",
+    )
     grouped_nullable = _raw_type(
         "GroupedType", (0, 10), [
             _raw_type("NilableType", (1, 9), [
@@ -694,6 +740,32 @@ def compare_row(normalizer: Any, row: dict[str, Any], fixture: dict[str, Any], *
         )
 
 
+def compare_method_result_row(
+    normalizer: Any, row: dict[str, Any], fixture: dict[str, Any],
+) -> dict[str, Any]:
+    """Use the existing full-file consumer tuple for call-block Pin captures."""
+    with tempfile.TemporaryDirectory(prefix="union-method-result-") as temporary:
+        directory = Path(temporary)
+        wire_path = write_single_row(directory, row["name"], row)
+        fixture_copy = copy.deepcopy(fixture)
+        # Keep the raw producer's source, Pin metadata, and AST fields intact.
+        # This ephemeral consumer wrapper selects the existing full-file route;
+        # union-type-full-ast-v1 itself is bound to shared-types-v1 Def fields.
+        fixture_copy["profile"] = "source-span"
+        fixture_path = directory / "fixture.json"
+        fixture_path.write_text(json.dumps(fixture_copy), encoding="utf-8")
+        return normalizer.compare_files(
+            wire_path,
+            fixture_path,
+            profile="is-a-predicate-full-ast-v1",
+            is_a_predicate_schema="is-a-predicate-v1",
+            def_field_schema="call-block-full-ast-v1",
+            ast_field_schema="generic-types-v2",
+            union_type_schema="union-type-v1",
+            unary_not_schema="unary-not-v1",
+        )
+
+
 def check_candidate(normalizer: Any, fixture_by_name: dict[str, Any], path: Path, expect_baseline: bool) -> None:
     _, rows = candidate_rows(path)
     baseline_rows = bind_to_baseline(rows)
@@ -783,11 +855,435 @@ def check_candidate(normalizer: Any, fixture_by_name: dict[str, Any], path: Path
     check_expression_transplant_rejected(normalizer, row, fixture)
 
 
+def pin_nodes_with_path(
+    node: dict[str, Any], path: tuple[str, ...] = (),
+) -> list[tuple[dict[str, Any], tuple[str, ...]]]:
+    result = [(node, path)]
+    for child in node.get("children", []):
+        result.extend(pin_nodes_with_path(child["node"], path + (child["edge"],)))
+    return result
+
+
+def wire_nodes(node: dict[str, Any]) -> list[dict[str, Any]]:
+    result = [node]
+    for child in node.get("children", []):
+        if isinstance(child, dict):
+            result.extend(wire_nodes(child))
+    return result
+
+
+def validate_method_result_fixture(
+    normalizer: Any, path: Path, *, result_kind: str = "Union",
+) -> tuple[dict[str, Any], int]:
+    fixture = load_json(path)
+    require(
+        isinstance(fixture, dict)
+        and fixture.get("schema") == 1
+        and fixture.get("profile") == "union-type-full-ast-v1",
+        "method-result fixture must use union-type-full-ast-v1",
+    )
+    source_text = fixture.get("source")
+    require(isinstance(source_text, str), "method-result fixture has no UTF-8 source text")
+    source = source_text.encode("utf-8")
+    source_sha256 = sha256_bytes(source)
+    require(source_sha256 == fixture.get("source_sha256"), "method-result fixture source digest changed")
+    pin = fixture.get("pin")
+    require(
+        isinstance(pin, dict)
+        and pin.get("commit") == PIN_COMMIT
+        and pin.get("parse_mode") == "Normal"
+        and pin.get("compiler_sha256") == METHOD_RESULT_PIN_BINARY_SHA256
+        and pin.get("parse_status") == "accepted",
+        "method-result fixture Pin lineage/status differs from the captured Crystal 1.21.1 run",
+    )
+    require(pin.get("root_kind") in {"Crystal::ClassDef", "Crystal::ModuleDef", "Crystal::StructDef"},
+            "method-result fixture root is not a direct nominal owner")
+    positions = normalizer.PositionMap(source)
+    expected_id = [0]
+    count = visit_ast(pin.get("ast"), source, positions, expected_id)
+    require(count == pin.get("node_count") and expected_id[0] == count,
+            "method-result fixture Pin node count/IDs are inconsistent")
+    require(pin["ast"].get("kind") == pin.get("root_kind"), "method-result Pin root kind changed")
+
+    by_path = pin_nodes_with_path(pin["ast"])
+    defs = [(node, node_path) for node, node_path in by_path if node.get("kind") == "Crystal::Def"]
+    require(len(defs) == 1, "method-result fixture must contain one nominal method")
+    definition, definition_path = defs[0]
+    require(definition.get("fields", {}).get("has_receiver") is False,
+            "method-result fixture unexpectedly contains a receiver method")
+    if definition_path == ("body",):
+        pass
+    elif definition_path == ("body", "exp"):
+        wrapper = next(node for node, node_path in by_path if node_path == ("body",))
+        require(
+            wrapper.get("kind") == "Crystal::VisibilityModifier"
+            and wrapper.get("fields", {}).get("modifier") in {"Private", "Protected"},
+            "wrapped method-result fixture lacks the existing private/protected owner route",
+        )
+    else:
+        raise CheckError("method-result fixture method is not a direct nominal or visibility-wrapped declaration")
+    signature_results = [
+        child["node"]
+        for child in definition.get("children", [])
+        if child.get("edge") == "return_type"
+        and child.get("node", {}).get("kind") == f"Crystal::{result_kind}"
+    ]
+    require(len(signature_results) == 1, f"Pin method result is not one direct {result_kind} projection")
+    if result_kind == "Union":
+        union = signature_results[0]
+        require(union.get("fields") == {"parens": False, "singleton": False},
+                "Pin method-result Union has unexpected grouping flags")
+        arms = union.get("children", [])
+        require(len(arms) >= 2 and all(child["node"].get("kind") == "Crystal::Path" for child in arms),
+                "Pin method-result Union is not a flat ordered Path union")
+        require([child.get("edge") for index, child in enumerate(arms)] == [f"types[{index}]" for index in range(len(arms))],
+                "Pin method-result union arm edges are not in source order")
+    elif result_kind != "Path":
+        raise CheckError(f"unsupported method-result fixture control kind: {result_kind}")
+    return fixture, count
+
+
+def validate_method_result_anchor_fixture(normalizer: Any, path: Path) -> tuple[dict[str, Any], int]:
+    fixture = load_json(path)
+    require(
+        isinstance(fixture, dict)
+        and fixture.get("schema") == 1
+        and fixture.get("profile") == "union-type-full-ast-v1",
+        "production method-result anchor must use union-type-full-ast-v1",
+    )
+    source_text = fixture.get("source")
+    require(isinstance(source_text, str), "production method-result anchor has no UTF-8 source text")
+    source = source_text.encode("utf-8")
+    source_sha256 = sha256_bytes(source)
+    require(
+        source_sha256 == fixture.get("source_sha256") ==
+        "445d21f6f0d5c6dc97bdccd80f43a38658bd1c262db5f8698fd99c698276cb90",
+        "production method-result anchor source identity changed",
+    )
+    current_source = (ROOT / "src/adamas_v2/cli/pinned_crystal_profile_paths.cr").read_bytes()
+    require(current_source == source, "production method-result anchor differs from the checked-in source")
+    pin = fixture.get("pin")
+    require(
+        isinstance(pin, dict)
+        and pin.get("commit") == PIN_COMMIT
+        and pin.get("parse_mode") == "Normal"
+        and pin.get("compiler_sha256") == METHOD_RESULT_PIN_BINARY_SHA256
+        and pin.get("parse_status") == "accepted"
+        and pin.get("root_kind") == "Crystal::ModuleDef",
+        "production method-result anchor Pin lineage/status differs from the captured Crystal 1.21.1 run",
+    )
+    positions = normalizer.PositionMap(source)
+    expected_id = [0]
+    count = visit_ast(pin.get("ast"), source, positions, expected_id)
+    require(count == pin.get("node_count") and expected_id[0] == count,
+            "production method-result anchor Pin node count/IDs are inconsistent")
+    require(pin["ast"].get("kind") == "Crystal::ModuleDef", "production anchor Pin root changed")
+    by_path = pin_nodes_with_path(pin["ast"])
+    structs = [
+        node for node, _path in by_path
+        if node.get("kind") == "Crystal::ClassDef"
+        and node.get("fields", {}).get("struct") is True
+        and any(
+            child.get("edge") == "name"
+            and child.get("node", {}).get("kind") == "Crystal::Path"
+            and child["node"].get("fields", {}).get("names") == ["PinnedCrystalProfilePaths"]
+            for child in node.get("children", [])
+        )
+    ]
+    require(len(structs) == 1, "production anchor does not contain one PinnedCrystalProfilePaths struct")
+    load_methods = [
+        node for node, node_path in by_path
+        if node.get("kind") == "Crystal::Def"
+        and node.get("fields", {}).get("name") == "load"
+        and node.get("fields", {}).get("has_receiver") is False
+        and node_path[:3] == ("body", "body", "expressions[4]")
+    ]
+    require(len(load_methods) == 1, "production anchor load method path/owner changed")
+    results = [
+        child["node"] for child in load_methods[0].get("children", [])
+        if child.get("edge") == "return_type"
+    ]
+    require(len(results) == 1 and results[0].get("kind") == "Crystal::Union",
+            "production anchor load result is not one direct Crystal::Union")
+    arms = results[0].get("children", [])
+    require(len(arms) == 2 and all(child["node"].get("kind") == "Crystal::Path" for child in arms),
+            "production anchor load result is not a two-Path Union")
+    return fixture, count
+
+
+def _candidate_method_result_nodes(row: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    nodes = wire_nodes(row["tree"]["root"])
+    methods = [node for node in nodes if node.get("kind") == "MethodDef"]
+    require(len(methods) == 1, "method-result candidate must contain one MethodDef")
+    method = methods[0]
+    method_children = method.get("children", [])
+    require(
+        len(method_children) == 2
+        and method_children[0].get("kind") == "MethodSignature"
+        and method_children[1].get("kind") == "MethodBody",
+        "candidate method result is not a direct receiver-free MethodSignature slot",
+    )
+    signature = method_children[0]
+    unions = [child for child in signature.get("children", []) if child.get("kind") == "UnionType"]
+    require(len(unions) == 1, "candidate MethodSignature lacks one direct UnionType result")
+    return method, signature, unions[0]
+
+
+def _expect_method_result_mutant_rejected(
+    normalizer: Any,
+    row: dict[str, Any],
+    fixture: dict[str, Any],
+    label: str,
+    expected: str,
+) -> None:
+    try:
+        compare_method_result_row(normalizer, row, fixture)
+    except (normalizer.ProjectionError, TypeError, KeyError) as error:
+        require(expected.lower() in str(error).lower(), f"{label} failed at an unintended guard: {error}")
+        return
+    raise CheckError(f"method-result projection accepted source-stable {label} mutation")
+
+
+def check_method_result_case(normalizer: Any, candidate_path: Path, fixture_path: Path) -> tuple[str, int, bool]:
+    document = load_json(candidate_path)
+    require(
+        isinstance(document, dict)
+        and set(document) == {"schema", "candidate", "cases"}
+        and document.get("schema") == 1
+        and document.get("candidate") == "AdamasV2",
+        "method-result candidate wire envelope changed",
+    )
+    rows = document.get("cases")
+    require(isinstance(rows, list) and len(rows) == 1, "method-result wire must contain one source-span row")
+    row = rows[0]
+    require(
+        isinstance(row, dict)
+        and set(row) == {"name", "status", "tree"}
+        and row.get("name") == "source-span"
+        and row.get("status") == "Complete",
+        "method-result candidate row is not a complete source-span result",
+    )
+    tree = row.get("tree")
+    require(
+        isinstance(tree, dict)
+        and set(tree) == {"source_sha256", "node_count", "root"}
+        and isinstance(tree.get("root"), dict),
+        "method-result candidate tree envelope changed",
+    )
+    fixture, pin_node_count = validate_method_result_fixture(normalizer, fixture_path)
+    require(
+        tree.get("source_sha256") == fixture.get("source_sha256"),
+        "method-result candidate and Pin fixture source identities differ",
+    )
+    comparison_row = {
+        **row,
+        "source_sha256": tree["source_sha256"],
+        "issue": None,
+    }
+    compare_method_result_row(normalizer, comparison_row, fixture)
+
+    _method, signature, _union = _candidate_method_result_nodes(comparison_row)
+    overlapping = copy.deepcopy(comparison_row)
+    _, _, overlapping_union = _candidate_method_result_nodes(overlapping)
+    # Keep the union's outer endpoints fixed while making the first arm
+    # overlap the second. This reaches the source-order guard directly.
+    overlapping_union["children"][0]["span"][1] = overlapping_union["children"][1]["span"][0] + 1
+    _expect_method_result_mutant_rejected(
+        normalizer,
+        overlapping,
+        fixture,
+        "overlapping union arms",
+        "UnionType arms overlap or are out of source order",
+    )
+
+    grouped = copy.deepcopy(comparison_row)
+    _, grouped_signature, grouped_union = _candidate_method_result_nodes(grouped)
+    union_index = grouped_signature["children"].index(grouped_union)
+    grouped_signature["children"][union_index] = _raw_type(
+        "GroupedType", tuple(grouped_union["span"]), [copy.deepcopy(grouped_union)]
+    )
+    _expect_method_result_mutant_rejected(
+        normalizer, grouped, fixture, "grouped result wrapper", "unsupported method signature child GroupedType"
+    )
+
+    has_parameter = any(child.get("kind") == "MethodParameter" for child in signature.get("children", []))
+    slot_mutation_seen = False
+    if has_parameter:
+        wrong_slot = copy.deepcopy(comparison_row)
+        _, wrong_signature, wrong_union = _candidate_method_result_nodes(wrong_slot)
+        parameter_index = next(
+            index for index, child in enumerate(wrong_signature["children"])
+            if child.get("kind") == "MethodParameter"
+        )
+        union_index = wrong_signature["children"].index(wrong_union)
+        wrong_signature["children"][parameter_index], wrong_signature["children"][union_index] = (
+            wrong_signature["children"][union_index], wrong_signature["children"][parameter_index]
+        )
+        _expect_method_result_mutant_rejected(
+            normalizer, wrong_slot, fixture, "result/parameter slot swap", "method parameter follows its result"
+        )
+        slot_mutation_seen = True
+    visibility_wrapped = any(
+        node.get("kind") == "Crystal::VisibilityModifier"
+        and node.get("fields", {}).get("modifier") in {"Private", "Protected"}
+        for node, _node_path in pin_nodes_with_path(fixture["pin"]["ast"])
+    )
+    if visibility_wrapped:
+        wrong_empty_point = copy.deepcopy(comparison_row)
+        method = next(node for node in wire_nodes(wrong_empty_point["tree"]["root"])
+                      if node.get("kind") == "MethodDef")
+        bodies = [child for child in method.get("children", []) if child.get("kind") == "MethodBody"]
+        require(len(bodies) == 1, "private method-result fixture must have one MethodBody")
+        body = bodies[0]
+        require(not body.get("children") and body.get("span", [None, None])[0] == body.get("span", [None, None])[1],
+                "private method-result empty-body control is no longer an empty point")
+        body["span"] = [body["span"][0] - 1, body["span"][1] - 1]
+        _expect_method_result_mutant_rejected(
+            normalizer,
+            wrong_empty_point,
+            fixture,
+            "private empty-body point moved before closing end",
+            "union-enabled nominal empty MethodBody point must coincide with its authored closing end token",
+        )
+        print("private union empty-body point mutant rejected at the closing-end guard")
+    return fixture["source_sha256"], pin_node_count, slot_mutation_seen
+
+
+def _candidate_private_path_method(row: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    methods = [node for node in wire_nodes(row["tree"]["root"]) if node.get("kind") == "MethodDef"]
+    require(len(methods) == 1, "private Path-result candidate must contain one MethodDef")
+    method = methods[0]
+    method_children = method.get("children", [])
+    require(
+        len(method_children) == 2
+        and method_children[0].get("kind") == "MethodSignature"
+        and method_children[1].get("kind") == "MethodBody",
+        "private Path-result candidate is not a direct receiver-free MethodSignature slot",
+    )
+    signature = method_children[0]
+    paths = [child for child in signature.get("children", []) if child.get("kind") == "Path"]
+    require(len(paths) == 1, "private Path-result candidate lacks one direct Path result")
+    return method, signature, paths[0]
+
+
+def check_private_path_control(
+    normalizer: Any, candidate_path: Path, fixture_path: Path,
+) -> tuple[str, int]:
+    document = load_json(candidate_path)
+    require(
+        isinstance(document, dict)
+        and set(document) == {"schema", "candidate", "cases"}
+        and document.get("schema") == 1
+        and document.get("candidate") == "AdamasV2",
+        "private Path-result candidate wire envelope changed",
+    )
+    rows = document.get("cases")
+    require(isinstance(rows, list) and len(rows) == 1, "private Path-result wire must contain one source-span row")
+    row = rows[0]
+    require(
+        isinstance(row, dict)
+        and row.get("name") == "source-span"
+        and row.get("status") == "Complete"
+        and isinstance(row.get("tree"), dict),
+        "private Path-result candidate is not one Complete source-span row",
+    )
+    fixture, pin_node_count = validate_method_result_fixture(normalizer, fixture_path, result_kind="Path")
+    require(row["tree"].get("source_sha256") == fixture["source_sha256"],
+            "private Path-result candidate and Pin source identities differ")
+    comparison_row = {**row, "source_sha256": row["tree"]["source_sha256"], "issue": None}
+    _candidate_private_path_method(comparison_row)
+    source = fixture["source"].encode("utf-8")
+    projection_options = {
+        "def_field_schema": "call-block-full-ast-v1",
+        "ast_field_schema": "generic-types-v2",
+        "union_type_schema": "union-type-v1",
+        "is_a_predicate_schema": "is-a-predicate-v1",
+        "unary_not_schema": "unary-not-v1",
+        "profile": "is-a-predicate-full-ast-v1",
+    }
+    result = normalizer.SourceSpanProjector(source, **projection_options).project(row["tree"]["root"])
+    candidate_node_count = row["tree"].get("node_count")
+    require(
+        type(candidate_node_count) is int
+        and result["candidate_refs_seen"] == candidate_node_count
+        and result["candidate_ref_ids"] == list(range(candidate_node_count))
+        and result["projected_node_count"] == pin_node_count,
+        "private Path-result current projection has incomplete refs or unexpected node accounting",
+    )
+    return fixture["source_sha256"], pin_node_count
+
+
+def check_method_result_anchor_case(
+    normalizer: Any, candidate_path: Path, fixture_path: Path,
+) -> tuple[str, int]:
+    document = load_json(candidate_path)
+    require(
+        isinstance(document, dict)
+        and set(document) == {"schema", "candidate", "cases"}
+        and document.get("schema") == 1
+        and document.get("candidate") == "AdamasV2",
+        "production method-result candidate wire envelope changed",
+    )
+    rows = document.get("cases")
+    require(isinstance(rows, list) and len(rows) == 1, "production method-result wire must contain one source-span row")
+    row = rows[0]
+    require(
+        isinstance(row, dict)
+        and set(row) == {"name", "status", "tree"}
+        and row.get("name") == "source-span"
+        and row.get("status") == "Complete",
+        "production method-result candidate row is not a complete source-span result",
+    )
+    tree = row.get("tree")
+    require(
+        isinstance(tree, dict)
+        and set(tree) == {"source_sha256", "node_count", "root"}
+        and isinstance(tree.get("root"), dict),
+        "production method-result candidate tree envelope changed",
+    )
+    fixture, pin_node_count = validate_method_result_anchor_fixture(normalizer, fixture_path)
+    require(
+        tree.get("source_sha256") == fixture.get("source_sha256"),
+        "production method-result candidate and Pin source identities differ",
+    )
+    comparison_row = {
+        **row,
+        "source_sha256": tree["source_sha256"],
+        "issue": None,
+    }
+    compare_method_result_row(normalizer, comparison_row, fixture)
+    return fixture["source_sha256"], pin_node_count
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path, help="combined {schema,candidate,cases} candidate wire envelope")
     parser.add_argument("--expect-baseline", action="store_true",
                         help="require the authenticated V4 baseline (no union candidate result yet)")
+    parser.add_argument(
+        "--method-result-case",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("CANDIDATE_WIRE", "FIXTURE_JSON"),
+        help="also compare a direct nominal method-result union wire with its union-type-full-ast-v1 Pin fixture",
+    )
+    parser.add_argument(
+        "--method-result-anchor",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("CANDIDATE_WIRE", "FIXTURE_JSON"),
+        help="compare an actual multi-declaration production method-result source with its full Pin AST",
+    )
+    parser.add_argument(
+        "--private-path-control",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("CANDIDATE_WIRE", "FIXTURE_JSON"),
+        help="check current private Path-result projection shape and complete candidate-ref accounting",
+    )
     args = parser.parse_args()
     normalizer = None
     try:
@@ -796,6 +1292,34 @@ def main() -> int:
         check_selector_contract(normalizer)
         check_helper_policy_probes(normalizer)
         check_candidate(normalizer, fixture_by_name, args.candidate, args.expect_baseline)
+        method_result_slots = False
+        for candidate_wire, fixture_json in args.method_result_case:
+            source_sha256, pin_node_count, has_slot_mutant = check_method_result_case(
+                normalizer, Path(candidate_wire), Path(fixture_json)
+            )
+            method_result_slots = method_result_slots or has_slot_mutant
+            print(
+                f"method-result AST parity passed: {Path(fixture_json).name}, "
+                f"source={source_sha256}, Pin nodes={pin_node_count}"
+            )
+        if args.method_result_case:
+            require(method_result_slots, "method-result case batch did not include a typed-parameter result-slot mutant")
+        for candidate_wire, fixture_json in args.method_result_anchor:
+            source_sha256, pin_node_count = check_method_result_anchor_case(
+                normalizer, Path(candidate_wire), Path(fixture_json)
+            )
+            print(
+                f"production method-result full-AST parity passed: {Path(fixture_json).name}, "
+                f"source={source_sha256}, Pin nodes={pin_node_count}"
+            )
+        for candidate_wire, fixture_json in args.private_path_control:
+            source_sha256, pin_node_count = check_private_path_control(
+                normalizer, Path(candidate_wire), Path(fixture_json)
+            )
+            print(
+                f"private Path-result current-output control passed: {Path(fixture_json).name}, "
+                f"source={source_sha256}, projected nodes={pin_node_count}; refs complete"
+            )
     except Exception as error:
         print(f"union projection check failed: {type(error).__name__}: {error}")
         return 1

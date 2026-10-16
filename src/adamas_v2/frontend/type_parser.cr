@@ -11,6 +11,7 @@ module AdamasV2
     NominalMethodParameter
     NominalInstanceVariableParameter
     NominalMethodResult
+    VisibilityNominalMethodResult
     ReceiverMethodParameter
     ReceiverMethodResult
     LocalDeclaration
@@ -31,6 +32,7 @@ module AdamasV2
     None
     GetterPathUnion
     ModuleAliasPathUnion
+    NominalMethodResultPathUnion
     Measured
 
     def union_allowed? : Bool
@@ -38,11 +40,17 @@ module AdamasV2
     end
 
     def path_union_only? : Bool
-      self.getter_path_union? || self.module_alias_path_union?
+      self.getter_path_union? || self.module_alias_path_union? || self.nominal_method_result_path_union?
     end
 
     def path_union_error_message : String
-      self.module_alias_path_union? ? "module type-alias unions admit Path arms only" : "this getter union admits Path arms only"
+      if self.module_alias_path_union?
+        "module type-alias unions admit Path arms only"
+      elsif self.nominal_method_result_path_union?
+        "nominal method result unions admit Path arms only"
+      else
+        "this getter union admits Path arms only"
+      end
     end
 
     def grouping_allowed? : Bool
@@ -174,6 +182,10 @@ module AdamasV2
         TypeCompositionPermission::GetterPathUnion
       when .module_alias?
         TypeCompositionPermission::ModuleAliasPathUnion
+      when .nominal_method_result?
+        TypeCompositionPermission::NominalMethodResultPathUnion
+      when .visibility_nominal_method_result?
+        TypeCompositionPermission::NominalMethodResultPathUnion
       when .receiver_method_parameter?, .receiver_method_result?
         TypeCompositionPermission::None
       else
