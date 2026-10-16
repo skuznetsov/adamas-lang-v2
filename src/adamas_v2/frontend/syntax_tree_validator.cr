@@ -599,6 +599,7 @@ module AdamasV2
     private def validate_receiver_method_ownership!(parent_index : Array(Int32)) : Array(VisibilityReceiverMethodOwnerFact?)
       owner_facts = Array(VisibilityReceiverMethodOwnerFact?).new(@nodes.size, nil)
       visibility_owner_validator = VisibilityReceiverMethodOwnershipValidator.new(@nodes, @layout)
+      receiver_free_owner_validator = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
       @nodes.each_with_index do |node, index|
         if node.kind.method_self_receiver?
           method_index = parent_index[index]
@@ -619,10 +620,17 @@ module AdamasV2
             end
             method_index = parent_index[signature_index]
             receiver_ref = method_index >= 0 ? @nodes[method_index].children.first? : nil
-            unless method_index >= 0 && @nodes[method_index].kind.method_def? &&
-                   receiver_ref && @nodes[receiver_ref.index.to_i32].kind.method_self_receiver? &&
-                   @nodes[method_index].children[1]? == @nodes[signature_index].ref
-              raise ArgumentError.new("SelfType result requires a receiver-bearing MethodDef owner")
+            unless method_index >= 0 && @nodes[method_index].kind.method_def?
+              raise ArgumentError.new("SelfType result requires a nominal MethodDef owner")
+            end
+            method = @nodes[method_index]
+            if receiver_ref && @nodes[receiver_ref.index.to_i32].kind.method_self_receiver?
+              unless method.children[1]? == @nodes[signature_index].ref
+                raise ArgumentError.new("SelfType result requires a receiver-bearing MethodDef signature owner")
+              end
+            elsif method.children.first? != @nodes[signature_index].ref ||
+                  !receiver_free_owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true)
+              raise ArgumentError.new("SelfType result requires a receiver-free nominal MethodDef owner")
             end
           end
         elsif node.kind.method_def? && receiver_bearing_method?(node)

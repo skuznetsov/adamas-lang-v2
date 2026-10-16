@@ -4863,8 +4863,6 @@ class SourceSpanProjector:
                 self._method_keyword_separator_markers_projected += 1
             elif (kind in {"Path", "NilableType", "SelfType"} or
                   (generic_result_types_in_method and kind == "GenericType")) and return_type is None:
-                if kind == "SelfType" and not has_receiver:
-                    raise ProjectionError("SelfType requires a receiver-bearing MethodDef")
                 return_type = item
             else:
                 raise ProjectionError(f"unsupported method signature child {kind}")
@@ -5001,6 +4999,8 @@ class SourceSpanProjector:
         if return_type is not None:
             if has_receiver and self._child_kind(return_type) == "SelfType":
                 result_context = "receiver-result"
+            elif self._child_kind(return_type) == "SelfType":
+                result_context = "method-result"
             else:
                 result_context = "method-type" if generic_result_types_in_method else "type"
             edges.append(("return_type", lambda: self.emit(return_type, context=result_context)))
@@ -6196,9 +6196,9 @@ class SourceSpanProjector:
                 raise ProjectionError("MethodSelfReceiver is only admitted as an exact self receiver leaf")
             return self._make("Crystal::Var", span, {"has_doc": False, "name": "self"})
         if kind == "SelfType":
-            if (context not in {"receiver-result", "self-parameter"} or not self._exact_leaf_metadata(raw, kind) or
+            if (context not in {"receiver-result", "method-result", "self-parameter"} or not self._exact_leaf_metadata(raw, kind) or
                     raw.get("value") != "self" or self.source[span[0] : span[1]] != b"self"):
-                raise ProjectionError("SelfType is only admitted as an exact receiver result or direct parameter restriction leaf")
+                raise ProjectionError("SelfType is only admitted as an exact method result or direct parameter restriction leaf")
             return self._make("Crystal::Self", span, {}, point=True)
         if kind == "Not":
             if self.unary_not_schema != _UNARY_NOT_SCHEMA:

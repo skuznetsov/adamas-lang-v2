@@ -27,6 +27,13 @@ def find_nodes(node: dict, kind: str) -> list[dict]:
     return found
 
 
+def find_projected_nodes(node: dict, kind: str) -> list[dict]:
+    found = [node] if node.get("kind") == kind else []
+    for child in node.get("children", []):
+        found.extend(find_projected_nodes(child["node"], kind))
+    return found
+
+
 def must_reject(source: bytes, root: dict, expected: str) -> None:
     projector = normalizer.SourceSpanProjector(source)
     try:
@@ -57,6 +64,21 @@ def check_pair(wire_path: Path, fixture_path: Path) -> dict:
     if len(methods) != 1:
         raise AssertionError("expected exactly one MethodDef in the Complete wire")
     method = methods[0]
+    projected_root = normalizer.SourceSpanProjector(source).project(root)["ast"]
+    self_results = [
+        child
+        for signature in find_nodes(root, "MethodSignature")
+        for child in signature.get("children", [])
+        if child.get("kind") == "SelfType"
+    ]
+    projected_self_results = [
+        edge["node"]
+        for projected_method in find_projected_nodes(projected_root, "Crystal::Def")
+        for edge in projected_method.get("children", [])
+        if edge.get("edge") == "return_type" and edge.get("node", {}).get("kind") == "Crystal::Self"
+    ]
+    if len(projected_self_results) != len(self_results):
+        raise AssertionError("SelfType method results must project as the exact Crystal::Self result node")
     mutations = []
 
     operator_names = {"==", "!=", "<", "<=", ">", ">="}
@@ -88,10 +110,17 @@ def check_pair(wire_path: Path, fixture_path: Path) -> dict:
         if changed_parameter["span"][1] == changed_parameter["name_span"][1]:
             raise AssertionError("frozen parameter span does not include its restriction")
         changed_parameter["span"][1] = changed_parameter["name_span"][1]
+        # Parameter-list delimiter ownership runs before the local full-span
+        # check, so the earliest rejection depends on whether this is final.
+        shortened_span_rejection = (
+            "method parameters must be separated by a same-line comma"
+            if len(parameters) > 1
+            else "the final method parameter must be followed by the owned closing parenthesis"
+        )
         must_reject(
             source,
             mutant,
-            "method parameter span must cover its complete name, colon, and restriction",
+            shortened_span_rejection,
         )
         mutations.append("shortened_method_parameter_span")
 
@@ -105,7 +134,9 @@ def check_pair(wire_path: Path, fixture_path: Path) -> dict:
             must_reject(
                 clipped_source,
                 copy.deepcopy(root),
-                "method parameter colon must be followed only by existing header trivia",
+                # The inserted line comment consumes the owning close token,
+                # so complete-source delimiter validation is the first guard.
+                "NamedCallSourceIndexUnavailable at $source: named-call source has an unmatched delimiter",
             )
             mutations.append(f"{restriction['kind']}_clipped_comment")
 
@@ -135,7 +166,7 @@ def check_pair(wire_path: Path, fixture_path: Path) -> dict:
             must_reject(
                 source,
                 mutant,
-                "SelfType is only admitted as an exact receiver result or direct parameter restriction leaf",
+                "SelfType is only admitted as an exact method result or direct parameter restriction leaf",
             )
             mutations.append(mutation_name)
 
@@ -145,7 +176,7 @@ def check_pair(wire_path: Path, fixture_path: Path) -> dict:
             try:
                 projector.emit(copy.deepcopy(self_node), context=role)
             except normalizer.ProjectionError as error:
-                expected = "SelfType is only admitted as an exact receiver result or direct parameter restriction leaf"
+                expected = "SelfType is only admitted as an exact method result or direct parameter restriction leaf"
                 if str(error) != expected:
                     raise AssertionError(f"wrong Self {role} rejection: {error}") from error
             else:
@@ -180,7 +211,7 @@ def check_pair(wire_path: Path, fixture_path: Path) -> dict:
             must_reject(
                 source,
                 mutant,
-                "typed method parameter requires a Path/NilableType restriction, or direct MethodParameter Self",
+                "typed method parameter requires an admitted type restriction, or direct MethodParameter Self",
             )
             mutations.append("Self_parameter_instance_variable_role")
 
@@ -190,9 +221,9 @@ def check_pair(wire_path: Path, fixture_path: Path) -> dict:
             must_reject(
                 source,
                 mutant,
-                "SelfType requires a receiver-bearing MethodDef",
+                "empty method parameter lists admit only horizontal space before ')'",
             )
-            mutations.append("Self_receiver_free_result_role")
+            mutations.append("Self_parameter_not_result_span")
 
             for context in ("expression", "function-statement"):
                 projector = normalizer.SourceSpanProjector(source)
@@ -206,13 +237,14 @@ def check_pair(wire_path: Path, fixture_path: Path) -> dict:
                     raise AssertionError(f"Self MethodDef was admitted in {context} context")
                 mutations.append(f"Self_method_wrong_{context}_context")
 
-            source_mutant = source.replace(b"self)", b"Self)", 1)
-            if source_mutant == source:
-                raise AssertionError("Self source-byte mutation site was not found")
+            self_start, self_end = self_nodes[0]["span"]
+            if source[self_start:self_end] != b"self":
+                raise AssertionError("Self source-byte mutation site was not exact")
+            source_mutant = source[:self_start] + b"Self" + source[self_end:]
             must_reject(
                 source_mutant,
                 copy.deepcopy(root),
-                "SelfType is only admitted as an exact receiver result or direct parameter restriction leaf",
+                "SelfType is only admitted as an exact method result or direct parameter restriction leaf",
             )
             mutations.append("SelfType_wrong_source_bytes")
 

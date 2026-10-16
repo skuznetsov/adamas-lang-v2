@@ -525,10 +525,9 @@ describe "SourceSpan whole-unit syntax contract" do
     String.new(result.revision.bytes[result_type.span.start_byte.to_i...result_type.span.end_byte.to_i]).should eq("Int32")
   end
 
-  it "keeps neighboring receiver, body-self, and unqualified-self forms unsupported and tree-free" do
+  it "keeps receiver and body-self forms unsupported while admitting unqualified method Self results" do
     sources = [
       "class Probe\n  def A.issue : Int32\n    1\n  end\nend\n",
-      "class Probe\n  def issue : self\n    1\n  end\nend\n",
       "class Probe\n  def issue\n    self\n  end\nend\n",
       "class Probe\n  private def self.issue\n    1\n  end\nend\n",
     ]
@@ -538,6 +537,18 @@ describe "SourceSpan whole-unit syntax contract" do
       result.tree.should be_nil
       result.root.should be_nil
     end
+
+    self_result_source = "class Probe\n  def issue : self\n    1\n  end\nend\n"
+    self_result = parse_source_span_probe(self_result_source)
+    self_result.status.should eq(AdamasV2::ParseStatus::Complete), self_result.issue.try(&.message)
+    self_tree = self_result.tree.not_nil!
+    self_method = self_tree.nodes.find { |node| node.kind.method_def? && node.name == "issue" }.not_nil!
+    self_signature = self_tree.resolve(self_method.children.first)
+    self_type = self_tree.resolve(self_signature.children.last)
+    self_type.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    self_type.value.should eq("self")
+    self_type.children.should be_empty
+    String.new(self_result.revision.bytes[self_type.span.start_byte.to_i...self_type.span.end_byte.to_i]).should eq("self")
 
     malformed = parse_source_span_probe("class Probe\n  def self..issue : Int32\n    1\n  end\nend\n")
     malformed.status.should_not eq(AdamasV2::ParseStatus::Complete)
@@ -674,7 +685,7 @@ describe "SourceSpan whole-unit syntax contract" do
     results.each { |result| result.tree.should be_nil }
   end
 
-  it "admits generic receiver-free nominal method types while keeping Self results deferred" do
+  it "admits generic receiver-free nominal method types and exact Self results" do
     parameter_source = "class Probe\n  def value(x : Array(Int32))\n    x\n  end\nend\n"
     parameter_result = parse_source_span_probe(parameter_source)
     parameter_result.status.should eq(AdamasV2::ParseStatus::Complete), parameter_result.issue.try(&.message)
@@ -695,9 +706,15 @@ describe "SourceSpan whole-unit syntax contract" do
     String.new(result.revision.bytes[result_type.span.start_byte.to_i...result_type.span.end_byte.to_i]).should eq("Array(Int32)")
 
     self_result = parse_source_span_probe("class Probe\n  def value : self\n    1\n  end\nend\n")
-    self_result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    self_result.tree.should be_nil
-    self_result.root.should be_nil
+    self_result.status.should eq(AdamasV2::ParseStatus::Complete), self_result.issue.try(&.message)
+    self_tree = self_result.tree.not_nil!
+    self_method = self_tree.nodes.find { |node| node.kind.method_def? && node.name == "value" }.not_nil!
+    self_signature = self_tree.resolve(self_method.children.first)
+    self_type = self_tree.resolve(self_signature.children.last)
+    self_type.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    self_type.value.should eq("self")
+    self_type.children.should be_empty
+    String.new(self_result.revision.bytes[self_type.span.start_byte.to_i...self_type.span.end_byte.to_i]).should eq("self")
   end
 
   it "continues to accept method annotations with simple constant paths" do
@@ -766,10 +783,25 @@ describe "SourceSpan whole-unit syntax contract" do
     admitted.status.should eq(AdamasV2::ParseStatus::Complete)
     admitted.tree.not_nil!.nodes.count(&.kind.self_type?).should eq(1)
 
+    self_parameter_and_result = parse_source_span_probe(
+      "class A\n  def value(other : self) : self\n    other\n  end\nend\n"
+    )
+    self_parameter_and_result.status.should eq(AdamasV2::ParseStatus::Complete), self_parameter_and_result.issue.try(&.message)
+    combined_tree = self_parameter_and_result.tree.not_nil!
+    combined_tree.nodes.count(&.kind.self_type?).should eq(2)
+    combined_method = combined_tree.nodes.find(&.kind.method_def?).not_nil!
+    combined_signature = combined_tree.resolve(combined_method.children.first)
+    parameter = combined_tree.resolve(combined_signature.children.first)
+    parameter_self = combined_tree.resolve(parameter.children.first)
+    result_self = combined_tree.resolve(combined_signature.children.last)
+    parameter_self.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    result_self.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    String.new(self_parameter_and_result.revision.bytes[parameter_self.span.start_byte.to_i...parameter_self.span.end_byte.to_i]).should eq("self")
+    String.new(self_parameter_and_result.revision.bytes[result_self.span.start_byte.to_i...result_self.span.end_byte.to_i]).should eq("self")
+
     unsupported_sources = [
       "class A\n  def self.value(other : self) : Bool\n    true\n  end\nend\n",
       "class A\n  def value(@other : self)\n    @other\n  end\nend\n",
-      "class A\n  def value : self\n    1\n  end\nend\n",
       "class A\n  private def value(other : self)\n    other\n  end\nend\n",
       "def value(other : self)\n  other\nend\n",
       "class A\n  def value\n    self\n  end\nend\n",

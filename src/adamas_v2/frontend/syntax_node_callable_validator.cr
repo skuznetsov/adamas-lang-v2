@@ -212,7 +212,6 @@ module AdamasV2
       has_untyped = parameter_facts.any?(&.untyped?)
       return false if has_untyped && !@layout.line_terminator_free?(span.start_byte, span.end_byte)
       result = has_result ? children.last : nil
-      return false if result && result.kind.self_type? && !parameters.empty?
 
       if span.start_byte == span.end_byte
         return parameters.empty? && result.nil?

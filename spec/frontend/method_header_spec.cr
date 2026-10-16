@@ -76,6 +76,58 @@ private def method_header_assert_complete(
   end
 end
 
+private def method_header_assert_self_result(
+  source : String,
+  method_name : String,
+  parameter_name : String,
+  parameter_type : String,
+  defaulted : Bool = false,
+) : Nil
+  result = method_header_result(source)
+  result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+  tree = result.tree.not_nil!
+  methods = tree.nodes.select(&.kind.method_def?)
+  methods.size.should eq(1)
+  method = methods.first
+  method.name.should eq(method_name)
+  method.children.size.should eq(2)
+
+  signature = tree.resolve(method.children.first)
+  signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+  signature.children.size.should eq(2)
+  parameter = tree.resolve(signature.children.first)
+  parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+  parameter.name.should eq(parameter_name)
+  parameter.children.size.should eq(defaulted ? 2 : 1)
+  restriction = tree.resolve(parameter.children.first)
+  if parameter_type == "self"
+    restriction.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    restriction.value.should eq("self")
+    restriction.children.should be_empty
+    parameter_self_start = source.index("self").not_nil!.to_i64
+    restriction.span.start_byte.should eq(parameter_self_start)
+    restriction.span.end_byte.should eq(parameter_self_start + "self".bytesize)
+  else
+    restriction.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    method_header_text(result, restriction.span).should eq(parameter_type)
+  end
+  if defaulted
+    default = tree.resolve(parameter.children.last)
+    default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+    tree.resolve(default.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+  end
+
+  result_type = tree.resolve(signature.children.last)
+  result_type.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+  result_type.value.should eq("self")
+  result_type.children.should be_empty
+  result_type.span.validate_for!(result.revision)
+  self_start = source.rindex("self").not_nil!.to_i64
+  result_type.span.start_byte.should eq(self_start)
+  result_type.span.end_byte.should eq(self_start + "self".bytesize)
+  method_header_text(result, result_type.span).should eq("self")
+end
+
 private def method_header_assert_unsupported(source : String) : Nil
   result = method_header_result(source)
   result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
@@ -183,6 +235,56 @@ private def method_header_orphan_signature_parts(
   end
 
   root = AdamasV2::NodeRef.new(arena, mapped_indices[signature.ref.index.to_i32])
+  {arena, nodes, root}
+end
+
+private def method_header_orphan_method_parts(
+  tree : AdamasV2::SyntaxTree,
+  method : AdamasV2::SyntaxNode,
+) : Tuple(AdamasV2::ArenaId, Array(AdamasV2::SyntaxNode), AdamasV2::NodeRef)
+  arena = AdamasV2::ArenaId.create(tree.revision, "orphan-self-result-method")
+  source_nodes = tree.nodes
+  included = Array(Bool).new(source_nodes.size, false)
+  pending = [method.ref.index.to_i32]
+  until pending.empty?
+    index = pending.pop
+    next if included[index]
+
+    included[index] = true
+    source_nodes[index].children.each { |child| pending << child.index.to_i32 }
+  end
+
+  mapped_indices = Hash(Int32, Int64).new
+  included.each_with_index do |selected, index|
+    mapped_indices[index.to_i32] = mapped_indices.size.to_i64 if selected
+  end
+
+  nodes = [] of AdamasV2::SyntaxNode
+  source_nodes.each_with_index do |node, index|
+    next unless included[index]
+
+    children = node.children.map do |child|
+      AdamasV2::NodeRef.new(arena, mapped_indices[child.index.to_i32])
+    end
+    nodes << AdamasV2::SyntaxNode.new(
+      AdamasV2::NodeRef.new(arena, mapped_indices[index.to_i32]),
+      node.kind,
+      node.span,
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      node.name_span,
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      node.end_span,
+      node.integer_literal
+    )
+  end
+
+  root = AdamasV2::NodeRef.new(arena, mapped_indices[method.ref.index.to_i32])
   {arena, nodes, root}
 end
 
@@ -408,6 +510,86 @@ describe "parenthesized nominal method headers" do
       "class Box\n  def f(\n    first :\n      Int32,\n    second : String\n  ) : String\n    second\n  end\nend\n",
       "(\n    first :\n      Int32,\n    second : String\n  ) : String", ["first", "second"], ["Int32", "String"], "String"
     )
+  end
+
+  it "admits a receiver-free self result on the pinned LexScanContext method shape" do
+    source = "class LexScanContext\n  def with_base_decision(decision : Int32) : self\n    decision\n  end\nend\n"
+    method_header_assert_self_result(source, "with_base_decision", "decision", "Int32")
+  end
+
+  it "admits a receiver-free self result without parameters" do
+    source = "class Box\n  def f : self\n    nil\n  end\nend\n"
+    result = method_header_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    signature = tree.resolve(method.children.first)
+    signature.children.size.should eq(1)
+    self_result = tree.resolve(signature.children.first)
+    self_result.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    self_result.value.should eq("self")
+    self_result.children.should be_empty
+    method_header_text(result, self_result.span).should eq("self")
+  end
+
+  it "preserves a receiver-free Self parameter when the result is Self" do
+    source = "class Box\n  def f(other : self) : self\n    other\n  end\nend\n"
+    method_header_assert_self_result(source, "f", "other", "self")
+  end
+
+  it "admits receiver-free self results with a defaulted Bool parameter" do
+    source = "class Box\n  def f(enabled : Bool = false) : self\n    enabled\n  end\nend\n"
+    method_header_assert_self_result(source, "f", "enabled", "Bool", defaulted: true)
+  end
+
+  it "admits self results through the existing private and protected method wrappers" do
+    {
+      {"private", "private def f(value : Int32) : self"},
+      {"protected", "protected def f(value : Int32) : self"},
+    }.each do |visibility, header|
+      source = "class Box\n  #{header}\n    value\n  end\nend\n"
+      method_header_assert_self_result(source, "f", "value", "Int32")
+      tree = method_header_result(source).tree.not_nil!
+      wrapper = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+      wrapper.visibility.to_s.downcase.should eq(visibility)
+      tree.resolve(wrapper.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    end
+  end
+
+  it "admits receiver-free self results under existing module, struct, and abstract-class owners" do
+    {
+      "module Box"         => "module Box\n  def f(value : Int32) : self\n    value\n  end\nend\n",
+      "struct Box"         => "struct Box\n  def f(value : Int32) : self\n    value\n  end\nend\n",
+      "abstract class Box" => "abstract class Box\n  def f(value : Int32) : self\n    value\n  end\nend\n",
+    }.each do |owner, source|
+      method_header_assert_self_result(source, "f", "value", "Int32")
+      tree = method_header_result(source).tree.not_nil!
+      owner_node = tree.resolve(tree.root)
+      owner_node.kind.should eq(owner.starts_with?("module") ? AdamasV2::SyntaxNodeKind::ModuleDef : AdamasV2::SyntaxNodeKind::ClassDef)
+      owner_node.is_abstract.should eq(owner.starts_with?("abstract"))
+      owner_node.is_struct.should eq(owner.starts_with?("struct"))
+    end
+  end
+
+  it "keeps self composition and the top-level function result outside the method-result leaf route" do
+    method_header_assert_unsupported("class Box\n  def f(value : Int32) : Array(self)\n    value\n  end\nend\n")
+    method_header_assert_unsupported("class Box\n  def f(value : Int32) : self?\n    value\n  end\nend\n")
+    method_header_assert_unsupported("def f(value : Int32) : self\n  value\nend\n")
+    method_header_assert_unsupported("lib Lib\n  fun f(value : Int32) : self\nend\n")
+  end
+
+  it "requires a receiver-free self result to retain its nominal MethodDef owner" do
+    source = "class Box\n  def f(value : Int32) : self\n    value\n  end\nend\n"
+    parsed = method_header_result(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    arena, nodes, root = method_header_orphan_method_parts(tree, method)
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(parsed.revision, arena, root, nodes)
+    end
+    error.message.not_nil!.should eq("SelfType result requires a receiver-free nominal MethodDef owner")
   end
 
   it "admits a module method with multiline parameters" do
