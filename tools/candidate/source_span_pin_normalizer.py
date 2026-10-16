@@ -4235,6 +4235,7 @@ class SourceSpanProjector:
         children: list[Callable[[], Projected]],
         *,
         location_start_index: int = 0,
+        span_override: tuple[int, int] | None = None,
     ) -> Projected:
         if len(children) == 0:
             return self._nop()
@@ -4254,7 +4255,14 @@ class SourceSpanProjector:
         last = projected[-1]
         if first.start_byte is None or last.end_byte is None:
             raise ProjectionError("non-empty Expressions has an unlocated edge")
-        span = (first.start_byte, last.end_byte)
+        span = span_override or (first.start_byte, last.end_byte)
+        if (
+            span[0] < 0
+            or span[0] > first.start_byte
+            or span[1] < last.end_byte
+            or span[1] > len(self.source)
+        ):
+            raise ProjectionError("Expressions span override must enclose its authored children")
         location, end_location, name_location = self._locs(span)
         node = {
             "id": node_id,
@@ -4327,9 +4335,17 @@ class SourceSpanProjector:
             raise ProjectionError("MethodBody must contain at most one body expression")
         expressions: list[Callable[[], Projected]] = list(prefix or [])
         authored_count = 0
+        authored_method_body_group_span: tuple[int, int] | None = None
         if children:
             authored = children[0]
             authored_kind = self._child_kind(authored)
+            if (
+                authored_kind == "ExpressionsParen"
+                and self.shorthand_block_schema == "receiver-shorthand-block-projection-v1"
+                and self._shorthand_projection_plan is not None
+                and self._shorthand_projection_plan.is_transparent_method_body_group(authored)
+            ):
+                authored_method_body_group_span = self._span(authored)
             visibility_class_variable_context = (
                 "visibility-classvar-method-statement"
                 if visibility_receiver_class_variable_scope else "method-statement"
@@ -4411,7 +4427,11 @@ class SourceSpanProjector:
             if len(prefix or []) > 1:
                 return self._relocated_expressions(expressions, self._span(body)[0])
             return self._expressions(expressions)
-        return self._expressions(expressions, location_start_index=len(prefix or []))
+        return self._expressions(
+            expressions,
+            location_start_index=len(prefix or []),
+            span_override=authored_method_body_group_span,
+        )
 
     def _method_arg(
         self,
@@ -5615,6 +5635,12 @@ class SourceSpanProjector:
             # expression context and cannot carry statement-only permission.
             return self._expressions([lambda child=child: self.emit(child, context="expression") for child in children])
         if kind == "ExpressionsParen":
+            if (
+                self.shorthand_block_schema == "receiver-shorthand-block-projection-v1"
+                and self._shorthand_projection_plan is not None
+                and self._shorthand_projection_plan.is_transparent_method_body_group(raw)
+            ):
+                return self.emit(children[0], context=context)
             return self._expressions_paren(raw)
         if kind == "Ternary":
             if (
@@ -6304,6 +6330,15 @@ class SourceSpanProjector:
                 raise ProjectionError("Call has unsupported name or call form")
             if name == "//" and self.floor_division_schema != _FLOOR_DIVISION_SCHEMA:
                 raise ProjectionError("Call(name='//') requires the explicit floor-division-v1 selector")
+            if (
+                name == "//"
+                and self.shorthand_block_schema == "receiver-shorthand-block-projection-v1"
+                and (
+                    self._shorthand_projection_plan is None
+                    or not self._shorthand_projection_plan.is_floor_division_ancestor(raw)
+                )
+            ):
+                raise ProjectionError("floor division in the shorthand profile must be an authenticated corridor ancestor")
             if name == "//" and call_form != "Operator":
                 raise ProjectionError("floor-division-v1 requires the source-owned Operator Call form")
             has_receiver = call_form in {"Operator", "Receiver", "ReceiverParenthesized"}
@@ -7936,6 +7971,7 @@ def project_candidate_tree(
         def_field_schema=def_field_schema,
         ast_field_schema=ast_field_schema,
         shorthand_block_schema=shorthand_block_schema,
+        floor_division_schema=_FLOOR_DIVISION_SCHEMA,
     )
     return projector.project(root)
 

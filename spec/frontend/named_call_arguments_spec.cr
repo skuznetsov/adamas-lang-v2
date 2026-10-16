@@ -148,6 +148,45 @@ describe "parenthesized named call arguments" do
     named_call_arguments_assert_unsupported(positional_after_named, "2", "positional-after-named")
   end
 
+  it "refuses named keys in receiver-qualified method bodies while preserving ordinary methods" do
+    receiver_method = <<-CRYSTAL
+      class ReceiverMethodNamedKeyProbe
+        def self.run(value : Int32) : Int32
+          decode(key: value)
+        end
+      end
+      CRYSTAL
+    named_call_arguments_assert_unsupported(receiver_method, "key", "receiver-method-named-key")
+
+    ordinary_method = "class OrdinaryMethodNamedKeyProbe\n  def run\n    decode(key: 1)\n  end\nend\n"
+    result = named_call_arguments_parse(ordinary_method, "ordinary-method-named-key")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    named = named_call_arguments_named(tree, "key")
+    call = named_call_arguments_call(tree, "decode", AdamasV2::CallForm::ParenthesizedDirect)
+    call.children.should contain(named.ref)
+    tree.named_call_argument_member?(named.ref).should be_true
+
+    restoration_source = <<-CRYSTAL
+      class ReceiverMethodNamedKeyRestorationProbe
+        def self.factory() : Int32
+          1
+        end
+
+        def decode_later
+          decode(key: 1)
+        end
+      end
+      CRYSTAL
+    restored = named_call_arguments_parse(restoration_source, "receiver-method-scope-restoration")
+    restored.status.should eq(AdamasV2::ParseStatus::Complete), restored.issue.try(&.message)
+    restored_tree = restored.tree.not_nil!
+    restored_named = named_call_arguments_named(restored_tree, "key")
+    restored_call = named_call_arguments_call(restored_tree, "decode", AdamasV2::CallForm::ParenthesizedDirect)
+    restored_call.children.should contain(restored_named.ref)
+    restored_tree.named_call_argument_member?(restored_named.ref).should be_true
+  end
+
   it "parses an existing ternary expression as a named value" do
     source = <<-CRYSTAL
       class NamedTernaryValueProbe

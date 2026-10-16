@@ -1,9 +1,15 @@
 # Receiver shorthand block (`&.`) slice
 
-**Status:** **VERIFIED** for the measured syntax and selected full-AST
-projection boundary below. The source-status and parity limits remain open.
+**Status:** **HISTORICAL VERIFIED** for the measured syntax and selected
+full-AST projection boundary at the captured source snapshot. The later
+grouped/operator extension is specified and verified within its own bounded
+scope in [the current SDD](GROUPED_RECEIVER_SHORTHAND_SDD.md).
 **Goal:** advance Crystal 1.21.1 self-bootstrap compatibility without claiming
 whole-source AST parity.
+
+This record preserves the earlier zero-operator source corridor and its
+evidence. It is not the current parser frontier; the grouped SDD supersedes
+only the exact grouping and operator combinations measured there.
 
 ## Measured boundary
 
@@ -229,10 +235,13 @@ tree-free Unsupported in the candidate. The third supplementary row is an
 ordinary method default without shorthand; it is Pin-accepted and must remain
 candidate Complete as a preservation control.
 
-The parser also keeps this feature out of enclosing expression forms whose
-owner paths are not certified: shorthand on either side of binary operators,
-in either side of postfix `if`/`unless`, in a command-call argument, or beneath
-a `do` block is tree-free Unsupported. A shorthand in a ClassVariable
+At this captured source state, the parser also kept this feature out of
+enclosing expression forms whose owner paths were not certified: shorthand on
+either side of binary operators, in either side of postfix `if`/`unless`, in a
+command-call argument, or beneath a `do` block was tree-free Unsupported. The
+current grouped SDD supersedes only the measured parenthesized groups and both
+operand positions of its 14 admitted operators; other owner restrictions
+remain. A shorthand in a ClassVariable
 compound-assignment RHS (for example,
 `@@count += @values.map(&.positive?)`) is also tree-free Unsupported: the
 final owner corridor does not admit an `OpAssign` ancestor. Index-read suffixes

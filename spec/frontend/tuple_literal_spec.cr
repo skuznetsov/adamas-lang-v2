@@ -481,7 +481,7 @@ describe "ordinary tuple literal syntax" do
     closing_byte_exclusive = close_marker + "\n    }".bytesize
     opening_byte.should eq(4780)
 
-    _revision, result = tuple_literal_parse(source, "real-lexer-keywords-progress")
+    revision, result = tuple_literal_parse(source, "real-lexer-keywords-progress")
     if result.status.complete?
       result.tree.should_not be_nil
     else
@@ -490,6 +490,8 @@ describe "ordinary tuple literal syntax" do
       issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
       issue.range.start_byte.should be >= closing_byte_exclusive,
         "issue=#{issue.range.start_byte}...#{issue.range.end_byte}, tuple_close_exclusive=#{closing_byte_exclusive}"
+      span = issue.range.as(AdamasV2::SourceSpan)
+      String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i]).should eq("trivia_kind")
     end
   end
 

@@ -4,8 +4,10 @@ module AdamasV2
   private class ShorthandBlockOwnershipValidator
     @revision : SourceRevision
     @nodes : Array(SyntaxNode)
+    @layout : SyntaxSourceLayout
 
     def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode))
+      @layout = SyntaxSourceLayout.new(@revision)
     end
 
     def validate_ownership!(parent_index : Array(Int32)) : Nil
@@ -143,6 +145,9 @@ module AdamasV2
 
         container = @nodes[parent]
         slot = container.children.index(@nodes[current].ref)
+        unless slot
+          raise ArgumentError.new("ShorthandBlock owner ancestry must identify its child slot")
+        end
         case container.kind
         when .method_signature?, .parameter_default?
           raise ArgumentError.new("ShorthandBlock cannot be owned from a MethodSignature or ParameterDefault")
@@ -155,9 +160,23 @@ module AdamasV2
           return
         when .call?
           form = container.call_form
-          unless slot == 0 && form &&
-                 (form.receiver? || form.receiver_parenthesized? || form.receiver_parenthesized_shorthand?)
-            raise ArgumentError.new("ShorthandBlock requires a direct method-body receiver-expression path")
+          if form.try(&.operator?) == true
+            unless valid_binary_owner_edge?(container, slot)
+              raise ArgumentError.new("ShorthandBlock requires a source-owned binary operand path")
+            end
+          else
+            unless slot == 0 && form &&
+                   (form.receiver? || form.receiver_parenthesized? || form.receiver_parenthesized_shorthand?)
+              raise ArgumentError.new("ShorthandBlock requires a direct method-body receiver-expression path")
+            end
+          end
+        when .or?, .and?
+          unless valid_binary_owner_edge?(container, slot)
+            raise ArgumentError.new("ShorthandBlock requires a source-owned binary operand path")
+          end
+        when .expressions_paren?
+          unless slot == 0 && valid_group_owner_edge?(container)
+            raise ArgumentError.new("ShorthandBlock requires an exact source-owned parenthesized expression")
           end
         when .nil_predicate?, .nilable_cast?
           unless slot == 0
@@ -179,6 +198,75 @@ module AdamasV2
         end
         current = parent
       end
+    end
+
+    private def valid_group_owner_edge?(group : SyntaxNode) : Bool
+      children = group.children
+      return false unless children.size == 1
+
+      child = @nodes[children.first.index.to_i32]
+      span = group.span
+      return false unless span.end_byte - span.start_byte >= 3 &&
+                          span.start_byte < child.span.start_byte && child.span.end_byte <= span.end_byte - 1 &&
+                          @revision.byte_at(span.start_byte) == '('.ord.to_u8 &&
+                          @revision.byte_at(span.end_byte - 1) == ')'.ord.to_u8
+
+      interior_start = span.start_byte + 1
+      interior_end = span.end_byte - 1
+      @layout.skip_horizontal_only(interior_start, child.span.start_byte) == child.span.start_byte &&
+        @layout.skip_horizontal_only(child.span.end_byte, interior_end) == interior_end
+    end
+
+    private def valid_binary_owner_edge?(binary : SyntaxNode, slot : Int32) : Bool
+      children = binary.children
+      return false unless children.size == 2 && slot.in?(0, 1)
+
+      left = @nodes[children[0].index.to_i32]
+      right = @nodes[children[1].index.to_i32]
+      return false unless left.span.start_byte < left.span.end_byte && right.span.start_byte < right.span.end_byte &&
+                          binary.span.start_byte == left.span.start_byte && binary.span.end_byte == right.span.end_byte
+
+      operator = case binary.kind
+                 when .or?
+                   "||"
+                 when .and?
+                   "&&"
+                 when .call?
+                   name = binary.name
+                   return false unless binary.call_form.try(&.operator?) == true && name &&
+                                       name.in?("+", "-", "*", "//", "&", "<<", "<", "<=", ">", ">=", "==", "!=")
+                   name
+                 else
+                   return false
+                 end
+
+      operator_span = binary.name_span
+      if binary.kind.call?
+        return false unless operator_span
+        operator_span.not_nil!.validate_for!(@revision)
+        return false unless operator_span.not_nil!.start_byte >= left.span.end_byte &&
+                            operator_span.not_nil!.end_byte <= right.span.start_byte &&
+                            @layout.span_matches?(operator_span.not_nil!, operator)
+        return false unless valid_horizontal_operator_gaps?(left.span, operator_span.not_nil!, right.span)
+      else
+        operator_start = @layout.skip_horizontal_only(left.span.end_byte, right.span.start_byte)
+        return false unless operator_start && operator_start + operator.bytesize.to_i64 <= right.span.start_byte &&
+                            @layout.span_matches_at?(operator_start, operator)
+        after_operator = operator_start + operator.bytesize.to_i64
+        after_gap = if operator == "&&"
+                      @layout.skip_syntax_trivia(after_operator, right.span.start_byte)
+                    else
+                      @layout.skip_horizontal_only(after_operator, right.span.start_byte)
+                    end
+        return false unless after_gap == right.span.start_byte
+      end
+
+      true
+    end
+
+    private def valid_horizontal_operator_gaps?(left : SourceSpan, name : SourceSpan, right : SourceSpan) : Bool
+      @layout.skip_horizontal_only(left.end_byte, name.start_byte) == name.start_byte &&
+        @layout.skip_horizontal_only(name.end_byte, right.start_byte) == right.start_byte
     end
   end
 end

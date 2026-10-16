@@ -154,19 +154,27 @@ describe "bounded integer floor-division syntax" do
     floor_division_source_text(result, span).should eq("# comment")
   end
 
-  it "keeps receiver-shorthand ownership guarded at the floor operator" do
+  it "composes a source-owned receiver-shorthand call on the left of floor division" do
     source = "class FloorDivisionProbe\n  def value\n    @values.map(&.positive?) // 2\n  end\nend\n"
     revision = AdamasV2::SourceRevision.capture(
       AdamasV2::SourceUnitKey.new("floor-division-shorthand-spec", "mem://floor-division/shorthand", "root"),
       source.to_slice
     )
     result = AdamasV2::Parser.new(revision).parse
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    issue = result.issue.not_nil!
-    issue.message.should eq("binary operators with receiver shorthand are outside the method expression slice")
-    span = issue.range.as(AdamasV2::SourceSpan)
-    String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i]).should eq("//")
+    operator = floor_division_expect_binary!(result)
+    tree = result.tree.not_nil!
+    left = floor_division_resolve(result, operator, 0)
+    left.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    left.name.should eq("map")
+    left.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesizedShorthand)
+    right = floor_division_resolve(result, operator, 1)
+    right.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    right.value.should eq("2")
+    shorthand = tree.nodes.select(&.kind.shorthand_block?)
+    shorthand.size.should eq(1)
+    floor_division_source_text(result, shorthand.first.span).should contain("&.positive?")
+    left.children.size.should eq(2)
+    left.children[1].should eq(shorthand.first.ref)
   end
 
   it "does not enable floor division while parsing a method type" do

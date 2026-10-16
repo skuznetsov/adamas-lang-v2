@@ -274,7 +274,7 @@ describe "receiver shorthand block syntax" do
     end
   end
 
-  it "keeps shorthand on either side of logical operators tree-free" do
+  it "admits shorthand on either side of logical operators" do
     controls = [
       {"shorthand-left-and", "@values.map(&.positive?) && true"},
       {"shorthand-right-and", "true && @values.map(&.positive?)"},
@@ -285,13 +285,12 @@ describe "receiver shorthand block syntax" do
     ]
     controls.each do |control|
       source = "class ShorthandProbe\n  def probe : Int32\n    #{control[1]}\n  end\nend\n"
-      if control[0].starts_with?("ordinary-")
-        result = receiver_shorthand_block_parse(source, control[0])
-        result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
-        result.issue.should be_nil
-        result.tree.should_not be_nil
-      else
-        receiver_shorthand_block_assert_unsupported!(source, control[0])
+      result = receiver_shorthand_block_parse(source, control[0])
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      result.tree.should_not be_nil
+      unless control[0].starts_with?("ordinary-")
+        result.tree.not_nil!.nodes.count(&.kind.shorthand_block?).should eq(1)
       end
     end
   end

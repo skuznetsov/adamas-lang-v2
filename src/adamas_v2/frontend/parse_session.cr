@@ -24,6 +24,7 @@ module AdamasV2
     @has_loop_transfer_node : Bool
     @has_return_node : Bool
     @has_named_argument : Bool
+    @receiver_bearing_method_body_scopes : Array(Bool)
     @loop_transfer_method_host : Bool
     @loop_transfer_direct_root : Bool
     @loop_transfer_owner_static_candidate : Bool
@@ -53,6 +54,7 @@ module AdamasV2
       @has_loop_transfer_node = false
       @has_return_node = false
       @has_named_argument = false
+      @receiver_bearing_method_body_scopes = [] of Bool
       @loop_transfer_method_host = false
       @loop_transfer_direct_root = false
       @loop_transfer_owner_static_candidate = false
@@ -356,6 +358,19 @@ module AdamasV2
 
     def assignment_rhs_if_method_start_byte : Int64?
       @assignment_rhs_if_method_start_byte
+    end
+
+    def receiver_method_named_arguments_forbidden? : Bool
+      @receiver_bearing_method_body_scopes.last? == true
+    end
+
+    def with_receiver_bearing_method_body_scope(receiver_bearing : Bool, &block : -> T) : T forall T
+      @receiver_bearing_method_body_scopes << receiver_bearing
+      begin
+        yield
+      ensure
+        @receiver_bearing_method_body_scopes.pop
+      end
     end
 
     def with_assignment_rhs_if_method_scope(method_start_byte : Int64, &block : -> T) : T forall T

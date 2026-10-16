@@ -259,10 +259,9 @@ module AdamasV2
       expression = parse_and(context, grant, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.or?
-        reject_shorthand_operator!(expression, operator)
         @session.consume_item
         ensure_operand_after!(operator)
-        right = @session.with_receiver_shorthand_suppressed { parse_and(context) }
+        right = parse_and(context)
         left_span = @session.span_for(expression)
         right_span = @session.span_for(right)
         expression = @session.append(
@@ -282,11 +281,10 @@ module AdamasV2
       expression = parse_relational(context, grant, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.and?
-        reject_shorthand_operator!(expression, operator)
         @session.consume_item
         skip_and_continuation_trivia!
         ensure_and_operand_after!(operator)
-        right = @session.with_receiver_shorthand_suppressed { parse_relational(context) }
+        right = parse_relational(context)
         left_span = @session.span_for(expression)
         right_span = @session.span_for(right)
         expression = @session.append(
@@ -334,10 +332,9 @@ module AdamasV2
       expression = parse_equality(context, grant, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
-        reject_shorthand_operator!(expression, operator)
         @session.consume_item
         ensure_operand_after!(operator)
-        right = @session.with_receiver_shorthand_suppressed { parse_equality(context) }
+        right = parse_equality(context)
         expression = append_operator_call(operator, expression, right)
       end
       expression
@@ -351,10 +348,9 @@ module AdamasV2
       expression = parse_bitwise_and(context, grant, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
-        reject_shorthand_operator!(expression, operator)
         @session.consume_item
         ensure_operand_after!(operator)
-        right = @session.with_receiver_shorthand_suppressed { parse_bitwise_and(context) }
+        right = parse_bitwise_and(context)
         expression = append_operator_call(operator, expression, right)
       end
       expression
@@ -368,10 +364,9 @@ module AdamasV2
       expression = parse_shift_left(context, grant, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.bitwise_and?
-        reject_shorthand_operator!(expression, operator)
         @session.consume_item
         ensure_operand_after!(operator)
-        right = @session.with_receiver_shorthand_suppressed { parse_shift_left(context) }
+        right = parse_shift_left(context)
         expression = append_operator_call(operator, expression, right)
       end
       expression
@@ -385,10 +380,9 @@ module AdamasV2
       expression = @arithmetic.parse(context, grant, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.shift_left?
-        reject_shorthand_operator!(expression, operator)
         @session.consume_item
         ensure_operand_after!(operator)
-        right = @session.with_receiver_shorthand_suppressed { @arithmetic.parse(context) }
+        right = @arithmetic.parse(context)
         expression = append_operator_call(operator, expression, right)
       end
       expression
@@ -401,12 +395,6 @@ module AdamasV2
       @session.with_scan_decision(LexScanDecision::IndexRead) do
         parse_receiver_postfix(expression, context, grant)
       end
-    end
-
-    private def reject_shorthand_operator!(expression : NodeRef, operator : ParseToken) : Nil
-      return unless @session.contains_receiver_shorthand_marker?(expression)
-
-      @session.unsupported(operator.span, "binary operators with receiver shorthand are outside the method expression slice")
     end
 
     private def parse_atom(context : StatementContext) : NodeRef
@@ -814,7 +802,9 @@ module AdamasV2
         if item = @session.current_item
           @session.unsupported(item.span, "multiline parentheses are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
         end
-        inner = @session.with_receiver_shorthand_suppressed { parse(context) }
+        # Parentheses inherit the current authorization and suppression state.
+        # They do not create a body corridor or escape an enclosing suppression.
+        inner = parse(context)
         @session.skip_horizontal_and_comments
         closing = @session.current_token
         unless closing && closing.kind.right_paren?

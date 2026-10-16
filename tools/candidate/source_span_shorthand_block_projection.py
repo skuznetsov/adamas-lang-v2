@@ -22,6 +22,8 @@ class ShorthandProjectionPlan:
     implicit_receivers_by_ref: dict[int, dict[str, Any]]
     block_body_by_ref: dict[int, dict[str, Any]]
     owner_by_block_ref: dict[int, dict[str, Any]]
+    floor_division_ancestor_refs: frozenset[int]
+    transparent_method_body_group_refs: frozenset[int]
     candidate_ref_ids: frozenset[int]
 
     def is_shorthand_owner(self, raw: dict[str, Any]) -> bool:
@@ -53,6 +55,12 @@ class ShorthandProjectionPlan:
         if not isinstance(span, list) or len(span) != 2:
             raise ShorthandProjectionError("candidate node has no source span")
         return (span[0] + 1, span[1]) if self.is_body_spine(raw) else (span[0], span[1])
+
+    def is_floor_division_ancestor(self, raw: dict[str, Any]) -> bool:
+        return raw.get("ref") in self.floor_division_ancestor_refs
+
+    def is_transparent_method_body_group(self, raw: dict[str, Any]) -> bool:
+        return raw.get("ref") in self.transparent_method_body_group_refs
 
 
 def _load_binding_plan_module() -> Any:
@@ -103,6 +111,9 @@ def _exact_fields(raw: dict[str, Any], expected: set[str]) -> bool:
 _COMMON = {"ref", "kind", "span", "path_is_absolute", "is_struct", "is_abstract", "children"}
 _OWNER_CALL_FIELDS = _COMMON | {"name", "name_span", "call_form"}
 _PIN_DEDICATED_SUFFIX_NAMES = frozenset({"is_a?", "as", "as?", "responds_to?", "nil?"})
+_SHORTHAND_BINARY_OPERATOR_NAMES = frozenset({
+    "+", "-", "*", "//", "&", "<<", "<", "<=", ">", ">=", "==", "!=",
+})
 
 
 def _parent_index(root: dict[str, Any], source_size: int) -> tuple[dict[int, dict[str, Any]], dict[int, tuple[int, int]]]:
@@ -132,6 +143,149 @@ def _skip_horizontal(source: bytes, cursor: int, end: int) -> int:
     while cursor < end and source[cursor] in (0x20, 0x09):
         cursor += 1
     return cursor
+
+
+def _skip_syntax_trivia(source: bytes, start: int, end: int) -> int | None:
+    if not 0 <= start <= end <= len(source):
+        return None
+    cursor = start
+    while cursor < end:
+        byte = source[cursor]
+        if byte in (0x20, 0x09, 0x0A):
+            cursor += 1
+        elif byte == 0x0D:
+            if cursor + 1 >= end or source[cursor + 1] != 0x0A:
+                return None
+            cursor += 2
+        elif byte == 0x23:
+            cursor += 1
+            while cursor < end and source[cursor] != 0x0A:
+                cursor += 1
+            if cursor == end and end < len(source):
+                return None
+        else:
+            return cursor
+    return cursor
+
+
+def _validate_parenthesized_expression(
+    source: bytes,
+    parent: dict[str, Any],
+    child: dict[str, Any],
+) -> None:
+    if not _exact_fields(parent, _COMMON) or len(_children(parent)) != 1 or _children(parent)[0] is not child:
+        raise ShorthandProjectionError("ExpressionsParen must own exactly one metadata-free expression")
+    start, end = _span(parent, len(source))
+    child_start, child_end = _span(child, len(source))
+    if (
+        start >= child_start
+        or child_start >= child_end
+        or child_end >= end
+        or source[start:start + 1] != b"("
+        or source[end - 1:end] != b")"
+        or _skip_horizontal(source, start + 1, child_start) != child_start
+        or _skip_horizontal(source, child_end, end - 1) != end - 1
+    ):
+        raise ShorthandProjectionError(
+            "ExpressionsParen must own exact delimiters with only horizontal trivia outside its child"
+        )
+
+
+def _validate_boolean_ancestor(
+    source: bytes,
+    parent: dict[str, Any],
+    slot: int,
+    child: dict[str, Any],
+    operator: bytes,
+) -> None:
+    children = _children(parent)
+    if (
+        not _exact_fields(parent, _COMMON)
+        or len(children) != 2
+        or slot not in (0, 1)
+        or children[slot] is not child
+    ):
+        raise ShorthandProjectionError("And/Or must own exactly two metadata-free ordered operands")
+    left_start, left_end = _span(children[0], len(source))
+    right_start, right_end = _span(children[1], len(source))
+    start, end = _span(parent, len(source))
+    operator_start = _skip_horizontal(source, left_end, right_start)
+    if operator_start is None:
+        raise ShorthandProjectionError(f"{parent.get('kind')} has invalid trivia before its operator")
+    operator_end = operator_start + len(operator)
+    if (
+        left_start >= left_end
+        or right_start >= right_end
+        or left_end > right_start
+        or (start, end) != (left_start, right_end)
+        or operator_end > right_start
+        or source[operator_start:operator_end] != operator
+        or (
+            _skip_horizontal if operator == b"||" else _skip_syntax_trivia
+        )(source, operator_end, right_start) != right_start
+    ):
+        raise ShorthandProjectionError(
+            f"{parent.get('kind')} must own its exact {operator.decode('ascii')} token and ordered operands"
+        )
+
+
+def _operator_token_span(
+    source: bytes,
+    name: str,
+    call_span: tuple[int, int],
+    left_span: tuple[int, int],
+    right_span: tuple[int, int],
+) -> tuple[int, int]:
+    token = name.encode("ascii") if name in _SHORTHAND_BINARY_OPERATOR_NAMES else b""
+    if not token or call_span != (left_span[0], right_span[1]) or left_span[1] > right_span[0]:
+        raise ShorthandProjectionError("Operator Call is outside the admitted binary shorthand corridor")
+    candidates: list[tuple[int, int]] = []
+    for start in range(left_span[1], right_span[0] - len(token) + 1):
+        end = start + len(token)
+        if (
+            source[start:end] == token
+            and _skip_horizontal(source, left_span[1], start) == start
+            and _skip_horizontal(source, end, right_span[0]) == right_span[0]
+        ):
+            candidates.append((start, end))
+    if len(candidates) != 1:
+        raise ShorthandProjectionError("Operator Call must own one exact source token between its operands")
+    return candidates[0]
+
+
+def _validate_binary_operator_ancestor(
+    source: bytes,
+    parent: dict[str, Any],
+    slot: int,
+    child: dict[str, Any],
+) -> bool:
+    children = _children(parent)
+    expected_fields = _COMMON | {"name", "call_form"}
+    if "name_span" in parent:
+        expected_fields = expected_fields | {"name_span"}
+    if (
+        not _exact_fields(parent, expected_fields)
+        or parent.get("call_form") != "Operator"
+        or parent.get("name") not in _SHORTHAND_BINARY_OPERATOR_NAMES
+        or len(children) != 2
+        or slot not in (0, 1)
+        or children[slot] is not child
+    ):
+        raise ShorthandProjectionError("binary Operator Call must own exactly two admitted ordered operands")
+    left_span = _span(children[0], len(source))
+    right_span = _span(children[1], len(source))
+    call_span = _span(parent, len(source))
+    token_span = _operator_token_span(source, parent["name"], call_span, left_span, right_span)
+    if "name_span" in parent:
+        name_span = parent["name_span"]
+        if (
+            not isinstance(name_span, list)
+            or len(name_span) != 2
+            or any(type(part) is not int for part in name_span)
+            or tuple(name_span) != token_span
+        ):
+            raise ShorthandProjectionError("Operator Call name_span differs from its exact source token")
+    return parent["name"] == "//"
 
 
 def _validate_implicit_receiver(raw: dict[str, Any], source: bytes) -> int:
@@ -190,12 +344,15 @@ def _validate_owner_call(source: bytes, call: dict[str, Any], block: dict[str, A
 
 
 def _validate_body_corridor(
+    source: bytes,
     nodes: dict[int, dict[str, Any]],
     parents: dict[int, tuple[int, int]],
     owner_call: dict[str, Any],
-) -> None:
+) -> tuple[set[int], set[int]]:
     current = owner_call
     seen: set[int] = set()
+    floor_division_ancestors: set[int] = set()
+    transparent_method_body_groups: set[int] = set()
     while True:
         current_ref = current["ref"]
         if current_ref in seen:
@@ -220,10 +377,36 @@ def _validate_body_corridor(
             expected_body_slot = 2 if method_children and method_children[0].get("kind") == "MethodSelfReceiver" else 1
             if method.get("kind") != "MethodDef" or body_slot != expected_body_slot or method_children[body_slot] is not parent:
                 raise ShorthandProjectionError("shorthand owner MethodBody is not in its exact MethodDef body slot")
-            return
+            return floor_division_ancestors, transparent_method_body_groups
         if kind == "Expressions":
             if not 0 <= slot < len(children) or children[slot] is not current:
                 raise ShorthandProjectionError("shorthand owner must be an ordered Expressions child")
+        elif kind == "ExpressionsParen":
+            _validate_parenthesized_expression(source, parent, current)
+            group_edge = parents.get(parent_ref)
+            if group_edge is not None:
+                group_parent_ref, group_slot = group_edge
+                group_parent = nodes[group_parent_ref]
+                current_kind = current.get("kind")
+                current_is_admitted_binary = (
+                    current_kind == "Call"
+                    and current.get("call_form") == "Operator"
+                    and current.get("name") in _SHORTHAND_BINARY_OPERATOR_NAMES
+                    and len(_children(current)) == 2
+                )
+                if (
+                    group_parent.get("kind") == "MethodBody"
+                    and group_slot == 0
+                    and (current_is_admitted_binary or current_kind in {"And", "Or"})
+                ):
+                    transparent_method_body_groups.add(parent_ref)
+        elif kind in {"And", "Or"}:
+            _validate_boolean_ancestor(
+                source, parent, slot, current, b"&&" if kind == "And" else b"||",
+            )
+        elif kind == "Call" and parent.get("call_form") == "Operator":
+            if _validate_binary_operator_ancestor(source, parent, slot, current):
+                floor_division_ancestors.add(parent_ref)
         elif kind == "Call":
             if slot != 0 or parent.get("call_form") not in {
                 "Receiver", "ReceiverParenthesized", "ReceiverParenthesizedShorthand",
@@ -401,13 +584,17 @@ def build_projection_plan(source: bytes, root: dict[str, Any]) -> ShorthandProje
     owner_by_block: dict[int, dict[str, Any]] = {}
     blocks_by_ref: dict[int, dict[str, Any]] = {}
     owner_calls_by_ref: dict[int, dict[str, Any]] = {}
+    floor_division_ancestor_refs: set[int] = set()
+    transparent_method_body_group_refs: set[int] = set()
     for owner in owner_calls.values():
         children = _children(owner)
         if len(children) != 2 or children[1].get("kind") != "ShorthandBlock":
             raise ShorthandProjectionError("ReceiverParenthesizedShorthand must own exactly [receiver, ShorthandBlock]")
         block = children[1]
         _validate_owner_call(source, owner, block)
-        _validate_body_corridor(nodes, parents, owner)
+        floor_refs, transparent_group_refs = _validate_body_corridor(source, nodes, parents, owner)
+        floor_division_ancestor_refs.update(floor_refs)
+        transparent_method_body_group_refs.update(transparent_group_refs)
         block_ref = block["ref"]
         if block_ref in owner_by_block:
             raise ShorthandProjectionError("ShorthandBlock has more than one owning Call")
@@ -461,5 +648,7 @@ def build_projection_plan(source: bytes, root: dict[str, Any]) -> ShorthandProje
         implicit_receivers_by_ref=implicit_receivers,
         block_body_by_ref=block_bodies,
         owner_by_block_ref=owner_by_block,
+        floor_division_ancestor_refs=frozenset(floor_division_ancestor_refs),
+        transparent_method_body_group_refs=frozenset(transparent_method_body_group_refs),
         candidate_ref_ids=frozenset(nodes),
     )

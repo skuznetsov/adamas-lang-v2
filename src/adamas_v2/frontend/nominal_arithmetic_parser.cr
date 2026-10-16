@@ -33,11 +33,10 @@ module AdamasV2
         break unless operator
 
         if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus)
-          reject_shorthand_operator!(expression, operator.span)
           @session.consume_item
           @session.skip_horizontal_and_comments
           ensure_operand_after!(operator)
-          right = @session.with_receiver_shorthand_suppressed { parse_product(context) }
+          right = parse_product(context)
           left_span = @session.span_for(expression)
           right_span = @session.span_for(right)
           if @session.unparenthesized_command_call?(expression) && left_span.end_byte < operator.span.start_byte &&
@@ -48,7 +47,6 @@ module AdamasV2
         elsif signed_integer_token?(operator)
           sign = operator.value.byte_slice(0, 1)
           sign_span = @session.source_span(operator.span.start_byte, operator.span.start_byte + 1)
-          reject_shorthand_operator!(expression, sign_span)
           left_span = @session.span_for(expression)
           if @session.unparenthesized_command_call?(expression) && left_span.end_byte < operator.span.start_byte
             @session.unsupported(sign_span, "signed argument call syntax is outside the method expression slice")
@@ -57,11 +55,11 @@ module AdamasV2
           @session.consume_item
           right = unsigned_signed_integer(operator)
           right = @session.with_receiver_shorthand_suppressed do
-            right = @session.with_scan_decision(LexScanDecision::IndexRead) do
+            @session.with_scan_decision(LexScanDecision::IndexRead) do
               @parse_receiver_postfix.call(right, context, nil)
             end
-            parse_product_tail(right, context)
           end
+          right = parse_product_tail(right, context)
           expression = append_operator_call(sign, sign_span, expression, right)
         else
           break
@@ -89,7 +87,6 @@ module AdamasV2
             end
             @session.consume_item.as(ParseToken)
           end
-          reject_shorthand_operator!(expression, operator.span)
           @session.skip_horizontal_space
           if trivia = @session.raw_item_at(0).as?(ParseTrivia)
             if trivia.kind.comment?
@@ -97,7 +94,7 @@ module AdamasV2
             end
           end
           ensure_operand_after!(operator)
-          right = @session.with_receiver_shorthand_suppressed { parse_unary_or_atom(context) }
+          right = parse_unary_or_atom(context)
           expression = append_operator_call(operator.value, operator.span, expression, right)
           next
         end
@@ -105,11 +102,10 @@ module AdamasV2
         operator = @session.current_token
         break unless operator && operator.kind.star?
 
-        reject_shorthand_operator!(expression, operator.span)
         @session.consume_item
         @session.skip_horizontal_and_comments
         ensure_operand_after!(operator)
-        right = @session.with_receiver_shorthand_suppressed { parse_unary_or_atom(context) }
+        right = parse_unary_or_atom(context)
         left_span = @session.span_for(expression)
         right_span = @session.span_for(right)
         splat_call_receiver = @session.unparenthesized_command_call?(expression) || @session.local_variable?(expression)
@@ -251,12 +247,6 @@ module AdamasV2
       digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)
       payload = IntegerLiteralPayload.new(spelling, value.not_nil!, IntegerLiteralKind::Decimal)
       @session.append(SyntaxNodeKind::NumberLiteral, digit_span, value: spelling, integer_literal: payload)
-    end
-
-    private def reject_shorthand_operator!(expression : NodeRef, operator_span : SourceSpan) : Nil
-      return unless @session.contains_receiver_shorthand_marker?(expression)
-
-      @session.unsupported(operator_span, "binary operators with receiver shorthand are outside the method expression slice")
     end
 
     private def ensure_operand_after!(operator : ParseToken) : Nil

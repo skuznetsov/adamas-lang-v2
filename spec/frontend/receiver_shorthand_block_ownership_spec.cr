@@ -64,6 +64,69 @@ private class IndependentReceiverShorthandBuilder
   end
 end
 
+private def receiver_shorthand_complete_tree(source : String, label : String) : AdamasV2::SyntaxTree
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("receiver-shorthand-gap-#{label}", "mem://receiver-shorthand-gap/#{label}", "root"),
+    source.to_slice
+  )
+  result = AdamasV2::Parser.new(revision).parse
+  issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{result.status}, issue=#{issue}"
+  result.tree.not_nil!
+end
+
+private def receiver_shorthand_line_break_gap(source : String, operator : String, gap_delta : Int32) : String
+  operator_start = source.index(operator).not_nil!.to_i32
+  gap_offset = operator_start + gap_delta
+  bytes = source.to_slice.dup
+  bytes[gap_offset].should eq(' '.ord.to_u8)
+  bytes[gap_offset] = '\n'.ord.to_u8
+  changed = String.new(bytes)
+  changed.bytesize.should eq(source.bytesize)
+  changed
+end
+
+private def receiver_shorthand_rebound_tree(
+  original : AdamasV2::SyntaxTree,
+  source : String,
+) : AdamasV2::SyntaxTree
+  source.bytesize.should eq(original.revision.byte_size)
+  revision = AdamasV2::SourceRevision.capture(original.revision.unit, source.to_slice)
+  arena = AdamasV2::ArenaId.create(revision, "receiver-shorthand-gap-rebound")
+  original_nodes = original.nodes
+  refs = original_nodes.map { |node| AdamasV2::NodeRef.new(arena, node.ref.index) }
+  rehome_span = ->(span : AdamasV2::SourceSpan) {
+    AdamasV2::SourceSpan.new(revision, span.start_byte, span.end_byte)
+  }
+  nodes = original_nodes.map do |node|
+    parameters = node.block_parameters.map do |parameter|
+      AdamasV2::BlockParameterMetadata.new(parameter.name, rehome_span.call(parameter.name_span))
+    end
+    AdamasV2::SyntaxNode.new(
+      refs[node.ref.index.to_i32], node.kind, rehome_span.call(node.span), node.name, node.value,
+      node.children.map { |child| refs[child.index.to_i32] }, node.call_form,
+      node.name_span.try { |span| rehome_span.call(span) }, node.path_is_absolute,
+      node.is_struct, node.is_abstract, node.visibility,
+      node.end_span.try { |span| rehome_span.call(span) }, node.integer_literal, parameters,
+      node.header_span.try { |span| rehome_span.call(span) }
+    )
+  end
+  AdamasV2::SyntaxTree.new(revision, arena, refs[original.root.index.to_i32], nodes)
+end
+
+private def receiver_shorthand_rejects_rebound_gap(
+  source : String,
+  operator : String,
+  gap_delta : Int32,
+  label : String,
+  expected_message : String = "ShorthandBlock requires a source-owned binary operand path",
+) : Nil
+  tree = receiver_shorthand_complete_tree(source, label)
+  changed = receiver_shorthand_line_break_gap(source, operator, gap_delta)
+  error = expect_raises(ArgumentError) { receiver_shorthand_rebound_tree(tree, changed) }
+  error.message.should eq(expected_message)
+end
+
 private def receiver_shorthand_owner_call(
   builder : IndependentReceiverShorthandBuilder,
   *,
@@ -135,6 +198,11 @@ private def receiver_shorthand_owner_tree(role : Symbol) : {IndependentReceiverS
              "class Owner\n  private def self.work : Int32\n    @values.map(0, &.positive?)\n  end\nend\n"
            when :wrong_call_form
              "class Owner\n  private def self.work : Int32\n    @values.map(&.positive?)\n  end\nend\n"
+           when :binary_right
+             "class Owner\n  private def self.work : Int32\n    (0 + @values.map(&.positive?))\n  end\nend\n"
+           when :binary_left, :hidden_operator_gap, :wrong_group_span,
+                :mismatched_operator, :reversed_operator_refs
+             "class Owner\n  private def self.work : Int32\n    (@values.map(&.positive?) + 0)\n  end\nend\n"
            when :no_method_body
              "values.map(&.positive?)"
            else
@@ -149,6 +217,47 @@ private def receiver_shorthand_owner_tree(role : Symbol) : {IndependentReceiverS
     extra_sibling: role == :extra_outer_sibling
   )
   return {builder, call} if role == :no_method_body
+
+  body_expression = call
+  if role.in?(:binary_left, :binary_right, :hidden_operator_gap, :wrong_group_span,
+       :mismatched_operator, :reversed_operator_refs)
+    group_text = role == :binary_right ? "(0 + @values.map(&.positive?))" : "(@values.map(&.positive?) + 0)"
+    group_span = builder.span(group_text)
+    if role == :hidden_operator_gap || role == :wrong_group_span
+      span = if role == :hidden_operator_gap
+               group_span
+             else
+               AdamasV2::SourceSpan.new(builder.revision, group_span.start_byte, builder.node(call).span.end_byte)
+             end
+      body_expression = builder.append(AdamasV2::SyntaxNodeKind::ExpressionsParen, span, [call])
+    else
+      zero_span = builder.span("0")
+      zero = builder.append(
+        AdamasV2::SyntaxNodeKind::NumberLiteral,
+        zero_span,
+        value: "0",
+        integer_literal: AdamasV2::IntegerLiteralPayload.new("0", 0_i64, AdamasV2::IntegerLiteralKind::Decimal)
+      )
+      operator_span = builder.span("+")
+      children = if role == :binary_right || role == :reversed_operator_refs
+                   [zero, call]
+                 else
+                   [call, zero]
+                 end
+      operator_name = role == :mismatched_operator ? "-" : "+"
+      binary_start = role == :binary_right ? zero_span.start_byte : builder.node(call).span.start_byte
+      binary_end = role == :binary_right ? builder.node(call).span.end_byte : zero_span.end_byte
+      binary = builder.append(
+        AdamasV2::SyntaxNodeKind::Call,
+        AdamasV2::SourceSpan.new(builder.revision, binary_start, binary_end),
+        children,
+        name: operator_name,
+        call_form: AdamasV2::CallForm::Operator,
+        name_span: operator_span
+      )
+      body_expression = builder.append(AdamasV2::SyntaxNodeKind::ExpressionsParen, group_span, [binary])
+    end
+  end
 
   path = ->(type_occurrence : Int32) {
     type_span = builder.span("Int32", type_occurrence)
@@ -202,8 +311,8 @@ private def receiver_shorthand_owner_tree(role : Symbol) : {IndependentReceiverS
     )
     body = builder.append(
       AdamasV2::SyntaxNodeKind::MethodBody,
-      builder.node(call).span,
-      [call]
+      builder.node(body_expression).span,
+      [body_expression]
     )
   end
 
@@ -459,10 +568,66 @@ describe "independent receiver shorthand owner validation" do
     error.message.should eq("ShorthandBlock requires a direct method-body receiver-expression path")
   end
 
-  it "rejects a shorthand receiver Call placed in an operator left operand" do
+  it "admits a shorthand receiver Call placed in a source-authentic operator left operand" do
     builder, root = receiver_shorthand_invalid_scope_tree(:ordinary_operator_lhs)
+    tree = builder.finish(root)
+    tree.nodes.count(&.kind.shorthand_block?).should eq(1)
+  end
+
+  it "admits independently assembled grouped operator owners through either operand slot" do
+    [:binary_left, :binary_right].each do |role|
+      builder, root = receiver_shorthand_owner_tree(role)
+      tree = builder.finish(root)
+      tree.nodes.count(&.kind.shorthand_block?).should eq(1)
+      tree.nodes.count(&.kind.expressions_paren?).should eq(1)
+      tree.nodes.count { |node| node.kind.call? && node.call_form == AdamasV2::CallForm::Operator }.should eq(1)
+    end
+  end
+
+  it "rejects same-length rebound line breaks inside ordinary and || operand gaps" do
+    plus_source = "class Owner\n  def work : Int32\n    (@values.map(&.positive?) + 0)\n  end\nend\n"
+    or_source = "class Owner\n  def work : Int32\n    (@values.map(&.positive?) || 0)\n  end\nend\n"
+
+    receiver_shorthand_rejects_rebound_gap(plus_source, "+", -1, "plus-before")
+    receiver_shorthand_rejects_rebound_gap(plus_source, "+", 1, "plus-after")
+    receiver_shorthand_rejects_rebound_gap(or_source, "||", -1, "or-before")
+    receiver_shorthand_rejects_rebound_gap(or_source, "||", 2, "or-after")
+  end
+
+  it "keeps && horizontal before its token and permits the existing newline continuation after it" do
+    source = "class Owner\n  def work : Int32\n    (@values.map(&.positive?) && true)\n  end\nend\n"
+    receiver_shorthand_rejects_rebound_gap(
+      source,
+      "&&",
+      -1,
+      "and-before",
+      "And requires two nonempty expression operands in source order and an exact && operator with valid trivia"
+    )
+
+    original = receiver_shorthand_complete_tree(source, "and-after")
+    changed = receiver_shorthand_line_break_gap(source, "&&", 2)
+    changed_revision = AdamasV2::SourceRevision.capture(original.revision.unit, changed.to_slice)
+    parsed = AdamasV2::Parser.new(changed_revision).parse
+    issue = parsed.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{parsed.status}, issue=#{issue}"
+    parsed.tree.not_nil!.nodes.count(&.kind.shorthand_block?).should eq(1)
+
+    rebound = receiver_shorthand_rebound_tree(original, changed)
+    String.new(rebound.revision.bytes).should eq(changed)
+    rebound.nodes.count(&.kind.shorthand_block?).should eq(1)
+  end
+
+  it "rejects a group whose child skips authored operator syntax" do
+    builder, root = receiver_shorthand_owner_tree(:hidden_operator_gap)
     error = expect_raises(ArgumentError) { builder.finish(root) }
-    error.message.should eq("ShorthandBlock requires a direct method-body receiver-expression path")
+    error.message.should eq("ShorthandBlock requires an exact source-owned parenthesized expression")
+  end
+
+  it "rejects forged group spans, operator spellings, and operand references" do
+    [:wrong_group_span, :mismatched_operator, :reversed_operator_refs].each do |role|
+      builder, root = receiver_shorthand_owner_tree(role)
+      expect_raises(ArgumentError) { builder.finish(root) }
+    end
   end
 
   it "rejects a forged ordinary Call that impersonates the dedicated nil? suffix" do

@@ -5,6 +5,10 @@ require "compiler/crystal/syntax"
 
 class SourceSpanPinNodeCounter
   property value : Int32 = 0
+  getter receiver_shorthand_block_projection : Bool
+
+  def initialize(@receiver_shorthand_block_projection : Bool)
+  end
 end
 
 private def source_span_pin_byte_offset(source : String, location : Crystal::Location?) : Int32?
@@ -59,10 +63,11 @@ private def source_span_pin_emit_child(
   child : Crystal::ASTNode,
   source : String,
   counter : SourceSpanPinNodeCounter,
+  parent : Crystal::ASTNode? = nil,
 ) : Nil
   json.object do
     json.field "edge", edge
-    json.field "node" { source_span_pin_emit_node(json, child, source, counter) }
+    json.field "node" { source_span_pin_emit_node(json, child, source, counter, parent) }
   end
 end
 
@@ -71,6 +76,7 @@ private def source_span_pin_emit_node(
   node : Crystal::ASTNode,
   source : String,
   counter : SourceSpanPinNodeCounter,
+  parent : Crystal::ASTNode? = nil,
 ) : Nil
   node_id = counter.value
   counter.value += 1
@@ -150,14 +156,23 @@ private def source_span_pin_emit_node(
           json.field "visibility", node.visibility.to_s
         when Crystal::Generic
           raise "Generic name is not a Path" unless node.name.is_a?(Crystal::Path)
-          raise "named generic arguments are outside this bounded full-file projection" unless node.named_args.nil?
-          json.field "named_args_present", false
-          json.field "suffix", node.suffix.to_s
+          if counter.receiver_shorthand_block_projection
+            raise "named generic arguments are outside this bounded receiver-shorthand projection" unless node.named_args.nil?
+            json.field "suffix", node.suffix.to_s
+            json.field "has_named_args", !node.named_args.nil?
+            json.field "type_var_count", node.type_vars.size
+          else
+            raise "named generic arguments are outside this bounded full-file projection" unless node.named_args.nil?
+            json.field "named_args_present", false
+            json.field "suffix", node.suffix.to_s
+          end
         when Crystal::Union
           json.field "parens", node.parens?
           json.field "singleton", node.singleton?
         when Crystal::IsA
           json.field "nil_check", node.nil_check?
+        when Crystal::NilableCast
+          raise "unprojected pin AST node #{node.class}" unless counter.receiver_shorthand_block_projection
         when Crystal::And, Crystal::Or, Crystal::Not
         when Crystal::Call
           unless node.block_arg.nil? && node.doc.nil?
@@ -256,7 +271,15 @@ private def source_span_pin_emit_node(
           call = node.call || raise "Block is not attached to a Call"
           attached_block = call.block || raise "Block owner Call has no block"
           raise "Block owner differs from its Call" unless attached_block.same?(node)
-          json.field "argument_count", node.args.size
+          if counter.receiver_shorthand_block_projection
+            parent_call = parent.as?(Crystal::Call) || raise "Block is not emitted beneath its owner Call"
+            raise "Block owner Call is not its AST parent" unless parent_call.same?(call)
+            json.field "arg_count", node.args.size
+            json.field "has_call", !node.call.nil?
+            json.field "call_is_parent", parent_call.same?(call)
+          else
+            json.field "argument_count", node.args.size
+          end
           json.field "splat_index" do
             if index = node.splat_index
               json.number(index)
@@ -264,7 +287,9 @@ private def source_span_pin_emit_node(
               json.null
             end
           end
-          json.field "has_splat", !node.splat_index.nil?
+          unless counter.receiver_shorthand_block_projection
+            json.field "has_splat", !node.splat_index.nil?
+          end
           json.field "has_unpacks", !node.unpacks.nil?
           json.field "unpack_indices" do
             json.array do
@@ -368,7 +393,7 @@ private def source_span_pin_emit_node(
             end
           end
           if block = node.block
-            source_span_pin_emit_child(json, "block", block, source, counter)
+            source_span_pin_emit_child(json, "block", block, source, counter, node)
           end
         when Crystal::NamedArgument
           source_span_pin_emit_child(json, "value", node.value, source, counter)
@@ -377,6 +402,10 @@ private def source_span_pin_emit_node(
         when Crystal::IsA
           source_span_pin_emit_child(json, "obj", node.obj, source, counter)
           source_span_pin_emit_child(json, "const", node.const, source, counter)
+        when Crystal::NilableCast
+          raise "unprojected pin AST child owner #{node.class}" unless counter.receiver_shorthand_block_projection
+          source_span_pin_emit_child(json, "obj", node.obj, source, counter)
+          source_span_pin_emit_child(json, "to", node.to, source, counter)
         when Crystal::Expressions
           node.expressions.each_with_index do |child, index|
             source_span_pin_emit_child(json, "expressions[#{index}]", child, source, counter)
@@ -434,8 +463,19 @@ private def source_span_pin_emit_node(
   end
 end
 
-raise "expected one complete source path" unless ARGV.size == 1
-source_path = ARGV[0]
+receiver_shorthand_block_projection = false
+source_path = if ARGV.size == 1
+                ARGV[0]
+              elsif ARGV.size == 2
+                selector = ARGV[0]
+                unless selector == "--receiver-shorthand-block-projection-v1"
+                  raise "unknown source-span Pin profile selector #{selector}"
+                end
+                receiver_shorthand_block_projection = true
+                ARGV[1]
+              else
+                raise "expected one complete source path or an explicit receiver-shorthand projection selector and source path"
+              end
 source_string = File.read(source_path)
 source_bytes = source_string.to_slice
 raise "source exceeds the 65536-byte full-file capture bound" if source_bytes.size > 65_536
@@ -453,7 +493,7 @@ raise "Pin location columns are not Unicode-scalar based" unless utf8_control_lo
 raise "UTF-8 Pin coordinate control mapped to the wrong byte" unless source_span_pin_byte_offset(utf8_control_source, utf8_control_location) == 10
 
 ast = Crystal::Parser.parse(source, nil, [Set(String).new])
-counter = SourceSpanPinNodeCounter.new
+counter = SourceSpanPinNodeCounter.new(receiver_shorthand_block_projection)
 ast_json = JSON.build do |json|
   source_span_pin_emit_node(json, ast, source, counter)
 end
@@ -461,7 +501,12 @@ end
 output = JSON.build do |json|
   json.object do
     json.field "schema", 1
-    json.field "profile", "source-span-full-file-pin-ast-v1"
+    if receiver_shorthand_block_projection
+      json.field "profile", "source-span-receiver-shorthand-block-pin-ast-v1"
+      json.field "projection_profile", "receiver-shorthand-block-projection-v1"
+    else
+      json.field "profile", "source-span-full-file-pin-ast-v1"
+    end
     json.field "source_sha256", Digest::SHA256.hexdigest(source_bytes)
     json.field "source_bytes", source_bytes.size
     json.field "pin" do

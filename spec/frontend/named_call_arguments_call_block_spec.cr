@@ -29,13 +29,21 @@ private def named_call_block_source_text(result : AdamasV2::ParseResult, span : 
   String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
-private def named_call_block_assert_unsupported(source : String, label : String) : Nil
+private def named_call_block_assert_unsupported(
+  source : String,
+  label : String,
+  offending_spelling : String? = nil,
+) : Nil
   result = named_call_block_parse(source, label)
   result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
   result.tree.should be_nil
   result.root.should be_nil
   issue = result.issue.not_nil!
   issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+  if spelling = offending_spelling
+    span = issue.range.as(AdamasV2::SourceSpan)
+    named_call_block_source_text(result, span).should eq(spelling)
+  end
 end
 
 private def named_call_block_clone_node(
@@ -389,10 +397,17 @@ describe "named call arguments in one attached do block" do
       {"outer-call-assigned", "class NamedCallAssignmentOwnerProbe\n  def run(component_path)\n    result = callbacks.each do\n      File.info?(component_path, follow_symlinks: false)\n    end\n  end\nend\n"},
       {"control-owned-callback", "class NamedCallControlCallbackProbe\n  def run(component_path)\n    if component_path\n      callbacks.each do\n        File.info?(component_path, follow_symlinks: false)\n      end\n    end\n  end\nend\n"},
       {"top-level-method", "def run(component_path)\n  callbacks.each do\n    File.info?(component_path, follow_symlinks: false)\n  end\nend\n"},
-      {"receiver-method", "class NamedCallReceiverMethodProbe\n  def self.run(component_path)\n    callbacks.each do\n      File.info?(component_path, follow_symlinks: false)\n    end\n  end\nend\n"},
+      {"receiver-method-untyped", "class NamedCallReceiverMethodProbe\n  def self.run(component_path)\n    callbacks.each do\n      File.info?(component_path, follow_symlinks: false)\n    end\n  end\nend\n"},
+      {"receiver-method-typed", "class NamedCallReceiverMethodTypedProbe\n  def self.run(component_path : String) : Int32\n    callbacks.each do\n      File.info?(component_path, follow_symlinks: false)\n    end\n  end\nend\n"},
     }
     sources.each do |label, source|
-      named_call_block_assert_unsupported(source, label)
+      if label == "receiver-method-untyped"
+        named_call_block_assert_unsupported(source, label, "component_path")
+      elsif label == "receiver-method-typed"
+        named_call_block_assert_unsupported(source, label, "follow_symlinks")
+      else
+        named_call_block_assert_unsupported(source, label)
+      end
     end
   end
 

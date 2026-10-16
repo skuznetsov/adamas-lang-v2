@@ -197,8 +197,10 @@ module AdamasV2
         owner_static_candidate: loop_transfer_owner_static_candidate?(receiver, signature),
         self_case_candidate: statement_slot == StatementSlot::DirectSelfCaseMethodBody
       ) do
-        body_statements = @session.with_exclusive_index_range_method_scope(!receiver.nil?, parameter_names) do
-          parse_method_body(statements, statement_slot)
+        body_statements = @session.with_receiver_bearing_method_body_scope(!receiver.nil?) do
+          @session.with_exclusive_index_range_method_scope(!receiver.nil?, parameter_names) do
+            parse_method_body(statements, statement_slot)
+          end
         end
         ending = consume_end!("method definition")
         body_ref = body_node(body_statements)

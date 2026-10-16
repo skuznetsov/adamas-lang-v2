@@ -347,19 +347,43 @@ describe "nominal arithmetic expressions" do
     attached_call.name.should be_nil
   end
 
-  it "does not let arithmetic wrap or escape the guarded receiver-shorthand owner" do
+  it "composes receiver shorthand in binary operand slots while retaining unary refusal" do
     [
-      "@values.map(&.positive?) + 1",
-      "1 + @values.map(&.positive?)",
-      "-@values.map(&.positive?)",
-      "@values.map(&.positive?)-1",
-      "@values.map(&.positive?) * 2",
-    ].each do |expression|
+      {"@values.map(&.positive?) + 1", "+", true, "1"},
+      {"1 + @values.map(&.positive?)", "+", false, "1"},
+      {"@values.map(&.positive?)-1", "-", true, "1"},
+      {"@values.map(&.positive?) * 2", "*", true, "2"},
+    ].each do |expression, expected_operator, shorthand_on_left, literal|
       source = "class Arithmetic\n  def value\n    #{expression}\n  end\nend\n"
       result = nominal_arithmetic_result(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), expression
-      result.tree.should be_nil, expression
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{expression}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      operator = nominal_arithmetic_method_expression(result)
+      operator.kind.should eq(AdamasV2::SyntaxNodeKind::Call), expression
+      operator.call_form.should eq(AdamasV2::CallForm::Operator), expression
+      operator.name.should eq(expected_operator), expression
+      operator.children.size.should eq(2), expression
+      operator_span = operator.name_span.not_nil!
+      nominal_arithmetic_source_text(result, operator_span).should eq(expected_operator), expression
+
+      shorthand_slot = shorthand_on_left ? 0 : 1
+      shorthand_call = tree.resolve(operator.children[shorthand_slot])
+      shorthand_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call), expression
+      shorthand_call.name.should eq("map"), expression
+      shorthand_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesizedShorthand), expression
+      literal_node = tree.resolve(operator.children[shorthand_on_left ? 1 : 0])
+      literal_node.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral), expression
+      literal_node.value.should eq(literal), expression
+      shorthand = tree.nodes.select(&.kind.shorthand_block?)
+      shorthand.size.should eq(1), expression
+      nominal_arithmetic_source_text(result, shorthand.first.span).should contain("&.positive?"), expression
+      shorthand_call.children.size.should eq(2), expression
+      shorthand_call.children[1].should eq(shorthand.first.ref), expression
     end
+
+    unary = nominal_arithmetic_result("class Arithmetic\n  def value\n    -@values.map(&.positive?)\n  end\nend\n")
+    unary.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    unary.tree.should be_nil
   end
 
   it "keeps receiver signed arguments outside binary arithmetic" do
