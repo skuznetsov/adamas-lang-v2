@@ -2,7 +2,7 @@
   "schema": 1,
   "oracle_manifest": {
     "path": "tools/oracle/oracle-manifest.json",
-    "sha256": "daa014fa2f20b10327444b59164c996cee8356267b86aa34572d8d58bf5e1701"
+    "sha256": "d281592abd3e7f88874602cff71cbdbd8bb1c93046584aab6e9a7f881911bd97"
   },
   "target": "aarch64-apple-darwin25.6.0",
   "minimum_macos_version": "26.0",
@@ -24,28 +24,28 @@
   "llvm_version": "22.1.8",
   "tools": {
     "llvm_as": {
-      "path": "/opt/homebrew/opt/llvm/bin/llvm-as",
+      "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/bin/llvm-as",
       "version_args": ["--version"],
       "version_contains": "22.1.8",
-      "sha256": "0b44e8cb6e52c49e098a6f23e91e7599ea42b5f95d3621aa3cf86440181c3c44"
+      "sha256": "726c48a4751d383370209d02d7a898c21b611b408de16cfcdd54136a4d857da6"
     },
     "opt": {
-      "path": "/opt/homebrew/opt/llvm/bin/opt",
+      "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/bin/opt",
       "version_args": ["--version"],
       "version_contains": "22.1.8",
-      "sha256": "295c87a242f541f9fcb03cc9940519a6e0c0ef89d58c4b7fb16627eb16af9a1e"
+      "sha256": "bad940da11676c7d8c0c329faeaf4a1538728d6d06ec1a6a67042c0475154ab1"
     },
     "llc": {
-      "path": "/opt/homebrew/opt/llvm/bin/llc",
+      "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/bin/llc",
       "version_args": ["--version"],
       "version_contains": "22.1.8",
-      "sha256": "6ddc5e82de297024b073ca45f4d5d7a5d583fd49b98895778b422f7879cb1c5f"
+      "sha256": "c52fe5839024703d1b2cb747740382b6655968d94bda0851938abee5b0da5405"
     },
     "clang": {
-      "path": "/opt/homebrew/opt/llvm/bin/clang",
+      "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/bin/clang-22",
       "version_args": ["--version"],
       "version_contains": "22.1.8",
-      "sha256": "305697d3868243dca6e4aabf4f628df7de135d701eb4fd78f6a5d7528fef4395"
+      "sha256": "012b35304481c5d5db6b57f20e144fb78f198ca9db14aa0b8db72cd2e493e12d"
     },
     "linker": {
       "path": "/usr/bin/ld",
@@ -65,13 +65,18 @@
   "link_inputs": [
     {
       "name": "LLVM LTO library",
-      "path": "/opt/homebrew/Cellar/llvm/22.1.8/lib/libLTO.dylib",
-      "sha256": "98a6d0deba46de81dd35c47ff024c7c9eb95b4bec889f0d3a112187e8ce24a29"
+      "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/lib/libLTO.dylib",
+      "sha256": "98fa0891574edd242404cc6678c3eb13aa6e13e74cf15c47c3bb10f9bf15e444"
+    },
+    {
+      "name": "LLVM shared library",
+      "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/lib/libLLVM.dylib",
+      "sha256": "3254f266415c302894d3efb930e52337c4250026f8e21940cf3954563f60f977"
     },
     {
       "name": "LLVM macOS compiler runtime archive",
-      "path": "/opt/homebrew/Cellar/llvm/22.1.8/lib/clang/22/lib/darwin/libclang_rt.osx.a",
-      "sha256": "6d4fa2b89d8cd36197ddb4ca452da7b2f15fb3b77c7980a04abb1720dfaecd65"
+      "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/lib/clang/22/lib/darwin/libclang_rt.osx.a",
+      "sha256": "ce6500e7f63bd6383f6a66b392f89bf5ae365c9344cfa5f2a1d5d017119312c6"
     },
     {
       "name": "SDK libSystem TAPI stub",

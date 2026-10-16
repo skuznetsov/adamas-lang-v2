@@ -82,6 +82,9 @@ class GateFixture:
         self.run_root = self.root / "runs"
         self.input_path = self.root / "bound-input.json"
         self.input_path.write_bytes(b"stable synthetic gate input\n")
+        self.llvm_config = self.root / "llvm-config"
+        self.llvm_config.write_bytes(b"synthetic gate fixture llvm-config\n")
+        self.llvm_config.chmod(0o755)
         self.marker = self.root / "child-launched"
         self.mode = mode
         require(self.mode in EXPECTED_MODES, "helper mode roster does not contain run replay")
@@ -157,7 +160,9 @@ class GateFixture:
             patch.object(gate, "REPO", self.root),
             patch.object(gate, "RUN_ROOT", self.run_root),
             patch.object(gate, "selected_inputs", return_value=(selected, selected_files)),
-            patch.object(gate, "verify_fixed_toolchain", return_value={"manifest": {}, "toolchain_paths": ()}),
+            patch.object(gate, "verify_fixed_toolchain", return_value={
+                "manifest": {}, "toolchain_paths": (), "llvm_config": self.llvm_config,
+            }),
             patch.object(gate, "input_closure", return_value=closure),
             patch.object(gate.native, "fixed_environment", side_effect=self.environment),
             patch.object(gate, "git_head", side_effect=heads or [HEAD] * 3),
@@ -234,7 +239,7 @@ class RealStateFixture(GateFixture):
         self._git("init", "--quiet")
         self._git("config", "user.name", "Synthetic Current V4 Test")
         self._git("config", "user.email", "current-v4-test@example.invalid")
-        self._git("add", ".gitignore", self.input_path.name)
+        self._git("add", ".gitignore", self.input_path.name, self.llvm_config.name)
         self._git("commit", "--quiet", "-m", "synthetic current-v4 state fixture")
         self.head = self._git("rev-parse", "HEAD").strip()
         require(len(self.head) == 40, "temporary Git fixture did not produce a full commit id")
@@ -924,6 +929,29 @@ def _test_fixed_helper_surface(gate: ModuleType) -> None:
         raise ProbeFailure(f"invalid fixed stage selectors were accepted: {malformed}")
 
 
+def _test_manifested_llvm_config_digest_refusal(gate: ModuleType) -> None:
+    with tempfile.TemporaryDirectory(prefix="owner-static-llvm-config-") as temporary:
+        tool = Path(temporary) / "llvm-config"
+        payload = b"synthetic llvm-config executable bytes\n"
+        tool.write_bytes(payload)
+        tool.chmod(0o755)
+        toolchain = {
+            "llvm_config": str(tool),
+            "llvm_config_sha256": digest(payload),
+        }
+        accepted = gate.verify_manifested_llvm_config({"toolchain": toolchain})
+        require(accepted == tool.resolve(), "gate did not use the oracle-manifest LLVM_CONFIG path")
+
+        wrong_digest = dict(toolchain, llvm_config_sha256="0" * 64)
+        try:
+            gate.verify_manifested_llvm_config({"toolchain": wrong_digest})
+        except gate.GateError as exc:
+            require("hash differs from its manifest" in str(exc),
+                    f"wrong LLVM_CONFIG digest refused for an unrelated reason: {exc}")
+        else:
+            raise ProbeFailure("owner-static gate accepted an LLVM_CONFIG with the wrong manifest digest")
+
+
 def _test_fixed_command_templates(gate: ModuleType) -> None:
     helper = gate.current_v4_operations
     fixture = RealStateFixture(gate)
@@ -1180,6 +1208,7 @@ def _test_command_recomposes_census_and_schema_bindings(gate: ModuleType) -> Non
 def main() -> int:
     gate = _load_gate()
     _test_fixed_helper_surface(gate)
+    _test_manifested_llvm_config_digest_refusal(gate)
     _test_fixed_command_templates(gate)
     _test_real_context_and_git_boundaries(gate)
     _test_command_recomposes_census_and_schema_bindings(gate)

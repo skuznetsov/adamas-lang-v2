@@ -105,15 +105,19 @@ def launch_adapter(
     adapter = ROOT / "tools/oracle" / adapter_name
     cache_dir = run_dir / f"{adapter.stem}-cache"
     tmp_dir = run_dir / f"{adapter.stem}-tmp"
-    cache_dir.mkdir()
-    tmp_dir.mkdir()
+    home_dir = run_dir / f"{adapter.stem}-home"
+    for directory in (cache_dir, tmp_dir, home_dir):
+        directory.mkdir()
     toolchain = manifest["toolchain"]
     env = {
-        "PATH": "/opt/homebrew/bin:/opt/homebrew/opt/llvm/bin:/usr/bin:/bin",
+        "PATH": f"{Path(toolchain['llvm_config']).parent}:/opt/homebrew/bin:/usr/bin:/bin",
+        "HOME": str(home_dir),
         "LC_ALL": "C",
         "SDKROOT": toolchain["sdkroot"],
         "DEVELOPER_DIR": toolchain["developer_dir"],
         "TMPDIR": str(tmp_dir),
+        "TMP": str(tmp_dir),
+        "TEMP": str(tmp_dir),
         "CRYSTAL_CACHE_DIR": str(cache_dir),
         "CRYSTAL_PATH": f"{SOURCE_ROOT / 'lib'}:{SOURCE_ROOT / 'src'}",
         "CRYSTAL_LIBRARY_PATH": toolchain["crystal_library_path"],

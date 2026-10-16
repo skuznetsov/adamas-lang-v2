@@ -104,11 +104,25 @@ def ensure_cache_ignored() -> None:
 
 
 def run_capture(command: list[str], *, cwd: Path, env: dict[str, str], timeout: int = 30) -> str:
+    private_parent = Path(env.get("TMPDIR", CACHE_ROOT)).resolve()
+    private_parent.mkdir(parents=True, exist_ok=True)
+    private_root = Path(tempfile.mkdtemp(prefix=".oracle-command-", dir=private_parent))
+    private_env = dict(env)
+    private_paths = {
+        "HOME": private_root / "home",
+        "TMPDIR": private_root / "tmp",
+        "TMP": private_root / "tmp",
+        "TEMP": private_root / "tmp",
+        "CRYSTAL_CACHE_DIR": private_root / "crystal-cache",
+    }
+    for path in {private_paths["HOME"], private_paths["TMPDIR"], private_paths["CRYSTAL_CACHE_DIR"]}:
+        path.mkdir(mode=0o700)
+    private_env.update({key: str(path) for key, path in private_paths.items()})
     try:
         result = subprocess.run(
             command,
             cwd=cwd,
-            env=env,
+            env=private_env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -117,9 +131,60 @@ def run_capture(command: list[str], *, cwd: Path, env: dict[str, str], timeout: 
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise OracleError(f"command failed to run: {command[0]}: {exc}") from exc
+    finally:
+        shutil.rmtree(private_root, ignore_errors=True)
     if result.returncode != 0:
         raise OracleError(f"command exited {result.returncode}: {' '.join(command)}\n{result.stdout[-4000:]}")
     return result.stdout.strip()
+
+
+def validate_llvm_dylib(toolchain: dict[str, Any]) -> dict[str, str]:
+    load_name = Path(toolchain["llvm_dylib_load_name"])
+    canonical_path = Path(toolchain["llvm_dylib_canonical_path"])
+    if not load_name.is_absolute() or not canonical_path.is_absolute():
+        raise OracleError("LLVM dylib load name and canonical path must be absolute")
+    try:
+        canonical_resolved = canonical_path.resolve(strict=True)
+        load_resolved = load_name.resolve(strict=True)
+    except OSError as exc:
+        raise OracleError(f"pinned LLVM dylib path is missing or unreadable: {exc}") from exc
+    if canonical_resolved != canonical_path:
+        raise OracleError("manifest LLVM dylib canonical path does not resolve to itself")
+    if load_resolved != canonical_path:
+        raise OracleError(
+            f"versioned LLVM dylib load name resolves to unexpected target: {load_resolved}"
+        )
+    observed_sha256 = sha256_file(canonical_resolved)
+    if observed_sha256 != toolchain["llvm_dylib_sha256"]:
+        raise OracleError("installed LLVM dylib SHA-256 differs from the manifest")
+    return {
+        "load_name": str(load_name),
+        "canonical_path": str(canonical_path),
+        "sha256": observed_sha256,
+    }
+
+
+def validate_llvm_load_entry(otool_output: str, toolchain: dict[str, Any]) -> str:
+    expected = toolchain["llvm_dylib_load_name"]
+    entries: list[str] = []
+    lines = otool_output.splitlines()
+    for line in lines[1:]:
+        entry = line.strip().split(" (", 1)[0]
+        if entry.startswith(("/", "@")) and Path(entry).name.startswith("libLLVM"):
+            entries.append(entry)
+    if entries != [expected]:
+        raise OracleError(
+            f"compiler LLVM load entry differs from the pinned versioned dylib: {entries}"
+        )
+    return expected
+
+
+def validate_binary_llvm_load(
+    binary: Path, env: dict[str, str], cwd: Path, toolchain: dict[str, Any]
+) -> str:
+    validate_llvm_dylib(toolchain)
+    output = run_capture(["/usr/bin/otool", "-L", str(binary)], cwd=cwd, env=env)
+    return validate_llvm_load_entry(output, toolchain)
 
 
 def validate_toolchain(manifest: dict[str, Any]) -> dict[str, str]:
@@ -129,15 +194,26 @@ def validate_toolchain(manifest: dict[str, Any]) -> dict[str, str]:
             f"native host profile mismatch: expected {toolchain['os']}/{toolchain['architecture']}, "
             f"observed {platform.system()}/{platform.machine()}"
         )
-    for key in ("sdkroot", "developer_dir", "seed_crystal", "crystal_library_path", "llvm_config"):
+    for key in (
+        "sdkroot",
+        "developer_dir",
+        "seed_crystal",
+        "llvm_config",
+        "llvm_dylib_load_name",
+        "llvm_dylib_canonical_path",
+    ):
         if not Path(toolchain[key]).exists():
             raise OracleError(f"required pinned toolchain path is missing: {key}={toolchain[key]}")
+    library_paths = [Path(path) for path in toolchain["crystal_library_path"].split(os.pathsep)]
+    if not library_paths or any(not path.is_absolute() or not path.is_dir() for path in library_paths):
+        raise OracleError("CRYSTAL_LIBRARY_PATH must contain existing absolute directories")
     if sha256_file(Path(toolchain["seed_crystal"])) != toolchain["seed_sha256"]:
         raise OracleError("installed seed Crystal executable hash differs from the manifest")
     if sha256_file(Path(toolchain["llvm_config"])) != toolchain["llvm_config_sha256"]:
         raise OracleError("installed llvm-config executable hash differs from the manifest")
+    llvm_dylib = validate_llvm_dylib(toolchain)
     env = {
-        "PATH": "/opt/homebrew/bin:/opt/homebrew/opt/llvm/bin:/usr/bin:/bin",
+        "PATH": f"{Path(toolchain['llvm_config']).parent}:/opt/homebrew/bin:/usr/bin:/bin",
         "LC_ALL": "C",
         "SDKROOT": toolchain["sdkroot"],
         "DEVELOPER_DIR": toolchain["developer_dir"],
@@ -150,20 +226,31 @@ def validate_toolchain(manifest: dict[str, Any]) -> dict[str, str]:
         raise OracleError("installed LLVM version differs from the manifest")
     if toolchain["target"] not in seed_version:
         raise OracleError("installed seed Crystal target differs from the manifest")
-    return {"seed_version_output": seed_version, "llvm_version": llvm_version}
+    return {
+        "seed_version_output": seed_version,
+        "llvm_version": llvm_version,
+        "llvm_dylib_canonical_path": llvm_dylib["canonical_path"],
+        "llvm_dylib_sha256": llvm_dylib["sha256"],
+    }
 
 
 def build_environment(manifest: dict[str, Any], stage: Path, source: Path) -> dict[str, str]:
     toolchain = manifest["toolchain"]
     seed = toolchain["seed_crystal"]
     epoch = int(dt.datetime.fromisoformat(manifest["oracle"]["commit_date"].replace("Z", "+00:00")).timestamp())
+    stage.mkdir(mode=0o700, parents=True, exist_ok=True)
+    private_home = stage / "home"
     private_tmp = stage / "tmp"
+    private_home.mkdir(mode=0o700, exist_ok=True)
     private_tmp.mkdir(mode=0o700, exist_ok=True)
     cache = stage / "seed-cache"
     cache.mkdir(mode=0o700, exist_ok=True)
     return {
-        "PATH": "/opt/homebrew/bin:/opt/homebrew/opt/llvm/bin:/usr/bin:/bin",
+        "PATH": f"{Path(toolchain['llvm_config']).parent}:/opt/homebrew/bin:/usr/bin:/bin",
+        "HOME": str(private_home),
         "TMPDIR": str(private_tmp),
+        "TMP": str(private_tmp),
+        "TEMP": str(private_tmp),
         "LC_ALL": "C",
         "SDKROOT": toolchain["sdkroot"],
         "DEVELOPER_DIR": toolchain["developer_dir"],
@@ -596,8 +683,12 @@ def validate_source(source: Path) -> str:
     return source_digest(source)
 
 
-def compiler_identity(binary: Path, env: dict[str, str], source: Path, temp: Path) -> dict[str, Any]:
-    version = run_capture([str(binary), "--version"], cwd=source, env=env)
+def compiler_identity(
+    binary: Path, source: Path, temp: Path, manifest: dict[str, Any]
+) -> dict[str, Any]:
+    identity_env = build_environment(manifest, temp / "identity-env", source)
+    llvm_load_entry = validate_binary_llvm_load(binary, identity_env, source, manifest["toolchain"])
+    version = run_capture([str(binary), "--version"], cwd=source, env=identity_env)
     lines = version.splitlines()
     if not lines or not lines[0].startswith("Crystal 1.21.1 "):
         raise OracleError("built compiler does not report the pinned Crystal version")
@@ -612,14 +703,13 @@ def compiler_identity(binary: Path, env: dict[str, str], source: Path, temp: Pat
         encoding="utf-8",
     )
     smoke_binary = temp / "oracle-smoke"
-    smoke_env = dict(env)
-    smoke_env["CRYSTAL_CACHE_DIR"] = str(temp / "smoke-cache")
-    smoke_env["CRYSTAL_PATH"] = f"{source / 'lib'}:{source / 'src'}"
-    smoke_env["CRYSTAL"] = str(binary)
+    smoke_compile_env = build_environment(manifest, temp / "smoke-compile-env", source)
+    smoke_compile_env["CRYSTAL_PATH"] = f"{source / 'lib'}:{source / 'src'}"
+    smoke_compile_env["CRYSTAL"] = str(binary)
     smoke_compile_stats = run_bounded(
         [str(binary), "build", "--error-trace", str(smoke_source), "-o", str(smoke_binary)],
         cwd=source,
-        env=smoke_env,
+        env=smoke_compile_env,
         log_path=temp / "smoke-compile.log",
         output_root=temp,
         limits={
@@ -634,10 +724,11 @@ def compiler_identity(binary: Path, env: dict[str, str], source: Path, temp: Pat
     if smoke_compile_stats["exit_code"] != 0:
         tail = (temp / "smoke-compile.log").read_text(encoding="utf-8", errors="replace")[-4000:]
         raise OracleError(f"built compiler stdlib/parser smoke compilation failed\n{tail}")
+    smoke_run_env = build_environment(manifest, temp / "smoke-run-env", source)
     smoke_run_stats = run_bounded(
         [str(smoke_binary)],
         cwd=source,
-        env=smoke_env,
+        env=smoke_run_env,
         log_path=temp / "smoke-run.log",
         output_root=None,
         limits={
@@ -658,6 +749,7 @@ def compiler_identity(binary: Path, env: dict[str, str], source: Path, temp: Pat
     return {
         "sha256": sha256_file(binary),
         "version_output": version,
+        "llvm_load_entry": llvm_load_entry,
         "path": str(binary.relative_to(source)),
         "source_stdlib": "source/src; vendored shards source/lib via CRYSTAL_PATH",
         "smoke_output": smoke_output,
@@ -691,9 +783,12 @@ def validate_install(manifest_path: Path, manifest: dict[str, Any]) -> dict[str,
         raise OracleError("pinned oracle executable is missing or has changed")
     with tempfile.TemporaryDirectory(prefix="verify-", dir=CACHE_ROOT) as verify_tmp:
         verify_env = build_environment(manifest, Path(verify_tmp), source)
+        llvm_load_entry = validate_binary_llvm_load(binary, verify_env, source, manifest["toolchain"])
         version = run_capture([str(binary), "--version"], cwd=source, env=verify_env)
     if version != evidence.get("compiler", {}).get("version_output"):
         raise OracleError("pinned oracle compiler identity output has changed")
+    if llvm_load_entry != evidence.get("compiler", {}).get("llvm_load_entry"):
+        raise OracleError("pinned oracle compiler LLVM load entry differs from its build receipt")
     return evidence
 
 
@@ -733,10 +828,16 @@ def prepare(manifest_path: Path, manifest: dict[str, Any], archive_copy: Path | 
         binary = source / ".build/crystal"
         if not binary.is_file():
             raise OracleError("pinned build exited successfully but did not produce .build/crystal")
-        compiler = compiler_identity(binary, env, source, stage)
-        shutil.rmtree(stage / "seed-cache", ignore_errors=True)
-        shutil.rmtree(stage / "tmp", ignore_errors=True)
-        shutil.rmtree(stage / "smoke-cache", ignore_errors=True)
+        compiler = compiler_identity(binary, source, stage, manifest)
+        for generated_env in (
+            "seed-cache",
+            "tmp",
+            "home",
+            "identity-env",
+            "smoke-compile-env",
+            "smoke-run-env",
+        ):
+            shutil.rmtree(stage / generated_env, ignore_errors=True)
         (stage / "oracle-build.json").write_text(
             json.dumps(
                 {
@@ -755,6 +856,9 @@ def prepare(manifest_path: Path, manifest: dict[str, Any], archive_copy: Path | 
                         "seed_crystal_sha256": manifest["toolchain"]["seed_sha256"],
                         "llvm_config_sha256": manifest["toolchain"]["llvm_config_sha256"],
                         "crystal_library_path": manifest["toolchain"]["crystal_library_path"],
+                        "llvm_dylib_load_name": manifest["toolchain"]["llvm_dylib_load_name"],
+                        "llvm_dylib_canonical_path": manifest["toolchain"]["llvm_dylib_canonical_path"],
+                        "llvm_dylib_sha256": manifest["toolchain"]["llvm_dylib_sha256"],
                         "sdkroot": manifest["toolchain"]["sdkroot"],
                         "developer_dir": manifest["toolchain"]["developer_dir"],
                         "target": manifest["toolchain"]["target"],

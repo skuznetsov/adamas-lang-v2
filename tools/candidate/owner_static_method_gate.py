@@ -55,7 +55,6 @@ CRYSTAL = PIN_ROOT / ".build" / "crystal"
 NATIVE_MANIFEST = REPO / "tools/native/toolchain-manifest.json"
 ORACLE_MANIFEST = REPO / "tools/oracle/oracle-manifest.json"
 RUN_ROOT = REPO / ".cache/oracle/verification/owner-static-method/test-gate/runs"
-LLVM_CONFIG = Path("/opt/homebrew/opt/llvm/bin/llvm-config")
 RG_BINARY = Path("/opt/homebrew/bin/rg")
 
 MAX_CHILD_SECONDS = 115
@@ -373,18 +372,32 @@ def verify_absolute_file(path_value: object, label: str, expected_hash: object |
     return path.resolve()
 
 
+def verify_manifested_llvm_config(oracle_manifest: dict[str, Any]) -> Path:
+    toolchain = oracle_manifest.get("toolchain")
+    if not isinstance(toolchain, dict):
+        raise GateError("oracle manifest lacks its toolchain record")
+    expected_hash = toolchain.get("llvm_config_sha256")
+    if not isinstance(expected_hash, str) or re.fullmatch(r"[0-9a-f]{64}", expected_hash) is None:
+        raise GateError("oracle manifest has an invalid llvm-config SHA-256")
+    llvm_config = verify_absolute_file(
+        toolchain.get("llvm_config"), "manifested LLVM_CONFIG", expected_hash,
+    )
+    if not os.access(llvm_config, os.X_OK):
+        raise GateError(f"manifested LLVM_CONFIG is not executable: {llvm_config}")
+    return llvm_config
+
+
 def verify_fixed_toolchain() -> dict[str, Any]:
     if platform.system() != "Darwin" or platform.machine() not in {"arm64", "aarch64"}:
         raise GateError("the native slice requires an arm64 macOS host")
     if not CRYSTAL.is_file() or not os.access(CRYSTAL, os.X_OK):
         raise GateError(f"pinned Crystal binary is unavailable: {CRYSTAL}")
-    if not LLVM_CONFIG.is_file() or not os.access(LLVM_CONFIG, os.X_OK):
-        raise GateError(f"manifested LLVM_CONFIG is unavailable: {LLVM_CONFIG}")
     if not RG_BINARY.is_file() or not os.access(RG_BINARY, os.X_OK):
         raise GateError(f"bounded roster enumerator is unavailable: {RG_BINARY}")
 
     manifest = strict_json(NATIVE_MANIFEST)
     oracle_manifest = strict_json(ORACLE_MANIFEST)
+    llvm_config = verify_manifested_llvm_config(oracle_manifest)
     pin = oracle_manifest.get("oracle", {})
     if (pin.get("version"), pin.get("commit"), pin.get("tree")) != ("1.21.1", PIN, TREE):
         raise GateError("oracle manifest does not bind pinned Crystal 1.21.1")
@@ -406,7 +419,7 @@ def verify_fixed_toolchain() -> dict[str, Any]:
     verify_absolute_file(sdk.get("settings_path"), "SDKSettings.json", sdk.get("settings_sha256"))
 
     required_paths = [
-        verify_absolute_file(str(LLVM_CONFIG), "llvm-config"),
+        llvm_config,
         verify_absolute_file(str(CRYSTAL), "pinned Crystal binary"),
     ]
     tools = manifest.get("tools", {})
@@ -429,6 +442,7 @@ def verify_fixed_toolchain() -> dict[str, Any]:
     return {
         "manifest": manifest,
         "toolchain_paths": tuple(sorted(set(required_paths), key=str)),
+        "llvm_config": llvm_config,
         "target": TARGET,
         "pin_commit": PIN,
         "pin_tree": TREE,
@@ -441,6 +455,7 @@ def input_closure(
     selected_files: tuple[Path, ...],
     toolchain_paths: tuple[Path, ...],
     *,
+    llvm_config: Path,
     label: str | None = None,
 ) -> tuple[Path, ...]:
     paths: set[Path] = {
@@ -492,7 +507,7 @@ def input_closure(
     # Preserve the manifest-declared path spelling as well as its resolved
     # target: the child receives these paths through LLVM_CONFIG/tool entries.
     manifest = strict_json(NATIVE_MANIFEST)
-    declared: list[object] = [LLVM_CONFIG]
+    declared: list[object] = [llvm_config]
     sdk = manifest.get("sdk", {})
     declared.extend((sdk.get("settings_path"),))
     for section, key in (("tools", "path"), ("resolved_linker", "resolver"), ("resolved_linker", "path")):
@@ -712,7 +727,7 @@ def run_mode(args: argparse.Namespace, selected: tuple[str, ...], selected_files
     )
     env.update({
         "HOME": str(private_home), "TMPDIR": str(private_tmp), "TMP": str(private_tmp), "TEMP": str(private_tmp),
-        "CRYSTAL_PATH": str(PIN_ROOT / "src"), "LLVM_CONFIG": str(LLVM_CONFIG),
+        "CRYSTAL_PATH": str(PIN_ROOT / "src"), "LLVM_CONFIG": str(tc["llvm_config"]),
     })
     if set(env) != PRIVATE_ENV_KEYS:
         raise GateError(f"fixed environment key roster changed: {sorted(env)}")
@@ -951,7 +966,10 @@ def main() -> int:
         ACTIVE["phase"] = "toolchain-validation"
         tc = verify_fixed_toolchain()
         ACTIVE["phase"] = "input-closure"
-        closure = input_closure(args.mode, selected_files, tc["toolchain_paths"], label=args.label)
+        closure = input_closure(
+            args.mode, selected_files, tc["toolchain_paths"],
+            llvm_config=tc["llvm_config"], label=args.label,
+        )
         ACTIVE["phase"] = "input-snapshot"
         before = snapshot(closure)
         ACTIVE["preflight_snapshot"] = before
@@ -978,7 +996,7 @@ def main() -> int:
             "roster_observations": list(ROSTER_OBSERVATIONS),
             "private_env_keys": sorted(PRIVATE_ENV_KEYS), "target": TARGET,
             "pin_commit": PIN, "pin_tree": TREE, "crystal_sha256": sha256_file(CRYSTAL),
-            "llvm_config_sha256": sha256_file(LLVM_CONFIG), "rg_sha256": sha256_file(RG_BINARY),
+            "llvm_config_sha256": sha256_file(tc["llvm_config"]), "rg_sha256": sha256_file(RG_BINARY),
             "child_timeout_max_seconds": MAX_CHILD_SECONDS, "whole_run_timeout_seconds": MAX_WHOLE_SECONDS,
             "post_reserve_seconds": POST_RESERVE_SECONDS, "combined_raw_output_cap_bytes": MAX_RAW_BYTES,
             "run_dir_absent": True,

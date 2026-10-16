@@ -7,6 +7,10 @@ require "../../src/adamas_v2"
 private NATIVE_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
 private NATIVE_TARGET   = "aarch64-apple-darwin25.6.0"
 
+private def native_temp_root : String
+  ENV.fetch("TMPDIR", "/private/tmp")
+end
+
 private def native_revision(source : String, label : String) : AdamasV2::SourceRevision
   AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("native-spec", "mem://native-slice/#{label}", "root"),
@@ -15,7 +19,7 @@ private def native_revision(source : String, label : String) : AdamasV2::SourceR
 end
 
 private def native_output(label : String) : String
-  "/private/tmp/adamas-native-#{Process.pid}-#{label}"
+  File.join(native_temp_root, "adamas-native-#{Process.pid}-#{label}")
 end
 
 private def assert_harness_outcome(source : String, label : String, mode : String, expected : String) : Nil
@@ -73,7 +77,7 @@ private def assert_native_diagnostic(
   diagnostic = result.diagnostic.not_nil!
   diagnostic.code.should eq(expected_code)
   File.exists?(output).should be_false
-  Dir.glob("/private/tmp/.#{File.basename(output)}.adamas-native-#{Process.pid}-*").should be_empty
+  Dir.glob(File.join(native_temp_root, ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
 ensure
   FileUtils.rm_rf(output) if output
 end
@@ -109,7 +113,7 @@ private def assert_receiver_generic_native_refusal(
   diagnostic_span.start_byte.should eq(expected_range.start_byte)
   diagnostic_span.end_byte.should eq(expected_range.end_byte)
   File.exists?(output).should be_false
-  Dir.glob("/private/tmp/.#{File.basename(output)}.adamas-native-#{Process.pid}-*").should be_empty
+  Dir.glob(File.join(native_temp_root, ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
 ensure
   FileUtils.rm_rf(output) if output
 end
@@ -473,7 +477,7 @@ describe AdamasV2::NativeSliceCompiler do
     result.success?.should be_false
     result.diagnostic.not_nil!.code.unresolved_implicit_call?.should be_true
     File.exists?(output).should be_false
-    Dir.glob("/private/tmp/.#{File.basename(output)}.adamas-native-#{Process.pid}-*").should be_empty
+    Dir.glob(File.join(native_temp_root, ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
   ensure
     FileUtils.rm_rf(output) if output
   end
@@ -523,7 +527,7 @@ describe AdamasV2::NativeSliceCompiler do
     target_result.diagnostic.not_nil!.code.target_mismatch?.should be_true
     File.exists?(wrong_target_output).should be_false
 
-    root = "/private/tmp/adamas-native-manifest-drift-#{Process.pid}"
+    root = File.join(native_temp_root, "adamas-native-manifest-drift-#{Process.pid}")
     FileUtils.rm_rf(root)
     manifest_dir = File.join(root, "tools", "native")
     oracle_dir = File.join(root, "tools", "oracle")
@@ -531,6 +535,16 @@ describe AdamasV2::NativeSliceCompiler do
     FileUtils.mkdir_p(oracle_dir)
     File.copy(File.expand_path("../../tools/oracle/oracle-manifest.json", __DIR__), File.join(oracle_dir, "oracle-manifest.json"))
     test_manifest = File.join(manifest_dir, "toolchain-manifest.json")
+
+    wrong_oracle_digest = JSON.parse(File.read(NATIVE_MANIFEST))
+    wrong_oracle_digest["oracle_manifest"].as_h["sha256"] = JSON::Any.new("0" * 64)
+    File.write(test_manifest, wrong_oracle_digest.to_json)
+    oracle_digest_output = File.join(root, "oracle-digest-output")
+    oracle_digest_result = AdamasV2::NativeSliceCompiler.new(test_manifest).compile(source, oracle_digest_output, NATIVE_TARGET, "debug", true)
+    oracle_digest_result.success?.should be_false
+    oracle_digest_result.diagnostic.not_nil!.code.toolchain_mismatch?.should be_true
+    oracle_digest_result.diagnostic.not_nil!.message.should contain("pinned oracle manifest hash differs")
+    File.exists?(oracle_digest_output).should be_false
 
     drifted_toolchain = JSON.parse(File.read(NATIVE_MANIFEST))
     drifted_toolchain["tools"]["opt"].as_h["sha256"] = JSON::Any.new("0" * 64)
@@ -541,6 +555,44 @@ describe AdamasV2::NativeSliceCompiler do
     drift_result.diagnostic.not_nil!.code.toolchain_mismatch?.should be_true
     drift_result.diagnostic.not_nil!.message.should contain("hash differs")
     File.exists?(drift_output).should be_false
+
+    opt_version_drift = JSON.parse(File.read(NATIVE_MANIFEST))
+    opt_version_drift["tools"]["opt"].as_h["version_contains"] = JSON::Any.new("adamas-impossible-opt-version-token")
+    File.write(test_manifest, opt_version_drift.to_json)
+    opt_version_output = File.join(root, "opt-version-output")
+    opt_version_result = AdamasV2::NativeSliceCompiler.new(test_manifest).compile(source, opt_version_output, NATIVE_TARGET, "debug", true)
+    opt_version_result.success?.should be_false
+    opt_version_result.diagnostic.not_nil!.code.toolchain_mismatch?.should be_true
+    opt_version_result.diagnostic.not_nil!.message.should contain("opt version output differs from the native manifest")
+    File.exists?(opt_version_output).should be_false
+
+    llvm_lto_hash_drift = JSON.parse(File.read(NATIVE_MANIFEST))
+    llvm_lto_entry = llvm_lto_hash_drift["link_inputs"].as_a.find do |item|
+      item["name"].as_s == "LLVM LTO library"
+    end.not_nil!
+    llvm_lto_entry.as_h["sha256"] = JSON::Any.new("0" * 64)
+    File.write(test_manifest, llvm_lto_hash_drift.to_json)
+    llvm_lto_hash_output = File.join(root, "llvm-lto-hash-output")
+    llvm_lto_hash_result = AdamasV2::NativeSliceCompiler.new(test_manifest).compile(source, llvm_lto_hash_output, NATIVE_TARGET, "debug", true)
+    llvm_lto_hash_result.success?.should be_false
+    llvm_lto_hash_result.diagnostic.not_nil!.code.toolchain_mismatch?.should be_true
+    llvm_lto_hash_result.diagnostic.not_nil!.message.should contain("LLVM LTO library hash differs from the native manifest")
+    File.exists?(llvm_lto_hash_output).should be_false
+    Dir.glob(File.join(root, ".*.adamas-native-#{Process.pid}-*")).should be_empty
+
+    llvm_shared_hash_drift = JSON.parse(File.read(NATIVE_MANIFEST))
+    llvm_shared_entry = llvm_shared_hash_drift["link_inputs"].as_a.find do |item|
+      item["name"].as_s == "LLVM shared library"
+    end.not_nil!
+    llvm_shared_entry.as_h["sha256"] = JSON::Any.new("0" * 64)
+    File.write(test_manifest, llvm_shared_hash_drift.to_json)
+    llvm_shared_hash_output = File.join(root, "llvm-shared-hash-output")
+    llvm_shared_hash_result = AdamasV2::NativeSliceCompiler.new(test_manifest).compile(source, llvm_shared_hash_output, NATIVE_TARGET, "debug", true)
+    llvm_shared_hash_result.success?.should be_false
+    llvm_shared_hash_result.diagnostic.not_nil!.code.toolchain_mismatch?.should be_true
+    llvm_shared_hash_result.diagnostic.not_nil!.message.should contain("LLVM shared library hash differs from the native manifest")
+    File.exists?(llvm_shared_hash_output).should be_false
+    Dir.glob(File.join(root, ".*.adamas-native-#{Process.pid}-*")).should be_empty
 
     tool_linker_version_drift = JSON.parse(File.read(NATIVE_MANIFEST))
     tool_linker_version_drift["tools"]["linker"].as_h["version_contains"] = JSON::Any.new("adamas-impossible-linker-version-token")
@@ -580,7 +632,7 @@ describe AdamasV2::NativeSliceCompiler do
   end
 
   it "cleans its private stage after a late manifested linker failure" do
-    root = "/private/tmp/adamas-native-fail-#{Process.pid}"
+    root = File.join(native_temp_root, "adamas-native-fail-#{Process.pid}")
     FileUtils.rm_rf(root)
     manifest_dir = File.join(root, "tools", "native")
     oracle_dir = File.join(root, "tools", "oracle")
