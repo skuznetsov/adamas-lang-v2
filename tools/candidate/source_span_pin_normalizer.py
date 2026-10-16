@@ -4871,8 +4871,6 @@ class SourceSpanProjector:
                 raise ProjectionError("receiver MethodDef requires one result Path, NilableType, or SelfType")
             if self._span(return_type)[1] != signature_end:
                 raise ProjectionError("receiver MethodDef result must end at its signature boundary")
-            if self._child_kind(return_type) == "SelfType" and params:
-                raise ProjectionError("receiver SelfType result cannot accompany parameters")
             if not receiver_parenthesized and params:
                 raise ProjectionError("receiver colon-only result form cannot contain parameters")
         if marker_entry is not None and (

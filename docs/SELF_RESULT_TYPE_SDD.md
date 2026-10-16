@@ -1,3 +1,5 @@
+> **Historical scope note.** This SDD records the earlier receiver-free `: self` slice and its original receiver-qualified zero-parameter coverage. Its parameterized receiver-method refusal and `[9387,9391)` frontier are historical. The current receiver-qualified `: self` plus ordinary typed-parameter boundary, its retained refusals, and current frontier are specified in [Receiver-qualified method `: self` results with parameters](RECEIVER_SELF_RESULT_TYPE_SDD.md). This update does not claim native Self lowering or type semantics.
+
 # Receiver-Free `self` Method Result SDD
 
 ## Contract
@@ -7,8 +9,10 @@ nominal `MethodSignature`. Map it to the existing `SyntaxNodeKind::SelfType`;
 do not add a kind, ordinal, wire schema, or profile switch. A receiver-free
 result is independent of parameter count: the existing method-header route
 continues to decide which parameter forms are admitted, with no new parameter
-variant policy. Existing zero-parameter receiver-qualified `: self` remains
-admitted, while receiver-qualified results with parameters remain Unsupported.
+variant policy. At this historical SDD revision, zero-parameter receiver-qualified
+`: self` was admitted and receiver-qualified results with parameters remained
+Unsupported. The later bounded expansion for ordinary typed parameters is specified
+in the [current receiver-qualified SDD](RECEIVER_SELF_RESULT_TYPE_SDD.md).
 
 The pin source represents this type as `Crystal::Self`, a childless AST node:
 `source/src/compiler/crystal/syntax/parser.cr` constructs `Self.new` for the
@@ -46,8 +50,10 @@ visibility, not a wrapper node in this parser corridor.
 
 - `Array(self)`, `self?`, `self | T`, grouped forms, or any other composition
   containing `SelfType`; generic and composition permissions do not change.
-- `def self.name(...): self` with any parameters, and receiver-qualified
-  `self` parameters; their existing refusals remain.
+- Receiver-qualified `def self.name(...): self` with parameters was outside
+  this historical slice. The later SDD admits only the measured ordinary typed
+  parameter corridor; defaults and receiver-qualified `self` parameters remain
+  refused.
 - `self` in function result types, locals, aliases, fields, properties, or
   other `TypeParser` positions.
 - Forged `Var("self")`, clipped/comment-inclusive spans, wrong owners, or a
@@ -78,19 +84,21 @@ external capture receipts are in `self-result-pin-20261016-01`.
 The source-owned wire checker passed eight actual retained wires and rejected
 101 strict source/AST mutations. The synthetic public-project checker also
 rejected forged `Var("self")`, clipped/comment-inclusive spans, wrong
-owner/wire placement, wrong context, and wrong bytes. The existing
-zero-parameter receiver-qualified `: self` result remains admitted;
-receiver-qualified result-plus-parameter and `self`-typed receiver-parameter
-cases remain refused, as do nested type compositions. Root's adversary review
-is **ROBUST within this bounded parser, source-ownership, source-span, selected
-projection, and regression scope**.
+owner/wire placement, wrong context, and wrong bytes. At this historical SDD
+revision, the zero-parameter receiver-qualified `: self` result was admitted
+while receiver-qualified result-plus-parameter and `self`-typed
+receiver-parameter cases remained refused, as did nested type compositions.
+The current SDD records the later ordinary-typed-parameter expansion;
+receiver-qualified `self` parameters and nested type compositions remain
+refused. Root's adversary review is **ROBUST within this historical bounded
+parser, source-ownership, source-span, selected projection, and regression
+scope**.
 
-The fresh whole-file probe remains incomplete: it reports tree-free
-`UnsupportedSyntax` at `[9387,9391)` with message `receiver-qualified method
-Self result cannot accompany parameters`. The source SHA-256 is
-`43667c48c84dbe57b8e0c80569712cdb9d71c10da4015ad25fa99d6462accd06`; the
-captured output is [frontier probe stdout](</Volumes/Nata's Data/MLData/adamas-v2/self-result-frontier-20261016-05/steps/frontier-probe/stdout.bin>)
-(SHA-256 `c4ebf3dc7c7990727931414093bfb08a6aea6ac5cc731964a29d59e29fcae785`).
+The pre-expansion whole-file probe historically stopped tree-free at
+`[9387,9391)` with message `receiver-qualified method Self result cannot
+accompany parameters`; its captured source and output remain historical evidence.
+The parameterized receiver-method slice moved this barrier. Its current measured
+frontier is recorded in the [current SDD](RECEIVER_SELF_RESULT_TYPE_SDD.md).
 
 The final public Crystal gate passed 153 specs / 1,876 examples, with zero
 failures, errors, or pending examples. The 322 deduplicated inputs match
@@ -113,5 +121,6 @@ does not establish whole-file compatibility, type semantics, native support,
 or S0–S3 bootstrap completion.
 
 Any mismatch in AST constructor, source span, owner proof, or a negative
-control falsifies this slice. Receiver-qualified result/parameter cases and
-nested type compositions must continue to be refused.
+control falsifies this historical slice. The later receiver-qualified expansion
+is governed by its own measured boundary; nested/composed `Self` forms, defaults,
+and receiver-qualified `Self` parameters remain refused there.

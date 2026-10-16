@@ -690,10 +690,6 @@ module AdamasV2
           raise ArgumentError.new("receiver-bearing MethodDef parameters require one Path, NilableType, or GenericType restriction")
         end
       end
-
-      if result.kind.self_type? && !parameter_refs.empty?
-        raise ArgumentError.new("receiver-bearing MethodDef SelfType result cannot accompany parameters")
-      end
     end
 
     private def validate_self_parameter_owner!(self_index : Int32, parameter_index : Int32, parent_index : Array(Int32)) : Nil

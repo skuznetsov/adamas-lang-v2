@@ -115,7 +115,6 @@ module AdamasV2
       if colon = result_colon
         return_type = if self_type = @session.current_token
                         if self_type.kind.keyword? && self_type.value == "self"
-                          @session.unsupported(self_type.span, "receiver-qualified method Self result cannot accompany parameters") if receiver_ref && !parameters.empty?
                           @session.consume_item
                           @session.append(SyntaxNodeKind::SelfType, self_type.span, value: "self")
                         else

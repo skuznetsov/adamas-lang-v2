@@ -694,8 +694,14 @@ describe "parenthesized nominal method headers" do
     )
   end
 
-  it "does not publish a receiver parameter with a self result or lose the zero-parameter self control" do
-    method_header_assert_unsupported("class Box\n  def self.f(value : Int32) : self\n    value\n  end\nend\n")
+  it "admits a receiver parameter with a self result and preserves the zero-parameter self control" do
+    parameterized = method_header_result("class Box\n  def self.f(value : Int32) : self\n    value\n  end\nend\n")
+    parameterized.status.should eq(AdamasV2::ParseStatus::Complete), parameterized.issue.try(&.message)
+    parameterized_signature = parameterized.tree.not_nil!.resolve(
+      parameterized.tree.not_nil!.nodes.find(&.kind.method_def?).not_nil!.children[1]
+    )
+    parameterized_signature.children.size.should eq(2)
+    parameterized.tree.not_nil!.resolve(parameterized_signature.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
 
     source = "class Box\n  def self.f : self\n    1\n  end\nend\n"
     result = method_header_result(source)
