@@ -89,8 +89,10 @@ def require_manifest_pin(manifest: dict[str, Any]) -> None:
 
 
 def ensure_cache_ignored() -> None:
+    cache_path = ROOT / ".cache"
+    ignore_probe = ".cache" if cache_path.is_symlink() else ".cache/oracle/probe"
     result = subprocess.run(
-        ["git", "check-ignore", "-q", ".cache/oracle/probe"],
+        ["git", "check-ignore", "-q", ignore_probe],
         cwd=ROOT,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,

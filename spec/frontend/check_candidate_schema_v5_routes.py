@@ -96,7 +96,7 @@ class SyntheticRun:
         self.schema_sha256 = schema_sha256
         self.candidate_schema_id = candidate_schema_id
         self.version = 4 if candidate_schema_id == V4_ID else 5
-        self.temp = tempfile.TemporaryDirectory(prefix="candidate-schema-route-", dir="/private/tmp")
+        self.temp = tempfile.TemporaryDirectory(prefix="candidate-schema-route-")
         self.root = Path(self.temp.name).resolve(strict=True)
         self.run_dir = self.root / "run"
         self.run_dir.mkdir(mode=0o700)
@@ -503,7 +503,7 @@ def check_normalizer_selector(
 
 def run_controls(repo_root: Path, implementation_root: Path) -> dict[str, Any]:
     controls: list[str] = []
-    with tempfile.TemporaryDirectory(prefix="candidate-route-python-", dir="/private/tmp") as runtime_dir:
+    with tempfile.TemporaryDirectory(prefix="candidate-route-python-") as runtime_dir:
         runtime_candidate = _install_runtime_tree(
             implementation_root, repo_root, Path(runtime_dir)
         )

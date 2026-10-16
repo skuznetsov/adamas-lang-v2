@@ -102,7 +102,7 @@ class ReplayFixture:
         self.wire = modules.wire
         self.schema = schema
         self.schema_sha256 = schema_sha256
-        self.temp = tempfile.TemporaryDirectory(prefix="candidate-run-v4-", dir="/private/tmp")
+        self.temp = tempfile.TemporaryDirectory(prefix="candidate-run-v4-")
         self.root = Path(self.temp.name).resolve(strict=True)
         self.run_dir = self.root / "run"
         self.run_dir.mkdir(mode=0o700)

@@ -33,6 +33,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import types
 from typing import Any
@@ -155,7 +156,7 @@ def canonical(value: Any) -> bytes:
 
 
 def choose_fresh_namespace() -> Path:
-    base = Path("/private/tmp/current-v4-capacity-profile-v2-real-integration-20261009")
+    base = Path(tempfile.gettempdir()) / "current-v4-capacity-profile-v2-real-integration-20261009"
     for index in range(1, 100):
         candidate = Path(f"{base}-{index:02d}")
         if not candidate.exists() and not candidate.is_symlink():

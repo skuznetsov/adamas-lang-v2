@@ -4,6 +4,12 @@
 
 Build an Adamas compiler that reaches a correct `S0 → S1 → S2 → S3` self-bootstrap while preserving the full pinned Crystal 1.21.1 language and standard library, with additive gated extensions. The current pin is upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). This is the umbrella goal; no stage bootstrap or full-language capability is currently admitted. The active operation authority is local-only; no push, remote history change, or publication is authorized.
 
+## Local execution storage, 2026-10-16
+
+The local `.cache` symlink targets `/opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57` on the external SSD. Use a fresh physically resolved execution root there for each new supervised operation, with owned `HOME`, `TMPDIR`, `TMP`, `TEMP`, and `CRYSTAL_CACHE_DIR`; remove generated caches only after verified child reaping and group absence. The primary duplicate was deleted after root compared all files and authenticated the external build/run receipts. Historical receipt bytes were preserved and do not attest fresh runs at the new paths. See [storage and toolchain details](docs/ORACLE_PLAN.md#local-storage-and-toolchain-observation-2026-10-16).
+
+The external pinned Crystal can compile and run the measured tiny program, but `prepare_oracle.py --verify` currently rejects the installed seed hash, and the preserved binary reports LLVM 23.1.3 against manifest 22.1.8. Resolve this toolchain drift before promoting a new toolchain-reproduction or bootstrap claim; the relocation smoke does not close that obligation. Cache-target, compiler/toolchain, or guard changes require fresh path and runtime checks. This storage operation does not resume the paused umbrella goal or move the confirmed `self` result-annotation frontier.
+
 ## Current verified boundary
 
 The separate owner-qualified static-method vertical is **VERIFIED within its

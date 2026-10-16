@@ -317,7 +317,7 @@ def compare_pin(
     fixture_path: Path,
     selectors: dict[str, str],
 ) -> dict[str, Any]:
-    with tempfile.TemporaryDirectory(prefix="adamas-v5-bridge-candidate-", dir="/private/tmp") as temporary:
+    with tempfile.TemporaryDirectory(prefix="adamas-v5-bridge-candidate-") as temporary:
         candidate_path = Path(temporary) / "candidate-legacy-envelope.json"
         encoded = (json.dumps(candidate, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
         with candidate_path.open("xb") as stream:
@@ -386,7 +386,7 @@ def expect_cross_route_artifact(
 def expect_cross_selector(normalizer: Any, candidate: dict[str, Any], fixture: Path) -> str:
     selectors: dict[str, Any] = dict(SELECTORS)
     selectors["elsif_chain_schema"] = "if-elsif-chain-v1"
-    with tempfile.TemporaryDirectory(prefix="adamas-v5-bridge-selector-", dir="/private/tmp") as temporary:
+    with tempfile.TemporaryDirectory(prefix="adamas-v5-bridge-selector-") as temporary:
         candidate_path = Path(temporary) / "candidate.json"
         candidate_path.write_text(json.dumps(candidate, sort_keys=True, separators=(",", ":")), encoding="utf-8")
         try:
@@ -532,7 +532,7 @@ def expect_family_guard(
         raise CheckFailure("source-counterfeit envelope passed public wire validation")
 
     candidate = make_family_guard_only_legacy_candidate()
-    with tempfile.TemporaryDirectory(prefix="adamas-v5-bridge-family-guard-", dir="/private/tmp") as temporary:
+    with tempfile.TemporaryDirectory(prefix="adamas-v5-bridge-family-guard-") as temporary:
         candidate_path = Path(temporary) / "candidate.json"
         candidate_path.write_text(json.dumps(candidate, sort_keys=True, separators=(",", ":")), encoding="utf-8")
         fixture_path = Path(temporary) / "family-pin-adapter.json"

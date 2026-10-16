@@ -77,7 +77,7 @@ class GateFixture:
 
     def __init__(self, gate: ModuleType, mode: str = "candidate-v4-run-replay"):
         self.gate = gate
-        self.temp = tempfile.TemporaryDirectory(prefix="current-v4-gate-", dir="/private/tmp")
+        self.temp = tempfile.TemporaryDirectory(prefix="current-v4-gate-")
         self.root = Path(self.temp.name).resolve(strict=True)
         self.run_root = self.root / "runs"
         self.input_path = self.root / "bound-input.json"

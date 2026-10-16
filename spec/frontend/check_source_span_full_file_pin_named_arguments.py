@@ -180,10 +180,10 @@ def run(runner: Any, argv: list[str], env: dict[str, str], timeout: int, label: 
 
 def result_path_from_args(argv: list[str] | None = None) -> Path:
     parser = argparse.ArgumentParser(description="Compare the pinned full-AST emitter with retained fixtures.")
-    parser.add_argument("--result", type=Path, help="exclusive JSON receipt path; defaults to a unique file under /private/tmp")
+    parser.add_argument("--result", type=Path, help="exclusive JSON receipt path; defaults to a unique file under TMPDIR")
     args = parser.parse_args(argv)
     if args.result is None:
-        path = Path("/private/tmp") / f"{RESULT_PREFIX}-{time.time_ns()}-{os.getpid()}.json"
+        path = Path(tempfile.gettempdir()) / f"{RESULT_PREFIX}-{time.time_ns()}-{os.getpid()}.json"
     else:
         path = args.result if args.result.is_absolute() else Path.cwd() / args.result
         path = Path(os.path.abspath(path))
@@ -244,7 +244,7 @@ def main() -> int:
         "compiler_sha256": compiler_hash, "emitter_sha256": emitter_hash, "result_path": str(result_path), "inputs_before": before,
         "build": None, "cases": [], "inputs_after": None, "inputs_stable": False, "status": "FAIL_CLOSED"}
 
-    with tempfile.TemporaryDirectory(prefix="source-span-named-arguments-", dir="/private/tmp") as temp:
+    with tempfile.TemporaryDirectory(prefix="source-span-named-arguments-") as temp:
         private = Path(temp)
         (private / "cache").mkdir()
         (private / "tmp").mkdir()

@@ -326,7 +326,7 @@ def main() -> int:
     returncode: int | None = None
     failure: str | None = None
     try:
-        with tempfile.TemporaryDirectory(prefix="source-span-full-file-pin-", dir="/private/tmp") as temporary:
+        with tempfile.TemporaryDirectory(prefix="source-span-full-file-pin-") as temporary:
             private_root = Path(temporary)
             cache = private_root / "cache"
             private_tmp = private_root / "tmp"

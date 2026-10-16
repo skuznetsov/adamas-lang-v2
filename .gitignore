@@ -23,6 +23,7 @@
 !/docs/SCALAR_CONTROL_PLAN.md
 !/docs/COMPARISON_NORMALIZATION_SDD.md
 !/docs/COMPARISON_NORMALIZATION_PLAN.md
+/.cache
 /.cache/oracle/
 /.cache/task-support/
 /.cache/named-call-attached/

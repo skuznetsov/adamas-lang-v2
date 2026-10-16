@@ -1204,18 +1204,41 @@ def _run_adapter(
 
 
 def _pinned_paths(root: Path, oracle: dict[str, Any]) -> tuple[Path, Path, Path]:
-    pin_root = root / ".cache" / "oracle" / f"crystal-{PIN}" / "source"
-    crystal = pin_root / ".build" / "crystal"
-    current = root
-    for part in crystal.relative_to(root).parts:
-        current = current / part
-        if current.is_symlink():
-            raise ClosureError("pinned S0 compiler path contains a symlink")
-    if not crystal.is_file():
-        raise ClosureError("pinned S0 compiler path is not the exact manifested source artifact")
+    root = root.resolve(strict=True)
+    cache_entry = root / ".cache"
+    try:
+        cache_root = cache_entry.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise ClosureError(f"pinned S0 cache root cannot be resolved: {exc}") from exc
+    if not cache_root.is_dir():
+        raise ClosureError("pinned S0 cache root is not a directory")
+
     if oracle.get("commit") != PIN or oracle.get("tree") != PIN_TREE:
         raise ClosureError("oracle manifest pin identity changed")
+
+    pin_root = cache_root / "oracle" / f"crystal-{PIN}" / "source"
+    crystal = pin_root / ".build" / "crystal"
+    for target in (crystal, pin_root / "src", pin_root / "lib"):
+        current = cache_root
+        for part in target.relative_to(cache_root).parts:
+            current = current / part
+            if current.is_symlink():
+                raise ClosureError("pinned S0 cache artifact path contains a symlink")
+    if not crystal.is_file():
+        raise ClosureError("pinned S0 compiler path is not the exact manifested source artifact")
+    if not (pin_root / "src").is_dir() or not (pin_root / "lib").is_dir():
+        raise ClosureError("pinned S0 source or library path is not a directory")
     return crystal, pin_root / "src", pin_root / "lib"
+
+
+def _verify_pinned_paths_unchanged(
+    root: Path,
+    oracle: dict[str, Any],
+    expected: tuple[Path, Path, Path],
+) -> None:
+    current = _pinned_paths(root, oracle)
+    if current != expected:
+        raise ClosureError("pinned S0 cache root changed during the baseline run")
 
 
 def run_baseline(
@@ -1242,7 +1265,7 @@ def run_baseline(
     crystal, pin_src, pin_lib = _pinned_paths(root, oracle["oracle"])
     compiler_bytes = crystal.read_bytes()
     compiler_identity = {
-        "path": crystal.relative_to(root).as_posix(),
+        "path": f".cache/oracle/crystal-{PIN}/source/.build/crystal",
         "sha256": sha256_bytes(compiler_bytes),
         "bytes": len(compiler_bytes),
         "oracle_commit": oracle["oracle"]["commit"],
@@ -1250,11 +1273,12 @@ def run_baseline(
     }
 
     def verify_compiler_identity() -> None:
+        _verify_pinned_paths_unchanged(root, oracle["oracle"], (crystal, pin_src, pin_lib))
         current_bytes = crystal.read_bytes()
         if len(current_bytes) != compiler_identity["bytes"] or sha256_bytes(current_bytes) != compiler_identity["sha256"]:
             raise ClosureError("pinned S0 compiler bytes changed during the baseline run")
 
-    private = Path(tempfile.mkdtemp(prefix="adamas-source-closure-", dir="/private/tmp"))
+    private = Path(tempfile.mkdtemp(prefix="adamas-source-closure-"))
     input_tools_before: list[dict[str, Any]] | None = None
     env = {
         "PATH": oracle["toolchain"]["seed_crystal"].rsplit("/", 1)[0] + ":/opt/homebrew/opt/llvm/bin:/usr/bin:/bin",

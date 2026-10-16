@@ -67,7 +67,7 @@ def canonical(value) -> bytes:
 class CensusControls(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory(prefix="current-v4-census-controls-", dir="/private/tmp")
+        cls.tmp = tempfile.TemporaryDirectory(prefix="current-v4-census-controls-")
         cls.root = Path(cls.tmp.name)
         cls.repo = cls.root / "repo"
         cls.repo.mkdir()

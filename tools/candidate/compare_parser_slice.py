@@ -1492,7 +1492,7 @@ def compare_source_span_fixture(
         marker.validate_pin_ast(pin_ast, fixture["source"].encode("utf-8"), method_keyword_separator_schema)
 
     toolchain_manifest = json.loads((repository / "tools/native/toolchain-manifest.json").read_text())
-    with tempfile.TemporaryDirectory(prefix="adamas-source-span-", dir="/private/tmp") as temporary:
+    with tempfile.TemporaryDirectory(prefix="adamas-source-span-") as temporary:
         private_root = Path(temporary)
         cache = private_root / "cache"
         private_tmp = private_root / "tmp"
@@ -1737,7 +1737,10 @@ def main() -> int:
 
     env = os.environ.copy()
     env["CRYSTAL_PATH"] = f"{source_root / 'lib'}:{source_root / 'src'}"
-    env.setdefault("CRYSTAL_CACHE_DIR", "/tmp/adamas-parser-slice-compare-cache")
+    env.setdefault(
+        "CRYSTAL_CACHE_DIR",
+        str(Path(tempfile.gettempdir()) / "adamas-parser-slice-compare-cache"),
+    )
 
     fixture = json.loads(fixture_path.read_text())
     if not isinstance(fixture, dict) or fixture.get("schema") != 1:
