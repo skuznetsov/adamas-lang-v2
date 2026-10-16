@@ -18,11 +18,13 @@ private class ProjectNativeCompilerWorkspace
 
   def initialize(fixture : String)
     @@next_id += 1
-    @base = File.join(
+    runtime_root = ENV["TMPDIR"]? || File.join(
       Dir.current,
-      ".cache/oracle/verification/project-native-b1/preparation/runtime",
-      "#{Process.pid}-#{@@next_id}"
+      ".cache/oracle/verification/project-native-b1/preparation/runtime"
     )
+    @base = File.join(runtime_root, "project-native-#{Process.pid}-#{@@next_id}")
+    FileUtils.mkdir_p(@base)
+    @base = File.realpath(@base)
     @root = File.join(@base, "project")
     FileUtils.mkdir_p(@root)
     copy_fixture(fixture)

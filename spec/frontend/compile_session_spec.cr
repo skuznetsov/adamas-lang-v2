@@ -28,11 +28,13 @@ private class CompileSessionSpecWorkspace
 
   def initialize
     @@next_id += 1
-    @base = File.join(
+    runtime_root = ENV["TMPDIR"]? || File.join(
       Dir.current,
-      ".cache/oracle/verification/compile-session/preparation/runtime",
-      "#{Process.pid}-#{@@next_id}"
+      ".cache/oracle/verification/compile-session/preparation/runtime"
     )
+    @base = File.join(runtime_root, "compile-session-#{Process.pid}-#{@@next_id}")
+    FileUtils.mkdir_p(@base)
+    @base = File.realpath(@base)
     @root = File.join(@base, "project")
     FileUtils.mkdir_p(@root)
   end

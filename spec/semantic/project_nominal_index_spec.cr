@@ -14,11 +14,13 @@ private class ProjectNominalSpecWorkspace
 
   def initialize
     @@next_id += 1
-    @base = File.join(
+    runtime_root = ENV["TMPDIR"]? || File.join(
       Dir.current,
-      ".cache/oracle/verification/project-nominal/preparation/runtime",
-      "#{Process.pid}-#{@@next_id}"
+      ".cache/oracle/verification/project-nominal/preparation/runtime"
     )
+    @base = File.join(runtime_root, "project-nominal-#{Process.pid}-#{@@next_id}")
+    FileUtils.mkdir_p(@base)
+    @base = File.realpath(@base)
     @root = File.join(@base, "project")
     FileUtils.mkdir_p(@root)
   end
