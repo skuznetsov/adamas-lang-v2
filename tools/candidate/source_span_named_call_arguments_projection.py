@@ -325,8 +325,9 @@ def build_raw_named_call_plan(source_bytes: bytes, root: dict[str, Any]) -> Name
 
     # The legacy raw-root contract represents spans as two-item lists, while
     # the strict candidate-wire validator requires NamedArgument.name_span
-    # to be an authenticated r0 object. Normalize only the validator's shallow
-    # view; keep the caller's raw nodes and identity-backed plan refs intact.
+    # to be an authenticated r0 object. It also omits empty block metadata
+    # from generic-type nodes. Normalize only those legacy-neutral omissions
+    # in the validator's shallow view; keep raw nodes and identity-backed refs.
     validation_nodes = nodes.copy()
     for node_index, node in enumerate(nodes):
         if node.get("kind") != "NamedArgument":
@@ -340,6 +341,8 @@ def build_raw_named_call_plan(source_bytes: bytes, root: dict[str, Any]) -> Name
             "start_byte": key_start,
             "end_byte": key_end,
         }
+        if "block_parameters" not in validation_node:
+            validation_node["block_parameters"] = []
         validation_nodes[node_index] = validation_node
 
     return _validate_and_build_plan(
@@ -413,13 +416,19 @@ def validate_legacy_named_call_arguments_selector(
         return False
     expected = ("source-span", "call-block-full-ast-v1", "generic-types-v2")
     observed = (profile, def_field_schema, ast_field_schema)
+    active_other_selectors = {
+        name: value for name, value in other_selectors.items() if value is not None
+    }
+    expected_visibility_composition = {
+        "visibility_receiver_method_schema": "visibility-receiver-method-v1",
+    }
     if (
         any(type(actual) is not type(wanted) or actual != wanted for actual, wanted in zip(observed, expected, strict=True))
-        or any(value is not None for value in other_selectors.values())
+        or active_other_selectors not in ({}, expected_visibility_composition)
     ):
         raise NamedCallProjectionError(
             "NamedCallSelectorProfileMismatch", "$selector",
-            "named-call projection requires the isolated source-span full-AST profile tuple",
+            "named-call projection requires its isolated source-span tuple or exact visibility-method composition",
         )
     return True
 

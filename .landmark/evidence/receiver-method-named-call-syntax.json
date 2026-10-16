@@ -1,0 +1,123 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "receiver-method-named-call-syntax",
+  "title": "Named calls in nominal receiver methods",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded parser admits source-owned parenthesized identifier-key calls in measured direct self-method bodies and the raw-schema1 projection matches the selected Pin ASTs.",
+    "scope": "Direct def self.name body routes for measured class, module, struct, private, and protected owners; typed live positional parameters; explicit : self result; selected fixture projection and fail-closed native guard.",
+    "not_claimed": [
+      "V5 VerifiedView or CaptureRunner provenance, current V5 source closure, or whole-source AST parity.",
+      "Native lowering or execution, method binding/type semantics, full Crystal or standard-library compatibility, or S0 -> S1 -> S2 -> S3 bootstrap."
+    ]
+  },
+  "source_state": {
+    "base_head": "6427c09b44e3bdac5812e5813df7a560f46cebe1",
+    "capture_note": "The source/spec capture is a frozen worktree snapshot, not a commit identity. Root rehashed all 328 Crystal source/spec rows and the six listed Python projection files before accepting this record.",
+    "source_spec_freeze": {
+      "path": "/opt/mldata_ssd/adamas-v2/receiver-named-method-call-20261016-01/reports/receiver-named-final-source-freeze-20261016.json",
+      "sha256": "158fabb13809c41efedf4c539d824ac34239f028e98acb3cd97020e58bd38ccf",
+      "source_count": 169,
+      "public_spec_count": 159,
+      "source_spec_count": 328
+    },
+    "pin": {
+      "version": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+    },
+    "projection_code": [
+      {"path": "spec/frontend/check_receiver_method_named_call_projection.py", "sha256": "cd58f55f09459adf4f446f5c6094ff3380ce4fe1b09ef16d34ac7e9330560d70"},
+      {"path": "spec/frontend/check_source_span_named_call_arguments_projection.py", "sha256": "772420e7e7c405661fef0af55a558001f44adaecf41a2d04195f52b50253033c"},
+      {"path": "tools/candidate/source_closure_candidate_tree/named_call_arguments_validation.py", "sha256": "3a4da25198b82ae0bae92613640246850f2167628f3d2211bc5be6e56f3f2bc3"},
+      {"path": "tools/candidate/source_span_named_call_arguments_projection.py", "sha256": "435d8dfcb6c7dcd3a4995d72dcea51b7b5544af4e8a492c0bf3b5393efbd075e"},
+      {"path": "tools/candidate/source_span_pin_normalizer.py", "sha256": "f42ffd8aed7b460c22abe5f4fd3c11e5b4d9cb912aee03925d50ded481bd23ab"},
+      {"path": "tools/candidate/visibility_receiver_method_projection.py", "sha256": "61ff34db9cdf3812d5105ba7dc0502822ac5d1227c635b584c46ef14a2245728"}
+    ]
+  },
+  "contract": {
+    "admitted": [
+      "One parenthesized identifier-key named call in the measured direct self-method body, with typed positional input and explicit : self result; class/module/struct owners and private/protected class wrappers are covered.",
+      "A same-line semicolon form was separately captured as a parser-admission probe, not used as a replacement fixture."
+    ],
+    "guard_only": [
+      "Constant-key, string-key, and command-style historical controls remain tree-free Unsupported.",
+      "Named keys inside call-block callbacks or Proc literals nested in `def self.name` remain tree-free Unsupported at the key."
+    ],
+    "excluded": [
+      "Call execution, name or type resolution, native lowering/execution, and general receiver-call grammar.",
+      "Full production-source Pin parity; the Pin full-AST emitter stops at unimplemented Crystal::EnumDef serialization for the Complete lex_scan_candidate.cr tree."
+    ]
+  },
+  "verification": {
+    "focused_parser": {
+      "report_path": "/opt/mldata_ssd/adamas-v2/receiver-named-method-call-20261016-01/reports/receiver-named-focused-green.json",
+      "report_sha256": "5e69978e64aee833be4c62eca04f506a330a6428ef17b322f9f4d8ddc4b2e265",
+      "receipt_sha256": "e2a6fb8da426e67dbf289054b099293fde2f2d8a281c2d157f6f88e713ba03bb",
+      "signal": "15 examples, zero failures/errors/pending; natural exit, complete streams, child reaped, process group absent."
+    },
+    "raw_schema1_projection": {
+      "profile": "source-span",
+      "def_field_schema": "call-block-full-ast-v1",
+      "ast_field_schema": "generic-types-v2",
+      "checker": "spec/frontend/check_receiver_method_named_call_projection.py",
+      "checker_sha256": "cd58f55f09459adf4f446f5c6094ff3380ce4fe1b09ef16d34ac7e9330560d70",
+      "candidate_matrix_manifest": "/opt/mldata_ssd/adamas-v2/receiver-named-method-call-20261016-01/reports/candidate-wire-matrix-manifest.json",
+      "candidate_matrix_manifest_sha256": "529d332cb4eeaf7f832e0182c3d37dfec9b08c9fb08210d811a8a03019650074",
+      "pin_bundle_manifest": "/opt/mldata_ssd/adamas-v2/receiver-named-method-call-20261016-01/reports/pin-fixture-bundle-manifest-v2.json",
+      "pin_bundle_manifest_sha256": "5001df90ab82608d6739579e7856420339876acb116c5220a60ef2a78573f2b3",
+      "owner_controls_manifest": "/opt/mldata_ssd/adamas-v2/receiver-named-method-call-20261016-01/reports/owner-controls-capture-manifest-v2.json",
+      "owner_controls_manifest_sha256": "93be0ac5662a4c8c86a73b154477f0920cb0ba2ef0d454a64a014323537d9af6",
+      "report_path": "/opt/mldata_ssd/adamas-v2/receiver-named-method-call-20261016-01/reports/receiver-projection.json",
+      "report_sha256": "28505bca0bf57446c73036a8aed92d4ce040eff1826550ec670ab475c3516506",
+      "receipt_sha256": "7d316e275780743970b1afdbc3ca4e867012ac3aa3d16efd0578e300d020a237",
+      "signal": "Ten selected full-root Pin ASTs matched (118 Pin nodes); three candidate controls remained Unsupported; selector/source-owner falsifiers and six incompatible selector refusals passed. Root audited raw AST identity and repeat equality."
+    },
+    "native_refusal": {
+      "spec": "spec/native/receiver_method_named_call_guard_spec.cr",
+      "report_path": "/opt/mldata_ssd/adamas-v2/receiver-named-method-call-20261016-01/reports/receiver-method-named-call-native-guard.json",
+      "report_sha256": "d50e3296c38b77b2122046f415cc4a0d9707c56fcb974643e90ecbbf60077738",
+      "receipt_sha256": "4a9d4358ffb037e0aa139084ee0df21eb59a1e1dfcaa55d7c76eb2a5a16a0cb0",
+      "signal": "One guard example passed: parser Complete, native compiler UnsupportedSyntax, no output/staging, and existing destination marker preserved."
+    },
+    "public_specs": {
+      "report_path": "/opt/mldata_ssd/adamas-v2/receiver-named-method-call-20261016-01/reports/receiver-named-final-public-suite.json",
+      "report_sha256": "7b432222b8227a1e5da4c4de332885f67b02a6000d646b4640c3838198850080",
+      "receipt_sha256": "61e88afeb97fab854ed34b01bc4918d2d8a6eff74ebca5533715030028828af4",
+      "stdout_sha256": "36d0f5b6b6661563dac051c2bae0c9ef387ba78d0ee4865a5f3e3b15272efb7c",
+      "signal": "The dynamically discovered Adamas v2 public roster passed 1,914 examples across 159 specs with zero failures/errors/pending."
+    },
+    "source_status": {
+      "manifest_path": "/opt/mldata_ssd/adamas-v2/receiver-named-method-call-20261016-01/reports/receiver-named-status-inventory-manifest.json",
+      "manifest_sha256": "db723a77a8992cc05afad728cdc36dedd5ed101718a9390b0f1ebb4eaacf0b26",
+      "signal": "Current 169-source inventory: 26 Complete / 1 Rejected / 142 Unsupported. The separate 38-row regression inventory: 17 Complete / 4 Rejected / 17 Unsupported. Both are status-only, not Pin parity."
+    },
+    "v5_drift_observation": {
+      "report_path": "/opt/mldata_ssd/adamas-v2/receiver-named-method-call-20261016-01/reports/source-closure-drift-observation.json",
+      "report_sha256": "b5c37eb181968177bdd80e47463fbd998a95e73be699f629546db504f61fbb76",
+      "receipt_sha256": "cf0de1016411d4df6ff45a8a698b40e701e671254bd859a81ce980e1944fb4b6",
+      "signal": "The V5 checker exits before projection on syntax_tree_validator.cr source drift; root verified the live clean-HEAD file hash is 4a2433ef6072b44852ce5f5d62accc4605e406f7d09232551a753f9bdee80dda. This is not a V5 pass."
+    },
+    "cleanup": {
+      "manifest_path": "/opt/mldata_ssd/adamas-v2/receiver-named-method-call-20261016-01/reports/cleanup-manifest.json",
+      "manifest_sha256": "f7a383725724aa7d9f50d6cfc535b8abf27d7ea9416a69d755c7a2ffbe2cb82c"
+    }
+  },
+  "root_adversary_review": {
+    "verdict": "ROBUST",
+    "scope": "Direct-self frontend ownership and declared raw-schema1 full-AST fixture projection. Forged missing/changed receivers, retagged SelfType, pruned visibility wrappers, detached calls, malformed neutral metadata, selector changes, and owner/source attacks were rejected.",
+    "residual": "V5 source closure, full production-source Pin parity, native lowering/execution, broader Crystal compatibility, and bootstrap remain open."
+  },
+  "decay": {
+    "trigger": "Any bound source/spec row, projection Python file, fixture, selector, candidate or Pin binary, capture, or compiler-profile change. The recorded base_head is descriptive capture-parent lineage; an atomic commit changing HEAD does not by itself invalidate this evidence.",
+    "refresh": "Re-freeze the exact source/spec roster and rerun only the dependent focused, projection, status, native-refusal, or public-suite gate; address V5 source binding separately before making any V5 claim.",
+    "failure_policy": "Reopen only claims that depend on changed or refuted inputs. Keep raw-schema1 fixture parity, source-status inventory, native refusal, V5 source closure, and bootstrap as separate evidence scopes."
+  },
+  "links": {
+    "inventory": "FEATURES.md",
+    "landmarks": "LANDMARKS.md",
+    "sdd": "docs/RECEIVER_METHOD_NAMED_CALL_SDD.md",
+    "checker": "spec/frontend/check_receiver_method_named_call_projection.py",
+    "native_guard": "spec/native/receiver_method_named_call_guard_spec.cr"
+  }
+}

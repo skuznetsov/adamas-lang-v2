@@ -1321,7 +1321,102 @@ def _neutral_named_metadata(node):
     )
 
 
-def _validate_method_body_ancestry(call_index, nodes, children, parents, parent_slots, source):
+def _only_horizontal_space(source, start, end, *, nonempty=False):
+    if start > end or start < 0 or end > len(source):
+        return False
+    gap = source[start:end]
+    return (bool(gap) or not nonempty) and all(byte in (0x20, 0x09) for byte in gap)
+
+
+def _validate_named_method_header(method_index, nodes, children, spans, parents,
+                                  source, index, token_by_start, token_index_by_start):
+    method = nodes[method_index]
+    method_children = children[method_index]
+    method_span = _span(method.get("span"))
+    method_start, method_end = method_span
+    end_span = _span(method.get("end_span"))
+    if (
+        method.get("kind") != "MethodDef"
+        or method_start >= method_end
+        or method_end != end_span[1]
+        or source[end_span[0]:end_span[1]] != b"end"
+        or (end_token := token_by_start.get(end_span[0])) is None
+        or end_token.end != end_span[1]
+        or end_token.text != b"end"
+        or (def_token := token_by_start.get(method_start)) is None
+        or def_token.text != b"def"
+        or def_token.end != method_start + 3
+    ):
+        raise ValueError("named call MethodDef does not own its exact def-to-end source span")
+
+    name_span = _span(method.get("name_span"))
+    name = method.get("name")
+    if type(name) is not str:
+        raise ValueError("named call MethodDef has no exact source name")
+    try:
+        name_bytes = name.encode("utf-8", "strict")
+    except UnicodeEncodeError as error:
+        raise ValueError("named call MethodDef name is not valid UTF-8") from error
+    name_token = token_by_start.get(name_span[0])
+    if (
+        name_span[0] < def_token.end
+        or name_span[1] > method_end
+        or name_token is None
+        or not name_token.identifier
+        or name_token.end != name_span[1]
+        or name_token.text != name_bytes
+        or source[name_span[0]:name_span[1]] != name_bytes
+    ):
+        raise ValueError("named call MethodDef name_span does not own its exact source name")
+
+    if len(method_children) == 2:
+        signature_index, body_index = method_children
+        if (
+            nodes[signature_index].get("kind") != "MethodSignature"
+            or nodes[body_index].get("kind") != "MethodBody"
+            or parents[signature_index] != method_index
+            or parents[body_index] != method_index
+            or not _only_horizontal_space(source, def_token.end, name_span[0], nonempty=True)
+        ):
+            raise ValueError("named call receiver-free MethodDef header or child slots are invalid")
+        return body_index
+
+    if len(method_children) != 3:
+        raise ValueError("named call receiver MethodDef has invalid child slots")
+    receiver_index, signature_index, body_index = method_children
+    receiver = nodes[receiver_index]
+    if (
+        receiver.get("kind") != "MethodSelfReceiver"
+        or receiver.get("value") != "self"
+        or children[receiver_index]
+        or nodes[signature_index].get("kind") != "MethodSignature"
+        or nodes[body_index].get("kind") != "MethodBody"
+        or parents[receiver_index] != method_index
+        or parents[signature_index] != method_index
+        or parents[body_index] != method_index
+    ):
+        raise ValueError("named call self MethodDef receiver, signature, or body slots are invalid")
+
+    receiver_start, receiver_end = _span(receiver.get("span"))
+    receiver_token = token_by_start.get(receiver_start)
+    if (
+        receiver_start <= def_token.end
+        or receiver_end > name_span[0]
+        or not _only_horizontal_space(source, def_token.end, receiver_start, nonempty=True)
+        or source[receiver_start:receiver_end] != b"self"
+        or receiver_token is None
+        or receiver_token.text != b"self"
+        or receiver_token.end != receiver_end
+        or source[receiver_end:receiver_end + 1] != b"."
+        or name_span[0] != receiver_end + 1
+    ):
+        raise ValueError("named call self MethodDef receiver does not match its exact source header")
+    return body_index
+
+
+def _validate_method_body_ancestry(call_index, nodes, children, spans, parents,
+                                   parent_slots, source, index,
+                                   token_by_start, token_index_by_start):
     current = call_index
     while True:
         parent_index = parents[current]
@@ -1335,14 +1430,12 @@ def _validate_method_body_ancestry(call_index, nodes, children, parents, parent_
             if method_index < 0:
                 raise ValueError("named call MethodBody has no MethodDef owner")
             method = nodes[method_index]
-            method_children = children[method_index]
-            if (
-                method.get("kind") != "MethodDef"
-                or len(method_children) != 2
-                or nodes[method_children[0]].get("kind") != "MethodSignature"
-                or method_children[1] != parent_index
-            ):
-                raise ValueError("named call is not inside a receiver-free nominal MethodDef")
+            body_index = _validate_named_method_header(
+                method_index, nodes, children, spans, parents, source,
+                index, token_by_start, token_index_by_start,
+            )
+            if body_index != parent_index:
+                raise ValueError("named call MethodBody is not in its exact MethodDef body slot")
             member_index = method_index
             member_parent = parents[method_index]
             if member_parent >= 0 and nodes[member_parent].get("kind") == "VisibilityModifier":
@@ -1358,11 +1451,28 @@ def _validate_method_body_ancestry(call_index, nodes, children, parents, parent_
                     or children[member_parent][0] != method_index
                     or wrapper_end != _span(method.get("span"))[1]
                     or source[wrapper_start:keyword_end] != keyword
-                    or not all(byte in (0x20, 0x09, 0x0c) for byte in source[keyword_end:method_start])
+                    or not _only_horizontal_space(source, keyword_end, method_start, nonempty=True)
+                    or (wrapper_token := token_by_start.get(wrapper_start)) is None
+                    or wrapper_token.text != keyword
+                    or wrapper_token.end != keyword_end
                     or source[method_start:method_start + 3] != b"def"
                 ):
                     raise ValueError("named call MethodDef visibility wrapper is invalid")
                 member_index = member_parent
+            else:
+                # A source visibility keyword changes the AST owner to a
+                # VisibilityModifier. If that wrapper was pruned, both
+                # receiver-free and direct-self methods retain the keyword
+                # immediately before the exact def token in source.
+                method_start = _span(method.get("span"))[0]
+                previous_index = token_index_by_start[method_start] - 1
+                if previous_index >= 0:
+                    previous = index.tokens[previous_index]
+                    if (
+                        previous.text in (b"private", b"protected", b"public")
+                        and _only_horizontal_space(source, previous.end, method_start, nonempty=True)
+                    ):
+                        raise ValueError("named call MethodDef is missing its source-owned visibility wrapper")
             body_index = parents[member_index]
             if body_index < 0 or nodes[body_index].get("kind") != "NominalBody":
                 raise ValueError("named call MethodDef is outside a nominal body")
@@ -1399,6 +1509,8 @@ def validate_named_call_arguments_wire(nodes, child_slots, spans, source_bytes,
            for call_index in begin_protected_call_indices):
         raise ValueError("Begin protected-call bridge does not identify exact Call nodes")
     index = _SourceIndex(source_bytes)
+    token_by_start = {token.start: token for token in index.tokens}
+    token_index_by_start = {token.start: token_index for token_index, token in enumerate(index.tokens)}
     parents = [-1] * len(nodes)
     parent_slots = [-1] * len(nodes)
     for parent_index, child_list in enumerate(child_slots):
@@ -1501,7 +1613,10 @@ def validate_named_call_arguments_wire(nodes, child_slots, spans, source_bytes,
             if not begin_bridge_owned:
                 raise ValueError("path-receiver calls are outside this named-call slice")
         if not attached_block_owned and not begin_bridge_owned:
-            _validate_method_body_ancestry(call_index, nodes, child_slots, parents, parent_slots, source_bytes)
+            _validate_method_body_ancestry(
+                call_index, nodes, child_slots, spans, parents, parent_slots,
+                source_bytes, index, token_by_start, token_index_by_start,
+            )
         sealed_keys.add(key_start)
 
     for node in nodes:

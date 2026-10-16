@@ -196,8 +196,10 @@ module AdamasV2
           @session.reject(first.span, ParseIssueCode::ExpectedExpression, "expected one Proc body expression")
         end
 
-        expression = @session.with_proc_literal_binding_scope(parameter_names) do
-          @parse_expression.call(context)
+        expression = @session.with_proc_literal_body_scope do
+          @session.with_proc_literal_binding_scope(parameter_names) do
+            @parse_expression.call(context)
+          end
         end
         expression_node = @session.node_for(expression)
         unless valid_body_expression?(expression_node, parameter_names)

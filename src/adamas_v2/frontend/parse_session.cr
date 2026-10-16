@@ -25,6 +25,7 @@ module AdamasV2
     @has_return_node : Bool
     @has_named_argument : Bool
     @receiver_bearing_method_body_scopes : Array(Bool)
+    @proc_literal_body_depth : Int32
     @loop_transfer_method_host : Bool
     @loop_transfer_direct_root : Bool
     @loop_transfer_owner_static_candidate : Bool
@@ -55,6 +56,7 @@ module AdamasV2
       @has_return_node = false
       @has_named_argument = false
       @receiver_bearing_method_body_scopes = [] of Bool
+      @proc_literal_body_depth = 0
       @loop_transfer_method_host = false
       @loop_transfer_direct_root = false
       @loop_transfer_owner_static_candidate = false
@@ -361,7 +363,8 @@ module AdamasV2
     end
 
     def receiver_method_named_arguments_forbidden? : Bool
-      @receiver_bearing_method_body_scopes.last? == true
+      @receiver_bearing_method_body_scopes.last? == true &&
+        (@call_block_depth > 0 || @proc_literal_body_depth > 0)
     end
 
     def with_receiver_bearing_method_body_scope(receiver_bearing : Bool, &block : -> T) : T forall T
@@ -370,6 +373,15 @@ module AdamasV2
         yield
       ensure
         @receiver_bearing_method_body_scopes.pop
+      end
+    end
+
+    def with_proc_literal_body_scope(&block : -> T) : T forall T
+      @proc_literal_body_depth += 1
+      begin
+        yield
+      ensure
+        @proc_literal_body_depth -= 1
       end
     end
 

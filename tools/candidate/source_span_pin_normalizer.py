@@ -691,6 +691,44 @@ def _is_exact_source_span_case_visibility_method_composition(
     )
 
 
+def _named_call_visibility_other_schema_selectors(values: dict[str, Any]) -> dict[str, Any]:
+    """Return selectors outside the exact named-call/visible-self tuple."""
+    tuple_fields = {
+        "def_field_schema",
+        "ast_field_schema",
+        "named_call_arguments_schema",
+        "visibility_receiver_method_schema",
+    }
+    return {
+        name: value
+        for name, value in values.items()
+        if name.endswith("_schema") and name not in tuple_fields
+    }
+
+
+def _is_exact_source_span_named_call_visibility_method_composition(
+    *,
+    profile: Any,
+    def_field_schema: str,
+    ast_field_schema: str,
+    named_call_arguments_schema: str | None,
+    visibility_receiver_method_schema: str | None,
+    return_while_mode: str | None,
+    other_selectors: dict[str, Any] | None,
+) -> bool:
+    """Recognize only the measured named-call plus visible-self owner tuple."""
+    return (
+        profile == "source-span"
+        and def_field_schema == "call-block-full-ast-v1"
+        and ast_field_schema == "generic-types-v2"
+        and named_call_arguments_schema == "named-call-arguments-v1"
+        and visibility_receiver_method_schema == _VISIBILITY_RECEIVER_METHOD_SCHEMA
+        and return_while_mode is None
+        and type(other_selectors) is dict
+        and all(value is None for value in other_selectors.values())
+    )
+
+
 def _validate_block_ast_schema(
     *,
     profile: Any,
@@ -8618,10 +8656,19 @@ def compare_files(
         return_while_mode=return_while_mode,
         other_selectors=_case_visibility_other_schema_selectors(selector_values),
     )
+    named_call_visibility_enabled = _is_exact_source_span_named_call_visibility_method_composition(
+        profile=profile_for_legacy_validation,
+        def_field_schema=def_field_schema,
+        ast_field_schema=ast_field_schema,
+        named_call_arguments_schema=named_call_arguments_schema,
+        visibility_receiver_method_schema=visibility_receiver_method_schema,
+        return_while_mode=return_while_mode,
+        other_selectors=_named_call_visibility_other_schema_selectors(selector_values),
+    )
     if assignment_rhs_if_route or chain_route or ternary_route is not None or is_a_route is not None or array_route is not None or hash_route is not None:
         visibility_enabled = False
     else:
-        visibility_enabled = case_visibility_enabled or _validate_visibility_multiline_signature_schema(
+        visibility_enabled = case_visibility_enabled or named_call_visibility_enabled or _validate_visibility_multiline_signature_schema(
             profile=profile_for_legacy_validation,
             def_field_schema=def_field_schema,
             ast_field_schema=ast_field_schema,
@@ -8665,7 +8712,9 @@ def compare_files(
             method_ivar_assignment_schema=method_ivar_assignment_schema,
             method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
             index_read_schema=index_read_schema,
-            visibility_receiver_method_schema=visibility_receiver_method_schema,
+            visibility_receiver_method_schema=(
+                None if named_call_visibility_enabled else visibility_receiver_method_schema
+            ),
             visibility_receiver_class_variable_schema=visibility_receiver_class_variable_schema,
             block_parameter_schema=block_parameter_schema,
             block_ast_schema=block_ast_schema,

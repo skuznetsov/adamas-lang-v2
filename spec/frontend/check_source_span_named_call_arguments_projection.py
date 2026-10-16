@@ -84,11 +84,35 @@ def build_candidate(source: bytes, index: Any | None = None) -> tuple[list[dict[
         return node_index
 
     source_span = (0, len(source))
+    body_span = index.method_ranges[0] if index.method_ranges else source_span
+    method_start_candidates = [
+        token for token in index.tokens
+        if token.text == b"def" and token.start < body_span[0]
+    ]
+    if not method_start_candidates:
+        raise AssertionError("synthetic projection fixture has no authored method header")
+    def_token = method_start_candidates[-1]
+    name_token = next((
+        token for token in index.tokens
+        if token.start >= def_token.end and token.end <= body_span[0] and token.identifier
+    ), None)
+    end_token = next((
+        token for token in index.tokens
+        if token.start == body_span[1] and token.text == b"end"
+    ), None)
+    if name_token is None or end_token is None:
+        raise AssertionError("synthetic projection fixture has no authored method name or closer")
+
+    method_span = (def_token.start, end_token.end)
     module = add("ModuleDef", source_span)
     nominal = add("NominalBody", source_span)
-    method = add("MethodDef", source_span)
-    signature = add("MethodSignature", source_span)
-    body_span = index.method_ranges[0] if index.method_ranges else source_span
+    method = add(
+        "MethodDef", method_span,
+        name=name_token.text.decode("utf-8"),
+        name_span={"start_byte": name_token.start, "end_byte": name_token.end},
+        end_span={"start_byte": end_token.start, "end_byte": end_token.end},
+    )
+    signature = add("MethodSignature", (def_token.start, body_span[0]))
     body = add("MethodBody", body_span)
     top_expression_span = (
         min((call.start for call in index.calls), default=body_span[0]),

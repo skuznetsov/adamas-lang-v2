@@ -213,7 +213,7 @@ module AdamasV2
     end
 
     # Source discovery alone does not grant ownership. The actual parent map
-    # must carry this call through expression-only wrappers to a receiver-free
+    # must carry this call through expression-only wrappers to an admitted
     # nominal method body. This rejects detached/rooted subtrees, block-owned
     # calls, and the separate top-level path-receiver parser corridor.
     private def validate_method_body_ancestry!(call : SyntaxNode, parent_index : Array(Int32)) : Nil
@@ -222,10 +222,6 @@ module AdamasV2
         raise ArgumentError.new(ERROR) if receiver && receiver.kind.path?
       end
 
-      owner_validator = ReceiverFreeNominalMethodOwnerValidator.new(
-        @nodes,
-        @layout
-      )
       current_index = call.ref.index.to_i32
 
       loop do
@@ -236,7 +232,7 @@ module AdamasV2
         child = @nodes[current_index]? || raise ArgumentError.new(ERROR)
         if parent.kind.method_body?
           method_index = parent_index[parent_index_value]?
-          unless method_index && owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true)
+          unless method_index && valid_named_call_method_owner?(method_index, parent_index)
             raise ArgumentError.new(ERROR)
           end
           return
@@ -246,6 +242,73 @@ module AdamasV2
           raise ArgumentError.new(ERROR)
         end
         current_index = parent_index_value
+      end
+    end
+
+    private def valid_named_call_method_owner?(method_index : Int32, parent_index : Array(Int32)) : Bool
+      method = @nodes[method_index]?
+      return false unless method && method.kind.method_def?
+
+      first_child = method.children.first?
+      return false unless first_child
+      first = @nodes[first_child.index.to_i32]?
+      return false unless first
+
+      if first.kind.method_self_receiver?
+        method_parent = parent_index[method_index]?
+        return false unless method_parent
+        if method_parent >= 0 && @nodes[method_parent].kind.visibility_modifier?
+          VisibilityReceiverMethodOwnershipValidator.new(@nodes, @layout)
+            .validate!(method_index, method_parent, parent_index)
+          return true
+        end
+
+        return false if authored_visibility_prefix_without_wrapper?(method, parent_index)
+        !DirectSelfNominalMethodOwnerFact.authenticate(@nodes, @layout, method_index, parent_index).nil?
+      elsif first.kind.method_signature?
+        ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
+          .valid?(method_index, parent_index, allow_visibility_wrapper: true)
+      else
+        false
+      end
+    end
+
+    # A complete candidate may not gain direct-member ownership by dropping
+    # a private/protected wrapper that is still authored in the source gap.
+    private def authored_visibility_prefix_without_wrapper?(
+      method : SyntaxNode,
+      parent_index : Array(Int32),
+    ) : Bool
+      body_index = parent_index[method.ref.index.to_i32]?
+      return false unless body_index && body_index >= 0
+      body = @nodes[body_index]?
+      return false unless body && body.kind.nominal_body?
+      position = body.children.index(method.ref)
+      return false unless position
+
+      prefix_start = if position > 0
+                       previous_ref = body.children[position - 1]
+                       @nodes[previous_ref.index.to_i32].span.end_byte
+                     else
+                       owner_index = parent_index[body_index]?
+                       return false unless owner_index && owner_index >= 0
+                       owner = @nodes[owner_index]?
+                       return false unless owner && owner.kind.in?(SyntaxNodeKind::ClassDef, SyntaxNodeKind::ModuleDef) &&
+                                           owner.children.last? == body.ref
+                       header_end = owner.children.size - 1
+                       return false if header_end <= 0
+                       header_children = owner.children[0...header_end]
+                       header_ref = header_children.last?
+                       return false unless header_ref
+                       @nodes[header_ref.index.to_i32].span.end_byte
+                     end
+
+      candidate = @layout.skip_complete_control_separators(prefix_start, method.span.start_byte)
+      return false unless candidate && candidate < method.span.start_byte
+
+      {"private", "protected"}.any? do |keyword|
+        @layout.keyword_matches_at?(candidate, keyword) &&
+          @layout.skip_horizontal_only(candidate + keyword.bytesize, method.span.start_byte) == method.span.start_byte
       end
     end
 
