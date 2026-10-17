@@ -590,6 +590,7 @@ module AdamasV2
         draft.source_origins,
         draft.nominal_method_inventory,
         draft.reachable_nominal_methods,
+        budget,
       )
       if methods = draft.nominal_method_inventory
         ProjectNominalStaticMethodProgramValidator.validate!(
@@ -611,6 +612,7 @@ module AdamasV2
         draft.reachable_bodies,
         draft.nominal_method_inventory,
         nominal_methods,
+        budget,
       )
       ProjectScalarProgramLoweringResult.new(program, nil)
     rescue abort : ScalarBudgetExceeded

@@ -74,17 +74,29 @@ module AdamasV2
     getter reference : NominalStaticMethodRef?
     getter result_type : ScalarValueType?
     getter diagnostic : NativeDiagnostic?
+    @parameter_types : Array(ScalarValueType)
 
-    def initialize(@reference : NominalStaticMethodRef?, @result_type : ScalarValueType?, @diagnostic : NativeDiagnostic?)
+    def initialize(
+      @reference : NominalStaticMethodRef?,
+      @result_type : ScalarValueType?,
+      parameter_types : Array(ScalarValueType),
+      @diagnostic : NativeDiagnostic?,
+    )
+      @parameter_types = parameter_types.dup
       if @diagnostic.nil?
         unless @reference && @result_type && !@result_type.not_nil!.no_value?
           raise ArgumentError.new("resolved nominal method requires a reference and value result type")
         end
+        raise ArgumentError.new("nominal method parameters must carry values") if @parameter_types.any?(&.no_value?)
       else
-        unless @reference.nil? && @result_type.nil?
-          raise ArgumentError.new("unavailable nominal method cannot carry a target or result type")
+        unless @reference.nil? && @result_type.nil? && @parameter_types.empty?
+          raise ArgumentError.new("unavailable nominal method cannot carry a target or signature")
         end
       end
+    end
+
+    def parameter_types : Array(ScalarValueType)
+      @parameter_types.dup
     end
 
     def success? : Bool
@@ -323,36 +335,59 @@ module AdamasV2
           end
           validate_function_call_arguments!(tree, node, syntax_call, target.parameters.map(&.value_type))
         when NominalStaticMethodRef
-          validate_nominal_static_method_call!(node, syntax_call, reference, name_span, call_form)
+          validate_nominal_static_method_call!(tree, node, syntax_call, reference, name_span, call_form)
         end
       end
     end
 
     private def validate_nominal_static_method_call!(
+      tree : ScalarTree,
       node : ScalarNode,
       syntax_call : SyntaxNode,
       reference : NominalStaticMethodRef,
       name_span : SourceSpan,
       call_form : CallForm,
     ) : Nil
-      unless call_form.receiver_parenthesized? && syntax_call.children.size == 1 && node.children.empty?
-        raise ArgumentError.new("nominal static method call must be an explicit zero-argument receiver call")
+      unless call_form.receiver_parenthesized? && !syntax_call.children.empty?
+        raise ArgumentError.new("nominal static method call must be an explicit receiver call")
       end
       parse_result = @parse_result || raise ArgumentError.new("nominal static method call has no bound parse result")
       index = @nominal_method_index || raise ArgumentError.new("nominal static method call has no bound method index")
       owner_ref = syntax_call.children.first
+      argument_count = (syntax_call.children.size - 1).to_i32
       method_name = node.name || raise ArgumentError.new("nominal static method call has no name")
       resolution = index.resolve_source_call(
         parse_result,
         owner_ref,
         syntax_call.ref,
         method_name,
-        0,
+        argument_count,
         node.span,
         name_span
       )
       unless resolution.success? && resolution.reference == reference && resolution.result_type == node.call_result_type
         raise ArgumentError.new("nominal static method target does not match its authenticated source owner and member")
+      end
+      validate_nominal_call_arguments!(tree, node, syntax_call, resolution.parameter_types)
+    end
+
+    private def validate_nominal_call_arguments!(
+      tree : ScalarTree,
+      node : ScalarNode,
+      syntax_call : SyntaxNode,
+      parameter_types : Array(ScalarValueType),
+    ) : Nil
+      arguments = node.children
+      syntax_children = syntax_call.children
+      unless syntax_children.size == arguments.size + 1 && arguments.size == parameter_types.size
+        raise ArgumentError.new("nominal method argument count differs from its exact target signature")
+      end
+      arguments.each_with_index do |argument, index|
+        scalar_argument = tree.resolve(argument)
+        source_argument = @syntax_tree.resolve(syntax_children[index + 1])
+        unless same_span?(scalar_argument.span, source_argument.span) && tree.value_type(argument) == parameter_types[index]
+          raise ArgumentError.new("nominal method argument differs from its exact source span or parameter type")
+        end
       end
     end
 
@@ -437,8 +472,8 @@ module AdamasV2
              index.certificate.same?(certificate)
         raise ArgumentError.new("nominal method index is not bound to this parse, snapshot, and owner certificate")
       end
-      index.validate_publication!(parse_result, @revision, @syntax_tree, snapshot, certificate)
       validate_nominal_records!(index, certificate)
+      index.validate_publication!(parse_result, @revision, @syntax_tree, snapshot, certificate)
       certified_nominal_declaration_refs
     end
 
@@ -449,6 +484,9 @@ module AdamasV2
         unless record.class == NominalStaticMethodRecord && seen_references.add?(record.reference) &&
                seen_owners.add?(record.owner_declaration_ref)
           raise ArgumentError.new("nominal index records must be exact, unique value records")
+        end
+        unless record.parameter_count == 0
+          raise ArgumentError.new("local nominal method emission does not support typed parameters")
         end
         record.reference.validate_for!(index.table_owner, index.records.size.to_i64)
         resolved_record = index.resolve(record.reference)

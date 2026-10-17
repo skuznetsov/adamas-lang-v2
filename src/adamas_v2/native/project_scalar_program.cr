@@ -65,6 +65,7 @@ module AdamasV2
       reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody),
       nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
       reachable_nominal_methods : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry) = {} of NominalStaticMethodRef => ProjectNominalStaticMethodEntry,
+      budget : ScalarCompileBudget? = nil,
     )
       @root_statement_refs = root_statement_refs.dup
       @reachable_bodies = reachable_bodies.dup
@@ -73,6 +74,7 @@ module AdamasV2
         @source_origins,
         @nominal_method_inventory,
         reachable_nominal_methods,
+        budget,
       )
     end
 
@@ -94,11 +96,14 @@ module AdamasV2
 
     # A checked defensive copy keeps the method lane distinct from FunctionRef
     # and rejects hostile map/ref subclasses before dispatch or rehashing.
-    def reachable_nominal_methods : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
+    def reachable_nominal_methods(
+      budget : ScalarCompileBudget? = nil,
+    ) : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
       ProjectScalarProgram.copy_reachable_nominal_methods(
         @source_origins,
         @nominal_method_inventory,
         @reachable_nominal_methods,
+        budget,
       )
     end
 
@@ -106,6 +111,7 @@ module AdamasV2
       source_origins : ProjectSourceOrigins,
       methods : ProjectNominalStaticMethodInventory?,
       supplied : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry),
+      budget : ScalarCompileBudget? = nil,
     ) : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
       # Do not invoke size, each, dup, or a key method until exact concrete map
       # identity has been established.
@@ -125,7 +131,7 @@ module AdamasV2
           raise ArgumentError.new("reachable nominal-method map contains a foreign reference or entry")
         end
         inventory = methods || raise ArgumentError.new("reachable nominal methods require their inventory")
-        inventory.authenticate_entry!(entry)
+        inventory.authenticate_entry!(entry, budget)
         unless entry.method_record.reference == reference
           raise ArgumentError.new("reachable nominal-method key differs from its issued entry")
         end
@@ -394,8 +400,12 @@ module AdamasV2
           children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }
         elsif form.not_nil!.receiver_parenthesized? && nominal_method_inventory &&
               origin.same?(nominal_method_inventory.source_origins.root_origin)
-          # The dedicated nominal validator authenticates this exact source
-          # owner/call against the sealed project method inventory.
+          # The owner Path is authority syntax, not a scalar value. Recurse
+          # only through positional arguments; the dedicated nominal validator
+          # binds the exact receiver and method source.
+          children.each_with_index do |child, index|
+            validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) if index > 0
+          end
         else
           raise ArgumentError.new("scalar calls require an operator or direct parenthesized form")
         end
@@ -558,7 +568,31 @@ module AdamasV2
           unless caller.same?(origins.root_origin) && method_reference.class == NominalStaticMethodRef
             raise ArgumentError.new("project nominal method calls are admitted only from the sealed root")
           end
-          methods.resolve_method!(method_reference)
+          # Resolution authenticates the canonical parameter sources and local
+          # record. Charge the exact signature count before the two parameter
+          # views: the type vector and caller-source argument refs. Empty
+          # signatures add no items.
+          entry = methods.resolve_method!(method_reference, budget)
+          record = entry.method_record
+          charge_count!(budget, name_span, record.parameter_count.to_i64 * 2_i64)
+          parameter_types = record.parameter_types
+          arguments = node.children
+          source_arguments = [] of NodeRef
+          syntax_call.children.each_with_index do |child_ref, index|
+            source_arguments << child_ref if index > 0
+          end
+          unless node.call_result_type == record.result_type &&
+                 arguments.size == source_arguments.size && arguments.size == parameter_types.size
+            raise ArgumentError.new("project nominal method call arguments differ from its exact target signature")
+          end
+          arguments.each_with_index do |argument, index|
+            scalar_argument = tree.resolve(argument)
+            syntax_argument = caller.tree.resolve(source_arguments[index])
+            unless same_span?(scalar_argument.span, syntax_argument.span, caller.revision) &&
+                   tree.value_type(argument) == parameter_types[index]
+              raise ArgumentError.new("project nominal method argument differs from its source span or parameter type")
+            end
+          end
           next
         end
 

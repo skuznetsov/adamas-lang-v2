@@ -194,11 +194,94 @@ private def project_nominal_cross_unit_refuse(
   end
 end
 
+private def project_nominal_cross_unit_parse_refuse(
+  helper_source : String,
+  source_fragment : String,
+) : Nil
+  workspace = ProjectNominalCrossUnitWorkspace.new(
+    "require \"./lib/candidate\"\nCounter.answer(41)\n",
+    helper_source,
+  )
+  output = workspace.absolute("native-output")
+  begin
+    parsed = project_nominal_cross_unit_parse(workspace)
+    parsed.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+    parsed.sources.units.size.should eq(2)
+    helper_unit = parsed.sources.units.values.find do |unit|
+      String.new(unit.revision.bytes) == helper_source
+    end.not_nil!
+    helper_parse = parsed.parses[helper_unit.key]
+    helper_parse.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    helper_parse.tree.should be_nil
+    issue = helper_parse.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.range.should be_a(AdamasV2::SourceSpan)
+    span = issue.range.as(AdamasV2::SourceSpan)
+    span.validate_for!(helper_unit.revision)
+    project_nominal_cross_unit_text(helper_unit.revision, span).should contain(source_fragment)
+    project_nominal_cross_unit_no_artifacts(workspace, output)
+  ensure
+    workspace.remove
+  end
+end
+
+private def project_nominal_cross_unit_root_parse_refuse(
+  root_source : String,
+  helper_source : String,
+  source_fragment : String,
+) : Nil
+  workspace = ProjectNominalCrossUnitWorkspace.new(root_source, helper_source)
+  output = workspace.absolute("native-output")
+  begin
+    parsed = project_nominal_cross_unit_parse(workspace)
+    parsed.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+    parsed.sources.units.size.should eq(1)
+    root_key = parsed.sources.root
+    root_unit = parsed.sources.units[root_key]
+    root_parse = parsed.parses[root_key]
+    root_parse.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    root_parse.tree.should be_nil
+    issue = root_parse.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.range.should be_a(AdamasV2::SourceSpan)
+    span = issue.range.as(AdamasV2::SourceSpan)
+    span.validate_for!(root_unit.revision)
+    project_nominal_cross_unit_text(root_unit.revision, span).should contain(source_fragment)
+    project_nominal_cross_unit_no_artifacts(workspace, output)
+  ensure
+    workspace.remove
+  end
+end
+
 describe AdamasV2::NativeSliceCompiler do
   it "executes Counter.answer from its exact helper body as VALUE 42" do
     project_nominal_cross_unit_execute(
       "require \"./lib/candidate\"\nCounter.answer()\n",
       "class Counter\n  def self.answer : Int32\n    40 + 2\n  end\nend\n",
+      42
+    )
+  end
+
+  it "executes one explicitly typed Int32 parameter across units as VALUE 42" do
+    project_nominal_cross_unit_execute(
+      "require \"./lib/candidate\"\nCounter.answer(41)\n",
+      "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\n",
+      42
+    )
+  end
+
+  it "lowers one local arithmetic argument through the same canonical Int32 parameter" do
+    project_nominal_cross_unit_execute(
+      "require \"./lib/candidate\"\ninput = 40\nCounter.answer(input + 1)\n",
+      "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\n",
+      42
+    )
+  end
+
+  it "resolves an existing root helper call used as the nominal method argument" do
+    project_nominal_cross_unit_execute(
+      "require \"./lib/candidate\"\ndef increment(value : Int32) : Int32\n  value + 1\nend\nCounter.answer(increment(40))\n",
+      "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\n",
       42
     )
   end
@@ -243,13 +326,67 @@ describe AdamasV2::NativeSliceCompiler do
     )
   end
 
-  it "refuses a source method with parameters before native publication" do
+  it "refuses a zero-argument call against a one-parameter source method before native publication" do
     project_nominal_cross_unit_refuse(
       "require \"./lib/candidate\"\nCounter.answer()\n",
       "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\n",
       AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
       "answer"
     )
+  end
+
+  it "refuses two positional arguments against the one-Int32 method before native publication" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCounter.answer(40, 2)\n",
+      "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\n",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
+      "answer"
+    )
+  end
+
+  it "refuses a named argument tree-free at the root parser boundary" do
+    project_nominal_cross_unit_root_parse_refuse(
+      "require \"./lib/candidate\"\nCounter.answer(value: 41)\n",
+      "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\n",
+      ":"
+    )
+  end
+
+  it "refuses a Bool call argument for the authenticated Int32 parameter before publication" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCounter.answer(true)\n",
+      "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\n",
+      AdamasV2::NativeDiagnosticCode::InvalidType,
+      "true"
+    )
+  end
+
+  it "keeps an explicitly typed Bool method parameter outside the Int32 slice" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCounter.answer(true)\n",
+      "class Counter\n  def self.answer(value : Bool) : Int32\n    42\n  end\nend\n",
+      AdamasV2::NativeDiagnosticCode::InvalidType,
+      "Bool"
+    )
+  end
+
+  it "refuses untyped, defaulted, and splat receiver parameter forms tree-free" do
+    {
+      {
+        "class Counter\n  def self.answer(value) : Int32\n    42\n  end\nend\n",
+        "value",
+      },
+      {
+        "class Counter\n  def self.answer(value : Int32 = 41) : Int32\n    value\n  end\nend\n",
+        "=",
+      },
+      {
+        "class Counter\n  def self.answer(*value : Int32) : Int32\n    42\n  end\nend\n",
+        "*",
+      },
+    }.each do |(helper_source, source_fragment)|
+      project_nominal_cross_unit_parse_refuse(helper_source, source_fragment)
+    end
   end
 
   it "refuses transitive helper-body calls instead of adding a project call form" do

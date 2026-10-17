@@ -141,7 +141,7 @@ module AdamasV2
       unless supplied.class == Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
         raise ArgumentError.new("reachable nominal methods require an exact Hash")
       end
-      reachable = ProjectScalarProgram.copy_reachable_nominal_methods(source_origins, methods, supplied)
+      reachable = ProjectScalarProgram.copy_reachable_nominal_methods(source_origins, methods, supplied, budget)
 
       unless functions.source_origins.same?(source_origins) && methods.source_origins.same?(source_origins) &&
              root_origin.same?(source_origins.root_origin) && source_origins.owns?(root_origin) &&
@@ -177,7 +177,7 @@ module AdamasV2
         next unless reference
 
         # Authenticate the method owner/slot before any method-ref Hash use.
-        canonical = methods.resolve_method!(reference)
+        canonical = methods.resolve_method!(reference, budget)
         unless reference.class == NominalStaticMethodRef && canonical.method_record.reference == reference
           raise ArgumentError.new("project main method target is not owned by this inventory")
         end
@@ -205,6 +205,7 @@ module AdamasV2
           (source_call.children.size - 1).to_i32,
           source_call.span,
           name_span,
+          budget,
         )
         unless resolution.success?
           raise ArgumentError.new(resolution.diagnostic.try(&.message) || "root method call could not be source-resolved")
@@ -212,19 +213,31 @@ module AdamasV2
 
         reference = resolution.reference || raise ArgumentError.new("resolved root method call has no method reference")
         result_type = resolution.result_type || raise ArgumentError.new("resolved root method call has no result type")
-        entry = methods.resolve_method!(reference)
+        entry = methods.resolve_method!(reference, budget)
         record = entry.method_record
         unless record.class == NominalStaticMethodRecord && record.reference == reference &&
                record.result_type == result_type && record.body.result_type == result_type
           raise ArgumentError.new("root method call differs from its indexed source result")
         end
+        charge_count!(budget, source_call.span, record.parameter_count.to_i64)
+        parameter_types = resolution.parameter_types
 
         scalar = scalar_method_calls[call_ref]?
         raise ArgumentError.new("root source method call is missing from the scalar main tree") unless scalar
-        validate_scalar_call!(main, root_origin, scalar.not_nil!, reference, result_type, name, name_span, source_call.span)
+        validate_scalar_call!(
+          main,
+          root_origin,
+          scalar.not_nil!,
+          source_call,
+          reference,
+          result_type,
+          name,
+          name_span,
+          parameter_types,
+        )
 
         supplied_entry = reachable[record.reference]?
-        unless supplied_entry && supplied_entry.same_binding?(entry)
+        unless supplied_entry && supplied_entry.same_binding?(entry, budget)
           raise ArgumentError.new("reachable method map differs from the source-resolved root call")
         end
 
@@ -245,9 +258,9 @@ module AdamasV2
         unless reference.class == NominalStaticMethodRef && entry.class == ProjectNominalStaticMethodEntry
           raise ArgumentError.new("reachable method map contains an inexact entry")
         end
-        canonical = methods.resolve_method!(reference)
+        canonical = methods.resolve_method!(reference, budget)
         expected = reached[canonical.method_record.reference]?
-        unless expected && entry.same_binding?(canonical) && entry.same_binding?(expected.not_nil!)
+        unless expected && entry.same_binding?(canonical, budget) && entry.same_binding?(expected.not_nil!, budget)
           raise ArgumentError.new("reachable method map contains a copied or unreachable entry")
         end
       end
@@ -298,21 +311,32 @@ module AdamasV2
       main : ScalarTree,
       origin : ProjectSourceOrigin,
       scalar : ScalarNode,
+      source_call : SyntaxNode,
       reference : NominalStaticMethodRef,
       result_type : ScalarValueType,
       name : String,
       name_span : SourceSpan,
-      call_span : SourceSpan,
+      parameter_types : Array(ScalarValueType),
     ) : Nil
       target = scalar.call_target
       unless scalar.class == ScalarNode && scalar.kind.function_call? &&
              target && target.class == ScalarCallTarget && target.nominal_static_method_ref == reference &&
-             target.function_ref.nil? && scalar.children.empty? && scalar.name == name &&
+             target.function_ref.nil? && scalar.name == name &&
              scalar.call_result_type == result_type && main.value_type(scalar.ref) == result_type &&
-             scalar.function_syntax_ref && scalar.function_name_span &&
-             same_span?(scalar.span, call_span, origin.revision) &&
+             scalar.function_syntax_ref == source_call.ref && scalar.function_name_span &&
+             source_call.kind.call? && source_call.children.size == parameter_types.size + 1 &&
+             scalar.children.size == parameter_types.size &&
+             same_span?(scalar.span, source_call.span, origin.revision) &&
              same_span?(scalar.function_name_span.not_nil!, name_span, origin.revision)
         raise ArgumentError.new("scalar method call differs from its source-resolved target")
+      end
+      scalar.children.each_with_index do |argument_ref, index|
+        source_argument = origin.tree.resolve(source_call.children[index + 1])
+        scalar_argument = main.resolve(argument_ref)
+        unless same_span?(scalar_argument.span, source_argument.span, origin.revision) &&
+               main.value_type(argument_ref) == parameter_types[index]
+          raise ArgumentError.new("scalar method argument differs from its exact source span or parameter type")
+        end
       end
     end
 
@@ -322,7 +346,7 @@ module AdamasV2
       entry : ProjectNominalStaticMethodEntry,
       budget : ScalarCompileBudget,
     ) : Nil
-      methods.authenticate_entry!(entry)
+      methods.authenticate_entry!(entry, budget)
       origin = entry.origin
       record = entry.method_record
       unless origin.class == ProjectSourceOrigin && source_origins.owns?(origin) &&

@@ -51,6 +51,16 @@ private def nominal_method_index_resolution(
 end
 
 module AdamasV2
+  struct NominalStaticMethodIndex
+    # Test-only white-box replacement keeps the original issuer, source tree,
+    # snapshot, certificate, owner, slot, body, and every record field intact.
+    # It lets publication exercise source-parameter provenance itself rather
+    # than failing first on a foreign index or copied issuer.
+    def project_replace_records_for_test!(records : Array(NominalStaticMethodRecord)) : Nil
+      @records = records.dup
+    end
+  end
+
   private class ForgedIndexOwnerContextCertificate < OwnerContextCertificate
     getter dispatched : Bool
 
@@ -171,6 +181,162 @@ describe AdamasV2::NominalStaticMethodIndex do
 
     index.validate_publication!(parsed, parsed.revision, tree, index.snapshot, index.certificate)
     index.certified_nominal_declaration_refs(parsed).should eq(index.records.map(&.owner_declaration_ref))
+  end
+
+  it "retains one typed method parameter as an exact ordered source fact" do
+    parsed = nominal_method_index_parse(<<-CR, "typed-method-parameter")
+      class Counter
+        def self.answer(value : Int32) : Int32
+          value + 1
+        end
+      end
+      Counter.answer(41)
+      CR
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    index = nominal_method_index_build(parsed)
+    record = index.records.first
+    signature = tree.resolve(record.signature_ref)
+    parameter_node = tree.resolve(signature.children.first)
+    parameter = record.parameters.first
+
+    record.parameters.size.should eq(1)
+    record.parameter_types.should eq([AdamasV2::ScalarValueType::Int32])
+    parameter.name.should eq("value")
+    parameter.value_type.should eq(AdamasV2::ScalarValueType::Int32)
+    parameter.syntax_ref.should eq(parameter_node.ref)
+    parameter_node.kind.method_parameter?.should be_true
+    parameter_node.name_span.should_not be_nil
+    parameter.name_span.start_byte.should eq(parameter_node.name_span.not_nil!.start_byte)
+    parameter.name_span.end_byte.should eq(parameter_node.name_span.not_nil!.end_byte)
+    tree.resolve(parameter_node.children.first).kind.path?.should be_true
+
+    call = nominal_method_index_call(tree, "answer")
+    resolution = nominal_method_index_resolution(index, parsed, call, argument_count: 1)
+    resolution.success?.should be_true
+    resolution.reference.should eq(record.reference)
+    resolution.result_type.should eq(AdamasV2::ScalarValueType::Int32)
+    resolution.parameter_types.should eq([AdamasV2::ScalarValueType::Int32])
+
+    nominal_method_index_resolution(index, parsed, call, argument_count: 0).success?.should be_false
+    nominal_method_index_resolution(index, parsed, call, argument_count: 2).success?.should be_false
+    index.validate_publication!(parsed, parsed.revision, tree, index.snapshot, index.certificate)
+
+    # The record publishes an owned view, not its backing signature vector.
+    detached = record.parameters
+    detached.clear
+    record.parameters.size.should eq(1)
+  end
+
+  it "refuses multiple parameters at nominal-index admission" do
+    multiple = nominal_method_index_parse(<<-CR, "multiple-method-parameters")
+      class Counter
+        def self.answer(left : Int32, right : Int32) : Int32
+          left + right
+        end
+      end
+      Counter.answer(40, 2)
+      CR
+    multiple.status.should eq(AdamasV2::ParseStatus::Complete), multiple.issue.try(&.message)
+    multiple_snapshot, multiple_certificate = nominal_method_index_context(multiple)
+    multiple_result = AdamasV2::NominalStaticMethodIndex.build(multiple, multiple_snapshot, multiple_certificate)
+    multiple_result.should be_a(AdamasV2::NominalStaticMethodIndexUnavailable)
+    multiple_result.as(AdamasV2::NominalStaticMethodIndexUnavailable).diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  end
+
+  it "rejects a generic method parameter at nominal-index type admission" do
+    generic = nominal_method_index_parse(<<-CR, "generic-method-parameter")
+      class Counter
+        def self.answer(value : Array(Int32)) : Int32
+          42
+        end
+      end
+      Counter.answer(41)
+      CR
+    generic.status.should eq(AdamasV2::ParseStatus::Complete), generic.issue.try(&.message)
+    generic_snapshot = AdamasV2::NominalIndexBuilder.build(generic).as(AdamasV2::NominalIndexIndexed).index
+    generic_context = AdamasV2::OwnerContextIssuer.issue(generic, generic_snapshot)
+    generic_context.should be_a(AdamasV2::OwnerContextIssued)
+    issued = generic_context.as?(AdamasV2::OwnerContextIssued).not_nil!
+    generic_result = AdamasV2::NominalStaticMethodIndex.build(generic, generic_snapshot, issued.certificate)
+    generic_result.should be_a(AdamasV2::NominalStaticMethodIndexUnavailable)
+    diagnostic = generic_result.as(AdamasV2::NominalStaticMethodIndexUnavailable).diagnostic
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.message.should eq("nominal static method parameter restriction must be one Int32 path")
+    generic_tree = generic.tree.not_nil!
+    definition = generic_tree.nodes.find { |node| node.kind.method_def? && node.name == "answer" }.not_nil!
+    diagnostic.range.should eq(definition.span)
+    definition.span.validate_for!(generic.revision)
+
+    parameter = generic_tree.nodes.find(&.kind.method_parameter?).not_nil!
+    restriction = generic_tree.resolve(parameter.children.first)
+    restriction.span.validate_for!(generic.revision)
+    String.new(generic.revision.bytes[restriction.span.start_byte.to_i...restriction.span.end_byte.to_i]).should eq("Array(Int32)")
+  end
+
+  it "rejects a foreign MethodParameter ref while preserving the canonical index binding" do
+    source = <<-CR
+      class Counter
+        def self.answer(value : Int32) : Int32
+          value + 1
+        end
+      end
+      Counter.answer(41)
+      CR
+    parsed = nominal_method_index_parse(source, "parameter-provenance-local")
+    index = nominal_method_index_build(parsed)
+    original = index.records.first
+    local_tree = parsed.tree.not_nil!
+    signature = local_tree.resolve(original.signature_ref)
+    local_parameter = local_tree.resolve(signature.children.first)
+
+    foreign = nominal_method_index_parse(source, "parameter-provenance-foreign")
+    foreign_tree = foreign.tree.not_nil!
+    foreign_method = foreign_tree.nodes.find { |node| node.kind.method_def? && node.name == "answer" }.not_nil!
+    foreign_signature = foreign_tree.resolve(foreign_method.children[1])
+    foreign_parameter = foreign_tree.resolve(foreign_signature.children.first)
+    foreign_parameter.kind.method_parameter?.should be_true
+    foreign_parameter.name.should eq(local_parameter.name)
+    foreign_parameter.name_span.not_nil!.start_byte.should eq(local_parameter.name_span.not_nil!.start_byte)
+    foreign_parameter.ref.owner.should_not eq(local_parameter.ref.owner)
+
+    canonical_parameter = original.parameters.first
+    forged_parameter = AdamasV2::ScalarParameter.new(
+      canonical_parameter.name,
+      canonical_parameter.value_type,
+      canonical_parameter.name_span,
+      foreign_parameter.ref,
+    )
+    forged_record = AdamasV2::NominalStaticMethodRecord.new(
+      original.reference,
+      original.owner_proof,
+      original.owner_declaration_ref,
+      original.owner_name,
+      original.owner_span,
+      original.definition_ref,
+      original.definition_name,
+      original.definition_name_span,
+      original.definition_span,
+      original.receiver_ref,
+      original.signature_ref,
+      original.body_source_ref,
+      original.body_source_span,
+      [forged_parameter],
+      original.result_type,
+      original.body,
+    )
+    forged_record.reference.should eq(original.reference)
+    forged_record.owner_proof.should be(original.owner_proof)
+    forged_record.body.should be(original.body)
+    forged_record.parameters.first.name_span.should eq(canonical_parameter.name_span)
+    forged_record.parameters.first.syntax_ref.should eq(foreign_parameter.ref)
+
+    index.project_replace_records_for_test!([forged_record])
+    error = expect_raises(ArgumentError) do
+      index.validate_publication!(parsed, parsed.revision, local_tree, index.snapshot, index.certificate)
+    end
+    error.message.not_nil!.should contain("parameter")
+    error.message.not_nil!.should contain("source")
   end
 
   it "fails closed for wrong owners, missing methods, arity, and a forged receiver ref" do

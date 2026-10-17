@@ -1,7 +1,7 @@
 require "./project_nominal_static_method_inventory"
 
 module AdamasV2
-  # Resolves only a direct zero-argument receiver call in the exact project
+  # Resolves only a direct receiver call in the exact project
   # root. The source path is re-queried against the sealed project snapshot;
   # local method-table refs remain a distinct call-target lane.
   class ProjectNominalStaticMethodCallResolver
@@ -33,6 +33,7 @@ module AdamasV2
       argument_count : Int32,
       call_span : SourceSpan,
       name_span : SourceSpan,
+      budget : ScalarCompileBudget? = nil,
     ) : NominalStaticMethodResolution
       unless syntax_tree.class == SyntaxTree && syntax_tree.same?(@caller_origin.tree) &&
              method_name.class == String && call_span.class == SourceSpan && name_span.class == SourceSpan
@@ -47,10 +48,11 @@ module AdamasV2
       call = @caller_origin.tree.resolve(call_ref)
       unless owner_path.kind.path? && !owner_path.path_is_absolute && owner_path.children.size == 1 &&
              call.kind.call? && call.call_form.try(&.receiver_parenthesized?) == true &&
-             call.children == [owner_ref] && call.name == method_name && argument_count == 0 &&
+             call.children.first? == owner_ref && argument_count >= 0 && call.children.size == argument_count + 1 &&
+             call.name == method_name &&
              same_span?(call.span, call_span) &&
              call.name_span.try { |span| same_span?(span, name_span) } == true
-        return unresolved("source call does not match one direct zero-argument project owner method", call_span)
+        return unresolved("source call does not match one direct project owner method call", call_span)
       end
 
       receiver_segment = @caller_origin.tree.resolve(owner_path.children.first)
@@ -71,16 +73,17 @@ module AdamasV2
       found = claim.as?(ProjectNominalPathFound)
       return unresolved("explicit receiver has no unique captured project class", call_span) unless found
 
-      entry = @methods.resolve!(path_ref, namespace, found.not_nil!)
-      @methods.authenticate_entry!(entry)
+      entry = @methods.resolve!(path_ref, namespace, found.not_nil!, budget)
       record = entry.method_record
       unless record.class == NominalStaticMethodRecord &&
              record.owner_name == receiver_name.not_nil! &&
              record.definition_name == method_name
         return unresolved("project class has no direct method with this name", call_span)
       end
+      return unresolved("source call arity differs from its exact project method signature", call_span) unless argument_count == record.parameter_count
 
-      NominalStaticMethodResolution.new(record.reference, record.result_type, nil)
+      budget.try(&.consume!(call_span, record.parameter_count * 2)) if record.parameter_count > 0
+      NominalStaticMethodResolution.new(record.reference, record.result_type, record.parameter_types, nil)
     rescue error : ArgumentError | IndexError
       unresolved("source call reference is not owned by the sealed project root", call_span)
     end
@@ -89,6 +92,7 @@ module AdamasV2
       NominalStaticMethodResolution.new(
         nil,
         nil,
+        [] of ScalarValueType,
         NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax, message, span),
       )
     end

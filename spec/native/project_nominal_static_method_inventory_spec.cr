@@ -640,6 +640,16 @@ module AdamasV2
     end
   end
 
+  def self.project_inventory_rebind_nominal_argument_for_test!(
+    program : ProjectScalarProgram,
+    replacement : NodeRef,
+  ) : ScalarNode
+    scalar = project_inventory_method_call_node(program)
+    raise ArgumentError.new("test nominal call must have exactly one scalar argument") unless scalar.children.size == 1
+    scalar.project_inventory_replace_children_for_test!([replacement])
+    scalar
+  end
+
   def self.project_inventory_dispatch_ref(reference : NodeRef) : ProjectInventoryDispatchNodeRef
     ProjectInventoryDispatchNodeRef.new(reference.owner, reference.index)
   end
@@ -771,6 +781,161 @@ describe AdamasV2::ProjectNominalStaticMethodInventory do
       entry.method_record.body.result_type.should eq(AdamasV2::ScalarValueType::Int32)
       entry.method_index.resolve(entry.method_record.reference).reference.should eq(entry.method_record.reference)
       inventory.resolve!(path_ref, namespace, claim).same_binding?(entry).should be_true
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "rejects rebinding a method argument to an earlier same-typed source literal at both ingresses" do
+    workspace = ProjectNominalInventoryWorkspace.new(
+      "require \"./lib/candidate\"\n41\nCounter.answer(41)\n",
+      "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\n",
+    )
+    begin
+      origins = project_nominal_inventory_origins(workspace)
+      methods = project_nominal_inventory_build(origins)
+      functions, program = project_nominal_inventory_program(origins, methods)
+      call = AdamasV2.project_inventory_method_call_node(program)
+      original_argument = call.children.first
+      original_literal = program.main.resolve(original_argument)
+      original_literal.kind.should eq(AdamasV2::ScalarNodeKind::Int32Literal)
+      original_literal.value.should eq(41)
+
+      earlier_literal = program.main.nodes.find do |candidate|
+        candidate.kind.int32_literal? && candidate.value == 41 &&
+          candidate.span.start_byte < original_literal.span.start_byte
+      end.not_nil!
+      earlier_literal.ref.should_not eq(original_argument)
+      earlier_literal.span.start_byte.should be < original_literal.span.start_byte
+      program.main.value_type(earlier_literal.ref).should eq(program.main.value_type(original_argument))
+      earlier_literal.ref.owner.should eq(program.main.arena_id)
+
+      target = call.call_target.not_nil!
+      syntax_ref = call.function_syntax_ref.not_nil!
+      call_span = call.span
+      rebound = AdamasV2.project_inventory_rebind_nominal_argument_for_test!(program, earlier_literal.ref)
+      rebound.call_target.should be(target)
+      rebound.function_syntax_ref.should eq(syntax_ref)
+      rebound.span.should eq(call_span)
+      rebound.children.should eq([earlier_literal.ref])
+
+      # Forward-reference preflight must accept this well-ordered same-arena
+      # ref. The later failure therefore comes from binding its source span to
+      # the call's exact argument, not from malformed child ordering.
+      AdamasV2::ProjectNominalStaticMethodProgramValidator.preflight_main_references!(
+        origins.root_origin,
+        program.main,
+        AdamasV2::ScalarCompileBudget.new,
+      )
+
+      program_error = expect_raises(ArgumentError) do
+        AdamasV2::ProjectNominalStaticMethodProgramValidator.validate!(
+          origins,
+          functions,
+          methods,
+          origins.root_origin,
+          program.main,
+          program.reachable_nominal_methods,
+          AdamasV2::ScalarCompileBudget.new,
+        )
+      end
+      program_error.message.not_nil!.should contain("method argument")
+      program_error.message.not_nil!.should contain("source span")
+
+      emission_error = expect_raises(ArgumentError) do
+        AdamasV2::ProjectScalarEmissionPlan.build(program)
+      end
+      emission_error.message.not_nil!.should contain("method argument")
+      emission_error.message.not_nil!.should contain("source span")
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "rejects emission parameter type drift and count inflation while preserving transport identity" do
+    workspace = ProjectNominalInventoryWorkspace.new(
+      "require \"./lib/candidate\"\nCounter.answer(41)\n",
+      "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\n",
+    )
+    begin
+      origins = project_nominal_inventory_origins(workspace)
+      methods = project_nominal_inventory_build(origins)
+      functions, program = project_nominal_inventory_program(origins, methods)
+      canonical = methods.entries.first
+      reference = canonical.method_record.reference
+      entries = AdamasV2::ProjectNominalStaticMethodEmissionValidator.build_entries(
+        program,
+        methods,
+        functions.candidate_count,
+        AdamasV2::ScalarCompileBudget.new,
+      )
+      entry = entries[reference]
+      entry.parameter_types.should eq([AdamasV2::ScalarValueType::Int32])
+      target = AdamasV2.project_inventory_method_call_node(program).call_target.not_nil!
+      target.nominal_static_method_ref.should eq(reference)
+
+      forged = AdamasV2::ScalarEmissionEntry.issue(
+        entry.reference,
+        entry.transport_slot,
+        entry.symbol,
+        entry.body,
+        [AdamasV2::ScalarValueType::Bool],
+        entry.result_type,
+      )
+      forged.reference.should eq(entry.reference)
+      forged.transport_slot.should eq(entry.transport_slot)
+      forged.symbol.should eq(entry.symbol)
+      forged.body.should be(entry.body)
+      forged.result_type.should eq(entry.result_type)
+      forged.parameter_types.should eq([AdamasV2::ScalarValueType::Bool])
+      supplied = entries.dup
+      supplied[reference] = forged
+
+      error = expect_raises(ArgumentError) do
+        AdamasV2::ProjectNominalStaticMethodEmissionValidator.resolve(
+          program,
+          methods,
+          supplied,
+          functions.candidate_count,
+          target,
+        )
+      end
+      error.message.not_nil!.should contain("source-authenticated")
+
+      # A count mismatch must be rejected before the validator copies or
+      # compares the supplied type vector. Keep the one-parameter canonical
+      # record, but forge a two-element vector while preserving every other
+      # transport field.
+      inflated = AdamasV2::ScalarEmissionEntry.issue(
+        entry.reference,
+        entry.transport_slot,
+        entry.symbol,
+        entry.body,
+        [AdamasV2::ScalarValueType::Bool, AdamasV2::ScalarValueType::Int32],
+        entry.result_type,
+      )
+      inflated.reference.should eq(entry.reference)
+      inflated.transport_slot.should eq(entry.transport_slot)
+      inflated.symbol.should eq(entry.symbol)
+      inflated.body.should be(entry.body)
+      inflated.result_type.should eq(entry.result_type)
+      inflated.parameter_count.should eq(2)
+      inflated.parameter_types.should eq([
+        AdamasV2::ScalarValueType::Bool,
+        AdamasV2::ScalarValueType::Int32,
+      ])
+      supplied[reference] = inflated
+
+      count_error = expect_raises(ArgumentError) do
+        AdamasV2::ProjectNominalStaticMethodEmissionValidator.resolve(
+          program,
+          methods,
+          supplied,
+          functions.candidate_count,
+          target,
+        )
+      end
+      count_error.message.not_nil!.should contain("source-authenticated transport")
     ensure
       workspace.remove
     end

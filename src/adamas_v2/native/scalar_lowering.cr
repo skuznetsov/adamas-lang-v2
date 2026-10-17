@@ -425,6 +425,7 @@ module AdamasV2
                          argument_count,
                          syntax_node.span,
                          syntax_name_span,
+                         @budget,
                        )
                      elsif index = @nominal_method_index
                        index.resolve_source_call(
@@ -435,6 +436,7 @@ module AdamasV2
                          argument_count,
                          syntax_node.span,
                          syntax_name_span,
+                         @budget,
                        )
                      else
                        fail_lowering(
@@ -460,13 +462,28 @@ module AdamasV2
           "resolved explicit receiver call has no result type",
           syntax_node.span
         )
+        @budget.try(&.consume!(syntax_node.span, argument_count)) if argument_count > 0
+        parameter_types = resolution.parameter_types
+        argument_refs = [] of NodeRef
+        children.each_with_index do |child, index|
+          argument_refs << child if index > 0
+        end
+        arguments = argument_refs.map { |argument_ref| lower_node(syntax_tree, argument_ref) }
+        unless arguments.size == parameter_types.size
+          fail_lowering(NativeDiagnosticCode::InvalidType, "nominal method argument count differs from its signature", syntax_node.span)
+        end
+        arguments.each_with_index do |argument, index|
+          unless type_of(argument) == parameter_types[index]
+            fail_lowering(NativeDiagnosticCode::InvalidType, "nominal method argument type differs from its signature", syntax_node.span)
+          end
+        end
         return append(
           ScalarNodeKind::FunctionCall,
           syntax_node.span,
           nil,
           nil,
           name,
-          [] of NodeRef,
+          arguments,
           call_result_type: result_type,
           function_name_span: syntax_name_span,
           function_syntax_ref: syntax_node.ref,

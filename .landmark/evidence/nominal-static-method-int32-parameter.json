@@ -1,0 +1,222 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "schema": 1,
+  "packet_id": "nominal-static-method-int32-parameter",
+  "title": "One typed Int32 parameter on a cross-unit nominal static method",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded native project route transports exactly one explicitly typed Int32 argument to a source-owned direct public nominal static method with an explicit Int32 result.",
+    "scope": "Precommit worktree bytes based on HEAD a90ee4675e607f01856de15b1f4c5d1576493e88. One root require of one helper, one root parenthesized receiver call, and one fresh dependency class with one direct public self method. The pinned public witness executes as VALUE 42 followed by LF.",
+    "not_claimed": [
+      "General type checking or inference, overload resolution, arbitrary method dispatch, constructors, instance methods, or unbounded call expressions.",
+      "Generic parameter semantics, generic specialization, defaults, named or splat arguments, multiple parameters, or non-Int32 parameter types.",
+      "General producer/V5 validation, full Crystal or standard-library compatibility, performance, LSP readiness, or any S0 to S1 to S2 to S3 bootstrap stage.",
+      "Postcommit execution; all gates bind precommit worktree bytes."
+    ]
+  },
+  "source_state": {
+    "base_head": "a90ee4675e607f01856de15b1f4c5d1576493e88",
+    "state": "authenticated_precommit_worktree",
+    "gate_input_count": 522,
+    "gate_input_snapshot_sha256": "63b09daa1c422dce7a7695b09da2d627150548cf4ab5e4ec3cdd8a6aaf010a9f",
+    "source_manifest_sha256": "63b09daa1c422dce7a7695b09da2d627150548cf4ab5e4ec3cdd8a6aaf010a9f",
+    "inputs_stable_for_all_gates": true,
+    "toolchain_manifest_sha256": "ee33253f5f706c3f2b0275ff3af395deeac7b30a3cc9daa23c5248ad789a265c",
+    "oracle_manifest_sha256": "d281592abd3e7f88874602cff71cbdbd8bb1c93046584aab6e9a7f881911bd97",
+    "supervisor_sha256": "1b600030754e1185339a37c1b28645fb141b6f955b84b049f7e4db4deeeea10f",
+    "verification_runner_sha256": "63597a35668a34ae8c431fcdf9b51398d2d1f8783e95fea354b0f2a21be44e6d",
+    "source_bindings": [
+      {
+        "path": "src/adamas_v2/native/nominal_static_method_index.cr",
+        "sha256": "eed221b589892642a94eb02cef969f95719a5207eacb5e38f895eab08ded6a68"
+      },
+      {
+        "path": "src/adamas_v2/native/project_nominal_static_method_call_resolver.cr",
+        "sha256": "4c34ca37a5abe938fd438e91b849615bee352a63c3865bb02ac4700748761c7a"
+      },
+      {
+        "path": "src/adamas_v2/native/project_nominal_static_method_emission_validator.cr",
+        "sha256": "9c2832b238dc7c2be43a3bdf980404855371064cef7e3999555ee2ce45eff77d"
+      },
+      {
+        "path": "src/adamas_v2/native/project_nominal_static_method_inventory.cr",
+        "sha256": "73500673881700c438ed7fb38709214ae7ba78876e5256e778f4548c85e2ab0a"
+      },
+      {
+        "path": "src/adamas_v2/native/project_nominal_static_method_program_validator.cr",
+        "sha256": "f6b78a8993851d30c374e54c179fe4854491f677a0f65f9a117bb46173acaf62"
+      },
+      {
+        "path": "src/adamas_v2/native/project_scalar_emission_plan.cr",
+        "sha256": "f6a875f0ff935ba9ec69e7570f775cfe63c14e97504834d0b7d1718c007fa852"
+      },
+      {
+        "path": "src/adamas_v2/native/project_scalar_lowering.cr",
+        "sha256": "0933232bd50b5a03a6877aaa684b01debe9b554ca0ec0c7ba601da4a734efb5b"
+      },
+      {
+        "path": "src/adamas_v2/native/project_scalar_program.cr",
+        "sha256": "78fc51a2e4bfa0c1c97a26c1ed79c8fca3d019af49f38f09e4632a30479f96a2"
+      },
+      {
+        "path": "src/adamas_v2/native/scalar_emission_plan.cr",
+        "sha256": "fa3da5ca708cbfb4a7cbcb7447489ff10183b1baa0b942d4bb60613e1841b9b0"
+      },
+      {
+        "path": "src/adamas_v2/native/scalar_lowering.cr",
+        "sha256": "a03a8820aad67efbec231637dacf85123e602986ee09a8b3736880b6f8b9ac7b"
+      },
+      {
+        "path": "src/adamas_v2/native/scalar_program.cr",
+        "sha256": "af84a0d40dbb1b75249bdb88a0eb0210c8ce319f6d07a8913302cde86d3608f4"
+      },
+      {
+        "path": "spec/native/project_nominal_static_method_cross_unit_spec.cr",
+        "sha256": "6b84c18d0166d2f2e15b0d4eb73c6f66a671832cfc601e74370ecc7514aa245b"
+      },
+      {
+        "path": "spec/native/nominal_static_method_index_spec.cr",
+        "sha256": "030ff6c51ee9ed6a55466628c5dc1b72fd81e84f9f8461a221509e405f8ce67d"
+      },
+      {
+        "path": "spec/native/project_nominal_static_method_inventory_spec.cr",
+        "sha256": "d07e7a91805e0452c40a18f4f0406fa06c26a8e87f9ecc6e769351402503d77b"
+      },
+      {
+        "path": "spec/native/receiver_method_named_call_guard_spec.cr",
+        "sha256": "6bbfa325a713370ee0e08cdb0712f4d6d8861ac267b1646d7f9d8f64c447844f"
+      }
+    ]
+  },
+  "contract": {
+    "project_profile": "One root require ./lib/candidate, one parenthesized root receiver call, and one fresh helper class with one direct public def self.name(value : Int32) : Int32 method.",
+    "positive_witness": {
+      "source_expression": "Counter.answer(41)",
+      "stdout": "VALUE 42\n",
+      "stderr": "",
+      "preservation": "The existing zero-argument nominal method witness remains green.",
+      "argument_composition": "Focused positives also exercise a local plus arithmetic expression and an existing free-function call inside the nominal argument."
+    },
+    "source_ownership": "The ordered parameter fact is the exact parser-produced MethodParameter node in the method source arena. The ordered argument value is rebound by source span and type; matching only its scalar value is insufficient. The nominal reference lane is retained across index, call resolution, lowering, validation, and emission.",
+    "guard_boundaries": {
+      "wrong_arity_or_argument_type": "Refused before output publication.",
+      "simple_bool_parameter": "InvalidType at the Bool type span.",
+      "generic_parameter_restriction": "UnsupportedSyntax at the whole method definition span; this preserves the existing generic-parameter boundary.",
+      "root_named_argument": "Parser-stage tree-free refusal; diagnostic span contains the colon. This is not a native lowering result.",
+      "native_named_argument": "ScalarLowerer refuses the NamedArgument in build(value: value) with `named call arguments are outside the native scalar lowering slice` at the owning call span before output publication.",
+      "source_rebinding_attack": "Rebind the call argument to an earlier same-arena same-typed literal after successful reference preflight; both program and emission validators must reject the source-span mismatch.",
+      "parameter_provenance_attack": "Substitute a foreign-arena MethodParameter ref while retaining valid issuer, owner, method, body, type, and other canonical facts; validation must reject it."
+    }
+  },
+  "falsifiers": [
+    {
+      "kind": "preservation",
+      "result": "The existing zero-parameter nominal static method route remains green."
+    },
+    {
+      "kind": "source-binding",
+      "result": "Earlier-literal argument rebinding and foreign-arena parameter provenance attacks are rejected at the intended validators."
+    },
+    {
+      "kind": "negative-boundary",
+      "result": "Wrong arity/type and unsupported parameter/call forms refuse before publication; generic and Bool diagnostics retain their measured distinction."
+    },
+    {
+      "kind": "regression-lineage",
+      "result": "V9 retained a full-suite RED with two failures (generic diagnostic and a named-call fixture stopped earlier at result typing). V10 retained a focused RED with one failure because the test compared SourceSpan identity. V11 corrects those expectations/fixture spans and passes; historical failures remain preserved externally."
+    }
+  ],
+  "verification": {
+    "state": "ROOT_AUTHENTICATED",
+    "verdict": "ROBUST within the measured parser, provenance, native-refusal, no-publication, and bounded full-suite scope.",
+    "external_root": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-int32-parameter-20261017-01/verification-v11",
+    "summary": {
+      "path": "reports/verification-summary.json",
+      "sha256": "41227dd708b87af3725cd4d8ebc530e06acd020feb6f867b406d461c86ea3b71",
+      "source_manifest_sha256": "63b09daa1c422dce7a7695b09da2d627150548cf4ab5e4ec3cdd8a6aaf010a9f"
+    },
+    "compiler": {
+      "version": "Crystal 1.21.1 pinned S0",
+      "path": "/opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "sha256": "0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8",
+      "stdlib": "matching pinned Crystal source/src"
+    },
+    "gates": [
+      {
+        "name": "format-check-owned-cr",
+        "argv": [
+          "/opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "tool",
+          "format",
+          "--check",
+          "src/adamas_v2/native/nominal_static_method_index.cr",
+          "src/adamas_v2/native/project_nominal_static_method_inventory.cr",
+          "src/adamas_v2/native/project_nominal_static_method_call_resolver.cr",
+          "src/adamas_v2/native/project_scalar_program.cr",
+          "src/adamas_v2/native/scalar_lowering.cr",
+          "src/adamas_v2/native/scalar_program.cr",
+          "src/adamas_v2/native/project_nominal_static_method_program_validator.cr",
+          "src/adamas_v2/native/project_nominal_static_method_emission_validator.cr",
+          "src/adamas_v2/native/project_scalar_emission_plan.cr",
+          "src/adamas_v2/native/project_scalar_lowering.cr",
+          "src/adamas_v2/native/scalar_emission_plan.cr",
+          "spec/native/project_nominal_static_method_cross_unit_spec.cr",
+          "spec/native/nominal_static_method_index_spec.cr",
+          "spec/native/project_nominal_static_method_inventory_spec.cr",
+          "spec/native/receiver_method_named_call_guard_spec.cr"
+        ],
+        "result": "PASS, natural exit 0; stdout/stderr empty",
+        "receipt": "steps/format-check-owned-cr/step-result.json",
+        "receipt_sha256": "8504bdc46016838008eef21da56e276ce2bd1e3fc8511af73d60dd0c29967ac3",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "focused-seven-specs",
+        "argv": [
+          "/opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "spec",
+          "--error-trace",
+          "spec/native/project_nominal_static_method_cross_unit_spec.cr",
+          "spec/native/nominal_static_method_index_spec.cr",
+          "spec/native/project_nominal_static_method_inventory_spec.cr",
+          "spec/native/scalar_call_target_spec.cr",
+          "spec/native/scalar_emission_plan_spec.cr",
+          "spec/native/native_slice_spec.cr",
+          "spec/native/receiver_method_named_call_guard_spec.cr"
+        ],
+        "result": "PASS, 97 examples / 0 failures / 0 errors / 0 pending; natural exit 0",
+        "receipt": "steps/focused-seven-specs/step-result.json",
+        "receipt_sha256": "6c9bab8d910dce1f0af2b684967ed5848798c58bd816f5a5ccb863387525cd5a",
+        "stdout_sha256": "a88e8a6017a7642c81ac0d983c08ad6630e5173bc9c81ef1dcd63bd8f4b233d3",
+        "stderr_sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677"
+      },
+      {
+        "name": "full-crystal-spec",
+        "argv": [
+          "/opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "spec"
+        ],
+        "result": "PASS, 1,940 examples / 0 failures / 0 errors / 0 pending; natural exit 0",
+        "receipt": "steps/full-crystal-spec/step-result.json",
+        "receipt_sha256": "1fcba9fe8ee206665d01b169c1f68b8c497a67b4745152f2e6cdb6e580526b6a",
+        "stdout_sha256": "854fe11a09dadb66854d30bfaaee85da2ce00219c2a124989b9149eebb3936a1",
+        "stderr_sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677"
+      }
+    ],
+    "lifecycle": "The root-audited V11 commands reached natural exits; child processes were reaped, process groups absent, streams complete through EOF, with no timeout, output cap, signal, or reader error.",
+    "adversary_checks": [
+      "Root independently audited final live source/spec/toolchain input hashes, receipts, and actual stdout/stderr streams.",
+      "The earlier-literal rebinding attack passed reference preflight and was rejected for source-argument binding by both program and emission validation.",
+      "A foreign-arena parameter ref retaining the other valid canonical method facts was rejected at provenance validation.",
+      "The native named-call guard identifies the exact build(value: value) span/message and verifies refusal before publication."
+    ],
+    "refresh_trigger": "Re-run the applicable gates if any bound source/spec bytes, pinned compiler or stdlib, native toolchain input, SDK, manifests, runner, supervisor, or command environment changes. Postcommit execution remains unverified.",
+    "supporting_review": {
+      "path": "/opt/mldata_ssd/adamas-v2/nominal-int32-parameter-20261017-01/review/native-parameter-transport-audit.md",
+      "sha256": "1f0e25032c75f56e08575849877b60b7ca87e435e1b234ec6eebd0d07513d977",
+      "scope": "Same-lineage supporting static and transport audit; it supplements the root-audited receipts and is not an independent verification."
+    }
+  }
+}

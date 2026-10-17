@@ -28,7 +28,7 @@ module AdamasV2
         methods,
         program.root_origin,
         program.main,
-        program.reachable_nominal_methods,
+        program.reachable_nominal_methods(budget),
         budget,
       )
 
@@ -47,7 +47,7 @@ module AdamasV2
         unless entry.class == ProjectNominalStaticMethodEntry
           raise ArgumentError.new("project nominal method inventory contains an inexact entry")
         end
-        methods.authenticate_entry!(entry)
+        methods.authenticate_entry!(entry, budget)
         reference = entry.method_record.reference
         unless reference.class == NominalStaticMethodRef
           raise ArgumentError.new("project nominal method record contains an inexact reference")
@@ -55,8 +55,8 @@ module AdamasV2
 
         next unless reachable.any? { |candidate| candidate[0] == reference }
 
-        canonical = methods.resolve_method!(reference)
-        unless canonical.same_binding?(entry)
+        canonical = methods.resolve_method!(reference, budget)
+        unless canonical.same_binding?(entry, budget)
           raise ArgumentError.new("project nominal method entry differs from its canonical inventory binding")
         end
         record = canonical.method_record
@@ -71,12 +71,14 @@ module AdamasV2
           raise ArgumentError.new("project nominal method transport slots exceed supported indexing")
         end
         symbol = "adamas_project_method#{emitted_ordinal}"
+        charge_count!(budget, record.definition_span, record.parameter_count.to_i64 * 2_i64)
+        parameter_types = record.parameter_types
         emission_entry = ScalarEmissionEntry.issue(
           reference,
           transport_slot.to_i32,
           symbol,
           body,
-          [] of ScalarValueType,
+          parameter_types,
           record.result_type,
         )
         # The owner/source checks above precede this first method-ref Hash
@@ -101,7 +103,8 @@ module AdamasV2
       free_function_entry_count : Int32,
       target : ScalarCallTarget,
     ) : ScalarEmissionEntry
-      validate_inputs!(program, methods, free_function_entry_count, ScalarCompileBudget.new)
+      budget = ScalarCompileBudget.new
+      validate_inputs!(program, methods, free_function_entry_count, budget)
 
       # Check the concrete map type before invoking even read-only collection
       # methods. A Hash subclass may override each, size, or lookup.
@@ -115,7 +118,7 @@ module AdamasV2
         end
         # Resolve authenticates the table owner and slot before a map lookup or
         # any operation that hashes this reference.
-        canonical = methods.resolve_method!(reference)
+        canonical = methods.resolve_method!(reference, budget)
         unless entry.class == ScalarEmissionEntry
           raise ArgumentError.new("project nominal emission map contains an inexact entry")
         end
@@ -124,11 +127,11 @@ module AdamasV2
           raise ArgumentError.new("project nominal emission entry has another reference lane or owner")
         end
         nominal_entry_reference = entry_reference.as(NominalStaticMethodRef)
-        methods.resolve_method!(nominal_entry_reference)
+        methods.resolve_method!(nominal_entry_reference, budget)
         unless nominal_entry_reference == reference
           raise ArgumentError.new("project nominal emission entry has another reference lane or owner")
         end
-        methods.authenticate_entry!(canonical)
+        methods.authenticate_entry!(canonical, budget)
         supplied_pairs << {reference, entry}
       end
       unless supplied.size == supplied_pairs.size
@@ -143,11 +146,11 @@ module AdamasV2
         raise ArgumentError.new("project nominal emission target must use an exact nominal method reference")
       end
       nominal_reference = reference.as(NominalStaticMethodRef)
-      canonical_target = methods.resolve_method!(nominal_reference)
+      canonical_target = methods.resolve_method!(nominal_reference, budget)
 
       # Rebuild the expected source-bound map and compare by authenticated
       # refs. This avoids trusting a supplied symbol, body, ordinal, or entry.
-      expected = build_entries(program, methods, free_function_entry_count, ScalarCompileBudget.new)
+      expected = build_entries(program, methods, free_function_entry_count, budget)
       expected_pairs = [] of EmissionEntry
       expected.each do |expected_ref, expected_entry|
         unless expected_ref.class == NominalStaticMethodRef && expected_entry.class == ScalarEmissionEntry
@@ -164,7 +167,14 @@ module AdamasV2
         unless expected_pair
           raise ArgumentError.new("project nominal emission map contains an unreachable method")
         end
-        unless same_emission_entry?(reference_entry[1], expected_pair.not_nil![1])
+        canonical = methods.resolve_method!(reference_entry[0], budget)
+        unless same_emission_entry?(
+                 reference_entry[1],
+                 expected_pair.not_nil![1],
+                 canonical.method_record.parameter_count,
+                 budget,
+                 canonical.method_record.definition_span,
+               )
           raise ArgumentError.new("project nominal emission entry differs from its source-authenticated transport")
         end
       end
@@ -203,7 +213,7 @@ module AdamasV2
       methods : ProjectNominalStaticMethodInventory,
       budget : ScalarCompileBudget,
     ) : Array(ReachableEntry)
-      supplied = program.reachable_nominal_methods
+      supplied = program.reachable_nominal_methods(budget)
       unless supplied.class == Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
         raise ArgumentError.new("project nominal method closure must be an exact Hash")
       end
@@ -215,12 +225,12 @@ module AdamasV2
         unless reference.class == NominalStaticMethodRef
           raise ArgumentError.new("project nominal method closure contains an inexact reference")
         end
-        canonical = methods.resolve_method!(reference)
+        canonical = methods.resolve_method!(reference, budget)
         unless entry.class == ProjectNominalStaticMethodEntry
           raise ArgumentError.new("project nominal method closure contains an inexact entry")
         end
-        methods.authenticate_entry!(entry)
-        unless canonical.same_binding?(entry) && entry.method_record.reference == reference
+        methods.authenticate_entry!(entry, budget)
+        unless canonical.same_binding?(entry, budget) && entry.method_record.reference == reference
           raise ArgumentError.new("project nominal method closure differs from its canonical owner entry")
         end
         checked << {reference, canonical}
@@ -231,16 +241,26 @@ module AdamasV2
       checked
     end
 
-    private def self.same_emission_entry?(left : ScalarEmissionEntry, right : ScalarEmissionEntry) : Bool
+    private def self.same_emission_entry?(
+      left : ScalarEmissionEntry,
+      right : ScalarEmissionEntry,
+      parameter_count : Int32,
+      budget : ScalarCompileBudget,
+      span : SourceSpan,
+    ) : Bool
       return false unless left.class == ScalarEmissionEntry && right.class == ScalarEmissionEntry
 
       left_ref = left.reference
       right_ref = right.reference
       return false unless left_ref.class == NominalStaticMethodRef && right_ref.class == NominalStaticMethodRef
+      return false unless left.parameter_count == parameter_count && right.parameter_count == parameter_count
 
+      charge_count!(budget, span, parameter_count.to_i64 * 2_i64)
+      left_parameters = left.parameter_types
+      right_parameters = right.parameter_types
       left_ref == right_ref && left.transport_slot == right.transport_slot &&
         left.symbol == right.symbol && left.body.same?(right.body) &&
-        left.result_type == right.result_type && left.parameter_types.empty? && right.parameter_types.empty?
+        left.result_type == right.result_type && left_parameters == right_parameters
     end
 
     private def self.charge_count!(budget : ScalarCompileBudget, span : SourceSpan, count : Int64) : Nil

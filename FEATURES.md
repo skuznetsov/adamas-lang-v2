@@ -247,6 +247,18 @@ compatibility ([SDD](docs/OWNER_STATIC_METHOD_SDD.md), [plan](docs/OWNER_STATIC_
 
 Cross-unit nominal static-method execution is **VERIFIED only** for one root require of one helper, one root receiver call, and a fresh dependency class with a direct public zero-argument `self.<name> : Int32` method. The measured outputs are `42`, `43`, `44`, and mixed `84`; `44` uses an untyped local, and this does not add general type checking. Arbitrary method resolution, full compatibility, performance, LSP, and bootstrap remain open ([SDD](docs/PROJECT_NOMINAL_STATIC_METHOD_EXECUTION_SDD.md), [evidence packet](.landmark/evidence/project-nominal-static-method-execution.json)).
 
+The same cross-unit route now also supports exactly one explicitly typed
+`Int32` parameter and `Int32` result on a direct public `self` method, with one
+parenthesized positional argument. `Counter.answer(41)` executes as
+`VALUE 42\n`; the zero-argument route remains covered. Pinned V11 format,
+focused (97 examples), and full (1,940 examples) gates passed on one stable
+522-input snapshot, with root's verdict **ROBUST within the measured typed
+parameter, source-binding, and refusal guards**. `Bool` parameters and generic
+restrictions retain their measured refusal diagnostics; this adds no general
+type checking, overload resolution, generic semantics, arbitrary dispatch, or
+bootstrap ([SDD](docs/NOMINAL_STATIC_METHOD_INT32_PARAMETER_SDD.md), [evidence
+packet](.landmark/evidence/nominal-static-method-int32-parameter.json)).
+
 [Native slice](.landmark/evidence/native-slice.json), [scalar control](.landmark/evidence/scalar-control.json), [signed arithmetic](.landmark/evidence/signed-arithmetic.json), [comparison chains](.landmark/evidence/comparison-normalization.json), [typed functions](.landmark/evidence/scalar-functions.json), [toolchain manifest](tools/native/toolchain-manifest.json)
 
 ## Planned or open

@@ -58,26 +58,79 @@ module AdamasV2
       new(issuer, slot, source_owner_ref, origin, method_index, method_record)
     end
 
-    def same_binding?(other : ProjectNominalStaticMethodEntry) : Bool
-      other.class == ProjectNominalStaticMethodEntry && issued_by?(other.@issuer) &&
-        @slot.same?(other.@slot) && @source_owner_ref == other.@source_owner_ref &&
+    def same_binding?(
+      other : ProjectNominalStaticMethodEntry,
+      budget : ScalarCompileBudget? = nil,
+    ) : Bool
+      return false unless other.class == ProjectNominalStaticMethodEntry && issued_by?(other.@issuer)
+      return false unless @method_record.parameter_count == other.@method_record.parameter_count
+      count = @method_record.parameter_count
+      budget.try(&.consume!(@method_record.definition_span, count * 2)) if count > 0
+
+      @slot.same?(other.@slot) && @source_owner_ref == other.@source_owner_ref &&
         @origin.same?(other.@origin) &&
         @method_index.parse_result.same?(other.@method_index.parse_result) &&
         @method_index.syntax_tree.same?(other.@method_index.syntax_tree) &&
         @method_index.table_owner.same?(other.@method_index.table_owner) &&
+        @method_index.certificate.same?(other.@method_index.certificate) &&
+        @method_record.owner_proof.owned_by?(@method_index.certificate) &&
+        other.@method_record.owner_proof.owned_by?(other.@method_index.certificate) &&
+        @method_record.owner_proof.declaration_ref == other.@method_record.owner_proof.declaration_ref &&
+        @method_record.owner_proof.name_path_ref == other.@method_record.owner_proof.name_path_ref &&
+        @method_record.owner_proof.name_ref == other.@method_record.owner_proof.name_ref &&
+        @method_record.owner_proof.name == other.@method_record.owner_proof.name &&
         @method_record.reference == other.@method_record.reference &&
+        @method_record.owner_declaration_ref == other.@method_record.owner_declaration_ref &&
+        @method_record.owner_name == other.@method_record.owner_name &&
+        same_source_span?(@method_record.owner_span, other.@method_record.owner_span) &&
         @method_record.definition_ref == other.@method_record.definition_ref &&
-        @method_record.body.same?(other.@method_record.body)
+        @method_record.definition_name == other.@method_record.definition_name &&
+        same_source_span?(@method_record.definition_name_span, other.@method_record.definition_name_span) &&
+        same_source_span?(@method_record.definition_span, other.@method_record.definition_span) &&
+        @method_record.signature_ref == other.@method_record.signature_ref &&
+        @method_record.receiver_ref == other.@method_record.receiver_ref &&
+        @method_record.body_source_ref == other.@method_record.body_source_ref &&
+        same_source_span?(@method_record.body_source_span, other.@method_record.body_source_span) &&
+        @method_record.result_type == other.@method_record.result_type &&
+        @method_record.body.same?(other.@method_record.body) &&
+        same_parameters?(@method_record.parameters, other.@method_record.parameters)
     end
 
     def issued_by?(issuer : ProjectNominalStaticMethodInventoryOwner) : Bool
       issuer.class == ProjectNominalStaticMethodInventoryOwner && @issuer.same?(issuer)
     end
+
+    private def same_parameters?(left : Array(ScalarParameter), right : Array(ScalarParameter)) : Bool
+      return false unless left.size == right.size
+
+      left.each_with_index.all? do |parameter, index|
+        other = right[index]
+        next false unless parameter.class == ScalarParameter && other.class == ScalarParameter
+        begin
+          parameter.name_span.validate_for!(@origin.revision)
+          other.name_span.validate_for!(@origin.revision)
+        rescue ArgumentError
+          next false
+        end
+        parameter.name == other.name && parameter.value_type == other.value_type &&
+          parameter.name_span.start_byte == other.name_span.start_byte &&
+          parameter.name_span.end_byte == other.name_span.end_byte &&
+          parameter.syntax_ref == other.syntax_ref
+      end
+    end
+
+    private def same_source_span?(left : SourceSpan, right : SourceSpan) : Bool
+      left.validate_for!(@origin.revision)
+      right.validate_for!(@origin.revision)
+      left.start_byte == right.start_byte && left.end_byte == right.end_byte
+    rescue ArgumentError
+      false
+    end
   end
 
   # Exact-source index for the one currently admitted project corridor:
   # root -> one required helper -> one unique direct helper ClassDef -> one
-  # direct public zero-argument self method. Unsupported method bodies remain
+  # direct public self method with zero or one typed Int32 parameter. Unsupported method bodies remain
   # governed by the existing NominalStaticMethodIndex and ScalarLowerer.
   class ProjectNominalStaticMethodInventory
     getter source_origins : ProjectSourceOrigins
@@ -262,7 +315,7 @@ module AdamasV2
         records.first,
       )
       inventory = new(source_origins, project_snapshot, issuer, [entry])
-      inventory.authenticate_entry!(entry)
+      inventory.authenticate_entry!(entry, scalar_budget)
       inventory
     end
 
@@ -274,7 +327,10 @@ module AdamasV2
       @entries.dup
     end
 
-    def authenticate_entry!(entry : ProjectNominalStaticMethodEntry) : Nil
+    def authenticate_entry!(
+      entry : ProjectNominalStaticMethodEntry,
+      budget : ScalarCompileBudget? = nil,
+    ) : Nil
       unless entry.class == ProjectNominalStaticMethodEntry && entry.issued_by?(@issuer)
         raise ArgumentError.new("project method entry was not issued by this exact inventory")
       end
@@ -310,21 +366,26 @@ module AdamasV2
         raise ArgumentError.new("project method entry differs from its exact local method record")
       end
 
-      index.validate_publication!(origin.parsed, origin.revision, origin.tree, index.snapshot, index.certificate)
+      validate_parameter_sources!(origin, record, budget)
+
+      index.validate_publication!(origin.parsed, origin.revision, origin.tree, index.snapshot, index.certificate, budget)
       resolved = index.resolve(record.reference)
       unless resolved == record
         raise ArgumentError.new("project method entry record is not the local index's exact record")
       end
     end
 
-    def resolve_method!(reference : NominalStaticMethodRef) : ProjectNominalStaticMethodEntry
+    def resolve_method!(
+      reference : NominalStaticMethodRef,
+      budget : ScalarCompileBudget? = nil,
+    ) : ProjectNominalStaticMethodEntry
       unless reference.class == NominalStaticMethodRef
         raise ArgumentError.new("project method lookup requires an exact method reference")
       end
 
       @entries.each do |entry|
         next unless entry.method_record.reference == reference
-        authenticate_entry!(entry)
+        authenticate_entry!(entry, budget)
         entry.method_index.resolve(reference)
         return entry
       end
@@ -335,6 +396,7 @@ module AdamasV2
       path_ref : ProjectNominalNodeRef,
       namespace : ProjectNominalNamespaceRef,
       claim : ProjectNominalPathFound,
+      budget : ScalarCompileBudget? = nil,
     ) : ProjectNominalStaticMethodEntry
       unless path_ref.class == ProjectNominalNodeRef && namespace.class == ProjectNominalNamespaceRef &&
              claim.class == ProjectNominalPathFound
@@ -363,7 +425,7 @@ module AdamasV2
       entry = @entries.find { |candidate| candidate.slot.same?(found.slot) }
       raise ArgumentError.new("project method receiver has no authenticated direct method") unless entry
       entry = entry.not_nil!
-      authenticate_entry!(entry)
+      authenticate_entry!(entry, budget)
       entry
     end
 
@@ -372,6 +434,71 @@ module AdamasV2
       @entries.any? do |entry|
         entry.origin.same?(origin) && entry.source_owner_ref.node_ref == ref
       end
+    end
+
+    private def validate_parameter_sources!(
+      origin : ProjectSourceOrigin,
+      record : NominalStaticMethodRecord,
+      budget : ScalarCompileBudget? = nil,
+    ) : Nil
+      definition = origin.tree.resolve(record.definition_ref)
+      signature = origin.tree.resolve(record.signature_ref)
+      definition_children = definition.children
+      budget.try(&.consume!(record.definition_span, record.parameter_count)) if record.parameter_count > 0
+      parameters = record.parameters
+      unless definition.kind.method_def? && definition_children.size == 3 &&
+             definition_children[0] == record.receiver_ref && definition_children[1] == record.signature_ref &&
+             definition_children[2] == record.body_source_ref && signature.kind.method_signature? &&
+             parameters.size.in?(0, 1) && signature.children.size == parameters.size + 1
+        raise ArgumentError.new("project method parameter list differs from its exact source definition")
+      end
+
+      parameters.each_with_index do |parameter, index|
+        unless parameter.class == ScalarParameter && parameter.value_type == ScalarValueType::Int32 &&
+               parameter.syntax_ref.class == NodeRef
+          raise ArgumentError.new("project method parameter is not an exact Int32 source fact")
+        end
+        resolved = begin
+          parameter.name_span.validate_for!(origin.revision)
+          parameter.syntax_ref.validate_for!(origin.tree.arena_id, origin.tree.node_count)
+          @source_origins.resolve(origin.ref(parameter.syntax_ref))
+        rescue ArgumentError | IndexError
+          raise ArgumentError.new("project method parameter source ref or span is not owned by its sealed origin")
+        end
+        source_parameter = resolved.node
+        unless resolved.origin.same?(origin) && source_parameter.class == SyntaxNode &&
+               source_parameter.ref == signature.children[index] && source_parameter.ref == parameter.syntax_ref &&
+               source_parameter.kind.method_parameter? && source_parameter.children.size == 1 &&
+               source_parameter.name == parameter.name &&
+               source_parameter.name_span.try { |span| same_project_span?(span, parameter.name_span, origin.revision) } == true
+          raise ArgumentError.new("project method parameter fact differs from its exact sealed MethodParameter")
+        end
+
+        restriction = origin.tree.resolve(source_parameter.children.first)
+        unless int32_type_path?(origin.tree, restriction)
+          raise ArgumentError.new("project method parameter restriction is not the exact Int32 source type")
+        end
+      end
+
+      result = origin.tree.resolve(signature.children.last)
+      unless int32_type_path?(origin.tree, result)
+        raise ArgumentError.new("project method result is not the exact Int32 source type")
+      end
+    end
+
+    private def int32_type_path?(tree : SyntaxTree, node : SyntaxNode) : Bool
+      return false unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
+
+      segment = tree.resolve(node.children.first)
+      segment.kind.path_segment? && segment.name == "Int32"
+    end
+
+    private def same_project_span?(left : SourceSpan, right : SourceSpan, revision : SourceRevision) : Bool
+      left.validate_for!(revision)
+      right.validate_for!(revision)
+      left.start_byte == right.start_byte && left.end_byte == right.end_byte
+    rescue ArgumentError
+      false
     end
 
     private def self.build_local_method_index(

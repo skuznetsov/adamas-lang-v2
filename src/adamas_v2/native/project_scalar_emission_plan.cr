@@ -15,7 +15,11 @@ module AdamasV2
     @nominal_methods : ProjectNominalStaticMethodInventory?
     @function_count : Int32
 
-    private def initialize(@program : ProjectScalarProgram, entries : Array(ScalarEmissionEntry))
+    private def initialize(
+      @program : ProjectScalarProgram,
+      entries : Array(ScalarEmissionEntry),
+      budget : ScalarCompileBudget,
+    )
       @entries = entries.dup
       @entries_by_reference = {} of FunctionRef => ScalarEmissionEntry
       @entries_by_nominal_reference = {} of NominalStaticMethodRef => ScalarEmissionEntry
@@ -45,10 +49,18 @@ module AdamasV2
             raise ArgumentError.new("project method entries require exact nominal method references")
           end
           methods = @nominal_methods || raise ArgumentError.new("project method entry has no bound nominal inventory")
-          canonical = methods.resolve_method!(reference)
-          methods.authenticate_entry!(canonical)
+          canonical = methods.resolve_method!(reference, budget)
+          record = canonical.method_record
+          unless entry.parameter_count == record.parameter_count
+            raise ArgumentError.new("project method emission parameter count differs from its source-authenticated record")
+          end
+          if record.parameter_count > 0
+            budget.consume!(record.definition_span, record.parameter_count * 2)
+          end
+          entry_parameter_types = entry.parameter_types
+          canonical_parameter_types = record.parameter_types
           unless entry.body.same?(canonical.method_record.body) &&
-                 entry.result_type == canonical.method_record.result_type && entry.parameter_types.empty?
+                 entry.result_type == record.result_type && entry_parameter_types == canonical_parameter_types
             raise ArgumentError.new("project method emission entry differs from its source-authenticated record")
           end
           raise ArgumentError.new("duplicate project nominal emission reference") if @entries_by_nominal_reference.has_key?(reference)
@@ -154,7 +166,7 @@ module AdamasV2
             raise ArgumentError.new("project nominal emission builder returned an inexact entry")
           end
           # Authenticate before the reference enters any plan-owned Hash.
-          methods.resolve_method!(reference)
+          methods.resolve_method!(reference, budget)
           ordered_nominal_entries << entry
         end
         ordered_nominal_entries.sort_by!(&.transport_slot)
@@ -167,7 +179,7 @@ module AdamasV2
           entries << entry
         end
       end
-      new(program, entries)
+      new(program, entries, budget)
     end
 
     def bound_to?(program : ProjectScalarProgram) : Bool
@@ -208,7 +220,7 @@ module AdamasV2
         methods = @nominal_methods || raise ArgumentError.new("project emission plan has no nominal method inventory")
         # resolve_method! authenticates owner and slot before the emission map
         # is consulted. The validator then rechecks the current source binding.
-        methods.resolve_method!(reference)
+        methods.resolve_method!(reference, ScalarCompileBudget.new)
         ProjectNominalStaticMethodEmissionValidator.resolve(
           @program,
           methods,

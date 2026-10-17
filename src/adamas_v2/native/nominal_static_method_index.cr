@@ -14,6 +14,7 @@ module AdamasV2
     getter signature_ref : NodeRef
     getter body_source_ref : NodeRef
     getter body_source_span : SourceSpan
+    @parameters : Array(ScalarParameter)
     getter result_type : ScalarValueType
     getter body : ScalarTree
 
@@ -34,9 +35,11 @@ module AdamasV2
       @signature_ref : NodeRef,
       @body_source_ref : NodeRef,
       @body_source_span : SourceSpan,
+      parameters : Array(ScalarParameter),
       @result_type : ScalarValueType,
       @body : ScalarTree,
     )
+      @parameters = parameters.dup
       @owner_name = owner_name.dup
       @definition_name = definition_name.dup
     end
@@ -47,6 +50,18 @@ module AdamasV2
 
     def definition_name : String
       @definition_name.dup
+    end
+
+    def parameters : Array(ScalarParameter)
+      @parameters.dup
+    end
+
+    def parameter_count : Int32
+      @parameters.size
+    end
+
+    def parameter_types : Array(ScalarValueType)
+      @parameters.map(&.value_type)
     end
   end
 
@@ -151,6 +166,10 @@ module AdamasV2
         prepared << method_result.as(PreparedNominalMethod)
       end
 
+      prepared.each do |entry|
+        count = entry.parameter_count
+        budget.consume!(entry.definition_span, count * 2) if count > 0
+      end
       table_owner = NominalStaticMethodTableOwner.issue
       records = prepared.each_with_index.map do |entry, slot|
         reference = NominalStaticMethodRef.issue(table_owner, slot.to_i64)
@@ -168,13 +187,14 @@ module AdamasV2
           entry.signature_ref,
           entry.body_source_ref,
           entry.body_source_span,
+          entry.parameters,
           ScalarValueType::Int32,
           entry.body,
         )
       end.to_a
 
       index = new(parse_result, revision, syntax_tree, snapshot, certificate, table_owner, records)
-      index.validate_publication!(parse_result, revision, syntax_tree, snapshot, certificate)
+      index.validate_publication!(parse_result, revision, syntax_tree, snapshot, certificate, budget)
       NominalStaticMethodIndexBuilt.new(index)
     rescue ex : ArgumentError | IndexError
       unavailable(NativeDiagnosticCode::InvalidScalarTree, "nominal method source or snapshot failed structural validation")
@@ -212,6 +232,7 @@ module AdamasV2
       tree : SyntaxTree,
       snapshot : NominalIndexSnapshot,
       certificate : OwnerContextCertificate,
+      budget : ScalarCompileBudget? = nil,
     ) : Nil
       unless @certificate.class == OwnerContextCertificate && certificate.class == OwnerContextCertificate
         raise ArgumentError.new("nominal method index requires an exact issuer certificate")
@@ -252,6 +273,8 @@ module AdamasV2
                record.result_type == ScalarValueType::Int32
           raise ArgumentError.new("nominal method record does not match its source-owned class and typed body")
         end
+
+        validate_record_signature!(record, tree, budget)
 
         resolved = resolve(record.reference)
         unless resolved.definition_ref == record.definition_ref && resolved.body.same?(record.body)
@@ -300,6 +323,7 @@ module AdamasV2
       argument_count : Int32,
       call_span : SourceSpan,
       name_span : SourceSpan,
+      budget : ScalarCompileBudget? = nil,
     ) : NominalStaticMethodResolution
       unless @certificate.class == OwnerContextCertificate &&
              @parse_result.same?(parse_result) && @parse_result.tree.try(&.same?(@syntax_tree)) == true
@@ -312,10 +336,10 @@ module AdamasV2
       call = @syntax_tree.resolve(call_ref)
       unless owner_path.kind.path? && !owner_path.path_is_absolute && owner_path.children.size == 1 &&
              call.kind.call? && call.call_form.try(&.receiver_parenthesized?) == true &&
-             call.children == [owner_ref] && call.name == method_name &&
-             argument_count == 0 && same_span?(call.span, call_span) && call.name_span.try { |span| same_span?(span, name_span) } == true &&
+             call.children.first? == owner_ref && argument_count >= 0 && call.children.size == argument_count + 1 &&
+             call.name == method_name && same_span?(call.span, call_span) && call.name_span.try { |span| same_span?(span, name_span) } == true &&
              call.name_span.try(&.start_byte) == name_span.start_byte && call.name_span.try(&.end_byte) == name_span.end_byte
-        return unresolved("source call does not match one direct zero-argument owner method", call_span)
+        return unresolved("source call does not match one direct owner method call", call_span)
       end
 
       receiver_name = @syntax_tree.resolve(owner_path.children.first)
@@ -332,8 +356,15 @@ module AdamasV2
       return unresolved("explicit receiver does not name a certified source owner", call_span) unless record
       record = record.not_nil!
       return unresolved("owner has no direct method with this name", call_span) unless record.definition_name == method_name
+      return unresolved("source call arity differs from its exact method signature", call_span) unless argument_count == record.parameter_count
 
-      NominalStaticMethodResolution.new(record.reference, record.result_type, nil)
+      budget.try(&.consume!(call_span, record.parameter_count * 2)) if record.parameter_count > 0
+      NominalStaticMethodResolution.new(
+        record.reference,
+        record.result_type,
+        record.parameter_types,
+        nil,
+      )
     rescue ex : ArgumentError | IndexError
       unresolved("source call reference is not owned by the indexed syntax tree", call_span)
     end
@@ -357,16 +388,40 @@ module AdamasV2
       name = definition.name
       name_span = definition.name_span
       unless receiver.kind.method_self_receiver? && receiver.value == "self" && signature.kind.method_signature? &&
-             signature.children.size == 1 && body_source.kind.method_body? && body_source.children.size == 1 &&
+             signature.children.size.in?(1, 2) && body_source.kind.method_body? && body_source.children.size == 1 &&
              name && name_span
-        return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "method must be explicit self, zero-argument, and have one body", definition.span)
+        return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "method must be explicit self with at most one positional parameter and one body", definition.span)
       end
 
       if name == "new"
         return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "constructor dispatch is outside the nominal static-method slice", name_span.not_nil!)
       end
 
-      result_ref = signature.children.first
+      signature_refs = signature.children
+      parameter_refs = signature_refs[0...-1]
+      parameters = [] of ScalarParameter
+      unless parameter_refs.empty?
+        budget.consume!(signature.span, parameter_refs.size.to_i32)
+      end
+      parameter_refs.each do |parameter_ref|
+        parameter = tree.resolve(parameter_ref)
+        parameter_name = parameter.name
+        parameter_name_span = parameter.name_span
+        unless parameter.class == SyntaxNode && parameter.kind.method_parameter? &&
+               parameter.children.size == 1 && parameter_name && parameter_name_span
+          return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "nominal static method parameter must be one explicitly typed positional MethodParameter", parameter.span)
+        end
+        restriction = tree.resolve(parameter.children.first)
+        unless restriction.kind.path?
+          return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "nominal static method parameter restriction must be one Int32 path", definition.span)
+        end
+        unless int32_type_path?(tree, restriction)
+          return unavailable(NativeDiagnosticCode::InvalidType, "nominal static method parameters require an explicit Int32 restriction", restriction.span)
+        end
+        parameters << ScalarParameter.new(parameter_name, ScalarValueType::Int32, parameter_name_span, parameter.ref)
+      end
+
+      result_ref = signature_refs.last
       result_node = tree.resolve(result_ref)
       unless int32_type_path?(tree, result_node)
         return unavailable(NativeDiagnosticCode::InvalidType, "nominal static methods require an explicit Int32 result type", result_node.span)
@@ -383,7 +438,7 @@ module AdamasV2
       last = tree.resolve(statements.last).span
       sequence_span = SourceSpan.new(revision, first.start_byte, last.end_byte)
       budget.consume!(definition.span)
-      lowered = ScalarLowerer.new(revision).lower_roots(tree, statements, sequence_span, budget: budget)
+      lowered = ScalarLowerer.new(revision).lower_roots(tree, statements, sequence_span, parameters, budget: budget)
       return NominalStaticMethodIndexUnavailable.new(lowered.diagnostic.not_nil!) unless lowered.success?
 
       scalar_body = lowered.tree.not_nil!
@@ -391,6 +446,7 @@ module AdamasV2
         return unavailable(NativeDiagnosticCode::InvalidType, "nominal static method body must have Int32 type", body_source.span)
       end
 
+      budget.consume!(definition.span, parameters.size) if parameters.size > 0
       PreparedNominalMethod.new(
         owner_proof,
         owner.ref,
@@ -404,6 +460,7 @@ module AdamasV2
         signature.ref,
         body_source.ref,
         body_source.span,
+        parameters,
         scalar_body,
       )
     rescue ex : ScalarBudgetExceeded
@@ -494,6 +551,73 @@ module AdamasV2
       segment.kind.path_segment? && segment.name == "Int32"
     end
 
+    private def validate_record_signature!(
+      record : NominalStaticMethodRecord,
+      tree : SyntaxTree,
+      budget : ScalarCompileBudget? = nil,
+    ) : Nil
+      definition = tree.resolve(record.definition_ref)
+      signature = tree.resolve(record.signature_ref)
+      definition_children = definition.children
+      unless definition.kind.method_def? && definition_children.size == 3 &&
+             definition_children[0] == record.receiver_ref && definition_children[1] == record.signature_ref &&
+             definition_children[2] == record.body_source_ref && signature.kind.method_signature? &&
+             record.parameter_count.in?(0, 1) && signature.children.size == record.parameter_count + 1
+        raise ArgumentError.new("nominal method signature differs from its ordered parameter record")
+      end
+
+      budget.try(&.consume!(record.definition_span, record.parameter_count)) if record.parameter_count > 0
+      parameters = record.parameters
+      parameters.each_with_index do |parameter, index|
+        unless parameter.class == ScalarParameter && parameter.value_type == ScalarValueType::Int32 &&
+               parameter.syntax_ref.class == NodeRef
+          raise ArgumentError.new("nominal method parameter record is not an exact Int32 source fact")
+        end
+        begin
+          parameter.name_span.validate_for!(tree.revision)
+          parameter.syntax_ref.validate_for!(tree.arena_id, @node_count)
+        rescue ArgumentError
+          raise ArgumentError.new("nominal method parameter ref or span is not owned by its exact source signature")
+        end
+        syntax_parameter = begin
+          tree.resolve(signature.children[index])
+        rescue ArgumentError | IndexError
+          raise ArgumentError.new("nominal method signature parameter ref is not source-owned")
+        end
+        unless syntax_parameter.class == SyntaxNode && syntax_parameter.ref == parameter.syntax_ref &&
+               syntax_parameter.kind.method_parameter? && syntax_parameter.children.size == 1 &&
+               syntax_parameter.name == parameter.name && syntax_parameter.name_span.try { |span| same_span?(span, parameter.name_span) } == true
+          raise ArgumentError.new("nominal method parameter fact differs from its exact MethodParameter source node")
+        end
+        restriction = tree.resolve(syntax_parameter.children.first)
+        unless restriction.class == SyntaxNode && source_int32_type_path?(tree, restriction)
+          raise ArgumentError.new("nominal method parameter source restriction is not the exact Int32 type")
+        end
+      end
+
+      result = tree.resolve(signature.children.last)
+      unless source_int32_type_path?(tree, result)
+        raise ArgumentError.new("nominal method source result differs from its Int32 record")
+      end
+
+      # A parameterless record has no parameter/local-slot binding to check;
+      # avoid allocating defensive copies of the complete body-local vectors.
+      return if parameters.empty?
+
+      local_count = record.body.local_count
+      budget.try(&.consume!(record.definition_span, local_count * 2)) if local_count > 0
+      names = record.body.local_names
+      types = record.body.local_types
+      unless names.size == types.size && names.size == record.body.local_count && names.size >= parameters.size
+        raise ArgumentError.new("nominal method body local metadata is incomplete")
+      end
+      parameters.each_with_index do |parameter, index|
+        unless names[index] == parameter.name && types[index] == parameter.value_type
+          raise ArgumentError.new("nominal method parameter slots must match the ordered source signature")
+        end
+      end
+    end
+
     private def self.top_level_refs(tree : SyntaxTree) : Array(NodeRef)
       root = tree.resolve(tree.root)
       root.kind.nop? ? [] of NodeRef : root.kind.expressions? ? root.children : [tree.root]
@@ -520,8 +644,20 @@ module AdamasV2
       left.start_byte == right.start_byte && left.end_byte == right.end_byte
     end
 
+    private def source_int32_type_path?(tree : SyntaxTree, node : SyntaxNode) : Bool
+      return false unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
+
+      segment = tree.resolve(node.children.first)
+      segment.kind.path_segment? && segment.name == "Int32"
+    end
+
     private def unresolved(message : String, range : SourceSpan) : NominalStaticMethodResolution
-      NominalStaticMethodResolution.new(nil, nil, NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax, message, range))
+      NominalStaticMethodResolution.new(
+        nil,
+        nil,
+        [] of ScalarValueType,
+        NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax, message, range),
+      )
     end
   end
 
@@ -538,6 +674,7 @@ module AdamasV2
     getter signature_ref : NodeRef
     getter body_source_ref : NodeRef
     getter body_source_span : SourceSpan
+    getter parameters : Array(ScalarParameter)
     getter body : ScalarTree
 
     def initialize(
@@ -553,8 +690,18 @@ module AdamasV2
       @signature_ref : NodeRef,
       @body_source_ref : NodeRef,
       @body_source_span : SourceSpan,
+      parameters : Array(ScalarParameter),
       @body : ScalarTree,
     )
+      @parameters = parameters.dup
+    end
+
+    def parameters : Array(ScalarParameter)
+      @parameters.dup
+    end
+
+    def parameter_count : Int32
+      @parameters.size
     end
   end
 end

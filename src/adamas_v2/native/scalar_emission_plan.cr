@@ -36,6 +36,10 @@ module AdamasV2
       @parameter_types.dup
     end
 
+    def parameter_count : Int32
+      @parameter_types.size
+    end
+
     def self.issue(
       reference : FunctionRef | NominalStaticMethodRef,
       transport_slot : Int32,

@@ -10,7 +10,7 @@ private RECEIVER_METHOD_NAMED_CALL_GUARD_TARGET = "aarch64-apple-darwin25.6.0"
 private def receiver_method_named_call_guard_revision : AdamasV2::SourceRevision
   source = <<-CR
     class ReceiverMethodNamedCallNativeGuard
-      def self.make(value : Int32) : self
+      def self.make(value : Int32) : Int32
         build(value: value)
       end
     end
@@ -69,7 +69,16 @@ describe "direct-self named call native guard" do
     )
     fresh.success?.should be_false
     fresh.executable_path.should be_nil
-    fresh.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic = fresh.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.message.should eq("named call arguments are outside the native scalar lowering slice")
+    diagnostic.range.should be_a(AdamasV2::SourceSpan)
+    diagnostic_span = diagnostic.range.as(AdamasV2::SourceSpan)
+    diagnostic_span.validate_for!(revision)
+    diagnostic_span.start_byte.should eq(build.span.start_byte)
+    diagnostic_span.end_byte.should eq(build.span.end_byte)
+    build.span.validate_for!(revision)
+    String.new(revision.bytes[diagnostic_span.start_byte.to_i...diagnostic_span.end_byte.to_i]).should eq("build(value: value)")
     File.exists?(fresh_output).should be_false
     Dir.glob(fresh_staging).should be_empty
 
