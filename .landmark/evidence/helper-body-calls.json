@@ -1,0 +1,204 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "schema": 1,
+  "packet_id": "nominal-static-method-helper-body-calls",
+  "title": "Source-bound helper-body calls in the nominal static method slice",
+  "design": {
+    "path": "docs/NOMINAL_STATIC_METHOD_HELPER_CALL_SDD.md",
+    "sha256": "45ed61cc1512a33f7b6068d49ebabeb938fe0cb22a262a2f904adce9fd5b1116",
+    "status": "VERIFIED within the measured helper-dependency profile"
+  },
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded native project route authenticates and executes same-unit owner-qualified calls between eligible nominal static helper methods, including transitive helper chains.",
+    "scope": "Precommit worktree based on HEAD 83ae0829ba3f59ba11a30653c2b4c75a7892b9ec. Exactly two source units and one require edge; root defines no classes; the dependency unit contains a finite budget-limited set of unique direct nongeneric root helper classes, each with exactly one direct public self method, explicit Int32 result, and zero or one explicit positional Int32 parameter. Same-unit owner-qualified method calls in helper bodies are source/scalar bound; reachability is transitive and all helper-unit cycles, including unreachable cycles, are refused.",
+    "not_claimed": [
+      "No fixed owner-count cap is introduced, but each phase remains bounded by its own existing budget; there is no whole-compilation aggregate-budget claim.",
+      "No overload resolution, arbitrary or dynamic dispatch, root-defined helper calls, free-function calls from helper bodies, cross-unit helper calls, recursion, extra units or require edges, generic semantics, constructors, instance methods, or named/default/splat arguments.",
+      "No general Crystal or standard-library compatibility, end-to-end performance or memory claim, LSP readiness, or S0-to-S1-to-S2-to-S3 bootstrap result.",
+      "The postcommit source state has not been rerun."
+    ]
+  },
+  "source_state": {
+    "base_head": "83ae0829ba3f59ba11a30653c2b4c75a7892b9ec",
+    "state": "authenticated_precommit_worktree",
+    "gate_input_count": 543,
+    "source_manifest_sha256": "59ac8926a0ebc10decefd96a761c961cfe9d503fc17ec810c6a41d30d3fd1dac",
+    "inputs_stable_for_all_gates": true,
+    "toolchain_manifest_sha256": "773e211ea16885bb5aebac67bf7e745a62cf882aa0c23c2fe8520211ed84cbfa",
+    "source_bindings": [
+      {
+        "path": "spec/native/nominal_static_method_index_spec.cr",
+        "sha256": "4f807bf5bd65c5fb8127b10d8c61019d64a8b1759bd2fb5fffe069c1e0e913aa"
+      },
+      {
+        "path": "spec/native/project_nominal_static_method_cross_unit_spec.cr",
+        "sha256": "907c1efa28c43b1aa8f67490035993f11ff61767be749571c8fb2c3055f72ec1"
+      },
+      {
+        "path": "spec/native/project_nominal_static_method_inventory_spec.cr",
+        "sha256": "b6ef45f553dddf2ac45ce87cc3291e4a924762cafb2deb9dd989a1f7f4ecd689"
+      },
+      {
+        "path": "src/adamas_v2/native/nominal_static_method_call_graph.cr",
+        "sha256": "402ffdf5031e9c7df934c2df6b8e3efd6030a0ca3ff7af5a5021ee84112f87be"
+      },
+      {
+        "path": "src/adamas_v2/native/nominal_static_method_index.cr",
+        "sha256": "7eeb7773e16bbee335b7d13facb37af36541483d4993336563c7bc610ea8f045"
+      },
+      {
+        "path": "src/adamas_v2/native/nominal_static_method_reservation.cr",
+        "sha256": "a8f2e27de9e0022c4f2c83359efcc8efc19f1575bff4913d9828234d09765f02"
+      },
+      {
+        "path": "src/adamas_v2/native/project_nominal_static_method_helper_graph_validator.cr",
+        "sha256": "f66f414fd902f5f6ad001d83918bd342dc30c7326a9ef0f1e108f5d7857cb9f4"
+      },
+      {
+        "path": "src/adamas_v2/native/project_nominal_static_method_inventory.cr",
+        "sha256": "ee383216df7e8c5bde416d3cb65f5b6762570093cc45e17ed03b49f8d3ec7e53"
+      },
+      {
+        "path": "src/adamas_v2/native/project_nominal_static_method_program_validator.cr",
+        "sha256": "b6aa649fa226286a66801efb62a3953cbcebb33296d8cbeba29cfec613206412"
+      },
+      {
+        "path": "src/adamas_v2/native/project_scalar_lowering.cr",
+        "sha256": "4ffa7fc0489f6ed60cd72cb4858ea5119f11bda5678e916fe94c6d48dbfdb30a"
+      },
+      {
+        "path": "src/adamas_v2/native/scalar_ir.cr",
+        "sha256": "72302334fcfad696277a366524155ab12eb896abd594507ced37406e677c380b"
+      },
+      {
+        "path": "src/adamas_v2/native/scalar_lowering.cr",
+        "sha256": "9cfd02ecac8f2d4589c3574ea0b2ccc2a18c4a02abcf6c9709daf6eeea9e216f"
+      }
+    ]
+  },
+  "measured_contract": {
+    "witnesses": [
+      {
+        "case": "Forward owner-qualified one-argument helper call",
+        "stdout": "VALUE 42\n",
+        "generated_program_stderr": ""
+      },
+      {
+        "case": "Three-hop zero-argument helper chain",
+        "stdout": "VALUE 46\n",
+        "generated_program_stderr": ""
+      },
+      {
+        "case": "Source-order ownership and dense transport",
+        "result": "Transitive reachability is preserved; emitted methods receive dense ordinals in source-owner order, excluding unreachable acyclic methods."
+      },
+      {
+        "case": "Standalone owner-method route",
+        "result": "Existing single-unit root owner-method-call refusal remains intact; helper-body opt-in is limited to the authenticated project dependency index."
+      }
+    ],
+    "binding": "A two-pass private reservation authenticates owner and signature facts before body lowering. Each same-unit owner-qualified source call resolves to its reserved method and is paired bijectively with its scalar call target. Publication and project validation recheck source/scalar binding; exact owner refs are authenticated before ref-keyed map use.",
+    "cycle_policy": "The entire eligible helper unit is checked, including methods unreachable from the root. Any recursive cycle is refused with a diagnostic at a participating call edge.",
+    "budget_scope": "Project lowering uses a shared phase budget for reservation and helper-call work; emission-plan construction has a separate aggregate budget; existing backend resolution uses per-target budgets. Zero-argument work is charged. The earlier authenticate_entry! validation remains charged quadratic work. No whole-compilation aggregate or timing claim is made."
+  },
+  "falsifiers": [
+    "A same-signature sibling-target mutation changes only the scalar helper target while preserving the source call, args, spans, and signature; validation rejects the source/target mismatch.",
+    "Hostile nested-owner references are rejected before hash/equality dispatch; missing and extra reachable-map entries are refused.",
+    "An unreachable helper cycle with an acyclic tail is refused at a participating cycle call edge.",
+    "Near-exhausted budget checks reach helper-edge work after valid admission, including a zero-argument call, and refuse without publishing a partial index or program.",
+    "The prior single-unit root owner-method-call refusal remains a passing control."
+  ],
+  "verification": {
+    "state": "ROOT_AUTHENTICATED",
+    "verdict": "ROBUST within the measured helper-dependency, source/scalar binding, cycle, reachability, phase-local budget, execution, and refusal scope.",
+    "external_root": "/opt/mldata_ssd/adamas-v2/helper-body-calls-20261017-01/verification-green-v5",
+    "canonical_external_root": "/Volumes/Nata's Data/MLData/adamas-v2/helper-body-calls-20261017-01/verification-green-v5",
+    "runner": {
+      "path": "/opt/mldata_ssd/adamas-v2/helper-body-calls-20261017-01/run_helper_green_v5.py",
+      "sha256": "67ad6e85739aabb4baddbab4c55b1a6856de178dc108477f4462d0d974aac11e"
+    },
+    "compiler": {
+      "version": "Crystal 1.21.1 pinned S0",
+      "path": "/opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "sha256": "0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8",
+      "stdlib": "matching pinned Crystal source/src"
+    },
+    "input_manifest": {
+      "path": "inputs/pre-run-input-hashes.json",
+      "sha256": "59ac8926a0ebc10decefd96a761c961cfe9d503fc17ec810c6a41d30d3fd1dac",
+      "bound_rows": 543,
+      "pre_post_identical": true
+    },
+    "root_review": {
+      "path": "reports/root-independent-verification.json",
+      "sha256": "adb68453058d6c6355059dc1f7bd6b902a972f3fd58bd3141f4ea1fa4637c2e4",
+      "verifier_path": "/opt/mldata_ssd/adamas-v2/helper-body-calls-20261017-01/verify_helper_root_v5.py",
+      "verifier_sha256": "22a19a988f04b7149ffc9e203e3da6d17d6b193b5494bc3c617baa76e325ea60"
+    },
+    "summary": {
+      "path": "reports/final-summary.json",
+      "sha256": "b897b658c8d9dd3027b820b91797b8a4a446c3934fae73f095081fbe6a7f5ec4"
+    },
+    "gates": [
+      {
+        "name": "format12",
+        "result": "PASS; natural exit 0; stdout and stderr empty",
+        "receipt": "steps/format-check-owned-cr/step-result.json",
+        "receipt_sha256": "c28e819676a4f3965040ee37c0459d7fdcd2a9a32535508f9af339d6a2f534e5",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "focused10",
+        "result": "PASS; 193 examples / 0 failures / 0 errors / 0 pending; natural exit 0",
+        "receipt": "steps/focused-ten-specs/step-result.json",
+        "receipt_sha256": "94487f7a65f366585fdfc0434fc5c88406a205e102bf17f792a08cbdf36744f7",
+        "stdout_sha256": "4b23b598cd4b06b5beba9ebf49596d0f58f746d15d928218fd3e133134aeb145",
+        "stderr_sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677"
+      },
+      {
+        "name": "full-crystal-spec",
+        "result": "PASS; 1,961 examples / 0 failures / 0 errors / 0 pending; natural exit 0",
+        "receipt": "steps/full-crystal-spec/step-result.json",
+        "receipt_sha256": "f5e095e853f1ca81a749ed43f5d3b8f6a6a64592968fad8d32620fc11ffbe116",
+        "stdout_sha256": "e652ea1cc47a47466b20a290a6ef56cfdedc6b43beca2a9814b32c0a0f31527d",
+        "stderr_sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677"
+      }
+    ],
+    "known_linker_warning": {
+      "bytes": 199,
+      "sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677",
+      "scope": "Pinned-S0 build warning only; generated-program stderr assertions are empty."
+    },
+    "lifecycle": "The independent root audit verified natural exits, reaped children, absent process groups, complete streams through EOF, and no timeout, output cap, signal, or reader error. All 543 bound inputs and toolchain probes matched pre/post snapshots.",
+    "lineage": {
+      "initial_expected_red": [
+        {
+          "path": "/opt/mldata_ssd/adamas-v2/helper-body-calls-20261017-01/verification-red-v1/steps/helper-body-forward-call-red/step-result.json",
+          "sha256": "9bdf2365b1051584993246b16f4362c768245d5c12dbbea7719679f923d75233"
+        },
+        {
+          "path": "/opt/mldata_ssd/adamas-v2/helper-body-calls-20261017-01/verification-red-v1/reports/red-recovery-v1.json",
+          "sha256": "c2942f4eab42387def96768fd84a9e3872caa442f1710c20ab00488bcdb9bea6"
+        },
+        {
+          "path": "/opt/mldata_ssd/adamas-v2/helper-body-calls-20261017-01/verification-red-v1/reports/root-independent-red-review.json",
+          "sha256": "1ecda95ed27939de6868596ea2862a6477e22cc2208d056c331f547f1a6981c6"
+        }
+      ],
+      "intermediate_runs": "V1 stopped at the format gate; V2 and V3 stopped at focused compilation; V4 passed focus but the full suite exposed an unintended single-unit owner-static admission. V5 restored that refusal with default-disabled helper-body resolution outside the authenticated project dependency-index path. Only V5 is the passing result bound by this packet."
+    },
+    "refresh_trigger": "Refresh the applicable gates if any bound source/spec bytes, compiler or stdlib, native toolchain input, SDK, manifest, runner, supervisor, command, or environment changes. Commit metadata alone does not invalidate byte-identical evidence. This evidence is precommit; no postcommit run is claimed.",
+    "cleanup": {
+      "report": "reports/environment-cleanup-v5.json",
+      "sha256": "6e8f8e4f56bf9812a45dd0f9f7ed0f5d6bf6ad8729c7b8298245d04c7dcd1dba",
+      "root_audited": true,
+      "owned_environment_roots_removed": 3,
+      "allocated_bytes_reclaimed": 182185984,
+      "retained_evidence_files": 22,
+      "retained_evidence_unchanged": true
+    }
+  }
+}

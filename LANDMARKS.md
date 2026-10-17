@@ -50,7 +50,7 @@ general resolution, typechecking, lowering, runtime, or bootstrap; the gate
 closure also excludes the SDD, plan, and schema files, which the packet binds
 separately ([Project HIR packet](.landmark/evidence/project-hir-call-binding.json)).
 
-The original cross-unit nominal static-method baseline is **VERIFIED only within its measured two-unit profile**: one root `require "./lib/candidate"`, one parenthesized root receiver call, and one fresh helper class with one direct public zero-argument `self.<name> : Int32` method. Its `42`, `43`, `44`, mixed `84`, and sparse unused-function-slot controls passed. This remains a historical baseline; the bounded multi-owner result below is the current scope. General type checking, arbitrary require topology, full compatibility, performance, LSP, and bootstrap remain open ([baseline SDD](docs/PROJECT_NOMINAL_STATIC_METHOD_EXECUTION_SDD.md), [baseline evidence packet](.landmark/evidence/project-nominal-static-method-execution.json)).
+The original cross-unit nominal static-method baseline is **VERIFIED only within its measured two-unit profile**: one root `require "./lib/candidate"`, one parenthesized root receiver call, and one fresh helper class with one direct public zero-argument `self.<name> : Int32` method. Its `42`, `43`, `44`, mixed `84`, and sparse unused-function-slot controls passed. This remains a historical baseline; the helper-body-call result below is the current scope. General type checking, arbitrary require topology, full compatibility, performance, LSP, and bootstrap remain open ([baseline SDD](docs/PROJECT_NOMINAL_STATIC_METHOD_EXECUTION_SDD.md), [baseline evidence packet](.landmark/evidence/project-nominal-static-method-execution.json)).
 
 The one-parameter increment remains **VERIFIED as a preserved baseline** for
 one explicit `Int32` parameter and `Int32` result on the same captured route.
@@ -58,22 +58,25 @@ one explicit `Int32` parameter and `Int32` result on the same captured route.
 source-provenance, argument-rebinding, parameter-type, named-call-refusal, and
 no-publication checks remain in its [SDD](docs/NOMINAL_STATIC_METHOD_INT32_PARAMETER_SDD.md)
 and [evidence packet](.landmark/evidence/nominal-static-method-int32-parameter.json).
+The helper-body-call increment below is the current cross-unit scope and
+preserves this baseline.
 
-The current multi-owner increment is **VERIFIED only within this bounded
+The current helper-body-call increment is **VERIFIED only within this bounded
 profile**: exactly two units and one require edge; the root defines no classes;
-each helper is a unique direct nongeneric root class with one direct public
-`self` method, an explicit `Int32` result, and zero or one explicit positional
-`Int32` parameter. Same-name/signature methods and mixed zero/one-parameter
-owners are covered. Two owners executed as `VALUE 43\n`; the three-owner
-control executed as `VALUE 46\n`; the later-owner-only control retained source
-slot 1 while emitting dense transport slot 0. The 64-owner certificate fixture
-checks ordered owner refs, not performance. V5 format14, focused9 (157
-examples), and full (1,952 examples) passed on one stable 540-input precommit
-snapshot. Root's verdict is **ROBUST within the measured exact owner-definition
-binding, two-way coverage, phase-local budget, execution, and refusal guards**.
-The lowerer and emission-plan budgets are phase-local; backend per-target
-resolution remains separately budgeted. No end-to-end budget or performance,
-general dispatch, full compatibility, or bootstrap claim is made ([SDD](docs/NOMINAL_STATIC_METHOD_MULTI_OWNER_SDD.md), [evidence](.landmark/evidence/nominal-static-method-multi-owner.json)).
+each eligible helper is a unique direct nongeneric root class with one direct
+public `self` method, an explicit `Int32` result, and zero or one explicit
+positional `Int32` parameter. Owners may mix arities and share a method
+name/signature. Same-unit owner-qualified helper calls are authenticated and
+transitive; cycles anywhere in the helper unit are refused, including
+unreachable cycles. The forward-call witness executed as `VALUE 42\n`, and the
+three-hop zero-argument chain as `VALUE 46\n`. V5 format12, focused10 (193
+examples), and full (1,961 examples) passed on one stable 543-input precommit
+snapshot. Root's verdict is **ROBUST within the measured source/scalar edge
+binding, cycle refusal, reachability, phase-local budget, execution, and refusal
+guards**. The lowerer and emission-plan budgets are phase-local; backend
+per-target resolution remains separately budgeted. Charged quadratic
+`authenticate_entry!` work remains, and no end-to-end budget or performance,
+general dispatch, full compatibility, or bootstrap claim is made ([SDD](docs/NOMINAL_STATIC_METHOD_HELPER_CALL_SDD.md), [evidence](.landmark/evidence/helper-body-calls.json)).
 
 Raw character literals are **VERIFIED only** for the measured unescaped-scalar parser corridor, leaf/source-owner guards, strict current graph-v2 reader guard, and one selected full-AST fixture. The ASCII `CharacterProbe` comparison matched all seven pinned ClassDef nodes to twelve source-span candidate references. The parser admits raw LF and lone CR as a scalar; projection refuses those values, and valid Crystal escape spellings remain outside this projection. The full06 suite passed 95 specs / 1,384 examples on its separate stable 2,431-input precommit snapshot at HEAD `8d0712ba5dde02485bf9349f3eece5a82b6f2b28`. The graph-v2 guard passed, but no fresh current compiler-closure graph capture ran; the historical 118-member source-only inventory for Adamas v2 (static local-require manifest schema `adamas-v2-static-literal-local-require-closure/v1`) is stale and the direct fixture is outside it. This adds no Char typing, `.ord`, native Char execution, compiler-source-corpus AST parity, full Crystal compatibility, or S1/bootstrap ([SDD](docs/CHARACTER_LITERAL_SDD.md), [evidence packet](.landmark/evidence/raw-character-literal-syntax.json)).
 

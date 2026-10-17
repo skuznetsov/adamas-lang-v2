@@ -1,4 +1,9 @@
 module AdamasV2
+  # Forward declaration for the one build-only resolver accepted below. The
+  # implementation is private and is loaded with nominal_static_method_index.
+  private class NominalStaticMethodReservation
+  end
+
   class ScalarLoweringResult
     getter tree : ScalarTree?
     getter diagnostic : NativeDiagnostic?
@@ -34,6 +39,7 @@ module AdamasV2
     @budget : ScalarCompileBudget?
     @nominal_method_index : NominalStaticMethodIndex?
     @project_nominal_method_resolver : ProjectNominalStaticMethodCallResolver?
+    @nominal_method_reservation : NominalStaticMethodReservation?
 
     def initialize(@revision : SourceRevision)
       @nodes = [] of ScalarNode
@@ -47,6 +53,7 @@ module AdamasV2
       @budget = nil
       @nominal_method_index = nil
       @project_nominal_method_resolver = nil
+      @nominal_method_reservation = nil
     end
 
     def lower(syntax_tree : SyntaxTree) : ScalarLoweringResult
@@ -75,6 +82,7 @@ module AdamasV2
       budget : ScalarCompileBudget? = nil,
       nominal_method_index : NominalStaticMethodIndex? = nil,
       project_nominal_method_resolver : ProjectNominalStaticMethodCallResolver? = nil,
+      nominal_method_reservation : NominalStaticMethodReservation? = nil,
     ) : ScalarLoweringResult
       unless syntax_tree.revision.id == @revision.id
         return failure(NativeDiagnosticCode::InvalidScalarTree, "syntax tree belongs to another source revision")
@@ -90,7 +98,18 @@ module AdamasV2
       @budget = budget
       @nominal_method_index = nominal_method_index
       @project_nominal_method_resolver = project_nominal_method_resolver
+      @nominal_method_reservation = nominal_method_reservation
       @arena_id = ArenaId.create(@revision, "scalar")
+
+      if nominal_method_reservation && (call_resolver || nominal_method_index || project_nominal_method_resolver)
+        return failure(NativeDiagnosticCode::InvalidScalarTree, "nominal source-call resolvers cannot be combined")
+      end
+
+      if reservation = nominal_method_reservation
+        unless reservation.class == NominalStaticMethodReservation && reservation.bound_to?(syntax_tree, @revision)
+          return failure(NativeDiagnosticCode::InvalidScalarTree, "nominal source-call reservation is bound to another parse tree")
+        end
+      end
 
       if index = nominal_method_index
         unless index.revision.same?(@revision) && index.syntax_tree.same?(syntax_tree) &&
@@ -283,6 +302,15 @@ module AdamasV2
     end
 
     private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
+      if @nominal_method_reservation
+        if budget = @budget
+          child_count = syntax_node.child_count
+          if child_count > 0
+            budget.consume!(syntax_node.span, child_count)
+            budget.consume!(syntax_node.span, child_count)
+          end
+        end
+      end
       if syntax_node.children.any? { |child| syntax_tree.resolve(child).kind.named_argument? }
         fail_lowering(
           NativeDiagnosticCode::UnsupportedSyntax,
@@ -438,6 +466,17 @@ module AdamasV2
                          syntax_name_span,
                          @budget,
                        )
+                     elsif reservation = @nominal_method_reservation
+                       reservation.resolve_source_call(
+                         syntax_tree,
+                         owner_ref,
+                         syntax_node.ref,
+                         name,
+                         argument_count,
+                         syntax_node.span,
+                         syntax_name_span,
+                         @budget,
+                       )
                      else
                        fail_lowering(
                          NativeDiagnosticCode::UnsupportedSyntax,
@@ -463,6 +502,7 @@ module AdamasV2
           syntax_node.span
         )
         @budget.try(&.consume!(syntax_node.span, argument_count)) if argument_count > 0
+        @budget.try(&.consume!(syntax_node.span)) if @nominal_method_reservation
         parameter_types = resolution.parameter_types
         argument_refs = [] of NodeRef
         children.each_with_index do |child, index|

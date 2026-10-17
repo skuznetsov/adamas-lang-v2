@@ -150,6 +150,67 @@ private def project_nominal_cross_unit_execute(
   end
 end
 
+private def project_nominal_cross_unit_execute_and_check_reachable(
+  root_source : String,
+  helper_source : String,
+  expected_value : Int32,
+  expected_owners : Array(String),
+  excluded_owners : Array(String),
+) : Nil
+  workspace = ProjectNominalCrossUnitWorkspace.new(root_source, helper_source)
+  output = workspace.absolute("native-output")
+  begin
+    parsed = project_nominal_cross_unit_parse(workspace)
+    parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+    parsed.sources.units.size.should eq(2)
+    result = AdamasV2::NativeSliceCompiler.new(PROJECT_NOMINAL_CROSS_UNIT_MANIFEST).compile(
+      parsed,
+      output,
+      PROJECT_NOMINAL_CROSS_UNIT_TARGET,
+      "debug",
+      true
+    )
+    unless result.success?
+      project_nominal_cross_unit_no_artifacts(workspace, output)
+    end
+    result.success?.should be_true, result.diagnostic.try(&.message)
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+    Process.run(result.executable_path.not_nil!, output: stdout, error: stderr).success?.should be_true
+    stdout.to_s.should eq("VALUE #{expected_value}\n")
+    stderr.to_s.should eq("")
+
+    index_budget = AdamasV2::ProjectNominalIndexBudget.new(
+      max_units: 2,
+      max_nodes: 20_000_i64,
+      max_require_edges: 1_i64,
+      max_events: 20_000_i64,
+      max_unit_depth: 1,
+      max_ast_depth: 256,
+      max_total_source_bytes: 65_536_i64
+    )
+    source_seal = AdamasV2::ProjectSourceOrigins.seal(parsed, index_budget)
+    source_seal.should be_a(AdamasV2::ProjectSourceOriginsSealed)
+    origins = source_seal.as(AdamasV2::ProjectSourceOriginsSealed).origins
+    functions = AdamasV2::ProjectFunctionInventory.build(origins)
+    scalar_budget = AdamasV2::ScalarCompileBudget.new
+    methods = AdamasV2::ProjectNominalStaticMethodInventory.build(origins, index_budget, scalar_budget)
+    lowering = AdamasV2::ProjectScalarProgramLowerer.new(
+      origins,
+      functions,
+      origins.root_origin,
+      nominal_method_inventory: methods
+    ).lower(scalar_budget)
+    lowering.success?.should be_true, lowering.unavailable.try(&.diagnostic.message)
+    reachable = lowering.program.not_nil!.reachable_nominal_methods(scalar_budget)
+    reachable_names = reachable.values.map { |entry| entry.method_record.owner_name }.sort
+    reachable_names.should eq(expected_owners.sort)
+    excluded_owners.each { |name| reachable_names.should_not contain(name) }
+  ensure
+    workspace.remove
+  end
+end
+
 private def project_nominal_cross_unit_refuse(
   root_source : String,
   helper_source : String,
@@ -278,6 +339,78 @@ describe AdamasV2::NativeSliceCompiler do
       "require \"./lib/candidate\"\nCounter.answer(41)\n",
       "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\n",
       42
+    )
+  end
+
+  it "executes a forward same-unit helper-method call and reaches both methods" do
+    root_source = "require \"./lib/candidate\"\nCaller.run(41)\n"
+    helper_source = "class Caller\n  def self.run(value : Int32) : Int32\n    Callee.bump(value)\n  end\nend\nclass Callee\n  def self.bump(value : Int32) : Int32\n    value + 1\n  end\nend\n"
+    workspace = ProjectNominalCrossUnitWorkspace.new(root_source, helper_source)
+    output = workspace.absolute("native-output")
+    begin
+      parsed = project_nominal_cross_unit_parse(workspace)
+      parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+      parsed.sources.units.size.should eq(2)
+
+      result = AdamasV2::NativeSliceCompiler.new(PROJECT_NOMINAL_CROSS_UNIT_MANIFEST).compile(
+        parsed,
+        output,
+        PROJECT_NOMINAL_CROSS_UNIT_TARGET,
+        "debug",
+        true
+      )
+      unless result.success?
+        project_nominal_cross_unit_no_artifacts(workspace, output)
+      end
+      result.success?.should be_true, result.diagnostic.try(&.message)
+      stdout = IO::Memory.new
+      stderr = IO::Memory.new
+      Process.run(result.executable_path.not_nil!, output: stdout, error: stderr).success?.should be_true
+      stdout.to_s.should eq("VALUE 42\n")
+      stderr.to_s.should eq("")
+
+      index_budget = AdamasV2::ProjectNominalIndexBudget.new(
+        max_units: 2,
+        max_nodes: 20_000_i64,
+        max_require_edges: 1_i64,
+        max_events: 20_000_i64,
+        max_unit_depth: 1,
+        max_ast_depth: 256,
+        max_total_source_bytes: 65_536_i64
+      )
+      source_seal = AdamasV2::ProjectSourceOrigins.seal(parsed, index_budget)
+      source_seal.should be_a(AdamasV2::ProjectSourceOriginsSealed)
+      origins = source_seal.as(AdamasV2::ProjectSourceOriginsSealed).origins
+      functions = AdamasV2::ProjectFunctionInventory.build(origins)
+      scalar_budget = AdamasV2::ScalarCompileBudget.new
+      methods = AdamasV2::ProjectNominalStaticMethodInventory.build(
+        origins,
+        index_budget,
+        scalar_budget
+      )
+      lowering = AdamasV2::ProjectScalarProgramLowerer.new(
+        origins,
+        functions,
+        origins.root_origin,
+        nominal_method_inventory: methods
+      ).lower(scalar_budget)
+      lowering.success?.should be_true, lowering.unavailable.try(&.diagnostic.message)
+      program = lowering.program.not_nil!
+      reachable = program.reachable_nominal_methods(scalar_budget)
+      reachable.size.should eq(2)
+      reachable.values.map { |entry| entry.method_record.owner_name }.sort.should eq(["Callee", "Caller"])
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "executes a zero-argument forward edge through three methods and excludes an unused owner" do
+    project_nominal_cross_unit_execute_and_check_reachable(
+      "require \"./lib/candidate\"\nCaller.run()\n",
+      "class Caller\n  def self.run : Int32\n    Callee.answer()\n  end\nend\nclass Callee\n  def self.answer : Int32\n    Tail.bump(41)\n  end\nend\nclass Tail\n  def self.bump(value : Int32) : Int32\n    value + 5\n  end\nend\nclass Unused\n  def self.answer(value : Int32) : Int32\n    value + 100\n  end\nend\n",
+      46,
+      ["Caller", "Callee", "Tail"],
+      ["Unused"],
     )
   end
 
@@ -424,12 +557,21 @@ describe AdamasV2::NativeSliceCompiler do
     end
   end
 
-  it "refuses transitive helper-body calls instead of adding a project call form" do
+  it "keeps free-function calls from helper bodies outside the nominal helper-call lane" do
     project_nominal_cross_unit_refuse(
       "require \"./lib/candidate\"\nCounter.answer()\n",
       "def increment(value : Int32) : Int32\n  value + 1\nend\nclass Counter\n  def self.answer : Int32\n    increment(41)\n  end\nend\n",
       AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
       "increment"
+    )
+  end
+
+  it "refuses a cycle in unreachable helpers at an actual cycle call edge" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCaller.run()\n",
+      "class Caller\n  def self.run : Int32\n    42\n  end\nend\nclass CycleA\n  def self.step : Int32\n    CycleB.step()\n    Tail.answer()\n  end\nend\nclass CycleB\n  def self.step : Int32\n    CycleA.step()\n  end\nend\nclass Tail\n  def self.answer : Int32\n    7\n  end\nend\n",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
+      "CycleA.step()"
     )
   end
 

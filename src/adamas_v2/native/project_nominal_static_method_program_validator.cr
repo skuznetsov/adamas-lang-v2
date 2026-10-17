@@ -1,6 +1,7 @@
 require "set"
 require "./project_scalar_program"
 require "./project_nominal_static_method_call_resolver"
+require "./project_nominal_static_method_helper_graph_validator"
 
 module AdamasV2
   # Independently checks the root's nominal-method call lane. FunctionRef
@@ -153,6 +154,7 @@ module AdamasV2
       ProjectScalarProgramValidator.validate_source_graph!(source_origins, budget)
       root_span = root_origin.tree.resolve(root_origin.tree.root).span
       validate_main_sequence!(root_origin, main, budget)
+      helper_graph = ProjectNominalStaticMethodHelperGraphValidator.new(source_origins, methods, budget, root_span)
 
       resolver = ProjectNominalStaticMethodCallResolver.new(source_origins, methods, root_origin)
       expected_calls = [] of NodeRef
@@ -176,11 +178,9 @@ module AdamasV2
         reference = target.nominal_static_method_ref
         next unless reference
 
-        # Authenticate the method owner/slot before any method-ref Hash use.
-        canonical = methods.resolve_method!(reference, budget)
-        unless reference.class == NominalStaticMethodRef && canonical.method_record.reference == reference
-          raise ArgumentError.new("project main method target is not owned by this inventory")
-        end
+        # The ref-keyed map is built only after each canonical entry was
+        # authenticated; consult it only after checking the exact ref class.
+        helper_graph.entry_for!(reference)
 
         syntax_ref = node.function_syntax_ref || raise ArgumentError.new("nominal method call has no source syntax ref")
         syntax_ref.validate_for!(root_origin.tree.arena_id, root_origin.tree.node_count)
@@ -190,19 +190,22 @@ module AdamasV2
         scalar_method_calls[syntax_ref] = node
       end
 
-      reached = {} of NominalStaticMethodRef => ProjectNominalStaticMethodEntry
+      root_targets = [] of NominalStaticMethodRef
       expected_calls.each do |call_ref|
         source_call = root_origin.tree.resolve(call_ref)
         budget.consume!(source_call.span)
         name = source_call.name || raise ArgumentError.new("root method call has no source name")
         name_span = source_call.name_span || raise ArgumentError.new("root method call has no source name span")
-        owner_ref = source_call.children.first? || raise ArgumentError.new("root method call has no receiver path")
+        source_child_count = source_call.child_count.to_i64
+        charge_count!(budget, source_call.span, source_child_count * 2_i64)
+        source_children = source_call.children
+        owner_ref = source_children.first? || raise ArgumentError.new("root method call has no receiver path")
         resolution = resolver.resolve_source_call(
           root_origin.tree,
           owner_ref,
           call_ref,
           name,
-          (source_call.children.size - 1).to_i32,
+          (source_children.size - 1).to_i32,
           source_call.span,
           name_span,
           budget,
@@ -213,7 +216,7 @@ module AdamasV2
 
         reference = resolution.reference || raise ArgumentError.new("resolved root method call has no method reference")
         result_type = resolution.result_type || raise ArgumentError.new("resolved root method call has no result type")
-        entry = methods.resolve_method!(reference, budget)
+        entry = helper_graph.entry_for!(reference)
         record = entry.method_record
         unless record.class == NominalStaticMethodRecord && record.reference == reference &&
                record.result_type == result_type && record.body.result_type == result_type
@@ -234,34 +237,33 @@ module AdamasV2
           name,
           name_span,
           parameter_types,
+          budget,
         )
 
         supplied_entry = reachable[record.reference]?
         unless supplied_entry && supplied_entry.same_binding?(entry, budget)
           raise ArgumentError.new("reachable method map differs from the source-resolved root call")
         end
-
-        unless reached.has_key?(record.reference)
-          reached[record.reference] = entry
-          validate_method_body!(source_origins, methods, entry, budget)
-        end
+        budget.consume!(source_call.span)
+        root_targets << record.reference
       end
 
       unless scalar_method_calls.size == expected_calls.size
         raise ArgumentError.new("scalar method-call nodes differ from root source receiver calls")
       end
-      unless reachable.size == reached.size
-        raise ArgumentError.new("reachable method map contains missing or unreachable entries")
+      expected_reachable = helper_graph.reachable_from!(root_targets, budget, root_span)
+      unless reachable.size == expected_reachable.size
+        raise ArgumentError.new("reachable method map differs from the transitive source call closure")
       end
 
       reachable.each do |reference, entry|
         unless reference.class == NominalStaticMethodRef && entry.class == ProjectNominalStaticMethodEntry
           raise ArgumentError.new("reachable method map contains an inexact entry")
         end
-        canonical = methods.resolve_method!(reference, budget)
-        expected = reached[canonical.method_record.reference]?
+        canonical = helper_graph.entry_for!(reference)
+        expected = expected_reachable[reference]?
         unless expected && entry.same_binding?(canonical, budget) && entry.same_binding?(expected.not_nil!, budget)
-          raise ArgumentError.new("reachable method map contains a copied or unreachable entry")
+          raise ArgumentError.new("reachable method map contains a copied or non-transitive entry")
         end
       end
     end
@@ -317,75 +319,34 @@ module AdamasV2
       name : String,
       name_span : SourceSpan,
       parameter_types : Array(ScalarValueType),
+      budget : ScalarCompileBudget,
     ) : Nil
+      unless scalar.class == ScalarNode
+        raise ArgumentError.new("scalar method call is not an exact scalar node")
+      end
+      parameter_count = parameter_types.size.to_i64
+      child_snapshot_cost = source_call.child_count.to_i64 + scalar.child_count.to_i64
+      charge_count!(budget, source_call.span, child_snapshot_cost)
+      source_children = source_call.children
+      scalar_children = scalar.children
       target = scalar.call_target
-      unless scalar.class == ScalarNode && scalar.kind.function_call? &&
+      unless scalar.kind.function_call? &&
              target && target.class == ScalarCallTarget && target.nominal_static_method_ref == reference &&
              target.function_ref.nil? && scalar.name == name &&
              scalar.call_result_type == result_type && main.value_type(scalar.ref) == result_type &&
              scalar.function_syntax_ref == source_call.ref && scalar.function_name_span &&
-             source_call.kind.call? && source_call.children.size == parameter_types.size + 1 &&
-             scalar.children.size == parameter_types.size &&
+             source_call.kind.call? && source_children.size == parameter_count + 1 &&
+             scalar_children.size == parameter_count &&
              same_span?(scalar.span, source_call.span, origin.revision) &&
              same_span?(scalar.function_name_span.not_nil!, name_span, origin.revision)
         raise ArgumentError.new("scalar method call differs from its source-resolved target")
       end
-      scalar.children.each_with_index do |argument_ref, index|
-        source_argument = origin.tree.resolve(source_call.children[index + 1])
+      scalar_children.each_with_index do |argument_ref, index|
+        source_argument = origin.tree.resolve(source_children[index + 1])
         scalar_argument = main.resolve(argument_ref)
         unless same_span?(scalar_argument.span, source_argument.span, origin.revision) &&
                main.value_type(argument_ref) == parameter_types[index]
           raise ArgumentError.new("scalar method argument differs from its exact source span or parameter type")
-        end
-      end
-    end
-
-    private def self.validate_method_body!(
-      source_origins : ProjectSourceOrigins,
-      methods : ProjectNominalStaticMethodInventory,
-      entry : ProjectNominalStaticMethodEntry,
-      budget : ScalarCompileBudget,
-    ) : Nil
-      methods.authenticate_entry!(entry, budget)
-      origin = entry.origin
-      record = entry.method_record
-      unless origin.class == ProjectSourceOrigin && source_origins.owns?(origin) &&
-             record.class == NominalStaticMethodRecord && record.result_type == ScalarValueType::Int32 &&
-             record.body.class == ScalarTree && record.body.revision.same?(origin.revision)
-        raise ArgumentError.new("nominal method body is not owned by its indexed source")
-      end
-
-      definition = origin.tree.resolve(record.definition_ref)
-      body_source = origin.tree.resolve(record.body_source_ref)
-      unless definition.kind.method_def? && definition.children.size == 3 &&
-             definition.children[0] == record.receiver_ref && definition.children[1] == record.signature_ref &&
-             definition.children[2] == record.body_source_ref && body_source.kind.method_body?
-        raise ArgumentError.new("nominal method body ref differs from its exact method definition")
-      end
-
-      source_pending = [record.body_source_ref]
-      until source_pending.empty?
-        source_ref = source_pending.pop
-        source_node = origin.tree.resolve(source_ref)
-        budget.consume!(source_node.span)
-        if source_node.kind.call?
-          form = source_node.call_form
-          unless form && form.operator?
-            raise ArgumentError.new("nominal method body cannot contain project or transitive calls")
-          end
-        end
-        source_node.children.each { |child| source_pending << child }
-      end
-
-      body = record.body
-      charge_count!(budget, body.resolve(body.root).span, body.root.index + 1_i64)
-      body.nodes.each do |node|
-        unless node.class == ScalarNode
-          raise ArgumentError.new("nominal method body contains an inexact scalar node")
-        end
-        budget.consume!(node.span)
-        if node.kind.function_call?
-          raise ArgumentError.new("nominal method body cannot contain project or transitive calls")
         end
       end
     end

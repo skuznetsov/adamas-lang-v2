@@ -285,17 +285,119 @@ module AdamasV2
       methods = @nominal_method_inventory
       return {} of NominalStaticMethodRef => ProjectNominalStaticMethodEntry unless methods
 
+      root_span = main.resolve(main.root).span
+      canonicalized = canonical_nominal_method_entries(methods.not_nil!, budget, root_span)
+      canonical = canonicalized[0]
+      canonical_index = canonicalized[1]
       result = {} of NominalStaticMethodRef => ProjectNominalStaticMethodEntry
-      charge_count!(budget, main.resolve(main.root).span, main.root.index + 1_i64)
+      pending = [] of NominalStaticMethodRef
+      charge_count!(budget, root_span, main.root.index + 1_i64)
       main.nodes.each do |node|
+        unless node.class == ScalarNode
+          raise ArgumentError.new("project main contains an inexact scalar node")
+        end
         reference = node.nominal_static_method_ref
         next unless reference
 
+        enqueue_nominal_method!(reference, node.span, canonical, canonical_index, result, pending, budget)
         budget.consume!(node.span)
-        entry = methods.not_nil!.resolve_method!(reference, budget)
-        result[reference] = entry
+      end
+
+      cursor = 0
+      while cursor < pending.size
+        reference = pending[cursor]
+        cursor += 1
+        entry = result[reference]?
+        raise ArgumentError.new("reachable nominal method is absent from its canonical map") unless entry
+
+        body = entry.not_nil!.method_record.body
+        body_span = body.resolve(body.root).span
+        charge_count!(budget, body_span, body.root.index + 1_i64)
+        body.nodes.each do |node|
+          unless node.class == ScalarNode
+            raise ArgumentError.new("nominal method body contains an inexact scalar node")
+          end
+          next unless node.kind.function_call?
+
+          target = node.call_target
+          unless target && target.class == ScalarCallTarget && target.function_ref.nil?
+            raise ArgumentError.new("nominal helper call does not carry an exact nominal target")
+          end
+          child_reference = target.not_nil!.nominal_static_method_ref
+          raise ArgumentError.new("nominal helper call has no method reference") unless child_reference
+          enqueue_nominal_method!(child_reference.not_nil!, node.span, canonical, canonical_index, result, pending, budget)
+          budget.consume!(node.span)
+        end
       end
       result
+    end
+
+    private def canonical_nominal_method_entries(
+      methods : ProjectNominalStaticMethodInventory,
+      budget : ScalarCompileBudget,
+      span : SourceSpan,
+    ) : Tuple(Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry), NominalStaticMethodIndex?)
+      count = methods.entry_count.to_i64
+      # Charge the defensive entry snapshot and the ref-keyed map before either
+      # collection is materialized or grows.
+      charge_count!(budget, span, count)
+      entries = methods.entries
+      unless entries.size.to_i64 == count
+        raise ArgumentError.new("nominal method inventory changed while taking its entry snapshot")
+      end
+      charge_count!(budget, span, count)
+      canonical = {} of NominalStaticMethodRef => ProjectNominalStaticMethodEntry
+      canonical_index : NominalStaticMethodIndex? = nil
+      entries.each do |entry|
+        methods.authenticate_entry!(entry, budget)
+        record = entry.method_record
+        reference = record.reference
+        unless reference.class == NominalStaticMethodRef &&
+               entry.method_index.resolve(reference) == record
+          raise ArgumentError.new("nominal inventory entry has no canonical method reference")
+        end
+        if owner_index = canonical_index
+          unless entry.method_index.table_owner == owner_index.table_owner &&
+                 entry.method_index.parse_result.same?(owner_index.parse_result) &&
+                 entry.method_index.syntax_tree.same?(owner_index.syntax_tree)
+            raise ArgumentError.new("nominal inventory entries do not share one helper index")
+          end
+        else
+          canonical_index = entry.method_index
+        end
+        if canonical.has_key?(reference)
+          raise ArgumentError.new("nominal inventory contains a duplicate method reference")
+        end
+        canonical[reference] = entry
+      end
+      {canonical, canonical_index}
+    end
+
+    private def enqueue_nominal_method!(
+      reference : NominalStaticMethodRef,
+      span : SourceSpan,
+      canonical : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry),
+      canonical_index : NominalStaticMethodIndex?,
+      reached : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry),
+      pending : Array(NominalStaticMethodRef),
+      budget : ScalarCompileBudget,
+    ) : Nil
+      unless reference.class == NominalStaticMethodRef
+        raise ArgumentError.new("nominal call has an inexact method reference")
+      end
+      index = canonical_index || raise ArgumentError.new("nominal call has no authenticated helper index")
+      # The owner's class/slot must be checked before invoking the ref's hash.
+      record = index.resolve(reference)
+      entry = canonical[reference]?
+      unless entry && entry.not_nil!.method_record.reference == reference && entry.not_nil!.method_record == record
+        raise ArgumentError.new("nominal call target is not in the authenticated helper unit")
+      end
+      return if reached.has_key?(reference)
+
+      # A new map entry and work-queue slot are both charged before insertion.
+      budget.consume!(span, 2)
+      reached[reference] = entry.not_nil!
+      pending << reference
     end
 
     private def charge_count!(budget : ScalarCompileBudget, span : SourceSpan, count : Int64) : Nil

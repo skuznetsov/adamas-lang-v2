@@ -164,6 +164,27 @@ end
 module AdamasV2
   # These adversarial values are test-local. Production constructors and
   # visibility remain unchanged; the probes verify rejection ordering.
+  private class ProjectInventoryHostileNestedTableOwner < NominalStaticMethodTableOwner
+    getter hash_calls : Int32
+    getter equality_calls : Int32
+
+    def initialize(nonce : UInt64)
+      super(nonce)
+      @hash_calls = 0
+      @equality_calls = 0
+    end
+
+    def hash(hasher)
+      @hash_calls += 1
+      super
+    end
+
+    def ==(other : NominalStaticMethodTableOwner) : Bool
+      @equality_calls += 1
+      true
+    end
+  end
+
   private class ProjectInventoryDispatchMethodRef < NominalStaticMethodRef
     getter hash_calls : Int32
     getter slot_calls : Int32
@@ -633,6 +654,10 @@ module AdamasV2
     def project_inventory_replace_function_syntax_ref_for_test!(reference : NodeRef) : Nil
       @function_syntax_ref = reference
     end
+
+    def project_inventory_replace_call_target_for_test!(target : ScalarCallTarget) : Nil
+      @call_target = target
+    end
   end
 
   class ScalarTree
@@ -659,6 +684,68 @@ module AdamasV2
     program.main.nodes.find do |node|
       node.kind.function_call? && !node.nominal_static_method_ref.nil?
     end.not_nil!
+  end
+
+  def self.project_inventory_helper_call_node(
+    methods : ProjectNominalStaticMethodInventory,
+    owner_name : String,
+  ) : ScalarNode
+    entry = methods.entries.find { |candidate| candidate.method_record.owner_name == owner_name }.not_nil!
+    entry.method_record.body.nodes.find do |node|
+      node.kind.function_call? && node.call_target.try(&.nominal_static_method?) == true
+    end.not_nil!
+  end
+
+  # The test-local facade keeps the production graph validator private while
+  # letting an adversary authenticate the inventory before mutating a body.
+  private class ProjectInventoryPreparedHelperGraphProbe
+    @validator : ProjectNominalStaticMethodHelperGraphValidator
+
+    def initialize(
+      origins : ProjectSourceOrigins,
+      methods : ProjectNominalStaticMethodInventory,
+      budget : ScalarCompileBudget,
+      span : SourceSpan,
+    )
+      @validator = ProjectNominalStaticMethodHelperGraphValidator.new(origins, methods, budget, span)
+    end
+
+    def reachable_from!(
+      roots : Array(NominalStaticMethodRef),
+      budget : ScalarCompileBudget,
+      span : SourceSpan,
+    ) : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
+      @validator.reachable_from!(roots, budget, span)
+    end
+  end
+
+  def self.project_inventory_prepare_helper_graph(
+    origins : ProjectSourceOrigins,
+    methods : ProjectNominalStaticMethodInventory,
+    budget : ScalarCompileBudget,
+    span : SourceSpan,
+  ) : ProjectInventoryPreparedHelperGraphProbe
+    ProjectInventoryPreparedHelperGraphProbe.new(origins, methods, budget, span)
+  end
+
+  def self.project_inventory_helper_graph_reachable_from!(
+    probe : ProjectInventoryPreparedHelperGraphProbe,
+    roots : Array(NominalStaticMethodRef),
+    budget : ScalarCompileBudget,
+    span : SourceSpan,
+  ) : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
+    probe.reachable_from!(roots, budget, span)
+  end
+
+  def self.project_inventory_hostile_nested_table_owner : NominalStaticMethodTableOwner
+    ProjectInventoryHostileNestedTableOwner.new(Random::Secure.rand(UInt64))
+  end
+
+  def self.project_inventory_hostile_nested_table_owner_counts(
+    owner : NominalStaticMethodTableOwner,
+  ) : Tuple(Int32, Int32)
+    hostile = owner.as(ProjectInventoryHostileNestedTableOwner)
+    {hostile.hash_calls, hostile.equality_calls}
   end
 
   def self.project_inventory_inject_dispatch_ref(
@@ -786,6 +873,201 @@ describe AdamasV2::ProjectNominalStaticMethodInventory do
       resolved.reference.should eq(offset.method_record.reference)
       resolved.transport_slot.should eq(0)
       resolved.symbol.should eq("adamas_project_method0")
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "rejects a same-signature sibling target substituted into a helper call" do
+    workspace = ProjectNominalInventoryWorkspace.new(
+      "require \"./lib/candidate\"\nCaller.run(41)\n",
+      "class Caller\n  def self.run(value : Int32) : Int32\n    Callee.bump(value)\n  end\nend\nclass Callee\n  def self.bump(value : Int32) : Int32\n    value + 1\n  end\nend\nclass Other\n  def self.bump(value : Int32) : Int32\n    value * 2\n  end\nend\n",
+    )
+    begin
+      origins = project_nominal_inventory_origins(workspace)
+      methods = project_nominal_inventory_build(origins)
+      functions, program = project_nominal_inventory_program(origins, methods)
+      caller = methods.entries.find { |entry| entry.method_record.owner_name == "Caller" }.not_nil!
+      callee = methods.entries.find { |entry| entry.method_record.owner_name == "Callee" }.not_nil!
+      other = methods.entries.find { |entry| entry.method_record.owner_name == "Other" }.not_nil!
+      canonical_reachable = program.reachable_nominal_methods
+      graph_budget = AdamasV2::ScalarCompileBudget.new
+      graph_span = origins.root_origin.tree.resolve(origins.root_origin.tree.root).span
+      graph_probe = AdamasV2.project_inventory_prepare_helper_graph(
+        origins,
+        methods,
+        graph_budget,
+        graph_span,
+      )
+      callee.method_record.parameter_types.should eq(other.method_record.parameter_types)
+      callee.method_record.result_type.should eq(other.method_record.result_type)
+
+      call = AdamasV2.project_inventory_helper_call_node(methods, "Caller")
+      original_target = call.call_target.not_nil!
+      original_target.nominal_static_method_ref.should eq(callee.method_record.reference)
+      syntax_call = caller.origin.tree.resolve(call.function_syntax_ref.not_nil!)
+      syntax_call.kind.call?.should be_true
+      syntax_owner = caller.origin.tree.resolve(syntax_call.children.first)
+      caller.origin.tree.resolve(syntax_owner.children.first).name.should eq("Callee")
+      String.new(
+        caller.origin.revision.bytes[
+          syntax_call.span.start_byte.to_i...syntax_call.span.end_byte.to_i,
+        ]
+      ).should eq("Callee.bump(value)")
+
+      original_fields = {
+        call.ref,
+        call.span,
+        call.name,
+        call.call_result_type,
+        call.function_name_span,
+        call.function_syntax_ref,
+        call.children,
+      }
+      call.project_inventory_replace_call_target_for_test!(AdamasV2::ScalarCallTarget.new(other.method_record.reference))
+      {
+        call.ref,
+        call.span,
+        call.name,
+        call.call_result_type,
+        call.function_name_span,
+        call.function_syntax_ref,
+        call.children,
+      }.should eq(original_fields)
+      call.call_target.not_nil!.nominal_static_method_ref.should eq(other.method_record.reference)
+
+      graph_error = expect_raises(ArgumentError) do
+        AdamasV2.project_inventory_helper_graph_reachable_from!(
+          graph_probe,
+          [caller.method_record.reference],
+          graph_budget,
+          graph_span,
+        )
+      end
+      graph_error.message.not_nil!.should contain("source-resolved")
+
+      error = expect_raises(ArgumentError) do
+        AdamasV2::ProjectNominalStaticMethodProgramValidator.validate!(
+          origins,
+          functions,
+          methods,
+          origins.root_origin,
+          program.main,
+          canonical_reachable,
+          AdamasV2::ScalarCompileBudget.new,
+        )
+      end
+      error.message.not_nil!.should contain("source-resolved")
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "checks helper target owner type before nested owner hash or equality dispatch" do
+    workspace = ProjectNominalInventoryWorkspace.new(
+      "require \"./lib/candidate\"\nCaller.run()\n",
+      "class Caller\n  def self.run : Int32\n    Callee.answer()\n  end\nend\nclass Callee\n  def self.answer : Int32\n    42\n  end\nend\nclass Other\n  def self.answer : Int32\n    7\n  end\nend\n",
+    )
+    begin
+      origins = project_nominal_inventory_origins(workspace)
+      methods = project_nominal_inventory_build(origins)
+      functions, program = project_nominal_inventory_program(origins, methods)
+      caller = methods.entries.find { |entry| entry.method_record.owner_name == "Caller" }.not_nil!
+      callee = methods.entries.find { |entry| entry.method_record.owner_name == "Callee" }.not_nil!
+      canonical_reachable = program.reachable_nominal_methods
+      call = AdamasV2.project_inventory_helper_call_node(methods, "Caller")
+      graph_budget = AdamasV2::ScalarCompileBudget.new
+      graph_span = origins.root_origin.tree.resolve(origins.root_origin.tree.root).span
+      graph_probe = AdamasV2.project_inventory_prepare_helper_graph(
+        origins,
+        methods,
+        graph_budget,
+        graph_span,
+      )
+      hostile_owner = AdamasV2.project_inventory_hostile_nested_table_owner
+      hostile_ref = AdamasV2::NominalStaticMethodRef.issue(
+        hostile_owner,
+        callee.method_record.reference.slot,
+      )
+      call.project_inventory_replace_call_target_for_test!(AdamasV2::ScalarCallTarget.new(hostile_ref))
+      AdamasV2.project_inventory_hostile_nested_table_owner_counts(hostile_owner).should eq({0, 0})
+
+      error = expect_raises(ArgumentError) do
+        AdamasV2.project_inventory_helper_graph_reachable_from!(
+          graph_probe,
+          [caller.method_record.reference],
+          graph_budget,
+          graph_span,
+        )
+      end
+      error.message.not_nil!.should_not be_empty
+      AdamasV2.project_inventory_hostile_nested_table_owner_counts(hostile_owner).should eq({0, 0})
+
+      program_error = expect_raises(ArgumentError) do
+        AdamasV2::ProjectNominalStaticMethodProgramValidator.validate!(
+          origins,
+          functions,
+          methods,
+          origins.root_origin,
+          program.main,
+          canonical_reachable,
+          AdamasV2::ScalarCompileBudget.new,
+        )
+      end
+      program_error.message.not_nil!.should_not be_empty
+      AdamasV2.project_inventory_hostile_nested_table_owner_counts(hostile_owner).should eq({0, 0})
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "rejects missing and extra methods in the transitive reachable map" do
+    workspace = ProjectNominalInventoryWorkspace.new(
+      "require \"./lib/candidate\"\nCaller.run()\n",
+      "class Caller\n  def self.run : Int32\n    Callee.answer()\n  end\nend\nclass Callee\n  def self.answer : Int32\n    42\n  end\nend\nclass Unused\n  def self.answer : Int32\n    7\n  end\nend\n",
+    )
+    begin
+      origins = project_nominal_inventory_origins(workspace)
+      methods = project_nominal_inventory_build(origins)
+      functions, program = project_nominal_inventory_program(origins, methods)
+      caller = methods.entries.find { |entry| entry.method_record.owner_name == "Caller" }.not_nil!
+      callee = methods.entries.find { |entry| entry.method_record.owner_name == "Callee" }.not_nil!
+      unused = methods.entries.find { |entry| entry.method_record.owner_name == "Unused" }.not_nil!
+      canonical = program.reachable_nominal_methods
+      canonical.size.should eq(2)
+      canonical.has_key?(unused.method_record.reference).should be_false
+
+      missing = canonical.dup
+      missing.delete(callee.method_record.reference).should_not be_nil
+      missing_error = expect_raises(ArgumentError) do
+        AdamasV2::ProjectNominalStaticMethodProgramValidator.validate!(
+          origins,
+          functions,
+          methods,
+          origins.root_origin,
+          program.main,
+          missing,
+          AdamasV2::ScalarCompileBudget.new,
+        )
+      end
+      missing_error.message.not_nil!.should contain("reachable method map")
+
+      extra = canonical.dup
+      extra[unused.method_record.reference] = unused
+      extra_error = expect_raises(ArgumentError) do
+        AdamasV2::ProjectNominalStaticMethodProgramValidator.validate!(
+          origins,
+          functions,
+          methods,
+          origins.root_origin,
+          program.main,
+          extra,
+          AdamasV2::ScalarCompileBudget.new,
+        )
+      end
+      extra_error.message.not_nil!.should contain("transitive source call closure")
+      caller.method_record.reference.slot.should eq(0_i64)
+      callee.method_record.reference.slot.should eq(1_i64)
     ensure
       workspace.remove
     end

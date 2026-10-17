@@ -118,6 +118,10 @@ module AdamasV2
       @children.dup
     end
 
+    def child_count : Int32
+      @children.size
+    end
+
     def comparison_operators : Array(String)
       @comparison_operators.map(&.dup)
     end

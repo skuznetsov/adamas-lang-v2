@@ -245,7 +245,7 @@ This does not extend the historical syntax-only Path row into general method
 lookup, inheritance, generics, implicit calls, object layout, or full Crystal
 compatibility ([SDD](docs/OWNER_STATIC_METHOD_SDD.md), [plan](docs/OWNER_STATIC_METHOD_IMPLEMENTATION_PLAN.md), [evidence](.landmark/evidence/owner-static-method-native.json)).
 
-The original cross-unit nominal static-method baseline is **VERIFIED only** for one root require, one root receiver call, and one fresh helper class with one direct public zero-argument `self.<name> : Int32` method. Its measured outputs were `42`, `43`, `44`, and mixed `84`; `44` used an untyped local. The bounded multi-owner extension below is the current scope. Neither increment adds general type checking; arbitrary method resolution, full compatibility, performance, LSP, and bootstrap remain open ([baseline SDD](docs/PROJECT_NOMINAL_STATIC_METHOD_EXECUTION_SDD.md), [baseline evidence](.landmark/evidence/project-nominal-static-method-execution.json)).
+The original cross-unit nominal static-method baseline is **VERIFIED only** for one root require, one root receiver call, and one fresh helper class with one direct public zero-argument `self.<name> : Int32` method. Its measured outputs were `42`, `43`, `44`, and mixed `84`; `44` used an untyped local. That profile is historical; the helper-body-call increment below is the current scope and preserves it. Neither increment adds general type checking; arbitrary method resolution, full compatibility, performance, LSP, and bootstrap remain open ([baseline SDD](docs/PROJECT_NOMINAL_STATIC_METHOD_EXECUTION_SDD.md), [baseline evidence](.landmark/evidence/project-nominal-static-method-execution.json)).
 
 The subsequent one-parameter increment remains **VERIFIED as a preserved
 baseline**: one explicit `Int32` parameter, one parenthesized positional
@@ -254,19 +254,20 @@ its V11 gates and bounded source-binding/refusal guards remain recorded in the
 [parameter SDD](docs/NOMINAL_STATIC_METHOD_INT32_PARAMETER_SDD.md) and
 [evidence packet](.landmark/evidence/nominal-static-method-int32-parameter.json).
 
-The current cross-unit route supports a finite number of direct helper classes
-in the same two-unit, one-require profile. Each helper has one direct public
-`self` method with an explicit `Int32` result and zero or one explicit
-positional `Int32` parameter; owners may mix those forms or share a method
-name/signature. The two-owner same-name witness produced `VALUE 43\n`, the
-three-owner control produced `VALUE 46\n`, and the sparse source-slot to dense
-transport control passed. Pinned V5 format14, focused9 (157 examples), and full
-(1,952 examples) gates passed on one stable 540-input precommit snapshot;
-root's verdict is **ROBUST within the measured owner-binding, coverage,
-budget, execution, and refusal guards**. This does not establish general
-dispatch, whole-compilation budget aggregation, performance, full compatibility,
-or bootstrap ([SDD](docs/NOMINAL_STATIC_METHOD_MULTI_OWNER_SDD.md), [evidence
-packet](.landmark/evidence/nominal-static-method-multi-owner.json)).
+The current cross-unit route extends that profile with same-unit, owner-qualified
+helper-body calls. It retains exactly two units and one require edge; the root
+defines no classes; each eligible helper is a unique direct nongeneric class
+with one direct public `self` method, an explicit `Int32` result, and zero or
+one explicit positional `Int32` parameter. Owners may mix arities and share a
+method name/signature. The forward helper-call witness produced `VALUE 42\n`,
+and the three-hop zero-argument chain produced `VALUE 46\n`. Pinned V5 format12,
+focused10 (193 examples), and full (1,961 examples) gates passed on one stable
+543-input precommit snapshot. Root's verdict is **ROBUST within the measured
+source/scalar binding, whole-unit cycle refusal, reachability, phase-local
+budget, execution, and refusal guards**. This does not establish arbitrary
+dispatch, a whole-compilation budget, performance, full compatibility, or
+bootstrap ([SDD](docs/NOMINAL_STATIC_METHOD_HELPER_CALL_SDD.md), [evidence
+packet](.landmark/evidence/helper-body-calls.json)).
 
 [Native slice](.landmark/evidence/native-slice.json), [scalar control](.landmark/evidence/scalar-control.json), [signed arithmetic](.landmark/evidence/signed-arithmetic.json), [comparison chains](.landmark/evidence/comparison-normalization.json), [typed functions](.landmark/evidence/scalar-functions.json), [toolchain manifest](tools/native/toolchain-manifest.json)
 

@@ -18,9 +18,17 @@ private def nominal_method_index_context(
   {snapshot, issue.as(AdamasV2::OwnerContextIssued).certificate}
 end
 
-private def nominal_method_index_build(parsed : AdamasV2::ParseResult) : AdamasV2::NominalStaticMethodIndex
+private def nominal_method_index_build(
+  parsed : AdamasV2::ParseResult,
+  allow_helper_body_calls : Bool = false,
+) : AdamasV2::NominalStaticMethodIndex
   snapshot, certificate = nominal_method_index_context(parsed)
-  result = AdamasV2::NominalStaticMethodIndex.build(parsed, snapshot, certificate)
+  result = AdamasV2::NominalStaticMethodIndex.build(
+    parsed,
+    snapshot,
+    certificate,
+    allow_helper_body_calls: allow_helper_body_calls,
+  )
   result.should be_a(AdamasV2::NominalStaticMethodIndexBuilt)
   result.as(AdamasV2::NominalStaticMethodIndexBuilt).index
 end
@@ -58,6 +66,12 @@ module AdamasV2
     # than failing first on a foreign index or copied issuer.
     def project_replace_records_for_test!(records : Array(NominalStaticMethodRecord)) : Nil
       @records = records.dup
+    end
+  end
+
+  class ScalarNode
+    def project_index_replace_call_target_for_test!(target : ScalarCallTarget) : Nil
+      @call_target = target
     end
   end
 
@@ -245,6 +259,70 @@ describe AdamasV2::NominalStaticMethodIndex do
     error.message.not_nil!.should contain("definition")
   end
 
+  it "rejects a same-index helper-body target rebound to a same-signature sibling" do
+    parsed = nominal_method_index_parse(<<-CR, "helper-body-sibling-target-rebind")
+      class Caller
+        def self.run(value : Int32) : Int32
+          Callee.bump(value)
+        end
+      end
+      class Callee
+        def self.bump(value : Int32) : Int32
+          value + 1
+        end
+      end
+      class Other
+        def self.bump(value : Int32) : Int32
+          value * 2
+        end
+      end
+      Caller.run(41)
+      CR
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    index = nominal_method_index_build(parsed, allow_helper_body_calls: true)
+    caller_record = index.records.find { |record| record.owner_name == "Caller" }.not_nil!
+    callee_record = index.records.find { |record| record.owner_name == "Callee" }.not_nil!
+    other_record = index.records.find { |record| record.owner_name == "Other" }.not_nil!
+    callee_record.parameter_types.should eq(other_record.parameter_types)
+    callee_record.result_type.should eq(other_record.result_type)
+
+    call = caller_record.body.nodes.find do |node|
+      node.kind.function_call? && node.call_target.try(&.nominal_static_method?) == true
+    end.not_nil!
+    source_ref = call.function_syntax_ref.not_nil!
+    source_call = tree.resolve(source_ref)
+    source_call.kind.call?.should be_true
+    source_call.name.should eq("bump")
+    source_owner = tree.resolve(source_call.children.first)
+    tree.resolve(source_owner.children.first).name.should eq("Callee")
+    source_text = String.new(parsed.revision.bytes[source_call.span.start_byte.to_i...source_call.span.end_byte.to_i])
+    source_text.should eq("Callee.bump(value)")
+
+    original_target = call.call_target.not_nil!
+    original_children = call.children
+    original_span = call.span
+    original_name = call.name
+    original_result_type = call.call_result_type
+    original_name_span = call.function_name_span
+    original_ref = call.ref
+    call.project_index_replace_call_target_for_test!(AdamasV2::ScalarCallTarget.new(other_record.reference))
+    call.ref.should be(original_ref)
+    call.function_syntax_ref.should eq(source_ref)
+    call.children.should eq(original_children)
+    call.span.should eq(original_span)
+    call.name.should eq(original_name)
+    call.call_result_type.should eq(original_result_type)
+    call.function_name_span.should eq(original_name_span)
+    call.call_target.should_not be(original_target)
+    call.call_target.not_nil!.nominal_static_method_ref.should be(other_record.reference)
+
+    error = expect_raises(ArgumentError) do
+      index.validate_publication!(parsed, parsed.revision, tree, index.snapshot, index.certificate)
+    end
+    error.message.not_nil!.should contain("source-resolved")
+  end
+
   it "requires exact owner-record coverage for missing, duplicate, and extra rows" do
     parsed = nominal_method_index_parse(<<-CR, "exact-owner-record-coverage")
       class Counter
@@ -345,6 +423,112 @@ describe AdamasV2::NominalStaticMethodIndex do
     error.range.validate_for!(parsed.revision)
     error.range.end_byte.should be > error.range.start_byte
     budget.used.should eq(used_before)
+  end
+
+  it "keeps helper-body calls disabled by default for direct index builds" do
+    parsed = nominal_method_index_parse(<<-CR, "zero-argument-helper-edge-default-disabled")
+      class Caller
+        def self.run : Int32
+          0
+          Callee.answer()
+        end
+      end
+      class Callee
+        def self.answer : Int32
+          42
+        end
+      end
+      Caller.run()
+      CR
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    snapshot, certificate = nominal_method_index_context(parsed)
+
+    result = AdamasV2::NominalStaticMethodIndex.build(parsed, snapshot, certificate)
+    result.should be_a(AdamasV2::NominalStaticMethodIndexUnavailable)
+    diagnostic = result.as(AdamasV2::NominalStaticMethodIndexUnavailable).diagnostic
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.message.should eq("explicit receiver calls are outside the scalar slice")
+    call = nominal_method_index_call(tree, "answer")
+    diagnostic.range.should eq(call.span)
+    diagnostic.range.should be_a(AdamasV2::SourceSpan)
+    range = diagnostic.range.as(AdamasV2::SourceSpan)
+    range.validate_for!(parsed.revision)
+  end
+
+  it "charges a zero-argument helper edge after reservation at the isolated call span" do
+    parsed = nominal_method_index_parse(<<-CR, "zero-argument-helper-edge-budget")
+      class Caller
+        def self.run : Int32
+          0
+          Callee.answer()
+        end
+      end
+      class Callee
+        def self.answer : Int32
+          42
+        end
+      end
+      Caller.run()
+      CR
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    snapshot, certificate = nominal_method_index_context(parsed)
+
+    full_budget = AdamasV2::ScalarCompileBudget.new
+    full_result = AdamasV2::NominalStaticMethodIndex.build(
+      parsed,
+      snapshot,
+      certificate,
+      full_budget,
+      allow_helper_body_calls: true,
+    )
+    full_result.should be_a(AdamasV2::NominalStaticMethodIndexBuilt)
+    full_index = full_result.as(AdamasV2::NominalStaticMethodIndexBuilt).index
+    full_index.records.map(&.owner_name).should eq(["Caller", "Callee"])
+    has_helper_call = full_index.records.first.body.nodes.any? do |node|
+      node.kind.function_call? && node.call_target.try(&.nominal_static_method?) == true
+    end
+    has_helper_call.should be_true
+
+    helper_call = nominal_method_index_call(tree, "answer")
+    caller_record = full_index.records.first
+    helper_call.span.validate_for!(parsed.revision)
+    {
+      helper_call.span.start_byte,
+      helper_call.span.end_byte,
+    }.should_not eq({
+      caller_record.body_source_span.start_byte,
+      caller_record.body_source_span.end_byte,
+    })
+    helper_call.span.start_byte.should be > caller_record.definition_span.start_byte
+
+    root_span = tree.resolve(tree.root).span
+    remaining = full_budget.used - 1
+    attempts = 0
+    matched_edge_span = false
+    while remaining > 0 && attempts < 4_096 && !matched_edge_span
+      budget = AdamasV2::ScalarCompileBudget.new
+      budget.consume!(root_span, AdamasV2::ScalarCompileBudget::MAX_ITEMS - remaining)
+      result = AdamasV2::NominalStaticMethodIndex.build(
+        parsed,
+        snapshot,
+        certificate,
+        budget,
+        allow_helper_body_calls: true,
+      )
+      result.should be_a(AdamasV2::NominalStaticMethodIndexUnavailable)
+      diagnostic = result.as(AdamasV2::NominalStaticMethodIndexUnavailable).diagnostic
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::BudgetExceeded)
+      diagnostic.range.should be_a(AdamasV2::SourceSpan)
+      range = diagnostic.range.as(AdamasV2::SourceSpan)
+      range.validate_for!(parsed.revision)
+      matched_edge_span = range.start_byte == helper_call.span.start_byte &&
+                          range.end_byte == helper_call.span.end_byte
+      remaining -= 1
+      attempts += 1
+    end
+    matched_edge_span.should be_true
   end
 
   it "retains one typed method parameter as an exact ordered source fact" do

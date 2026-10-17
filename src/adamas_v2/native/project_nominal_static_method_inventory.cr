@@ -688,7 +688,13 @@ module AdamasV2
                       )
                     end
 
-      method_result = NominalStaticMethodIndex.build(origin.parsed, nominal, certificate, budget)
+      method_result = NominalStaticMethodIndex.build(
+        origin.parsed,
+        nominal,
+        certificate,
+        budget,
+        allow_helper_body_calls: true,
+      )
       case method_result
       when NominalStaticMethodIndexBuilt
         method_result.index

@@ -1,3 +1,6 @@
+require "./nominal_static_method_reservation"
+require "./nominal_static_method_call_graph"
+
 module AdamasV2
   # One source-bound scalar body together with its direct static method and
   # issuer-authenticated nominal owner. Records are values; authority remains
@@ -114,6 +117,7 @@ module AdamasV2
       snapshot : NominalIndexSnapshot,
       certificate : OwnerContextCertificate,
       budget : ScalarCompileBudget = ScalarCompileBudget.new,
+      allow_helper_body_calls : Bool = false,
     ) : NominalStaticMethodIndexBuildResult
       unless certificate.class == OwnerContextCertificate
         return unavailable(NativeDiagnosticCode::InvalidScalarTree, "nominal methods require an exact issuer certificate")
@@ -194,16 +198,53 @@ module AdamasV2
         prepared << method_result.as(PreparedNominalMethod)
       end
 
-      prepared.each do |entry|
-        count = entry.parameter_count
-        charge_count!(budget, entry.definition_span, count.to_i64 * 2_i64 + 2_i64)
-      end
       table_owner = NominalStaticMethodTableOwner.issue
+      charge_scaled!(budget, root_span, prepared.size.to_i64, 2_i64)
+      references = [] of NominalStaticMethodRef
+      reservation_entries = [] of NominalStaticMethodReservationEntry
+      prepared.each_with_index do |entry, slot|
+        reference = NominalStaticMethodRef.issue(table_owner, slot.to_i64)
+        references << reference
+        reservation_entries << reservation_entry(entry, reference, budget)
+      end
+      reservation = if allow_helper_body_calls
+                      NominalStaticMethodReservation.new(
+                        parse_result,
+                        syntax_tree,
+                        revision,
+                        certificate,
+                        table_owner,
+                        reservation_entries,
+                        budget,
+                      )
+                    end
+
+      charge_count!(budget, root_span, prepared.size.to_i64)
+      bodies = [] of ScalarTree
+      prepared.each do |entry|
+        charge_count!(budget, entry.body_source_span, entry.body_statement_count.to_i64 + entry.parameter_count.to_i64)
+        lowered = ScalarLowerer.new(revision).lower_roots(
+          syntax_tree,
+          entry.body_statements,
+          entry.body_sequence_span,
+          entry.parameters,
+          budget: budget,
+          nominal_method_reservation: reservation,
+        )
+        return NominalStaticMethodIndexUnavailable.new(lowered.diagnostic.not_nil!) unless lowered.success?
+
+        body = lowered.tree.not_nil!
+        unless body.result_type == ScalarValueType::Int32
+          return unavailable(NativeDiagnosticCode::InvalidType, "nominal static method body must have Int32 type", entry.body_source_span)
+        end
+        bodies << body
+      end
+
       charge_count!(budget, root_span, prepared.size.to_i64)
       records = prepared.each_with_index.map do |entry, slot|
-        reference = NominalStaticMethodRef.issue(table_owner, slot.to_i64)
+        charge_count!(budget, entry.definition_span, entry.parameter_count.to_i64 * 2_i64)
         NominalStaticMethodRecord.new(
-          reference,
+          references[slot],
           entry.owner_proof,
           entry.owner_ref,
           entry.owner_name,
@@ -218,7 +259,7 @@ module AdamasV2
           entry.body_source_span,
           entry.parameters,
           ScalarValueType::Int32,
-          entry.body,
+          bodies[slot],
         )
       end.to_a
 
@@ -226,6 +267,8 @@ module AdamasV2
       index = new(parse_result, revision, syntax_tree, snapshot, certificate, table_owner, records)
       index.validate_publication!(parse_result, revision, syntax_tree, snapshot, certificate, budget)
       NominalStaticMethodIndexBuilt.new(index)
+    rescue ex : NominalStaticMethodCallGraphError
+      NominalStaticMethodIndexUnavailable.new(ex.diagnostic)
     rescue ex : ArgumentError | IndexError
       unavailable(NativeDiagnosticCode::InvalidScalarTree, "nominal method source or snapshot failed structural validation")
     rescue ex : ScalarBudgetExceeded
@@ -340,6 +383,11 @@ module AdamasV2
           raise ArgumentError.new("nominal method ref does not resolve to its exact immutable record")
         end
       end
+
+      reservation = reservation_for_records(budget)
+      if diagnostic = NominalStaticMethodCallGraph.validate!(tree, @records, reservation, budget)
+        raise NominalStaticMethodCallGraphError.new(diagnostic)
+      end
     end
 
     def certified_nominal_declaration_refs(parse_result : ParseResult) : Array(NodeRef)
@@ -432,6 +480,44 @@ module AdamasV2
       unresolved("source call reference is not owned by the indexed syntax tree", call_span)
     end
 
+    private def reservation_for_records(budget : ScalarCompileBudget?) : NominalStaticMethodReservation
+      root_span = @syntax_tree.resolve(@syntax_tree.root).span
+      charge_scaled!(budget, root_span, @records.size.to_i64, 2_i64)
+      entries = [] of NominalStaticMethodReservationEntry
+      @records.each do |record|
+        charge_count!(budget, record.definition_span, record.parameter_count.to_i64 * 2_i64 + 2_i64)
+        owner_name = record.owner_name
+        method_name = record.definition_name
+        charge_count!(budget, record.owner_span, owner_name.bytesize.to_i64 + method_name.bytesize.to_i64)
+        parameters = record.parameters
+        entries << NominalStaticMethodReservationEntry.new(
+          record.owner_proof,
+          record.owner_declaration_ref,
+          owner_name,
+          record.owner_span,
+          record.definition_ref,
+          method_name,
+          record.definition_name_span,
+          record.definition_span,
+          record.receiver_ref,
+          record.signature_ref,
+          record.body_source_ref,
+          record.body_source_span,
+          record.reference,
+          parameters,
+        )
+      end
+      NominalStaticMethodReservation.new(
+        @parse_result,
+        @syntax_tree,
+        @revision,
+        @certificate,
+        @table_owner,
+        entries,
+        budget,
+      )
+    end
+
     private def self.prepare_method(
       tree : SyntaxTree,
       revision : SourceRevision,
@@ -511,15 +597,7 @@ module AdamasV2
       last = tree.resolve(statements.last).span
       sequence_span = SourceSpan.new(revision, first.start_byte, last.end_byte)
       budget.consume!(definition.span)
-      lowered = ScalarLowerer.new(revision).lower_roots(tree, statements, sequence_span, parameters, budget: budget)
-      return NominalStaticMethodIndexUnavailable.new(lowered.diagnostic.not_nil!) unless lowered.success?
-
-      scalar_body = lowered.tree.not_nil!
-      unless scalar_body.result_type == ScalarValueType::Int32
-        return unavailable(NativeDiagnosticCode::InvalidType, "nominal static method body must have Int32 type", body_source.span)
-      end
-
-      budget.consume!(definition.span, parameters.size) if parameters.size > 0
+      charge_count!(budget, body_source.span, statements.size.to_i64 + parameters.size.to_i64)
       PreparedNominalMethod.new(
         owner_proof,
         owner.ref,
@@ -534,10 +612,40 @@ module AdamasV2
         body_source.ref,
         body_source.span,
         parameters,
-        scalar_body,
+        statements,
+        sequence_span,
       )
     rescue ex : ScalarBudgetExceeded
       unavailable(NativeDiagnosticCode::BudgetExceeded, ex.message.not_nil!, ex.range)
+    end
+
+    private def self.reservation_entry(
+      prepared : PreparedNominalMethod,
+      reference : NominalStaticMethodRef,
+      budget : ScalarCompileBudget,
+    ) : NominalStaticMethodReservationEntry
+      charge_count!(budget, prepared.definition_span, prepared.parameter_count.to_i64 * 2_i64 + 2_i64)
+      charge_count!(
+        budget,
+        prepared.owner_span,
+        prepared.owner_name.bytesize.to_i64 + prepared.definition_name.bytesize.to_i64,
+      )
+      NominalStaticMethodReservationEntry.new(
+        prepared.owner_proof,
+        prepared.owner_ref,
+        prepared.owner_name,
+        prepared.owner_span,
+        prepared.definition_ref,
+        prepared.definition_name,
+        prepared.definition_name_span,
+        prepared.definition_span,
+        prepared.receiver_ref,
+        prepared.signature_ref,
+        prepared.body_source_ref,
+        prepared.body_source_span,
+        reference,
+        prepared.parameters,
+      )
     end
 
     private def self.validate_owner_slot(
@@ -809,8 +917,9 @@ module AdamasV2
     getter signature_ref : NodeRef
     getter body_source_ref : NodeRef
     getter body_source_span : SourceSpan
-    getter parameters : Array(ScalarParameter)
-    getter body : ScalarTree
+    getter body_sequence_span : SourceSpan
+    @parameters : Array(ScalarParameter)
+    @body_statements : Array(NodeRef)
 
     def initialize(
       @owner_proof : FreshRootClassOwner,
@@ -826,9 +935,11 @@ module AdamasV2
       @body_source_ref : NodeRef,
       @body_source_span : SourceSpan,
       parameters : Array(ScalarParameter),
-      @body : ScalarTree,
+      body_statements : Array(NodeRef),
+      @body_sequence_span : SourceSpan,
     )
       @parameters = parameters.dup
+      @body_statements = body_statements.dup
     end
 
     def parameters : Array(ScalarParameter)
@@ -837,6 +948,14 @@ module AdamasV2
 
     def parameter_count : Int32
       @parameters.size
+    end
+
+    def body_statement_count : Int32
+      @body_statements.size
+    end
+
+    def body_statements : Array(NodeRef)
+      @body_statements.dup
     end
   end
 end
