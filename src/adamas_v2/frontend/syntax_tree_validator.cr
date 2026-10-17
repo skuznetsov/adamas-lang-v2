@@ -189,6 +189,8 @@ module AdamasV2
         AssignmentRhsIfSourceIndex.new(@revision)
       ).validate_ownership!(parent_index)
 
+      NominalBodyBindingValidator.new(@revision, @nodes, @root).validate!
+
       {if_chain_members, receiver_brace_members, assignment_rhs_if_members, named_call_argument_members}
     end
 

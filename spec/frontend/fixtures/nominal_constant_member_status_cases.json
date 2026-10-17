@@ -20,12 +20,12 @@
     "observer_errors": 0
   },
   "proposed_counts": {
-    "Complete": 22,
-    "Unsupported": 12,
+    "Complete": 23,
+    "Unsupported": 11,
     "Rejected": 6,
-    "tree_free_noncomplete": 18,
-    "selected_fixture_cases": 22,
-    "selected_pin_ast_nodes": 140
+    "tree_free_noncomplete": 17,
+    "selected_fixture_cases": 23,
+    "selected_pin_ast_nodes": 150
   },
   "cases": [
     {
@@ -524,13 +524,13 @@
       "observed_baseline_diagnostic_code": "UnsupportedSyntax",
       "observed_baseline_diagnostic": "nominal member form is outside the SourceSpan slice",
       "observed_baseline_tree_present": false,
-      "proposed_candidate_status": "Unsupported",
-      "proposed_classification": "unsupported",
-      "proposed_expected_tree_present": false,
-      "proposed_expected_pin_ast_node_count": 0,
+      "proposed_candidate_status": "Complete",
+      "proposed_classification": "admit",
+      "proposed_expected_tree_present": true,
+      "proposed_expected_pin_ast_node_count": 10,
       "purpose": "Existing nominal local binding versus constant RHS fresh scope.",
       "question": "Does constant RHS resolve prior as Call while the later sibling retains the outer binding?",
-      "rationale": "Prior nominal local assignment and binding are outside this direct-constant slice."
+      "rationale": "The constant RHS resolves prior as a childless implicit Call in its fresh binding scope, while the following nominal sibling retains prior as a Var."
     },
     {
       "row": 25,

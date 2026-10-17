@@ -1132,9 +1132,8 @@ describe AdamasV2::Parser do
     end
   end
 
-  it "rejects nominal Assign targets other than a ClassVariable" do
+  it "rejects InstanceVariable Assign targets in a nominal body" do
     {
-      {"value = 1", AdamasV2::SyntaxNodeKind::Var, "value"},
       {"@value = 1", AdamasV2::SyntaxNodeKind::InstanceVariable, "@value"},
     }.each do |source, target_kind, target_name|
       error = expect_raises(ArgumentError) do

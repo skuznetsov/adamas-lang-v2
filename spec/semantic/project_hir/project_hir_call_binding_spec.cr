@@ -289,6 +289,32 @@ describe "bounded cross-unit HIR receiver binding" do
     end
   end
 
+  it "keeps nominal-body local execution outside the current call-binding HIR shape" do
+    workspace = ProjectHirSpecWorkspace.new
+    begin
+      workspace.write("main.cr", "require \"./lib\"\nHirProbeBox.answer()\n")
+      workspace.write("lib.cr", <<-CR)
+        class HirProbeResultA
+        end
+        class HirProbeBox
+          cached_value = 1
+          def self.answer : HirProbeResultA
+            HirProbeResultA.new
+          end
+        end
+        CR
+
+      parsed = project_hir_capture(workspace)
+      parsed.parses.values.each do |parse|
+        parse.status.should eq(AdamasV2::ParseStatus::Complete), parse.issue.try(&.message)
+      end
+      result = AdamasV2::ProjectHirCallBindingIndex.build(parsed, project_hir_budget)
+      result.should be_a(AdamasV2::ProjectHirRejected)
+    ensure
+      workspace.remove
+    end
+  end
+
   it "refuses a reopened root nominal instead of choosing one contribution" do
     workspace = ProjectHirSpecWorkspace.new
     begin

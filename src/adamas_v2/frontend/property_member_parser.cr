@@ -66,6 +66,10 @@ module AdamasV2
         @session.unsupported(item ? item.span : @session.eof_span, "nominal Property arguments must start with an identifier")
       end
 
+      if name.value.ends_with?('?') || name.value.ends_with?('!')
+        @session.unsupported(name.span, "suffix Property names are outside the nominal local-statement slice")
+      end
+
       @session.consume_item
       @session.skip_horizontal_and_comments
 
@@ -96,7 +100,14 @@ module AdamasV2
       if assign = @session.current_token
         if assign.kind.assign?
           @session.consume_item
-          @session.begin_binding(name.value)
+          previous = @session.binding_state(name.value)
+          if previous.nil?
+            @session.begin_binding(name.value)
+          elsif previous.initializing?
+            @session.reject(name.span, ParseIssueCode::SelfInitialization, "#{name.value} is still initializing")
+          else
+            # Reassigning an existing local keeps it visible in its own RHS.
+          end
           value = parse_initializer(assign)
           if @session.empty_typed_hash_expression?(value)
             @session.unsupported(@session.span_for(value), "empty typed hashes require a typed Property initializer")

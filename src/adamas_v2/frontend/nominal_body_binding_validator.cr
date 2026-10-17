@@ -1,0 +1,249 @@
+require "set"
+
+module AdamasV2
+  private enum NominalBodyBindingState
+    Initializing
+    Bound
+  end
+
+  # Authenticates lexical local classification only in the nominal-body
+  # expression corridor. Existing declaration owners keep their own targets.
+  private class NominalBodyBindingValidator
+    @layout : SyntaxSourceLayout
+    @bindings : Hash(String, NominalBodyBindingState)
+
+    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode), @root : NodeRef)
+      @layout = SyntaxSourceLayout.new(@revision)
+      @bindings = {} of String => NominalBodyBindingState
+    end
+
+    def validate! : Nil
+      walk_top_level(node_for(@root))
+    end
+
+    private def walk_top_level(node : SyntaxNode) : Nil
+      case node.kind
+      when .expressions?
+        node.children.each { |child| walk_top_level(node_for(child)) }
+      when .module_def?, .class_def?
+        walk_nominal_body(last_child(node))
+      when .assign?
+        target = first_child(node)
+        if node.children.size == 2
+          value = node_for(node.children[1])
+          if target.kind.var?
+            walk_top_level(value)
+            seed_root_local(target)
+          elsif target.kind.class_variable? || target.kind.path?
+            with_empty_bindings { walk_top_level(value) }
+          end
+        end
+      when .op_assign?
+        target = first_child(node)
+        walk_top_level(node_for(node.children.last)) if node.children.size == 2 && target.kind.var?
+      when .method_def?, .method_body?, .parameter_default?, .proc_literal?, .proc_literal_body?, .block?
+        # Root-local declarations and callback scopes do not export bindings.
+      when .type_declaration?
+        if node.children.size == 3
+          target = first_child(node)
+          if target.kind.var?
+            walk_top_level(node_for(node.children[2]))
+            seed_root_local(target)
+          end
+        end
+      else
+        node.children.each { |child| walk_top_level(node_for(child)) }
+      end
+    end
+
+    private def seed_root_local(target : SyntaxNode) : Nil
+      name = local_name!(target)
+      @bindings[name] = NominalBodyBindingState::Bound
+    end
+
+    private def walk_nominal_body(body : SyntaxNode) : Nil
+      return unless body.kind.nominal_body?
+
+      body.children.each { |child| walk_nominal_member(node_for(child)) }
+    end
+
+    private def walk_nominal_member(member : SyntaxNode) : Nil
+      case member.kind
+      when .module_def?, .class_def?
+        walk_nominal_body(last_child(member))
+      when .nominal_body?
+        walk_nominal_body(member)
+      when .visibility_modifier?
+        member.children.each { |child| walk_nominal_member(node_for(child)) }
+      when .type_declaration?
+        walk_expression(member) if member.children.size == 3
+      when .method_def?, .enum_def?, .type_alias?, .instance_variable?, .class_variable?
+        # These declaration targets and their method scopes are separately owned.
+      when .assign?
+        target = first_child(member)
+        process_assignment(member, target)
+      when .op_assign?
+        process_op_assignment(member)
+      when .call?
+        case member.call_form
+        when CallForm::NominalProperty
+          walk_property_arguments(member)
+        when CallForm::ImplicitArguments
+          # The getter command's typed target is not an ordinary local read.
+        else
+          walk_expression(member)
+        end
+      else
+        walk_expression(member)
+      end
+    end
+
+    private def walk_expression(node : SyntaxNode) : Nil
+      case node.kind
+      when .var?
+        validate_local_read!(node)
+      when .call?
+        case node.call_form
+        when CallForm::Implicit
+          validate_implicit_name!(node)
+        when CallForm::NominalProperty
+          walk_property_arguments(node)
+        else
+          node.children.each { |child| walk_expression(node_for(child)) }
+        end
+      when .assign?
+        process_assignment(node, first_child(node))
+      when .op_assign?
+        process_op_assignment(node)
+      when .type_declaration?
+        if node.children.size == 3
+          walk_expression(node_for(node.children[2]))
+        end
+      when .method_def?, .method_body?, .parameter_default?, .typed_local_declaration?,
+           .proc_literal?, .proc_literal_body?, .call_with_block?, .block?
+        # These forms have distinct scope or owner authorities.
+      else
+        node.children.each { |child| walk_expression(node_for(child)) }
+      end
+    end
+
+    private def walk_property_arguments(call : SyntaxNode) : Nil
+      call.children.each do |argument_ref|
+        argument = node_for(argument_ref)
+        if argument.kind.assign?
+          target = first_child(argument)
+          if target.kind.var?
+            process_assignment(argument, target)
+          end
+        elsif argument.kind.type_declaration? && argument.children.size == 3
+          walk_expression(node_for(argument.children[2]))
+        end
+      end
+    end
+
+    private def process_assignment(assignment : SyntaxNode, target : SyntaxNode) : Nil
+      return if assignment.children.size != 2
+
+      value = node_for(assignment.children[1])
+      case target.kind
+      when .var?
+        process_local_assignment(target, value)
+      when .class_variable?, .path?
+        with_empty_bindings { walk_expression(value) }
+      else
+        # Declaration-owned targets are not local reads; the RHS still shares
+        # the surrounding lexical context unless its owner clears that scope.
+        walk_expression(value)
+      end
+    end
+
+    private def process_op_assignment(assignment : SyntaxNode) : Nil
+      return if assignment.children.size != 2
+
+      target = node_for(assignment.children[0])
+      value = node_for(assignment.children[1])
+      validate_local_read!(target) if target.kind.var?
+      # The established ClassVariable OpAssign parser keeps its own scope rule.
+      walk_expression(value)
+    end
+
+    private def process_local_assignment(target : SyntaxNode, value : SyntaxNode) : Nil
+      name = local_name!(target)
+      previous = @bindings[name]?
+      if previous == NominalBodyBindingState::Initializing
+        raise ArgumentError.new("local #{name} is still initializing")
+      end
+
+      @bindings[name] = NominalBodyBindingState::Initializing if previous.nil?
+      walk_expression(value)
+      @bindings[name] = NominalBodyBindingState::Bound
+    end
+
+    private def validate_local_read!(node : SyntaxNode) : Nil
+      name = local_name!(node)
+      case @bindings[name]?
+      when NominalBodyBindingState::Bound
+        # Source-owned Var is the required classification for a bound local.
+      when NominalBodyBindingState::Initializing
+        raise ArgumentError.new("Var read of local #{name} while it is initializing")
+      else
+        raise ArgumentError.new("Var read of unbound local #{name}")
+      end
+    end
+
+    private def validate_implicit_name!(node : SyntaxNode) : Nil
+      name = node.name
+      name_span = node.name_span
+      unless name && name_span && name != "_" && !Lexer::KEYWORDS.includes?(name) &&
+             @layout.valid_identifier_spelling?(name) && @layout.span_matches?(name_span, name) &&
+             @layout.span_matches?(node.span, name)
+        raise ArgumentError.new("implicit Call name is not source-owned")
+      end
+
+      case @bindings[name]?
+      when NominalBodyBindingState::Bound
+        raise ArgumentError.new("implicit Call for bound local #{name} must be a Var")
+      when NominalBodyBindingState::Initializing
+        raise ArgumentError.new("implicit Call for local #{name} while it is initializing")
+      else
+        # An unbound bare identifier remains a childless implicit Call.
+      end
+    end
+
+    private def local_name!(node : SyntaxNode) : String
+      name = node.name
+      unless node.kind.var? && name && name != "_" && !Lexer::KEYWORDS.includes?(name) &&
+             @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
+             @layout.span_matches?(node.span, name)
+        raise ArgumentError.new("local Var name is not source-owned")
+      end
+      name
+    end
+
+    private def with_empty_bindings(&block : -> T) : T forall T
+      outer_bindings = @bindings
+      @bindings = {} of String => NominalBodyBindingState
+      begin
+        yield
+      ensure
+        @bindings = outer_bindings
+      end
+    end
+
+    private def first_child(node : SyntaxNode) : SyntaxNode
+      child = node.children.first?
+      raise ArgumentError.new("nominal binding walk requires an assignment target") unless child
+      node_for(child)
+    end
+
+    private def last_child(node : SyntaxNode) : SyntaxNode
+      child = node.children.last?
+      raise ArgumentError.new("nominal binding walk requires a nominal body") unless child
+      node_for(child)
+    end
+
+    private def node_for(ref : NodeRef) : SyntaxNode
+      @nodes[ref.index.to_i32]
+    end
+  end
+end

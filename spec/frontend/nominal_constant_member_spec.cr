@@ -145,6 +145,26 @@ describe "direct nominal constant assignment" do
           argument.kind.should eq(AdamasV2::SyntaxNodeKind::Var), name
           argument.name.should eq("prior"), name
         end
+        if name == "prior_nominal_binding_isolated"
+          assignments = nominal_constant_assert_path_assignments(tree, name)
+          assignments.size.should eq(1), name
+          assignment = assignments.first
+          constant_rhs = tree.resolve(assignment.children[1])
+          constant_rhs.kind.should eq(AdamasV2::SyntaxNodeKind::Call), name
+          constant_rhs.call_form.should eq(AdamasV2::CallForm::Implicit), name
+          constant_rhs.name.should eq("prior"), name
+          constant_rhs.children.should be_empty, name
+          (assignment.span.start_byte < constant_rhs.span.start_byte).should be_true, name
+          (constant_rhs.span.end_byte <= assignment.span.end_byte).should be_true, name
+
+          prior_vars = tree.nodes.select do |node|
+            node.kind == AdamasV2::SyntaxNodeKind::Var && node.name == "prior"
+          end
+          prior_vars.size.should eq(2), name
+          ordered_prior_vars = prior_vars.sort_by { |node| node.span.start_byte }
+          ordered_prior_vars[0].span.start_byte.should be < assignment.span.start_byte
+          ordered_prior_vars[1].span.start_byte.should be > assignment.span.end_byte
+        end
       else
         result.tree.should be_nil, name
         result.issue.should_not be_nil, name

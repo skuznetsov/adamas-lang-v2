@@ -42,6 +42,27 @@ module AdamasV2
         )
       end
 
+      if token.kind.underscore? && local_assignment_ahead?
+        @session.unsupported(token.span, "underscore assignment is outside the ordinary local-statement slice")
+      end
+      if token.kind.underscore?
+        @session.unsupported(token.span, "underscore expressions are outside the ordinary local-statement slice")
+      end
+
+      if token.kind.identifier? && @op_assignments.operator_after_ignored(1)
+        @session.unsupported(token.span, "local OpAssign is outside the ordinary local-statement slice")
+      end
+
+      if token.kind.identifier? && local_assignment_ahead?
+        return parse_local_assignment(token)
+      end
+
+      if token.kind.identifier? && token.value.in?("property", "getter")
+        if parenthesized_call_ahead? || !declaration_identifier_ahead?
+          return parse_ordinary_expression_statement(statements)
+        end
+      end
+
       if @properties.handles?(token)
         return @properties.parse(token)
       end
@@ -66,7 +87,96 @@ module AdamasV2
         return parse_getter(token)
       end
 
-      @session.unsupported(token.span, "nominal member form is outside the SourceSpan slice")
+      if token.kind.keyword? && token.value.in?("if", "unless", "while", "return", "break", "next")
+        @session.unsupported(token.span, "nominal control-flow statements are outside the ordinary local-statement slice")
+      end
+
+      parse_ordinary_expression_statement(statements)
+    end
+
+    private def local_assignment_ahead? : Bool
+      following = @session.peek_after_ignored(1).as?(ParseToken)
+      following.try(&.kind.assign?) == true
+    end
+
+    private def declaration_identifier_ahead? : Bool
+      following = @session.peek_after_ignored(1).as?(ParseToken)
+      following.try(&.kind.identifier?) == true
+    end
+
+    private def parenthesized_call_ahead? : Bool
+      following = @session.peek_after_ignored(1).as?(ParseToken)
+      following.try(&.kind.left_paren?) == true
+    end
+
+    private def parse_local_assignment(target : ParseToken) : NodeRef
+      if target.value.ends_with?('?') || target.value.ends_with?('!')
+        assign = @session.peek_after_ignored(1).as?(ParseToken)
+        @session.reject(assign ? assign.span : target.span, ParseIssueCode::InvalidAssignmentTarget, "suffix method names cannot be assignment targets")
+      end
+
+      @session.consume_item
+      @session.skip_horizontal_and_comments
+      assign = @session.current_token
+      unless assign && assign.kind.assign?
+        @session.reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
+      end
+      @session.consume_item
+
+      previous = @session.binding_state(target.value)
+      if previous.nil?
+        @session.begin_binding(target.value)
+      elsif previous.initializing?
+        @session.reject(target.span, ParseIssueCode::SelfInitialization, "#{target.value} is still initializing")
+      end
+
+      @session.skip_horizontal_and_comments
+      if item = @session.current_item
+        if item.is_a?(ParseTrivia) && item.kind.newline?
+          @session.unsupported(item.span, "line continuation after '=' is outside the ordinary local-statement slice")
+        end
+      else
+        @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+      end
+
+      value = @expressions.parse(StatementContext::NominalBody)
+      ensure_admitted_nominal_expression!(value)
+      @session.bind(target.value)
+      target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
+      @session.append(
+        SyntaxNodeKind::Assign,
+        @session.source_span(target.span.start_byte, @session.span_for(value).end_byte),
+        children: [target_ref, value]
+      )
+    end
+
+    private def parse_ordinary_expression_statement(statements : StatementContinuation) : NodeRef
+      expression = @expressions.parse_statement(
+        StatementContext::NominalBody,
+        statements,
+        allow_specialized_assignments: false,
+        allow_call_block: false
+      )
+      ensure_admitted_nominal_expression!(expression)
+      expression
+    end
+
+    private def ensure_admitted_nominal_expression!(root : NodeRef) : Nil
+      pending = [root]
+      until pending.empty?
+        node = @session.node_for(pending.pop)
+        accepted = if node.kind.call?
+                     node.call_form.try { |form| form.in?(CallForm::Implicit, CallForm::ParenthesizedDirect, CallForm::Operator) } == true
+                   else
+                     node.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral,
+                       SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral,
+                       SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::Not)
+                   end
+        unless accepted
+          @session.unsupported(node.span, "nominal expression form is outside the ordinary local-statement slice")
+        end
+        pending.concat(node.children)
+      end
     end
 
     def parse_visibility_modifier(
@@ -288,7 +398,9 @@ module AdamasV2
         @session.reject(assign.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
       end
 
-      value = @expressions.parse(StatementContext::NominalBody)
+      value = @session.with_bindings(Set(String).new) do
+        @expressions.parse(StatementContext::NominalBody)
+      end
       if @session.empty_typed_hash_expression?(value)
         @session.unsupported(@session.span_for(value), "empty typed hashes are outside nominal class-variable initializer slots")
       end

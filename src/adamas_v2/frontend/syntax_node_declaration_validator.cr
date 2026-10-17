@@ -214,10 +214,21 @@ module AdamasV2
       children.each do |child|
         if child.kind.assign? || child.kind.op_assign?
           fact = assignments[assignment_index]?
-          return false unless fact && fact.member.ref == child.ref && fact.target.try { |target| target.kind.class_variable? || target.kind.path? }
+          return false unless fact && fact.member.ref == child.ref && fact.target
+          valid_target = if child.kind.assign?
+                           fact.target.not_nil!.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::Path)
+                         else
+                           fact.target.not_nil!.kind.class_variable?
+                         end
+          return false unless valid_target
           assignment_index += 1
         else
-          return false unless child.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::TypeAlias, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable)
+          return false unless child.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef,
+                                SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeDeclaration,
+                                SyntaxNodeKind::TypeAlias, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::Var,
+                                SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
+                                SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::ExpressionsParen,
+                                SyntaxNodeKind::Not)
         end
       end
       assignment_index == assignments.size

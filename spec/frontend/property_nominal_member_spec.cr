@@ -193,7 +193,7 @@ end
 private def property_nominal_assert_ordinary_call(row : JSON::Any, tree : AdamasV2::SyntaxTree) : Nil
   name = row["name"].as_s
   calls = tree.nodes.select { |node| node.kind.call? && node.name == "property" }
-  calls.should_not be_empty, name
+  calls.size.should eq(1), name
   call = calls.first
   expected_call = row["pin_property_calls"].as_a.first
   property_nominal_assert_pin_span(expected_call["span"], call.span, tree, "#{name} ordinary call")
@@ -204,10 +204,25 @@ private def property_nominal_assert_ordinary_call(row : JSON::Any, tree : Adamas
                     "ParenthesizedDirect"
                   when "method_property_without_arguments"
                     "Implicit"
+                  when "parenthesized_property_call"
+                    "ParenthesizedDirect"
+                  when "missing_property_argument"
+                    "Implicit"
                   else
                     "ImplicitArguments"
                   end
   call.call_form.try(&.to_s).should eq(expected_form), name
+
+  expected_arguments = expected_call["arguments"].as_a
+  actual_arguments = call.children.map { |ref| tree.resolve(ref) }
+  actual_arguments.size.should eq(expected_arguments.size), name
+  expected_arguments.each_with_index do |argument, index|
+    property_nominal_assert_pin_node(argument, actual_arguments[index], tree, "#{name} argument #{index}")
+  end
+
+  if name.in?("parenthesized_property_call", "missing_property_argument")
+    property_nominal_assert_owner(tree, call, property_nominal_parent_indices(tree), name)
+  end
 end
 
 describe "property as a direct nominal member" do

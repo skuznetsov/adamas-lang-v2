@@ -72,13 +72,17 @@ identical shared paths, `compile_command.cr` moved from its earlier `UnexpectedT
 at `[785,789)` to a later `UnsupportedSyntax` at `[1177,8402)`. This is per-file
 status and first-issue movement, not require/stdlib closure, full AST parity,
 HIR/native support, or an `S0 → S1 → S2 → S3` bootstrap claim ([evidence](.landmark/evidence/named-type-argument-parser-frontier.json)).
-The `bin/adamas-v2.cr` module-body command assignment at `[93,100)` remains a
-barrier; the next candidate is reusable nominal/module-body statement parsing
-with Crystal lexical-binding behavior. Its draft and probe evidence under
-`/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/` are proposal
-only and must be rechecked against current source and root-reviewed before any
-widening. The umbrella goal remains pinned Crystal 1.21.1 → S1 → S2 → S3; no S1
-stage exists, and this task's authority remains local-only.
+The bounded nominal/module-body ordinary-statement slice is VERIFIED within its
+measured parser/ownership/typed-guard and existing Project HIR refusal scope:
+the focused gate passed 162 examples, the full tracked suite passed 2,023
+examples across 167 paths, and the exact 12-path formatter check passed. It
+adds ordered local assignment/read validation for the admitted ordinary-
+expression family while preserving the HIR refusal. The compiler entrypoint
+source row in `bin/adamas-v2.cr` remains Unsupported at its richer command RHS;
+the CLI parses `options.source`. This does not establish full Crystal
+compatibility or an S0 → S1 → S2 → S3 bootstrap; no S1 stage exists, and this
+task's authority remains local-only ([SDD](docs/NOMINAL_BODY_STATEMENT_SDD.md),
+[evidence](.landmark/evidence/nominal-body-statements.json)).
 
 The separate owner-qualified static-method vertical is **VERIFIED within its
 bounded native slice**: fresh non-generic root classes, one direct public

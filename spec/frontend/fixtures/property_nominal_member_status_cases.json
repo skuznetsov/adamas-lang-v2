@@ -4,8 +4,8 @@
   "capture_scope": "candidate expectations are proposed from the reviewed measured design; pin status is copied from the identified immutable pin capture; main current-parser baseline is included only as a separate observation",
   "capture_group": "main",
   "expected_candidate_partition": {
-    "Complete": 22,
-    "Unsupported": 6,
+    "Complete": 23,
+    "Unsupported": 5,
     "Rejected": 3
   },
   "pin_record_path": ".cache/oracle/verification/property-nominal-member-design/preparation/runs/property-nominal-member-pin-full-ast-20261004-01/record.json",
@@ -1481,9 +1481,9 @@
       "pin_status": "Accepted",
       "pin_root_kind": "ClassDef",
       "pin_node_count": 4,
-      "candidate_status": "Unsupported",
-      "candidate_tree_present": false,
-      "classification": "valid-out-of-slice",
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "ordinary-call-preservation",
       "pin_property_calls": [
         {
           "span": [
@@ -1732,7 +1732,7 @@
       "pin_node_count": 3,
       "candidate_status": "Complete",
       "candidate_tree_present": true,
-      "classification": "direct-target",
+      "classification": "ordinary-call-preservation",
       "pin_property_calls": [
         {
           "span": [

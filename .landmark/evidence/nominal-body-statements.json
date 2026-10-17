@@ -1,0 +1,171 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "nominal-body-statements",
+  "title": "Ordinary statements in module, class, and struct bodies",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "At pinned Crystal 1.21.1, the parser admits a bounded ordinary-expression and plain-local-assignment/read surface directly in module, class, and struct bodies. One ordered source-owned binding walk validates the new nominal occurrences; the existing Project HIR call-binding consumer still refuses this shape.",
+    "scope": "Focused parser/consumer gate: 162 examples, zero failures/errors/pending; exact 12-path formatter gate passed; full tracked Crystal suite: 2,023 examples across 167 paths (all 166 tracked specs plus the new focused spec), zero failures/errors/pending. Root audit verdict: ROBUST within this declared parser/ownership/typed-guard/consumer-refusal scope. No broader compatibility or execution claim."
+  },
+  "source_state": {
+    "captured_head": "a76642ca8f1371ec4962a0a0085d59c7ed2c4737",
+    "verification_inputs": "Root reports the v5 captures checked 541 repository inputs and 7 tools without change. The manifests bind the captured dirty working tree to this base HEAD; they guard capture identity and are not behavior evidence.",
+    "pin": {
+      "version": "Crystal 1.21.1",
+      "commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+    },
+    "implementation_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/nominal_member_parser.cr",
+      "src/adamas_v2/frontend/property_member_parser.cr",
+      "src/adamas_v2/frontend/nominal_body_binding_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr"
+    ],
+    "focused_specs": [
+      "spec/frontend/nominal_body_statement_spec.cr",
+      "spec/semantic/project_hir/project_hir_call_binding_spec.cr",
+      "spec/frontend/nominal_constant_member_spec.cr",
+      "spec/frontend/nominal_declarations_spec.cr",
+      "spec/frontend/property_nominal_member_binding_spec.cr",
+      "spec/frontend/property_nominal_member_spec.cr"
+    ],
+    "legacy_expectation_reconciliation": [
+      "The nominal constant RHS case preserves a childless implicit Call for the isolated prior-name RHS and a Var for the later sibling read.",
+      "Ordinary property/cache call spellings retain ordinary-call shape and exact argument ownership; the nominal property-prior initializer case retains its owner and Var argument assertions.",
+      "The source-valid nominal Var assignment case is covered under a real nominal owner; the orphan synthetic nominal-body rejection matrix retains its InstanceVariable rejection."
+    ],
+    "manifests": {
+      "repository_sha256": "7fddbd363b3baca422aa89bd3fc69e0603b06f1a5945a0b39661465e2387ea6b",
+      "tools_sha256": "e656bdd7831e1e66346ef7fdd3c3a7ae5bc55e1d8371c514edcf07a569cd824a",
+      "note": "Root verified all 541 repository and 7 tool inputs against before/after and focused/full records. These manifests establish capture identity, not behavior."
+    },
+    "tested_sdd_sha256": "10b92bef584d3f61d958d2f1174374ab02b4905c7ef0501c91afac46f9822884",
+    "doc_only_closure_delta": "The status/verification additions proposed for the SDD, FEATURES.md, LANDMARKS.md, and this packet follow the tested SDD hash; they do not alter parser behavior and were not inputs to the full v5 run.",
+    "verification_roster": {
+      "path": "/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/verification-20261017-02/candidate_rosters_v3.json",
+      "sha256": "58a0c2fb7df8c15d57e80460d6c07e2f6ea58edc6d952deb5c11bef6e70f59d0",
+      "note": "Pins the exact 6 focused specs, 12 format paths, and 167-path full roster; the full path list remains in this external roster rather than being copied here."
+    },
+    "captured_source_state": "The capture is bound to base HEAD a76642ca8f1371ec4962a0a0085d59c7ed2c4737 plus the manifest-bound dirty working tree; captured_head is not a committed implementation revision."
+  },
+  "contract": {
+    "admitted": [
+      "Source-owned plain local assignment with an admitted ordinary-expression RHS, direct reads, literals, grouping/parenthesized calls, arithmetic/comparison, Not, and nested expressions in module/class/struct bodies.",
+      "Nested and reopened nominal declarations use source-ordered local state; root transparent control/expression containers seed later nominal scopes, while method/default scopes remain isolated.",
+      "Bound property/getter spellings are ordinary locals in expression positions; command forms retain their existing ownership. Untyped assignment Property arguments preserve their existing binding effects."
+    ],
+    "guard_only": [
+      "Control/owner-sensitive nominal statements, local OpAssign, typed local declarations, proc literals, and call blocks remain typed Unsupported; require remains the existing nominal-body Rejected case.",
+      "Property suffix targets remain typed Unsupported before tree publication. Class-variable plain Assign RHS uses the existing empty-binding scope; class-variable OpAssign scope is unchanged."
+    ],
+    "excluded": [
+      "Project HIR acceptance or downstream lowering/execution of nominal-body assignments; HIR refusal is explicitly retained.",
+      "The compiler entrypoint source row in bin/adamas-v2.cr remains Unsupported at its richer command RHS. This does not establish behavior for the CLI input path, which parses options.source.",
+      "Full Crystal or stdlib compatibility, general semantics, wire support, or any S0-S3 bootstrap stage. No S1 stage exists."
+    ]
+  },
+  "verification": {
+    "focused": {
+      "run": "/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/verification-20261017-02/runs/green-20261017T075531.526940Z",
+      "summary_sha256": "5ba01da986cf7ec3a3f5081ea947dd917f5a8eb2c7063cff435bba79ea855702",
+      "stdout_sha256": "2c07ee7cda4ac67b9f380838686fbc3ae4b320c623412258dd4dea8bb7ef09eb",
+      "receipt_sha256": "f0492dd6c39c4a90b99268772f9fab25df48353089aed821a80d9c461f94e859",
+      "signal": "162 examples, zero failures, errors, or pending."
+    },
+    "format": {
+      "run": "/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/verification-20261017-02/runs/green-20261017T075531.526940Z",
+      "receipt_sha256": "bcfc1f7d8c696aa91157b17af969c0eda1588f972d6b8499c46c993d1d5e3399",
+      "signal": "Exact 12-path Crystal formatter check passed."
+    },
+    "full_tracked_specs": {
+      "run": "/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/verification-20261017-02/runs/green-20261017T075820.457112Z",
+      "summary_sha256": "d667612b87d50dac53a30f1aedc413bab2ce78ed5fa4f5223a625e70a2e6d6b4",
+      "stdout_sha256": "17cd5f63221ff9f221c3c2a6f703c695045ff5d24a3eaf9c5e520bd890649490",
+      "receipt_sha256": "6a32a0efa095f5e1d74cdf60e6597ff8211abd03bc664965604d5bc632feec80",
+      "signal": "2,023 examples, 167 spec paths (all 166 tracked specs plus the new focused spec), zero failures, errors, or pending; natural exit 0 after 128,456 ms. No timeout, output caps, signals, read errors; child reaped, both streams reached EOF, process group absent.",
+      "roster_path": "/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/verification-20261017-02/candidate_rosters_v3.json",
+      "roster_sha256": "58a0c2fb7df8c15d57e80460d6c07e2f6ea58edc6d952deb5c11bef6e70f59d0",
+      "status": "PASS"
+    },
+    "capture_cleanup": {
+      "report": "/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/verification-20261017-02/root-green-v5-focused-cleanup-20261017-01.json",
+      "report_sha256": "a101a83cef8e276ff0046d95810f15d924b544161e670b29f95847be9256212b",
+      "note": "Only the two focused/format environments were cleaned; captured logs and receipts were retained."
+    },
+    "runner": {
+      "path": "/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/verification-20261017-02/run_nominal_body_statements_v5.py",
+      "sha256": "62e1683398999a9e2544e97de1652bf8b740428ffa90252334912b3e6fc59332",
+      "resolved_runtime_path": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-body-statements-20261017-01/verification-20261017-02/run_nominal_body_statements_v5.py",
+      "pinned_python": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+      "pinned_python_sha256": "9465eecde4815c4147a8760199cf4f88ff99f53a6cae3a0230e4310190e79896",
+      "pinned_crystal": "/opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "pinned_crystal_sha256": "0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8",
+      "pinned_crystal_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef"
+    },
+    "commands": [
+      {
+        "command": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B -S \"/Volumes/Nata's Data/MLData/adamas-v2/nominal-body-statements-20261017-01/verification-20261017-02/run_nominal_body_statements_v5.py\" green focused",
+        "expected_signal": "The pinned 12-path formatter check and exact 6-spec focused gate pass; observed 162 examples, zero failures, errors, or pending.",
+        "kind": "historical_captured_command",
+        "captured_head": "a76642ca8f1371ec4962a0a0085d59c7ed2c4737",
+        "capture_context": "Exact command recorded for the captured manifest-bound dirty working tree at the stated base HEAD; not a rerun instruction after source or HEAD changes."
+      },
+      {
+        "command": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B -S \"/Volumes/Nata's Data/MLData/adamas-v2/nominal-body-statements-20261017-01/verification-20261017-02/run_nominal_body_statements_v5.py\" green full",
+        "expected_signal": "The exact external 167-spec roster passes; observed 2,023 examples, zero failures, errors, or pending.",
+        "kind": "historical_captured_command",
+        "captured_head": "a76642ca8f1371ec4962a0a0085d59c7ed2c4737",
+        "capture_context": "Exact command recorded for the captured manifest-bound dirty working tree at the stated base HEAD; not a rerun instruction after source or HEAD changes."
+      }
+    ],
+    "full_cleanup": {
+      "report": "/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/verification-20261017-02/root-green-v5-full-cleanup-20261017-01.json",
+      "report_sha256": "376e1d2d040812181ad5ce89ee90d0634d90932a188fb9b44cc881051cc174a0",
+      "signal": "All three environments from both v5 GREEN runs are absent; logs and receipts retained"
+    }
+  },
+  "red_and_failure_lineage": [
+    {
+      "kind": "audited_parser_red",
+      "run": "/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/verification-20261017-02/runs/red-20261017T071558.422385Z",
+      "result": "26 examples, 9 behavioral failures, zero errors or pending; root audited the RED before production changes.",
+      "note": "This was an audited 26-example RED subset with 9 behavioral failures before implementation; it is historical evidence and not the current 6-spec/167-spec roster."
+    }
+  ],
+  "oracle_scope_probe": {
+    "path": "/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/oracle-review-20261017-02/s0-scope-cases-proposal-02/steps/s0-parser-nominal-scope-cases-v1/stdout.bin",
+    "scope": "Parser AST/diagnostic observations only: reopened-module bindings, method/default parameter scope, bound reassignment, and fresh self-initialization. This does not establish semantic accessibility or target-language execution.",
+    "class_variable_rule": "The fresh empty-binding RHS behavior for plain type-level ClassVar Assign is source-derived from pinned parser scope management and is kept distinct from the four-case measured probe; ClassVar OpAssign scope remains unchanged.",
+    "stdout_sha256": "cccfd4bc1b03f1eee53c9e9427860743926305996f67ee96c0da4ddb50cfee1d",
+    "receipt_sha256": "00e00e880bd8260cb82b7f18553e2b3015e81e337e42b65fa96a8972121cb169",
+    "step_result_path": "/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/oracle-review-20261017-02/s0-scope-cases-proposal-02/steps/s0-parser-nominal-scope-cases-v1/step-result.json",
+    "class_variable_source_reference": {
+      "path": "/opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/src/compiler/crystal/syntax/parser.cr",
+      "lines": "398–438, 6441–6452",
+      "sha256": "547b3bf3e290716bd69938572bf02ad1534b4e2bd28701570fd0e547f5bde0b8",
+      "basis": "Source-derived scope behavior; distinct from the measured four-case parser probe."
+    }
+  },
+  "adversary": {
+    "status": "ROBUST_WITHIN_DECLARED_SCOPE",
+    "attacks_in_focused_scope": [
+      "Valid-tree Var/implicit-Call source-owned classification flips and forged fresh-initializer implicit calls.",
+      "Nested/reopened scope order, method/default isolation, Property/getter collisions, Property self-initialization/suffix target, class-variable RHS scope, and Unsupported forms escaping as malformed-tree exceptions."
+    ],
+    "root_audit": "Root independently audited the implementation and authenticated v5 focused/full/format results; no broader compatibility, semantics, execution, or bootstrap claim is promoted."
+  },
+  "decay": {
+    "covered_focused_specs": [
+      "spec/frontend/nominal_body_statement_spec.cr",
+      "spec/semantic/project_hir/project_hir_call_binding_spec.cr",
+      "spec/frontend/nominal_constant_member_spec.cr",
+      "spec/frontend/nominal_declarations_spec.cr",
+      "spec/frontend/property_nominal_member_binding_spec.cr",
+      "spec/frontend/property_nominal_member_spec.cr"
+    ],
+    "stale_when": "Any change to the six implementation paths, the six focused specs, reconciled legacy expectation fixtures, pinned Crystal 1.21.1, the v5 runner/roster, or captured format/full roster invalidates the corresponding evidence. Doc-only closure updates do not change parser behavior evidence.",
+    "refresh": "When the source revision or evidence inputs change, require a freshly reviewed runner and roster bound to the current source revision and exact paths, then rerun and audit the resulting captures; do not reuse v5 blindly after HEAD changes."
+  }
+}
