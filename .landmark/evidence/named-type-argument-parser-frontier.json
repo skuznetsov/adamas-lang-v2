@@ -1,0 +1,165 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "named-type-argument-parser-frontier",
+  "title": "Post-commit per-file parser status census after named type arguments",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "At the bound post-commit source snapshot, the public Parser produced the recorded per-file statuses and first-issue locations for every listed tracked Adamas source file.",
+    "scope": "180 tracked Crystal files (179 src/**/*.cr and one bin/**/*.cr), totaling 2,032,088 bytes, each parsed independently with default ParseBudget.",
+    "not_claimed": [
+      "Require resolution, recursive dependency closure, consumed-input closure, or Crystal stdlib coverage.",
+      "Whole-file Pin AST parity, HIR, native execution, general Crystal compatibility, or any S1/S2/S3 bootstrap stage."
+    ]
+  },
+  "definition_of_done": {
+    "command_argv": [
+      "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+      "-I",
+      "-B",
+      "-S",
+      "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/run_parser_census_postcommit.py",
+      "--execute",
+      "--expected-head",
+      "2be695444c24a05d55e4567d931473121740a6a8"
+    ],
+    "expected_signal": "Natural exit 0 and a complete 180-row per-file capture with zero exception and budget-exceeded rows. Unsupported and Rejected are recorded observations; the gate does not require every source to be Complete."
+  },
+  "source_state": {
+    "repo": "/Users/sergey/Projects/Adamas/adamas_v2",
+    "head": "2be695444c24a05d55e4567d931473121740a6a8",
+    "source_roster": {
+      "files": 180,
+      "src_cr": 179,
+      "bin_cr": 1,
+      "bytes": 2032088,
+      "path_list": {
+        "path": "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/inputs/source-paths.txt",
+        "sha256": "f64404ec9a30cb8a640ab37cbdf9f485c1743f121262a4212b992f1fe0e2d05c"
+      },
+      "frozen_source_snapshot_manifest": {
+        "path": "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/inputs/source-snapshot-manifest.json",
+        "sha256": "c47cc535ec0cd5c6157b5a04ce95139b36324fbd6b892839510b4a4a56201f02"
+      }
+    },
+    "parse_budget": {
+      "nesting": 128,
+      "nodes": 100000,
+      "depth": 256,
+      "overrides": false
+    },
+    "status_counts": {
+      "complete": 28,
+      "unsupported": 152,
+      "rejected": 0,
+      "budget_exceeded": 0,
+      "exception": 0
+    },
+    "comparison_to_prior_census": {
+      "prior_packet": ".landmark/evidence/typed-method-block-parser-frontier.json",
+      "prior_packet_sha256": "a75946fa04c93f9622a07cb35315259bb155ffdae01a062c7e4b80cdfe9b647a",
+      "prior_paths": 178,
+      "shared_paths": 178,
+      "byte_identical_shared_paths": 168,
+      "byte_changed_shared_paths": 10,
+      "identical_path_status_counts": {
+        "prior": {"complete": 25, "unsupported": 142, "rejected": 1},
+        "current": {"complete": 25, "unsupported": 143, "rejected": 0}
+      },
+      "changed_path_status_counts": {
+        "prior": {"complete": 2, "unsupported": 8},
+        "current": {"complete": 2, "unsupported": 8}
+      },
+      "added_paths": {
+        "src/adamas_v2/frontend/named_type_argument_ownership_validator.cr": "Unsupported",
+        "src/adamas_v2/frontend/named_type_argument_shape_validator.cr": "Complete"
+      },
+      "same_source_first_issue_change": {
+        "path": "src/adamas_v2/cli/compile_command.cr",
+        "prior": {"status": "Rejected", "code": "UnexpectedToken", "bytes": [785, 789]},
+        "current": {"status": "Unsupported", "code": "UnsupportedSyntax", "bytes": [1177, 8402]},
+        "interpretation": "The parser advanced beyond the earlier NamedTuple key diagnostic; this is first-issue movement, not complete-file admission."
+      },
+      "other_first_issue_offsets_moved_on_changed_sources": [
+        "src/adamas_v2/frontend/named_call_arguments_owner_validator.cr",
+        "src/adamas_v2/frontend/receiver_method_generic_annotation_owner_validator.cr",
+        "src/adamas_v2/frontend/syntax_node.cr"
+      ]
+    },
+    "representative_current_first_issues": [
+      {"path": "bin/adamas-v2.cr", "status": "Unsupported", "code": "UnsupportedSyntax", "bytes": [93, 100]},
+      {"path": "src/adamas_v2/cli/compile_command.cr", "status": "Unsupported", "code": "UnsupportedSyntax", "bytes": [1177, 8402]},
+      {"path": "src/adamas_v2/compiler/compile_session.cr", "status": "Unsupported", "code": "UnsupportedSyntax", "bytes": [776, 777]}
+    ]
+  },
+  "verification": {
+    "external_root": "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1",
+    "runner": {
+      "path": "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/run_parser_census_postcommit.py",
+      "sha256": "55d395d23e40fcc6dd4a4af6a58c2a8977399fbb5e6ae06ebe18e420bca9443d"
+    },
+    "driver": {
+      "path": "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/parser_frontier_probe_postcommit.cr",
+      "sha256": "6707837a4ffb8f77bedc34face40d1ef1b8baa2c41739477df7cbf223300a271"
+    },
+    "toolchain": {
+      "pinned_crystal": "Crystal 1.21.1",
+      "s0_path": "/opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "s0_sha256": "0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8",
+      "supervisor_v3_path": "/opt/mldata_ssd/adamas-v2/supervisor-fast-exit-recovery-20261016-01/supervisor_v3.py",
+      "supervisor_v3_sha256": "1b600030754e1185339a37c1b28645fb141b6f955b84b049f7e4db4deeeea10f"
+    },
+    "input_bindings": {
+      "source_inputs_pre_post_sha256": "59ced934bd21cdee1d4a86131674276b62a44165ff109454e588e9bae2d91ef1",
+      "source_inputs_paths": [
+        "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/inputs/pre-run-source-inputs.json",
+        "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/inputs/post-run-source-inputs.json"
+      ],
+      "tool_inputs_pre_post_sha256": "0b9d49d527659388e8b6a7fc53070c0934177bd65ea0ed42a1789e4115a86ee1",
+      "tool_inputs_paths": [
+        "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/inputs/pre-run-tool-inputs.json",
+        "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/inputs/post-run-tool-inputs.json"
+      ],
+      "toolchain_probes_pre_post_sha256": "fbb9e747648f0fad60a8481b61f64626c4ad4cc426bdd8f349f180cde2d5c6af",
+      "source_tool_and_toolchain_bindings_stable": true,
+      "root_audit_verified_200_input_hashes": true
+    },
+    "capture": {
+      "summary": {
+        "path": "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/reports/parser-frontier-summary.json",
+        "sha256": "5d5a2c68baf6f332b17dcab5fd701c72bfc51aba0fdc3737d144b91f54e61182"
+      },
+      "root_audit": {
+        "path": "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/reports/root-audit-parser-frontier-v1.json",
+        "sha256": "1eb93fb2a0dc53d82a813bfc760c01f162f48613397267eed3e1b4930df95dfe"
+      },
+      "raw_receipt": {
+        "path": "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/steps/parse-postcommit-named-type-argument-frontier/step-result.json",
+        "sha256": "64b80788ecfcbcf80bd33c43da7912c8ba3b8dcbda9ca2a333a0b6a1f4309ef0"
+      },
+      "stdout": {
+        "path": "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/steps/parse-postcommit-named-type-argument-frontier/stdout.bin",
+        "sha256": "f455285673fd352209851db6cc59e6b9e3d40e40a1cf430bb72b8b7dffb4c5e1",
+        "bytes": 33876
+      },
+      "stderr": {
+        "path": "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/steps/parse-postcommit-named-type-argument-frontier/stderr.bin",
+        "sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677",
+        "bytes": 199,
+        "classification": "Known warning from pinned-S0 linking: missing libcrystal search directory; no compiler error was recorded."
+      },
+      "result": "Natural exit 0 in 6.190 seconds; complete stream EOF; child reaped; process group absent; no signals, timeout, output cap, or reader errors."
+    },
+    "bounds": {
+      "timeout_seconds": 300,
+      "files": 256,
+      "bytes_per_source": 262144,
+      "aggregate_source_bytes": 2097152,
+      "stdout_bytes": 1048576,
+      "stderr_bytes": 1048576,
+      "combined_stream_bytes": 2097152
+    },
+    "root_verdict": "ROBUST only for status-only independent parsing of the exact 180 tracked src/bin files. The audit's preliminary /usr/bin/git assumption stopped early; it was corrected to the runner's resolved /opt/homebrew/bin/git and the complete input audit passed."
+  },
+  "decay": "This is a frozen historical census. Any change to the source roster or bytes, public Parser or default ParseBudget, runner/driver, pinned tools, or capture environment/protocol requires a refreshed capture before these counts are applied to the current checkout."
+}

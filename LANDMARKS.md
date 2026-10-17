@@ -62,6 +62,24 @@ The retained runner, reports, and external build scratch are under
 `/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/`; repository
 `.cache` remains an external symlink to `/opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57`.
 
+The post-commit per-file Parser census at `2be695444c24a05d55e4567d931473121740a6a8`
+is **VERIFIED only for its 180 tracked Crystal source files** (179 `src/**/*.cr`
+and one `bin/**/*.cr`, 2,032,088 bytes): 28 Complete, 152 Unsupported, and no
+Rejected, budget-exceeded, or exception rows under default `ParseBudget`. Against
+the prior 178-file census, 168 shared paths were byte-identical and ten changed;
+the two added named-type helpers are one Complete and one Unsupported. On the
+identical shared paths, `compile_command.cr` moved from its earlier `UnexpectedToken`
+at `[785,789)` to a later `UnsupportedSyntax` at `[1177,8402)`. This is per-file
+status and first-issue movement, not require/stdlib closure, full AST parity,
+HIR/native support, or an `S0 → S1 → S2 → S3` bootstrap claim ([evidence](.landmark/evidence/named-type-argument-parser-frontier.json)).
+The `bin/adamas-v2.cr` module-body command assignment at `[93,100)` remains a
+barrier; the next candidate is reusable nominal/module-body statement parsing
+with Crystal lexical-binding behavior. Its draft and probe evidence under
+`/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/` are proposal
+only and must be rechecked against current source and root-reviewed before any
+widening. The umbrella goal remains pinned Crystal 1.21.1 → S1 → S2 → S3; no S1
+stage exists, and this task's authority remains local-only.
+
 The separate owner-qualified static-method vertical is **VERIFIED within its
 bounded native slice**: fresh non-generic root classes, one direct public
 zero-argument `self.<name> : Int32` method per owner, no explicit superclass
