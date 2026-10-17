@@ -1,6 +1,6 @@
 # Proc literal implementation plan
 
-**Status: VERIFIED for the scoped implementation in [PROC_LITERAL_SDD.md](PROC_LITERAL_SDD.md).** This verification is precommit: the tested working tree was based on HEAD `0113bf4c349ad919824adbec0938030d1280873a`, with stable per-run input snapshots. No commit or push is recorded here.
+**Status: VERIFIED for the historical single-expression implementation and the separately gated ordered-body parser slice.** Historical evidence remains precommit and based on HEAD `0113bf4c349ad919824adbec0938030d1280873a`; the ordered-body implementation was checked in a separate manifest-bound working tree based on HEAD `7876c9dd8ea64097eaba70abc6de279cd3f238b7`. Neither record is a clean-commit receipt.
 
 ## Completed work and checks
 
@@ -25,8 +25,16 @@ The selected Pin capture and the candidate wire reader are distinct evidence. Th
 
 The early attempts do not count as passing gates: format41 found four formatting changes; format43 selected 19 paths but its run omitted one; focus01–04 stopped at compile/setup defects; focus05 reached examples with 11 failures, including two incorrect expectations about the `@session` node kind and top-level block owner fixture, and source review identified the missing Proc-only `ParserRun` atom bridge; and reader01/02 failed before the checker correction used by reader03. The two-example API-only RED is the measured preimplementation behavior. Final claims use only the passing format48, focus06, serializer01, reader03, Pin07, and full11 evidence above.
 
+## Current implementation: ordered braced Proc bodies
+
+**Status: VERIFIED within the bounded parser, source-binding, owner, and regression scope in the SDD and evidence packet.** The body contains zero or more direct ordered children under `ProcLiteralBody`; empty `{}` has no synthetic `Nop`, and the old one-expression body remains one child. Proc-body statements are plain identifier assignments (`name = expression`, excluding `_`) or the enumerated expression roots in [PROC_LITERAL_SDD.md](PROC_LITERAL_SDD.md). Newline/CRLF and semicolon separate statements. Collections, named/splat arguments, nested Proc/block forms, writes beyond plain local assignment, declarations, and control/flow remain bounded `Unsupported`; this is not a claim that pinned S0 rejects them.
+
+The implementation reuses shared statement parsing with an explicit Proc context, body slot, and `}` terminator. A dedicated ordered binding validator authenticates source names and references, replays RHS-before-target binding, distinguishes `Var` from childless implicit `Call`, rejects fresh self-initialization, permits prebound reassignment, and preserves outer bindings. Proc parameters shadow as measured and body-local bindings do not escape. Existing method/default, block, nominal, constant, class-variable, and property-target boundaries remain independently validated.
+
+A separate enclosing-owner route admits a direct typed Proc-literal statement in an ordinary module/class/struct body and captures only names visible at that source position. It is not an additional Proc-body statement root and does not widen header, declaration-initializer, receiver, block, or nested-Proc routes. Owner-specific validators remain independent authorities: passing the expression-family check does not alone imply a public `Complete` parse.
+
+The first balanced comment-gap rebind exposed a source-shape guard defect: `{#seed\n}` could move a valid child into a line comment while leaving the newline and closing brace visible. The guard now rejects a comment that reaches a child/brace gap boundary without a line break. The earlier same-line mutations were not discriminating because they also hid the closing brace. The reviewed formatter, focused Proc roster, and full Crystal suite pass at the recorded manifest-bound working-tree snapshot; exact records are listed in [PROC_LITERAL_SDD.md](PROC_LITERAL_SDD.md) and the evidence packet. This parser-only slice does not establish v4 transport for the new body, native Proc execution, semantic/type support, or S1/bootstrap. The unchanged product CLI source `bin/adamas-v2.cr` still returns `ParseFailure` at the `{` in `options.pinned_profile.try` (bytes `[223,224)`); native compilation was not reached. Later `try`/`begin`/`rescue` barriers remain unmeasured.
+
 ## Remaining frontier
 
-This Proc slice is complete only within its stated parser, ownership, refusal, and structural transport scope. It does not establish runtime execution, type inference/checking, native lowering, LSP behavior, general Crystal/stdlib compatibility, current whole-source AST parity, or S1/bootstrap.
-
-The next sequence is separate tooling implementation and its commit, followed by a new clean-HEAD source census, v4 view, capture, and replay. Those operations must bind the resulting clean commit and current source set; the precommit receipts above do not transfer to that state. Do not start a full Pin matrix or broaden Proc semantics without a new source-backed slice and falsifier.
+This Proc work remains bounded to its stated parser, ownership, refusal, and historical single-expression structural-transport scopes. It does not establish runtime execution, type inference/checking, native lowering, LSP behavior, general Crystal/stdlib compatibility, current whole-source AST parity, or S1/bootstrap. The ordered-body checks do not refresh any historical serializer or selected-Pin result. A next parser frontier requires its own source-backed slice, falsifier, and source-bound gates.

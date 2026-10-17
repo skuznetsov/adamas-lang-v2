@@ -104,6 +104,11 @@ module AdamasV2
             return "GenericApplication requires a direct source-owned MethodBody expression"
           end
           return nil
+        when .proc_literal_body?
+          unless valid_proc_literal_body_owner?(owner_index, current, slot, parent_index)
+            return "GenericApplication requires a direct source-owned ProcLiteralBody statement"
+          end
+          return nil
         else
           return "GenericApplication is outside the admitted expression owner corridor"
         end
@@ -223,6 +228,16 @@ module AdamasV2
       return false unless method_index && method_index >= 0
       method = @nodes[method_index]
       method.kind.method_def? && method.children.last? == @nodes[body_index].ref
+    end
+
+    private def valid_proc_literal_body_owner?(body_index : Int32, statement : SyntaxNode, slot : Int32, parent_index : Array(Int32)) : Bool
+      body = @nodes[body_index]?
+      return false unless body && body.kind.proc_literal_body? && slot >= 0 && body.children[slot]? == statement.ref
+      proc_index = parent_index[body_index]?
+      return false unless proc_index && proc_index >= 0
+      proc_literal = @nodes[proc_index]?
+      return false unless proc_literal
+      proc_literal.kind.proc_literal? && proc_literal.children.last? == body.ref
     end
   end
 end

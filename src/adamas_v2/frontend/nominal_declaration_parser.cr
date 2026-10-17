@@ -4,13 +4,15 @@ module AdamasV2
     @members : NominalMemberParser
     @visibility_method_statements : StatementContinuation
     @visibility_receiver_method_statements : StatementContinuation
+    @proc_body_statements : StatementContinuation
 
     def initialize(
       @session : ParseSession,
       @visibility_method_statements : StatementContinuation,
       @visibility_receiver_method_statements : StatementContinuation,
+      @proc_body_statements : StatementContinuation,
     )
-      @members = NominalMemberParser.new(@session)
+      @members = NominalMemberParser.new(@session, @proc_body_statements)
     end
 
     def parse_statement(open : ParseToken, context : StatementContext, statements : StatementContinuation) : NodeRef

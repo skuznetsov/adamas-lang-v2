@@ -274,12 +274,40 @@ describe "public Proc-literal parser slice" do
     comparison.name.should eq(">")
   end
 
-  it "refuses nested or reordered callback calls and call-block bodies before publication" do
+  it "admits positional callback calls and retains call-block refusals" do
+    admitted_bodies = [
+      {"combine(y, x)", ["y", "x"]},
+      {"combine(x)", ["x"]},
+      {"combine(identity(x), y)", ["identity", "y"]},
+      {"receiver.combine(x, y)", ["receiver", "x", "y"]},
+    ]
+
+    admitted_bodies.each do |body, expected_names|
+      source = <<-CRYSTAL
+        class ProcBodyCallAdmission
+          def run
+            consume(->(x : Int32, y : Int32) { #{body} })
+          end
+        end
+      CRYSTAL
+      result = proc_literal_public_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      proc_body = tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+      proc_body.children.size.should eq(1)
+      call = tree.resolve(proc_body.children.first)
+      call.kind.call?.should be_true
+      proc_literal_public_span_text(result, call.span).should eq(body)
+      if body.starts_with?("receiver.")
+        call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+        call.children.map { |ref| tree.resolve(ref).name.not_nil! }.should eq(expected_names)
+      else
+        call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+        call.children.map { |ref| tree.resolve(ref).name.not_nil! }.should eq(expected_names)
+      end
+    end
+
     rejected_bodies = [
-      "combine(y, x)",
-      "combine(x)",
-      "combine(identity(x), y)",
-      "receiver.combine(x, y)",
       "combine(x, y) { 1 }",
       "combine(x, y) { consume(->(nested : Int32) { nested }) }",
       "consume(->(nested : Int32) { nested })",
@@ -297,7 +325,7 @@ describe "public Proc-literal parser slice" do
     end
   end
 
-  it "refuses a duplicate declared variable in a forwarding call" do
+  it "admits repeated bound variables in a forwarding call" do
     source = <<-CRYSTAL
       class ProcDuplicateForwarding
         def run
@@ -305,10 +333,17 @@ describe "public Proc-literal parser slice" do
         end
       end
     CRYSTAL
-    proc_literal_public_expect_unsupported(source)
+    result = proc_literal_public_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+    body.children.size.should eq(1)
+    call = tree.resolve(body.children.first)
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.children.map { |ref| tree.resolve(ref).name.not_nil! }.should eq(["x", "x"])
   end
 
-  it "refuses an extra declared variable in a forwarding call" do
+  it "admits an extra bound variable in a forwarding call" do
     source = <<-CRYSTAL
       class ProcExtraForwarding
         def run
@@ -316,10 +351,17 @@ describe "public Proc-literal parser slice" do
         end
       end
     CRYSTAL
-    proc_literal_public_expect_unsupported(source)
+    result = proc_literal_public_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+    body.children.size.should eq(1)
+    call = tree.resolve(body.children.first)
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.children.map { |ref| tree.resolve(ref).name.not_nil! }.should eq(["x", "y", "x"])
   end
 
-  it "refuses a forwarding call nested inside callback arithmetic" do
+  it "admits a forwarding call nested inside callback arithmetic" do
     source = <<-CRYSTAL
       class ProcNestedForwarding
         def run
@@ -327,10 +369,23 @@ describe "public Proc-literal parser slice" do
         end
       end
     CRYSTAL
-    proc_literal_public_expect_unsupported(source)
+    result = proc_literal_public_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+    body.children.size.should eq(1)
+    expression = tree.resolve(body.children.first)
+    expression.call_form.should eq(AdamasV2::CallForm::Operator)
+    expression.name.should eq("+")
+    left = tree.resolve(expression.children.first)
+    left.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    left.children.map { |ref| tree.resolve(ref).name.not_nil! }.should eq(["x"])
+    right = tree.resolve(expression.children.last)
+    right.kind.var?.should be_true
+    right.name.should eq("x")
   end
 
-  it "refuses capturing a distinct bound outer local from a Proc body" do
+  it "captures a distinct bound outer local from a Proc body" do
     source = <<-CRYSTAL
       class ProcOuterCaptureGuard
         def run
@@ -339,7 +394,14 @@ describe "public Proc-literal parser slice" do
         end
       end
     CRYSTAL
-    proc_literal_public_expect_unsupported(source)
+    result = proc_literal_public_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+    body.children.size.should eq(1)
+    captured = tree.resolve(body.children.first)
+    captured.kind.var?.should be_true
+    captured.name.should eq("outer")
   end
 
   it "refuses a Proc argument wrapped by a call block before publication" do
@@ -422,7 +484,7 @@ describe "public Proc-literal parser slice" do
     non_leaked_fresh.name.should eq("fresh")
   end
 
-  it "rejects duplicate parameters and a missing body with exact source-bound diagnostics" do
+  it "rejects duplicate parameters and a missing closer while admitting an empty body" do
     duplicate = "->(item : Int32, item : Int32) { item }"
     second_item = duplicate.index("item", duplicate.index(",").not_nil! + 1).not_nil!
     proc_literal_public_expect_failure(
@@ -433,13 +495,13 @@ describe "public Proc-literal parser slice" do
       second_item
     )
 
-    missing_body = "->(item : Int32) { }"
-    proc_literal_public_expect_failure(
-      missing_body,
-      AdamasV2::ParseStatus::Rejected,
-      AdamasV2::ParseIssueCode::ExpectedExpression,
-      "}"
-    )
+    empty_body = "->(item : Int32) { }"
+    empty_result = proc_literal_public_parse(empty_body)
+    empty_result.status.should eq(AdamasV2::ParseStatus::Complete), empty_result.issue.try(&.message)
+    empty_tree = empty_result.tree.not_nil!
+    empty_proc_body = empty_tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+    empty_proc_body.children.should be_empty
+    proc_literal_public_span_text(empty_result, empty_proc_body.span).should eq("{ }")
 
     missing_closer = "->(item : Int32) { item"
     result = proc_literal_public_parse(missing_closer)
@@ -454,7 +516,7 @@ describe "public Proc-literal parser slice" do
     span.end_byte.should eq(missing_closer.bytesize.to_i64)
   end
 
-  it "keeps valid but deferred Proc forms Unsupported without publishing a partial tree" do
+  it "admits multiline body statements while retaining unsupported header and nested forms" do
     untyped = "->(item) { item }"
     proc_literal_public_expect_unsupported(untyped)
 
@@ -462,7 +524,15 @@ describe "public Proc-literal parser slice" do
     proc_literal_public_expect_unsupported(function_pointer)
 
     multiline = "->(item : Int32) {\n  item\n}"
-    proc_literal_public_expect_unsupported(multiline)
+    multiline_result = proc_literal_public_parse(multiline)
+    multiline_result.status.should eq(AdamasV2::ParseStatus::Complete), multiline_result.issue.try(&.message)
+    multiline_tree = multiline_result.tree.not_nil!
+    multiline_body = multiline_tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+    multiline_body.children.size.should eq(1)
+    multiline_value = multiline_tree.resolve(multiline_body.children.first)
+    multiline_value.kind.var?.should be_true
+    multiline_value.name.should eq("item")
+    proc_literal_public_span_text(multiline_result, multiline_value.span).should eq("item")
 
     nested_generic = "->(item : Array(Int32)) { item }"
     proc_literal_public_expect_unsupported(nested_generic)

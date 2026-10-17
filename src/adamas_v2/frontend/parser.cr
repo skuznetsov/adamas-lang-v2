@@ -51,7 +51,11 @@ module AdamasV2
 
     def initialize(@session : ParseSession)
       @top_level_path_receiver_call_parser = TopLevelPathReceiverCallParser.new(@session)
-      @expressions = ExpressionParser.new(@session)
+      proc_body_statements = ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot) }
+      @expressions = ExpressionParser.new(
+        @session,
+        proc_body_statements
+      )
       @function_definition_parser = FunctionDefinitionParser.new(@session, @expressions, -> { parse_function_body })
       @op_assignments = OpAssignmentParser.new(@session)
       @assignment_rhs_if_expressions = AssignmentRhsIfExpressionParser.new(@session, @expressions)
@@ -77,7 +81,8 @@ module AdamasV2
                             StatementSlot::Disabled
                           end
           parse_statement(context, receiver_slot, false, true, true)
-        end
+        end,
+        proc_body_statements
       )
       @begin_rescue_body_parser = BeginRescueBodyParser.new(@session, @control_flow)
     end
@@ -569,6 +574,12 @@ module AdamasV2
       index_write_grant : IndexWriteStatementGrant? = nil,
       direct_method_body_call_block_grant : DirectMethodBodyCallBlockGrant? = nil,
     ) : NodeRef
+      # Proc bodies share ExpressionParser's source-owned atom, suffix, and
+      # arithmetic rules. The Proc-body owner validator narrows the resulting
+      # tree before publication, while this keeps command calls and scoped
+      # operators from acquiring a duplicate grammar here.
+      return @expressions.parse(context) if context.proc_body?
+
       if context.method_body?
         instance_variable_assignments = if allow_instance_variable_assignments.nil?
                                           allow_specialized_assignments

@@ -154,6 +154,7 @@ module AdamasV2
 
       return true if parent.kind == SyntaxNodeKind::Expressions &&
                      (parent_index.to_i64 == @root.index || method_body_expressions?(parent_index, parents))
+      return true if parent.kind.nominal_body? && parent.children[slot]? == @nodes[index].ref
       return true if parent.kind.method_body? &&
                      direct_method_body_expression?(parent_index, slots[index], index, parents)
 
@@ -222,7 +223,7 @@ module AdamasV2
       return false unless ref_resolves_to_kind?(refs.last, SyntaxNodeKind::ProcLiteralBody)
 
       body = resolve_ref(refs.last)
-      return false unless body && body.children.size == 1
+      return false unless body
 
       names = [] of String
       valid_parameters = refs[1...-1].all? do |ref|
@@ -251,47 +252,69 @@ module AdamasV2
         end
       end
       valid_parameters && names.size == refs.size - 2 &&
-        valid_body_expression_tree?(body.children.first, names)
+        body.children.all? { |statement| valid_body_statement_tree?(statement) }
     end
 
-    private def valid_body_expression_tree?(root_ref : NodeRef, parameter_names : Array(String)) : Bool
+    private def valid_body_statement_tree?(root_ref : NodeRef) : Bool
       node = resolve_ref(root_ref)
       return false unless node
-      case node.kind
-      when .var?
-        node.children.empty? && parameter_names.includes?(node.name.to_s)
-      when .number_literal?
-        node.children.empty?
-      when .call?
-        if node.call_form == CallForm::Operator && node.name == "+" && node.children.size == 2
-          node.children.all? do |child|
-            valid_arithmetic_expression_tree?(child, parameter_names)
-          end
-        else
-          valid_parameter_forwarding_call?(node, parameter_names)
-        end
+      if node.kind.assign?
+        target_ref = node.children[0]?
+        value_ref = node.children[1]?
+        return false unless node.children.size == 2 && target_ref && value_ref
+        target = resolve_ref(target_ref)
+        return false unless target && target.kind.var? && target.children.empty? &&
+                            local_name_source_owned?(target, allow_suffix: false)
+        valid_body_expression_tree?(value_ref)
       else
-        false
+        valid_body_expression_tree?(root_ref)
       end
     end
 
-    # A forwarding call is admitted only as the entire body expression. The
-    # recursive arithmetic corridor deliberately contains no ordinary calls.
-    private def valid_arithmetic_expression_tree?(ref : NodeRef, parameter_names : Array(String)) : Bool
-      pending = [ref]
+    private def valid_body_expression_tree?(root_ref : NodeRef) : Bool
+      pending = [root_ref]
       until pending.empty?
-        current = pending.pop
-        node = resolve_ref(current)
+        ref = pending.pop
+        node = resolve_ref(ref)
         return false unless node
 
         case node.kind
         when .var?
-          return false unless node.children.empty? && parameter_names.includes?(node.name.to_s)
-        when .number_literal?
+          return false unless node.children.empty? && local_name_source_owned?(node, allow_suffix: false)
+        when .number_literal?, .bool_literal?, .nil_literal?, .char_literal?, .string_literal?, .instance_variable?, .class_variable?
           return false unless node.children.empty?
-        when .call?
-          return false unless node.call_form == CallForm::Operator && node.name == "+" && node.children.size == 2
+        when .path?
+          return false unless valid_path_node?(node)
+        when .expressions_paren?
+          return false unless node.children.size == 1
           node.children.each { |child| pending << child }
+        when .generic_application?
+          return false unless node.children.size >= 2 && node.children.all? do |child_ref|
+                                child = resolve_ref(child_ref)
+                                child && (child.kind.path? || child.kind.generic_type? || child.kind.union_type? ||
+                                child.kind.nilable_type? || child.kind.grouped_type?)
+                              end
+        when .call?
+          return false unless admitted_body_call?(node)
+          if form = node.call_form
+            unless form.in?(CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect,
+                     CallForm::Receiver, CallForm::ReceiverParenthesized, CallForm::Operator,
+                     CallForm::IndexRead, CallForm::IndexReadSafe)
+              return false
+            end
+          else
+            return false
+          end
+          node.children.each { |child| pending << child }
+        when .read_instance_var?, .nil_predicate?, .and?, .or?, .not?, .ternary?
+          node.children.each { |child| pending << child }
+        when .nilable_cast?, .is_a_predicate?
+          receiver = node.children.first?
+          type_ref = node.children.last?
+          return false unless receiver && type_ref
+          type = resolve_ref(type_ref)
+          return false unless type && (type.kind.path? || type.kind.nilable_type?)
+          pending << receiver
         else
           return false
         end
@@ -299,20 +322,26 @@ module AdamasV2
       true
     end
 
-    private def valid_parameter_forwarding_call?(node : SyntaxNode, parameter_names : Array(String)) : Bool
-      name = node.name
-      name_span = node.name_span
-      return false unless node.call_form == CallForm::ParenthesizedDirect && name && !name.empty? && name_span
-      return false if Lexer::KEYWORDS.includes?(name) || !@layout.valid_identifier_spelling?(name, allow_suffix: false)
-      return false unless @layout.span_matches?(name_span, name)
-
-      arguments = node.children
-      return false unless arguments.size == parameter_names.size
-      arguments.each_with_index.all? do |ref, index|
-        argument = resolve_ref(ref)
-        next false unless argument
-        argument.kind.var? && argument.children.empty? && argument.name == parameter_names[index]?
+    private def admitted_body_call?(node : SyntaxNode) : Bool
+      form = node.call_form
+      return false unless form
+      case form
+      when .implicit?
+        node.children.empty?
+      when .implicit_arguments?, .parenthesized_direct?, .receiver?, .receiver_parenthesized?, .operator?,
+           .index_read?, .index_read_safe?
+        true
+      else
+        false
       end
+    end
+
+    private def local_name_source_owned?(node : SyntaxNode, allow_suffix : Bool) : Bool
+      name = node.name
+      return false unless name
+      name != "_" && !Lexer::KEYWORDS.includes?(name) &&
+        @layout.valid_identifier_spelling?(name, allow_suffix: allow_suffix) &&
+        @layout.span_matches?(node.span, name)
     end
 
     private def ref_resolves_to_kind?(ref : NodeRef, kind : SyntaxNodeKind) : Bool

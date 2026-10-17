@@ -11,6 +11,7 @@ module AdamasV2
     ControlBody
     FunctionBody
     MethodBody
+    ProcBody
   end
 
   # StatementContext controls existing method/function behavior. StatementSlot
@@ -29,6 +30,12 @@ module AdamasV2
     VisibilityCaseArmBody
     VisibilitySelfCaseMethodBody
     VisibilitySelfCaseArmBody
+    ProcLiteralBody
+  end
+
+  private enum StatementBodyTerminator
+    EndKeyword
+    RightBrace
   end
 
   # One statement-local permission to select an indexed write instead of an

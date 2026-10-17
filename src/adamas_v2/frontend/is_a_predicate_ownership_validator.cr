@@ -160,6 +160,9 @@ module AdamasV2
         if owner.kind.method_body?
           return valid_direct_method_body_owner?(owner_index, slot, parents)
         end
+        if owner.kind.proc_literal_body?
+          return valid_direct_proc_literal_body_owner?(owner_index, slot, current, parents)
+        end
         return false unless admitted_expression_edge?(owner_index, slot, parents)
 
         current = owner_index
@@ -224,6 +227,22 @@ module AdamasV2
       receiver_free = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, layout)
         .valid?(method_index, parents, allow_visibility_wrapper: false)
       receiver_free || DirectSelfNominalMethodOwnerValidator.new(@nodes, layout).valid?(method_index, parents)
+    end
+
+    private def valid_direct_proc_literal_body_owner?(
+      body_index : Int32,
+      body_slot : Int32,
+      statement_index : Int32,
+      parents : Array(Int32),
+    ) : Bool
+      body = @nodes[body_index]?
+      statement = @nodes[statement_index]?
+      return false unless body && body.kind.proc_literal_body? && statement && body.children[body_slot]? == statement.ref
+      proc_index = parents[body_index]?
+      return false unless proc_index && proc_index >= 0
+      proc_literal = @nodes[proc_index]?
+      return false unless proc_literal
+      proc_literal.kind.proc_literal? && proc_literal.children.last? == body.ref
     end
   end
 end

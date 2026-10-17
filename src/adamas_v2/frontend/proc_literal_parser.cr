@@ -5,12 +5,12 @@ module AdamasV2
     @session : ParseSession
     @types : TypeParser
     @layout : SyntaxSourceLayout
-    @parse_expression : Proc(StatementContext, NodeRef)
+    @parse_statements : StatementContinuation
 
     def initialize(
       @session : ParseSession,
       @types : TypeParser,
-      @parse_expression : Proc(StatementContext, NodeRef),
+      @parse_statements : StatementContinuation,
     )
       @layout = SyntaxSourceLayout.new(@session.revision)
     end
@@ -22,11 +22,11 @@ module AdamasV2
       end
       @session.consume_item
       @session.with_nesting(arrow.span, "Proc literal") do
-        parse_after_arrow(arrow, context)
+        parse_after_arrow(arrow)
       end
     end
 
-    private def parse_after_arrow(arrow : ParseToken, context : StatementContext) : NodeRef
+    private def parse_after_arrow(arrow : ParseToken) : NodeRef
       arrow_ref = @session.append(SyntaxNodeKind::ProcLiteralArrow, arrow.span)
       opening = same_line_token_after!(
         arrow.span.end_byte,
@@ -48,7 +48,7 @@ module AdamasV2
       if comment = first_comment(arrow.span.end_byte, closing.span.end_byte)
         @session.unsupported(comment, "Proc parameter signatures cannot contain comments")
       end
-      body_ref = parse_braced_body(arrow, closing, parameter_names, context)
+      body_ref = parse_braced_body(closing, parameter_names)
       body_span = @session.span_for(body_ref)
 
       children = [arrow_ref] of NodeRef
@@ -165,10 +165,8 @@ module AdamasV2
     end
 
     private def parse_braced_body(
-      arrow : ParseToken,
       closing_parameters : ParseToken,
       parameter_names : Array(String),
-      context : StatementContext,
     ) : NodeRef
       @session.with_brace_call_block_tokens do
         opening = same_line_token_after!(
@@ -187,45 +185,27 @@ module AdamasV2
         end
         @session.consume_item
 
-        first = same_line_token_after!(
-          opening.span.end_byte,
-          "Proc literal body must remain on one line",
-          ParseIssueCode::ExpectedExpression
-        )
-        if first.kind.right_brace?
-          @session.reject(first.span, ParseIssueCode::ExpectedExpression, "expected one Proc body expression")
-        end
-
-        expression = @session.with_proc_literal_body_scope do
+        statements = @session.with_proc_literal_body_scope do
           @session.with_proc_literal_binding_scope(parameter_names) do
-            @parse_expression.call(context)
+            StatementBodyParser.new(@session).parse_until_right_brace(
+              @parse_statements,
+              "Proc literal",
+              StatementContext::ProcBody,
+              StatementSlot::ProcLiteralBody
+            )
           end
         end
-        expression_node = @session.node_for(expression)
-        unless valid_body_expression?(expression_node, parameter_names)
-          @session.unsupported(expression_node.span, "Proc body expression form is outside the single-expression slice")
-        end
-        expression_span = @session.span_for(expression)
-        closing = same_line_token_after!(
-          expression_span.end_byte,
-          "Proc literal body must end with '}' on the same line",
-          ParseIssueCode::ExpectedRightParen
-        )
-        unless closing.kind.right_brace?
-          @session.unsupported(closing.span, "Proc literal body must contain exactly one expression")
-        end
-        unless horizontal_only?(opening.span.end_byte, expression_span.start_byte) &&
-               horizontal_only?(expression_span.end_byte, closing.span.start_byte)
-          @session.unsupported(closing.span, "Proc body delimiters must have horizontal-only gaps")
-        end
-        if newline = first_line_terminator(arrow.span.start_byte, closing.span.end_byte)
-          @session.unsupported(newline, "multiline Proc literals are outside the SourceSpan slice")
+        @session.skip_horizontal_and_comments
+        closing = @session.current_token
+        unless closing && closing.kind.right_brace?
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected '}' after Proc literal body")
         end
         @session.consume_item
         @session.append(
           SyntaxNodeKind::ProcLiteralBody,
           @session.source_span(opening.span.start_byte, closing.span.end_byte),
-          children: [expression]
+          children: statements
         )
       end
     end
@@ -263,49 +243,6 @@ module AdamasV2
       return false unless horizontal_only?(colon.end_byte, type.start_byte)
       return false unless colon.end_byte > colon.start_byte
       true
-    end
-
-    private def valid_body_expression?(node : SyntaxNode, parameter_names : Array(String)) : Bool
-      case node.kind
-      when .var?, .number_literal?
-        node.children.empty? && (node.kind.number_literal? || parameter_names.includes?(node.name.to_s))
-      when .call?
-        if node.call_form == CallForm::Operator && node.name == "+" && node.children.size == 2
-          node.children.all? { |child| valid_body_arithmetic_expression?(@session.node_for(child), parameter_names) }
-        else
-          valid_parameter_forwarding_call?(node, parameter_names)
-        end
-      else
-        false
-      end
-    end
-
-    # Forwarding calls are admitted only as the whole callback body. Nested
-    # arithmetic operands stay within the smaller Var/Number/+ grammar.
-    private def valid_body_arithmetic_expression?(node : SyntaxNode, parameter_names : Array(String)) : Bool
-      case node.kind
-      when .var?, .number_literal?
-        node.children.empty? && (node.kind.number_literal? || parameter_names.includes?(node.name.to_s))
-      when .call?
-        node.call_form == CallForm::Operator && node.name == "+" && node.children.size == 2 &&
-          node.children.all? { |child| valid_body_arithmetic_expression?(@session.node_for(child), parameter_names) }
-      else
-        false
-      end
-    end
-
-    private def valid_parameter_forwarding_call?(node : SyntaxNode, parameter_names : Array(String)) : Bool
-      name = node.name
-      return false unless node.call_form == CallForm::ParenthesizedDirect && name && node.name_span
-      return false unless !Lexer::KEYWORDS.includes?(name) && @layout.valid_identifier_spelling?(name, allow_suffix: false)
-
-      arguments = node.children
-      return false unless arguments.size == parameter_names.size
-
-      arguments.each_with_index.all? do |ref, index|
-        argument = @session.node_for(ref)
-        argument.kind.var? && argument.children.empty? && argument.name == parameter_names[index]?
-      end
     end
 
     private def horizontal_only?(start_byte : Int64, end_byte : Int64) : Bool

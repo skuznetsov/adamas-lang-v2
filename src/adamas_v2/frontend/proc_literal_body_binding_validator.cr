@@ -1,0 +1,374 @@
+module AdamasV2
+  private enum ProcLiteralBindingState
+    Initializing
+    Bound
+  end
+
+  # Replays lexical bindings once in source order and authenticates only the
+  # Var/implicit-Call decisions inside admitted Proc body statements.
+  private class ProcLiteralBodyBindingValidator
+    @layout : SyntaxSourceLayout
+    @bindings : Hash(String, ProcLiteralBindingState)
+    @nominal_depth : Int32
+    @method_depth : Int32
+    @function_depth : Int32
+
+    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode), @root : NodeRef)
+      @layout = SyntaxSourceLayout.new(@revision)
+      @bindings = {} of String => ProcLiteralBindingState
+      @nominal_depth = 0
+      @method_depth = 0
+      @function_depth = 0
+    end
+
+    def validate! : Nil
+      walk_source(node_for(@root))
+    end
+
+    private def walk_source(node : SyntaxNode) : Nil
+      case node.kind
+      when .expressions?
+        node.children.each { |child| walk_source(node_for(child)) }
+      when .module_def?, .class_def?
+        walk_nominal_body(last_child(node))
+      when .method_def?
+        walk_method(node)
+      when .function_def?
+        walk_function(node)
+      when .proc_literal?
+        walk_proc_literal(node)
+      when .assign?
+        walk_source_assignment(node)
+      when .op_assign?
+        walk_source_op_assignment(node)
+      when .typed_local_declaration?
+        walk_typed_local_declaration(node)
+      when .type_declaration?
+        walk_type_declaration_initializer(node)
+      when .call_with_block?
+        walk_call_with_block(node)
+      when .block?
+        with_copied_bindings do
+          node.children.each { |child| walk_source(node_for(child)) }
+        end
+      else
+        node.children.each { |child| walk_source(node_for(child)) }
+      end
+    end
+
+    private def walk_nominal_body(body : SyntaxNode) : Nil
+      return unless body.kind.nominal_body?
+
+      @nominal_depth += 1
+      begin
+        body.children.each { |child| walk_nominal_member(node_for(child)) }
+      ensure
+        @nominal_depth -= 1
+      end
+    end
+
+    private def walk_nominal_member(member : SyntaxNode) : Nil
+      case member.kind
+      when .module_def?, .class_def?
+        walk_nominal_body(last_child(member))
+      when .nominal_body?
+        walk_nominal_body(member)
+      when .visibility_modifier?
+        member.children.each { |child| walk_nominal_member(node_for(child)) }
+      when .method_def?
+        walk_method(member)
+      when .assign?
+        walk_source_assignment(member)
+      when .op_assign?
+        walk_source_op_assignment(member)
+      when .call?
+        case member.call_form
+        when CallForm::NominalProperty
+          walk_property_arguments(member)
+        when CallForm::ImplicitArguments
+          # Getter command arguments are declaration targets, not local reads.
+        else
+          walk_source(member)
+        end
+      when .type_declaration?
+        walk_type_declaration_initializer(member)
+      when .class_variable?, .instance_variable?, .enum_def?, .type_alias?
+        # Declaration-owned names/types are not lexical value reads.
+      else
+        walk_source(member)
+      end
+    end
+
+    private def walk_source_assignment(assignment : SyntaxNode) : Nil
+      return unless assignment.children.size == 2
+      target = node_for(assignment.children.first)
+      value = node_for(assignment.children.last)
+
+      case target.kind
+      when .var?
+        process_source_local_assignment(target, value)
+      when .path?
+        with_empty_bindings { walk_source(value) }
+      when .class_variable?
+        if @method_depth == 0 && @function_depth == 0
+          with_empty_bindings { walk_source(value) }
+        else
+          walk_source(value)
+        end
+      else
+        walk_source(value)
+      end
+    end
+
+    private def walk_source_op_assignment(assignment : SyntaxNode) : Nil
+      return unless assignment.children.size == 2
+      # Plain ClassVariable OpAssign keeps the parser's existing scope rule.
+      walk_source(node_for(assignment.children.last))
+    end
+
+    private def process_source_local_assignment(target : SyntaxNode, value : SyntaxNode) : Nil
+      name = target.name
+      return unless name && name != "_"
+      previous = @bindings[name]?
+      @bindings[name] = ProcLiteralBindingState::Initializing if previous.nil?
+      walk_source(value)
+      @bindings[name] = ProcLiteralBindingState::Bound
+    end
+
+    private def walk_typed_local_declaration(declaration : SyntaxNode) : Nil
+      return unless declaration.children.size == 3
+      target = node_for(declaration.children[0])
+      initializer = node_for(declaration.children[2])
+      name = target.name
+      return unless target.kind.var? && name && name != "_"
+
+      @bindings[name] = ProcLiteralBindingState::Initializing
+      walk_source(initializer)
+      @bindings[name] = ProcLiteralBindingState::Bound
+    end
+
+    private def walk_type_declaration_initializer(declaration : SyntaxNode) : Nil
+      return unless declaration.children.size == 3
+
+      # The target and type are declaration slots. Only the optional default
+      # initializer can contain lexical value reads.
+      walk_source(node_for(declaration.children.last))
+    end
+
+    private def walk_property_arguments(call : SyntaxNode) : Nil
+      call.children.each do |ref|
+        argument = node_for(ref)
+        if argument.kind.assign?
+          walk_source_assignment(argument)
+        elsif argument.kind.type_declaration?
+          walk_type_declaration_initializer(argument)
+        end
+      end
+    end
+
+    private def walk_method(method : SyntaxNode) : Nil
+      outer = @bindings
+      @bindings = {} of String => ProcLiteralBindingState
+      @method_depth += 1
+      begin
+        signature = method.children.find { |ref| node_for(ref).kind.method_signature? }
+        if signature
+          node_for(signature.not_nil!).children.each do |parameter_ref|
+            parameter = node_for(parameter_ref)
+            case parameter.kind
+            when .method_parameter?, .instance_variable_parameter?, .method_block_parameter?
+              default = parameter.children.find { |child| node_for(child).kind.parameter_default? }
+              walk_source(node_for(node_for(default.not_nil!).children.first)) if default
+              bind_parameter(parameter.name)
+            else
+              # Parameter types, return types, and keyword separators carry no
+              # value bindings.
+            end
+          end
+        end
+        method.children.each do |child_ref|
+          child = node_for(child_ref)
+          walk_source(child) if child.kind.method_body?
+        end
+      ensure
+        @method_depth -= 1
+        @bindings = outer
+      end
+    end
+
+    private def walk_function(function : SyntaxNode) : Nil
+      outer = @bindings
+      @bindings = {} of String => ProcLiteralBindingState
+      @function_depth += 1
+      begin
+        signature = function.children.first?
+        if signature
+          node_for(signature).children.each do |parameter_ref|
+            parameter = node_for(parameter_ref)
+            bind_parameter(parameter.name) if parameter.kind.parameter?
+          end
+        end
+        body_ref = function.children.last?
+        walk_source(node_for(body_ref)) if body_ref
+      ensure
+        @function_depth -= 1
+        @bindings = outer
+      end
+    end
+
+    private def walk_call_with_block(call : SyntaxNode) : Nil
+      return if call.children.empty?
+      walk_source(node_for(call.children.first))
+      if block_ref = call.children.last?
+        block = node_for(block_ref)
+        if block.kind.block?
+          outer = @bindings
+          @bindings = @bindings.dup
+          block.block_parameters.each { |parameter| @bindings[parameter.name] = ProcLiteralBindingState::Bound }
+          begin
+            block.children.each { |child| walk_source(node_for(child)) }
+          ensure
+            @bindings = outer
+          end
+        end
+      end
+    end
+
+    private def walk_proc_literal(proc_literal : SyntaxNode) : Nil
+      body_ref = proc_literal.children.last?
+      return unless body_ref
+      body = node_for(body_ref)
+      return unless body.kind.proc_literal_body?
+
+      outer = @bindings
+      @bindings = @bindings.dup
+      proc_literal.children[1...-1].each do |parameter_ref|
+        parameter = node_for(parameter_ref)
+        @bindings[parameter.name.not_nil!] = ProcLiteralBindingState::Bound if parameter.kind.proc_literal_parameter?
+      end
+      begin
+        body.children.each { |statement_ref| walk_proc_statement(node_for(statement_ref)) }
+      ensure
+        @bindings = outer
+      end
+    end
+
+    private def walk_proc_statement(statement : SyntaxNode) : Nil
+      if statement.kind.assign?
+        process_proc_assignment(statement)
+      else
+        walk_proc_expression(statement)
+      end
+    end
+
+    private def process_proc_assignment(assignment : SyntaxNode) : Nil
+      unless assignment.children.size == 2
+        raise ArgumentError.new("Proc body binding: local assignment must have target and value slots")
+      end
+      target = node_for(assignment.children.first)
+      value = node_for(assignment.children.last)
+      name = local_name!(target)
+      previous = @bindings[name]?
+      if previous == ProcLiteralBindingState::Initializing
+        raise ArgumentError.new("Proc body binding: local #{name} is still initializing")
+      end
+
+      @bindings[name] = ProcLiteralBindingState::Initializing if previous.nil?
+      walk_proc_expression(value)
+      @bindings[name] = ProcLiteralBindingState::Bound
+    end
+
+    private def walk_proc_expression(node : SyntaxNode) : Nil
+      case node.kind
+      when .var?
+        validate_local_read!(node)
+      when .call?
+        if node.call_form == CallForm::Implicit
+          validate_implicit_name!(node)
+        else
+          node.children.each { |child| walk_proc_expression(node_for(child)) }
+        end
+      when .path?, .nilable_type?, .generic_type?, .union_type?, .grouped_type?, .type_parameter?, .type_parameter_list?
+        # Type operands are not lexical value reads.
+      else
+        node.children.each { |child| walk_proc_expression(node_for(child)) }
+      end
+    end
+
+    private def validate_local_read!(node : SyntaxNode) : Nil
+      name = local_name!(node)
+      case @bindings[name]?
+      when ProcLiteralBindingState::Bound
+        # A source-owned Var exactly records a binding available at this point.
+      when ProcLiteralBindingState::Initializing
+        raise ArgumentError.new("Proc body binding: Var read of #{name} while initializing")
+      else
+        raise ArgumentError.new("Proc body binding: Var read of unbound local #{name}")
+      end
+    end
+
+    private def validate_implicit_name!(node : SyntaxNode) : Nil
+      name = node.name
+      name_span = node.name_span
+      unless name && name_span && node.children.empty? && name != "_" && !Lexer::KEYWORDS.includes?(name) &&
+             @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
+             @layout.span_matches?(name_span, name) && @layout.span_matches?(node.span, name)
+        raise ArgumentError.new("Proc body binding: implicit Call name is not source-owned")
+      end
+
+      case @bindings[name]?
+      when ProcLiteralBindingState::Bound
+        raise ArgumentError.new("Proc body binding: implicit Call for bound local #{name} must be a Var")
+      when ProcLiteralBindingState::Initializing
+        raise ArgumentError.new("Proc body binding: local #{name} is still initializing")
+      else
+        # An unbound bare name is the source representation of an implicit call.
+      end
+    end
+
+    private def local_name!(node : SyntaxNode) : String
+      name = node.name
+      unless node.kind.var? && node.children.empty? && name && name != "_" && !Lexer::KEYWORDS.includes?(name) &&
+             @layout.valid_identifier_spelling?(name, allow_suffix: false) && @layout.span_matches?(node.span, name)
+        raise ArgumentError.new("Proc body binding: Var name is not source-owned")
+      end
+      name
+    end
+
+    private def bind_parameter(name : String?) : Nil
+      @bindings[name.not_nil!] = ProcLiteralBindingState::Bound if name
+    end
+
+    private def with_empty_bindings(&block : -> T) : T forall T
+      outer = @bindings
+      @bindings = {} of String => ProcLiteralBindingState
+      begin
+        yield
+      ensure
+        @bindings = outer
+      end
+    end
+
+    private def with_copied_bindings(&block : -> T) : T forall T
+      outer = @bindings
+      @bindings = @bindings.dup
+      begin
+        yield
+      ensure
+        @bindings = outer
+      end
+    end
+
+    private def first_child(node : SyntaxNode) : SyntaxNode
+      node_for(node.children.first? || raise ArgumentError.new("Proc body binding requires the first child"))
+    end
+
+    private def last_child(node : SyntaxNode) : SyntaxNode
+      node_for(node.children.last? || raise ArgumentError.new("Proc body binding requires the last child"))
+    end
+
+    private def node_for(ref : NodeRef) : SyntaxNode
+      @nodes[ref.index.to_i32]
+    end
+  end
+end

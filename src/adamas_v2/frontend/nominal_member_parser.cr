@@ -9,12 +9,12 @@ module AdamasV2
     @properties : PropertyMemberParser
     @constants : ConstantMemberParser
 
-    def initialize(@session : ParseSession)
-      @expressions = ExpressionParser.new(@session)
+    def initialize(@session : ParseSession, proc_body_statements : StatementContinuation)
+      @expressions = ExpressionParser.new(@session, proc_body_statements)
       @op_assignments = OpAssignmentParser.new(@session)
       @methods = MethodParser.new(@session, @expressions)
-      @properties = PropertyMemberParser.new(@session)
-      @constants = ConstantMemberParser.new(@session)
+      @properties = PropertyMemberParser.new(@session, proc_body_statements)
+      @constants = ConstantMemberParser.new(@session, proc_body_statements)
     end
 
     def parse_statement(
@@ -157,11 +157,15 @@ module AdamasV2
         allow_specialized_assignments: false,
         allow_call_block: false
       )
-      ensure_admitted_nominal_expression!(expression)
+      ensure_admitted_nominal_expression!(expression, allow_root_proc_literal: true)
       expression
     end
 
-    private def ensure_admitted_nominal_expression!(root : NodeRef) : Nil
+    private def ensure_admitted_nominal_expression!(root : NodeRef, allow_root_proc_literal : Bool = false) : Nil
+      if allow_root_proc_literal && @session.node_for(root).kind.proc_literal?
+        return
+      end
+
       pending = [root]
       until pending.empty?
         node = @session.node_for(pending.pop)

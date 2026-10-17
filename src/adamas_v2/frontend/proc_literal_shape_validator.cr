@@ -36,8 +36,8 @@ module AdamasV2
              node.span.end_byte == children.last.span.end_byte &&
              child_spans_ordered?(children) &&
              valid_parameter_list_layout?(children) &&
-             @layout.line_terminator_free?(node.span.start_byte, node.span.end_byte)
-        raise ArgumentError.new("ProcLiteral requires an exact arrow, typed parameters, and one same-line body")
+             @layout.line_terminator_free?(node.span.start_byte, children.last.span.start_byte)
+        raise ArgumentError.new("ProcLiteral requires an exact arrow, typed parameters, and an ordered braced body")
       end
 
       names = [] of String
@@ -104,43 +104,53 @@ module AdamasV2
     end
 
     private def validate_body!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
-      expression = children.first?
-      unless empty_metadata?(node) && children.size == 1 && expression && valid_body_expression_root?(expression) &&
-             node.span.end_byte >= node.span.start_byte + 2 &&
+      unless empty_metadata?(node) && node.span.end_byte >= node.span.start_byte + 2 &&
              @revision.byte_at(node.span.start_byte) == '{'.ord.to_u8 &&
              @revision.byte_at(node.span.end_byte - 1) == '}'.ord.to_u8 &&
-             expression.span.start_byte > node.span.start_byte && expression.span.end_byte < node.span.end_byte &&
-             horizontal_gap_only?(node.span.start_byte + 1, expression.span.start_byte) &&
-             horizontal_gap_only?(expression.span.end_byte, node.span.end_byte - 1) &&
-             @layout.line_terminator_free?(node.span.start_byte, node.span.end_byte)
-        raise ArgumentError.new("ProcLiteralBody requires one same-line braced expression and no payload")
+             valid_body_children_layout?(node, children)
+        raise ArgumentError.new("ProcLiteralBody requires ordered source-owned statements between exact braces")
       end
     end
 
-    private def valid_body_expression_root?(node : SyntaxNode) : Bool
-      case node.kind
-      when .var?, .number_literal?
-        node.children.empty?
-      when .call?
-        (node.call_form == CallForm::Operator && node.name == "+" && node.children.size == 2) ||
-          valid_parenthesized_named_call_root?(node)
-      else
-        false
+    private def valid_body_children_layout?(body : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      cursor = body.span.start_byte + 1
+      children.each_with_index do |child, index|
+        return false unless child.span.start_byte >= cursor && child.span.end_byte < body.span.end_byte
+        return false unless valid_body_gap?(cursor, child.span.start_byte, index > 0)
+        cursor = child.span.end_byte
       end
+      valid_body_gap?(cursor, body.span.end_byte - 1, false)
     end
 
-    # The ownership pass resolves each argument and proves it forwards the
-    # Proc parameters in order. This local shape check admits only the exact
-    # ordinary call form needed by the compiler's callback constructors;
-    # generic call validation authenticates its name and delimiters.
-    private def valid_parenthesized_named_call_root?(node : SyntaxNode) : Bool
-      name = node.name
-      name_span = node.name_span
-      return false unless name && name_span
-
-      node.call_form == CallForm::ParenthesizedDirect && !name.empty? &&
-        !Lexer::KEYWORDS.includes?(name) && @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
-        @layout.span_matches?(name_span, name) && node.children.size > 0
+    private def valid_body_gap?(start_byte : Int64, end_byte : Int64, require_separator : Bool) : Bool
+      return false if start_byte > end_byte
+      separator = false
+      cursor = start_byte
+      while cursor < end_byte
+        byte = @revision.byte_at(cursor)
+        if byte.in?(0x20_u8, 0x09_u8)
+          cursor += 1
+        elsif byte == ';'.ord.to_u8
+          separator = true
+          cursor += 1
+        elsif byte == '\n'.ord.to_u8
+          separator = true
+          cursor += 1
+        elsif byte == '\r'.ord.to_u8
+          return false unless cursor + 1 < end_byte && @revision.byte_at(cursor + 1) == '\n'.ord.to_u8
+          separator = true
+          cursor += 2
+        elsif byte == '#'.ord.to_u8
+          cursor += 1
+          while cursor < end_byte && !@revision.byte_at(cursor).in?('\r'.ord.to_u8, '\n'.ord.to_u8)
+            cursor += 1
+          end
+          return false if cursor == end_byte
+        else
+          return false
+        end
+      end
+      !require_separator || separator
     end
 
     private def valid_proc_parameter_type?(node : SyntaxNode) : Bool

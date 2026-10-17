@@ -6,8 +6,8 @@ module AdamasV2
     @expressions : ExpressionParser
     @layout : SyntaxSourceLayout
 
-    def initialize(@session : ParseSession)
-      @expressions = ExpressionParser.new(@session)
+    def initialize(@session : ParseSession, proc_body_statements : StatementContinuation)
+      @expressions = ExpressionParser.new(@session, proc_body_statements)
       @layout = SyntaxSourceLayout.new(@session.revision)
     end
 

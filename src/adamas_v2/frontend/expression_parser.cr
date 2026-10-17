@@ -24,8 +24,10 @@ module AdamasV2
     @assignment_brace_call_blocks : AssignmentBraceCallBlockParser
     @receiver_brace_postfix_controls : ReceiverBracePostfixControlParser
     @proc_literals : ProcLiteralParser
+    @proc_body_statements : StatementContinuation
 
-    def initialize(@session : ParseSession)
+    def initialize(@session : ParseSession, proc_body_statements : StatementContinuation? = nil)
+      @proc_body_statements = proc_body_statements || ->(context : StatementContext, slot : StatementSlot) { parse(context) }
       @paths = PathParser.new(@session)
       @types = TypeParser.new(@session, @paths)
       @generic_applications = GenericApplicationParser.new(@session, @types)
@@ -45,7 +47,7 @@ module AdamasV2
       @block_parameter_parser = BlockParameterParser.new(@session)
       @assignment_brace_call_blocks = AssignmentBraceCallBlockParser.new(@session, @block_parameter_parser)
       @receiver_brace_postfix_controls = ReceiverBracePostfixControlParser.new(@session)
-      @proc_literals = ProcLiteralParser.new(@session, @types, ->(body_context : StatementContext) { parse(body_context) })
+      @proc_literals = ProcLiteralParser.new(@session, @types, @proc_body_statements)
       @arithmetic = NominalArithmeticParser.new(
         @session,
         ->(context : StatementContext, grant : IndexWriteStatementGrant?) { parse_atom_with_postfix(context, grant) },

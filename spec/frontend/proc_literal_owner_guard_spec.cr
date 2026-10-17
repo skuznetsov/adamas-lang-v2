@@ -298,21 +298,21 @@ describe "Proc-literal source shape and ownership validators" do
     error = expect_raises(ArgumentError) do
       proc_owner_guard_rebind_tree(tree, String.new(bytes), "proc-bad-parameter-delimiter")
     end
-    error.message.not_nil!.should contain("ProcLiteral requires an exact arrow, typed parameters, and one same-line body")
+    error.message.not_nil!.should contain("ProcLiteral requires an exact arrow, typed parameters, and an ordered braced body")
   end
 
-  it "rejects source-consistent body garbage around the sole expression" do
-    source = "->(value : Int32) { value }"
+  it "rejects a comma forged as a statement separator in an ordered body" do
+    source = "->(value : Int32) { first = value\nfirst }"
     parsed = proc_owner_guard_parse(source)
     parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
     tree = parsed.tree.not_nil!
     bytes = tree.revision.bytes
-    close_brace = source.rindex('}').not_nil!
-    bytes[close_brace - 1] = ';'.ord.to_u8
+    separator = source.index('\n').not_nil!
+    bytes[separator] = ','.ord.to_u8
     error = expect_raises(ArgumentError) do
       proc_owner_guard_rebind_tree(tree, String.new(bytes), "proc-bad-body-gap")
     end
-    error.message.not_nil!.should contain("ProcLiteralBody requires one same-line braced expression and no payload")
+    error.message.not_nil!.should contain("ProcLiteralBody requires ordered source-owned statements between exact braces")
   end
 
   it "rejects Arrow, Parameter, and Body helpers detached as independent roots" do

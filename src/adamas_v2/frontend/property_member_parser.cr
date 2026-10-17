@@ -5,8 +5,8 @@ module AdamasV2
     @session : ParseSession
     @expressions : ExpressionParser
 
-    def initialize(@session : ParseSession)
-      @expressions = ExpressionParser.new(@session)
+    def initialize(@session : ParseSession, proc_body_statements : StatementContinuation)
+      @expressions = ExpressionParser.new(@session, proc_body_statements)
     end
 
     def handles?(token : ParseToken) : Bool

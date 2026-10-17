@@ -2,15 +2,22 @@
   "packet_type": "landmark-evidence-packet",
   "schema_version": "1.0",
   "packet_id": "proc-literal-syntax",
-  "title": "Bounded Proc-literal syntax and transport",
+  "title": "Bounded Proc-literal syntax, ordered bodies, and historical transport",
   "claim": {
     "level": "VERIFIED",
-    "statement": "The bounded typed Proc-literal parser corridor, declared-parameter binding/ownership checks, native refusal, and selected graph-v4 serializer transport are verified within the recorded scope.",
-    "scope": "Typed same-line Proc literals and the named ParenthesizedDirect callback-body route, which forwards exactly the declared Proc parameter Vars in source order; source/owner refusal controls; native compilation refuses before emitting; one selected Pin AST observation; one compiled MemberSerializer artifact accepted by the strict v4 reader. The Pin observation is not a candidate AST comparison."
+    "statement": "The historical typed Proc-literal syntax and selected single-expression graph-v4 transport, and the separately verified current ordered-body parser slice, are verified only within their recorded scopes.",
+    "scope": "Historical scope: typed same-line Proc literals, the named ParenthesizedDirect callback-body route, one selected Pin AST observation, and one single-expression MemberSerializer artifact accepted by the strict v4 reader. Current scope: ordered zero-or-more braced Proc-body statements with source-authenticated binding/capture checks and a direct typed Proc statement in ordinary module/class/struct bodies; this current parser slice has separate format, focused, full-suite, and comment-boundary adversary evidence. Neither scope establishes candidate AST parity or general Crystal compatibility."
   },
   "source_state": {
     "recorded_head": "0113bf4c349ad919824adbec0938030d1280873a",
-    "meaning": "This is the HEAD recorded by the operations. Each operation has its own authenticated input snapshot; this does not assert a clean worktree or one shared snapshot."
+    "meaning": "The recorded_head and historical operations identify the historical single-expression/transport snapshot. Current ordered-body gates instead bind a manifest-captured working tree based on the following base HEAD; that tree was not a clean commit. Current docs/evidence closure edits were made after the implementation gates and did not change implementation or spec sources.",
+    "ordered_body": {
+      "base_head": "7876c9dd8ea64097eaba70abc6de279cd3f238b7",
+      "state": "manifest-bound working tree; not a clean commit receipt",
+      "repo_manifest_bytes": 100273,
+      "repo_manifest_sha256": "c6edcbe528f8c9a73fd71876cd0ab31d9dbd271e905aab64a913a678dac25cdd",
+      "tool_manifest_sha256": "792d2fdbb86dfeef7dbdf5bc8a233521fe28844aad42cbf6d3a5a011d99c8244"
+    }
   },
   "verification": {
     "verdict": "ROBUST_WITHIN_SCOPED_CLAIM",
@@ -391,6 +398,102 @@
           "bytes": 675164,
           "sha256": "4cdbb334a6b5366c688e704b9bfabccf8df2a579c96261774bcf79b7a407af84"
         }
+      },
+      {
+        "id": "ordered-body-format-20261017",
+        "status": "PASS",
+        "mode": "Crystal format --check",
+        "record": {
+          "path": "/opt/mldata_ssd/adamas-v2/proc-body-statement-20261017-01/verification-20261017-01/runs/green-20261017T085841.556874Z/steps/format-check/step-result.json",
+          "bytes": 4636,
+          "sha256": "7252ca95fbd6aeb38af04a21138d4425e48ad406c01b6a6ed62ec47365d6fde6"
+        },
+        "summary": {
+          "base_head": "7876c9dd8ea64097eaba70abc6de279cd3f238b7",
+          "selected_crystal_path_count": 20,
+          "child_exit_code": 0,
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "repo_manifest_sha256": "c6edcbe528f8c9a73fd71876cd0ab31d9dbd271e905aab64a913a678dac25cdd",
+          "tool_manifest_sha256": "792d2fdbb86dfeef7dbdf5bc8a233521fe28844aad42cbf6d3a5a011d99c8244",
+          "manifests_stable_before_after": true
+        },
+        "interpretation": "The reviewed exact 20-path formatting check passed for the ordered-body working tree."
+      },
+      {
+        "id": "ordered-body-focused-20261017",
+        "status": "PASS_SCOPED_FOCUSED",
+        "mode": "focused Proc specs",
+        "record": {
+          "path": "/opt/mldata_ssd/adamas-v2/proc-body-statement-20261017-01/verification-20261017-01/runs/green-20261017T085841.556874Z/steps/focused-specs/step-result.json",
+          "bytes": 4179,
+          "sha256": "2606cefb308918a757997facc965ff23438aa56161752d5c20bd46c7c33cac1c"
+        },
+        "raw": {
+          "stdout": {
+            "bytes": 236,
+            "sha256": "4d2f6b9061cb2fef930f8528d54121e1b889064db026ad2abb2c5b28eeb52e12"
+          },
+          "stderr": {
+            "bytes": 199,
+            "sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677",
+            "note": "Known linker search-path warning."
+          }
+        },
+        "summary": {
+          "base_head": "7876c9dd8ea64097eaba70abc6de279cd3f238b7",
+          "spec_count": 11,
+          "examples": 156,
+          "failures": 0,
+          "errors": 0,
+          "pending": 0,
+          "child_exit_code": 0,
+          "repo_manifest_sha256": "c6edcbe528f8c9a73fd71876cd0ab31d9dbd271e905aab64a913a678dac25cdd",
+          "tool_manifest_sha256": "792d2fdbb86dfeef7dbdf5bc8a233521fe28844aad42cbf6d3a5a011d99c8244",
+          "manifests_stable_before_after": true,
+          "streams_eof": true,
+          "child_reaped": true
+        },
+        "interpretation": "Focused format-adjacent regression coverage passed for ordered bodies, binding/source mutations, owner routes, and comment-boundary controls."
+      },
+      {
+        "id": "ordered-body-full-20261017",
+        "status": "PASS_FULL_PUBLIC_SUITE",
+        "mode": "full tracked Crystal spec roster",
+        "record": {
+          "path": "/opt/mldata_ssd/adamas-v2/proc-body-statement-20261017-01/verification-20261017-01/runs/green-20261017T085900.008510Z/steps/full-spec-roster/step-result.json",
+          "bytes": 11788,
+          "sha256": "ef6fcf3a26cc3826ed3bd4918965b84195a6a652f05909141daf69abc143f162"
+        },
+        "raw": {
+          "stdout": {
+            "bytes": 8141,
+            "sha256": "803dd449cf1ffed06e77b84deddf89a790b9a68c39d3fc56a489d204afedf9a0"
+          },
+          "stderr": {
+            "bytes": 199,
+            "sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677",
+            "note": "Known linker search-path warning."
+          }
+        },
+        "summary": {
+          "base_head": "7876c9dd8ea64097eaba70abc6de279cd3f238b7",
+          "spec_count": 168,
+          "examples": 2093,
+          "failures": 0,
+          "errors": 0,
+          "pending": 0,
+          "child_exit_code": 0,
+          "repo_manifest_sha256": "c6edcbe528f8c9a73fd71876cd0ab31d9dbd271e905aab64a913a678dac25cdd",
+          "tool_manifest_sha256": "792d2fdbb86dfeef7dbdf5bc8a233521fe28844aad42cbf6d3a5a011d99c8244",
+          "manifests_stable_before_after": true,
+          "streams_eof": true,
+          "child_reaped": true,
+          "timeouts_or_caps": false
+        },
+        "interpretation": "The full tracked Crystal spec roster passed at the captured manifest-bound working tree; this is regression evidence, not full Crystal compatibility or bootstrap evidence."
       }
     ],
     "limits": {
@@ -400,7 +503,17 @@
       "outer_combined_raw_cap_bytes": 1048576,
       "selected_pin_inner_child_seconds": 90
     },
-    "adversary": "The focused owner/native controls, strict reader refusals, archival-v3 denial, source-bound span/layout checks, and full regression suite support only the bounded syntax/transport claim above."
+    "adversary": "Root source/adversary review returned ROBUST for the current ordered-body parser, binding, owner, refusal, and comment-boundary contract. The balanced `{#seed\\n}` same-width rebind was a real pre-fix failure and passes after the source-gap guard. Historical single-expression/transport evidence remains as previously recorded; it was not freshly reverified by this current-slice review. Neither verdict extends to native execution, current-body transport, general compatibility, or bootstrap.",
+    "limits_scope": "The existing `verification.limits` values apply only to the historical single-expression and selected transport operations. They do not describe the current ordered-body captures.",
+    "ordered_body_limits": {
+      "scope": "The ordered-body format, focused, and full capture steps recorded in this packet.",
+      "timeout_seconds": 300,
+      "stdout_cap_bytes": 2097152,
+      "stderr_cap_bytes": 2097152,
+      "combined_cap_bytes": 4194304,
+      "group_absence_timeout_seconds": 3.0,
+      "timeouts_or_output_caps_fired": false
+    }
   },
   "historical_failures": {
     "behavioral_reds": [
@@ -427,6 +540,23 @@
         "input_snapshot_sha256": "fc81173c71f0e2f200427f1a877c8cd3a15fe3e7d9b381152ad5b0d1a2224112",
         "result": "28 examples, 11 failures, 0 errors; exposed missing standalone and callback Proc routes. Later review corrected two companion-test expectations: a parenthesized receiver call includes receiver plus arguments, and bare @session is an InstanceVariable node.",
         "meaning": "Behavioral RED, retained as the implementation discriminator; the later scalar-expression bridge and corrected expectations are not retroactive RED evidence."
+      },
+      {
+        "id": "ordered-body-comment-boundary-red-20261017",
+        "status": "BEHAVIORAL_RED",
+        "record": {
+          "path": "/opt/mldata_ssd/adamas-v2/proc-body-statement-20261017-01/verification-20261017-01/runs/red-20261017T085750.833552Z/steps/focused-red/step-result.json",
+          "bytes": 4139,
+          "sha256": "a88c5a010702ad1bda0d3d840afd7fbc86033f17ec6dbd1097702a781f956fa0"
+        },
+        "raw": {
+          "stdout": {
+            "bytes": 749,
+            "sha256": "f161a391cc55f03609f65b05280aaadf171b8b7f144eabd23fd430706e6b179a"
+          }
+        },
+        "result": "156 examples, exactly 1 failure, 0 errors/pending: a valid one-child tree for `->(seed : Int32) { seed\\n}` rebound to same-width `{#seed\\n}` was accepted when the child should have been hidden by the comment.",
+        "meaning": "Valid-tree source-rebinding falsifier; the LF and closing brace remained visible, separating this from earlier invalid mutations that also hid the closing brace. The guard now rejects a comment that reaches the child/brace gap boundary without a line break."
       }
     ],
     "pre_example_setup_failures": [
@@ -471,25 +601,36 @@
     ]
   },
   "implementation_notes": {
-    "bounded_route": "Typed, same-line Proc bodies plus the named ParenthesizedDirect callback-body route; callback forwarding preserves declared parameter Vars in source order.",
+    "bounded_route": "Historical single-expression route: typed, same-line Proc bodies plus the named ParenthesizedDirect callback-body route; callback forwarding preserves declared parameter Vars in source order.",
     "restoration": "Binding restoration has an API-level state-restoration test and the parser callback path uses ensure. No injected callback exception through the parser is claimed.",
     "native_boundary": "Native Proc compilation remains an intentional typed refusal before program/emission/executable/output/staging; the scalar 42 path is the positive native control.",
-    "transport_boundary": "The serializer/reader test uses a synthetic safe member identity and does not establish verified-view membership or current source-closure graph capture."
+    "transport_boundary": "The serializer/reader test uses a synthetic safe member identity and does not establish verified-view membership or current source-closure graph capture.",
+    "ordered_body_slice": "The parser uses the shared statement loop with Proc context, body slot, and `}` terminator. `ProcLiteralBody` contains zero or more direct ordered refs. The binding validator authenticates names and refs in one ordered walk, checks RHS-before-target transitions, distinguishes Var from childless implicit Call, rejects fresh self-initialization, permits prebound reassignment, and restores the copied outer scope. The bounded body roots are plain identifier assignment excluding `_` and the expression family listed in the SDD; independent owner guards still decide public admission.",
+    "nominal_statement_owner_route": "A direct typed Proc literal is admitted as a source-ordered statement in an ordinary module/class/struct body. This is an enclosing owner route, not a Proc-body root; nested Proc literals and unrelated receiver/block routes remain outside the slice.",
+    "comment_boundary_guard": "A source-gap validator rejects line comments that reach the next child or closing-brace boundary without an LF/CRLF. Balanced same-width source rebinding exposed the defect; visible boundaries after line breaks remain accepted."
   },
-  "next_frontier": "Next: commit this Proc slice; implement, test, and commit the fixed current-v4 tooling; take a fresh source census against that clean tooling HEAD; then run a bound candidate view/full capture and strict replay. Any tooling edit invalidates the census. This is a separate corpus-closure sequence, not pending Proc-slice verification.",
+  "next_frontier": "Next parser frontier: the measured product CLI refusal at the first brace-delimited callback in `bin/adamas-v2.cr`, within `options.pinned_profile.try`. The unchanged entrypoint source returns ParseFailure, exit 1, with `same-line Proc literal body syntax is outside the SourceSpan slice` at byte span [223,224) (line 6, byte column 55). No native compilation was reached; this probe does not establish later barriers or CLI completion.",
   "claim_limits": [
     "No Proc type checking or result-type inference",
     "No Proc runtime or native execution",
     "No candidate AST equality, all-member Pin parity, or full-source parity",
     "No full Crystal or standard-library compatibility claim",
     "No LSP or performance claim",
-    "No S1 or bootstrap completion"
+    "No S1 or bootstrap completion",
+    "No ordered-body v4 serializer/reader transport or current-body Pin observation"
   ],
   "decay_and_refresh": {
     "decays_on": [
-      "Proc parser/owner source, observer, serializer, schema/map, selected fixture, toolchain, gate/helper, roster, or execution-bound changes"
+      "Proc parser/owner source, observer, serializer, schema/map, selected fixture, toolchain, gate/helper, roster, or execution-bound changes",
+      "Proc-body statement parser, ordered binding/source-gap validators, owner routes, focused/full spec roster, or runner/toolchain changes"
     ],
-    "refresh": "Preserve each operation record and its own prechild/input snapshot. Re-run affected focused evidence after input changes; perform a fresh committed-byte source census and graph-v4 capture for the separate current-corpus frontier.",
-    "failure_policy": "Keep behavioral REDs and failed checker controls as history. Setup failures and packet fields are not passing behavior evidence."
+    "refresh": "Preserve each operation record and input manifest separately. Re-run affected focused source-binding/owner/comment-boundary evidence after implementation or roster changes and the full suite after parser changes. The CLI frontier requires a new measured parser slice; do not infer its next barrier from this refusal.",
+    "failure_policy": "Keep historical REDs, setup failures, the current comment-boundary RED, and product CLI refusal distinct. A refusal is a verified fail-closed boundary, not capability completion. Packet fields index evidence; raw receipts and captured streams remain the substantive records."
+  },
+  "next_frontier_probe": {
+    "path": "/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/oracle-review-20261017-02/product-cli-probe-01/runs/product-cli-20261017T090331.276460Z",
+    "stdout_sha256": "2ca46613fc57c5588235a1f55426d1c423bf0865fced7f61eba04bb360df388a",
+    "receipt_sha256": "d3f79c54024f9dfdaf6b33e93c55fb395be3dc02782c005f4045e241ae1db0ef",
+    "result": "ParseFailure, exit 1; exact diagnostic and span are recorded in next_frontier; native compilation not reached."
   }
 }
