@@ -1,0 +1,49 @@
+{
+  "schema": "adamas-current-public-parser-frontier/v1",
+  "status": "CAPTURED",
+  "claim_scope": "Independent public Parser status census for each tracked Crystal source in src/ and bin/ at the bound source bytes. This is parser syntax evidence only.",
+  "source_state": {
+    "repo": "/Users/sergey/Projects/Adamas/adamas_v2",
+    "head": "3686b06263ab1bc9139b742d286277e3536a61b5",
+    "tracked_cr_files": 176,
+    "aggregate_source_bytes": 1992547,
+    "roster": {
+      "core_src": {"files": 175, "complete": 27, "unsupported": 147, "rejected": 1, "budget_exceeded": 0, "exception": 0},
+      "cli_bin": {"files": 1, "complete": 0, "unsupported": 1, "rejected": 0, "budget_exceeded": 0, "exception": 0}
+    },
+    "parse_policy": "One independent AdamasV2::Parser parse per frozen file, with a fresh default ParseBudget (max_nesting 128, max_nodes 100000, max_ast_depth 256)."
+  },
+  "measured_first_issues": [
+    {"path": "bin/adamas-v2.cr", "status": "unsupported", "code": "UnsupportedSyntax", "bytes": [93, 100], "line": 5},
+    {"path": "src/adamas_v2/cli/compile_command.cr", "status": "rejected", "code": "UnexpectedToken", "bytes": [785, 789], "line": 31},
+    {"path": "src/adamas_v2/compiler/compile_session.cr", "status": "unsupported", "code": "UnsupportedSyntax", "bytes": [776, 777], "line": 25},
+    {"path": "src/adamas_v2/compiler/compile_session_types.cr", "status": "unsupported", "code": "UnsupportedSyntax", "bytes": [1864, 1865], "line": 81},
+    {"path": "src/adamas_v2/compiler/compile_session_unit_capture.cr", "status": "unsupported", "code": "UnsupportedSyntax", "bytes": [1211, 1212], "line": 34}
+  ],
+  "evidence": {
+    "external_root": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-instance-20261017-01/parser-frontier-v2/verification-v2",
+    "runner": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-instance-20261017-01/parser-frontier-v2/run_probe_v2.py", "sha256": "62790a28fd17eb7607556e33f4ccc5bb72c0789f392b771af1ad764eb7da17c8"},
+    "driver": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-instance-20261017-01/parser-frontier-v2/parser_frontier_probe_v2.cr", "sha256": "6707837a4ffb8f77bedc34face40d1ef1b8baa2c41739477df7cbf223300a271"},
+    "supervisor_v3": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/supervisor-fast-exit-recovery-20261016-01/supervisor_v3.py", "sha256": "1b600030754e1185339a37c1b28645fb141b6f955b84b049f7e4db4deeeea10f"},
+    "pinned_s0": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal", "sha256": "0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8"},
+    "receipt": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-instance-20261017-01/parser-frontier-v2/verification-v2/steps/parse-current-adamas-source-frontier/step-result.json", "sha256": "74ae7d106cc9e654dec30baf255d97621ac93b60c919e616a9e910a818f9a7b3"},
+    "stdout": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-instance-20261017-01/parser-frontier-v2/verification-v2/steps/parse-current-adamas-source-frontier/stdout.bin", "bytes": 33114, "sha256": "19e9d3f086699fd16d97f8b7b74e8656de1e1df2e546efcf91593a7602f8347a"},
+    "stderr": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-instance-20261017-01/parser-frontier-v2/verification-v2/steps/parse-current-adamas-source-frontier/stderr.bin", "bytes": 199, "sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677", "classification": "Exact pinned-S0 linker warning; no parser-driver diagnostics."},
+    "source_snapshot_manifest": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-instance-20261017-01/parser-frontier-v2/verification-v2/inputs/source-snapshot-manifest.json", "sha256": "cc833c400e0590ab818124c8520403a12a70e3e9429d892f6654ab08c4863ef2"},
+    "source_inputs_pre_post": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-instance-20261017-01/parser-frontier-v2/verification-v2/inputs/pre-run-source-inputs.json", "sha256": "bb66651f2bdd0650ab276a8c5c89c518d030733925c118c62ceaca7cf79a9f7c", "post_path": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-instance-20261017-01/parser-frontier-v2/verification-v2/inputs/post-run-source-inputs.json", "post_sha256": "bb66651f2bdd0650ab276a8c5c89c518d030733925c118c62ceaca7cf79a9f7c"},
+    "tool_inputs_pre_post": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-instance-20261017-01/parser-frontier-v2/verification-v2/inputs/pre-run-tool-inputs.json", "sha256": "29ef6e55b470533fa91764f6d50d6186a984a32d5aedc38505a06fbe1eb1d920", "post_path": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-instance-20261017-01/parser-frontier-v2/verification-v2/inputs/post-run-tool-inputs.json", "post_sha256": "29ef6e55b470533fa91764f6d50d6186a984a32d5aedc38505a06fbe1eb1d920"},
+    "summary": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-instance-20261017-01/parser-frontier-v2/verification-v2/reports/parser-frontier-summary.json", "sha256": "11c631478a8f71fc46314e5846aa53b04c0d60b298ffc5e22807bbd193bf397b"},
+    "root_independent_audit": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-instance-20261017-01/parser-frontier-v2/verification-v2/reports/root-independent-audit.json", "sha256": "b637ec2b9fb204955e7380654eae1c8ee1a7ce833f64d2e00367568396b85354", "verdict": "ROBUST within declared syntax-census scope"},
+    "environment_cleanup": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/nominal-instance-20261017-01/parser-frontier-v2/verification-v2/reports/cleanup-v1-v2.json", "sha256": "93f2c2d8dca30f8748db805de196969a9395b3418e947fbed831716057aef799", "allocated_bytes_reclaimed": 28532736}
+  },
+  "limitations": [
+    "This scans tracked src/**/*.cr and bin/*.cr independently; it does not resolve require edges or claim recursive source, stdlib, or whole-compiler closure.",
+    "Only the first parser issue is recorded per file. Later syntax in the same file can be masked, and first-issue movement is not proof that a file parses completely.",
+    "The earlier 160-member src/adamas_v2.cr rooted closure is a different scope; this 176-file tracked-source census does not supersede it as a dependency-closure result.",
+    "No semantic analysis, type checking, S1/S2/S3, native self-hosting, or compatibility claim follows from these parser statuses."
+  ],
+  "decay": {
+    "trigger": "Any change to the frozen source bytes or roster, driver, runner, supervisor, pinned S0, parse budget semantics, or declared toolchain inputs makes this capture stale as evidence for the current checkout; its bound historical-source claim is unchanged.",
+    "refresh": "Repeat the bounded public-parser census with a new external snapshot and pre/post input bindings."
+  }
+}
