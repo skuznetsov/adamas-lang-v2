@@ -4,12 +4,14 @@ module AdamasV2
   # expression, type, or nominal-member ownership.
   private class IsAPredicateOwnershipValidator
     @proc_body_call_block_routes : Array(Bool)
+    @begin_rescue_owner : BeginRescueOwnershipValidator?
 
     def initialize(
       @revision : SourceRevision,
       @nodes : Array(SyntaxNode),
       @root : NodeRef,
       @proc_body_call_block_routes : Array(Bool),
+      @begin_rescue_owner : BeginRescueOwnershipValidator? = nil,
     )
     end
 
@@ -170,6 +172,7 @@ module AdamasV2
         if owner.kind.proc_literal_body?
           return valid_direct_proc_literal_body_owner?(owner_index, slot, current, parents)
         end
+        return true if @begin_rescue_owner.try(&.proc_body_expression_edge?(owner_index, slot)) == true
         return false unless admitted_expression_edge?(owner_index, slot, parents)
 
         current = owner_index

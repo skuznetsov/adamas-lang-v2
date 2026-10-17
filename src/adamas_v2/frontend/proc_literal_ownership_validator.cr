@@ -4,8 +4,14 @@ module AdamasV2
   private class ProcLiteralOwnershipValidator
     @layout : SyntaxSourceLayout
     @block_parameter_validator : BlockParameterMetadataValidator
+    @begin_rescue_owner : BeginRescueOwnershipValidator?
 
-    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode), @root : NodeRef)
+    def initialize(
+      @revision : SourceRevision,
+      @nodes : Array(SyntaxNode),
+      @root : NodeRef,
+      @begin_rescue_owner : BeginRescueOwnershipValidator? = nil,
+    )
       @layout = SyntaxSourceLayout.new(@revision)
       @block_parameter_validator = BlockParameterMetadataValidator.new(@revision)
     end
@@ -267,6 +273,9 @@ module AdamasV2
         target = resolve_ref(target_ref)
         return false unless target && target.kind.var? && target.children.empty? &&
                             local_name_source_owned?(target, allow_suffix: false)
+        value = resolve_ref(value_ref)
+        return false unless value
+        return valid_proc_begin_rescue_tree?(value) if value.kind.begin_rescue?
         valid_proc_body_expression_tree?(value_ref)
       else
         valid_proc_body_expression_tree?(root_ref)
@@ -277,8 +286,64 @@ module AdamasV2
       node = resolve_ref(root_ref)
       return false unless node
       return valid_proc_body_call_block_tree?(node) if node.kind.call_with_block?
+      return false if node.kind.begin_rescue?
 
       valid_body_expression_tree?(root_ref)
+    end
+
+    # A Begin/rescue expression is accepted only as the complete RHS of the
+    # plain assignment already checked by BeginRescueOwnershipValidator.
+    private def valid_proc_begin_rescue_tree?(begin_node : SyntaxNode) : Bool
+      owner = @begin_rescue_owner
+      index = begin_node.ref.index.to_i32
+      return false unless owner && owner.proc_assignment_route?(index)
+      return false if begin_node.children.size < 2 ||
+                      !owner.proc_body_expression_edge?(index, 0)
+
+      protected_node = resolve_ref(begin_node.children.first)
+      return false unless protected_node && valid_proc_protected_expression_tree?(protected_node)
+
+      begin_node.children.skip(1).all? do |arm_ref|
+        arm = resolve_ref(arm_ref)
+        next false unless arm && arm.kind.rescue_arm? && arm.children.size == 2 &&
+                          owner.proc_body_expression_edge?(arm.ref.index.to_i32, 1)
+        type_list = resolve_ref(arm.children[0])
+        body = resolve_ref(arm.children[1])
+        type_list && type_list.kind.rescue_type_list? && body && valid_body_expression_tree?(body.ref)
+      end
+    end
+
+    # NamedArgument is admitted only as a direct argument of the exact
+    # protected Call. Its independent source owner authenticates keys/order;
+    # this validator still closes the value expression family here.
+    private def valid_proc_protected_expression_tree?(node : SyntaxNode) : Bool
+      return valid_body_expression_tree?(node.ref) unless node.kind.call?
+      return valid_body_expression_tree?(node.ref) unless node.children.any? do |ref|
+                                                            resolve_ref(ref).try(&.kind.named_argument?) == true
+                                                          end
+
+      form = node.call_form
+      return false unless form && form.in?(CallForm::ParenthesizedDirect, CallForm::ReceiverParenthesized) &&
+                          !node.children.empty?
+      node.children.each_with_index.all? do |ref, slot|
+        child = resolve_ref(ref)
+        next false unless child
+        if child.kind.named_argument?
+          slot > 0 && valid_proc_named_argument_value?(child)
+        else
+          valid_body_expression_tree?(ref)
+        end
+      end
+    end
+
+    private def valid_proc_named_argument_value?(argument : SyntaxNode) : Bool
+      return false unless argument.children.size == 1 && argument.name && argument.name_span
+      value = resolve_ref(argument.children.first)
+      name = argument.name.not_nil!
+      key = argument.name_span.not_nil!
+      !!(value && @layout.valid_identifier_spelling?(name) && @layout.span_matches?(key, name) &&
+        argument.span.start_byte == key.start_byte && argument.span.end_byte == value.span.end_byte &&
+        value.span.start_byte > key.end_byte && valid_body_expression_tree?(value.ref))
     end
 
     # A brace CallWithBlock is admitted only as a complete Proc-body expression

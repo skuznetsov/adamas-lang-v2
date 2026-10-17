@@ -13,6 +13,7 @@ module AdamasV2
     @source_index : NamedCallArgumentsSourceIndex
     @layout : SyntaxSourceLayout
     @call_block_owner_validator : NamedCallArgumentsCallBlockOwnerValidator
+    @begin_rescue_owner : BeginRescueOwnershipValidator?
     @calls_by_span : Hash(Tuple(Int64, Int64), Array(SyntaxNode))
     @arguments_by_key : Hash(Int64, Array(SyntaxNode))
     @type_arguments_by_key : Hash(Int64, Array(SyntaxNode))
@@ -22,9 +23,17 @@ module AdamasV2
       @nodes : Array(SyntaxNode),
       @root : NodeRef,
       @source_index : NamedCallArgumentsSourceIndex,
+      begin_rescue_owner : BeginRescueOwnershipValidator? = nil,
     )
+      @begin_rescue_owner = begin_rescue_owner
       @layout = SyntaxSourceLayout.new(@revision)
-      @call_block_owner_validator = NamedCallArgumentsCallBlockOwnerValidator.new(@nodes, @source_index, @layout, @revision)
+      @call_block_owner_validator = NamedCallArgumentsCallBlockOwnerValidator.new(
+        @nodes,
+        @source_index,
+        @layout,
+        @revision,
+        begin_rescue_owner
+      )
       @calls_by_span = Hash(Tuple(Int64, Int64), Array(SyntaxNode)).new do |nodes, span|
         nodes[span] = [] of SyntaxNode
       end
@@ -51,6 +60,10 @@ module AdamasV2
       raise ArgumentError.new("NamedArgument parent map must match the syntax arena") unless parent_index.size == @nodes.size
       raise ArgumentError.new("named-call source index is incomplete") unless @source_index.complete?
       @root.validate_for!(@root.owner, @nodes.size.to_i64)
+      parent_slot = build_parent_slots(parent_index)
+      if begin_rescue_owner = @begin_rescue_owner
+        raise ArgumentError.new(ERROR) unless begin_rescue_owner.parent_routes_match?(parent_index, parent_slot)
+      end
 
       occurrences_by_call = Hash(Tuple(Int64, Int64), Array(NamedCallArgumentsOccurrenceFact)).new do |facts, span|
         facts[span] = [] of NamedCallArgumentsOccurrenceFact
@@ -85,7 +98,7 @@ module AdamasV2
           raise ArgumentError.new(ERROR)
         end
         argument = candidates.first
-        validate_occurrence!(occurrence, argument, parent_index)
+        validate_occurrence!(occurrence, argument, parent_index, parent_slot)
         covered_keys << key_start
         sealed << argument.ref
       end
@@ -202,6 +215,7 @@ module AdamasV2
       occurrence : NamedCallArgumentsOccurrenceFact,
       argument : SyntaxNode,
       parent_index : Array(Int32),
+      parent_slot : Array(Int32),
     ) : Nil
       call_span = occurrence.call_span
       call_fact = @source_index.call_at(call_span.start_byte, call_span.end_byte)
@@ -271,7 +285,7 @@ module AdamasV2
       end
 
       if @call_block_owner_validator.requires_attached_route?(call, occurrence, parent_index)
-        @call_block_owner_validator.validate_attached_occurrence!(call, occurrence, parent_index)
+        @call_block_owner_validator.validate_attached_occurrence!(call, occurrence, parent_index, parent_slot)
       else
         validate_method_body_ancestry!(call, parent_index)
       end
@@ -286,6 +300,20 @@ module AdamasV2
       end
       trailing_after = occurrence.argument_index == call_fact.argument_count - 1 && call_fact.trailing_comma
       raise ArgumentError.new(ERROR) unless occurrence.trailing_comma_after == trailing_after
+    end
+
+    private def build_parent_slots(parent_index : Array(Int32)) : Array(Int32)
+      slots = Array(Int32).new(@nodes.size, -1)
+      @nodes.each_with_index do |node, parent|
+        node.children.each_with_index do |ref, slot|
+          child = ref.index.to_i32
+          unless child >= 0 && child < @nodes.size && parent_index[child]? == parent && slots[child] == -1
+            raise ArgumentError.new("#{ERROR}: parent slots must match the syntax arena")
+          end
+          slots[child] = slot.to_i32
+        end
+      end
+      slots
     end
 
     # Source discovery alone does not grant ownership. The actual parent map

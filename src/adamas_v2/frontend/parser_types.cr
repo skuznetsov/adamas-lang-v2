@@ -184,6 +184,7 @@ module AdamasV2
   private enum BeginRescueEntryKind
     DirectMethodBody
     CallBlockAssignmentRhs
+    ProcAssignmentRhs
   end
 
   # Immutable facts for one parser entry. The entry never flows into recursive

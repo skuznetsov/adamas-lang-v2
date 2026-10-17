@@ -1,8 +1,11 @@
 require "set"
 
 module AdamasV2
-  # Source-authenticated geometry for one parenthesized method call in a
-  # method body. The index is deliberately independent of parser nodes.
+  # Source-authenticated geometry for one parenthesized method call. Calls in
+  # method bodies are discovered lexically; the bounded Begin/rescue route may
+  # additionally seed exact protected-Call spans from the candidate arena.
+  # Those seeds only narrow discovery: source geometry and the owner validators
+  # still decide whether a fact is admitted.
   private struct NamedCallArgumentsCallFact
     getter call_span : SourceSpan
     getter call_form : CallForm
@@ -104,8 +107,9 @@ module AdamasV2
   end
 
   # This byte-only index is the independent ownership oracle for NamedArgument
-  # nodes. Storage grows only with source bytes/tokens; delimiter and literal
-  # nesting use explicit arrays rather than a fixed nesting cutoff.
+  # nodes. Storage grows only with source bytes/tokens plus explicit protected
+  # Call span candidates; delimiter and literal nesting use explicit arrays
+  # rather than a fixed nesting cutoff.
   private class NamedCallArgumentsSourceIndex
     KEYWORDS = {
       "abstract", "alias", "as", "asm", "begin", "break", "case", "class",
@@ -122,6 +126,8 @@ module AdamasV2
     PAIRS         = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "=>", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
     CONTROL_WORDS = {"begin", "break", "case", "def", "do", "else", "elsif", "end", "ensure", "for", "if", "macro", "next", "rescue", "return", "select", "then", "unless", "until", "when", "while", "yield"}
     @revision : SourceRevision
+    @protected_call_spans : Set(Tuple(Int64, Int64))
+    @protected_call_ends : Set(Int64)
     @tokens : Array(NamedCallArgumentsToken)
     @matching_delimiter : Hash(Int32, Int32)
     @calls : Array(NamedCallArgumentsCallFact)
@@ -138,7 +144,9 @@ module AdamasV2
     @keyword_inventory_complete : Bool
     @complete : Bool
 
-    def initialize(@revision : SourceRevision)
+    def initialize(@revision : SourceRevision, candidate_nodes : Array(SyntaxNode)? = nil)
+      @protected_call_spans = Set(Tuple(Int64, Int64)).new
+      @protected_call_ends = Set(Int64).new
       @tokens = [] of NamedCallArgumentsToken
       @matching_delimiter = {} of Int32 => Int32
       @calls = [] of NamedCallArgumentsCallFact
@@ -154,6 +162,9 @@ module AdamasV2
       @literal_keyword_inventory_complete = @revision.valid_utf8?
       @keyword_inventory_complete = @revision.valid_utf8?
       @complete = @revision.valid_utf8?
+      if nodes = candidate_nodes
+        collect_protected_call_candidates(nodes)
+      end
       return unless @complete
 
       lex_source
@@ -561,9 +572,12 @@ module AdamasV2
 
     private def discover_calls(method_ranges : Array(NamedCallArgumentsMethodRange)) : Nil
       @tokens.each_with_index do |token, index|
-        next unless token.text == "(" && method_body_contains?(method_ranges, token.start_byte)
+        next unless token.text == "("
         close_index = @matching_delimiter[index.to_i32]?
         next unless close_index
+        in_method = method_body_contains?(method_ranges, token.start_byte)
+        call_end = @tokens[close_index.not_nil!].end_byte
+        next unless in_method || @protected_call_ends.includes?(call_end)
         name_index = index - 1
         next unless name_index >= 0 && call_name_token?(name_index.to_i32)
         next if token.text == "(" && name_index >= 0 && @tokens[name_index].text == "def"
@@ -582,10 +596,10 @@ module AdamasV2
           call_form = CallForm::ReceiverParenthesized
         end
 
-        call_end = @tokens[close_index.not_nil!].end_byte
         opening_span = token_span(index.to_i32)
         closing_span = token_span(close_index.not_nil!)
         call_span = SourceSpan.new(@revision, call_start, call_end)
+        next unless in_method || @protected_call_spans.includes?({call_start, call_end})
         name_span = token_span(name_index.to_i32)
         trailing_comma = trailing_comma_before?(close_index.not_nil!, index.to_i32)
         argument_count = count_call_arguments(index.to_i32, close_index.not_nil!)
@@ -605,6 +619,25 @@ module AdamasV2
         @calls << call_fact
         @calls_by_span[{call_start, call_end}] = call_fact
         argument_facts.each { |fact| add_occurrence(fact) }
+      end
+    end
+
+    # Candidate spans are only discovery hints. They are taken from direct
+    # BeginRescue child-0 Call edges, then the token walk independently rebuilds
+    # the complete call span before recording source facts. The Begin and Proc
+    # owner validators remain responsible for admitting that route.
+    private def collect_protected_call_candidates(nodes : Array(SyntaxNode)) : Nil
+      nodes.each do |begin_node|
+        next unless begin_node.kind.begin_rescue?
+        call_ref = begin_node.children.first?
+        next unless call_ref && call_ref.owner == begin_node.ref.owner &&
+                    call_ref.index >= 0 && call_ref.index < nodes.size.to_i64
+        call = nodes[call_ref.index.to_i32]?
+        next unless call && call.ref == call_ref && call.kind.call?
+
+        span = call.span
+        @protected_call_spans << {span.start_byte, span.end_byte}
+        @protected_call_ends << span.end_byte
       end
     end
 

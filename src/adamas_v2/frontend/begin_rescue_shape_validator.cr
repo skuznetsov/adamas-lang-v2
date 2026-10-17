@@ -45,7 +45,7 @@ module AdamasV2
       header = node.header_span
       type_list = children[0]?
       body = children[1]?
-      unless children.size == 2 && type_list && type_list.kind.rescue_type_list? && body && body.kind.return? &&
+      unless children.size == 2 && type_list && type_list.kind.rescue_type_list? && body && rescue_body_expression?(body) &&
              name && @layout.valid_identifier_spelling?(name, allow_suffix: false) && name_span &&
              @layout.span_matches?(name_span, name) && header &&
              @layout.keyword_matches_at?(header.start_byte, "rescue") &&
@@ -56,7 +56,7 @@ module AdamasV2
              valid_rescue_name_gap?(header, name_span) && valid_rescue_header_gap?(name_span, type_list.span) &&
              node.value.nil? && node.call_form.nil? && !node.path_is_absolute && !node.is_struct &&
              !node.is_abstract && node.visibility.nil? && node.end_span.nil? && node.integer_literal.nil?
-        raise ArgumentError.new("RescueArm requires an exact named binder, typed Path list, Return body, and source spans")
+        raise ArgumentError.new("RescueArm requires an exact named binder, typed Path list, admitted body, and source spans")
       end
     end
 
@@ -80,7 +80,19 @@ module AdamasV2
         SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable,
         SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
         SyntaxNodeKind::Not, SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::TupleLiteral,
-        SyntaxNodeKind::CharLiteral, SyntaxNodeKind::IsAPredicate)
+        SyntaxNodeKind::CharLiteral, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::GenericApplication)
+    end
+
+    private def rescue_body_expression?(node : SyntaxNode) : Bool
+      return true if node.kind.return?
+
+      node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
+        SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::BoolLiteral,
+        SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast,
+        SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable,
+        SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
+        SyntaxNodeKind::Not, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::IsAPredicate,
+        SyntaxNodeKind::GenericApplication)
     end
 
     private def valid_unless_return_shape?(node : SyntaxNode) : Bool

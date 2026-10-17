@@ -16,6 +16,7 @@ module AdamasV2
       entry : BeginRescueEntry,
       protected_expression : ExpressionContinuation,
       rescue_return : Proc(ParseToken, NodeRef),
+      proc_expression : ExpressionContinuation? = nil,
     ) : NodeRef
       unless keyword.kind.keyword? && keyword.value == "begin" && keyword.span.start_byte == entry.begin_start_byte
         @session.unsupported(keyword.span, "Begin/rescue requires its source-owned entry token")
@@ -25,7 +26,13 @@ module AdamasV2
       @session.consume_item
       @session.with_nesting(keyword.span, "begin/rescue") do
         require_separators!("begin must be followed by a separated protected expression")
-        protected_node = protected_expression.call(StatementContext::MethodBody)
+        proc_body = entry.kind.proc_assignment_rhs?
+        protected_node = if proc_body
+                           expression = proc_expression || @session.unsupported(keyword.span, "Proc Begin/rescue requires an ordinary expression continuation")
+                           expression.call(StatementContext::ProcBody)
+                         else
+                           protected_expression.call(StatementContext::MethodBody)
+                         end
         require_separators!("protected expression must end before the first rescue arm")
 
         first = @session.current_token
@@ -37,14 +44,14 @@ module AdamasV2
         arms = [] of NodeRef
         while token = @session.current_token
           break unless token.kind.keyword? && token.value == "rescue"
-          arms << parse_arm(token, rescue_return)
+          arms << parse_arm(token, rescue_return, proc_expression, proc_body)
           require_separators!("rescue body must end before the next arm or Begin end")
         end
 
         ending = @session.current_token
         unless ending && ending.kind.keyword? && ending.value == "end"
           span = ending.try(&.span) || @session.eof_span
-          @session.unsupported(span, "Begin/rescue admits only Return bodies and its matching end")
+          @session.unsupported(span, "Begin/rescue requires admitted rescue bodies and its matching end")
         end
         ending = @session.consume_item.as(ParseToken)
 
@@ -61,6 +68,8 @@ module AdamasV2
     private def parse_arm(
       rescue_keyword : ParseToken,
       rescue_return : Proc(ParseToken, NodeRef),
+      proc_expression : ExpressionContinuation?,
+      proc_body : Bool,
     ) : NodeRef
       @session.consume_item
       @session.skip_horizontal_space
@@ -112,16 +121,22 @@ module AdamasV2
       )
       header_span = @session.source_span(rescue_keyword.span.start_byte, last_type.end_byte)
 
-      require_separators!("rescue header must be separated from its Return body")
-      body_keyword = @session.current_token
-      unless body_keyword && body_keyword.kind.keyword? && body_keyword.value == "return"
-        span = @session.current_item.try(&.span) || @session.eof_span
-        @session.unsupported(span, "rescue arm body must be one Return statement")
-      end
-      body = rescue_return.call(body_keyword)
-      unless @session.node_for(body).kind.return?
-        @session.unsupported(@session.span_for(body), "rescue arm body must be one Return statement without postfix control")
-      end
+      require_separators!("rescue header must be separated from its body")
+      body = if proc_body
+               expression = proc_expression || @session.unsupported(rescue_keyword.span, "Proc Begin/rescue requires an ordinary expression continuation")
+               expression.call(StatementContext::ProcBody)
+             else
+               body_keyword = @session.current_token
+               unless body_keyword && body_keyword.kind.keyword? && body_keyword.value == "return"
+                 span = @session.current_item.try(&.span) || @session.eof_span
+                 @session.unsupported(span, "rescue arm body must be one Return statement")
+               end
+               parsed = rescue_return.call(body_keyword)
+               unless @session.node_for(parsed).kind.return?
+                 @session.unsupported(@session.span_for(parsed), "rescue arm body must be one Return statement without postfix control")
+               end
+               parsed
+             end
 
       @session.append(
         SyntaxNodeKind::RescueArm,
@@ -181,6 +196,11 @@ module AdamasV2
                 else
                   false
                 end
+              when .proc_assignment_rhs?
+                target = entry.target_name
+                entry.statement_slot == StatementSlot::ProcLiteralBody && target &&
+                  @layout.valid_identifier_spelling?(target, allow_suffix: false) &&
+                  entry.statement_start_byte < keyword.span.start_byte && entry.call_block_start_byte.nil?
               else
                 false
               end

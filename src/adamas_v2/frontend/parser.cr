@@ -523,25 +523,28 @@ module AdamasV2
       if begin_token = current_token
         if begin_token.kind.keyword? && begin_token.value == "begin"
           opening = @session.current_call_block_body_opening_start?
-          unless context.method_body? && statement_slot == StatementSlot::CallBlockBody &&
-                 @session.in_call_block_scope? && opening && @session.loop_transfer_method_host? &&
-                 @session.loop_transfer_statement_authorized?(statement_slot)
+          proc_body = context.proc_body? && statement_slot == StatementSlot::ProcLiteralBody
+          callback_body = context.method_body? && statement_slot == StatementSlot::CallBlockBody &&
+                          @session.in_call_block_scope? && opening && @session.loop_transfer_method_host? &&
+                          @session.loop_transfer_statement_authorized?(statement_slot)
+          unless proc_body || callback_body
             unsupported(begin_token.span, "Begin/rescue assignment RHS requires a direct method-owned CallBlockBody statement")
           end
 
           entry = BeginRescueEntry.new(
-            BeginRescueEntryKind::CallBlockAssignmentRhs,
+            proc_body ? BeginRescueEntryKind::ProcAssignmentRhs : BeginRescueEntryKind::CallBlockAssignmentRhs,
             begin_token.span.start_byte,
             target.span.start_byte,
             statement_slot,
             target.value,
-            opening
+            proc_body ? nil : opening
           )
           value = @begin_rescue_parser.parse(
             begin_token,
             entry,
             begin_rescue_protected_expression_continuation,
-            begin_rescue_return_continuation
+            begin_rescue_return_continuation,
+            expression_continuation
           )
           @session.bind(target.value)
           target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)

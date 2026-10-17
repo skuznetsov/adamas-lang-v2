@@ -109,25 +109,28 @@ module AdamasV2
 
       TypeAliasOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
 
-      named_call_source_index = NamedCallArgumentsSourceIndex.new(@revision)
+      named_call_source_index = NamedCallArgumentsSourceIndex.new(@revision, @nodes)
       begin_rescue_source_index = BeginRescueSourceIndex.new(@revision, named_call_source_index)
-      BeginRescueOwnershipValidator.new(
+      begin_rescue_owner = BeginRescueOwnershipValidator.new(
         @revision,
         @nodes,
         @root,
         begin_rescue_source_index
-      ).validate_ownership!(parent_index)
+      )
+      begin_rescue_owner.validate_ownership!(parent_index)
 
       named_call_argument_members = NamedCallArgumentsOwnerValidator.new(
         @revision,
         @nodes,
         @root,
-        named_call_source_index
+        named_call_source_index,
+        begin_rescue_owner
       ).validate_ownership!(parent_index)
 
       MethodKeywordSeparatorOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       MethodBlockParameterOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
-      ProcLiteralOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
+      ProcLiteralOwnershipValidator.new(@revision, @nodes, @root, begin_rescue_owner)
+        .validate_ownership!(parent_index)
       proc_body_brace_call_block_routes = ProcBodyBraceCallBlockOwnerValidator.new(@revision, @nodes, @root)
         .validate_ownership!(parent_index)
 
@@ -139,7 +142,8 @@ module AdamasV2
         @revision,
         @nodes,
         @root,
-        proc_body_brace_call_block_routes
+        proc_body_brace_call_block_routes,
+        begin_rescue_owner
       ).validate_ownership!(parent_index)
       ShorthandBlockOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       validate_parameter_default_ownership!(parent_index)
@@ -154,7 +158,8 @@ module AdamasV2
       ConstantAssignmentOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       generic_applications = GenericApplicationOwnershipValidator.new(
         @nodes,
-        proc_body_brace_call_block_routes
+        proc_body_brace_call_block_routes,
+        begin_rescue_owner
       ).validate_ownership!(parent_index)
       NamedTypeArgumentOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
       validate_generic_type_ownership!(parent_index, generic_applications)
@@ -205,7 +210,7 @@ module AdamasV2
       ).validate_ownership!(parent_index)
 
       NominalBodyBindingValidator.new(@revision, @nodes, @root).validate!
-      ProcLiteralBodyBindingValidator.new(@revision, @nodes, @root).validate!
+      ProcLiteralBodyBindingValidator.new(@revision, @nodes, @root, begin_rescue_owner).validate!
 
       {if_chain_members, receiver_brace_members, assignment_rhs_if_members, named_call_argument_members}
     end

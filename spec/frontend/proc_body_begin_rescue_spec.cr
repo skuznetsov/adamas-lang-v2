@@ -1,0 +1,709 @@
+require "../spec_helper"
+
+private def proc_body_begin_rescue_parse(source : String, label : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("proc-body-begin-rescue", "mem://proc-body-begin-rescue/#{label}", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def proc_body_begin_rescue_text(result : AdamasV2::ParseResult, span : AdamasV2::SourceSpan) : String
+  String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def proc_body_begin_rescue_tree!(result : AdamasV2::ParseResult, label : String) : AdamasV2::SyntaxTree
+  issue = result.issue.try { |item| "#{item.message} at #{item.range.start_byte}..#{item.range.end_byte}" }
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{issue}"
+  result.issue.should be_nil
+  result.tree.not_nil!
+end
+
+private def proc_body_begin_rescue_unsupported!(source : String, label : String) : AdamasV2::ParseResult
+  result = proc_body_begin_rescue_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+  result.tree.should be_nil
+  result.root.should be_nil
+  result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+  result
+end
+
+private def proc_body_begin_rescue_rebuild_tree(
+  tree : AdamasV2::SyntaxTree,
+  label : String,
+  &mutate : AdamasV2::SyntaxNode -> AdamasV2::SyntaxNode
+) : AdamasV2::SyntaxTree
+  arena = AdamasV2::ArenaId.create(tree.revision, label)
+  nodes = tree.nodes.map do |node|
+    ref = AdamasV2::NodeRef.new(arena, node.ref.index)
+    children = node.children.map { |child| AdamasV2::NodeRef.new(arena, child.index) }
+    rebuilt = AdamasV2::SyntaxNode.new(
+      ref,
+      node.kind,
+      node.span,
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      node.name_span,
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      node.end_span,
+      node.integer_literal,
+      node.block_parameters,
+      node.header_span
+    )
+    yield rebuilt
+  end
+  root = AdamasV2::NodeRef.new(arena, tree.root.index)
+  AdamasV2::SyntaxTree.new(tree.revision, arena, root, nodes)
+end
+
+private def proc_body_begin_rescue_rebind_tree(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  label : String,
+) : AdamasV2::SyntaxTree
+  proc_body_begin_rescue_rebind_tree_with(tree, source, label) { |node| node }
+end
+
+private def proc_body_begin_rescue_rebind_tree_with(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  label : String,
+  &mutate : AdamasV2::SyntaxNode -> AdamasV2::SyntaxNode
+) : AdamasV2::SyntaxTree
+  revision = AdamasV2::SourceRevision.capture(tree.revision.unit, source.to_slice)
+  arena = AdamasV2::ArenaId.create(revision, label)
+  nodes = tree.nodes.map do |node|
+    ref = AdamasV2::NodeRef.new(arena, node.ref.index)
+    span = AdamasV2::SourceSpan.new(revision, node.span.start_byte, node.span.end_byte)
+    children = node.children.map { |child| AdamasV2::NodeRef.new(arena, child.index) }
+    rebuilt = AdamasV2::SyntaxNode.new(
+      ref,
+      node.kind,
+      span,
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      node.name_span.try { |value| AdamasV2::SourceSpan.new(revision, value.start_byte, value.end_byte) },
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      node.end_span.try { |value| AdamasV2::SourceSpan.new(revision, value.start_byte, value.end_byte) },
+      node.integer_literal,
+      node.block_parameters.map do |parameter|
+        AdamasV2::BlockParameterMetadata.new(
+          parameter.name,
+          AdamasV2::SourceSpan.new(revision, parameter.name_span.start_byte, parameter.name_span.end_byte)
+        )
+      end,
+      node.header_span.try { |value| AdamasV2::SourceSpan.new(revision, value.start_byte, value.end_byte) }
+    )
+    yield rebuilt
+  end
+  root = AdamasV2::NodeRef.new(arena, tree.root.index)
+  AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+end
+
+private def proc_body_begin_rescue_replace_byte(source : String, index : Int32, replacement : Char) : String
+  String.build do |io|
+    io << source[0...index]
+    io << replacement
+    io << source[index + 1..]
+  end
+end
+
+private def proc_body_begin_rescue_replace_text(source : String, original : String, replacement : String) : String
+  original.bytesize.should eq(replacement.bytesize)
+  index = source.index(original).not_nil!.to_i
+  String.build do |io|
+    io << source[0...index]
+    io << replacement
+    io << source[index + original.bytesize..]
+  end
+end
+
+private def proc_body_begin_rescue_replace_node(
+  node : AdamasV2::SyntaxNode,
+  name : String?,
+  children : Array(AdamasV2::NodeRef),
+) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    node.ref,
+    node.kind,
+    node.span,
+    name,
+    node.value,
+    children,
+    node.call_form,
+    node.name_span,
+    node.path_is_absolute,
+    node.is_struct,
+    node.is_abstract,
+    node.visibility,
+    node.end_span,
+    node.integer_literal,
+    node.block_parameters,
+    node.header_span
+  )
+end
+
+private def proc_body_begin_rescue_replace_classification(
+  node : AdamasV2::SyntaxNode,
+  kind : AdamasV2::SyntaxNodeKind,
+  call_form : AdamasV2::CallForm?,
+  name : String?,
+  name_span : AdamasV2::SourceSpan?,
+) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    node.ref,
+    kind,
+    node.span,
+    name,
+    node.value,
+    node.children,
+    call_form,
+    name_span,
+    node.path_is_absolute,
+    node.is_struct,
+    node.is_abstract,
+    node.visibility,
+    node.end_span,
+    node.integer_literal,
+    node.block_parameters,
+    node.header_span
+  )
+end
+
+describe "Begin/rescue as a typed Proc assignment RHS" do
+  it "admits the CLI-shaped named protected call and ordinary raise expression" do
+    source = <<-CRYSTAL
+      ->(options : CompileCommandOptions) {
+        source_provider = begin
+          FileSourceProvider.new(
+            project_root: options.project_root,
+            workspace_id: "adamas-product-cli",
+            resolution_root_id: "adamas-product-cli"
+          )
+        rescue error : File::Error | ArgumentError
+          raise ProjectRootUnavailable.new("project root is missing or is not a directory")
+        end
+      }
+      CRYSTAL
+
+    result = proc_body_begin_rescue_parse(source, "product-cli-shape")
+    tree = proc_body_begin_rescue_tree!(result, "product-cli-shape")
+    proc_node = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    body = tree.resolve(proc_node.children.last)
+    body.kind.proc_literal_body?.should be_true
+    body.children.size.should eq(1)
+
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.assign?.should be_true
+    assignment.children.size.should eq(2)
+    target = tree.resolve(assignment.children.first)
+    target.kind.var?.should be_true
+    target.name.should eq("source_provider")
+    proc_body_begin_rescue_text(result, target.span).should eq("source_provider")
+
+    begin_node = tree.resolve(assignment.children.last)
+    begin_node.kind.begin_rescue?.should be_true
+    begin_node.children.size.should eq(2)
+    proc_body_begin_rescue_text(result, begin_node.header_span.not_nil!).should eq("begin")
+    proc_body_begin_rescue_text(result, begin_node.end_span.not_nil!).should eq("end")
+
+    protected_call = tree.resolve(begin_node.children.first)
+    protected_call.kind.call?.should be_true
+    protected_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    protected_call.name.should eq("new")
+    protected_call.children.size.should eq(4)
+    receiver = tree.resolve(protected_call.children.first)
+    receiver.kind.path?.should be_true
+    proc_body_begin_rescue_text(result, receiver.span).should eq("FileSourceProvider")
+
+    named = protected_call.children[1..].map { |ref| tree.resolve(ref) }
+    named.map(&.kind.named_argument?).should eq([true, true, true])
+    named.map(&.name).should eq(["project_root", "workspace_id", "resolution_root_id"] of String?)
+    named.map { |argument| proc_body_begin_rescue_text(result, argument.name_span.not_nil!) }
+      .should eq(["project_root", "workspace_id", "resolution_root_id"])
+    named.each { |argument| argument.children.size.should eq(1) }
+    proc_body_begin_rescue_text(result, tree.resolve(named[0].children.first).span).should eq("options.project_root")
+
+    arm = tree.resolve(begin_node.children.last)
+    arm.kind.rescue_arm?.should be_true
+    arm.name.should eq("error")
+    proc_body_begin_rescue_text(result, arm.name_span.not_nil!).should eq("error")
+    type_list = tree.resolve(arm.children.first)
+    type_list.kind.rescue_type_list?.should be_true
+    type_list.children.map { |ref| proc_body_begin_rescue_text(result, tree.resolve(ref).span) }
+      .should eq(["File::Error", "ArgumentError"])
+
+    raise_call = tree.resolve(arm.children.last)
+    raise_call.kind.call?.should be_true
+    raise_call.name.should eq("raise")
+    raise_call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    raise_call.children.size.should eq(1)
+    exception_call = tree.resolve(raise_call.children.first)
+    exception_call.kind.call?.should be_true
+    exception_call.name.should eq("new")
+    exception_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    exception_type = tree.resolve(exception_call.children.first)
+    exception_type.kind.path?.should be_true
+    proc_body_begin_rescue_text(result, exception_type.span).should eq("ProjectRootUnavailable")
+  end
+
+  it "keeps Begin/rescue within a direct local assignment RHS and rejects bounded neighbors" do
+    excluded_sources = [
+      {"direct-proc-begin", "->(seed : Int32) { begin\nwork\nrescue error : Fault\nerror\nend }"},
+      {"grouped-begin-rhs", "->(seed : Int32) { value = (begin\nwork\nrescue error : Fault\nerror\nend) }"},
+      {"nested-begin-rhs", "->(seed : Int32) { value = begin\nbegin\nwork\nrescue nested : Fault\nnested\nend\nrescue outer : Fault\nouter\nend }"},
+      {"op-assignment-rhs", "->(seed : Int32) { value = 1; value += begin\nwork\nrescue error : Fault\nerror\nend }"},
+      {"nonlocal-assignment-target", "->(seed : Int32) { @value = begin\nwork\nrescue error : Fault\nerror\nend }"},
+      {"standalone-proc-named-call", "->(seed : Int32) { FileSourceProvider.new(project_root: seed, workspace_id: \"workspace\", resolution_root_id: \"root\") }"},
+      {"rescue-arm-named-call", "->(seed : Int32) { value = begin\nwork\nrescue error : Fault\nFileSourceProvider.new(project_root: seed, workspace_id: \"workspace\", resolution_root_id: \"root\")\nend }"},
+    ]
+
+    excluded_sources.each do |entry|
+      label, source = entry
+      proc_body_begin_rescue_unsupported!(source, label)
+    end
+  end
+
+  it "restores rescue-only names after Proc scope while keeping them ordered inside it" do
+    source = <<-CRYSTAL
+      ->(seed : Int32) {
+        value = begin
+          error
+        rescue error : Fault
+          error
+        rescue later : OtherFault
+          error
+        end
+        error
+      }
+      error
+      CRYSTAL
+    result = proc_body_begin_rescue_parse(source, "rescue-name-scope-restoration")
+    tree = proc_body_begin_rescue_tree!(result, "rescue-name-scope-restoration")
+    proc_body = tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+    assignment = tree.resolve(proc_body.children.first)
+    begin_node = tree.resolve(assignment.children.last)
+    protected_node = tree.resolve(begin_node.children.first)
+    protected_node.kind.call?.should be_true
+    protected_node.call_form.should eq(AdamasV2::CallForm::Implicit)
+    protected_node.name.should eq("error")
+    tree.resolve(begin_node.children[1]).kind.rescue_arm?.should be_true
+    tree.resolve(tree.resolve(begin_node.children[1]).children.last).kind.var?.should be_true
+    tree.resolve(tree.resolve(begin_node.children[2]).children.last).kind.var?.should be_true
+    tail = tree.resolve(proc_body.children.last)
+    tail.kind.var?.should be_true
+    tail.name.should eq("error")
+    outside = tree.nodes.find do |node|
+      node.kind.call? && node.call_form == AdamasV2::CallForm::Implicit && node.name == "error" &&
+        proc_body_begin_rescue_text(result, node.span) == "error" && node.span.start_byte > proc_body.span.end_byte
+    end.not_nil!
+    outside.name_span.should_not be_nil
+  end
+
+  it "binds a rescue name that shadows its still-initializing assignment target" do
+    source = <<-CRYSTAL
+      ->(seed : Int32) {
+        fresh = begin
+          produce
+        rescue fresh : Fault
+          fresh
+        end
+        fresh
+      }
+      CRYSTAL
+
+    result = proc_body_begin_rescue_parse(source, "rescue-binds-assignment-target")
+    tree = proc_body_begin_rescue_tree!(result, "rescue-binds-assignment-target")
+    body = tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.assign?.should be_true
+    target = tree.resolve(assignment.children.first)
+    target.kind.var?.should be_true
+    target.name.should eq("fresh")
+
+    begin_node = tree.resolve(assignment.children.last)
+    protected_call = tree.resolve(begin_node.children.first)
+    protected_call.kind.call?.should be_true
+    protected_call.call_form.should eq(AdamasV2::CallForm::Implicit)
+    arm = tree.resolve(begin_node.children.last)
+    arm.name.should eq("fresh")
+    arm_body = tree.resolve(arm.children.last)
+    arm_body.kind.var?.should be_true
+    arm_body.name.should eq("fresh")
+    after = tree.resolve(body.children.last)
+    after.kind.var?.should be_true
+    after.name.should eq("fresh")
+  end
+
+  it "binds a later rescue name only from its own arm onward" do
+    source = <<-CRYSTAL
+      ->(seed : Int32) {
+        value = begin
+          0
+        rescue first : Fault
+          0
+        rescue value : Fault
+          value
+        end
+        value
+      }
+      CRYSTAL
+
+    result = proc_body_begin_rescue_parse(source, "later-rescue-binder")
+    tree = proc_body_begin_rescue_tree!(result, "later-rescue-binder")
+    assignment = tree.nodes.find do |node|
+      node.kind.assign? && node.children.size == 2 && tree.resolve(node.children.last).kind.begin_rescue?
+    end.not_nil!
+    begin_node = tree.resolve(assignment.children.last)
+    begin_node.children.size.should eq(3)
+    first_arm = tree.resolve(begin_node.children[1])
+    later_arm = tree.resolve(begin_node.children[2])
+    first_arm.name.should eq("first")
+    later_arm.name.should eq("value")
+    tree.resolve(later_arm.children.last).kind.var?.should be_true
+    tree.resolve(later_arm.children.last).name.should eq("value")
+    tree.resolve(tree.nodes.find(&.kind.proc_literal_body?).not_nil!.children.last).kind.var?.should be_true
+
+    invalid_source = <<-CRYSTAL
+      ->(seed : Int32) {
+        value = begin
+          0
+        rescue first : Fault
+          value
+        rescue value : Fault
+          value
+        end
+        value
+      }
+      CRYSTAL
+    rejected = proc_body_begin_rescue_parse(invalid_source, "later-binder-unavailable-earlier")
+    rejected.status.should eq(AdamasV2::ParseStatus::Rejected), rejected.issue.try(&.message)
+    rejected.tree.should be_nil
+    rejected.root.should be_nil
+    rejected.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization)
+  end
+
+  it "admits GenericApplication and IsAPredicate only on the exact protected and arm expression routes" do
+    sources = [
+      {"generic-protected", "->(seed : Int32) { value = begin\n  Array(Int32)\nrescue error : Fault\n  seed.is_a?(Int32)\nend }", "GenericApplication", "IsAPredicate"},
+      {"predicate-protected", "->(seed : Int32) { value = begin\n  seed.is_a?(Int32)\nrescue error : Fault\n  Array(Int32)\nend }", "IsAPredicate", "GenericApplication"},
+    ]
+
+    sources.each do |entry|
+      label, source, protected_kind, arm_kind = entry
+      result = proc_body_begin_rescue_parse(source, label)
+      tree = proc_body_begin_rescue_tree!(result, label)
+      assignment = tree.nodes.find do |node|
+        node.kind.assign? && node.children.size == 2 && tree.resolve(node.children.last).kind.begin_rescue?
+      end.not_nil!
+      begin_node = tree.resolve(assignment.children.last)
+      tree.resolve(begin_node.children.first).kind.to_s.should eq(protected_kind)
+      arm = tree.resolve(begin_node.children.last)
+      arm.kind.rescue_arm?.should be_true
+      tree.resolve(arm.children.last).kind.to_s.should eq(arm_kind)
+    end
+  end
+
+  it "keeps GenericApplication and IsAPredicate inside named values tree-free Unsupported" do
+    named_value_sources = [
+      {"generic-named-value", "Array(Int32)"},
+      {"predicate-named-value", "seed.is_a?(Int32)"},
+    ]
+
+    named_value_sources.each do |entry|
+      label, value = entry
+      source = <<-CRYSTAL
+        ->(seed : Int32) {
+          result = begin
+            FileSourceProvider.new(project_root: #{value}, workspace_id: "workspace", resolution_root_id: "root")
+          rescue error : Fault
+            error
+          end
+        }
+        CRYSTAL
+      proc_body_begin_rescue_unsupported!(source, label)
+    end
+  end
+
+  it "authenticates Begin assignment ownership, rescue source bytes, and exact-source rebuilds" do
+    source = <<-CRYSTAL
+      ->(seed : Int32) {
+        value = begin
+          work
+        rescue first : Fault | ArgumentError
+          first
+        rescue second : OtherFault
+          second
+        end
+      }
+      CRYSTAL
+    result = proc_body_begin_rescue_parse(source, "begin-rescue-source-auth")
+    tree = proc_body_begin_rescue_tree!(result, "begin-rescue-source-auth")
+
+    # Rebuilding in a fresh arena and rebinding to an identical source revision
+    # are controls: the forged cases below must fail for the intended proof.
+    proc_body_begin_rescue_rebuild_tree(tree, "begin-rescue-rebuild-control") { |node| node }
+    proc_body_begin_rescue_rebind_tree(tree, source, "begin-rescue-rebind-control")
+
+    binder_start = source.index("first : Fault").not_nil!.to_i
+    changed_source = proc_body_begin_rescue_replace_byte(source, binder_start, 'o')
+    error = expect_raises(ArgumentError) do
+      proc_body_begin_rescue_rebind_tree(tree, changed_source, "begin-rescue-renamed-binder")
+    end
+    error.message.not_nil!.should contain("RescueArm requires an exact named binder, typed Path list, admitted body, and source spans")
+
+    rescue_arm = tree.nodes.find(&.kind.rescue_arm?).not_nil!
+    error = expect_raises(ArgumentError) do
+      proc_body_begin_rescue_rebuild_tree(tree, "begin-rescue-forged-binder") do |node|
+        if node.ref.index == rescue_arm.ref.index
+          proc_body_begin_rescue_replace_node(node, "other", node.children)
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("RescueArm requires an exact named binder, typed Path list, admitted body, and source spans")
+
+    begin_node = tree.nodes.find(&.kind.begin_rescue?).not_nil!
+    error = expect_raises(ArgumentError) do
+      proc_body_begin_rescue_rebuild_tree(tree, "begin-rescue-reordered-arms") do |node|
+        if node.ref.index == begin_node.ref.index
+          proc_body_begin_rescue_replace_node(node, node.name, [node.children.first] + node.children[1..].reverse)
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("syntax child spans must be ordered and non-overlapping")
+
+    type_list = tree.nodes.find(&.kind.rescue_type_list?).not_nil!
+    error = expect_raises(ArgumentError) do
+      proc_body_begin_rescue_rebuild_tree(tree, "begin-rescue-reordered-types") do |node|
+        if node.ref.index == type_list.ref.index
+          proc_body_begin_rescue_replace_node(node, node.name, node.children.reverse)
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("syntax child spans must be ordered and non-overlapping")
+
+    assignment = tree.nodes.find do |node|
+      node.kind.assign? && node.children.size == 2 && tree.resolve(node.children.last).kind.begin_rescue?
+    end.not_nil!
+    error = expect_raises(ArgumentError) do
+      proc_body_begin_rescue_rebuild_tree(tree, "begin-rescue-assignment-slot-swap") do |node|
+        if node.ref.index == assignment.ref.index
+          proc_body_begin_rescue_replace_node(node, node.name, node.children.reverse)
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("syntax child spans must be ordered and non-overlapping")
+  end
+
+  it "keeps assignment RHS self-initialization visible before rescue binding, with a prebound control" do
+    fresh_source = "->(seed : Int32) { fresh = begin\n  fresh\nrescue error : Fault\n  error\nend }"
+    fresh = proc_body_begin_rescue_parse(fresh_source, "fresh-rhs-self-read")
+    fresh.status.should eq(AdamasV2::ParseStatus::Rejected), fresh.issue.try(&.message)
+    fresh.tree.should be_nil
+    fresh.root.should be_nil
+    fresh.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization)
+
+    prebound_source = <<-CRYSTAL
+      ->(seed : Int32) {
+        fresh = 1
+        fresh = begin
+          fresh
+        rescue error : Fault
+          error
+        end
+        fresh
+      }
+      CRYSTAL
+    result = proc_body_begin_rescue_parse(prebound_source, "prebound-rhs-self-read")
+    tree = proc_body_begin_rescue_tree!(result, "prebound-rhs-self-read")
+    body = tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+    assignment = tree.resolve(body.children[1])
+    assignment.kind.assign?.should be_true
+    begin_node = tree.resolve(assignment.children.last)
+    protected_expression = tree.resolve(begin_node.children.first)
+    protected_expression.kind.var?.should be_true
+    protected_expression.name.should eq("fresh")
+    after = tree.resolve(body.children.last)
+    after.kind.var?.should be_true
+    after.name.should eq("fresh")
+  end
+
+  it "replays bound-local classifications through protected and rescue expressions" do
+    source = <<-CRYSTAL
+      ->(seed : Int32) {
+        value = 0
+        value = begin
+          value
+        rescue value : Fault
+          value
+        end
+        value
+      }
+      CRYSTAL
+    result = proc_body_begin_rescue_parse(source, "begin-rescue-binding-forgery")
+    tree = proc_body_begin_rescue_tree!(result, "begin-rescue-binding-forgery")
+    assignment = tree.nodes.find do |node|
+      node.kind.assign? && node.children.size == 2 && tree.resolve(node.children.last).kind.begin_rescue?
+    end.not_nil!
+    begin_node = tree.resolve(assignment.children.last)
+    protected_read = tree.resolve(begin_node.children.first)
+    protected_read.kind.var?.should be_true
+    arm = tree.resolve(begin_node.children.last)
+    arm_read = tree.resolve(arm.children.last)
+    arm_read.kind.var?.should be_true
+
+    error = expect_raises(ArgumentError) do
+      proc_body_begin_rescue_rebuild_tree(tree, "begin-rescue-forged-bound-call") do |node|
+        if node.ref.index == arm_read.ref.index
+          # Keep the Call structurally source-valid so only binding replay rejects it.
+          proc_body_begin_rescue_replace_classification(
+            node,
+            AdamasV2::SyntaxNodeKind::Call,
+            AdamasV2::CallForm::Implicit,
+            node.name,
+            node.span
+          )
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("Proc body binding:")
+
+    unbound_source = <<-CRYSTAL
+      ->(seed : Int32) {
+        value = begin
+          unbound
+        rescue error : Fault
+          error
+        end
+      }
+      CRYSTAL
+    unbound_result = proc_body_begin_rescue_parse(unbound_source, "begin-rescue-unbound-call-forgery")
+    unbound_tree = proc_body_begin_rescue_tree!(unbound_result, "begin-rescue-unbound-call-forgery")
+    unbound_call = unbound_tree.nodes.find do |node|
+      node.kind.call? && node.call_form == AdamasV2::CallForm::Implicit && node.name == "unbound"
+    end.not_nil!
+    error = expect_raises(ArgumentError) do
+      proc_body_begin_rescue_rebuild_tree(unbound_tree, "begin-rescue-forged-unbound-var") do |node|
+        if node.ref.index == unbound_call.ref.index
+          proc_body_begin_rescue_replace_classification(
+            node,
+            AdamasV2::SyntaxNodeKind::Var,
+            nil,
+            node.name,
+            nil
+          )
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("Proc body binding:")
+  end
+
+  it "keeps expression-bodied rescue outside existing method and callback owners" do
+    method_source = <<-CRYSTAL
+      class ProcRescueMethodBoundary
+        def run
+          begin
+            work
+          rescue error : Fault
+            raises error
+          end
+        end
+      end
+      CRYSTAL
+    proc_body_begin_rescue_unsupported!(method_source, "method-expression-rescue")
+
+    callback_source = <<-CRYSTAL
+      class ProcRescueCallbackBoundary
+        def run
+          clients.each do
+            result = begin
+              work
+            rescue error : Fault
+              raises error
+            end
+          end
+        end
+      end
+      CRYSTAL
+    proc_body_begin_rescue_unsupported!(callback_source, "callback-expression-rescue")
+  end
+
+  it "does not widen method or callback rescue bodies to source-valid ordinary calls" do
+    method_source = <<-CRYSTAL
+      class ProcBeginLegacyReturnOwner
+        def run
+          begin
+            work
+          rescue error : Fault
+            return
+          end
+        end
+      end
+      CRYSTAL
+    callback_source = <<-CRYSTAL
+      class ProcBeginLegacyCallbackReturnOwner
+        def run
+          clients.each do
+            result = begin
+              work
+            rescue error : Fault
+              return
+            end
+          end
+        end
+      end
+      CRYSTAL
+    sources = [{"method", method_source}, {"callback", callback_source}]
+
+    sources.each do |entry|
+      label, source = entry
+      result = proc_body_begin_rescue_parse(source, "legacy-#{label}-return-control")
+      tree = proc_body_begin_rescue_tree!(result, "legacy-#{label}-return-control")
+      proc_body_begin_rescue_rebuild_tree(tree, "legacy-#{label}-return-rebuild") { |node| node }
+      proc_body_begin_rescue_rebind_tree(tree, source, "legacy-#{label}-return-rebind")
+
+      mutated_source = proc_body_begin_rescue_replace_text(source, "return", "worker")
+      proc_body_begin_rescue_unsupported!(mutated_source, "legacy-#{label}-ordinary-call-source")
+
+      error = expect_raises(ArgumentError) do
+        proc_body_begin_rescue_rebind_tree_with(tree, mutated_source, "legacy-#{label}-ordinary-call-forgery") do |node|
+          if node.kind.return?
+            # The source and every span now name a real implicit call, not a Return-shaped forgery.
+            proc_body_begin_rescue_replace_classification(
+              node,
+              AdamasV2::SyntaxNodeKind::Call,
+              AdamasV2::CallForm::Implicit,
+              "worker",
+              node.span
+            )
+          else
+            node
+          end
+        end
+      end
+      error.message.not_nil!.should contain("Begin/rescue requires an exact source-owned bounded nominal owner")
+    end
+  end
+end

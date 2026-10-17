@@ -16,6 +16,7 @@ module AdamasV2
     @slots : Array(Int32)
     @routes_complete : Bool
     @family_indices : Set(Int32)
+    @proc_assignment_route_indices : Set(Int32)
     @admitted_family_tag_indices : Set(Int32)
     @first_unadmitted : SyntaxNode?
     @first_unadmitted_span : SourceSpan?
@@ -30,6 +31,7 @@ module AdamasV2
       @parents = Array(Int32).new(@nodes.size, -1)
       @slots = Array(Int32).new(@nodes.size, -1)
       @family_indices = Set(Int32).new
+      @proc_assignment_route_indices = Set(Int32).new
       @admitted_family_tag_indices = Set(Int32).new
       @first_unadmitted = nil.as(SyntaxNode?)
       @first_unadmitted_span = nil.as(SourceSpan?)
@@ -43,6 +45,37 @@ module AdamasV2
 
     def first_unadmitted_span? : SourceSpan?
       @first_unadmitted_span
+    end
+
+    # These queries expose only the route inventory produced by this validator
+    # pass. Consumers cannot grant authority from Proc ancestry alone.
+    def proc_assignment_route?(begin_index : Int32) : Bool
+      @routes_complete && @first_unadmitted.nil? && @proc_assignment_route_indices.includes?(begin_index)
+    end
+
+    def proc_body_expression_edge?(parent_index : Int32, child_slot : Int32) : Bool
+      return false unless @routes_complete && @first_unadmitted.nil?
+      return false unless parent_index >= 0 && parent_index < @nodes.size
+
+      parent = @nodes[parent_index]?
+      return false unless parent
+      if parent.kind.begin_rescue?
+        return child_slot == 0 && proc_assignment_route?(parent_index)
+      end
+      return false unless parent.kind.rescue_arm? && child_slot == 1
+
+      begin_index = @parents[parent_index]?
+      begin_slot = @slots[parent_index]?
+      !!(begin_index && begin_slot && begin_slot > 0 && proc_assignment_route?(begin_index))
+    end
+
+    # Authenticate caller-built routes once for a named-call pass. This is
+    # intentionally separate from the per-occurrence query below so a source
+    # with many named arguments cannot trigger repeated arena-wide scans.
+    def parent_routes_match?(parents : Array(Int32), slots : Array(Int32)) : Bool
+      @routes_complete && @first_unadmitted.nil? &&
+        unique_root_matches?(@parents, @slots) &&
+        parents == @parents && slots == @slots
     end
 
     # Parse-session validation runs before publication. It returns a typed
@@ -60,18 +93,14 @@ module AdamasV2
       end
     end
 
-    # Called only for a NamedArgument Call whose exact parent is BeginRescue's
-    # protected child. The parent map is supplied by the generic tree walk; its
-    # unique root is derived and compared rather than inferred from ancestry.
+    # Called only after parent_routes_match? authenticated the caller's maps
+    # once for this pass. The occurrence check uses this instance's cached
+    # routes and does not rescan caller maps.
     def valid_assignment_protected_named_call?(
       call : SyntaxNode,
       call_span : SourceSpan,
-      parent_index : Array(Int32),
-      parent_slot : Array(Int32),
     ) : Bool
-      return false unless @routes_complete && @first_unadmitted.nil? &&
-                          unique_root_matches?(parent_index, parent_slot) &&
-                          same_parent_index?(parent_index) && same_parent_slots?(parent_slot)
+      return false unless @routes_complete && @first_unadmitted.nil?
       return false unless call.kind.call? && same_span?(call.span, call_span)
 
       call_index = call.ref.index.to_i32
@@ -85,7 +114,8 @@ module AdamasV2
                             same_span?(fact.call_span, call_span) && fact.call_form == call.call_form
                           end == true
 
-      callback_assignment_owns?(begin_index, @parents, @slots, require_named_call: true)
+      proc_assignment_route?(begin_index) ||
+        callback_assignment_owns?(begin_index, @parents, @slots, require_named_call: true)
     end
 
     private def inventory_source_and_family : Nil
@@ -140,6 +170,7 @@ module AdamasV2
           next
         end
         @family_indices << index
+        @proc_assignment_route_indices << index if proc_assignment_owns?(index, @parents, @slots)
         collect_direct_family_tags(@nodes[index])
       end
 
@@ -170,6 +201,7 @@ module AdamasV2
       return false unless begin_node && begin_node.kind.begin_rescue?
       children = resolved_children(begin_node)
       return false unless children && children.size >= 2
+      proc_assignment = proc_assignment_owns?(begin_index, parents, slots)
 
       header = begin_node.header_span
       ending = begin_node.end_span
@@ -184,7 +216,7 @@ module AdamasV2
       end
 
       protected_node = children.first
-      return false unless bounded_protected_expression?(begin_node, protected_node, parents, slots)
+      return false unless bounded_protected_expression?(begin_node, protected_node, parents, slots, proc_assignment)
       return false unless has_required_separator?(header.end_byte, protected_node.span.start_byte)
 
       previous_end = protected_node.span.end_byte
@@ -192,7 +224,7 @@ module AdamasV2
         arm_header = arm.header_span
         type_list = arm.children.first?.try { |ref| @nodes[ref.index.to_i32]? }
         return false unless arm_header && type_list && arm.kind.rescue_arm? &&
-                            valid_arm?(arm, type_list) &&
+                            valid_arm?(arm, type_list, proc_assignment) &&
                             has_required_separator?(previous_end, arm_header.start_byte)
         body = arm.children[1]?.try { |ref| @nodes[ref.index.to_i32]? }
         return false unless body && has_required_separator?(arm_header.end_byte, body.span.start_byte)
@@ -201,7 +233,7 @@ module AdamasV2
       return false unless has_required_separator?(previous_end, ending.start_byte)
       return false if children.any? { |child| descendant_begin?(child, begin_node.ref) }
 
-      owner_route?(begin_index, parents, slots)
+      owner_route?(begin_index, parents, slots, proc_assignment)
     end
 
     private def bounded_protected_expression?(
@@ -209,9 +241,14 @@ module AdamasV2
       protected_node : SyntaxNode,
       parents : Array(Int32),
       slots : Array(Int32),
+      proc_assignment : Bool,
     ) : Bool
       return false if protected_node.kind.begin_rescue? || contains_attached_block?(protected_node)
-      return false unless protected_node.kind.unless? || protected_expression_kind?(protected_node)
+      return false unless if proc_assignment
+                            proc_expression_root_kind?(protected_node)
+                          else
+                            protected_node.kind.unless? || protected_expression_kind?(protected_node)
+                          end
 
       if protected_node.kind.unless?
         valid_protected_unless?(protected_node)
@@ -233,11 +270,15 @@ module AdamasV2
         SyntaxNodeKind::IsAPredicate)
     end
 
-    private def valid_arm?(arm : SyntaxNode, type_list : SyntaxNode) : Bool
+    private def valid_arm?(arm : SyntaxNode, type_list : SyntaxNode, proc_assignment : Bool) : Bool
       refs = arm.children
       return false unless refs.size == 2 && refs[0] == type_list.ref
       body = @nodes[refs[1].index.to_i32]?
-      return false unless body && body.kind.return? && valid_return?(body)
+      return false unless body && (if proc_assignment
+                            proc_expression_root_kind?(body)
+                          else
+                            body.kind.return? && valid_return?(body)
+                          end)
 
       name = arm.name
       name_span = arm.name_span
@@ -329,7 +370,60 @@ module AdamasV2
     end
 
     private def owner_route?(begin_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
-      direct_method_body_owner?(begin_index, parents, slots) || callback_assignment_owns?(begin_index, parents, slots, require_named_call: false)
+      direct_method_body_owner?(begin_index, parents, slots) ||
+        callback_assignment_owns?(begin_index, parents, slots, require_named_call: false) ||
+        proc_assignment_owns?(begin_index, parents, slots)
+    end
+
+    private def owner_route?(
+      begin_index : Int32,
+      parents : Array(Int32),
+      slots : Array(Int32),
+      proc_assignment : Bool,
+    ) : Bool
+      proc_assignment || owner_route?(begin_index, parents, slots)
+    end
+
+    private def proc_assignment_owns?(begin_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
+      begin_node = @nodes[begin_index]?
+      return false unless begin_node && begin_node.kind.begin_rescue?
+
+      assignment_index = parents[begin_index]?
+      return false unless assignment_index && assignment_index >= 0 && slots[begin_index]? == 1
+      assignment = @nodes[assignment_index]?
+      return false unless assignment && assignment.kind.assign? && assignment.children.size == 2 &&
+                          assignment.children[1] == begin_node.ref
+      target = @nodes[assignment.children[0].index.to_i32]?
+      return false unless target && target.kind.var? && target.children.empty?
+      name = target.name
+      return false unless name && name != "_" && !Lexer::KEYWORDS.includes?(name) &&
+                          @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
+                          @layout.span_matches?(target.span, name) &&
+                          @layout.valid_horizontal_assignment_layout?(assignment.span, target.span, begin_node.span)
+
+      body_index = parents[assignment_index]?
+      body_slot = slots[assignment_index]?
+      return false unless body_index && body_index >= 0 && body_slot && body_slot >= 0
+      body = @nodes[body_index]?
+      return false unless body && body.kind.proc_literal_body? && body.children[body_slot]? == assignment.ref
+
+      proc_index = parents[body_index]?
+      return false unless proc_index && proc_index >= 0
+      proc_literal = @nodes[proc_index]?
+      return false unless proc_literal && proc_literal.kind.proc_literal? &&
+                          proc_literal.children.last? == body.ref && slots[body_index]? == proc_literal.children.size - 1 &&
+                          proc_literal.children.size >= 2
+      true
+    end
+
+    private def proc_expression_root_kind?(node : SyntaxNode) : Bool
+      node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen,
+        SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
+        SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InstanceVariable,
+        SyntaxNodeKind::ClassVariable, SyntaxNodeKind::Path, SyntaxNodeKind::Var,
+        SyntaxNodeKind::GenericApplication, SyntaxNodeKind::Call, SyntaxNodeKind::ReadInstanceVar,
+        SyntaxNodeKind::NilPredicate, SyntaxNodeKind::And, SyntaxNodeKind::Or, SyntaxNodeKind::Not,
+        SyntaxNodeKind::Ternary, SyntaxNodeKind::NilableCast, SyntaxNodeKind::IsAPredicate)
     end
 
     private def direct_method_body_owner?(begin_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
@@ -601,10 +695,6 @@ module AdamasV2
 
     private def same_parent_index?(parents : Array(Int32)) : Bool
       parents == @parents
-    end
-
-    private def same_parent_slots?(slots : Array(Int32)) : Bool
-      slots == @slots
     end
 
     private def resolved_children(node : SyntaxNode) : Array(SyntaxNode)?

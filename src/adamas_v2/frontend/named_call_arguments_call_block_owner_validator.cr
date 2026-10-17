@@ -16,8 +16,8 @@ module AdamasV2
       @source_index : NamedCallArgumentsSourceIndex,
       @layout : SyntaxSourceLayout,
       @revision : SourceRevision,
+      @begin_rescue_owner : BeginRescueOwnershipValidator? = nil,
     )
-      @begin_rescue_owner = nil.as(BeginRescueOwnershipValidator?)
     end
 
     # ParseSession calls this before publishing the arena. Expected owner
@@ -29,6 +29,9 @@ module AdamasV2
       return first_argument unless @source_index.complete?
 
       parent_index, parent_slot = build_parent_routes
+      if begin_rescue_owner = @begin_rescue_owner
+        return first_argument unless begin_rescue_owner.parent_routes_match?(parent_index, parent_slot)
+      end
       @nodes.each_with_index do |argument, index|
         next unless argument.kind.named_argument?
         key = argument.name_span
@@ -63,7 +66,12 @@ module AdamasV2
       while parent = parent_index[current_index]?
         break if parent < 0
         parent_node = @nodes[parent]?
-        return true if parent_node && parent_node.kind.in?(SyntaxNodeKind::Block, SyntaxNodeKind::CallWithBlock)
+        return true if parent_node && parent_node.kind.in?(
+                         SyntaxNodeKind::Block,
+                         SyntaxNodeKind::CallWithBlock,
+                         SyntaxNodeKind::BeginRescue,
+                         SyntaxNodeKind::RescueArm,
+                       )
         current_index = parent
       end
       false
@@ -73,10 +81,10 @@ module AdamasV2
       call : SyntaxNode,
       occurrence : NamedCallArgumentsOccurrenceFact,
       parent_index : Array(Int32),
+      parent_slot : Array(Int32),
     ) : Nil
       return unless requires_attached_route?(call, occurrence, parent_index)
 
-      parent_slot = build_parent_slots
       unless valid_attached_occurrence?(call, occurrence, parent_index, parent_slot)
         raise ArgumentError.new(ERROR)
       end
@@ -94,12 +102,10 @@ module AdamasV2
       return false unless target_parent
 
       if target_parent.kind.begin_rescue?
-        owner = begin_rescue_owner(parent_index, parent_slot)
+        owner = @begin_rescue_owner
         return !!(owner && owner.valid_assignment_protected_named_call?(
           call,
-          occurrence.call_span,
-          parent_index,
-          parent_slot
+          occurrence.call_span
         ))
       end
 
@@ -128,33 +134,6 @@ module AdamasV2
       owner_validator = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
       owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true) &&
         valid_receiver_free_source_owner?(method_index, parent_index)
-    end
-
-    private def begin_rescue_owner(
-      parent_index : Array(Int32),
-      parent_slot : Array(Int32),
-    ) : BeginRescueOwnershipValidator?
-      return @begin_rescue_owner if @begin_rescue_owner
-      return nil unless parent_index.size == @nodes.size && parent_slot.size == @nodes.size
-
-      roots = [] of Int32
-      parent_index.each_with_index do |parent, index|
-        slot = parent_slot[index]?
-        return nil unless slot
-        if parent == -1
-          return nil unless slot == -1
-          roots << index.to_i32
-        else
-          return nil unless parent >= 0 && parent < @nodes.size && slot >= 0
-        end
-      end
-      return nil unless roots.size == 1
-
-      root_node = @nodes[roots.first]?
-      return nil unless root_node
-      root = root_node.ref
-      source_index = BeginRescueSourceIndex.new(@revision, @source_index)
-      @begin_rescue_owner = BeginRescueOwnershipValidator.new(@revision, @nodes, root, source_index)
     end
 
     private def valid_receiver_free_source_owner?(method_index : Int32, parent_index : Array(Int32)) : Bool
@@ -261,17 +240,6 @@ module AdamasV2
         end
       end
       {parents, slots}
-    end
-
-    private def build_parent_slots : Array(Int32)
-      slots = Array(Int32).new(@nodes.size, -1)
-      @nodes.each do |node|
-        node.children.each_with_index do |ref, slot|
-          child = ref.index.to_i32
-          slots[child] = slot.to_i32 if child >= 0 && child < @nodes.size
-        end
-      end
-      slots
     end
   end
 end

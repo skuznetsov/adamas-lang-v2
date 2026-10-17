@@ -12,8 +12,14 @@ module AdamasV2
     @nominal_depth : Int32
     @method_depth : Int32
     @function_depth : Int32
+    @begin_rescue_owner : BeginRescueOwnershipValidator?
 
-    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode), @root : NodeRef)
+    def initialize(
+      @revision : SourceRevision,
+      @nodes : Array(SyntaxNode),
+      @root : NodeRef,
+      @begin_rescue_owner : BeginRescueOwnershipValidator? = nil,
+    )
       @layout = SyntaxSourceLayout.new(@revision)
       @bindings = {} of String => ProcLiteralBindingState
       @nominal_depth = 0
@@ -274,8 +280,40 @@ module AdamasV2
       end
 
       @bindings[name] = ProcLiteralBindingState::Initializing if previous.nil?
-      walk_proc_expression(value)
+      if value.kind.begin_rescue?
+        walk_proc_begin_rescue(value)
+      else
+        walk_proc_expression(value)
+      end
       @bindings[name] = ProcLiteralBindingState::Bound
+    end
+
+    private def walk_proc_begin_rescue(begin_node : SyntaxNode) : Nil
+      owner = @begin_rescue_owner
+      begin_index = begin_node.ref.index.to_i32
+      unless owner && owner.proc_assignment_route?(begin_index) && begin_node.children.size >= 2 &&
+             owner.proc_body_expression_edge?(begin_index, 0)
+        raise ArgumentError.new("Proc body binding: Begin/rescue has no exact assignment owner")
+      end
+
+      walk_proc_expression(node_for(begin_node.children.first))
+      begin_node.children.skip(1).each do |arm_ref|
+        arm = node_for(arm_ref)
+        name = arm.name
+        name_span = arm.name_span
+        unless arm.kind.rescue_arm? && name && name_span && name != "_" &&
+               @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
+               @layout.span_matches?(name_span, name) && owner.proc_body_expression_edge?(arm.ref.index.to_i32, 1)
+          raise ArgumentError.new("Proc body binding: rescue binder is not source-owned")
+        end
+
+        # S0 pushes each rescue name immediately before its own arm and keeps
+        # it for later arms and the rest of this Proc scope.
+        @bindings[name] = ProcLiteralBindingState::Bound
+        body_ref = arm.children[1]?
+        raise ArgumentError.new("Proc body binding: RescueArm has no expression body") unless body_ref
+        walk_proc_expression(node_for(body_ref))
+      end
     end
 
     private def walk_proc_expression(node : SyntaxNode) : Nil
@@ -290,6 +328,8 @@ module AdamasV2
         end
       when .call_with_block?
         walk_proc_call_with_block(node)
+      when .begin_rescue?
+        raise ArgumentError.new("Proc body binding: Begin/rescue requires a complete assignment RHS")
       when .path?, .nilable_type?, .generic_type?, .union_type?, .grouped_type?, .type_parameter?, .type_parameter_list?
         # Type operands are not lexical value reads.
       else

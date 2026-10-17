@@ -6,10 +6,12 @@ module AdamasV2
   private class GenericApplicationOwnershipValidator
     @nodes : Array(SyntaxNode)
     @proc_body_brace_call_block_routes : Array(Bool)
+    @begin_rescue_owner : BeginRescueOwnershipValidator?
 
     def initialize(
       @nodes : Array(SyntaxNode),
       @proc_body_brace_call_block_routes : Array(Bool) = [] of Bool,
+      @begin_rescue_owner : BeginRescueOwnershipValidator? = nil,
     )
     end
 
@@ -103,6 +105,9 @@ module AdamasV2
             return "GenericApplication Expressions edge must be a statement slot"
           end
           current_index = owner_index
+        when .begin_rescue?, .rescue_arm?
+          return nil if @begin_rescue_owner.try(&.proc_body_expression_edge?(owner_index, slot)) == true
+          return "GenericApplication is outside an authenticated Proc-owned Begin/rescue expression edge"
         when .method_body?
           unless owner.children.size == 1 && slot == 0 && valid_method_body_owner?(owner_index, parent_index)
             return "GenericApplication requires a direct source-owned MethodBody expression"
@@ -191,6 +196,8 @@ module AdamasV2
           return slot >= 0 && parent_index[owner_index]?.try { |method_body| method_body >= 0 &&
             @nodes[method_body].kind.method_body? && @nodes[method_body].children.includes?(owner.ref) &&
             valid_method_body_owner?(method_body, parent_index) } == true
+        when .begin_rescue?, .rescue_arm?
+          return @begin_rescue_owner.try(&.proc_body_expression_edge?(owner_index, slot)) == true
         when .assign?
           return slot == 1 && valid_assignment_rhs_root?(owner, current)
         when .block?

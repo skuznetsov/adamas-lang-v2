@@ -522,7 +522,7 @@ module AdamasV2
 
     def finish(root : NodeRef) : SyntaxTree
       nodes = nodes_snapshot
-      named_call_source_index = NamedCallArgumentsSourceIndex.new(@revision)
+      named_call_source_index = NamedCallArgumentsSourceIndex.new(@revision, nodes)
       begin_rescue_source_index = BeginRescueSourceIndex.new(@revision, named_call_source_index)
       begin_rescue_owner = BeginRescueOwnershipValidator.new(
         @revision,
@@ -537,7 +537,7 @@ module AdamasV2
       end
 
       if @has_proc_literal_node
-        if offender = ProcLiteralOwnershipValidator.new(@revision, nodes_snapshot, root).first_unadmitted
+        if offender = ProcLiteralOwnershipValidator.new(@revision, nodes, root, begin_rescue_owner).first_unadmitted
           unsupported(offender.span, "ProcLiteral is outside an admitted expression owner")
         end
       end
@@ -554,7 +554,8 @@ module AdamasV2
              @revision,
              nodes_snapshot,
              root,
-             proc_body_brace_call_block_routes
+             proc_body_brace_call_block_routes,
+             begin_rescue_owner
            ).first_unadmitted
           unsupported(offender.span, "IsAPredicate is outside an admitted expression/type owner")
         end
@@ -579,14 +580,19 @@ module AdamasV2
           nodes,
           named_call_source_index,
           SyntaxSourceLayout.new(@revision),
-          @revision
+          @revision,
+          begin_rescue_owner
         )
         if offender = owner_validator.first_unadmitted
           unsupported(offender.span, "named call arguments require one direct nominal do-block owner")
         end
       end
       if @has_generic_application_node
-        if failure = GenericApplicationOwnershipValidator.new(nodes, proc_body_brace_call_block_routes)
+        if failure = GenericApplicationOwnershipValidator.new(
+             nodes,
+             proc_body_brace_call_block_routes,
+             begin_rescue_owner
+           )
              .first_unadmitted_with_error(root)
           offender, reason = failure
           unsupported(offender.span, reason)
