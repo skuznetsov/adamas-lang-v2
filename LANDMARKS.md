@@ -46,9 +46,21 @@ and no budget failures or exceptions under default `ParseBudget`. The prior
 locations advanced, and the two added typed-block parser helpers remain
 Unsupported. This is a status-only Parser census, not dependency or stdlib
 closure, HIR/native support, or bootstrap ([evidence](.landmark/evidence/typed-method-block-parser-frontier.json)).
-The sole Rejected issue is the lowercase `path` key in `NamedTuple(path: String,...)`
+In that historical census, the sole Rejected issue was the lowercase `path` key in `NamedTuple(path: String,...)`
 at `src/adamas_v2/cli/compile_command.cr` bytes [785,789); the CLI `bin` row
 stops earlier at its module-body command assignment before the lambda.
+
+Named generic type arguments are **VERIFIED within the bounded parser, source
+ownership, and existing consumer-refusal scope**. All-named `GenericType`
+arguments preserve source order and recursively reuse the admitted type grammar;
+key source bytes and decoded spelling are authenticated. The focused gate passed
+95 examples and the full Adamas v2 repository spec suite under pinned Crystal 1.21.1
+passed 2,005 examples, with root audit
+`dee5400c…d483`. This does not admit named `GenericApplication` roots, change
+projection schemas, resolve generic names, or claim native lowering/bootstrap.
+The retained runner, reports, and external build scratch are under
+`/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/`; repository
+`.cache` remains an external symlink to `/opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57`.
 
 The separate owner-qualified static-method vertical is **VERIFIED within its
 bounded native slice**: fresh non-generic root classes, one direct public

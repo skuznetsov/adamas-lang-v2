@@ -86,6 +86,7 @@ module AdamasV2
     MethodBlockParameter
     ProcType
     ProcTypeInputs
+    NamedTypeArgument
   end
 
   enum CallForm

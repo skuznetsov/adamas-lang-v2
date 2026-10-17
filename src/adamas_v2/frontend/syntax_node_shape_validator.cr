@@ -6,6 +6,7 @@ module AdamasV2
     @method_keyword_separator_validator : MethodKeywordSeparatorShapeValidator
     @proc_literal_validator : ProcLiteralShapeValidator
     @named_call_argument_validator : NamedCallArgumentShapeValidator
+    @named_type_argument_validator : NamedTypeArgumentShapeValidator
     @begin_rescue_validator : BeginRescueShapeValidator
     @generic_application_validator : GenericApplicationShapeValidator
     @method_block_parameter_validator : MethodBlockParameterShapeValidator
@@ -16,6 +17,7 @@ module AdamasV2
       @method_keyword_separator_validator = MethodKeywordSeparatorShapeValidator.new(revision)
       @proc_literal_validator = ProcLiteralShapeValidator.new(revision)
       @named_call_argument_validator = NamedCallArgumentShapeValidator.new(revision)
+      @named_type_argument_validator = NamedTypeArgumentShapeValidator.new(revision)
       @begin_rescue_validator = BeginRescueShapeValidator.new(revision, layout)
       @generic_application_validator = GenericApplicationShapeValidator.new(revision)
       @method_block_parameter_validator = MethodBlockParameterShapeValidator.new(revision)
@@ -40,6 +42,8 @@ module AdamasV2
       case node.kind
       when SyntaxNodeKind::NamedArgument
         @named_call_argument_validator.validate!(input)
+      when SyntaxNodeKind::NamedTypeArgument
+        @named_type_argument_validator.validate!(input)
       when SyntaxNodeKind::CharLiteral
         @character_literal_validator.validate!(input)
       when SyntaxNodeKind::MethodKeywordSeparator

@@ -489,6 +489,29 @@ module AdamasV2
       cursor == span.end_byte - 1
     end
 
+    def valid_named_type_argument_key?(span : SourceSpan, name : String) : Bool
+      return false if name.empty? || span.start_byte >= span.end_byte || span.end_byte > @revision.byte_size
+      if @revision.byte_at(span.start_byte) == '"'.ord.to_u8
+        valid_plain_string_span?(span, name)
+      else
+        name != "_" && !Lexer::KEYWORDS.includes?(name) && span_matches?(span, name) &&
+          (valid_identifier_spelling?(name, allow_suffix: false) || valid_constant_segment_spelling?(name))
+      end
+    end
+
+    def valid_named_type_argument_layout?(key_span : SourceSpan, value_span : SourceSpan,
+                                          node_span : SourceSpan) : Bool
+      return false unless node_span.start_byte == key_span.start_byte && node_span.end_byte == value_span.end_byte &&
+                          key_span.start_byte < key_span.end_byte && key_span.end_byte < value_span.start_byte
+
+      colon = key_span.end_byte
+      return false if colon >= @revision.byte_size
+      return false unless @revision.byte_at(colon) == ':'.ord.to_u8
+      return false if colon + 1 < @revision.byte_size && @revision.byte_at(colon + 1) == ':'.ord.to_u8
+
+      skip_complete_syntax_trivia(colon + 1, value_span.start_byte) == value_span.start_byte
+    end
+
     def valid_require_span?(span : SourceSpan, value : String) : Bool
       return false unless span_matches_at?(span.start_byte, "require")
 

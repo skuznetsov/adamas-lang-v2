@@ -1,5 +1,5 @@
 module AdamasV2
-  # Proves only the ordinary parameter/final result slot and positional
+  # Proves only the ordinary parameter/final result slot and constrained
   # Generic argument shape for an authenticated direct self-method owner.
   # Source spans and delimiter layout are authenticated by earlier validators.
   private class ReceiverMethodGenericAnnotationOwnerValidator
@@ -61,11 +61,24 @@ module AdamasV2
     private def valid_type_argument?(index : Int32, parents : Array(Int32), parent_index : Int32) : Bool
       node = @nodes[index]?
       return false unless node && parents[index]? == parent_index
+      if node.kind.named_type_argument?
+        value_ref = node.children.first?
+        return false unless node.children.size == 1 && value_ref && valid_ref?(value_ref) &&
+                            parents[value_ref.index.to_i32]? == index
+        return valid_type_value?(value_ref.index.to_i32, parents, index)
+      end
+
+      valid_type_value?(index, parents, parent_index)
+    end
+
+    private def valid_type_value?(index : Int32, parents : Array(Int32), parent_index : Int32) : Bool
+      node = @nodes[index]?
+      return false unless node && parents[index]? == parent_index
       return true if node.kind.path?
       if node.kind.nilable_type?
         child = node.children.first?
         return false unless node.children.size == 1 && child && parents[child.index.to_i32]? == index
-        return valid_type_argument?(child.index.to_i32, parents, index)
+        return valid_type_value?(child.index.to_i32, parents, index)
       end
 
       node.kind.generic_type? && valid_generic_application?(index, parents)

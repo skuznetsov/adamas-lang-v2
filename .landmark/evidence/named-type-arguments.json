@@ -1,0 +1,153 @@
+{
+  "schema": "adamas-v2.named-type-arguments-evidence.v1",
+  "status": "VERIFIED",
+  "feature": "Named type arguments in existing GenericType syntax contexts",
+  "base_head": "a2e88479106ba626cbbd30fb4db0769fcb34a8ce",
+  "claim": "Parser syntax and source ownership are verified within the recorded GenericType contexts, including exercised existing HIR/native fail-closed consumer guards.",
+  "scope": {
+    "admitted": "Ordered, all-named GenericType arguments with source-authenticated lower-case, constant, or plain quoted keys; recursively admitted type values and existing nested, nilable, union, grouped, trivia, and trailing-comma compositions.",
+    "excluded": [
+      "NamedTypeArgument directly in GenericApplication and named value-application roots",
+      "Projection or historical schema changes",
+      "Semantic type lookup, alias resolution, arity/type checking, native lowering or execution",
+      "Whole-source Crystal compatibility and S1/S2/S3/bootstrap claims",
+      "Quoted spellings whose decoded value cannot be authenticated; interpolation and unsupported escaped keys remain Unsupported"
+    ],
+    "decay_trigger": "Evidence is stale if a tested parser/owner source or spec, captured source input, pinned toolchain, runner/supervisor, or the admitted syntax/ownership contract changes. Refresh by authenticating the current source snapshot and rerunning the recorded v4 format, focused, and full-suite commands, then independently auditing the new receipts. Prose-only evidence wording changes may be reviewed without rerunning these gates. If a required refresh cannot be completed, mark this claim stale and fail closed: do not extend the verified scope."
+  },
+  "sdd": {
+    "path": "docs/NAMED_TYPE_ARGUMENT_SDD.md",
+    "tested_sha256": "7c0261e4c240fc7195838e100e0a4be2eeec5b8d7ddc6dec3bd6712e4002b107",
+    "final_sha256": "c2f9378796ac5a736bbbc85a51f192866f4daba35507da5430630073f2665420",
+    "post_gate_delta": "Documentation-only wording correction after verification; tested production and spec bytes are unchanged."
+  },
+  "toolchain": {
+    "crystal_binary": "/Volumes/Nata's Data/MLData/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+    "crystal_binary_sha256": "0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8",
+    "crystal_version": "1.21.1",
+    "python": "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+    "python_sha256": "9465eecde4815c4147a8760199cf4f88ff99f53a6cae3a0230e4310190e79896",
+    "supervisor": "/opt/mldata_ssd/adamas-v2/supervisor-fast-exit-recovery-20261016-01/supervisor_v3.py",
+    "supervisor_sha256": "1b600030754e1185339a37c1b28645fb141b6f955b84b049f7e4db4deeeea10f",
+    "runner": "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/run_named_type_arguments_green_v4.py",
+    "runner_sha256": "623639deb9d68f65fe7a020ccb1b5c36d2b2c2a79e69810b4988600fba498a79",
+    "toolchain_manifest_sha256": "773e211ea16885bb5aebac67bf7e745a62cf882aa0c23c2fe8520211ed84cbfa"
+  },
+  "definition_of_done": {
+    "runner_command": [
+      "/opt/homebrew/Caskroom/miniconda/base/bin/python3.12",
+      "-I",
+      "-B",
+      "-S",
+      "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/run_named_type_arguments_green_v4.py"
+    ],
+    "format_command": [
+      "/Volumes/Nata's Data/MLData/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "tool",
+      "format",
+      "--check",
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/named_call_arguments_owner_validator.cr",
+      "src/adamas_v2/frontend/named_type_argument_ownership_validator.cr",
+      "src/adamas_v2/frontend/named_type_argument_shape_validator.cr",
+      "src/adamas_v2/frontend/receiver_method_generic_annotation_owner_validator.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_declaration_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_source_layout.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "src/adamas_v2/frontend/type_composition_ownership_validator.cr",
+      "src/adamas_v2/frontend/type_parser.cr",
+      "spec/frontend/named_type_argument_spec.cr",
+      "spec/native/named_type_argument_refusal_spec.cr",
+      "spec/semantic/project_hir/named_type_argument_refusal_spec.cr"
+    ],
+    "focused_command": [
+      "/Volumes/Nata's Data/MLData/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "spec",
+      "--error-trace",
+      "spec/frontend/named_type_argument_spec.cr",
+      "spec/frontend/generic_type_syntax_spec.cr",
+      "spec/frontend/generic_type_guard_spec.cr",
+      "spec/frontend/generic_annotation_owner_guard_spec.cr",
+      "spec/frontend/generic_annotation_owner_spec.cr",
+      "spec/frontend/generic_receiver_method_type_owner_guard_spec.cr",
+      "spec/frontend/generic_value_expression_spec.cr",
+      "spec/frontend/is_a_predicate_shape_spec.cr",
+      "spec/frontend/is_a_predicate_spec.cr",
+      "spec/native/named_type_argument_refusal_spec.cr",
+      "spec/semantic/project_hir/named_type_argument_refusal_spec.cr"
+    ],
+    "full_command": [
+      "/Volumes/Nata's Data/MLData/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "spec",
+      "--error-trace"
+    ],
+    "results": {
+      "format": {
+        "passed": true,
+        "receipt_sha256": "6fac96b9938c5bafc4fbd5675549d8ee1231b8e7a4c6702f692371d5d531e8c8"
+      },
+      "focused": {
+        "passed": true,
+        "examples": 95,
+        "failures": 0,
+        "errors": 0,
+        "pending": 0,
+        "receipt_sha256": "87ef5827493a7712605550dccfe1bc08196cc11d6474970f2841998a320caa39",
+        "stdout_bytes": 172,
+        "stdout_sha256": "9ce82299d8971752072094446b55247c942d0375bed48c593d07e742501ac199",
+        "stderr_bytes": 199,
+        "stderr_sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677",
+        "stderr_note": "Previously measured pinned-S0 linker warning only."
+      },
+      "full": {
+        "passed": true,
+        "examples": 2005,
+        "failures": 0,
+        "errors": 0,
+        "pending": 0,
+        "receipt_sha256": "27da1e5737539fab2e4aced73ce727cece8a467dc41e1bfdace99b90453be282",
+        "stdout_bytes": 8053,
+        "stdout_sha256": "25dc2d1c3067b5491b9edf9f43f5a6e146346bd835bd2aeb6bff2f5acf1eb174",
+        "stderr_bytes": 199,
+        "stderr_sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677",
+        "stderr_note": "Previously measured pinned-S0 linker warning only."
+      }
+    }
+  },
+  "red": {
+    "root_audit": "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/public-parser-red-v2/root-audit-red-v1.json",
+    "root_audit_sha256": "5013d8431811c34520cbfecb9e546436e9b2533d27d59cf872615a855064058b",
+    "verified_input_rows": 179,
+    "expected_assertion_failures": 2,
+    "receipt_sha256": "5d35e2568df22c83837aa8f7b47b4e1dd3c5ce33594f9f96d6da08c8d054b0f4",
+    "stdout_sha256": "33957b79cef08895ab0ab47e38968330e794bb59617dc2ca18422d78832ed78a",
+    "distinctions": [
+      {
+        "form": "lowercase path key",
+        "status": "Rejected",
+        "issue": "expected a constant path segment for generic type argument"
+      },
+      {
+        "form": "constant Path key",
+        "status": "Unsupported",
+        "issue": "source suffix is outside the parser slice"
+      }
+    ]
+  },
+  "independent_audit": {
+    "path": "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/verification-green-v4/reports/root-audit-green-v1.json",
+    "sha256": "dee5400ca9a614df04696c59e8d7d059d5463311d49b79aa50a06ad23570d483",
+    "runner_report_sha256": "eaec3e66445785677f9b10a49b5174115b008ae8d44d0589df3b2470b13dcb05",
+    "captured_rows": 535,
+    "current_cr_rows_verified": 534,
+    "source_snapshot_sha256_before_and_after": "82f031371c2f38ce57ba641dea5746d7b84ffbebff1263fb9fdcafbe541ad539",
+    "verdict": "ROBUST within named-type syntax ownership and exercised existing consumer refusals; no semantic lowering or bootstrap claim"
+  },
+  "external_scratch": {
+    "operation_root": "/opt/mldata_ssd/adamas-v2/named-type-arguments-20261017-01/",
+    "cache_root": "/opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57/",
+    "repository_cache_is_external_symlink": true
+  }
+}

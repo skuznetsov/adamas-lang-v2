@@ -146,6 +146,7 @@ module AdamasV2
       PropertyMemberOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       ConstantAssignmentOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       generic_applications = GenericApplicationOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
+      NamedTypeArgumentOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
       validate_generic_type_ownership!(parent_index, generic_applications)
       TypeCompositionOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
       validate_call_block_ownership!(parent_index, visibility_receiver_method_owner_facts)
@@ -365,6 +366,16 @@ module AdamasV2
               raise ArgumentError.new("GenericType may contain nested types only in ordered argument slots")
             end
             current_index = owner_index
+          when .named_type_argument?
+            unless child_slot == 0 && owner.children.size == 1
+              raise ArgumentError.new("NamedTypeArgument must own exactly one type value")
+            end
+            generic_index = parent_index[owner_index]
+            unless generic_index >= 0 && @nodes[generic_index].kind.generic_type? &&
+                   child_slot_for(@nodes[generic_index], owner_index).try { |slot| slot > 0 }
+              raise ArgumentError.new("NamedTypeArgument must occupy an authenticated GenericType argument slot")
+            end
+            current_index = generic_index
           when .generic_application?
             unless child_slot && child_slot > 0 && generic_applications.includes?(owner_index)
               raise ArgumentError.new("GenericType may occupy only an authenticated GenericApplication argument slot")
@@ -407,6 +418,10 @@ module AdamasV2
           end
         end
       end
+    end
+
+    private def child_slot_for(parent : SyntaxNode, child_index : Int32) : Int32?
+      parent.children.index(@nodes[child_index].ref)
     end
 
     private def validate_generic_annotation_owner!(declaration_index : Int32, parent_index : Array(Int32)) : Nil

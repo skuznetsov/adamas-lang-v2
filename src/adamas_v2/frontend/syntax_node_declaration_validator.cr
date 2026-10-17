@@ -44,8 +44,17 @@ module AdamasV2
       when .generic_type?
         base = children.first?
         arguments = children[1..]?
+        named_arguments = arguments ? arguments.select(&.kind.named_type_argument?) : [] of SyntaxNode
+        positional_arguments = arguments ? arguments.reject(&.kind.named_type_argument?) : [] of SyntaxNode
+        valid_arguments = if named_arguments.empty?
+                            arguments && arguments.all?(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType,
+                              SyntaxNodeKind::GenericType, SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType))
+                          else
+                            positional_arguments.empty? && named_arguments.map(&.name).all? { |name| !name.nil? } &&
+                              named_arguments.map(&.name).uniq.size == named_arguments.size
+                          end
         unless no_payload && no_declaration_metadata && no_call_metadata && base && base.kind.path? &&
-               arguments && !arguments.empty? && arguments.all?(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType, SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType)) &&
+               arguments && !arguments.empty? && valid_arguments &&
                @layout.valid_generic_type_layout?(base.span, arguments.map(&.span), node.span)
           raise ArgumentError.new("GenericType requires a Path base, ordered type arguments, and an exact adjacent source application")
         end

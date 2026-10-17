@@ -15,6 +15,7 @@ module AdamasV2
     @call_block_owner_validator : NamedCallArgumentsCallBlockOwnerValidator
     @calls_by_span : Hash(Tuple(Int64, Int64), Array(SyntaxNode))
     @arguments_by_key : Hash(Int64, Array(SyntaxNode))
+    @type_arguments_by_key : Hash(Int64, Array(SyntaxNode))
 
     def initialize(
       @revision : SourceRevision,
@@ -30,12 +31,18 @@ module AdamasV2
       @arguments_by_key = Hash(Int64, Array(SyntaxNode)).new do |nodes, start_byte|
         nodes[start_byte] = [] of SyntaxNode
       end
+      @type_arguments_by_key = Hash(Int64, Array(SyntaxNode)).new do |nodes, start_byte|
+        nodes[start_byte] = [] of SyntaxNode
+      end
       @nodes.each do |node|
         if node.kind.call?
           @calls_by_span[{node.span.start_byte, node.span.end_byte}] << node
         elsif node.kind.named_argument?
           key = node.name_span || raise ArgumentError.new(ERROR)
           @arguments_by_key[key.start_byte] << node
+        elsif node.kind.named_type_argument?
+          key = node.name_span || raise ArgumentError.new(ERROR)
+          @type_arguments_by_key[key.start_byte] << node
         end
       end
     end
@@ -62,8 +69,17 @@ module AdamasV2
 
       sealed = Set(NodeRef).new
       covered_keys = Set(Int64).new
+      covered_type_keys = Set(Int64).new
       @source_index.occurrences.each do |occurrence|
         key_start = occurrence.name_span.start_byte
+        if type_argument_for_occurrence?(occurrence, parent_index)
+          unless !covered_keys.includes?(key_start) && !covered_type_keys.includes?(key_start)
+            raise ArgumentError.new(ERROR)
+          end
+          covered_type_keys << key_start
+          next
+        end
+
         candidates = @arguments_by_key[key_start]?
         unless candidates && candidates.size == 1 && !covered_keys.includes?(key_start)
           raise ArgumentError.new(ERROR)
@@ -86,6 +102,66 @@ module AdamasV2
       end
 
       sealed
+    end
+
+    # The byte-only named-call index also sees the `(` in nested named
+    # GenericType syntax such as NamedTuple(path: String?). Treat that source
+    # occurrence as type syntax only when the complete type wrapper, direct
+    # GenericType argument edge, generic base path, and call-like source
+    # geometry agree. This leaves real expression NamedArgument coverage and
+    # its ordering checks unchanged.
+    private def type_argument_for_occurrence?(
+      occurrence : NamedCallArgumentsOccurrenceFact,
+      parent_index : Array(Int32),
+    ) : SyntaxNode?
+      candidates = @type_arguments_by_key[occurrence.name_span.start_byte]?
+      return nil unless candidates && candidates.size == 1
+
+      wrapper = candidates.first
+      wrapper_name_span = wrapper.name_span
+      return nil unless wrapper.kind.named_type_argument? && wrapper.name == occurrence.name &&
+                        wrapper_name_span && same_span?(wrapper_name_span, occurrence.name_span) &&
+                        same_span?(wrapper.span, occurrence.argument_span) && wrapper.children.size == 1
+
+      value = resolve(wrapper.children.first)
+      return nil unless same_span?(value.span, occurrence.value_span)
+
+      wrapper_index = wrapper.ref.index.to_i32
+      generic_index = parent_index[wrapper_index]?
+      return nil unless generic_index && generic_index >= 0
+      generic = @nodes[generic_index]?
+      return nil unless generic && generic.kind.generic_type? && generic.children.size > 1 &&
+                        generic.children.includes?(wrapper.ref)
+      slot = generic.children.index(wrapper.ref)
+      return nil unless slot && slot > 0
+
+      call_fact = @source_index.call_at(occurrence.call_span.start_byte, occurrence.call_span.end_byte)
+      return nil unless call_fact && call_fact.call_form == CallForm::ParenthesizedDirect &&
+                        occurrence.call_form == call_fact.call_form && call_fact.receiver_span.nil? &&
+                        same_span?(occurrence.call_span, call_fact.call_span) &&
+                        call_fact.call_span.end_byte == generic.span.end_byte
+
+      base_ref = generic.children.first?
+      return nil unless base_ref
+      base = resolve(base_ref)
+      return nil unless base.kind.path? && !base.path_is_absolute &&
+                        base.span.start_byte == generic.span.start_byte &&
+                        base.span.end_byte == call_fact.name_span.end_byte
+
+      final_segment_ref = base.children.last?
+      return nil unless final_segment_ref
+      final_segment = resolve(final_segment_ref)
+      return nil unless final_segment.kind.path_segment? &&
+                        same_span?(final_segment.span, call_fact.name_span) &&
+                        source_text(final_segment.span) == source_text(call_fact.name_span)
+
+      # Unqualified and relative-qualified bases are authenticated by the
+      # enclosing validated Path. The call scanner starts at the final path
+      # segment for qualified names, so its span may begin after the Path.
+      return nil unless base.span.start_byte <= call_fact.call_span.start_byte &&
+                        call_fact.name_span.end_byte == base.span.end_byte
+
+      wrapper
     end
 
     private def validate_source_argument_order!(

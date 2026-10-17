@@ -78,6 +78,20 @@ module AdamasV2
           next
         end
 
+        if owner_kind == "NamedTypeArgument"
+          unless slot == 0 && owner.children.size == 1
+            raise ArgumentError.new("UnionType/GroupedType composition has an invalid NamedTypeArgument value slot")
+          end
+          generic_index = parent_index[parent]
+          unless generic_index >= 0 && kind_name(generic_index) == "GenericType" &&
+                 child_slot(@nodes[generic_index], parent).try { |generic_slot| generic_slot > 0 }
+            raise ArgumentError.new("NamedTypeArgument composition requires an authenticated GenericType argument owner")
+          end
+          crossed_generic_argument = true
+          current_index = generic_index
+          next
+        end
+
         slot_root = current_index
         case owner_kind
         when "IsAPredicate"
@@ -257,22 +271,31 @@ module AdamasV2
     end
 
     # From the Generic node that directly owns the Union argument, only
-    # GenericType argument edges may lead toward the getter's root. In
-    # particular, a new GroupedType or NilableType beneath that root cannot
-    # borrow the getter's measured Path-union capability.
+    # GenericType argument edges and their exact NamedTypeArgument value edge
+    # may lead toward the getter's root. In particular, a GroupedType or
+    # NilableType beneath that root cannot borrow the getter's measured
+    # Path-union capability.
     private def getter_generic_argument_corridor?(composition_index : Int32, root_index : Int32,
                                                   parent_index : Array(Int32)) : Bool
       current = composition_index
-      owner_index = parent_index[current]
-      return false unless owner_index >= 0 && kind_name(owner_index) == "GenericType" &&
-                          child_slot(@nodes[owner_index], current).try { |slot| slot > 0 }
-      current = owner_index
-
       until current == root_index
-        parent = parent_index[current]
-        return false unless parent >= 0 && kind_name(parent) == "GenericType" &&
-                            child_slot(@nodes[parent], current).try { |slot| slot > 0 }
-        current = parent
+        owner_index = parent_index[current]?
+        return false unless owner_index && owner_index >= 0
+
+        owner = @nodes[owner_index]?
+        return false unless owner
+        if kind_name(owner_index) == "GenericType"
+          return false unless child_slot(owner, current).try { |slot| slot > 0 }
+          current = owner_index
+        elsif kind_name(owner_index) == "NamedTypeArgument"
+          return false unless owner.children.size == 1 && child_slot(owner, current) == 0
+          generic_index = parent_index[owner_index]?
+          return false unless generic_index && generic_index >= 0 && kind_name(generic_index) == "GenericType" &&
+                              child_slot(@nodes[generic_index], owner_index).try { |slot| slot > 0 }
+          current = generic_index
+        else
+          return false
+        end
       end
       true
     end

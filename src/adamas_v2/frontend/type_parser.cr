@@ -459,6 +459,12 @@ module AdamasV2
         end
 
         closing : ParseToken? = nil
+        named_arguments = named_type_argument_ahead?
+        if named_arguments && root_kind.generic_application?
+          key = @session.current_token.not_nil!
+          @session.unsupported(key.span, "named GenericApplication arguments are outside this parser slice")
+        end
+        named_names = [] of String
         loop do
           if argument_start = @session.current_token
             if argument_start.kind.integer_literal?
@@ -475,12 +481,29 @@ module AdamasV2
               end
             end
           end
-          argument = parse_scoped(
-            "generic type argument",
-            TypeParsePosition::GenericArgument,
-            argument_composition,
-            true
-          )
+          if named_arguments
+            unless named_type_argument_ahead?
+              item = @session.current_item
+              span = item ? item.span : @session.eof_span
+              @session.reject(span, ParseIssueCode::UnexpectedToken, "cannot mix named and positional generic type arguments")
+            end
+            argument, argument_name = parse_named_type_argument(argument_composition)
+            if named_names.includes?(argument_name)
+              @session.reject(@session.span_for(argument.ref), ParseIssueCode::UnexpectedToken, "duplicate named generic type argument")
+            end
+            named_names << argument_name
+          else
+            if named_type_argument_ahead?
+              key = @session.current_token.not_nil!
+              @session.reject(key.span, ParseIssueCode::UnexpectedToken, "cannot mix positional and named generic type arguments")
+            end
+            argument = parse_scoped(
+              "generic type argument",
+              TypeParsePosition::GenericArgument,
+              argument_composition,
+              true
+            )
+          end
           children << argument.ref
           contains_composition ||= argument.contains_composition
           contains_union ||= argument.contains_union
@@ -517,7 +540,7 @@ module AdamasV2
             @session.consume_item
             break
           elsif delimiter.kind.colon?
-            @session.unsupported(delimiter.span, "named generic arguments are outside the parser slice")
+            @session.reject(delimiter.span, ParseIssueCode::UnexpectedToken, "named generic argument key must immediately precede ':'")
           else
             @session.reject(delimiter.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after generic type argument")
           end
@@ -539,6 +562,93 @@ module AdamasV2
         break unless item.is_a?(ParseTrivia)
         @session.consume_item
       end
+    end
+
+    private def named_type_argument_ahead? : Bool
+      key = @session.current_token
+      return false unless key &&
+                          key.kind.in?(LexTokenKind::Identifier, LexTokenKind::Constant, LexTokenKind::StringLiteral)
+
+      colon_candidate = @session.peek_after_ignored(1)
+      colon_start = case colon_candidate
+                    when ParseUnsupported
+                      colon_candidate.span.start_byte
+                    when ParseToken
+                      return false unless colon_candidate.kind.colon?
+                      colon_candidate.span.start_byte
+                    else
+                      return false
+                    end
+
+      return false if colon_start >= @session.revision.byte_size
+      return false unless @session.revision.byte_at(colon_start) == ':'.ord.to_u8
+      return false if colon_start + 1 < @session.revision.byte_size &&
+                      @session.revision.byte_at(colon_start + 1) == ':'.ord.to_u8
+
+      true
+    end
+
+    private def parse_named_type_argument(
+      argument_composition : TypeCompositionPermission,
+    ) : Tuple(ParsedType, String)
+      key = @session.current_token
+      unless key && key.kind.in?(LexTokenKind::Identifier, LexTokenKind::Constant, LexTokenKind::StringLiteral)
+        item = @session.current_item
+        span = item ? item.span : @session.eof_span
+        @session.reject(span, ParseIssueCode::UnexpectedToken, "expected a named generic type argument key")
+      end
+
+      key = key.not_nil!
+      name = key.value
+      if name.empty?
+        @session.reject(key.span, ParseIssueCode::UnexpectedToken, "named generic type argument key cannot be empty")
+      end
+
+      colon_token = @session.with_scan_decision(LexScanDecision::TypeColon) do
+        rescanned_key = @session.current_token
+        unless rescanned_key && rescanned_key.kind == key.kind && rescanned_key.same_occurrence?(key)
+          @session.reject(key.span, ParseIssueCode::UnexpectedToken, "named generic type argument key changed while selecting its colon")
+        end
+        @session.consume_item
+
+        colon_item = @session.current_token
+        unless colon_item && colon_item.kind.colon? &&
+               colon_item.span.start_byte < @session.revision.byte_size &&
+               @session.revision.byte_at(colon_item.span.start_byte) == ':'.ord.to_u8 &&
+               (colon_item.span.start_byte + 1 >= @session.revision.byte_size ||
+               @session.revision.byte_at(colon_item.span.start_byte + 1) != ':'.ord.to_u8)
+          item = @session.current_item
+          span = item ? item.span : key.span
+          @session.reject(span, ParseIssueCode::UnexpectedToken, "expected ':' after named generic type argument key")
+        end
+        @session.consume_item
+        colon_item
+      end
+
+      unless key.span.end_byte == colon_token.span.start_byte
+        @session.reject(colon_token.span, ParseIssueCode::UnexpectedToken, "named generic type argument key must immediately precede ':'")
+      end
+      skip_generic_trivia
+
+      value = parse_scoped(
+        "named generic type argument value",
+        TypeParsePosition::GenericArgument,
+        argument_composition,
+        true
+      )
+      value_span = @session.span_for(value.ref)
+      wrapper = @session.append(
+        SyntaxNodeKind::NamedTypeArgument,
+        @session.source_span(key.span.start_byte, value_span.end_byte),
+        name: name,
+        children: [value.ref],
+        name_span: key.span
+      )
+      {
+        ParsedType.new(wrapper, value.contains_generic, value.contains_composition,
+          value.contains_union, value.contains_group, false),
+        name,
+      }
     end
 
     private def parse_is_a_primary(parenthesized : Bool) : NodeRef
