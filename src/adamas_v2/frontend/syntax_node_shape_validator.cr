@@ -7,6 +7,7 @@ module AdamasV2
     @proc_literal_validator : ProcLiteralShapeValidator
     @named_call_argument_validator : NamedCallArgumentShapeValidator
     @begin_rescue_validator : BeginRescueShapeValidator
+    @generic_application_validator : GenericApplicationShapeValidator
 
     def initialize(revision : SourceRevision, nodes : Array(SyntaxNode))
       layout = SyntaxSourceLayout.new(revision)
@@ -15,6 +16,7 @@ module AdamasV2
       @proc_literal_validator = ProcLiteralShapeValidator.new(revision)
       @named_call_argument_validator = NamedCallArgumentShapeValidator.new(revision)
       @begin_rescue_validator = BeginRescueShapeValidator.new(revision, layout)
+      @generic_application_validator = GenericApplicationShapeValidator.new(revision)
       @is_a_predicate_validator = IsAPredicateShapeValidator.new(revision, layout)
       @ternary_validator = TernaryShapeValidator.new(revision, layout)
       @case_validator = CaseWhenOwnershipValidator.new(revision)
@@ -52,6 +54,8 @@ module AdamasV2
         @empty_typed_array_validator.validate!(input)
       when SyntaxNodeKind::TupleLiteral
         @tuple_literal_validator.validate!(input)
+      when SyntaxNodeKind::GenericApplication
+        @generic_application_validator.validate!(input)
       when SyntaxNodeKind::Case, SyntaxNodeKind::WhenArm, SyntaxNodeKind::WhenHeader, SyntaxNodeKind::WhenBody, SyntaxNodeKind::ElseArm
         @case_validator.validate_shape!(input)
       when SyntaxNodeKind::BeginRescue, SyntaxNodeKind::RescueArm, SyntaxNodeKind::RescueTypeList

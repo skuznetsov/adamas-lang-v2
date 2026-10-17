@@ -143,7 +143,8 @@ module AdamasV2
       ).validate_ownership!(parent_index)
       PropertyMemberOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       ConstantAssignmentOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
-      validate_generic_type_ownership!(parent_index)
+      generic_applications = GenericApplicationOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
+      validate_generic_type_ownership!(parent_index, generic_applications)
       TypeCompositionOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
       validate_call_block_ownership!(parent_index, visibility_receiver_method_owner_facts)
       CaseWhenOwnershipValidator.new(@revision, @if_chain_source_index.not_nil!).validate_ownership!(@nodes, parent_index)
@@ -328,7 +329,7 @@ module AdamasV2
       end
     end
 
-    private def validate_generic_type_ownership!(parent_index : Array(Int32)) : Nil
+    private def validate_generic_type_ownership!(parent_index : Array(Int32), generic_applications : Set(Int32)) : Nil
       @nodes.each_with_index do |node, index|
         next unless node.kind.generic_type?
 
@@ -362,6 +363,11 @@ module AdamasV2
               raise ArgumentError.new("GenericType may contain nested types only in ordered argument slots")
             end
             current_index = owner_index
+          when .generic_application?
+            unless child_slot && child_slot > 0 && generic_applications.includes?(owner_index)
+              raise ArgumentError.new("GenericType may occupy only an authenticated GenericApplication argument slot")
+            end
+            break
           when .method_parameter?
             unless child_slot == 0
               raise ArgumentError.new("GenericType must occupy the restriction slot of MethodParameter")

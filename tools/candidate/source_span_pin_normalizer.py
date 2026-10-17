@@ -350,6 +350,26 @@ def _tuple_literal_projection_module() -> Any:
     return module
 
 
+def _generic_value_projection_module() -> Any:
+    """Load the focused source-owned GenericApplication projection helper."""
+    module_name = "_adamas_source_span_generic_value_projection"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        return module
+    path = Path(__file__).with_name("source_span_generic_value_projection.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ProjectionError("cannot load the GenericApplication source projection helper")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(module_name, None)
+        raise
+    return module
+
+
 def _require_receiver_brace_control_selector(
     *, profile: str, def_field_schema: str, ast_field_schema: str,
     block_parameter_schema: str | None, block_ast_schema: str | None,
@@ -1122,8 +1142,27 @@ def validate_fixture_profile(
     floor_division_schema: str | None = None,
     function_control_flow_schema: str | None = None,
     implicit_method_call_block_schema: str | None = None,
+    generic_value_schema: str | None = None,
 ) -> None:
     """Admit only the frozen fixture profiles and their explicit selectors."""
+    generic_value_module = _generic_value_projection_module()
+    try:
+        generic_value_module.validate_selector(
+            generic_value_schema,
+            profile=profile,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            other_selectors={
+                name: value
+                for name, value in locals().items()
+                if name.endswith("_schema")
+                and name not in {"generic_value_schema", "def_field_schema", "ast_field_schema"}
+            },
+        )
+    except generic_value_module.GenericValueProjectionError as error:
+        raise ProjectionError(str(error)) from error
+    # Older profile validators consume an intentionally closed selector set.
+    generic_value_schema = None
     if implicit_method_call_block_schema is not None:
         module = _implicit_method_call_block_projection_module()
         try:
@@ -2392,6 +2431,7 @@ class SourceSpanProjector:
         function_control_flow_schema: str | None = None,
         implicit_method_call_block_schema: str | None = None,
         tuple_literal_schema: str | None = None,
+        generic_value_schema: str | None = None,
         return_while_mode: str | None = None,
         profile: str = "source-span",
     ):
@@ -2399,6 +2439,30 @@ class SourceSpanProjector:
             raise ProjectionError(f"unknown Def field schema: {def_field_schema}")
         requested_tuple_selector = tuple_literal_schema
         tuple_selector_values = locals().copy()
+        requested_generic_value_selector = generic_value_schema
+        generic_value_module = _generic_value_projection_module()
+        try:
+            generic_value_enabled = generic_value_module.validate_selector(
+                requested_generic_value_selector,
+                profile=profile,
+                def_field_schema=def_field_schema,
+                ast_field_schema=ast_field_schema,
+                other_selectors={
+                    name: value
+                    for name, value in tuple_selector_values.items()
+                    if (name.endswith("_schema") or name == "return_while_mode")
+                    and name not in {
+                        "generic_value_schema",
+                        "def_field_schema",
+                        "ast_field_schema",
+                    }
+                },
+            )
+        except generic_value_module.GenericValueProjectionError as error:
+            raise ProjectionError(str(error)) from error
+        # The selector owns one closed full-AST tuple. Keep it out of the
+        # older component validators, which intentionally reject composition.
+        generic_value_schema = None
         tuple_module = _tuple_literal_projection_module()
         try:
             tuple_literal_enabled = tuple_module.validate_selector(
@@ -3196,6 +3260,10 @@ class SourceSpanProjector:
         self.ast_field_schema = ast_field_schema
         self.tuple_literal_schema = requested_tuple_selector if tuple_literal_enabled else None
         self._tuple_source_index: Any | None = None
+        self.generic_value_schema = (
+            requested_generic_value_selector if generic_value_enabled else None
+        )
+        self._generic_value_projection_plan: Any | None = None
         # Retain the exact selector identity for helper dispatch and audits;
         # truthiness remains the existing feature gate below.
         self.block_parameter_schema = block_parameter_schema
@@ -5494,6 +5562,24 @@ class SourceSpanProjector:
                 "FunctionDef If/While projection requires its complete-root source plan"
             )
         self._claim_ref(raw)
+        if context == "generic-value-type-argument":
+            plan = self._generic_value_projection_plan
+            if (
+                self.generic_value_schema != "generic-value-v1"
+                or self._active_projection_root is None
+                or plan is None
+                or kind not in {"Path", "NilableType", "GenericType"}
+                or not plan.authenticates_type_node(self._active_projection_root, raw)
+            ):
+                raise ProjectionError(
+                    "GenericApplication type children require their exact source-authenticated type owner"
+                )
+        if kind == "GenericApplication":
+            module = _generic_value_projection_module()
+            try:
+                return module.project_application(self, raw, context)
+            except module.GenericValueProjectionError as error:
+                raise ProjectionError(str(error)) from error
         if (
             kind == "ArrayLiteral"
             and self._empty_typed_array_route == "consumer"
@@ -5878,7 +5964,15 @@ class SourceSpanProjector:
                 context == "owner-type" and self.ast_field_schema == "generic-types-v2"
             ) or (
                 context in union_generic_contexts and self.union_type_schema == "union-type-v1"
-            ) or is_a_type_context
+            ) or is_a_type_context or (
+                context == "generic-value-type-argument"
+                and self.generic_value_schema == "generic-value-v1"
+                and self._generic_value_projection_plan is not None
+                and self._active_projection_root is not None
+                and self._generic_value_projection_plan.authenticates_type_node(
+                    self._active_projection_root, raw,
+                )
+            )
             if (context in {"union-method-generic-root", "union-method-generic-argument"}
                     and self.union_type_schema == "union-type-v1"):
                 allowed_arguments.update({"UnionType", "GroupedType"})
@@ -5963,6 +6057,17 @@ class SourceSpanProjector:
             if self.union_type_schema == "union-type-v1" and context in union_group_contexts:
                 allowed_children = {"Path", "NilableType", "GroupedType"}
             admitted_nilable_contexts = {"type", "method-type", "owner-type"}
+            if (
+                context == "generic-value-type-argument"
+                and self.generic_value_schema == "generic-value-v1"
+                and self._generic_value_projection_plan is not None
+                and self._active_projection_root is not None
+                and self._generic_value_projection_plan.authenticates_type_node(
+                    self._active_projection_root, raw,
+                )
+            ):
+                admitted_nilable_contexts.add("generic-value-type-argument")
+                allowed_children.add("GenericType")
             if is_a_type_context:
                 admitted_nilable_contexts.add("is-a-type")
             if self.union_type_schema == "union-type-v1":
@@ -7737,9 +7842,16 @@ class SourceSpanProjector:
         self._function_control_flow_projection_plan = None
         self._implicit_method_call_block_projection_plan = None
         self._return_while_projection_plan = None
+        self._generic_value_projection_plan = None
         self._method_keyword_separator_markers_projected = 0
         self._active_projection_root = root
         try:
+            if self.generic_value_schema == "generic-value-v1":
+                module = _generic_value_projection_module()
+                try:
+                    self._generic_value_projection_plan = module.build_owner_plan(self, root)
+                except module.GenericValueProjectionError as error:
+                    raise ProjectionError(str(error)) from error
             if self.return_while_mode is None:
                 if return_while_plan is not None:
                     raise ProjectionError(
@@ -7928,6 +8040,7 @@ class SourceSpanProjector:
             self._function_control_flow_projection_plan = None
             self._implicit_method_call_block_projection_plan = None
             self._return_while_projection_plan = None
+            self._generic_value_projection_plan = None
             self._method_keyword_separator_markers_projected = 0
             self._active_projection_root = None
 
@@ -8102,10 +8215,33 @@ def compare_files(
     function_control_flow_schema: str | None = None,
     implicit_method_call_block_schema: str | None = None,
     tuple_literal_schema: str | None = None,
+    generic_value_schema: str | None = None,
     return_while_mode: str | None = None,
 ) -> dict[str, Any]:
     tuple_selector_values = locals().copy()
     requested_tuple_literal_schema = tuple_literal_schema
+    generic_value_selector = generic_value_schema
+    generic_value_module = _generic_value_projection_module()
+    try:
+        generic_value_module.validate_selector(
+            generic_value_selector,
+            profile="source-span" if profile is None else profile,
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            other_selectors={
+                name: value
+                for name, value in tuple_selector_values.items()
+                if (name.endswith("_schema") or name == "return_while_mode")
+                and name not in {
+                    "generic_value_schema",
+                    "def_field_schema",
+                    "ast_field_schema",
+                }
+            },
+        )
+    except generic_value_module.GenericValueProjectionError as error:
+        raise ProjectionError(str(error)) from error
+    generic_value_schema = None
     # Existing profile validators consume a closed selector tuple. Validate
     # the new selector on its own exact route after loading the fixture profile.
     tuple_literal_schema = None
@@ -8833,6 +8969,7 @@ def compare_files(
             source_root_require_prefix_schema=source_root_require_prefix_schema,
             nominal_if_else_schema=nominal_if_else_schema,
             unary_not_schema=unary_not_schema,
+            generic_value_schema=generic_value_selector,
         )
         if block_parameter_schema is not None and (case_schema is not None or case_control_schema is not None):
             raise ProjectionError("call-block-params-v1 does not combine Case owner selectors")
@@ -9014,6 +9151,13 @@ def compare_files(
     )
     if candidate.get("schema") != 1 or candidate.get("candidate") != "AdamasV2":
         raise ProjectionError("candidate wire document has an unsupported schema")
+    if generic_value_selector is None:
+        if "generic_value_schema" in candidate:
+            raise ProjectionError(
+                "GenericApplication candidate wire selector requires explicit --generic-value-schema selection"
+            )
+    elif candidate.get("generic_value_schema") != generic_value_selector:
+        raise ProjectionError("candidate wire must declare the selected generic-value-v1 schema")
     if block_parameter_schema is not None:
         if candidate.get("ast_field_schema") != _BLOCK_PARAMETER_SCHEMA:
             raise ProjectionError("candidate wire must declare ast_field_schema call-block-params-v1")
@@ -9086,6 +9230,7 @@ def compare_files(
         function_control_flow_schema=function_control_flow_selector,
         implicit_method_call_block_schema=implicit_method_call_block_selector,
         tuple_literal_schema=requested_tuple_literal_schema,
+        generic_value_schema=generic_value_selector,
         return_while_mode=return_while_mode,
         assignment_rhs_if_schema=assignment_rhs_if_schema,
         profile=projector_profile,
@@ -9190,6 +9335,11 @@ def main() -> int:
     parser.add_argument("--property-schema", choices=("property-nominal-v1",))
     parser.add_argument("--nominal-constant-schema", choices=("nominal-constant-v1",))
     parser.add_argument("--tuple-literal-schema", choices=(_TUPLE_LITERAL_SCHEMA,))
+    parser.add_argument(
+        "--generic-value-schema",
+        choices=("generic-value-v1",),
+        help="explicit method-owned GenericApplication value projection capability",
+    )
     parser.add_argument("--union-type-schema", choices=("union-type-v1",))
     parser.add_argument("--method-ivar-assignment-schema", choices=("method-ivar-assignment-v1",))
     parser.add_argument(
@@ -9268,6 +9418,7 @@ def main() -> int:
             property_schema=args.property_schema,
             nominal_constant_schema=args.nominal_constant_schema,
             tuple_literal_schema=args.tuple_literal_schema,
+            generic_value_schema=args.generic_value_schema,
             union_type_schema=args.union_type_schema,
             method_ivar_assignment_schema=args.method_ivar_assignment_schema,
             method_ivar_generic_parameter_schema=args.method_ivar_generic_parameter_schema,

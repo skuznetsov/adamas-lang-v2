@@ -1054,6 +1054,7 @@ def compare_source_span_fixture(
     raw_char_literal_schema: str | None = None,
     method_keyword_separator_schema: str | None = None,
     case_schema: str | None = None,
+    generic_value_schema: str | None = None,
     candidate_wire_output: Path | None = None,
 ) -> int:
     fixture = json.loads(fixture_path.read_text())
@@ -1062,6 +1063,51 @@ def compare_source_span_fixture(
         or fixture.get("schema") != 1 or fixture.get("profile") != "source-span"
     ):
         raise RuntimeError("source-span fixture must use schema 1 and profile source-span")
+    generic_path = Path(__file__).resolve().with_name("source_span_generic_value_projection.py")
+    generic_spec = importlib.util.spec_from_file_location("source_span_generic_value_cli", generic_path)
+    if generic_spec is None or generic_spec.loader is None:
+        raise RuntimeError("could not load the GenericApplication selector validator")
+    generic_projection = sys.modules.get(generic_spec.name)
+    if generic_projection is None:
+        generic_projection = importlib.util.module_from_spec(generic_spec)
+        sys.modules[generic_spec.name] = generic_projection
+        try:
+            generic_spec.loader.exec_module(generic_projection)
+        except BaseException:
+            sys.modules.pop(generic_spec.name, None)
+            raise
+    try:
+        generic_projection.validate_selector(
+            generic_value_schema,
+            profile="source-span",
+            def_field_schema=def_field_schema,
+            ast_field_schema=ast_field_schema,
+            other_selectors={
+                "block_parameter_schema": block_parameter_schema,
+                "block_ast_schema": block_ast_schema,
+                "source_root_require_prefix_schema": source_root_require_prefix_schema,
+                "nominal_if_else_schema": nominal_if_else_schema,
+                "elsif_chain_schema": elsif_chain_schema,
+                "assignment_rhs_if_schema": assignment_rhs_if_schema,
+                "nominal_unless_else_schema": nominal_unless_else_schema,
+                "unary_not_schema": unary_not_schema,
+                "projection_profile": projection_profile,
+                "is_a_predicate_schema": is_a_predicate_schema,
+                "ternary_expression_schema": ternary_expression_schema,
+                "empty_typed_hash_schema": empty_typed_hash_schema,
+                "empty_typed_array_schema": empty_typed_array_schema,
+                "index_read_schema": index_read_schema,
+                "visibility_multiline_signature_schema": visibility_multiline_signature_schema,
+                "method_ivar_generic_parameter_schema": method_ivar_generic_parameter_schema,
+                "union_type_schema": union_type_schema,
+                "method_ivar_assignment_schema": method_ivar_assignment_schema,
+                "raw_char_literal_schema": raw_char_literal_schema,
+                "method_keyword_separator_schema": method_keyword_separator_schema,
+                "case_schema": case_schema,
+            },
+        )
+    except generic_projection.GenericValueProjectionError as error:
+        raise RuntimeError(str(error)) from error
     if assignment_rhs_if_schema is not None:
         assignment_path = Path(__file__).resolve().with_name("source_span_assignment_rhs_if_projection.py")
         assignment_name = "source_span_assignment_rhs_if_cli"
@@ -1506,7 +1552,9 @@ def compare_source_span_fixture(
         candidate_env["DEVELOPER_DIR"] = toolchain_manifest["sdk"]["developer_dir"]
         wire_path = private_root / "candidate-wire.json"
         command = [str(crystal), "run", str(candidate_path), "--", str(fixture_path), str(wire_path)]
-        if ast_field_schema == "call-block-params-v1" or block_parameter_schema is not None:
+        if generic_value_schema is not None:
+            command.extend((ast_field_schema, "", generic_value_schema))
+        elif ast_field_schema == "call-block-params-v1" or block_parameter_schema is not None:
             command.append("call-block-params-v1")
         pin_child_timeout = 90 if (
             raw_char_literal_schema is not None
@@ -1545,6 +1593,7 @@ def compare_source_span_fixture(
             method_ivar_generic_parameter_schema=method_ivar_generic_parameter_schema,
             union_type_schema=union_type_schema,
             method_ivar_assignment_schema=method_ivar_assignment_schema,
+            generic_value_schema=generic_value_schema,
         )
         retained_wire_sha256 = None
         if candidate_wire_output is not None:
@@ -1700,6 +1749,11 @@ def main() -> int:
         help="explicit source-span Crystal::Case projection in the existing full-AST tuple",
     )
     parser.add_argument(
+        "--source-span-generic-value-schema",
+        choices=("generic-value-v1",),
+        help="explicit method-owned GenericApplication value projection capability",
+    )
+    parser.add_argument(
         "--source-span-candidate-wire-output",
         type=Path,
         help="optionally retain the passing candidate wire at a new path (never overwrites)",
@@ -1792,6 +1846,7 @@ def main() -> int:
             raw_char_literal_schema=args.source_span_char_literal_schema,
             method_keyword_separator_schema=args.source_span_method_keyword_separator_schema,
             case_schema=args.source_span_case_schema,
+            generic_value_schema=args.source_span_generic_value_schema,
             candidate_wire_output=args.source_span_candidate_wire_output,
         )
     if (
@@ -1818,6 +1873,7 @@ def main() -> int:
         or args.source_span_char_literal_schema is not None
         or args.source_span_method_keyword_separator_schema is not None
         or args.source_span_case_schema is not None
+        or args.source_span_generic_value_schema is not None
         or args.source_span_candidate_wire_output is not None
     ):
         raise RuntimeError("source-span schema selectors are only valid for the source-span profile")

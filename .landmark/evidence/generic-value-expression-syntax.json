@@ -1,0 +1,124 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "generic-value-expression-syntax",
+  "title": "Generic applications in value expressions",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The public parser admits a distinct GenericApplication in the measured source-authenticated method-body value-owner corridor, preserves GenericType in type slots, and refuses unadmitted trees and generic native consumers. The bounded raw-schema-1 projection matches 18 selected Pin ASTs (199 nodes); two default-mode controls match and 21 guard checks pass. Four legacy projection CLIs passed; the fifth failed at relocated artifact-path authentication; current-producer freshness remains unverified, while a separate retained-only held-wire replay passed within its narrower scope.",
+    "scope": "Dirty source/spec working tree based on HEAD e5ca83f. This packet indexes bounded parser ownership, tree-free refusal, native fail-closed behavior, pinned Crystal regression gates, selected raw-schema-1 projection under generic-value-v1, and a status-only own-source census. One legacy block-parameter CLI failed at relocated artifact-path authentication; current-producer freshness remains unverified; its separate retained-only replay is not producer or V5 validation. The packet does not claim generic resolution, specialization, lowering, whole-file parity, or bootstrap.",
+    "not_claimed": [
+      "Generic type checking, name resolution, specialization, layout, ABI, code generation, or runtime execution.",
+      "Current V5 producer freshness, source-closure validation, or success of the frozen block-parameter checker CLI.",
+      "Whole-source parser completion, full Crystal 1.21.1 or standard-library compatibility, or any S0-to-S3 bootstrap stage.",
+      "Selected projection for index-read selector composition or parameter-bearing-block metadata composition."
+    ]
+  },
+  "repository_state": {
+    "path": "/Users/sergey/Projects/Adamas/adamas_v2",
+    "branch": "codex/bootstrap",
+    "base_head": "e5ca83f",
+    "working_tree_snapshot": "The packet and feature documents are documentation-only descendants of the runtime/spec bytes bound by the pinned verification reports."
+  },
+  "contract": {
+    "node": "GenericApplication has the same payload shape as GenericType: relative Path base in child 0 and ordered type children in children 1..n, with no extra payload. GenericApplication is an expression node and cannot be a type argument.",
+    "admitted_owners": "Authenticated nominal MethodBody statements and Expressions slots; exact local/instance-variable Assign RHS; measured ordinary Call receiver/positional argument and postfix receiver chains; NilPredicate value; method-owned Block body; and the measured CallWithBlock direct generic receiver/block-body corridor.",
+    "default_deny": "Type annotations, declarations, defaults, top-level code, Return, arithmetic, tuples, unmeasured owners, global-leading :: bases, empty/numeric/named arguments, spaced generic opener, and outer nilable application suffixes remain outside this slice. Index-read full-AST selector composition and parameter-bearing-block metadata composition remain pending projection boundaries.",
+    "native_boundary": "ScalarLowerer.lower_roots on selected GenericApplication/constructor-call roots returns nil IR and UnsupportedSyntax at the generic frontier. No generic native lowering is admitted.",
+    "frontier": "The corrected status reconciliation reports 169 fixed rows at 26 Complete / 1 Rejected / 142 Unsupported and 172 current rows at 27 / 1 / 144. Fourteen actual constructor first-issue sites moved later, but all fourteen source files remain whole-file Unsupported; the prior canonical-17 heuristic is invalid and unrecovered."
+  },
+  "verification": {
+    "pinned_tool": {
+      "crystal_version": "1.21.1",
+      "source_commit": "73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef",
+      "binary_sha256": "0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8"
+    },
+    "focused_pinned_gate": {
+      "path": "/opt/mldata_ssd/adamas-v2/generic-value-design-20261016-01/reports/generic-value-focused-pinned-verification-v3.json",
+      "sha256": "44b04ea03b3a9af8a0a9e20fdd4f2adc3c93734ea4cffde05cdecb2903dc374e",
+      "signal": "Format passed; 29 examples, 0 failures, 0 errors, 0 pending. Hashes were stable before and after; streams complete; child reaped; process group absent; owned environment removed."
+    },
+    "full_pinned_gate": {
+      "path": "/opt/mldata_ssd/adamas-v2/generic-value-design-20261016-01/reports/generic-value-full-pinned-verification-v3.json",
+      "sha256": "d16f9448274c4a716c7c0416e9e131f6e0c9b9988c30e2c3598d5846d225e21a",
+      "signal": "Format passed; Adamas v2 crystal spec completed 1,926 examples, 0 failures, 0 errors, 0 pending. All 15 bound Crystal source/spec hashes matched before and after; streams complete; child reaped; process group absent; owned environment removed."
+    },
+    "runtime_input_hashes": {
+      "spec/frontend/floor_division_spec.cr": "cb53162496de94030bcf0992fb6609d4def11ddb0967cef3c3bdd3e099178e41",
+      "spec/frontend/generic_receiver_method_type_owner_guard_spec.cr": "70e3355580c3fd7b1bd31292042442876572f9d4075080206319d03609f94319",
+      "spec/frontend/generic_value_expression_spec.cr": "ea813b25179dc060613accf8f0f6a1e4172fb6a2c1e4daf6ce08e1b26355f404",
+      "spec/native/generic_value_expression_lowering_guard_spec.cr": "109f5d70df0c62486ceb49afbc7aee8f3c2e4c6431c07d5cc09b67e4d83a6e60",
+      "src/adamas_v2.cr": "6e40a831cf1b3860f4170dcd130071766145637570b83e0b1f3dd7eb16302da3",
+      "src/adamas_v2/frontend/expression_parser.cr": "2d0408777ab18592ef09027e9063528ea928d0a1bba35b4fe4720dfe8e7c8468",
+      "src/adamas_v2/frontend/generic_application_ownership_validator.cr": "a9c9b8f987da4c51aef428aff98c569c2662d7cb3331e2d071ad05a187a849f4",
+      "src/adamas_v2/frontend/generic_application_parser.cr": "f5c72fa1f67b46cda1e4c6a466ee93e2d6cace17d59ac3c1938ff4f059e4f339",
+      "src/adamas_v2/frontend/generic_application_shape_validator.cr": "5c128647d1d617ba795e0c2150866c0bd14b73e59d4a5be59563c1cd5344efd1",
+      "src/adamas_v2/frontend/parse_session.cr": "694e2f248c5aa778bcaa1fcca51022101065b7570165618a3d57e12e213d9b3e",
+      "src/adamas_v2/frontend/syntax_node.cr": "f2b4ce8b6d0164b70aadf447bd01a8bb0ed5ffdffa70c97914c2423a236a3649",
+      "src/adamas_v2/frontend/syntax_node_expression_validator.cr": "b9f948577329fc1cd23544892475e761b2b736f0be7b4a673c8d28f4d2fc2a9f",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr": "7a040f4b07573e8a5a81e427ddb3909ee521284431f1f9dd984aff46b17e237a",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr": "ddff82a2f10b1b690b175d8a6c981dfa37e084a0de3cc83181005b4c3c56fbf1",
+      "src/adamas_v2/frontend/type_parser.cr": "470ff4c277b4567121135d64db7ad1c1422daf264b023611abf9d95020bb7a07"
+    },
+    "pinned_behavioral_red": {
+      "path": "/opt/mldata_ssd/adamas-v2/generic-value-design-20261016-01/reports/generic-value-full-pinned-verification-v2.json",
+      "sha256": "7e3334bd7f3cde5c921c256fd1044d75b879ee70420620d64b6885d5c0dcd1eb",
+      "signal": "Pinned pre-fix run recorded 1,925 examples, 2 failures, 0 errors. One failure exposed that consuming the deferred opener observation broke floor-division disambiguation; the other was a stale negative constructor-owner expectation, converted to a positive type/value distinction guard."
+    },
+    "pin_captures": {
+      "path": "/opt/mldata_ssd/adamas-v2/generic-value-expression-20261016-01/reports/pin-extended-owner-captures-r4.json",
+      "sha256": "842913a2273ea08a6c4bed04514a6985046754c0867ecf97b418826cc29249fa",
+      "signal": "Pin 1.21.1 accepted measured positional generic applications in the listed receiver/argument/block/assignment contexts. These captures alone do not establish candidate AST equality; selected equality is recorded separately."
+    },
+    "own_source_status": {
+      "path": "/opt/mldata_ssd/adamas-v2/generic-value-own-source-frontier-20261016-01/reports/corrected-raw-status-reconciliation-20261016-01.md",
+      "sha256": "2cb7650c966543d202b889453545fc95e064ba4f3be7f65ad01a905be12062b3",
+      "json_sidecar_sha256": "3e4254857f00f0c738788e713891453f83b721e45f65ad91ace29c35bf075929",
+      "signal": "Root checked all 19 first-issue classifications against exact current source hashes, spans, and text. The matrix is a status observation only; no whole-source parity follows."
+    },
+    "projection_and_schema": {
+      "status": "VERIFIED",
+      "scope": "The explicit generic-value-v1 selector composes with raw schema 1 for the 18 measured selected full-root comparisons and preserves two default-mode control outputs. It does not validate current V5 producer freshness or all legacy selector combinations; index-read selector composition and parameter-bearing-block metadata remain pending."
+    },
+    "selected_projection": {
+      "status": "VERIFIED",
+      "schema": 1,
+      "selector": "generic-value-v1",
+      "report_path": "/opt/mldata_ssd/adamas-v2/generic-value-expression-20261016-01/reports/projection-check-v12.json",
+      "report_sha256": "620c9eb99f65d731c2447c3f9b73a3db570047fa3236e292203da21ee88d5895",
+      "final_manifest_sha256": "f56ab6949f2a93b1e5448a8bf801a1bc8730422fc9c978b57f1e8c11c4a1ddd8",
+      "composition_attestation_path": "/opt/mldata_ssd/adamas-v2/generic-value-expression-20261016-01/reports/final-composition-attestation-v1.json",
+      "composition_attestation_sha256": "7dcb082c1982e51f7956bfa65b63eef8077a45d4d1507042d9924951dbb01ba5",
+      "signal": "18/18 selected complete source full-AST comparisons equal (199 projected Pin nodes); two additional default-mode controls equal; 21 guard checks pass, including positive controls. Final attestation binds 18 selected and 2 default wires to fixture source bytes, Pin identities, emission reports, receipts, and stream hashes. This is raw-schema-1 selected projection, not V5 producer validation or corpus-wide parity."
+    },
+    "legacy_projection_guards": {
+      "status": "PARTIAL_WITH_SEPARATE_HELD_WIRE_REPLAY",
+      "original_five_guard_report_path": "/opt/mldata_ssd/adamas-v2/generic-value-design-20261016-01/reports/legacy-python-guards-20261016-v1.json",
+      "original_five_guard_report_sha256": "f48bf32b13443433e406c44123a11c031d3272f0af9eb329d7eadb9a729a3b5f",
+      "original_cli_signal": "Four of five legacy guards passed. check_block_parameter_projection.py failed at relocated artifact-path authentication; current-producer freshness remains unverified; do not treat that CLI as a successful comparison.",
+      "held_wire_replay_report_path": "/opt/mldata_ssd/adamas-v2/generic-value-design-20261016-01/reports/block-parameter-held-wire-compatibility-replay-v2.json",
+      "held_wire_replay_report_sha256": "c699481243c2ac2662f1c175997b5b566ec28672be352ec57239441ae095d0b2",
+      "held_wire_replay_step_receipt_sha256": "07f641ae463699f2ad55699b909d7ed882b360c122d8137eaebb06d853f3edea",
+      "held_wire_replay_stdout_sha256": "104054d0b0d1c7bad913c249db6ac912f2aa5d0e341ae38e4d63880c0dd17ffa",
+      "held_wire_replay_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "held_wire_replay_signal": "Retained-only compatibility replay matched seven authenticated held complete roots against 80 Pin AST nodes; rejected 27 integrated wire mutations and one old-schema parameter-loss case; passed 3 positive helper-header controls, 12 forbidden-form refusals, 1 opening-do boundary refusal, 54 disabled-context refusals, 15 wrapper-context refusals, 3 wrapper-statement controls, and 3 direct-postfix controls. It did not open or enumerate 2,252 input-snapshot member paths, refresh producer freshness, validate current V5, or recapture Pin.",
+      "lifecycle": "Replay child exit 0; streams complete; child reaped; process group absent; owned environment removed. The original CLI failure remains preserved separately."
+    },
+    "adversary_review": {
+      "verdict": "ROBUST",
+      "scope": "Measured parser/native refusal and raw-schema-1 projector scope only; retained-only replay is separately audited.",
+      "checks": [
+        "Root checked exact final live source/helper hashes and receipt/stream hashes.",
+        "No-parameter block fixtures rejected closing-span mutations.",
+        "Missing owner-plan and direct-emission attempts were refused.",
+        "Root independently audited the retained-only held-wire replay."
+      ],
+      "not_certified": [
+        "Current-producer freshness",
+        "V5 producer validation",
+        "Bootstrap"
+      ]
+    }
+  },
+  "decay": "Changes to any bound runtime source/spec, selector or wire route, Pin fixture, oracle/toolchain, or input snapshot decay the corresponding evidence and require the relevant fresh run. This packet is an index, not proof by structure."
+}

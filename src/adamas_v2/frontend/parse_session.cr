@@ -20,6 +20,7 @@ module AdamasV2
     @exclusive_index_range_statement_depth : Int32
     @source_layout : SyntaxSourceLayout
     @has_is_a_predicate : Bool
+    @has_generic_application_node : Bool
     @has_proc_literal_node : Bool
     @has_loop_transfer_node : Bool
     @has_return_node : Bool
@@ -51,6 +52,7 @@ module AdamasV2
       @exclusive_index_range_statement_depth = 0
       @source_layout = SyntaxSourceLayout.new(@revision)
       @has_is_a_predicate = false
+      @has_generic_application_node = false
       @has_proc_literal_node = false
       @has_loop_transfer_node = false
       @has_return_node = false
@@ -217,6 +219,7 @@ module AdamasV2
     ) : NodeRef
       ref = @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span)
       @has_is_a_predicate = true if kind.is_a_predicate?
+      @has_generic_application_node = true if kind.generic_application?
       @has_proc_literal_node = true if kind.in?(SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::ProcLiteralArrow,
                                          SyntaxNodeKind::ProcLiteralParameter, SyntaxNodeKind::ProcLiteralBody)
       @has_loop_transfer_node = true if kind.in?(SyntaxNodeKind::Break, SyntaxNodeKind::Next)
@@ -567,6 +570,12 @@ module AdamasV2
         )
         if offender = owner_validator.first_unadmitted
           unsupported(offender.span, "named call arguments require one direct nominal do-block owner")
+        end
+      end
+      if @has_generic_application_node
+        if failure = GenericApplicationOwnershipValidator.new(nodes).first_unadmitted_with_error(root)
+          offender, reason = failure
+          unsupported(offender.span, reason)
         end
       end
       @arena.finish(root)

@@ -96,8 +96,21 @@ fixture_path = ARGV[0]? || raise "expected frozen SourceSpan fixture path"
 output_path = ARGV[1]? || raise "expected candidate wire output path"
 ast_field_schema = ARGV[2]? || "generic-types-v2"
 tuple_literal_schema = ARGV[3]?
+generic_value_schema = ARGV[4]?
 unless {"generic-types-v2", "call-block-params-v1"}.includes?(ast_field_schema)
   raise "unsupported candidate AST field schema: #{ast_field_schema}"
+end
+if generic_value_schema
+  unless generic_value_schema == "generic-value-v1"
+    raise "unsupported GenericApplication projection schema: #{generic_value_schema}"
+  end
+  unless ast_field_schema == "generic-types-v2"
+    raise "generic-value-v1 requires the generic-types-v2 AST field schema"
+  end
+  unless tuple_literal_schema == ""
+    raise "generic-value-v1 does not combine with a TupleLiteral projection selector"
+  end
+  tuple_literal_schema = nil
 end
 if tuple_literal_schema
   unless tuple_literal_schema == "tuple-full-ast-v1"
@@ -137,6 +150,9 @@ File.write(output_path, JSON.build do |json|
     end
     if tuple_literal_schema
       json.field "tuple_literal_schema", tuple_literal_schema
+    end
+    if generic_value_schema
+      json.field "generic_value_schema", generic_value_schema
     end
     json.field "cases" do
       json.array do

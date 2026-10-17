@@ -157,6 +157,24 @@ def _is_supported_statement(
     return False
 
 
+def _is_supported_generic_value_statement(
+    projector: Any,
+    wrapper: dict[str, Any],
+    statement: dict[str, Any],
+) -> bool:
+    """Admit one block expression only through its exact GenericApplication owner plan."""
+    if _kind(projector, statement) not in {"Call", "GenericApplication", "NilPredicate"}:
+        return False
+    plan = getattr(projector, "_generic_value_projection_plan", None)
+    root = getattr(projector, "_active_projection_root", None)
+    return bool(
+        plan is not None
+        and root is not None
+        and plan.authenticates_call_with_block_body_statement(root, wrapper, statement)
+        and plan.has_authenticated_expression_application(root, statement)
+    )
+
+
 def _is_supported_visibility_class_variable_statement(
     projector: Any,
     raw: dict[str, Any],
@@ -247,6 +265,7 @@ def _validate_block(
     projector: Any,
     block: dict[str, Any],
     *,
+    generic_value_owner: dict[str, Any] | None = None,
     allow_method_ivar_assignment: bool = False,
     visibility_class_variable: bool = False,
 ) -> tuple[dict[str, Any], tuple[int, int]]:
@@ -271,6 +290,8 @@ def _validate_block(
         statement = body
 
     supported = (
+        _is_supported_generic_value_statement(projector, generic_value_owner, statement)
+        if generic_value_owner is not None else
         _is_supported_visibility_class_variable_statement(projector, statement, nested=True)
         if visibility_class_variable else
         _is_supported_statement(
@@ -281,7 +302,11 @@ def _validate_block(
         )
     )
     if not supported:
-        _fail("CallWithBlock Block body is outside the admitted class-variable statement corridor")
+        _fail(
+            "CallWithBlock Block body is outside its authenticated GenericApplication expression corridor"
+            if generic_value_owner is not None else
+            "CallWithBlock Block body is outside the admitted class-variable statement corridor"
+        )
 
     if (block_span[0] >= block_span[1] or end_span[0] >= end_span[1] or
             end_span[1] != block_span[1] or projector.source[end_span[0]:end_span[1]] != b"end" or
@@ -357,6 +382,11 @@ def project_call_with_block(
         projector.ast_field_schema == "generic-types-v2" and
         projector.visibility_receiver_class_variable_schema == "visibility-receiver-class-variable-v1"
     )
+    generic_value_schema = (
+        projector.def_field_schema == "call-block-full-ast-v1" and
+        projector.ast_field_schema == "generic-types-v2" and
+        getattr(projector, "generic_value_schema", None) == "generic-value-v1"
+    )
     visibility_class_variable_owner_context = (
         visibility_class_variable_schema
         and context in {
@@ -365,9 +395,20 @@ def project_call_with_block(
         }
         and projector._active_visibility_receiver_class_variable_owner is not None
     )
-    if not original_schema and not property_schema and not method_ivar_schema and not visibility_class_variable_schema:
+    if (not original_schema and not property_schema and not method_ivar_schema and
+            not visibility_class_variable_schema and not generic_value_schema):
         _fail("CallWithBlock requires the explicit call-block-full-ast-v1 Def and AST schemas")
-    if method_ivar_schema:
+    if generic_value_schema:
+        plan = projector._generic_value_projection_plan
+        root = projector._active_projection_root
+        if (
+            context not in {"method-statement", "method-block-assign-value"}
+            or root is None
+            or plan is None
+            or not plan.authenticates_call_with_block(root, raw, context)
+        ):
+            _fail("generic-value CallWithBlock requires its exact authenticated MethodBody owner")
+    elif method_ivar_schema:
         if context != "method-ivar-method-statement":
             _fail("method-ivar CallWithBlock requires its direct nominal MethodBody owner slot")
     elif visibility_class_variable_schema and context.startswith("visibility-classvar-"):
@@ -384,6 +425,7 @@ def project_call_with_block(
     statement, block_span = _validate_block(
         projector,
         block,
+        generic_value_owner=raw if generic_value_schema else None,
         allow_method_ivar_assignment=method_ivar_schema and context == "method-ivar-method-statement",
         visibility_class_variable=visibility_class_variable_owner_context,
     )
@@ -397,7 +439,18 @@ def project_call_with_block(
     call_id = projector.next_id
     projector._claim_ref(call)
     projector._claim_ref(block)
-    if property_schema or method_ivar_schema or visibility_class_variable_schema:
+    if generic_value_schema:
+        # generic-types-v2 composes the full Block representation with the
+        # generic-value projection. Keep its exact vocabulary and shape; the
+        # older property/ivar profiles use a separate compact representation.
+        block_fields = {
+            "argument_count": 0,
+            "splat_index": None,
+            "has_splat": False,
+            "has_unpacks": False,
+            "unpack_indices": [],
+        }
+    elif property_schema or method_ivar_schema or visibility_class_variable_schema:
         # generic-types-v2 records the owning Call relationship as a Block
         # flag pair. The Call is emitted as this Block's direct parent below.
         block_fields = {
@@ -445,6 +498,8 @@ def project_call_with_block(
                             if method_ivar_schema and context == "method-ivar-method-statement"
                             else "visibility-classvar-block-statement"
                             if visibility_class_variable_owner_context
+                            else "expression"
+                            if generic_value_schema
                             else "method-block-statement"
                             if _kind(projector, statement) in {"Assign", "CallWithBlock"}
                             else "method-statement"

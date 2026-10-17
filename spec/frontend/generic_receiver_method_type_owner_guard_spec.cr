@@ -138,6 +138,13 @@ module AdamasV2
       !ReceiverMethodGenericAnnotationOwnerValidator.new(nodes, SyntaxSourceLayout.new(tree.revision))
         .valid_result_root?(generic_index, signature_index, method_index, parents)
     end
+
+    def self.value_application_owner_valid?(tree : SyntaxTree, application_ref : NodeRef) : Bool
+      nodes = tree.nodes
+      GenericApplicationOwnershipValidator.new(nodes)
+        .validate_ownership!(parents(nodes))
+        .includes?(application_ref.index.to_i32)
+    end
   end
 end
 
@@ -218,7 +225,6 @@ describe "direct self Generic owner guards" do
       {"ivar", "class Box\n  def self.take(@values : Array(Int32)) : Int32\n    1\n  end\nend\n"},
       {"self pseudo-type generic argument", "class Box\n  def self.take(values : Array(self)) : Int32\n    1\n  end\nend\n"},
       {"cast target", "class Box\n  def self.take(value : Int32) : Int32\n    value.as?(Array(Int32))\n  end\nend\n"},
-      {"value-position constructor", "class Box\n  def self.take(value : Int32) : Int32\n    Set(Int64).new\n  end\nend\n"},
       {"union", "class Box\n  def self.take(values : Array(Int32 | String)) : Int32\n    1\n  end\nend\n"},
       {"group", "class Box\n  def self.rows : Array((Int32 | String))\n    1\n  end\nend\n"},
     ]
@@ -230,6 +236,32 @@ describe "direct self Generic owner guards" do
       result.tree.should be_nil, label
       result.root.should be_nil, label
     end
+  end
+
+  it "admits the former constructor-value case only as a source-owned value application" do
+    source = "class Box\n  def self.take(value : Int32) : Int32\n    Set(Int64).new\n  end\n  def self.application : Set(Int64)\n    Set(Int64)\n  end\nend\n"
+    result = receiver_generic_owner_guard_parse(source, "value-position-constructor")
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    take = tree.nodes.find { |node| node.kind.method_def? && node.name == "take" }.not_nil!
+    application_method = tree.nodes.find { |node| node.kind.method_def? && node.name == "application" }.not_nil!
+    AdamasV2::ReceiverGenericOwnerGuardProbe.fact_valid?(tree, take.ref).should be_true
+    AdamasV2::ReceiverGenericOwnerGuardProbe.fact_valid?(tree, application_method.ref).should be_true
+
+    constructor = tree.nodes.find { |node| node.kind.call? && node.name == "new" }.not_nil!
+    constructor.call_form.should eq(AdamasV2::CallForm::Receiver)
+    value_application = tree.resolve(constructor.children.first)
+    value_application.kind.should eq(AdamasV2::SyntaxNodeKind::GenericApplication)
+    AdamasV2::ReceiverGenericOwnerGuardProbe.value_application_owner_valid?(tree, value_application.ref).should be_true
+
+    signature = tree.resolve(application_method.children[1])
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    body = tree.resolve(application_method.children.last)
+    expression = tree.resolve(body.children.first)
+    expression.kind.should eq(AdamasV2::SyntaxNodeKind::GenericApplication)
+    value_application.span.should_not eq(expression.span)
   end
 
   it "treats uppercase Self as a constant-path Generic argument" do

@@ -82,6 +82,7 @@ module AdamasV2
     RescueTypeList
     RangeLiteral
     TupleLiteral
+    GenericApplication
   end
 
   enum CallForm

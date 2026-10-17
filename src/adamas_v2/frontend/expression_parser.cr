@@ -5,6 +5,7 @@ module AdamasV2
     @session : ParseSession
     @paths : PathParser
     @types : TypeParser
+    @generic_applications : GenericApplicationParser
     @is_a_predicates : IsAPredicateParser
     @nil_predicates : NilPredicateParser
     @nilable_casts : NilableCastParser
@@ -27,6 +28,7 @@ module AdamasV2
     def initialize(@session : ParseSession)
       @paths = PathParser.new(@session)
       @types = TypeParser.new(@session, @paths)
+      @generic_applications = GenericApplicationParser.new(@session, @types)
       @is_a_predicates = IsAPredicateParser.new(@session, @types)
       @nil_predicates = NilPredicateParser.new(@session)
       @nilable_casts = NilableCastParser.new(@session, @types)
@@ -433,7 +435,8 @@ module AdamasV2
         @session.consume_item
         @session.append(SyntaxNodeKind::ClassVariable, token.span, name: name)
       when .constant?
-        parse_path("expression", yield_before_floor_division: true)
+        path = parse_path("expression", yield_before_floor_division: true)
+        @generic_applications.after_path(path)
       when .identifier?, .underscore?
         if parenthesized_call_ahead?
           parse_direct_call(token, context)

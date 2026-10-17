@@ -1,0 +1,228 @@
+require "set"
+
+module AdamasV2
+  # Authenticates expression-owned generic roots without changing the existing
+  # GenericType annotation owner table.
+  private class GenericApplicationOwnershipValidator
+    @nodes : Array(SyntaxNode)
+
+    def initialize(@nodes : Array(SyntaxNode))
+    end
+
+    def first_unadmitted(root : NodeRef) : SyntaxNode?
+      first_unadmitted_with_error(root).try { |failure| failure[0] }
+    end
+
+    def first_unadmitted_with_error(root : NodeRef) : Tuple(SyntaxNode, String)?
+      unless root.index == @nodes.size.to_i64 - 1
+        offender = @nodes.last?
+        return {offender, "syntax root is not the final arena node"} if offender
+        return nil
+      end
+
+      parent_index = Array(Int32).new(@nodes.size, -1)
+      @nodes.each_with_index do |node, parent|
+        node.children.each do |child|
+          child_index = child.index.to_i32
+          return {node, "GenericApplication source tree contains an invalid child link"} unless child_index >= 0 && child_index < @nodes.size
+          parent_index[child_index] = parent.to_i32
+        end
+      end
+
+      @nodes.each_with_index do |node, index|
+        next unless node.kind.generic_application?
+        if reason = root_route_error?(index, parent_index)
+          return {node, reason}
+        end
+      end
+      nil
+    end
+
+    def validate_ownership!(parent_index : Array(Int32)) : Set(Int32)
+      raise ArgumentError.new("generic application parent map must match the syntax arena") unless parent_index.size == @nodes.size
+
+      authenticated = Set(Int32).new
+      @nodes.each_with_index do |node, index|
+        next unless node.kind.generic_application?
+
+        if error = root_route_error?(index, parent_index)
+          raise ArgumentError.new(error)
+        end
+        authenticated << index.to_i32
+      end
+      authenticated
+    end
+
+    private def root_route_error?(application_index : Int32, parent_index : Array(Int32)) : String?
+      current_index = application_index
+      loop do
+        owner_index = parent_index[current_index]?
+        unless owner_index && owner_index >= 0
+          return "GenericApplication requires an authenticated method expression owner"
+        end
+
+        owner = @nodes[owner_index]
+        current = @nodes[current_index]
+        slot = owner.children.index(current.ref)
+        unless slot
+          return "GenericApplication parent edge is absent from its source tree"
+        end
+
+        case owner.kind
+        when .call?
+          unless valid_call_expression_edge?(owner, slot)
+            return "GenericApplication Call edge is outside the measured receiver or positional argument slots"
+          end
+          current_index = owner_index
+        when .call_with_block?
+          if reason = generic_receiver_call_block_edge_error(owner_index, owner, current, slot, parent_index)
+            return reason
+          end
+          current_index = owner_index
+        when .block?
+          unless slot >= 0
+            return "GenericApplication Block edge must be a body statement"
+          end
+          current_index = owner_index
+        when .nil_predicate?
+          unless owner.children.size == 1 && slot == 0
+            return "GenericApplication NilPredicate edge must be its exact value child"
+          end
+          current_index = owner_index
+        when .assign?
+          unless slot == 1 && valid_assignment_rhs_root?(owner, current)
+            return "GenericApplication Assign edge must be a measured local or instance-variable initializer RHS"
+          end
+          current_index = owner_index
+        when .expressions?
+          unless slot >= 0
+            return "GenericApplication Expressions edge must be a statement slot"
+          end
+          current_index = owner_index
+        when .method_body?
+          unless owner.children.size == 1 && slot == 0 && valid_method_body_owner?(owner_index, parent_index)
+            return "GenericApplication requires a direct source-owned MethodBody expression"
+          end
+          return nil
+        else
+          return "GenericApplication is outside the admitted expression owner corridor"
+        end
+      end
+    end
+
+    private def valid_call_expression_edge?(call : SyntaxNode, slot : Int32) : Bool
+      form = call.call_form
+      return false unless form
+
+      case form
+      when .receiver?
+        call.children.size == 1 && slot == 0
+      when .receiver_parenthesized?
+        call.children.size >= 1 && slot >= 0
+      when .parenthesized_direct?
+        slot >= 0
+      when .index_read?, .index_read_safe?
+        call.children.size == 2 && slot == 0
+      else
+        false
+      end
+    end
+
+    private def generic_receiver_call_block_edge_error(
+      call_block_index : Int32,
+      call_block : SyntaxNode,
+      current : SyntaxNode,
+      slot : Int32,
+      parent_index : Array(Int32),
+    ) : String?
+      return "GenericApplication CallWithBlock must have exactly Call and Block children" unless call_block.children.size == 2
+      call = @nodes[call_block.children.first.index.to_i32]
+      if slot == 0
+        unless current.kind.call? && call.ref == current.ref
+          return "GenericApplication CallWithBlock receiver edge must be its exact Call child"
+        end
+        unless call.call_form == CallForm::Receiver && call.children.size == 1
+          return "GenericApplication CallWithBlock receiver Call must be a one-child Receiver form"
+        end
+        receiver = call.children.first?
+        return "GenericApplication CallWithBlock receiver Call is missing its receiver" unless receiver
+        return nil if @nodes[receiver.index.to_i32].kind.generic_application?
+
+        "GenericApplication CallWithBlock receiver Call must directly receive GenericApplication"
+      end
+
+      unless current.kind.block? && call_block.children.last == current.ref
+        return "GenericApplication CallWithBlock body edge must be its exact Block child"
+      end
+      return nil if valid_call_block_body_owner?(call_block_index, parent_index)
+
+      "GenericApplication CallWithBlock body must be inside an authenticated method block or initializer"
+    end
+
+    private def valid_call_block_body_owner?(call_block_index : Int32, parent_index : Array(Int32)) : Bool
+      current_index = call_block_index
+      loop do
+        owner_index = parent_index[current_index]?
+        return false unless owner_index && owner_index >= 0
+
+        owner = @nodes[owner_index]
+        current = @nodes[current_index]
+        slot = owner.children.index(current.ref)
+        return false unless slot
+
+        case owner.kind
+        when .method_body?
+          return owner.children.size == 1 && slot == 0 && valid_method_body_owner?(owner_index, parent_index)
+        when .expressions?
+          return slot >= 0 && parent_index[owner_index]?.try { |method_body| method_body >= 0 &&
+            @nodes[method_body].kind.method_body? && @nodes[method_body].children.includes?(owner.ref) &&
+            valid_method_body_owner?(method_body, parent_index) } == true
+        when .assign?
+          return slot == 1 && valid_assignment_rhs_root?(owner, current)
+        when .block?
+          outer_call_block_index = parent_index[owner_index]?
+          return false unless outer_call_block_index && outer_call_block_index >= 0
+          outer_call_block = @nodes[outer_call_block_index]
+          outer_call = outer_call_block.children.first?.try { |ref| @nodes[ref.index.to_i32] }
+          outer_receiver = outer_call.try { |node| node.children.first? }
+          return false unless outer_call_block.kind.call_with_block? && outer_call_block.children.size == 2 &&
+                              outer_call_block.children.last == owner.ref &&
+                              outer_call.try(&.call_form) == CallForm::Receiver && outer_call.try(&.children.size) == 1 &&
+                              outer_receiver && @nodes[outer_receiver.index.to_i32].kind.generic_application?
+          current_index = outer_call_block_index
+        else
+          return false
+        end
+      end
+    end
+
+    private def valid_assignment_rhs_root?(assignment : SyntaxNode, rhs : SyntaxNode) : Bool
+      return false unless assignment.children.size == 2 && assignment.children.last == rhs.ref
+      target = @nodes[assignment.children.first.index.to_i32]
+      return false unless target.kind.var? || target.kind.instance_variable?
+
+      case rhs.kind
+      when .generic_application?
+        true
+      when .call?
+        rhs.call_form == CallForm::Receiver && rhs.children.size == 1 &&
+          @nodes[rhs.children.first.index.to_i32].kind.generic_application?
+      when .call_with_block?
+        rhs.children.size == 2 && begin
+          call = @nodes[rhs.children.first.index.to_i32]
+          call.call_form == CallForm::Receiver && call.children.size == 1 &&
+            @nodes[call.children.first.index.to_i32].kind.generic_application?
+        end
+      else
+        false
+      end
+    end
+
+    private def valid_method_body_owner?(body_index : Int32, parent_index : Array(Int32)) : Bool
+      method_index = parent_index[body_index]?
+      return false unless method_index && method_index >= 0
+      method = @nodes[method_index]
+      method.kind.method_def? && method.children.last? == @nodes[body_index].ref
+    end
+  end
+end

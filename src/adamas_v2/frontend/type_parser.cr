@@ -104,6 +104,34 @@ module AdamasV2
       end
     end
 
+    # Value expressions use the same delimiter and type-child grammar as a
+    # generic annotation, but retain a distinct root kind and no annotation
+    # owner capability.
+    def parse_value_application(base : NodeRef) : NodeRef
+      @session.with_scan_decision(LexScanDecision::TypeSyntax) do
+        base_node = @session.node_for(base)
+        unless base_node.kind.path? && !base_node.path_is_absolute
+          @session.unsupported(base_node.span, "generic value applications require a relative constant Path base")
+        end
+
+        opener = @session.current_token
+        unless opener && opener.kind.left_paren?
+          return base
+        end
+
+        base_span = @session.span_for(base)
+        unless base_span.end_byte == opener.span.start_byte
+          @session.reject(
+            opener.span,
+            ParseIssueCode::UnexpectedToken,
+            "generic value opener must be adjacent to its path"
+          )
+        end
+
+        parse_generic(base, opener, TypeCompositionPermission::None, SyntaxNodeKind::GenericApplication).ref
+      end
+    end
+
     # IsAPredicate owns a deliberately narrower type grammar than the other
     # annotation positions. Keep this entry point separate from
     # parse_with_details so its permission cannot flow into neighboring
@@ -406,6 +434,7 @@ module AdamasV2
       base : NodeRef,
       opener : ParseToken,
       argument_composition : TypeCompositionPermission,
+      root_kind : SyntaxNodeKind = SyntaxNodeKind::GenericType,
     ) : ParsedType
       @session.with_nesting(opener.span, "generic type") do
         @session.consume_item
@@ -497,7 +526,7 @@ module AdamasV2
         close = closing.not_nil!
         base_span = @session.span_for(base)
         ref = @session.append(
-          SyntaxNodeKind::GenericType,
+          root_kind,
           @session.source_span(base_span.start_byte, close.span.end_byte),
           children: children
         )
