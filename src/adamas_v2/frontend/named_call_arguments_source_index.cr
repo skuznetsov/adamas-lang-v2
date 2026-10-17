@@ -2,10 +2,10 @@ require "set"
 
 module AdamasV2
   # Source-authenticated geometry for one parenthesized method call. Calls in
-  # method bodies are discovered lexically; the bounded Begin/rescue route may
-  # additionally seed exact protected-Call spans from the candidate arena.
-  # Those seeds only narrow discovery: source geometry and the owner validators
-  # still decide whether a fact is admitted.
+  # method bodies are discovered lexically; bounded Begin/rescue and nominal
+  # assignment routes provide narrowly authenticated candidate spans.
+  # Candidates only narrow discovery: call and argument facts are rebuilt from
+  # source bytes, and owner validators decide whether a fact is admitted.
   private struct NamedCallArgumentsCallFact
     getter call_span : SourceSpan
     getter call_form : CallForm
@@ -106,10 +106,12 @@ module AdamasV2
     end
   end
 
-  # This byte-only index is the independent ownership oracle for NamedArgument
-  # nodes. Storage grows only with source bytes/tokens plus explicit protected
-  # Call span candidates; delimiter and literal nesting use explicit arrays
-  # rather than a fixed nesting cutoff.
+  # This source scanner indexes NamedArgument occurrences from bytes and tokens.
+  # Its candidates include direct BeginRescue calls and nominal-assignment Path
+  # calls authenticated by a route fact and parent map. Candidates only guide
+  # discovery; exact call geometry and downstream owner validators remain
+  # authoritative. Delimiter and literal nesting use explicit arrays rather
+  # than a fixed nesting cutoff.
   private class NamedCallArgumentsSourceIndex
     KEYWORDS = {
       "abstract", "alias", "as", "asm", "begin", "break", "case", "class",
@@ -128,6 +130,8 @@ module AdamasV2
     @revision : SourceRevision
     @protected_call_spans : Set(Tuple(Int64, Int64))
     @protected_call_ends : Set(Int64)
+    @nominal_assignment_call_spans : Set(Tuple(Int64, Int64))
+    @nominal_assignment_call_ends : Set(Int64)
     @tokens : Array(NamedCallArgumentsToken)
     @matching_delimiter : Hash(Int32, Int32)
     @calls : Array(NamedCallArgumentsCallFact)
@@ -147,6 +151,8 @@ module AdamasV2
     def initialize(@revision : SourceRevision, candidate_nodes : Array(SyntaxNode)? = nil)
       @protected_call_spans = Set(Tuple(Int64, Int64)).new
       @protected_call_ends = Set(Int64).new
+      @nominal_assignment_call_spans = Set(Tuple(Int64, Int64)).new
+      @nominal_assignment_call_ends = Set(Int64).new
       @tokens = [] of NamedCallArgumentsToken
       @matching_delimiter = {} of Int32 => Int32
       @calls = [] of NamedCallArgumentsCallFact
@@ -164,6 +170,7 @@ module AdamasV2
       @complete = @revision.valid_utf8?
       if nodes = candidate_nodes
         collect_protected_call_candidates(nodes)
+        collect_nominal_assignment_call_candidates(nodes)
       end
       return unless @complete
 
@@ -577,7 +584,8 @@ module AdamasV2
         next unless close_index
         in_method = method_body_contains?(method_ranges, token.start_byte)
         call_end = @tokens[close_index.not_nil!].end_byte
-        next unless in_method || @protected_call_ends.includes?(call_end)
+        next unless in_method || @protected_call_ends.includes?(call_end) ||
+                    @nominal_assignment_call_ends.includes?(call_end)
         name_index = index - 1
         next unless name_index >= 0 && call_name_token?(name_index.to_i32)
         next if token.text == "(" && name_index >= 0 && @tokens[name_index].text == "def"
@@ -599,7 +607,9 @@ module AdamasV2
         opening_span = token_span(index.to_i32)
         closing_span = token_span(close_index.not_nil!)
         call_span = SourceSpan.new(@revision, call_start, call_end)
-        next unless in_method || @protected_call_spans.includes?({call_start, call_end})
+        call_span_key = {call_start, call_end}
+        next unless in_method || @protected_call_spans.includes?(call_span_key) ||
+                    @nominal_assignment_call_spans.includes?(call_span_key)
         name_span = token_span(name_index.to_i32)
         trailing_comma = trailing_comma_before?(close_index.not_nil!, index.to_i32)
         argument_count = count_call_arguments(index.to_i32, close_index.not_nil!)
@@ -639,6 +649,42 @@ module AdamasV2
         @protected_call_spans << {span.start_byte, span.end_byte}
         @protected_call_ends << span.end_byte
       end
+    end
+
+    # Nominal assignment candidates only open the byte scanner's discovery
+    # corridor. The shared structural fact restricts hints to a relative Path
+    # call that is the exact RHS of a local assignment in a final nominal body;
+    # call spelling, arguments, and ownership still come from byte reconstruction
+    # and the downstream validators.
+    private def collect_nominal_assignment_call_candidates(nodes : Array(SyntaxNode)) : Nil
+      parents = candidate_parent_routes(nodes)
+      return unless parents
+
+      layout = SyntaxSourceLayout.new(@revision)
+      nodes.each_with_index do |node, index|
+        next unless node.kind.call?
+        next unless NominalAssignmentPathCallOwnerFact.authenticate(nodes, layout, index.to_i32, parents)
+
+        span = node.span
+        @nominal_assignment_call_spans << {span.start_byte, span.end_byte}
+        @nominal_assignment_call_ends << span.end_byte
+      end
+    end
+
+    private def candidate_parent_routes(nodes : Array(SyntaxNode)) : Array(Int32)?
+      parents = Array(Int32).new(nodes.size, -1)
+      nodes.each_with_index do |parent, parent_index|
+        return nil unless parent.ref.owner == nodes.first?.try(&.ref.owner)
+
+        parent.children.each do |ref|
+          return nil unless ref.owner == parent.ref.owner && ref.index >= 0 && ref.index < nodes.size.to_i64
+          child_index = ref.index.to_i32
+          child = nodes[child_index]?
+          return nil unless child && child.ref == ref && parents[child_index] == -1
+          parents[child_index] = parent_index.to_i32
+        end
+      end
+      parents
     end
 
     private def scan_call_arguments(

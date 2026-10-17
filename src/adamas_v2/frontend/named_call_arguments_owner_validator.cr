@@ -318,9 +318,15 @@ module AdamasV2
 
     # Source discovery alone does not grant ownership. The actual parent map
     # must carry this call through expression-only wrappers to an admitted
-    # nominal method body. This rejects detached/rooted subtrees, block-owned
-    # calls, and the separate top-level path-receiver parser corridor.
+    # nominal method body, or through the single nominal assignment Path-call
+    # route. This rejects detached/rooted subtrees, block-owned calls, and the
+    # separate top-level path-receiver parser corridor.
     private def validate_method_body_ancestry!(call : SyntaxNode, parent_index : Array(Int32)) : Nil
+      call_index = call.ref.index.to_i32
+      if NominalAssignmentPathCallOwnerFact.authenticate(@nodes, @layout, call_index, parent_index)
+        return
+      end
+
       if call.call_form.try(&.receiver_parenthesized?) == true
         receiver = call.children.first?.try { |ref| resolve(ref) }
         raise ArgumentError.new(ERROR) if receiver && receiver.kind.path?

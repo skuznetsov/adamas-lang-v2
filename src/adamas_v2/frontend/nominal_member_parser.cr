@@ -140,7 +140,7 @@ module AdamasV2
       end
 
       value = @expressions.parse(StatementContext::NominalBody)
-      ensure_admitted_nominal_expression!(value)
+      ensure_admitted_nominal_expression!(value, allow_root_path_receiver_call: true)
       @session.bind(target.value)
       target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
       @session.append(
@@ -161,8 +161,16 @@ module AdamasV2
       expression
     end
 
-    private def ensure_admitted_nominal_expression!(root : NodeRef, allow_root_proc_literal : Bool = false) : Nil
-      if allow_root_proc_literal && @session.node_for(root).kind.proc_literal?
+    private def ensure_admitted_nominal_expression!(
+      root : NodeRef,
+      allow_root_proc_literal : Bool = false,
+      allow_root_path_receiver_call : Bool = false,
+    ) : Nil
+      root_node = @session.node_for(root)
+      if allow_root_proc_literal && root_node.kind.proc_literal?
+        return
+      end
+      if allow_root_path_receiver_call && admitted_root_path_receiver_call?(root_node)
         return
       end
 
@@ -181,6 +189,14 @@ module AdamasV2
         end
         pending.concat(node.children)
       end
+    end
+
+    private def admitted_root_path_receiver_call?(node : SyntaxNode) : Bool
+      return false unless node.kind.call? && node.call_form.try(&.receiver_parenthesized?) == true
+      receiver_ref = node.children.first?
+      return false unless receiver_ref
+      receiver = @session.node_for(receiver_ref)
+      receiver.kind.path? && !receiver.path_is_absolute && !receiver.children.empty?
     end
 
     def parse_visibility_modifier(

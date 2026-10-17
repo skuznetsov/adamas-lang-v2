@@ -56,10 +56,16 @@ module AdamasV2
       parent_index : Array(Int32),
     ) : Bool
       return true if @source_index.inside_do_body?(occurrence.call_span)
+      nominal_assignment_route = NominalAssignmentPathCallOwnerFact.authenticate(
+        @nodes,
+        @layout,
+        call.ref.index.to_i32,
+        parent_index
+      )
 
       if call.call_form.try(&.receiver_parenthesized?) == true
         receiver = call.children.first?.try { |ref| @nodes[ref.index.to_i32]? }
-        return true if receiver && receiver.kind.path?
+        return true if receiver && receiver.kind.path? && nominal_assignment_route.nil?
       end
 
       current_index = call.ref.index.to_i32

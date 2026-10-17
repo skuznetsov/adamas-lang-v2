@@ -160,6 +160,11 @@ module AdamasV2
       parent = @nodes[parent_index]?
       return false unless parent && parent.children[slot]? == @nodes[index].ref
 
+      if parent.kind.named_argument?
+        return false unless slot == 0 && parent.children.size == 1 && parent.children.first? == @nodes[index].ref
+        return admitted_nominal_assignment_named_proc_argument?(parent_index, parents, slots, parent, @nodes[index])
+      end
+
       return true if parent.kind == SyntaxNodeKind::Expressions &&
                      (parent_index.to_i64 == @root.index || method_body_expressions?(parent_index, parents))
       return true if parent.kind.nominal_body? && parent.children[slot]? == @nodes[index].ref
@@ -339,11 +344,32 @@ module AdamasV2
     private def valid_proc_named_argument_value?(argument : SyntaxNode) : Bool
       return false unless argument.children.size == 1 && argument.name && argument.name_span
       value = resolve_ref(argument.children.first)
-      name = argument.name.not_nil!
-      key = argument.name_span.not_nil!
-      !!(value && @layout.valid_identifier_spelling?(name) && @layout.span_matches?(key, name) &&
+      !!(value && valid_proc_named_argument_shell?(argument, value) && valid_body_expression_tree?(value.ref))
+    end
+
+    private def valid_proc_named_argument_shell?(argument : SyntaxNode, value : SyntaxNode) : Bool
+      name = argument.name
+      key = argument.name_span
+      !!(name && key && @layout.valid_identifier_spelling?(name) && @layout.span_matches?(key, name) &&
         argument.span.start_byte == key.start_byte && argument.span.end_byte == value.span.end_byte &&
-        value.span.start_byte > key.end_byte && valid_body_expression_tree?(value.ref))
+        value.span.start_byte > key.end_byte)
+    end
+
+    private def admitted_nominal_assignment_named_proc_argument?(
+      argument_index : Int32,
+      parents : Array(Int32),
+      slots : Array(Int32),
+      argument : SyntaxNode,
+      value : SyntaxNode,
+    ) : Bool
+      return false unless valid_proc_named_argument_shell?(argument, value)
+      call_index = parents[argument_index]?
+      call_slot = slots[argument_index]?
+      return false unless call_index && call_index >= 0 && call_slot && call_slot > 0
+      call = @nodes[call_index]?
+      return false unless call && call.kind.call? && call.children[call_slot]? == argument.ref
+
+      !NominalAssignmentPathCallOwnerFact.authenticate(@nodes, @layout, call_index, parents).nil?
     end
 
     # A brace CallWithBlock is admitted only as a complete Proc-body expression
