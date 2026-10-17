@@ -192,13 +192,22 @@ module AdamasV2
     ) : Bool
       has_result = children.last?.try(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType, SyntaxNodeKind::GenericType, SyntaxNodeKind::UnionType)) || false
       elements = has_result ? children[0...-1] : children
-      return false unless elements.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter, SyntaxNodeKind::MethodKeywordSeparator))
-      parameters = elements.reject(&.kind.method_keyword_separator?)
+      return false unless elements.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter,
+                            SyntaxNodeKind::MethodKeywordSeparator, SyntaxNodeKind::MethodBlockParameter))
+      block_parameters = elements.select(&.kind.method_block_parameter?)
+      return false if block_parameters.size > 1
+      return false if block_parameters.size == 1 && elements.last.ref != block_parameters.first.ref
+      parameters = elements.select(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter))
       return false unless parameter_facts.size == parameters.size &&
                           parameter_facts.map(&.node.ref) == parameters.map(&.ref)
+      if block_parameter = block_parameters.first?
+        block_name = block_parameter.name
+        return false unless block_name && parameter_facts.none? { |fact| fact.node.name == block_name }
+      end
 
       separators = elements.each_index.select { |index| elements[index].kind.method_keyword_separator? }.to_a
       return false if separators.size > 1
+      return false if !separators.empty? && !block_parameters.empty?
       if separator_index = separators.first?
         return false if separator_index >= elements.size - 1
         return false if parameters.empty? || parameter_facts.any?(&.untyped?)

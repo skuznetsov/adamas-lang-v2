@@ -1,0 +1,281 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "typed-method-block-parameter",
+  "title": "Typed named method block parameter syntax",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The parser admits the measured typed named final block formal in receiver-free nominal methods, preserves its source ownership, and binds its name in the method body.",
+    "scope": "Parser syntax and source ownership, plus existing HIR/native fail-closed owner guards, at the bound source snapshot.",
+    "not_claimed": [
+      "HIR admission, block callback semantics, projection/schema support, type checking, callable values, closure capture, lowering, or native execution.",
+      "Full Crystal language or stdlib compatibility, process-read closure, S1-S3 bootstrap, or post-commit test execution."
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "Typed parser/source-owner behavior and the existing HIR/native refusal guards only.",
+    "review": "Root independently authenticated the V5 receipts, streams, 530-row source snapshot, and result counts. Parser source-shape/span attacks and the direct owner-index corruption probe passed; HIR/native tests preserve the existing receiver-free owner refusal and do not establish block-specific downstream semantics."
+  },
+  "source_state": {
+    "repo": "/Users/sergey/Projects/Adamas/adamas_v2",
+    "head": "81c029f452d4dd9da044b4b3e043032314145307",
+    "source_snapshot": {
+      "rows": 530,
+      "composition": "529 Crystal src/spec files plus the SDD bytes used by the run; this is not a complete consumed-input closure.",
+      "pre_path": "/Volumes/Nata's Data/MLData/adamas-v2/typed-method-block-parameter-20261017-01/verification-green-v5/inputs/source-hashes-before.json",
+      "post_path": "/Volumes/Nata's Data/MLData/adamas-v2/typed-method-block-parameter-20261017-01/verification-green-v5/inputs/source-hashes-after.json",
+      "sha256": "e19dbeab724e8d801b326dc1fd346e72e994969284bfc71472773b2307ff6dba",
+      "pre_post_identical": true
+    },
+    "tested_sdd_sha256": "8b032f9d075a4ff136cf702af5b338bc7a17fded5c68b9bcee587ba06e57dc8c",
+    "final_sdd_sha256": "276d7f50965c43d09836b8bc47cc8bbf38ddc1bff19867e9ab1d4ffdc39c1438",
+    "sdd_note": "The final SDD received a post-run documentation-only status/scope update; the run binds the tested SDD bytes above.",
+    "source_bindings": [
+      {
+        "path": "src/adamas_v2.cr",
+        "sha256": "59c0cee5f3ae649e6cf113c742df6a084eb1cc004dbaa9f554ce5c82fd9a67ea"
+      },
+      {
+        "path": "src/adamas_v2/frontend/method_parser.cr",
+        "sha256": "96691a708da3e5a0bb9b6ce4f0e2dc485e3fa2d131263b784cf71b9c102e8f95"
+      },
+      {
+        "path": "src/adamas_v2/frontend/method_block_parameter_parser.cr",
+        "sha256": "b3e8dbc913bd6930cfff14e8d6dc3b4a7fa5f8b25b4690b281b0e6f63d88a1dd"
+      },
+      {
+        "path": "src/adamas_v2/frontend/method_block_parameter_validator.cr",
+        "sha256": "3204fd351bae00f4903dce38ca9c98d9186e8a1857e8a6a6f8c077c44f060061"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node.cr",
+        "sha256": "12fcd94cc379a225e71c59b495a245ac71dd4fd8539b2a812d533c67b62281a9"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+        "sha256": "1f394887a1ec584bfbab6f3d6ed090251c92b653b844ab527d3448aad8c90135"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+        "sha256": "2d2103f235923da25370b21f54d20ec135ffc443bd15f1fee62b3fd541bd3818"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_tree_validator.cr",
+        "sha256": "37bebd2d4145314fb23f8bf5763e135d2c5504843f31ad7a7de1875a0df9f8f1"
+      },
+      {
+        "path": "spec/frontend/typed_method_block_parameter_spec.cr",
+        "sha256": "664b4babf672c7e849885f30a705a08c0266756b50fbc4d0b8bd3b76fa55e2ee"
+      },
+      {
+        "path": "spec/frontend/elsif_chain_ownership_spec.cr",
+        "sha256": "8fd80883794052dac17d7312ee0f25eea0a2e26fca80844f9de9b890772dc267"
+      },
+      {
+        "path": "spec/semantic/project_hir/project_hir_call_binding_spec.cr",
+        "sha256": "5b635fe59846dc099af3bd36534d8dee5a7becfa7df841c8748e2c7a59d94061"
+      },
+      {
+        "path": "spec/native/nominal_static_method_index_spec.cr",
+        "sha256": "fa33ac13e3e2b012dc3339db51f6e832c3b718c57dab242445140301dcb0af5c"
+      }
+    ]
+  },
+  "verification": {
+    "external_root": "/Volumes/Nata's Data/MLData/adamas-v2/typed-method-block-parameter-20261017-01/verification-green-v5",
+    "runner": {
+      "path": "/Volumes/Nata's Data/MLData/adamas-v2/typed-method-block-parameter-20261017-01/run_typed_block_green_v5.py",
+      "sha256": "bacfe659d53fd68f9ff47db1473d2d01ce6d63037bd91707a4e5748f5a5a0274"
+    },
+    "pinned_crystal": {
+      "version": "Crystal 1.21.1",
+      "path": "/Volumes/Nata's Data/MLData/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "sha256": "0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8"
+    },
+    "supervisor_v3": {
+      "path": "/Volumes/Nata's Data/MLData/adamas-v2/supervisor-fast-exit-recovery-20261016-01/supervisor_v3.py",
+      "sha256": "1b600030754e1185339a37c1b28645fb141b6f955b84b049f7e4db4deeeea10f"
+    },
+    "steps": [
+      {
+        "name": "format-check",
+        "argv": [
+          "/Volumes/Nata's Data/MLData/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "tool",
+          "format",
+          "--check",
+          "src/adamas_v2.cr",
+          "src/adamas_v2/frontend/method_parser.cr",
+          "src/adamas_v2/frontend/method_block_parameter_parser.cr",
+          "src/adamas_v2/frontend/method_block_parameter_validator.cr",
+          "src/adamas_v2/frontend/syntax_node.cr",
+          "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+          "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+          "src/adamas_v2/frontend/syntax_tree_validator.cr",
+          "spec/frontend/typed_method_block_parameter_spec.cr",
+          "spec/frontend/elsif_chain_ownership_spec.cr",
+          "spec/semantic/project_hir/project_hir_call_binding_spec.cr",
+          "spec/native/nominal_static_method_index_spec.cr"
+        ],
+        "exit_code": 0,
+        "result": "empty stdout and stderr",
+        "receipt": {
+          "path": "/Volumes/Nata's Data/MLData/adamas-v2/typed-method-block-parameter-20261017-01/verification-green-v5/steps/format-check/step-result.json",
+          "sha256": "3cece3e03562a72f09ada7442913e4c6ee870e56443757d8164c8937f6a6d90f"
+        },
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "focused-specs",
+        "argv": [
+          "/Volumes/Nata's Data/MLData/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "spec",
+          "--error-trace",
+          "spec/frontend/typed_method_block_parameter_spec.cr",
+          "spec/frontend/elsif_chain_ownership_spec.cr",
+          "spec/semantic/project_hir/project_hir_call_binding_spec.cr",
+          "spec/native/nominal_static_method_index_spec.cr"
+        ],
+        "exit_code": 0,
+        "examples_failures_errors_pending": [
+          55,
+          0,
+          0,
+          0
+        ],
+        "receipt": {
+          "path": "/Volumes/Nata's Data/MLData/adamas-v2/typed-method-block-parameter-20261017-01/verification-green-v5/steps/focused-specs/step-result.json",
+          "sha256": "1c4148456f31840cb81489ac8458e8cc94402a3d764989387ec4d090801fdfba"
+        },
+        "stdout": {
+          "path": "/Volumes/Nata's Data/MLData/adamas-v2/typed-method-block-parameter-20261017-01/verification-green-v5/steps/focused-specs/stdout.bin",
+          "sha256": "c5e28e9ec60d385f1fcc21d6b9626dc913d1d7a1a0792c91ffddcc28f1572812"
+        },
+        "stderr": {
+          "path": "/Volumes/Nata's Data/MLData/adamas-v2/typed-method-block-parameter-20261017-01/verification-green-v5/steps/focused-specs/stderr.bin",
+          "bytes": 199,
+          "sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677",
+          "classification": "Known pinned S0 linker search-path warning; generated-program stderr assertions remain strict."
+        }
+      },
+      {
+        "name": "full-suite",
+        "argv": [
+          "/Volumes/Nata's Data/MLData/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+          "spec",
+          "--error-trace"
+        ],
+        "suite": "full Adamas v2 repository spec suite under pinned Crystal 1.21.1",
+        "exit_code": 0,
+        "examples_failures_errors_pending": [
+          1986,
+          0,
+          0,
+          0
+        ],
+        "receipt": {
+          "path": "/Volumes/Nata's Data/MLData/adamas-v2/typed-method-block-parameter-20261017-01/verification-green-v5/steps/full-spec-suite/step-result.json",
+          "sha256": "30d81304591bbca03fd332cf1d133b8671a72edc6a264caf6de5b6748f0a606c"
+        },
+        "stdout": {
+          "path": "/Volumes/Nata's Data/MLData/adamas-v2/typed-method-block-parameter-20261017-01/verification-green-v5/steps/full-spec-suite/stdout.bin",
+          "sha256": "bb125baefc2497b2d768af12ea1c5505c562dcdcf2c51d0386313f7dcb32a3ff"
+        },
+        "stderr": {
+          "path": "/Volumes/Nata's Data/MLData/adamas-v2/typed-method-block-parameter-20261017-01/verification-green-v5/steps/full-spec-suite/stderr.bin",
+          "bytes": 199,
+          "sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677",
+          "classification": "Known pinned S0 linker search-path warning; generated-program stderr assertions remain strict."
+        }
+      }
+    ],
+    "final_summary": {
+      "path": "/Volumes/Nata's Data/MLData/adamas-v2/typed-method-block-parameter-20261017-01/verification-green-v5/reports/final-summary.json",
+      "sha256": "d20afa5ed455fc60091a0b46bdde616ff6ab6e05c7a4609c9004c9cf0c7ae8da"
+    },
+    "root_audit": {
+      "path": "/Volumes/Nata's Data/MLData/adamas-v2/typed-method-block-parameter-20261017-01/verification-green-v5/reports/root-audit-green-v5.json",
+      "sha256": "2ea3f15fbce9d6e4f486854d4615dca8f9920a9efb912459bd15bb62d9c9172a"
+    },
+    "native_toolchain_manifest": {
+      "path": "tools/native/toolchain-manifest.json",
+      "sha256": "773e211ea16885bb5aebac67bf7e745a62cf882aa0c23c2fe8520211ed84cbfa"
+    }
+  },
+  "syntax_boundary": {
+    "admitted": "One final named typed &name formal in receiver-free nominal Module/Class/Struct method headers. Its MethodBlockParameter owns one ProcType; ProcType owns ordered ProcTypeInputs and optional output; source spans and body-local binding are validated. Present types are one-segment relative Path forms. Zero inputs require an output; omitted output is admitted only with exactly one input.",
+    "outside": "Receiver-qualified and top-level methods, anonymous/untyped/defaulted formals, broader/composed type syntax, projection/schema, and all downstream callback semantics.",
+    "syntax_only_crystal_controls": [
+      {
+        "form": "& : -> NodeRef",
+        "result": "Pinned S0 confirms valid Crystal syntax; Adamas named-formal slice returns Unsupported.",
+        "report": {
+          "path": "/Volumes/Nata's Data/MLData/adamas-v2/typed-method-block-parameter-20261017-01/s0-anonymous-block-formal-20261017-01/reports/s0-anonymous-formal-report.json",
+          "sha256": "95202b21755825319a346ec51aa1b09aca0fa7314f52aaf10c42cecab059bc30"
+        }
+      },
+      {
+        "form": "&callback : CallbackProc",
+        "result": "Pinned S0 tool format --check accepts this bare Path restriction; it is not Proc notation and remains outside the implemented slice. This is syntax/formatter evidence only, not type-check, AST, or runtime evidence.",
+        "report": {
+          "path": "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/s0-path-block-restriction-20261017-01/reports/s0-plain-path-restriction-report.json",
+          "sha256": "f237c4e017e2e0f890f9a189089ebeb30e45601acf7ab6d5d358a9da58bf76a4"
+        },
+        "root_audit": {
+          "path": "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/s0-path-block-restriction-20261017-01/reports/root-audit-plain-path-v1.json",
+          "sha256": "858a3a59a0f20d36b3cd18ed7d1ee3abdefd232534c5fa4725513652833ac695"
+        }
+      }
+    ],
+    "status_distinctions": "Malformed syntax/source shape is Rejected; valid but unadmitted forms are Unsupported; forged source-owned trees and the direct owner-validator attack raise ArgumentError. These outcomes are not interchangeable."
+  },
+  "boundaries": {
+    "allowed_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/method_block_parameter_parser.cr",
+      "src/adamas_v2/frontend/method_block_parameter_validator.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "spec/frontend/typed_method_block_parameter_spec.cr",
+      "spec/frontend/elsif_chain_ownership_spec.cr",
+      "spec/semantic/project_hir/project_hir_call_binding_spec.cr",
+      "spec/native/nominal_static_method_index_spec.cr",
+      "docs/TYPED_METHOD_BLOCK_PARAMETER_SDD.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/typed-method-block-parameter.json"
+    ],
+    "changed_paths": [
+      "src/adamas_v2.cr",
+      "src/adamas_v2/frontend/method_parser.cr",
+      "src/adamas_v2/frontend/method_block_parameter_parser.cr",
+      "src/adamas_v2/frontend/method_block_parameter_validator.cr",
+      "src/adamas_v2/frontend/syntax_node.cr",
+      "src/adamas_v2/frontend/syntax_node_callable_validator.cr",
+      "src/adamas_v2/frontend/syntax_node_shape_validator.cr",
+      "src/adamas_v2/frontend/syntax_tree_validator.cr",
+      "spec/frontend/typed_method_block_parameter_spec.cr",
+      "spec/frontend/elsif_chain_ownership_spec.cr",
+      "spec/semantic/project_hir/project_hir_call_binding_spec.cr",
+      "spec/native/nominal_static_method_index_spec.cr",
+      "docs/TYPED_METHOD_BLOCK_PARAMETER_SDD.md",
+      "FEATURES.md",
+      "LANDMARKS.md",
+      ".landmark/evidence/typed-method-block-parameter.json"
+    ]
+  },
+  "limitations": [
+    "The 530-row snapshot binds source/spec files and the tested SDD, not every process read or ambient input.",
+    "HIR and native tests confirm existing fail-closed owner boundaries only; they do not test block-formal-specific semantic or runtime behavior.",
+    "No projection/schema, type resolution, callback invocation, callable value, closure capture, native lowering, runtime, full-language compatibility, or S1-S3 bootstrap claim."
+  ],
+  "decay": {
+    "trigger": "A change to any bound source/spec, tested SDD bytes, compiler/toolchain, runner, command, environment policy, or input roster makes this evidence stale for the current checkout; its historical byte-bound claim remains unchanged.",
+    "refresh": "Repeat the bound format, focused, and full-suite commands on a stable source/tool snapshot and obtain independent receipt authentication."
+  }
+}

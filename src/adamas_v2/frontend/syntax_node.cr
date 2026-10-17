@@ -83,6 +83,9 @@ module AdamasV2
     RangeLiteral
     TupleLiteral
     GenericApplication
+    MethodBlockParameter
+    ProcType
+    ProcTypeInputs
   end
 
   enum CallForm

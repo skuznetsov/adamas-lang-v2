@@ -28,6 +28,16 @@ stdlib closure, runtime OR semantics, or bootstrap
 ([SDD](docs/LOGICAL_OR_CONTINUATION_SDD.md),
 [evidence](.landmark/evidence/logical-or-continuation.json)).
 
+Typed method block parameters are **VERIFIED within the parser and existing
+fail-closed guard boundary**: receiver-free nominal methods may end their
+signature with one named, typed `&name` formal using the measured Proc Path
+forms, with source-owned spans and body-local binding. The 12-path formatter,
+four focused specs (55 examples), and full Adamas v2 repository suite under
+pinned Crystal 1.21.1 (1,986 examples) passed; HIR/native checks preserve the
+existing owner refusals. This adds no callback semantics, projection, type
+checking, native execution, or bootstrap ([SDD](docs/TYPED_METHOD_BLOCK_PARAMETER_SDD.md),
+[evidence](.landmark/evidence/typed-method-block-parameter.json)).
+
 The separate owner-qualified static-method vertical is **VERIFIED within its
 bounded native slice**: fresh non-generic root classes, one direct public
 zero-argument `self.<name> : Int32` method per owner, no explicit superclass

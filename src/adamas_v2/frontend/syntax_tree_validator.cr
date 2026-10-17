@@ -36,8 +36,9 @@ module AdamasV2
         if !node.kind.block? && !node.block_parameters.empty?
           raise ArgumentError.new("only Block nodes may carry block-parameter metadata")
         end
-        if node.header_span && !node.kind.in?(SyntaxNodeKind::Block, SyntaxNodeKind::BeginRescue, SyntaxNodeKind::RescueArm)
-          raise ArgumentError.new("only Block, BeginRescue, and RescueArm nodes may carry a header span")
+        if node.header_span && !node.kind.in?(SyntaxNodeKind::Block, SyntaxNodeKind::BeginRescue, SyntaxNodeKind::RescueArm,
+             SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::ProcType)
+          raise ArgumentError.new("only Block, BeginRescue, RescueArm, MethodBlockParameter, and ProcType nodes may carry a header span")
         end
         node.children.each { |child| child.validate_for!(@arena_id, index.to_i64) }
       end
@@ -125,6 +126,7 @@ module AdamasV2
       ).validate_ownership!(parent_index)
 
       MethodKeywordSeparatorOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
+      MethodBlockParameterOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       ProcLiteralOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
 
       # IsAPredicate owns only its exact type child and the measured

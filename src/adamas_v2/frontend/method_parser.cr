@@ -247,6 +247,7 @@ module AdamasV2
         has_untyped_parameter = false
         has_instance_variable_parameter = false
         has_keyword_separator = false
+        has_block_parameter = false
         positional_default_seen = false
         skip_admitted_header_gap!(opening.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
         if closing = @session.current_token
@@ -264,6 +265,47 @@ module AdamasV2
           unless token
             item = @session.current_item
             @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method parameter")
+          end
+          if token.kind.bitwise_and?
+            @session.unsupported(token.span, "receiver-qualified methods do not admit typed block parameters") if receiver_parameters
+            @session.unsupported(token.span, "typed block parameters after a keyword-only separator are outside the measured slice") if has_keyword_separator
+            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method signature has more than one block parameter") if has_block_parameter
+            block_parameter, block_name = MethodBlockParameterParser.new(@session).parse!(token)
+            if names.includes?(block_name)
+              @session.reject(@session.span_for(block_parameter), ParseIssueCode::UnexpectedToken, "duplicate method parameter #{block_name}")
+            end
+            names << block_name
+            parameters << block_parameter
+            has_block_parameter = true
+            @session.skip_horizontal_and_comments
+            following = @session.current_token
+            unless following
+              item = @session.current_item
+              @session.unsupported(item.span, "multiline method signature after a block parameter is outside the measured slice") if item && item.as?(ParseTrivia).try(&.kind.newline?)
+              @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' after method block parameter")
+            end
+            @session.unsupported(following.span, "method block parameter defaults are outside the measured slice") if following.kind.assign?
+            if following.kind.comma?
+              comma = following
+              @session.consume_item
+              skip_admitted_header_gap!(comma.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
+              if closing = @session.current_token
+                if closing.kind.right_paren?
+                  @session.consume_item
+                  @session.bind(block_name)
+                  return {closing, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter}
+                end
+                @session.reject(closing.span, ParseIssueCode::UnexpectedToken, "method block parameter must be final")
+              end
+              item = @session.current_item
+              @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' after method block parameter")
+            elsif following.kind.right_paren?
+              @session.consume_item
+              @session.bind(block_name)
+              return {following, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter}
+            else
+              @session.reject(following.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after method block parameter")
+            end
           end
           if token.kind.star?
             @session.unsupported(token.span, "receiver-qualified methods do not admit a keyword-only separator") if receiver_parameters

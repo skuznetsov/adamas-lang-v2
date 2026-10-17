@@ -870,4 +870,67 @@ describe AdamasV2::NominalStaticMethodIndex do
     result.should be_a(AdamasV2::NominalStaticMethodIndexUnavailable)
     AdamasV2.forged_index_owner_context_certificate_dispatched?(forged).should be_false
   end
+
+  it "keeps an explicit-result typed block formal outside nominal static method admission" do
+    parsed = nominal_method_index_parse(<<-CR, "typed-block-formal-with-result")
+      class TypedBlockNativeHost
+        def parse(&callback : -> NodeRef) : Int32
+          0
+        end
+      end
+      CR
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+
+    tree = parsed.tree.not_nil!
+    definition = tree.nodes.find { |node| node.kind.method_def? && node.name == "parse" }.not_nil!
+    definition.children.size.should eq(2)
+    signature = tree.resolve(definition.children.first)
+    signature.children.size.should eq(2)
+    tree.resolve(signature.children.first).kind.method_block_parameter?.should be_true
+    tree.resolve(signature.children.last).kind.path?.should be_true
+
+    snapshot, certificate = nominal_method_index_context(parsed)
+    certificate.bound_to?(parsed.revision, tree, snapshot).should be_true
+    result = AdamasV2::NominalStaticMethodIndex.build(parsed, snapshot, certificate)
+    result.should be_a(AdamasV2::NominalStaticMethodIndexUnavailable)
+    diagnostic = result.as(AdamasV2::NominalStaticMethodIndexUnavailable).diagnostic
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.message.should eq("class body must contain one direct public def self method")
+    diagnostic.range.should be_a(AdamasV2::SourceSpan)
+    range = diagnostic.range.as(AdamasV2::SourceSpan)
+    range.validate_for!(parsed.revision)
+    range.start_byte.should eq(definition.span.start_byte)
+    range.end_byte.should eq(definition.span.end_byte)
+  end
+
+  it "does not treat a no-result method's sole block formal as a native result type" do
+    parsed = nominal_method_index_parse(<<-CR, "typed-block-formal-without-result")
+      class TypedBlockNativeHost
+        def parse(&callback : -> NodeRef)
+          0
+        end
+      end
+      CR
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+
+    tree = parsed.tree.not_nil!
+    definition = tree.nodes.find { |node| node.kind.method_def? && node.name == "parse" }.not_nil!
+    definition.children.size.should eq(2)
+    signature = tree.resolve(definition.children.first)
+    signature.children.size.should eq(1)
+    tree.resolve(signature.children.first).kind.method_block_parameter?.should be_true
+
+    snapshot, certificate = nominal_method_index_context(parsed)
+    certificate.bound_to?(parsed.revision, tree, snapshot).should be_true
+    result = AdamasV2::NominalStaticMethodIndex.build(parsed, snapshot, certificate)
+    result.should be_a(AdamasV2::NominalStaticMethodIndexUnavailable)
+    diagnostic = result.as(AdamasV2::NominalStaticMethodIndexUnavailable).diagnostic
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.message.should eq("class body must contain one direct public def self method")
+    diagnostic.range.should be_a(AdamasV2::SourceSpan)
+    range = diagnostic.range.as(AdamasV2::SourceSpan)
+    range.validate_for!(parsed.revision)
+    range.start_byte.should eq(definition.span.start_byte)
+    range.end_byte.should eq(definition.span.end_byte)
+  end
 end

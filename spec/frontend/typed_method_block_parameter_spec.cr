@@ -1,0 +1,368 @@
+require "../spec_helper"
+require "./syntax_tree_mutation_helpers"
+
+module AdamasV2
+  # Expose the ownership pass only to this spec so it can distinguish a
+  # forged owner index from the public tree's ordinary shape validation.
+  def self.typed_method_block_parameter_validate_ownership_for_spec!(
+    revision : SourceRevision,
+    nodes : Array(SyntaxNode),
+    parent_index : Array(Int32),
+  ) : Nil
+    MethodBlockParameterOwnershipValidator.new(nodes, SyntaxSourceLayout.new(revision)).validate_ownership!(parent_index)
+  end
+end
+
+private def typed_method_block_parameter_parse(source : String, label : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("typed-method-block-parameter-#{label}", "mem://typed-method-block-parameter/#{label}", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def typed_method_block_parameter_tree(source : String, label : String) : AdamasV2::SyntaxTree
+  result = typed_method_block_parameter_parse(source, label)
+  detail = result.issue.try { |issue| "#{issue.code}: #{issue.message}; range=#{issue.range.start_byte}..#{issue.range.end_byte}" }
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{detail}"
+  result.issue.should be_nil
+  result.tree.not_nil!
+end
+
+private def typed_method_block_parameter_unsupported(source : String, label : String) : Nil
+  result = typed_method_block_parameter_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
+  result.tree.should be_nil
+  result.root.should be_nil
+  result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+end
+
+private def typed_method_block_parameter_rejected(source : String, label : String) : Nil
+  result = typed_method_block_parameter_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Rejected), "#{label}: #{result.issue.try(&.message)}"
+  result.tree.should be_nil
+  result.root.should be_nil
+  result.issue.not_nil!.code.should_not eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+end
+
+private def typed_method_block_parameter_source(tree : AdamasV2::SyntaxTree, span : AdamasV2::SourceSpan) : String
+  String.new(tree.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def typed_method_block_parameter_copy(
+  node : AdamasV2::SyntaxNode,
+  span : AdamasV2::SourceSpan = node.span,
+  children : Array(AdamasV2::NodeRef) = node.children,
+  header_span : AdamasV2::SourceSpan? = node.header_span,
+) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    node.ref, node.kind, span, node.name, node.value, children, node.call_form,
+    node.name_span, node.path_is_absolute, node.is_struct, node.is_abstract,
+    node.visibility, node.end_span, node.integer_literal, node.block_parameters,
+    header_span
+  )
+end
+
+private def typed_method_block_parameter_rebuild(
+  tree : AdamasV2::SyntaxTree,
+  ref : AdamasV2::NodeRef,
+  replacement : AdamasV2::SyntaxNode,
+) : AdamasV2::SyntaxTree
+  nodes = tree.nodes
+  nodes[ref.index.to_i32] = replacement
+  AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes)
+end
+
+private def typed_method_block_parameter_parent_index(tree : AdamasV2::SyntaxTree) : Array(Int32)
+  parent_index = Array(Int32).new(tree.nodes.size, -1)
+  tree.nodes.each_with_index do |node, parent|
+    node.children.each do |child|
+      parent_index[child.index.to_i32] = parent.to_i32
+    end
+  end
+  parent_index
+end
+
+describe "typed method block parameters" do
+  it "preserves zero, one, and multiple Proc inputs, optional output, and body binding" do
+    fixtures = [
+      {
+        "zero-input-explicit-output",
+        "class CallbackHost\n def parse(&parse_index : -> NodeRef) : Int32\n  parse_index\n end\nend\n",
+        "parse",
+        "parse_index",
+        [] of String,
+        "NodeRef",
+        true,
+      },
+      {
+        "one-input-explicit-output",
+        "class CallbackHost\n def lookup(&resolve : StatementContext -> NodeRef) : Int32\n  resolve\n end\nend\n",
+        "lookup",
+        "resolve",
+        ["StatementContext"],
+        "NodeRef",
+        true,
+      },
+      {
+        "block-formal-is-not-an-implicit-method-result",
+        "class CallbackHost\n def stream(&start : -> NodeRef)\n  start\n end\nend\n",
+        "stream",
+        "start",
+        [] of String,
+        "NodeRef",
+        false,
+      },
+      {
+        "ordered-multiple-inputs",
+        "class CallbackHost\n def validate(&check : StatementContext, NodeRef -> NodeRef) : Int32\n  check\n end\nend\n",
+        "validate",
+        "check",
+        ["StatementContext", "NodeRef"],
+        "NodeRef",
+        true,
+      },
+      {
+        "one-input-omitted-output-after-ordinary-parameter",
+        "class CallbackHost\n def accept(context : Int32, &consume : StatementContext ->) : Int32\n  consume\n end\nend\n",
+        "accept",
+        "consume",
+        ["StatementContext"],
+        nil,
+        true,
+      },
+    ] of Tuple(String, String, String, String, Array(String), String?, Bool)
+
+    fixtures.each do |label, source, method_name, formal_name, expected_inputs, expected_output, has_result|
+      tree = typed_method_block_parameter_tree(source, label)
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == method_name }.not_nil!
+      method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+      method.children.size.should eq(2)
+      signature = tree.resolve(method.children[0])
+      signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+      signature_children = signature.children.map { |ref| tree.resolve(ref) }
+      formal_index = signature_children.index! { |node| node.kind.method_block_parameter? }
+      formal = signature_children[formal_index]
+      formal.name.should eq(formal_name)
+      formal.name_span.should_not be_nil
+      formal.name_span.not_nil!.start_byte.should eq(source.index(formal_name).not_nil!.to_i64)
+      typed_method_block_parameter_source(tree, formal.header_span.not_nil!).should eq("&")
+      typed_method_block_parameter_source(tree, formal.name_span.not_nil!).should eq(formal_name)
+      formal_start = source.index("&#{formal_name}").not_nil!.to_i64
+      formal.span.start_byte.should eq(formal_start)
+
+      proc_type = tree.resolve(formal.children.first)
+      proc_type.kind.should eq(AdamasV2::SyntaxNodeKind::ProcType)
+      typed_method_block_parameter_source(tree, proc_type.header_span.not_nil!).should eq("->")
+      expected_proc = expected_inputs.empty? ? "->" : expected_inputs.join(", ") + " ->"
+      expected_proc += " #{expected_output}" if expected_output
+      typed_method_block_parameter_source(tree, proc_type.span).should eq(expected_proc)
+      expected_formal = "&#{formal_name} : #{expected_proc}"
+      typed_method_block_parameter_source(tree, formal.span).should eq(expected_formal)
+      inputs = tree.resolve(proc_type.children.first)
+      inputs.kind.should eq(AdamasV2::SyntaxNodeKind::ProcTypeInputs)
+      input_texts = inputs.children.map { |ref| typed_method_block_parameter_source(tree, tree.resolve(ref).span) }
+      input_texts.should eq(expected_inputs)
+      if expected_inputs.empty?
+        inputs.span.start_byte.should eq(proc_type.header_span.not_nil!.start_byte)
+        inputs.span.end_byte.should eq(proc_type.header_span.not_nil!.start_byte)
+      end
+
+      if expected_output
+        proc_type.children.size.should eq(2)
+        output = tree.resolve(proc_type.children.last)
+        typed_method_block_parameter_source(tree, output.span).should eq(expected_output)
+      else
+        proc_type.children.size.should eq(1)
+      end
+
+      if has_result
+        signature_children.last.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+        signature_children.last.ref.should_not eq(formal.ref)
+      else
+        signature_children.size.should eq(1)
+        signature_children.first.ref.should eq(formal.ref)
+      end
+
+      body_occurrence = source.rindex(formal_name).not_nil!.to_i64
+      body_reference = tree.nodes.find do |node|
+        node.kind.var? && node.name == formal_name && node.span.start_byte == body_occurrence
+      end
+      body_reference.should_not be_nil, "#{label}: body use must remain a bound Var"
+    end
+  end
+
+  it "keeps the formal scoped to its method under Module and Struct owners" do
+    owners = [
+      {"module", "module CallbackHost\n", "end\n"},
+      {"struct", "struct CallbackHost\n", "end\n"},
+    ]
+
+    owners.each do |label, opening, closing|
+      source = String.build do |io|
+        io << opening
+        io << " def invoke(&callback : -> NodeRef) : Int32\n  callback\n end\n"
+        io << " def sibling : Int32\n  callback\n end\n"
+        io << closing
+      end
+      tree = typed_method_block_parameter_tree(source, "#{label}-owner-scope")
+      tree.nodes.count(&.kind.method_block_parameter?).should eq(1)
+      bound_use = tree.nodes.find { |node| node.kind.var? && node.name == "callback" }
+      bound_use.should_not be_nil
+      unbound_use = tree.nodes.find do |node|
+        node.kind.call? && node.name == "callback" && node.call_form == AdamasV2::CallForm::Implicit
+      end
+      unbound_use.should_not be_nil
+    end
+  end
+
+  it "keeps parser forms outside the measured named Proc subset unsupported" do
+    sources = [
+      {"untyped", "class CallbackHost\n def run(&callback) : Int32\n  1\n end\nend\n"},
+      {"spaced-marker", "class CallbackHost\n def run(& callback : -> NodeRef) : Int32\n  1\n end\nend\n"},
+      {"default", "class CallbackHost\n def run(&callback : -> NodeRef = nil) : Int32\n  1\n end\nend\n"},
+      {"empty-input-empty-output", "class CallbackHost\n def run(&callback : ->) : Int32\n  1\n end\nend\n"},
+      {"anonymous-block-formal", "class CallbackHost\n def run(& : -> NodeRef) : Int32\n  1\n end\nend\n"},
+      {"bare-type-restriction", "class CallbackHost\n def run(&callback : NodeRef) : Int32\n  1\n end\nend\n"},
+      {"bare-type-restriction-trailing-comma", "class CallbackHost\n def run(&callback : NodeRef,) : Int32\n  1\n end\nend\n"},
+      {"multiple-inputs-omitted-output", "class CallbackHost\n def run(&callback : StatementContext, NodeRef ->) : Int32\n  1\n end\nend\n"},
+      {"composed-input", "class CallbackHost\n def run(&callback : NodeRef? -> NodeRef) : Int32\n  1\n end\nend\n"},
+      {"composed-output", "class CallbackHost\n def run(&callback : NodeRef -> Array(NodeRef)) : Int32\n  1\n end\nend\n"},
+      {"receiver-qualified", "class CallbackHost\n def self.run(&callback : -> NodeRef) : Int32\n  1\n end\nend\n"},
+      {"top-level-function-route", "def run(&callback : -> NodeRef) : Int32\n 1\nend\n"},
+    ]
+
+    sources.each do |label, source|
+      typed_method_block_parameter_unsupported(source, label)
+    end
+  end
+
+  it "recognizes anonymous block formals as valid syntax outside the named slice" do
+    source = "class CallbackHost\n def run(& : -> NodeRef) : Int32\n  1\n end\nend\n"
+    result = typed_method_block_parameter_parse(source, "anonymous-block-formal-diagnostic")
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("anonymous method block parameters are outside the measured named block-parameter slice")
+    colon = source.index(": ->").not_nil!.to_i64
+    issue.range.start_byte.should eq(colon)
+    issue.range.end_byte.should eq(colon + 1)
+  end
+
+  it "rejects malformed names, arrows, duplicates, and non-final block formals" do
+    sources = [
+      {"missing-name-before-arrow", "class CallbackHost\n def run(& -> NodeRef) : Int32\n  1\n end\nend\n"},
+      {"missing-arrow-after-adjacent-types", "class CallbackHost\n def run(&callback : NodeRef StatementContext) : Int32\n  1\n end\nend\n"},
+      {"duplicate-block", "class CallbackHost\n def run(&callback : -> NodeRef, &another : -> NodeRef) : Int32\n  1\n end\nend\n"},
+      {"ordinary-name-collision", "class CallbackHost\n def run(callback : Int32, &callback : -> NodeRef) : Int32\n  1\n end\nend\n"},
+      {"non-final", "class CallbackHost\n def run(&callback : -> NodeRef, value : Int32) : Int32\n  1\n end\nend\n"},
+    ]
+
+    sources.each do |label, source|
+      typed_method_block_parameter_rejected(source, label)
+    end
+  end
+
+  it "rejects forged marker spans and an empty-input span shifted into annotation whitespace" do
+    source = "class CallbackHost\n def parse(&parse_index :  -> NodeRef) : Int32\n  parse_index\n end\nend\n"
+    tree = typed_method_block_parameter_tree(source, "empty-input-anchor")
+    formal = tree.nodes.find(&.kind.method_block_parameter?).not_nil!
+    proc_type = tree.resolve(formal.children.first)
+    inputs = tree.resolve(proc_type.children.first)
+    arrow = proc_type.header_span.not_nil!
+
+    forged_marker = AdamasV2::SourceSpan.new(tree.revision, formal.header_span.not_nil!.start_byte + 1, formal.header_span.not_nil!.end_byte + 1)
+    expect_raises(ArgumentError) do
+      forged = SyntaxTreeMutationHelpers.rebase_reachable(tree, "typed-block-forged-marker") do |node|
+        node.ref == formal.ref ? typed_method_block_parameter_copy(node, header_span: forged_marker) : node
+      end
+      forged.node_count.should be > 0
+    end
+
+    shifted = AdamasV2::SourceSpan.new(tree.revision, arrow.start_byte - 1, arrow.start_byte - 1)
+    shifted_proc = AdamasV2::SourceSpan.new(tree.revision, arrow.start_byte - 1, proc_type.span.end_byte)
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "typed-block-shifted-empty-input") do |node|
+        if node.ref == inputs.ref
+          typed_method_block_parameter_copy(node, span: shifted)
+        elsif node.ref == proc_type.ref
+          typed_method_block_parameter_copy(node, span: shifted_proc)
+        else
+          node
+        end
+      end
+    end
+  end
+
+  it "rejects a ProcType arrow-only span shifted away from the source arrow" do
+    source = "class CallbackHost\n def parse(&parse_index : -> NodeRef) : Int32\n  parse_index\n end\nend\n"
+    tree = typed_method_block_parameter_tree(source, "forged-proc-arrow")
+    formal = tree.nodes.find(&.kind.method_block_parameter?).not_nil!
+    proc_type = tree.resolve(formal.children.first)
+    arrow = proc_type.header_span.not_nil!
+    shifted_arrow = AdamasV2::SourceSpan.new(tree.revision, arrow.start_byte + 2, arrow.end_byte + 2)
+
+    error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "typed-block-forged-proc-arrow") do |node|
+        node.ref == proc_type.ref ? typed_method_block_parameter_copy(node, header_span: shifted_arrow) : node
+      end
+    end
+    error.message.should eq("ProcType requires ordered Path inputs, an exact arrow, and a measured optional Path output")
+  end
+
+  it "rejects a typed block formal whose parent index no longer reaches its nominal method" do
+    source = "class CallbackHost\n def parse(&parse_index : -> NodeRef) : Int32\n  parse_index\n end\nend\n"
+    tree = typed_method_block_parameter_tree(source, "forged-method-block-owner-index")
+    nodes = tree.nodes
+    formal = nodes.find(&.kind.method_block_parameter?).not_nil!
+    method_signature = nodes.find(&.kind.method_signature?).not_nil!
+    method_signature.children.should contain(formal.ref)
+    parent_index = typed_method_block_parameter_parent_index(tree)
+
+    AdamasV2.typed_method_block_parameter_validate_ownership_for_spec!(tree.revision, nodes, parent_index)
+
+    # Preserve every source node and child edge; corrupt only the derived
+    # signature-to-method parent relation to exercise the nominal-owner guard.
+    parent_index[method_signature.ref.index.to_i32] = -1
+    error = expect_raises(ArgumentError) do
+      AdamasV2.typed_method_block_parameter_validate_ownership_for_spec!(tree.revision, nodes, parent_index)
+    end
+    error.message.should eq("MethodBlockParameter requires a receiver-free nominal MethodDef owner")
+  end
+
+  it "rejects missing, reordered, and foreign Proc child slots" do
+    source = "class CallbackHost\n def validate(&check : StatementContext, NodeRef -> NodeRef) : Int32\n  check\n end\nend\n"
+    tree = typed_method_block_parameter_tree(source, "proc-child-forgeries")
+    formal = tree.nodes.find(&.kind.method_block_parameter?).not_nil!
+    proc_type = tree.resolve(formal.children.first)
+    inputs = tree.resolve(proc_type.children.first)
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "typed-block-missing-inputs") do |node|
+        if node.ref == proc_type.ref
+          typed_method_block_parameter_copy(node, children: [node.children.last])
+        else
+          node
+        end
+      end
+    end
+
+    reversed_inputs = inputs.children.reverse
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "typed-block-reordered-inputs") do |node|
+        node.ref == inputs.ref ? typed_method_block_parameter_copy(node, children: reversed_inputs) : node
+      end
+    end
+
+    foreign_tree = typed_method_block_parameter_tree(source, "foreign-proc-child")
+    foreign_inputs = foreign_tree.nodes.find(&.kind.proc_type_inputs?).not_nil!
+    expect_raises(ArgumentError) do
+      typed_method_block_parameter_rebuild(
+        tree,
+        proc_type.ref,
+        typed_method_block_parameter_copy(proc_type, children: [foreign_inputs.ref, proc_type.children.last])
+      )
+    end
+  end
+end

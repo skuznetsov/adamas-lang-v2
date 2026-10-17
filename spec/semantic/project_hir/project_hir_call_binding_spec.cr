@@ -633,4 +633,69 @@ describe "bounded cross-unit HIR receiver binding" do
       workspace.remove
     end
   end
+
+  it "keeps an explicit-result typed block method parser-complete but outside the receiver-method HIR shape" do
+    workspace = ProjectHirSpecWorkspace.new
+    begin
+      workspace.write("main.cr", "require \"./lib\"\nHirTypedBlockHost.parse()\n")
+      workspace.write("lib.cr", <<-CR)
+        class HirTypedBlockHost
+          def parse(&callback : -> NodeRef) : Int32
+            0
+          end
+        end
+        CR
+
+      parsed = project_hir_capture(workspace)
+      parsed.parses.values.each { |parse| parse.status.should eq(AdamasV2::ParseStatus::Complete) }
+
+      tree = parsed.parses[project_hir_lib_key(parsed)].tree.not_nil!
+      definition = tree.nodes.find { |node| node.kind.method_def? && node.name == "parse" }.not_nil!
+      definition.children.size.should eq(2)
+      signature = tree.resolve(definition.children.first)
+      signature.children.size.should eq(2)
+      tree.resolve(signature.children.first).kind.method_block_parameter?.should be_true
+      tree.resolve(signature.children.last).kind.path?.should be_true
+
+      result = AdamasV2::ProjectHirCallBindingIndex.build(parsed, project_hir_budget)
+      result.should be_a(AdamasV2::ProjectHirRejected)
+      rejection = result.as(AdamasV2::ProjectHirRejected)
+      rejection.code.should eq("UnsupportedCrossUnitHirShape")
+      rejection.message.should eq("method inventory refuses wrapped, overloaded, or unsupported members")
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "keeps a no-result typed block method's sole signature child as a block formal, not a result" do
+    workspace = ProjectHirSpecWorkspace.new
+    begin
+      workspace.write("main.cr", "require \"./lib\"\nHirTypedBlockHost.parse()\n")
+      workspace.write("lib.cr", <<-CR)
+        class HirTypedBlockHost
+          def parse(&callback : -> NodeRef)
+            0
+          end
+        end
+        CR
+
+      parsed = project_hir_capture(workspace)
+      parsed.parses.values.each { |parse| parse.status.should eq(AdamasV2::ParseStatus::Complete) }
+
+      tree = parsed.parses[project_hir_lib_key(parsed)].tree.not_nil!
+      definition = tree.nodes.find { |node| node.kind.method_def? && node.name == "parse" }.not_nil!
+      definition.children.size.should eq(2)
+      signature = tree.resolve(definition.children.first)
+      signature.children.size.should eq(1)
+      tree.resolve(signature.children.first).kind.method_block_parameter?.should be_true
+
+      result = AdamasV2::ProjectHirCallBindingIndex.build(parsed, project_hir_budget)
+      result.should be_a(AdamasV2::ProjectHirRejected)
+      rejection = result.as(AdamasV2::ProjectHirRejected)
+      rejection.code.should eq("UnsupportedCrossUnitHirShape")
+      rejection.message.should eq("method inventory refuses wrapped, overloaded, or unsupported members")
+    ensure
+      workspace.remove
+    end
+  end
 end
