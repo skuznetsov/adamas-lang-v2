@@ -242,6 +242,18 @@ module AdamasV2
         @session.reject(digit_span, ParseIssueCode::IntegerOutOfRange, "integer is outside the admitted Int64 range")
       end
 
+      bare_result = DecimalBareInt64Literal.inspect(spelling)
+      if bare_result.status.valid?
+        digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)
+        value = bare_result.value || raise ArgumentError.new("valid bare decimal Int64 result requires a value")
+        normalized = bare_result.normalized_value || raise ArgumentError.new("valid bare decimal Int64 result requires normalized text")
+        payload = IntegerLiteralPayload.new(spelling, value, IntegerLiteralKind::Decimal)
+        return @session.append(SyntaxNodeKind::NumberLiteral, digit_span, value: normalized, integer_literal: payload)
+      elsif bare_result.status.out_of_range?
+        digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)
+        @session.reject(digit_span, ParseIssueCode::IntegerOutOfRange, "integer is outside the admitted Int64 range")
+      end
+
       value = spelling.to_i64?
       @session.unsupported(token.span, "integer is outside the admitted Int64 range") unless value
       digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)

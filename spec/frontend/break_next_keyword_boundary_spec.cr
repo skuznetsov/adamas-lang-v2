@@ -276,6 +276,16 @@ private def assert_transfer_shape_rejection(kind : AdamasV2::SyntaxNodeKind, &bl
   error.message.not_nil!.should contain("#{kind} requires an optional value and exact keyword-through-value span")
 end
 
+private def assert_transfer_value_boundary_rejection(kind : AdamasV2::SyntaxNodeKind, &block : -> AdamasV2::SyntaxTree) : Nil
+  error = expect_raises(ArgumentError) { yield }
+  # A forged child can fail whole-token authentication before the parent
+  # transfer-layout guard runs. Both refusals preserve the source boundary.
+  {
+    "#{kind} requires an optional value and exact keyword-through-value span",
+    "NumberLiteral nodes require one typed source-matching integer payload and no children/name",
+  }.should contain(error.message.not_nil!)
+end
+
 describe "Break/Next keyword source boundaries" do
   it "preserves ordinary identifier spellings and admits only measured whitespace values" do
     source = <<-CRYSTAL
@@ -331,7 +341,7 @@ describe "Break/Next keyword source boundaries" do
       value = parsed.tree.not_nil!.resolve(transfer.children.first)
       gap = value.span.start_byte - keyword_end
       gap.should eq(1)
-      assert_transfer_shape_rejection(kind) do
+      assert_transfer_value_boundary_rejection(kind) do
         boundary_clone_with_identifier_forgery(parsed, "forged-#{keyword}-value", kind, true)
       end
     end
@@ -359,10 +369,9 @@ describe "Break/Next keyword source boundaries" do
       source = "class Boundary#{keyword.capitalize}AdjacentValue\n  def run\n    #{keyword} +1\n  end\nend\n"
       parsed = boundary_parse("valid-#{keyword}-separated-value", source)
       parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
-      error = expect_raises(ArgumentError) do
+      assert_transfer_value_boundary_rejection(kind) do
         boundary_clone_without_transfer_gap(parsed, "forged-#{keyword}-adjacent-value", kind)
       end
-      error.message.not_nil!.should contain("#{keyword.capitalize} requires an optional value and exact keyword-through-value span")
     end
   end
 

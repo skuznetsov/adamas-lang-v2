@@ -282,8 +282,16 @@ describe "explicit decimal Int64 literals" do
     malformed_parse.tree.should be_nil
 
     bare_grouped_parse = decimal_i64_parse("65_536")
-    bare_grouped_parse.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    bare_grouped_parse.tree.should be_nil
+    bare_grouped_parse.status.should eq(AdamasV2::ParseStatus::Complete)
+    bare_grouped_tree = bare_grouped_parse.tree.not_nil!
+    bare_grouped = bare_grouped_tree.nodes.find(&.kind.number_literal?).not_nil!
+    bare_grouped.value.should eq("65536")
+    bare_grouped.span.start_byte.should eq(0_i64)
+    bare_grouped.span.end_byte.should eq("65_536".bytesize.to_i64)
+    bare_grouped_payload = bare_grouped.integer_literal.not_nil!
+    bare_grouped_payload.raw_spelling.should eq("65_536")
+    bare_grouped_payload.value.should eq(65_536_i64)
+    bare_grouped_payload.kind.should eq(AdamasV2::IntegerLiteralKind::Decimal)
   end
 
   it "rejects forged Int64 diagnostic codes and ranges" do

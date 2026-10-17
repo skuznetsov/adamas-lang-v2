@@ -2769,17 +2769,17 @@
       ]
     },
     {
-      "name": "unsupported_digit_separator",
+      "name": "bare_grouped_decimal_integer",
       "source": "1_0",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "eof": [
         3,
         3
       ],
       "items": [
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
+          "kind": "token",
+          "token": "IntegerLiteral",
           "text": "1_0",
           "range": [
             0,

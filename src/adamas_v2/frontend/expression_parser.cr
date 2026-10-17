@@ -881,10 +881,23 @@ module AdamasV2
         payload = IntegerLiteralPayload.new(spelling, value.not_nil!, IntegerLiteralKind::HexUInt8)
         @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: value.not_nil!.to_s, integer_literal: payload)
       else
-        value = spelling.to_i64?
-        @session.unsupported(token.span, "integer is outside the admitted Int64 range") unless value
-        payload = IntegerLiteralPayload.new(spelling, value.not_nil!, IntegerLiteralKind::Decimal)
-        @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: spelling, integer_literal: payload)
+        bare_result = DecimalBareInt64Literal.inspect(spelling)
+        if bare_result.status.valid?
+          value = bare_result.value || raise ArgumentError.new("valid bare decimal Int64 result requires a value")
+          normalized = bare_result.normalized_value || raise ArgumentError.new("valid bare decimal Int64 result requires normalized text")
+          payload = IntegerLiteralPayload.new(spelling, value, IntegerLiteralKind::Decimal)
+          @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: normalized, integer_literal: payload)
+        elsif bare_result.status.out_of_range?
+          raise ParserAbort.new(
+            ParseStatus::Unsupported,
+            ParseIssue.new(ParseIssueCode::IntegerOutOfRange, "integer is outside the admitted Int64 range", token.span)
+          )
+        else
+          value = spelling.to_i64?
+          @session.unsupported(token.span, "integer is outside the admitted Int64 range") unless value
+          payload = IntegerLiteralPayload.new(spelling, value.not_nil!, IntegerLiteralKind::Decimal)
+          @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: spelling, integer_literal: payload)
+        end
       end
     end
 

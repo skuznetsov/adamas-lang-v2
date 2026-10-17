@@ -458,6 +458,43 @@ module AdamasV2
       span.end_byte - span.start_byte == spelling.bytesize && keyword_matches_at?(span.start_byte, spelling)
     end
 
+    def bare_decimal_span_matches?(span : SourceSpan, spelling : String) : Bool
+      return false unless span_matches?(span, spelling)
+
+      start = span.start_byte
+      finish = span.end_byte
+      if start > 0
+        before = @revision.byte_at(start - 1)
+        return false if identifier_boundary_byte?(before)
+
+        if before == 0x2e_u8
+          return false unless start > 1 && @revision.byte_at(start - 2) == 0x2e_u8
+        elsif before.in?(0x2b_u8, 0x2d_u8)
+          # A signed token owns its sign inside the literal span. Only inspect
+          # the preceding operator when the span begins at unsigned digits.
+          signed_spelling = spelling.byte_at(0).in?(0x2b_u8, 0x2d_u8)
+          return false unless signed_spelling || expression_ending_before_sign?(start - 1)
+        end
+      end
+
+      if finish < @revision.byte_size
+        after = @revision.byte_at(finish)
+        if after == 0x21_u8 && finish + 1 < @revision.byte_size && @revision.byte_at(finish + 1) == 0x3d_u8
+          # `!=` is an operator following the integer, not an integer suffix.
+        else
+          return false if identifier_part_or_suffix_byte?(after)
+        end
+
+        if after == 0x2e_u8
+          return false unless finish + 1 < @revision.byte_size
+          following = @revision.byte_at(finish + 1)
+          return false unless following == 0x2e_u8 || identifier_start_at?(finish + 1)
+        end
+      end
+
+      true
+    end
+
     def nil_predicate_identifier_extension?(span : SourceSpan) : Bool
       continuation = span.start_byte + "nil?".bytesize
       return false unless span.end_byte >= continuation && span_matches_at?(span.start_byte, "nil?")
@@ -539,6 +576,53 @@ module AdamasV2
 
     private def identifier_part_or_suffix_byte?(byte : UInt8) : Bool
       identifier_boundary_byte?(byte) || byte.in?(0x3f_u8, 0x21_u8)
+    end
+
+    private def identifier_start_at?(offset : Int64) : Bool
+      return false if offset < 0 || offset >= @revision.byte_size
+
+      first = @revision.byte_at(offset).to_i32
+      codepoint = if first < 0x80
+                    first
+                  elsif first < 0xe0
+                    return false if offset + 1 >= @revision.byte_size
+                    second = @revision.byte_at(offset + 1).to_i32
+                    ((first & 0x1f) << 6) | (second & 0x3f)
+                  elsif first < 0xf0
+                    return false if offset + 2 >= @revision.byte_size
+                    second = @revision.byte_at(offset + 1).to_i32
+                    third = @revision.byte_at(offset + 2).to_i32
+                    ((first & 0x0f) << 12) | ((second & 0x3f) << 6) | (third & 0x3f)
+                  else
+                    return false if offset + 3 >= @revision.byte_size
+                    second = @revision.byte_at(offset + 1).to_i32
+                    third = @revision.byte_at(offset + 2).to_i32
+                    fourth = @revision.byte_at(offset + 3).to_i32
+                    ((first & 0x07) << 18) | ((second & 0x3f) << 12) | ((third & 0x3f) << 6) | (fourth & 0x3f)
+                  end
+      (codepoint >= 0x41 && codepoint <= 0x5a) || (codepoint >= 0x61 && codepoint <= 0x7a) || codepoint == 0x5f || codepoint > 0x9f
+    end
+
+    private def expression_ending_before_sign?(sign_start : Int64) : Bool
+      cursor = sign_start - 1
+      while cursor >= 0 && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor -= 1
+      end
+      return false if cursor < 0
+
+      byte = @revision.byte_at(cursor)
+      if identifier_boundary_byte?(byte)
+        token_end = cursor + 1
+        token_start = cursor
+        while token_start > 0 && identifier_boundary_byte?(@revision.byte_at(token_start - 1))
+          token_start -= 1
+        end
+        token = String.new(@revision.bytes[token_start.to_i32...token_end.to_i32])
+        return token.in?("true", "false", "nil", "self") if Lexer::KEYWORDS.includes?(token)
+        return true
+      end
+
+      byte.in?(0x29_u8, 0x5d_u8, 0x7d_u8, 0x22_u8, 0x27_u8)
     end
 
     def valid_int64_literal?(value : String?) : Bool

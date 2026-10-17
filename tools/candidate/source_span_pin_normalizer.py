@@ -49,6 +49,20 @@ _TUPLE_LITERAL_SCHEMA = "tuple-full-ast-v1"
 _LOOP_TRANSFER_SCHEMA = "loop-transfer-full-ast-v1"
 _FLOOR_DIVISION_SCHEMA = "floor-division-v1"
 _DECIMAL_I64_SPELLING = re.compile(r"([+-]?)(0|[1-9](?:_?[0-9])*)_i64\Z")
+_BARE_DECIMAL_SPELLING = re.compile(r"([+-]?)(0|[1-9](?:_?[0-9])*)\Z")
+# Keep in sync with LexerKeywords::KEYWORDS. The source-span projection cannot
+# import the Crystal lexer table, so only its value keywords are expression ends.
+_CRYSTAL_KEYWORDS = frozenset(
+    """
+    abstract alias alignof annotation as as? asm begin break case class def do
+    else elsif end ensure enum extend false for fun if in include
+    instance_alignof instance_sizeof is_a? lib macro module next nil nil? of
+    offsetof out pointerof private protected require rescue responds_to? return
+    select self sizeof struct super then true type typeof uninitialized union
+    unless until verbatim when while with yield
+    """.split()
+)
+_CRYSTAL_VALUE_KEYWORDS = frozenset({"false", "nil", "self", "true"})
 
 
 def _is_ascii_identifier_byte(value: int) -> bool:
@@ -71,6 +85,143 @@ def _decimal_i64_token_boundary(source: bytes, start: int, end: int) -> bool:
             and following not in b"?!"
         ))
     )
+
+
+def _crystal_identifier_continue(character: str) -> bool:
+    # Match the scanner/layout identifier rule: ASCII identifier characters,
+    # plus any non-ASCII codepoint above U+009F. Callers use this for a decoded
+    # non-ASCII codepoint at a token boundary.
+    return bool(character) and ord(character) > 0x9F
+
+
+def _crystal_identifier_start(character: str) -> bool:
+    return bool(character) and ord(character) > 0x9F
+
+
+def _unicode_character_before(source: bytes, offset: int) -> str | None:
+    start = offset - 1
+    while start > max(0, offset - 4) and source[start] & 0xC0 == 0x80:
+        start -= 1
+    try:
+        character = source[start:offset].decode("utf-8")
+    except UnicodeDecodeError:
+        return ""
+    return character if len(character) == 1 else ""
+
+
+def _identifier_like_token_before(source: bytes, end: int) -> bytes:
+    cursor = end
+    while cursor > 0:
+        preceding = source[cursor - 1]
+        if preceding < 0x80:
+            if _is_ascii_identifier_byte(preceding):
+                cursor -= 1
+                continue
+            break
+
+        character = _unicode_character_before(source, cursor)
+        if character is None or not character or ord(character) <= 0x9F:
+            break
+        cursor -= len(character.encode("utf-8"))
+    return source[cursor:end]
+
+
+def _unicode_character_at(source: bytes, offset: int) -> str | None:
+    if offset >= len(source):
+        return None
+    first = source[offset]
+    if first < 0x80:
+        return chr(first)
+    if first & 0xE0 == 0xC0:
+        width = 2
+    elif first & 0xF0 == 0xE0:
+        width = 3
+    elif first & 0xF8 == 0xF0:
+        width = 4
+    else:
+        return ""
+    try:
+        character = source[offset : offset + width].decode("utf-8")
+    except UnicodeDecodeError:
+        return ""
+    return character if len(character) == 1 else ""
+
+
+def _expression_ending_before_sign(source: bytes, sign: int) -> bool:
+    cursor = sign - 1
+    while cursor >= 0 and source[cursor] in (0x20, 0x09):
+        cursor -= 1
+    if cursor < 0:
+        return False
+
+    preceding = source[cursor]
+    if preceding < 0x80:
+        if preceding in (0x22, 0x27, 0x29, 0x5D, 0x7D):
+            return True
+        if not _is_ascii_identifier_byte(preceding):
+            return False
+
+        identifier = _identifier_like_token_before(source, cursor + 1)
+        try:
+            keyword = identifier.decode("ascii")
+        except UnicodeDecodeError:
+            return True
+        if keyword in _CRYSTAL_KEYWORDS:
+            return keyword in _CRYSTAL_VALUE_KEYWORDS
+        return True
+
+    character = _unicode_character_before(source, cursor + 1)
+    return character is not None and bool(character) and ord(character) > 0x9F
+
+
+def _dot_starts_member_or_range(source: bytes, dot: int) -> bool:
+    if dot + 1 >= len(source):
+        return False
+    following = source[dot + 1]
+    if following == 0x2E:
+        return True
+    if following < 0x80:
+        return following == 0x5F or 0x41 <= following <= 0x5A or 0x61 <= following <= 0x7A
+    character = _unicode_character_at(source, dot + 1)
+    return character is not None and _crystal_identifier_start(character)
+
+
+def _bare_decimal_token_boundary(source: bytes, start: int, end: int) -> bool:
+    if start < 0 or end > len(source) or start >= end:
+        return False
+
+    preceding = source[start - 1] if start > 0 else None
+    if preceding == 0x2E:
+        # A numeric slice after one dot may be the tail of a fractional token.
+        # Two contiguous dots retain their separate range-punctuation owner.
+        if start < 2 or source[start - 2] != 0x2E:
+            return False
+    elif preceding is not None:
+        if preceding < 0x80:
+            if _is_ascii_identifier_byte(preceding):
+                return False
+            if preceding in (0x2B, 0x2D) and source[start] not in (0x2B, 0x2D):
+                if not _expression_ending_before_sign(source, start - 1):
+                    return False
+        else:
+            character = _unicode_character_before(source, start)
+            if character == "" or (character is not None and _crystal_identifier_continue(character)):
+                return False
+
+    following = source[end] if end < len(source) else None
+    if following == 0x2E:
+        return _dot_starts_member_or_range(source, end)
+    if following is not None:
+        if following < 0x80:
+            if _is_ascii_identifier_byte(following) or following == 0x3F:
+                return False
+            if following == 0x21 and (end + 1 >= len(source) or source[end + 1] != 0x3D):
+                return False
+        else:
+            character = _unicode_character_at(source, end)
+            if character == "" or (character is not None and _crystal_identifier_continue(character)):
+                return False
+    return True
 
 
 def _raw_char_literal_module() -> Any:
@@ -7583,6 +7734,9 @@ class SourceSpanProjector:
             value = payload["value"]
             if raw_spelling.endswith("_i64") and literal_kind != "Decimal":
                 raise ProjectionError("decimal _i64 source spelling requires the frozen Decimal payload kind")
+            bare_decimal_match = _BARE_DECIMAL_SPELLING.fullmatch(raw_spelling)
+            if bare_decimal_match is not None and literal_kind != "Decimal":
+                raise ProjectionError("canonical bare decimal source spelling requires the Decimal payload kind")
             if literal_kind == "HexUInt8":
                 kind_name = "u8"
                 if not 0 <= value <= 255:
@@ -7604,17 +7758,21 @@ class SourceSpanProjector:
                     raise ProjectionError("decimal _i64 literal is outside Int64")
                 kind_name = "i64"
             elif literal_kind == "Decimal":
-                if (
-                    not isinstance(raw_spelling, str)
-                    or re.fullmatch(r"[+-]?(?:0|[1-9][0-9]*)", raw_spelling) is None
-                    or len(raw_spelling) > 11
-                    or raw.get("value") != raw_spelling
-                    or int(raw_spelling) != value
-                ):
-                    raise ProjectionError("Decimal value fields disagree with the source-owned integer spelling")
-                if not -(2**31) <= value < 2**31:
-                    raise ProjectionError("decimal literal outside Int32 is not admitted by this profile")
-                kind_name = "i32"
+                if len(raw_spelling.encode("utf-8")) > 38:
+                    raise ProjectionError("bare Decimal spelling exceeds the 38-byte signed Int64 token width")
+                if not _bare_decimal_token_boundary(self.source, span[0], span[1]):
+                    raise ProjectionError("bare Decimal spelling is adjacent to a numeric, identifier, or suffix continuation")
+                match = _BARE_DECIMAL_SPELLING.fullmatch(raw_spelling)
+                if match is None:
+                    raise ProjectionError("bare Decimal raw spelling is outside the canonical signed decimal grammar")
+                normalized_spelling = f"{match.group(1)}{match.group(2).replace('_', '')}"
+                if raw.get("value") != normalized_spelling:
+                    raise ProjectionError("bare Decimal node value disagrees with its source-owned spelling")
+                if int(normalized_spelling, 10) != value:
+                    raise ProjectionError("bare Decimal payload disagrees with its source-owned spelling")
+                if not -(2**63) <= value <= 2**63 - 1:
+                    raise ProjectionError("bare Decimal literal is outside Int64")
+                kind_name = "i32" if -(2**31) <= value < 2**31 else "i64"
             elif literal_kind == "DecimalUInt64":
                 if re.fullmatch(r"(?:0|[1-9](?:_?[0-9])*)_u64", raw_spelling) is None:
                     raise ProjectionError("DecimalUInt64 raw spelling is outside the admitted decimal _u64 grammar")
@@ -7626,11 +7784,7 @@ class SourceSpanProjector:
                 kind_name = "u64"
             else:
                 raise ProjectionError("unknown integer literal kind")
-            projected_value = (
-                normalized_spelling
-                if literal_kind == "Decimal" and raw_spelling.endswith("_i64")
-                else str(value)
-            )
+            projected_value = normalized_spelling if literal_kind == "Decimal" else str(value)
             if self._is_a_predicate_route == "ternary-expression":
                 # The composed ternary tuple also enables union parsing, but its
                 # frozen Pin captures retain the generic full-AST

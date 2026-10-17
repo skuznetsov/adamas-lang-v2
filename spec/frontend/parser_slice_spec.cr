@@ -509,6 +509,22 @@ describe AdamasV2::Parser do
     end
   end
 
+  it "parses grouped bare decimal digits with their exact source payload" do
+    source = "1_0"
+    result = parser_slice_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    literal = tree.resolve(tree.root)
+    literal.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    literal.value.should eq("10")
+    literal.span.start_byte.should eq(0_i64)
+    literal.span.end_byte.should eq(source.bytesize.to_i64)
+    payload = literal.integer_literal.not_nil!
+    payload.kind.should eq(AdamasV2::IntegerLiteralKind::Decimal)
+    payload.raw_spelling.should eq(source)
+    payload.value.should eq(10_i64)
+  end
+
   it "retains typed definition, parameter, call-form, and exact name-span ownership" do
     source = "def use(f : Int32) : Int32\n  f(2,)\nend\nuse(0)"
     result = parser_slice_result(source)
@@ -1377,7 +1393,7 @@ describe AdamasV2::Parser do
 
   it "returns Unsupported with no AST for valid syntax outside the slice" do
     {
-      "1_0", "1.0", "1e2", "foo bar", "foo 1",
+      "1.0", "1e2", "foo bar", "foo 1",
       "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2", "a =\n1", "a = #comment\n1",
       "(\n1\n)",
       "2 ** 3", "1 === 1", "{1 => 2}", "if true\n1\nend", "return",

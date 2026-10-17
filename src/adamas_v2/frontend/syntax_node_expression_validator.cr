@@ -54,8 +54,10 @@ module AdamasV2
                                 decoded.value == payload.value.as(Int64) && node.value == decoded.normalized_value &&
                                 @layout.keyword_span_matches?(node.span, spelling)
                             else
-                              payload.value.is_a?(Int64) && @layout.valid_int64_literal?(node.value) && @layout.span_matches?(node.span, spelling) &&
-                                spelling == node.value && node.value.try(&.to_i64?) == payload.value.as(Int64)
+                              decoded = DecimalBareInt64Literal.inspect(spelling)
+                              decoded.status.valid? && payload.value.is_a?(Int64) &&
+                                decoded.value == payload.value.as(Int64) && node.value == decoded.normalized_value &&
+                                @layout.bare_decimal_span_matches?(node.span, spelling)
                             end
                           when IntegerLiteralKind::HexUInt8
                             payload.value.is_a?(Int64) && node.value == payload.value.to_s && payload.value.as(Int64).in?(0_i64..255_i64) &&

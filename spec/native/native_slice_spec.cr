@@ -18,6 +18,39 @@ private def native_revision(source : String, label : String) : AdamasV2::SourceR
   )
 end
 
+private def native_bare_decimal_scalar_tree_for_span(
+  source : String,
+  label : String,
+  start_byte : Int64,
+  end_byte : Int64,
+  value : Int32,
+) : AdamasV2::ScalarTree
+  revision = native_revision(source, label)
+  arena = AdamasV2::ArenaId.create(revision, label)
+  span = AdamasV2::SourceSpan.new(revision, start_byte, end_byte)
+  literal_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+  root_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+  literal = AdamasV2::ScalarNode.new(
+    literal_ref,
+    AdamasV2::ScalarNodeKind::Int32Literal,
+    span,
+    value,
+    nil,
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  root = AdamasV2::ScalarNode.new(
+    root_ref,
+    AdamasV2::ScalarNodeKind::Sequence,
+    span,
+    nil,
+    nil,
+    nil,
+    [literal_ref]
+  )
+  AdamasV2::ScalarTree.new(revision, arena, root_ref, 0_i32, [literal, root])
+end
+
 private def native_output(label : String) : String
   File.join(native_temp_root, "adamas-native-#{Process.pid}-#{label}")
 end
@@ -880,6 +913,34 @@ describe AdamasV2::NativeSliceCompiler do
 
       expect_raises(ArgumentError) do
         AdamasV2::ScalarTree.new(revision, arena, root_ref, 0_i32, [literal, root])
+      end
+    end
+  end
+
+  it "authenticates complete bare decimal Int32 spellings in scalar IR" do
+    {
+      {"20_000", 0_i64, 6_i64, 20_000_i32},
+      {"+1", 0_i64, 2_i64, 1_i32},
+      {"1-2", 2_i64, 3_i64, 2_i32},
+      {"1--2_000", 2_i64, 8_i64, -2_000_i32},
+      {"12_345.to_s", 0_i64, 6_i64, 12_345_i32},
+      {"1..12_345", 3_i64, 9_i64, 12_345_i32},
+    }.each_with_index do |(source, start_byte, end_byte, value), index|
+      tree = native_bare_decimal_scalar_tree_for_span(source, "bare-scalar-authentic-#{index}", start_byte, end_byte, value)
+      tree.result_type.should eq(AdamasV2::ScalarValueType::Int32)
+    end
+  end
+
+  it "rejects bare decimal scalar prefixes, omitted signs, and mismatched payloads" do
+    {
+      {"12x", 0_i64, 2_i64, 12_i32},
+      {"1.12_345", 2_i64, 8_i64, 12_345_i32},
+      {"return +1", 8_i64, 9_i64, 1_i32},
+      {"if +1", 4_i64, 5_i64, 1_i32},
+      {"20_000", 0_i64, 6_i64, 19_999_i32},
+    }.each_with_index do |(source, start_byte, end_byte, value), index|
+      expect_raises(ArgumentError) do
+        native_bare_decimal_scalar_tree_for_span(source, "bare-scalar-forgery-#{index}", start_byte, end_byte, value)
       end
     end
   end

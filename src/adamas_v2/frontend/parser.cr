@@ -1091,10 +1091,20 @@ module AdamasV2
         payload = IntegerLiteralPayload.new(spelling, value.not_nil!, IntegerLiteralKind::HexUInt8)
         @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: value.not_nil!.to_s, integer_literal: payload)
       else
-        parsed_value = spelling.to_i64?
-        unsupported(token.span, "integer is outside the admitted Int64 range") unless parsed_value
-        payload = IntegerLiteralPayload.new(spelling, parsed_value.not_nil!, IntegerLiteralKind::Decimal)
-        @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: spelling, integer_literal: payload)
+        bare_result = DecimalBareInt64Literal.inspect(spelling)
+        if bare_result.status.valid?
+          append_decimal_int64(spelling, token.span, bare_result)
+        elsif bare_result.status.out_of_range?
+          raise ParserAbort.new(
+            ParseStatus::Unsupported,
+            ParseIssue.new(ParseIssueCode::IntegerOutOfRange, "integer is outside the admitted Int64 range", token.span)
+          )
+        else
+          parsed_value = spelling.to_i64?
+          unsupported(token.span, "integer is outside the admitted Int64 range") unless parsed_value
+          payload = IntegerLiteralPayload.new(spelling, parsed_value.not_nil!, IntegerLiteralKind::Decimal)
+          @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: spelling, integer_literal: payload)
+        end
       end
     end
 
@@ -1165,6 +1175,13 @@ module AdamasV2
       if int64_result.status.valid?
         return append_decimal_int64(digits, span, int64_result)
       elsif int64_result.status.out_of_range?
+        reject(span, ParseIssueCode::IntegerOutOfRange, "integer is outside the admitted Int64 range")
+      end
+
+      bare_result = DecimalBareInt64Literal.inspect(digits)
+      if bare_result.status.valid?
+        return append_decimal_int64(digits, span, bare_result)
+      elsif bare_result.status.out_of_range?
         reject(span, ParseIssueCode::IntegerOutOfRange, "integer is outside the admitted Int64 range")
       end
 

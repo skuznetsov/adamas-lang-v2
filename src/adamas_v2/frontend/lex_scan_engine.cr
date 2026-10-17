@@ -139,7 +139,9 @@ module AdamasV2
       when 0x2b_u8, 0x2d_u8
         if @position + 1 < @bytes.size && decimal_digit?(@bytes[@position + 1].to_i32)
           unless scan_decimal_int64_literal(signed: true)
-            scan_integer_or_unsupported(signed: true)
+            unless scan_decimal_bare_int64_literal(signed: true)
+              scan_integer_or_unsupported(signed: true)
+            end
           end
         else
           scan_operator_run
@@ -165,7 +167,9 @@ module AdamasV2
         elsif decimal_digit?(byte.to_i32)
           unless scan_decimal_int64_literal
             unless scan_decimal_uint64_literal
-              scan_integer_or_unsupported
+              unless scan_decimal_bare_int64_literal
+                scan_integer_or_unsupported
+              end
             end
           end
         else
@@ -691,6 +695,48 @@ module AdamasV2
       end
 
       false
+    end
+
+    private def scan_decimal_bare_int64_literal(signed : Bool = false) : Bool
+      start = @position
+      cursor = start + (signed ? 1 : 0)
+      digit_start = cursor
+      while cursor < @bytes.size
+        byte = @bytes[cursor]
+        break unless decimal_digit?(byte.to_i32) || byte == 0x5f_u8
+        cursor += 1
+      end
+      return false if cursor == digit_start
+      return false if numeric_extension_at?(cursor)
+
+      spelling = source_text(start, cursor)
+      result = DecimalBareInt64Literal.inspect(spelling)
+      case result.status
+      when .valid?
+        @position = cursor
+        add_token(LexTokenKind::IntegerLiteral, spelling, start, cursor)
+      when .out_of_range?
+        @position = cursor
+        add_token(LexTokenKind::IntegerLiteral, spelling, start, cursor)
+      when .leading_zero?
+        # Preserve the legacy contiguous-leading-zero diagnostic boundary
+        # (`01_0` reports `01`). A grouped zero-leading spelling with no
+        # contiguous second digit (for example `0_0`) belongs to this scanner.
+        return false if digit_start + 1 < cursor && decimal_digit?(@bytes[digit_start + 1].to_i32)
+
+        first_digit = start + (signed ? 1 : 0)
+        diagnostic = LexDiagnostic.new(
+          LexDiagnosticCode::LeadingZeroInteger,
+          "octal constants should be prefixed with 0o",
+          RawByteRange.new(@revision, first_digit.to_i64, first_digit.to_i64 + 1)
+        )
+        @position = cursor
+        add_error(diagnostic, start, cursor)
+        @status = LexStatus::LexicalError if @status.complete?
+      else
+        return false
+      end
+      true
     end
 
     private def numeric_extension_at?(position : Int32) : Bool

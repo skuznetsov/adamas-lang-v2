@@ -296,7 +296,7 @@ module AdamasV2
         unless value && node.bool_value.nil? && node.local_slot.nil? && node.name.nil? && children.empty?
           raise ArgumentError.new("Int32 literal requires one value and no children or other payload")
         end
-        unless int32_literal_matches?(source, node.span.start_byte, node.span.end_byte, value)
+        unless int32_literal_matches?(source, node.span, value)
           raise ArgumentError.new("Int32 literal spelling does not match its source span")
         end
       when .bool?
@@ -567,25 +567,16 @@ module AdamasV2
       true
     end
 
-    private def int32_literal_matches?(source : Bytes, start_byte : Int64, end_byte : Int64, expected : Int32) : Bool
+    private def int32_literal_matches?(source : Bytes, span : SourceSpan, expected : Int32) : Bool
+      start_byte = span.start_byte
+      end_byte = span.end_byte
       return false if start_byte < 0 || end_byte <= start_byte || end_byte > source.size
 
-      digit_start = start_byte
-      first = source[digit_start.to_i32]
-      digit_start += 1_i64 if first == '+'.ord.to_u8 || first == '-'.ord.to_u8
-      return false if digit_start == end_byte
-      return false if source[digit_start.to_i32] == '0'.ord.to_u8 && end_byte - digit_start > 1_i64
-
-      index = digit_start
-      while index < end_byte
-        byte = source[index.to_i32]
-        return false unless byte >= '0'.ord.to_u8 && byte <= '9'.ord.to_u8
-
-        index += 1_i64
-      end
-
       spelling = String.new(source[start_byte.to_i32...end_byte.to_i32])
-      spelling.to_i32? == expected
+      return false unless SyntaxSourceLayout.new(@revision).bare_decimal_span_matches?(span, spelling)
+
+      decoded = DecimalBareInt64Literal.inspect(spelling)
+      decoded.status.valid? && decoded.value == expected.to_i64
     end
 
     private def contains_byte?(source : Bytes, start_byte : Int64, end_byte : Int64, expected : UInt8) : Bool

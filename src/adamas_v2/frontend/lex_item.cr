@@ -243,9 +243,10 @@ module AdamasV2
             valid_spelling = if spelling.ends_with?(DecimalInt64Literal::SUFFIX)
                                DecimalInt64Literal.inspect(spelling).status.leading_zero?
                              else
-                               digit_offset < bytes.size && bytes[digit_offset] == 0x30_u8 &&
-                                 bytes.size - digit_offset > 1 &&
-                                 bytes[digit_offset..].all? { |byte| byte >= 0x30_u8 && byte <= 0x39_u8 }
+                               DecimalBareInt64Literal.inspect(spelling).status.leading_zero? ||
+                                 (digit_offset < bytes.size && bytes[digit_offset] == 0x30_u8 &&
+                                   bytes.size - digit_offset > 1 &&
+                                   bytes[digit_offset..].all? { |byte| byte >= 0x30_u8 && byte <= 0x39_u8 })
                              end
             unless valid_spelling
               raise ArgumentError.new("leading-zero error item must cover a multi-digit decimal spelling")
